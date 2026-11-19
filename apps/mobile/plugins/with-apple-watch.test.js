@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -42,6 +42,12 @@ it("embeds one watch app with the correct sources, icon, and companion identity"
   const directory = mkdtempSync(join(tmpdir(), "rakazo-watch-target-"));
   try {
     const regenerated = regenerate(directory);
+    expect(readFileSync(join(directory, "project.pbxproj"), "utf8")).toContain(
+      `INFOPLIST_KEY_CFBundleDisplayName = "${config.expo.name}";`,
+    );
+    // CocoaPods reads the project too and rejects an unquoted value with a space in it.
+    addWatchTarget(regenerated, directory, NAME, { ...config.expo, name: "My App" });
+    expect(regenerated.writeSync()).toContain('INFOPLIST_KEY_CFBundleDisplayName = "My App";');
     const { PBXCopyFilesBuildPhase, PBXNativeTarget } = regenerated.hash.project.objects;
     const [target] = Object.values(PBXNativeTarget).filter(
       (entry) => entry.name?.replaceAll('"', "") === "RakazoWatch",
