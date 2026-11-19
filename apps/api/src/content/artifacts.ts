@@ -28,6 +28,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  assertUserStorageAvailable,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isRecordNotFound,
@@ -42,6 +43,7 @@ export async function createOwnedArtifact(
     prisma: PrismaClient;
     artifacts: ArtifactStore;
     maxUploadSizeBytes?: number;
+    userStorageLimitBytes?: number;
   },
   actor: Actor,
   input: {
@@ -82,6 +84,7 @@ export async function storeInboundAttachment(
     maxUploadSizeBytes?: number;
     /** This process's memory for downloads: each reserves its size before it starts. */
     downloadBudget?: DownloadBudget;
+    userStorageLimitBytes?: number;
   },
   owner: ArtifactOwner,
   input: {
@@ -188,7 +191,7 @@ export async function storeInboundAttachment(
 type ArtifactOwner = Pick<Actor, "spaceId" | "userId">;
 
 async function storeOwnedArtifact(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore; userStorageLimitBytes?: number },
   actor: ArtifactOwner,
   input: {
     botId: string;
@@ -204,6 +207,12 @@ async function storeOwnedArtifact(
   const { mimeType, bytes } = input;
   // An Office file keeps its type's own extension (attachmentStoredName).
   input = { ...input, name: attachmentStoredName(input.name, mimeType) };
+  await assertUserStorageAvailable(
+    deps.prisma,
+    actor.userId,
+    deps.userStorageLimitBytes,
+    bytes.byteLength,
+  );
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");

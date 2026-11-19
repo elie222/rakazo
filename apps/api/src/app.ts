@@ -886,7 +886,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       ...env.inboundEmail,
       storeAttachment: ({ spaceId, userId, ...input }) =>
         storeInboundAttachment(
-          { prisma, artifacts, maxUploadSizeBytes: env.maxUploadSizeBytes },
+          {
+            prisma,
+            artifacts,
+            maxUploadSizeBytes: env.maxUploadSizeBytes,
+            userStorageLimitBytes: env.userStorageLimitBytes,
+          },
           { spaceId, userId },
           input,
         ),

@@ -42,6 +42,7 @@ interface ComputerRow {
   homeStorageId: string | null;
   homeStorageKey: string | null;
   homeStorageRevision: string | null;
+  homeStorageBytes?: bigint | number | null;
   kind: string;
   updatedAt: Date;
   state?: string;
@@ -260,6 +261,8 @@ describe("ObjectAgentHomeStore", () => {
     expect(object!.bytes.includes(Buffer.from("todo.txt"))).toBe(false);
     expect(rows[0]!.homeStorageRevision).toBe(revision);
     expect(rows[0]!.homeStorageKey).toMatch(/^rkz1:/);
+    // The stored size is what the owner's storage limit counts.
+    expect(rows[0]!.homeStorageBytes).toBe(object!.bytes.byteLength);
   });
 
   it("excludes rebuildable content from a mounted Docker home without deleting it", async () => {

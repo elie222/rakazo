@@ -40,6 +40,7 @@ import {
   SIGNUPS_ENABLED_VALUES,
   signupsOpen,
   uploadSizeFromEnv,
+  userStorageLimitFromEnv,
 } from "@rakazo/core";
 import {
   MAX_SANDBOX_COMMAND_TIMEOUT_MS,
@@ -118,6 +119,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
+  /** USER_STORAGE_LIMIT_GB: the most a person's files may take; unset means no limit. */
+  userStorageLimitBytes: number | undefined;
   /** What one computer save may copy; the worker reads the same setting. */
   workspaceSaveLimits: WorkspaceExportLimits;
   maxAttachmentsPerMessage: number;
@@ -361,6 +364,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     creditCodes: parseCreditCodes(source.CREDIT_CODES),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    userStorageLimitBytes: userStorageLimitFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
     deploymentVoice: deploymentVoiceFromEnv(

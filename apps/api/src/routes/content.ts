@@ -7,7 +7,7 @@ import {
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
-import { IsolationError, LISTED_ARTIFACT, parseComputerMode } from "@rakazo/db";
+import { IsolationError, LISTED_ARTIFACT, parseComputerMode, userStorageUsedBytes } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
 import {
@@ -67,7 +67,11 @@ export function contentRoutes(ctx: RouterContext) {
         if (!botId) throw new IsolationError();
         try {
           return await createOwnedArtifact(
-            { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+            {
+              ...deps,
+              maxUploadSizeBytes: attachmentMaxBytes(deps.env),
+              userStorageLimitBytes: deps.env.userStorageLimitBytes,
+            },
             context.actor,
             { ...input, botId },
           );
@@ -143,6 +147,10 @@ export function contentRoutes(ctx: RouterContext) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
+      storage: authed.usage.storage.handler(async ({ context }) => ({
+        usedBytes: await userStorageUsedBytes(deps.prisma, context.actor.userId),
+        limitBytes: deps.env.userStorageLimitBytes ?? null,
+      })),
       limits: authed.usage.limits.handler(({ context }) =>
         readMemberPlanLimits(
           deps.prisma,

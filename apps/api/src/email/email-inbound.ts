@@ -12,6 +12,7 @@ import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import {
   AttachmentValidationError,
   INBOUND_ROUTINE_MAX,
+  StorageFullError,
   sanitizeMessagingLabel,
 } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
@@ -466,7 +467,8 @@ async function storeAttachments(
     } catch (error) {
       // A storage or database failure is temporary: fail the request so the relay retries.
       // Files already stored are found again by their nonces, never stored twice.
-      if (!(error instanceof AttachmentValidationError)) throw error;
+      if (!(error instanceof AttachmentValidationError || error instanceof StorageFullError))
+        throw error;
       if (file.inline) continue;
       getLogger().warn("email attachment was not stored", {
         reason: error instanceof Error ? error.message : String(error),

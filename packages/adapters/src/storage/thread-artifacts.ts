@@ -26,6 +26,7 @@ import {
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertUserStorageAvailable,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
   withTransactionRetry,
@@ -47,6 +48,8 @@ export async function attachWorkspaceFileToThread(
     maxUploadSizeBytes?: number;
     /** Signals the Space's artifacts once the file is attached, so open lists show it. */
     events?: Pick<ThreadEvents, "publishSpaceChange">;
+    /** Per-person storage limit in bytes; a file that does not fit is refused with StorageFullError. */
+    userStorageLimitBytes?: number;
   },
   input: {
     spaceId: string;
@@ -79,6 +82,13 @@ export async function attachWorkspaceFileToThread(
       `file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} attachment limit`,
     );
   }
+
+  await assertUserStorageAvailable(
+    deps.prisma,
+    input.userId,
+    deps.userStorageLimitBytes,
+    input.bytes.byteLength,
+  );
 
   const context = {
     operationId: input.operationId,

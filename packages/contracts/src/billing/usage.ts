@@ -139,6 +139,13 @@ export const PlanLimitsSchema = z.object({
 });
 export type PlanLimits = z.infer<typeof PlanLimitsSchema>;
 
+/** What a person's files take against the deployment's per-person limit; no limit means null. */
+export const StorageUsageSchema = z.object({
+  usedBytes: z.number().int().nonnegative(),
+  limitBytes: z.number().int().positive().nullable(),
+});
+export type StorageUsage = z.infer<typeof StorageUsageSchema>;
+
 /**
  * How used the subscription with the most room is. Each one is only as open as its fullest
  * allowance, so a nearly spent session on one plan does not read as the member being out.

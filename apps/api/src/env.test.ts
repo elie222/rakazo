@@ -125,6 +125,19 @@ describe("loadEnv", () => {
     );
   });
 
+  it("has no per-person storage limit unless configured, in GiB", () => {
+    expect(loadEnv(base).userStorageLimitBytes).toBeUndefined();
+    expect(loadEnv({ ...base, USER_STORAGE_LIMIT_GB: "15" }).userStorageLimitBytes).toBe(
+      15 * 1024 ** 3,
+    );
+  });
+
+  it.each(["0", "-1", "abc"])("rejects invalid per-person storage limit %s", (value) => {
+    expect(() => loadEnv({ ...base, USER_STORAGE_LIMIT_GB: value })).toThrow(
+      "USER_STORAGE_LIMIT_GB",
+    );
+  });
+
   it("keeps the ticket board off unless explicitly enabled", () => {
     expect(loadEnv(base).deploymentLabs).toEqual([]);
     for (const value of ["false", "1", ""])

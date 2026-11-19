@@ -22,6 +22,7 @@ import {
   userDevicesQuery,
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
+import { StorageUsage } from "../../components/billing/StorageUsage";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
@@ -471,6 +472,7 @@ export function SettingsOverlay({
                   {section === "usage" ? (
                     <>
                       <PlanUsage />
+                      <StorageUsage />
                       <UsageSettingsPanel panelRef={usageRef} />
                     </>
                   ) : null}

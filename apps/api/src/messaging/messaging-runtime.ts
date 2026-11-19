@@ -66,6 +66,7 @@ export async function startMessagingRuntime({
     prisma,
     artifacts,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    userStorageLimitBytes: env.userStorageLimitBytes,
   });
   const inboundDeps = {
     prisma,
@@ -208,6 +209,7 @@ export function createInboundAttachmentStores(deps: {
   prisma: PrismaClient;
   artifacts: ArtifactStore;
   maxUploadSizeBytes: number;
+  userStorageLimitBytes?: number;
 }): { direct: InboundAttachmentStore; teamChat: InboundAttachmentStore } {
   const downloadBudget = createDownloadBudget(DOWNLOAD_BUDGET_FILES * deps.maxUploadSizeBytes);
   const store =

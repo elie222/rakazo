@@ -20,6 +20,7 @@ import {
 } from "./payments.js";
 import {
   PlanLimitsSchema,
+  StorageUsageSchema,
   UsageBreakdownInputSchema,
   UsageBreakdownSchema,
   UsageRecordSchema,
@@ -135,6 +136,8 @@ export const billingRpc = {
     breakdown: oc.input(UsageBreakdownInputSchema).output(UsageBreakdownSchema),
     /** Subscription sign-ins whose allowance could be read; others are left out. */
     limits: oc.output(z.array(PlanLimitsSchema)),
+    /** The signed-in person's stored files against the per-person limit, when one is set. */
+    storage: oc.output(StorageUsageSchema),
   },
   /** The account's spending limit for payments its bots make. */
   spendingLimit: {
