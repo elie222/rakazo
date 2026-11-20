@@ -33,7 +33,10 @@ test("a running computer shows its CPU and memory use", async ({ page }, testInf
     "aria-valuenow",
     "23",
   );
-  await expect(load).toContainText("3.1/8 GB");
+  await expect(load).toContainText("3.1 of 8 GB");
+  await expect(page.getByTestId("computer-load-caption").first()).toHaveText(
+    "CPU 23%RAM 3.1 of 8 GB",
+  );
   await captureScreenshot(page, testInfo, "computer-load");
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });

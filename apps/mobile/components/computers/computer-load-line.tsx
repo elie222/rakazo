@@ -2,22 +2,23 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNow } from "@rakazo/chat-ui/hooks";
 import { COMPUTER_LOAD_HEARTBEAT_MS, computerLoadParts } from "@rakazo/core";
+import { typeScale } from "@rakazo/ui-tokens";
 import { useIsFocused } from "expo-router";
 import { useEffect } from "react";
 import { Text, View } from "react-native";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { useMobileTokens } from "../../lib/native/native";
+import { HEADER_TITLE_MAX_FONT_SCALE } from "../../lib/native/native-controls";
 import { useAppForeground } from "../../lib/platform/app-foreground";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 /**
- * The running computer's CPU and memory use as two meters, or nothing while there is no reading.
- * It reads on focus and on the server's `computerLoad` signal; the heartbeat only says someone is
- * looking, so the server keeps measuring.
+ * The running computer's CPU and memory use, or nothing while there is no reading (the server
+ * answers none for a computer that is not running). It reads on focus and on the server's
+ * `computerLoad` signal; the heartbeat only says someone is looking, so the server keeps measuring.
  */
-export function ComputerLoadLine({ botId }: { botId: string }) {
-  const { t } = useLingui();
+function useComputerLoad(botId: string) {
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const watching = focused && foreground;
@@ -31,12 +32,48 @@ export function ComputerLoadLine({ botId }: { botId: string }) {
   useEffect(() => {
     if (watching) watch.run(undefined);
   }, [beat, botId, watching]);
+  return load ? computerLoadParts(load) : undefined;
+}
+
+/** The load as two meters, on the computer screen. */
+export function ComputerLoadLine({ botId }: { botId: string }) {
+  const { t } = useLingui();
+  const load = useComputerLoad(botId);
   if (!load) return null;
-  const { cpu, memPercent, used, total } = computerLoadParts(load);
+  const { cpu, memPercent, used, total } = load;
   return (
     <View style={{ marginTop: 16, flexDirection: "row", gap: 16 }}>
       <LoadMeter label={t`CPU`} value={cpu} text={t`${ph({ cpu })}%`} />
-      <LoadMeter label={t`RAM`} value={memPercent} text={t`${ph({ used })}/${ph({ total })} GB`} />
+      <LoadMeter
+        label={t`RAM`}
+        value={memPercent}
+        text={t`${ph({ used })} of ${ph({ total })} GB`}
+      />
+    </View>
+  );
+}
+
+/** The load as one short line, under the bot's name in the chat header. */
+export function ComputerLoadCaption({ botId }: { botId: string }) {
+  const { t } = useLingui();
+  const tokens = useMobileTokens();
+  const load = useComputerLoad(botId);
+  if (!load) return null;
+  const { cpu, used, total } = load;
+  const style = {
+    ...typeScale.caption,
+    flexShrink: 1,
+    color: tokens.mutedForeground,
+    fontVariant: ["tabular-nums" as const],
+  };
+  return (
+    <View style={{ flexDirection: "row", gap: 8, minWidth: 0 }}>
+      <Text numberOfLines={1} maxFontSizeMultiplier={HEADER_TITLE_MAX_FONT_SCALE} style={style}>
+        {t`CPU ${ph({ cpu })}%`}
+      </Text>
+      <Text numberOfLines={1} maxFontSizeMultiplier={HEADER_TITLE_MAX_FONT_SCALE} style={style}>
+        {t`RAM ${ph({ used })} of ${ph({ total })} GB`}
+      </Text>
     </View>
   );
 }

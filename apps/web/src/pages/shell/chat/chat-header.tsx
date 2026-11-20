@@ -10,6 +10,7 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { ComputerLoadCaption } from "../computers/computer-load-line";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
@@ -95,6 +96,9 @@ export function ChatHeader({
                 ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Group`)
                 : active?.name}
             </span>
+            {!inGroup && active ? (
+              <ComputerLoadCaption botId={active.id} className="leading-tight" />
+            ) : null}
           </span>
         </Button>
       ) : (

@@ -21,7 +21,7 @@ vi.mock("../../../lib/query/query", () => ({
 }));
 vi.mock("../../../lib/query/space-rpc", () => ({ useSpaceRpc: () => ({}) }));
 
-import { ComputerLoadLine } from "./computer-load-line";
+import { ComputerLoadCaption, ComputerLoadLine } from "./computer-load-line";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -57,15 +57,15 @@ it("shows CPU and memory as meters", async () => {
   expect(meters.map((meter) => meter.getAttribute("aria-label"))).toEqual(["CPU", "RAM"]);
   expect(meters.map((meter) => meter.querySelector(".ms-auto")?.textContent)).toEqual([
     "23%",
-    "3.1/8 GB",
+    "3.1 of 8 GB",
   ]);
 });
 
 it("shows CPU and memory on one line in the header", async () => {
   state.data = { cpuPercent: 23, memUsedBytes: 3.1 * GIB, memTotalBytes: 8 * GIB };
-  await act(async () => root.render(<ComputerLoadLine botId="bot-1" compact />));
-  expect(container.querySelector('[data-testid="computer-load"]')?.textContent).toBe(
-    "CPU 23%RAM 3.1/8 GB",
+  await act(async () => root.render(<ComputerLoadCaption botId="bot-1" />));
+  expect(container.querySelector('[data-testid="computer-load-caption"]')?.textContent).toBe(
+    "CPU 23%RAM 3.1 of 8 GB",
   );
 });
 

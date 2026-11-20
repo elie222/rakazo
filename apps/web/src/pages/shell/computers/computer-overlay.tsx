@@ -20,7 +20,7 @@ import {
   desktopBridge,
   windowChromeKind,
 } from "../../../lib/platform/desktop";
-import { ComputerLoadLine } from "./computer-load-line";
+import { ComputerLoadCaption } from "./computer-load-line";
 import { ComputerReleaseActions } from "./computer-release-actions";
 import { DesktopKindEmptyState } from "./computer-view";
 
@@ -129,7 +129,9 @@ export function ComputerOverlay({
             ) : null}
           </div>
           <div className="flex items-center gap-3">
-            {computer?.loadAvailable ? <ComputerLoadLine botId={bot.id} compact /> : null}
+            {computer?.loadAvailable ? (
+              <ComputerLoadCaption botId={bot.id} className="hidden sm:flex" />
+            ) : null}
             {composerRunning ? (
               <Button
                 type="button"

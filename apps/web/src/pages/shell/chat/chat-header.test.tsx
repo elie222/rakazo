@@ -41,6 +41,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     DialogTitle: Plain,
   };
 });
+vi.mock("../computers/computer-load-line", () => ({ ComputerLoadCaption: () => null }));
 vi.mock("../../../components/IconTooltip", () => ({
   IconTooltip: ({ children }: { children: ReactNode }) => children,
 }));
