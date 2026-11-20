@@ -12,13 +12,12 @@ import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 /**
- * The running computer's CPU and memory use on one line, or nothing while there is no reading.
+ * The running computer's CPU and memory use as two meters, or nothing while there is no reading.
  * It reads on focus and on the server's `computerLoad` signal; the heartbeat only says someone is
  * looking, so the server keeps measuring.
  */
 export function ComputerLoadLine({ botId }: { botId: string }) {
   const { t } = useLingui();
-  const tokens = useMobileTokens();
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const watching = focused && foreground;
@@ -33,13 +32,45 @@ export function ComputerLoadLine({ botId }: { botId: string }) {
     if (watching) watch.run(undefined);
   }, [beat, botId, watching]);
   if (!load) return null;
-  const { cpu, used, total } = computerLoadParts(load);
+  const { cpu, memPercent, used, total } = computerLoadParts(load);
   return (
-    <View style={{ marginTop: 16, flexDirection: "row", flexWrap: "wrap", columnGap: 12 }}>
-      <Text style={{ color: tokens.mutedForeground }}>{t`CPU ${ph({ cpu })}%`}</Text>
-      <Text style={{ color: tokens.mutedForeground }}>
-        {t`RAM ${ph({ used })}/${ph({ total })} GB`}
-      </Text>
+    <View style={{ marginTop: 16, flexDirection: "row", gap: 16 }}>
+      <LoadMeter label={t`CPU`} value={cpu} text={t`${ph({ cpu })}%`} />
+      <LoadMeter label={t`RAM`} value={memPercent} text={t`${ph({ used })}/${ph({ total })} GB`} />
+    </View>
+  );
+}
+
+function LoadMeter({ label, value, text }: { label: string; value: number; text: string }) {
+  const tokens = useMobileTokens();
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityValue={{ min: 0, max: 100, now: value, text }}
+      style={{ flex: 1, minWidth: 0, gap: 6 }}
+    >
+      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+        <Text style={{ color: tokens.mutedForeground }}>{label}</Text>
+        <Text
+          numberOfLines={1}
+          style={{ color: tokens.foreground, fontWeight: "500", fontVariant: ["tabular-nums"] }}
+        >
+          {text}
+        </Text>
+      </View>
+      <View
+        style={{ height: 4, borderRadius: 2, overflow: "hidden", backgroundColor: tokens.muted }}
+      >
+        <View
+          style={{
+            width: `${Math.min(100, Math.max(0, value))}%`,
+            height: "100%",
+            backgroundColor: tokens.primary,
+          }}
+        />
+      </View>
     </View>
   );
 }

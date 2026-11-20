@@ -49,9 +49,21 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("shows CPU and memory on one line", async () => {
+it("shows CPU and memory as meters", async () => {
   state.data = { cpuPercent: 23, memUsedBytes: 3.1 * GIB, memTotalBytes: 8 * GIB };
   await render();
+  const meters = [...container.querySelectorAll('[role="progressbar"]')];
+  expect(meters.map((meter) => meter.getAttribute("aria-valuenow"))).toEqual(["23", "39"]);
+  expect(meters.map((meter) => meter.getAttribute("aria-label"))).toEqual(["CPU", "RAM"]);
+  expect(meters.map((meter) => meter.querySelector(".ms-auto")?.textContent)).toEqual([
+    "23%",
+    "3.1/8 GB",
+  ]);
+});
+
+it("shows CPU and memory on one line in the header", async () => {
+  state.data = { cpuPercent: 23, memUsedBytes: 3.1 * GIB, memTotalBytes: 8 * GIB };
+  await act(async () => root.render(<ComputerLoadLine botId="bot-1" compact />));
   expect(container.querySelector('[data-testid="computer-load"]')?.textContent).toBe(
     "CPU 23%RAM 3.1/8 GB",
   );

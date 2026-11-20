@@ -11,9 +11,11 @@ export function computerLoadParts(load: {
   cpuPercent: number;
   memUsedBytes: number;
   memTotalBytes: number;
-}): { cpu: number; used: string; total: string } {
+}): { cpu: number; memPercent: number; used: string; total: string } {
   return {
     cpu: load.cpuPercent,
+    memPercent:
+      load.memTotalBytes > 0 ? Math.round((load.memUsedBytes / load.memTotalBytes) * 100) : 0,
     used: gigabytes(load.memUsedBytes),
     total: gigabytes(load.memTotalBytes),
   };
