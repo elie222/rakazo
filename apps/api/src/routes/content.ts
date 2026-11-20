@@ -23,6 +23,7 @@ import { querySpaceSearch } from "../content/search.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import { loadAllMessages } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
+import { buildStorageBreakdown } from "./storage-breakdown.js";
 
 const EXPORT_MESSAGE_PAGE_SIZE = 500;
 
@@ -151,6 +152,21 @@ export function contentRoutes(ctx: RouterContext) {
         usedBytes: await userStorageUsedBytes(deps.prisma, context.actor.userId),
         limitBytes: deps.env.userStorageLimitBytes ?? null,
       })),
+      storageBreakdown: authed.usage.storageBreakdown.handler(async ({ context }) => {
+        const { spaceId, userId } = context.actor;
+        const [rows, home, bots] = await Promise.all([
+          deps.prisma.artifact.findMany({
+            where: { spaceId, userId },
+            select: { id: true, rootArtifactId: true, name: true, size: true, botId: true },
+          }),
+          deps.prisma.computer.aggregate({
+            where: { spaceId, userId },
+            _sum: { homeStorageBytes: true },
+          }),
+          deps.prisma.bot.findMany({ where: { spaceId }, select: { id: true, name: true } }),
+        ]);
+        return buildStorageBreakdown(rows, bots, Number(home._sum.homeStorageBytes ?? 0n));
+      }),
       limits: authed.usage.limits.handler(({ context }) =>
         readMemberPlanLimits(
           deps.prisma,

@@ -1,14 +1,18 @@
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { formatFileSize } from "@rakazo/core";
-import { Progress } from "@rakazo/ui-web";
+import { Button, Progress } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { useSpaceQueries } from "../../lib/query/query";
+import { useState } from "react";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { errorText } from "../../lib/query/user-error";
+import { ConfirmDialog } from "../ConfirmDialog";
 
 /** Settings > Usage: what the person's files take of the server's per-person limit. */
 export function StorageUsage() {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const { data } = useQuery({ ...queries.usage.storage.queryOptions(), staleTime: 60_000 });
+  const [managing, setManaging] = useState(false);
   // Only servers that set a limit show it.
   if (!data?.limitBytes) return null;
   const used = formatFileSize(data.usedBytes);
@@ -32,6 +36,128 @@ export function StorageUsage() {
             : "mt-2 [&_[data-slot=progress-indicator]]:bg-link"
         }
       />
+      <Button
+        variant="outline"
+        size="sm"
+        className="mt-3"
+        aria-expanded={managing}
+        onClick={() => setManaging((open) => !open)}
+      >
+        {managing ? <Trans>Hide details</Trans> : <Trans>Manage storage</Trans>}
+      </Button>
+      {managing ? <StorageManager /> : null}
+    </div>
+  );
+}
+
+/** What uses the space in this Space, largest first, with a confirmed delete for each file. */
+function StorageManager() {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const { data, error } = useQuery(queries.usage.storageBreakdown.queryOptions());
+  const [pending, setPending] = useState<{ id: string; name: string; versions: number } | null>(
+    null,
+  );
+  const remove = useSave({
+    save: async (file: { id: string }, rpc) => {
+      await rpc.artifacts.remove({ artifactId: file.id });
+    },
+    stale: [
+      queries.usage.storageBreakdown.key(),
+      queries.usage.storage.key(),
+      queries.artifacts.listSpace.key(),
+    ],
+    onSaved: () => setPending(null),
+  });
+  if (error && !data) {
+    return (
+      <p className="mt-3 text-body-sm text-destructive">
+        {errorText(error, t`Could not load storage details.`)}
+      </p>
+    );
+  }
+  if (!data) return null;
+  const botName = (id: string | null) =>
+    data.bots.find((bot) => bot.botId === id)?.name ?? t`Deleted bot`;
+  return (
+    <div data-testid="storage-manager" className="mt-4 space-y-4">
+      <section>
+        <h3 className="text-body-sm font-medium text-foreground">
+          <Trans>By bot</Trans>
+        </h3>
+        <ul className="mt-1 space-y-1 text-body-sm">
+          {data.bots.map((bot) => (
+            <li key={bot.botId ?? "none"} className="flex justify-between gap-3">
+              <span className="min-w-0 truncate">{bot.name ?? t`Deleted bot`}</span>
+              <span className="tabular-nums text-muted-foreground">
+                {formatFileSize(bot.bytes)} · {t`${bot.files} files`}
+              </span>
+            </li>
+          ))}
+          <li className="flex justify-between gap-3">
+            <span>
+              <Trans>Computer files and browser data</Trans>
+            </span>
+            <span className="tabular-nums text-muted-foreground">
+              {formatFileSize(data.homeBytes)}
+            </span>
+          </li>
+        </ul>
+      </section>
+      <section>
+        <h3 className="text-body-sm font-medium text-foreground">
+          <Trans>Largest files</Trans>
+        </h3>
+        {data.files.length === 0 ? (
+          <p className="mt-1 text-body-sm text-muted-foreground">
+            <Trans>No files yet.</Trans>
+          </p>
+        ) : (
+          <ul className="mt-1 space-y-1">
+            {data.files.map((file) => (
+              <li key={file.id} className="flex items-center justify-between gap-3 text-body-sm">
+                <span className="min-w-0 truncate">
+                  {file.name}
+                  <span className="text-muted-foreground"> · {botName(file.botId)}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="tabular-nums text-muted-foreground">
+                    {formatFileSize(file.bytes)}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t`Delete ${file.name}`}
+                    onClick={() => setPending(file)}
+                  >
+                    <Trans>Delete</Trans>
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {pending ? (
+        <ConfirmDialog
+          onCancel={() => {
+            setPending(null);
+            remove.reset();
+          }}
+          title={<Trans>Delete \"{pending.name}\"?</Trans>}
+          description={
+            pending.versions > 1 ? (
+              <Trans>This deletes all {pending.versions} versions. This can't be undone.</Trans>
+            ) : (
+              <Trans>This can't be undone.</Trans>
+            )
+          }
+          error={remove.error ? errorText(remove.error, t`Could not delete this file.`) : null}
+          busy={remove.pending}
+          onConfirm={() => remove.run(pending)}
+          confirmLabel={remove.pending ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
+        />
+      ) : null}
     </div>
   );
 }

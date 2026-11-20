@@ -146,6 +146,30 @@ export const StorageUsageSchema = z.object({
 });
 export type StorageUsage = z.infer<typeof StorageUsageSchema>;
 
+/** What takes the space in the current Space: files by bot, the biggest file families, and the computer's home. */
+export const StorageBreakdownSchema = z.object({
+  homeBytes: z.number().int().nonnegative(),
+  bots: z.array(
+    z.object({
+      botId: z.string().nullable(),
+      name: z.string().nullable(),
+      bytes: z.number().int().nonnegative(),
+      files: z.number().int().nonnegative(),
+    }),
+  ),
+  /** Largest first, capped. `id` is the family id that `artifacts.remove` takes. */
+  files: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      botId: z.string().nullable(),
+      bytes: z.number().int().nonnegative(),
+      versions: z.number().int().positive(),
+    }),
+  ),
+});
+export type StorageBreakdown = z.infer<typeof StorageBreakdownSchema>;
+
 /**
  * How used the subscription with the most room is. Each one is only as open as its fullest
  * allowance, so a nearly spent session on one plan does not read as the member being out.
