@@ -12,6 +12,7 @@ import {
   displayBotWorkspacePath,
   endTeachingWithLease,
   ensureComputerWorkspaceLayout,
+  freshLoad,
   isSandboxGoneError,
   ObjectAgentHomeStore,
   provisionComputer,
@@ -21,6 +22,7 @@ import {
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
+  sampleComputerLoad,
   sandboxKindCapabilities,
   scheduleComputerSleep,
   screenLeaseIdForRun,
@@ -47,7 +49,7 @@ import {
   parseComputerMode,
   recordComputerRunEnd,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   acquireBootLease,
   answerComputerRequest,
@@ -367,6 +369,33 @@ export function computerRoutes(ctx: RouterContext) {
         });
         if (dismissed.count > 0)
           await deps.events.publishSpaceChange?.(context.actor.spaceId, "computerUpdates");
+        return { ok: true as const };
+      }),
+      load: authed.computer.load.handler(async ({ context, input }) => {
+        const computer = (await repos.getBot(context.actor, input.botId)).computer;
+        if (computer?.state !== "running") return null;
+        const stored = await deps.prisma.computerLoad.findUnique({
+          where: { computerId: computer.id },
+        });
+        return (stored && freshLoad(stored)) ?? null;
+      }),
+      watchLoad: authed.computer.watchLoad.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        const computer = bot.computer;
+        if (computer?.state === "running" && computer.providerRef) {
+          // The reading takes a second or more, so the heartbeat is answered first; open clients
+          // are told to read it once it is stored.
+          void bestEffort(
+            "computer load sample",
+            sampleComputerLoad(
+              deps,
+              computer,
+              computerContext(context.actor, bot.id, `load:${randomUUID()}`),
+            ).then(async (stored) => {
+              if (stored) await deps.events.publishSpaceChange?.(computer.spaceId, "computerLoad");
+            }),
+          );
+        }
         return { ok: true as const };
       }),
       dismissDiskWarning: authed.computer.dismissDiskWarning.handler(async ({ context, input }) => {

@@ -2,6 +2,7 @@ import {
   DISK_WARNING_PERCENT,
   diskUsedPercent,
   holdsUserControl,
+  runsLinuxCommands,
   sandboxKindCapabilities,
 } from "@rakazo/adapters";
 import type { ComputerStatus } from "@rakazo/contracts";
@@ -136,5 +137,6 @@ export function toComputerStatus(
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),
+    ...(state === "running" && runsLinuxCommands(kind) ? { loadAvailable: true } : {}),
   };
 }

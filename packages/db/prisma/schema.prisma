@@ -2315,6 +2315,7 @@ model Computer {
   updatedAt               DateTime                 @updatedAt
   bots                    Bot[]
   executionLeases         ComputerExecutionLease[]
+  load                    ComputerLoad?
   maintenanceId           String?
   updates                 ComputerUpdate[]
   homeDeletionNotice      HomeDeletionNotice?
@@ -2388,6 +2389,19 @@ model ComputerRun {
   @@index([spaceId, userId, startedAt])
   // computer_runs_open_idx (open runs by computer) is raw SQL: Prisma cannot express partial indexes.
   @@map("computer_runs")
+}
+
+/// The computer's latest CPU and memory reading. Its own row, so a reading every few seconds never
+/// touches the computer row, whose `updatedAt` fences sleep.
+model ComputerLoad {
+  computerId    String   @id
+  computer      Computer @relation(fields: [computerId], references: [id], onDelete: Cascade)
+  cpuPercent    Int
+  memUsedBytes  BigInt
+  memTotalBytes BigInt
+  sampledAt     DateTime
+
+  @@map("computer_loads")
 }
 
 model ComputerExecutionLease {
