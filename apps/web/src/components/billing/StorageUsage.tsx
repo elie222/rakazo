@@ -55,7 +55,7 @@ function StorageManager() {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const { data, error } = useQuery(queries.usage.storageBreakdown.queryOptions());
-  const [pending, setPending] = useState<{ id: string; name: string; versions: number } | null>(
+  const [toDelete, setToDelete] = useState<{ id: string; name: string; versions: number } | null>(
     null,
   );
   const remove = useSave({
@@ -67,7 +67,7 @@ function StorageManager() {
       queries.usage.storage.key(),
       queries.artifacts.listSpace.key(),
     ],
-    onSaved: () => setPending(null),
+    onSaved: () => setToDelete(null),
   });
   if (error && !data) {
     return (
@@ -89,8 +89,9 @@ function StorageManager() {
           {data.bots.map((bot) => (
             <li key={bot.botId ?? "none"} className="flex justify-between gap-3">
               <span className="min-w-0 truncate">{bot.name ?? t`Deleted bot`}</span>
-              <span className="tabular-nums text-muted-foreground">
-                {formatFileSize(bot.bytes)} · {t`${bot.files} files`}
+              <span className="flex shrink-0 gap-2 tabular-nums text-muted-foreground">
+                <span>{formatFileSize(bot.bytes)}</span>
+                <span>{t`${bot.files} files`}</span>
               </span>
             </li>
           ))}
@@ -116,9 +117,9 @@ function StorageManager() {
           <ul className="mt-1 space-y-1">
             {data.files.map((file) => (
               <li key={file.id} className="flex items-center justify-between gap-3 text-body-sm">
-                <span className="min-w-0 truncate">
-                  {file.name}
-                  <span className="text-muted-foreground"> · {botName(file.botId)}</span>
+                <span className="flex min-w-0 gap-2">
+                  <span className="truncate">{file.name}</span>
+                  <span className="shrink-0 text-muted-foreground">{botName(file.botId)}</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <span className="tabular-nums text-muted-foreground">
@@ -128,7 +129,7 @@ function StorageManager() {
                     variant="ghost"
                     size="sm"
                     aria-label={t`Delete ${file.name}`}
-                    onClick={() => setPending(file)}
+                    onClick={() => setToDelete(file)}
                   >
                     <Trans>Delete</Trans>
                   </Button>
@@ -138,23 +139,23 @@ function StorageManager() {
           </ul>
         )}
       </section>
-      {pending ? (
+      {toDelete ? (
         <ConfirmDialog
           onCancel={() => {
-            setPending(null);
+            setToDelete(null);
             remove.reset();
           }}
-          title={<Trans>Delete \"{pending.name}\"?</Trans>}
+          title={<Trans>Delete \"{toDelete.name}\"?</Trans>}
           description={
-            pending.versions > 1 ? (
-              <Trans>This deletes all {pending.versions} versions. This can't be undone.</Trans>
+            toDelete.versions > 1 ? (
+              <Trans>This deletes all {toDelete.versions} versions. This can't be undone.</Trans>
             ) : (
               <Trans>This can't be undone.</Trans>
             )
           }
           error={remove.error ? errorText(remove.error, t`Could not delete this file.`) : null}
           busy={remove.pending}
-          onConfirm={() => remove.run(pending)}
+          onConfirm={() => remove.run(toDelete)}
           confirmLabel={remove.pending ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
         />
       ) : null}
