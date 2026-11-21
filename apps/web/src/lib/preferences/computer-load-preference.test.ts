@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { normalizeComputerLoadVisible } from "./computer-load-preference";
 
 describe("normalizeComputerLoadVisible", () => {
-  it("shows the load unless the saved value is off", () => {
-    expect(normalizeComputerLoadVisible(null)).toBe(true);
-    expect(normalizeComputerLoadVisible("on")).toBe(true);
-    expect(normalizeComputerLoadVisible("junk")).toBe(true);
+  it("hides the load unless the saved value is on", () => {
+    expect(normalizeComputerLoadVisible(null)).toBe(false);
     expect(normalizeComputerLoadVisible("off")).toBe(false);
-    expect(normalizeComputerLoadVisible(" OFF ")).toBe(false);
+    expect(normalizeComputerLoadVisible("junk")).toBe(false);
+    expect(normalizeComputerLoadVisible("on")).toBe(true);
+    expect(normalizeComputerLoadVisible(" ON ")).toBe(true);
   });
 });

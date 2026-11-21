@@ -2,9 +2,9 @@ import { createStoredPreference } from "./stored-preference";
 
 export const COMPUTER_LOAD_STORAGE_KEY = "rakazo.showComputerLoad";
 
-/** Shown unless the person saved "off": the load is already visible today, so it stays on by default. */
+/** Hidden unless the person saved "on" (Vincent: off by default). */
 export function normalizeComputerLoadVisible(raw: string | null | undefined): boolean {
-  return raw?.trim().toLowerCase() !== "off";
+  return raw?.trim().toLowerCase() === "on";
 }
 
 export const computerLoadPreference = createStoredPreference({
