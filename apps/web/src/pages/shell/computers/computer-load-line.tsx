@@ -4,6 +4,7 @@ import { COMPUTER_LOAD_HEARTBEAT_MS, computerLoadParts } from "@rakazo/core";
 import { cn, Progress } from "@rakazo/ui-web";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { computerLoadPreference } from "../../../lib/preferences/computer-load-preference";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
 
@@ -26,6 +27,11 @@ function useComputerLoad(botId: string) {
 
 /** The load as two meters, under the computer's preview. */
 export function ComputerLoadLine({ botId }: { botId: string }) {
+  if (!computerLoadPreference.use()) return null;
+  return <ComputerLoadMeters botId={botId} />;
+}
+
+function ComputerLoadMeters({ botId }: { botId: string }) {
   const load = useComputerLoad(botId);
   if (!load) return null;
   return (
@@ -42,6 +48,11 @@ export function ComputerLoadLine({ botId }: { botId: string }) {
 
 /** The load as one short line, for the chat header and the full-window computer. */
 export function ComputerLoadCaption({ botId, className }: { botId: string; className?: string }) {
+  if (!computerLoadPreference.use()) return null;
+  return <ComputerLoadText botId={botId} className={className} />;
+}
+
+function ComputerLoadText({ botId, className }: { botId: string; className?: string }) {
   const load = useComputerLoad(botId);
   if (!load) return null;
   return (

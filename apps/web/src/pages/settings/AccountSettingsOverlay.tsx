@@ -64,6 +64,7 @@ import {
   deviceChatPreferences,
   useChatPreferences,
 } from "../../lib/preferences/chat-preferences";
+import { computerLoadPreference } from "../../lib/preferences/computer-load-preference";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
@@ -151,6 +152,7 @@ export function GeneralSettingsPanels({
   const botStyleLabelId = useId();
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
+  const showComputerLoad = computerLoadPreference.use();
   const loadRemoteImages = remoteImagesPreference.use();
   const timezoneId = useId();
   const showPassword = Boolean(
@@ -459,6 +461,12 @@ export function GeneralSettingsPanels({
           data-testid="tool-activity-toggle"
           checked={showToolActivity}
           onCheckedChange={(checked) => toolActivityPreference.set(checked)}
+        />
+        <SettingsSwitchRow
+          label={<Trans>Show computer CPU and memory load</Trans>}
+          data-testid="computer-load-toggle"
+          checked={showComputerLoad}
+          onCheckedChange={(checked) => computerLoadPreference.set(checked)}
         />
         <SettingsSwitchRow
           label={<Trans>Load web images automatically</Trans>}
