@@ -39,6 +39,7 @@ import {
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
   shouldSkipPortableWorkspaceFile,
+  TEAM_HOME_SAVE_INTERVAL_MS,
   teamBrowserProfileName,
   WORKSPACE_SAVE_LIMITS,
 } from "./computer-workspace.js";
@@ -386,6 +387,9 @@ describe("Team run checkpoints", () => {
       prisma: {
         computer: {
           updateMany,
+          findUnique: async () => ({
+            homeRevisionAt: new Date(Date.now() - TEAM_HOME_SAVE_INTERVAL_MS - 1000),
+          }),
           findFirst: async () => ({ state: "running", restorePending: false, screenGeneration: 0 }),
         },
       },
@@ -402,6 +406,30 @@ describe("Team run checkpoints", () => {
       where: { id: "team" },
       data: { homeRevision: revision, homeRevisionAt: expect.any(Date) },
     });
+  });
+
+  it("leaves a mounted team home saved within the interval to the next save", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-mounted-recent-"));
+    roots.push(root);
+    const updateMany = vi.fn();
+    const deps = {
+      home: new LocalAgentHomeStore(root),
+      sandbox: { hasMountedHome: async () => true, exportWorkspace: vi.fn() },
+      prisma: {
+        computer: {
+          updateMany,
+          findUnique: async () => ({ homeRevisionAt: new Date(Date.now() - 60_000) }),
+        },
+      },
+    };
+    const revision = await checkpointRunComputerWorkspace(
+      deps as never,
+      { id: "team", homeKey: "team", scope: "team", spaceId: "space" },
+      { id: "pod", providerRef: "pod", kind: "kubernetes", botId: "team" },
+      context,
+    );
+    expect(revision).toBeUndefined();
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("defers a remote export when another run prevents an exclusive checkpoint", async () => {

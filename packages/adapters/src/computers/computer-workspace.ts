@@ -490,6 +490,17 @@ async function freeDisk(directory: string) {
   return Number(disk.bavail) * Number(disk.bsize) - SAVE_DISK_RESERVE_BYTES;
 }
 
+/** How often a run's end saves a Team computer whose home is the server's copy; idle sleep always saves. */
+export const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
+
+async function savedWithin(prisma: PrismaClient, computerId: string, intervalMs: number) {
+  const saved = await prisma.computer.findUnique({
+    where: { id: computerId },
+    select: { homeRevisionAt: true },
+  });
+  return saved?.homeRevisionAt != null && Date.now() - saved.homeRevisionAt.getTime() < intervalMs;
+}
+
 /** Remote exports quiesce browsers, so a run must not checkpoint while peers are driving them. */
 export async function checkpointRunComputerWorkspace(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
@@ -497,11 +508,15 @@ export async function checkpointRunComputerWorkspace(
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<string | undefined> {
+  if (computerRecord.scope !== "team")
+    return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   if (
-    computerRecord.scope !== "team" ||
     sandboxKindCapabilities(computer.kind).serverHomeMount === "always" ||
     (await homeIsMounted(deps.home, deps.sandbox, computer, context))
   ) {
+    // The bots work in the server's own copy, so a stored one is only a backup. Every bot's run
+    // ends with a save, and repacking a large shared home that often holds up each finishing run.
+    if (await savedWithin(deps.prisma, computerRecord.id, TEAM_HOME_SAVE_INTERVAL_MS)) return;
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   }
   const now = new Date();
