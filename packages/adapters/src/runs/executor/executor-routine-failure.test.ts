@@ -201,6 +201,7 @@ async function failRun(scenario: Scenario) {
     userModelPreference: { findFirst: vi.fn(async () => null) },
     spaceSettingOverride: { findUnique: vi.fn(async () => null) },
     aiDataDecline: { findMany: vi.fn(async () => []) },
+    userVoicePreference: { findFirst: async () => null },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
         where.role !== "main"

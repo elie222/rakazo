@@ -443,6 +443,8 @@ export function userTurnInstructions(parts: {
   offeredFleetTools?: readonly string[];
   /** The run can set its own follow-ups (see followUpsOffered). */
   followUpsOffered?: boolean;
+  /** The run was offered voice_message: the person has a voice to speak with. */
+  voiceMessagesOffered?: boolean;
   /** Whether this turn may start a background helper (only in the bot's own app chat). */
   backgroundHelpersAllowed?: boolean;
   userComputer?: UserComputerState;
@@ -511,6 +513,9 @@ export function userTurnInstructions(parts: {
       "show_products",
       "Use show_products to present a set of items the person can compare or buy, with their photos, prices and links.",
     ),
+    parts.voiceMessagesOffered
+      ? "voice_message speaks text in the person's chosen voice and attaches the recording, which also reaches them in a messaging app. Use it whenever they ask for a voice message, audio, a recording, or to hear your answer, instead of saying you cannot; this holds even if an earlier reply in this chat said you could not send audio. Write the spoken text short and natural, and add a written line only when it helps."
+      : undefined,
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "save_page",
