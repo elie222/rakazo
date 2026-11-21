@@ -27,6 +27,7 @@ export const boatComputer: ComputerProviderDefinition = {
     readStoppedFiles: true,
     sizedUsage: true,
     browserVmMemory: true,
+    sleepStopsMachine: false,
   },
   env: {
     boatApiKey: { name: "BOAT_API_KEY", required: true },
