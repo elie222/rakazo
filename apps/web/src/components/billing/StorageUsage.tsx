@@ -85,6 +85,9 @@ function StorageManager() {
         <h3 className="text-body-sm font-medium text-foreground">
           <Trans>By bot</Trans>
         </h3>
+        <p className="text-body-sm text-muted-foreground">
+          <Trans>Totals only. Delete files under Largest files.</Trans>
+        </p>
         <ul className="mt-1 space-y-1 text-body-sm">
           {data.bots.map((bot) => (
             <li key={bot.botId ?? "none"} className="flex justify-between gap-3">
@@ -95,14 +98,19 @@ function StorageManager() {
               </span>
             </li>
           ))}
-          <li className="flex justify-between gap-3">
-            <span>
-              <Trans>Computer files and browser data</Trans>
-            </span>
-            <span className="tabular-nums text-muted-foreground">
-              {formatFileSize(data.homeBytes)}
-            </span>
-          </li>
+          {data.homeBytes > 0 ? (
+            <li className="flex justify-between gap-3">
+              <span className="min-w-0">
+                <Trans>Computer files and browser data</Trans>
+                <span className="block text-muted-foreground">
+                  <Trans>Can't be deleted here</Trans>
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {formatFileSize(data.homeBytes)}
+              </span>
+            </li>
+          ) : null}
         </ul>
       </section>
       <section>
