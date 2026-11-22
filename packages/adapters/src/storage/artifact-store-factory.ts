@@ -16,6 +16,7 @@ import {
   openArtifact,
   sealArtifact,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import {
   MEETING_TRANSCRIPT_STORAGE_PREFIX,
   meetingTranscriptText,
@@ -108,7 +109,10 @@ export class ObjectArtifactStore implements ArtifactStore {
         try {
           await storage.put(this.key(id, context.spaceId), sealArtifact(key, id, measured()));
         } catch (error) {
-          await storage.delete([this.key(id, context.spaceId)]).catch(() => undefined);
+          await bestEffort(
+            "delete unfinished upload",
+            storage.delete([this.key(id, context.spaceId)]),
+          );
           throw error;
         }
         await storage.delete([staged]);
