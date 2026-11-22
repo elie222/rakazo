@@ -1,12 +1,14 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import type {
   AdapterContext,
   ArtifactPut,
   ArtifactStore,
+  DirectArtifactUpload,
   ObjectStorage,
 } from "@rakazo/adapter-kit";
+import { DirectUploadError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import {
   ContentDecryptionError,
@@ -24,6 +26,11 @@ import { LocalArtifactStore } from "./artifacts.js";
 import { createObjectStorage } from "./create-object-storage.js";
 
 const OBJECT_ID = /^object:([0-9a-f-]{36})$/;
+const UPLOAD_ID = /^[0-9a-f-]{36}$/;
+/** How long a browser has to send a file after asking for its address. */
+const UPLOAD_WINDOW_SECONDS = 60 * 60;
+/** The most a direct upload may hold: 200 MiB. */
+export const DIRECT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024;
 
 /** Object contents are always sealed, even when plaintext database writes are enabled. */
 export class ObjectArtifactStore implements ArtifactStore {
@@ -38,6 +45,75 @@ export class ObjectArtifactStore implements ArtifactStore {
       contractVersion: "1",
       adapterVersion: "0.1.0",
       capabilities: { stream: true },
+    };
+  }
+
+  /** Present only when the storage backend can sign uploads. */
+  get directUpload(): DirectArtifactUpload | undefined {
+    const storage = this.storage;
+    if (!storage.signUpload) return undefined;
+    const signUpload = storage.signUpload.bind(storage);
+    const stagingKey = (uploadId: string, context: AdapterContext) => {
+      if (!UPLOAD_ID.test(uploadId)) throw new DirectUploadError("Unknown upload");
+      for (const part of [context.spaceId, context.userId])
+        if (!part || part.includes("/") || part.includes("\\"))
+          throw new Error("Invalid upload storage key");
+      // Scoped to the person, so nobody else can finish an upload they did not start.
+      return `uploads/${context.spaceId}/${context.userId}/${uploadId}`;
+    };
+    return {
+      maxBytes: DIRECT_UPLOAD_MAX_BYTES,
+      begin: async (input, context) => {
+        context.signal.throwIfAborted();
+        if (
+          !Number.isSafeInteger(input.size) ||
+          input.size <= 0 ||
+          input.size > DIRECT_UPLOAD_MAX_BYTES
+        )
+          throw new DirectUploadError("File size is outside the allowed range");
+        const uploadId = randomUUID();
+        const signed = await signUpload(stagingKey(uploadId, context), {
+          size: input.size,
+          contentType: input.mimeType,
+          expiresInSeconds: UPLOAD_WINDOW_SECONDS,
+        });
+        return {
+          uploadId,
+          ...signed,
+          expiresAt: new Date(Date.now() + UPLOAD_WINDOW_SECONDS * 1000).toISOString(),
+        };
+      },
+      finish: async (uploadId, context, options) => {
+        context.signal.throwIfAborted();
+        const staged = stagingKey(uploadId, context);
+        const info = await storage.stat(staged);
+        if (!info) throw new DirectUploadError("The file did not arrive. Try uploading it again.");
+        const limit = Math.min(options.maxBytes, DIRECT_UPLOAD_MAX_BYTES);
+        if (info.size === 0 || info.size > limit) {
+          await storage.delete([staged]);
+          throw new DirectUploadError("The uploaded file is empty or too large");
+        }
+        const id = `object:${randomUUID()}`;
+        const key = await this.keys.current(context.spaceId);
+        const hash = createHash("sha256");
+        let size = 0;
+        // Read once, sealed as it streams: a large file is never held in memory whole.
+        async function* measured() {
+          for await (const chunk of storage.get(staged)) {
+            size += chunk.byteLength;
+            hash.update(chunk);
+            yield chunk;
+          }
+        }
+        try {
+          await storage.put(this.key(id, context.spaceId), sealArtifact(key, id, measured()));
+        } catch (error) {
+          await storage.delete([this.key(id, context.spaceId)]).catch(() => undefined);
+          throw error;
+        }
+        await storage.delete([staged]);
+        return { id, size, sha256: hash.digest("hex") };
+      },
     };
   }
 
@@ -90,6 +166,9 @@ export class DeploymentArtifactStore implements ArtifactStore {
   ) {}
   describe() {
     return (this.object ?? this.local).describe();
+  }
+  get directUpload() {
+    return this.object?.directUpload;
   }
   put(artifact: ArtifactPut, context: AdapterContext) {
     return (this.object ?? this.local).put(artifact, context);

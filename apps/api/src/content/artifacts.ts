@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore, MessagingInboundAttachment } from "@rakazo/adapter-kit";
-import { createAdapterContext } from "@rakazo/adapter-kit";
+import { createAdapterContext, DirectUploadError } from "@rakazo/adapter-kit";
 import { inboundAttachmentMimeType, inboundAttachmentRefusal } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import {
@@ -65,6 +65,73 @@ export async function createOwnedArtifact(
   validateAttachmentMimeType(mimeType);
   const bytes = decodeAttachmentBase64(input.contentBase64, deps.maxUploadSizeBytes);
   return storeOwnedArtifact(deps, actor, { ...input, mimeType, bytes });
+}
+
+/** An address a browser can send one large file to, when the deployment takes direct uploads. */
+export async function beginDirectUpload(
+  deps: { artifacts: ArtifactStore },
+  actor: Actor,
+  input: { botId: string; name: string; mimeType: string; size: number },
+) {
+  const direct = deps.artifacts.directUpload;
+  if (!direct)
+    throw new AttachmentValidationError("Large file uploads are not set up on this server");
+  const mimeType = directUploadMimeType(input);
+  try {
+    return await direct.begin(
+      { size: input.size, mimeType },
+      createAdapterContext(actor, input.botId, `artifact-upload:${input.botId}`),
+    );
+  } catch (error) {
+    if (error instanceof DirectUploadError) throw new AttachmentValidationError(error.message);
+    throw error;
+  }
+}
+
+function directUploadMimeType(input: { name: string; mimeType: string }): string {
+  const inferred = inferAttachmentMimeType(input.name, input.mimeType);
+  const mimeType =
+    inferred && (isAttachmentArchiveMimeType(inferred) || isAttachmentAudioMimeType(inferred))
+      ? inferred
+      : input.mimeType;
+  validateAttachmentMimeType(mimeType);
+  return mimeType;
+}
+
+/** Registers a file the browser sent to its address, as the same kind of artifact `create` makes. */
+export async function completeDirectUpload(
+  deps: {
+    prisma: PrismaClient;
+    artifacts: ArtifactStore;
+  },
+  actor: Actor,
+  input: {
+    botId: string;
+    groupId?: string;
+    uploadId: string;
+    name: string;
+    mimeType: string;
+    clientNonce: string;
+  },
+) {
+  const replayed = await findReplayedArtifact(deps.prisma, actor, input);
+  if (replayed) return createdArtifact(replayed);
+  const direct = deps.artifacts.directUpload;
+  if (!direct)
+    throw new AttachmentValidationError("Large file uploads are not set up on this server");
+  const mimeType = directUploadMimeType(input);
+  let held: { id: string; size: number; sha256: string };
+  try {
+    held = await direct.finish(
+      input.uploadId,
+      createAdapterContext(actor, input.botId, `artifact-upload:${input.botId}`),
+      { maxBytes: direct.maxBytes },
+    );
+  } catch (error) {
+    if (error instanceof DirectUploadError) throw new AttachmentValidationError(error.message);
+    throw error;
+  }
+  return storeOwnedArtifact(deps, actor, { ...input, mimeType, bytes: new Uint8Array() }, held);
 }
 
 /** Pauses after the first and second failed download tries; the last repeats. */
@@ -200,13 +267,16 @@ async function storeOwnedArtifact(
     clientNonce?: string;
     standalone?: boolean;
   },
+  /** A file the store already holds, from a direct upload; `bytes` is then unused. */
+  held?: { id: string; size: number; sha256: string },
 ) {
   const { mimeType, bytes } = input;
   // An Office file keeps its type's own extension (attachmentStoredName).
   input = { ...input, name: attachmentStoredName(input.name, mimeType) };
+  const size = held?.size ?? bytes.byteLength;
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
-  const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
-  const hash = createHash("sha256").update(bytes).digest("hex");
+  const stored = held ?? (await deps.artifacts.put({ name: input.name, mimeType, bytes }, context));
+  const hash = held?.sha256 ?? createHash("sha256").update(bytes).digest("hex");
   const { row, replay } = await withResolvedArtifactVersion(
     deps.prisma,
     {
@@ -228,7 +298,7 @@ async function storeOwnedArtifact(
           name: input.name,
           description: input.description?.trim() || null,
           mimeType,
-          size: bytes.byteLength,
+          size,
           hash,
           storageKey: stored.id,
           ...(input.standalone
