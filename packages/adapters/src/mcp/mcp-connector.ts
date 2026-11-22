@@ -422,6 +422,11 @@ export class McpConnector implements ConnectorProvider {
       }) ?? (() => {});
   }
 
+  /** The grant's credentials and the deployment's default client secrets, which are not in the grant. */
+  private oauthSecrets(material: OAuthMaterial): string[] {
+    return [...oauthMaterialSecrets(material), ...(this.oauth?.defaultClientSecrets() ?? [])];
+  }
+
   describe() {
     return {
       id: "mcp",
@@ -607,7 +612,7 @@ export class McpConnector implements ConnectorProvider {
           // same reason execute() captures it before callTool.
           const material = (entry ?? this.sessions.get(key))?.material;
           const secrets = [
-            ...(material ? oauthMaterialSecrets(material) : []),
+            ...(material ? this.oauthSecrets(material) : []),
             ...((entry ?? this.sessions.get(key))?.launchSecrets ?? []),
           ];
           const reason = this.installing.has(key)
@@ -793,7 +798,7 @@ export class McpConnector implements ConnectorProvider {
           },
         });
       });
-      const secrets = [...(material ? oauthMaterialSecrets(material) : []), ...launchSecrets];
+      const secrets = [...(material ? this.oauthSecrets(material) : []), ...launchSecrets];
       const deduplicatedContent = withoutDuplicatedStructuredText(
         result.content,
         result.structuredContent,
@@ -819,7 +824,7 @@ export class McpConnector implements ConnectorProvider {
       );
       if (app) yield { type: "app", app };
     } catch (error) {
-      const secrets = [...(material ? oauthMaterialSecrets(material) : []), ...launchSecrets];
+      const secrets = [...(material ? this.oauthSecrets(material) : []), ...launchSecrets];
       // Drop a broken, hung or unauthorized connection, so the next call reconnects. A
       // cancelled run or the server's own error leaves a stdio process and the server's
       // session state in place. A session another call already replaced stays replaced:
@@ -880,7 +885,7 @@ export class McpConnector implements ConnectorProvider {
           await this.withSession(server, context, (session) => {
             const material = this.sessions.get(key)?.material;
             secrets = [
-              ...(material ? oauthMaterialSecrets(material) : []),
+              ...(material ? this.oauthSecrets(material) : []),
               ...(this.sessions.get(key)?.launchSecrets ?? []),
             ];
             return session.listTools({ signal: context.signal, refresh: true });
@@ -888,7 +893,7 @@ export class McpConnector implements ConnectorProvider {
         ).tools.length;
       } else {
         const connected = await this.connectSession(server, context, () => undefined);
-        secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
+        secrets = [...this.oauthSecrets(connected.material), ...(connected.launchSecrets ?? [])];
         try {
           toolCount = (await connected.session.listTools({ signal: context.signal })).tools.length;
         } finally {
@@ -1442,7 +1447,7 @@ export class McpConnector implements ConnectorProvider {
       if (!material) throw error;
       if (error instanceof McpReauthorizationRequiredError) throw error;
       throw new McpConnectFailure(
-        sanitizeConnectorError(error, [...oauthMaterialSecrets(material), ...launchSecrets]),
+        sanitizeConnectorError(error, [...this.oauthSecrets(material), ...launchSecrets]),
         isRejectedTokenError(error) ? "reconnect" : expectedFailure(error),
       );
     }
