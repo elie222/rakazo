@@ -66,7 +66,13 @@ export function mcpServerDto(
     createdAt: Date;
     updatedAt: Date;
   },
-  oauth: McpOAuthSummary,
+  oauth: McpOAuthSummary = {
+    status: "none",
+    clientId: null,
+    credential: true,
+    hasBearerToken: false,
+    defaultClient: false,
+  },
   viewer: McpViewer,
 ): McpServer {
   const organizationId = row.organizationId ?? null;
@@ -103,7 +109,7 @@ export function mcpServerDto(
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
-    health: mcpServerHealthDto(row),
+    health: mcpServerHealthDto(row, oauth.defaultClient),
     availability: spaceAvailability({
       ...row,
       spaceId: row.spaceId ?? viewer.spaceId,
