@@ -117,3 +117,60 @@ describe("object artifacts", () => {
     ).toThrow("content encryption keys");
   });
 });
+
+function body(bytes: Buffer) {
+  return (async function* () {
+    yield bytes;
+  })();
+}
+
+describe("direct uploads", () => {
+  const signing = (storage: MemoryObjectStorage) =>
+    Object.assign(storage, {
+      signUpload: async (key: string, o: { size: number }) => ({
+        url: `https://storage.test/${key}?size=${o.size}`,
+        headers: { "Content-Type": "video/mp4" },
+      }),
+    });
+
+  it("is unavailable when the storage cannot sign", () => {
+    expect(setup().store.directUpload).toBeUndefined();
+  });
+
+  it("seals what the browser sent into an artifact and clears the upload", async () => {
+    const storage = signing(new MemoryObjectStorage());
+    const { keys } = setup();
+    const store = new ObjectArtifactStore(storage, keys);
+    const begun = await store.directUpload!.begin({ size: 3000, mimeType: "video/mp4" }, context());
+    expect(begun.url).toContain(`uploads/space-1/user-1/${begun.uploadId}`);
+    const bytes = Buffer.alloc(3000, 7);
+    await storage.put(`uploads/space-1/user-1/${begun.uploadId}`, body(bytes));
+    const done = await store.directUpload!.finish(begun.uploadId, context(), { maxBytes: 10_000 });
+    expect(done.size).toBe(3000);
+    expect(done.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect([...storage.objects.keys()]).toEqual([`artifacts/space-1/${done.id.slice(7)}`]);
+    expect(isSealedArtifact([...storage.objects.values()][0]!.bytes)).toBe(true);
+    expect(Buffer.from(await store.get(done.id, context()))).toEqual(bytes);
+  });
+
+  it("refuses a missing, oversize or another person's upload", async () => {
+    const storage = signing(new MemoryObjectStorage());
+    const { keys } = setup();
+    const direct = new ObjectArtifactStore(storage, keys).directUpload!;
+    const begun = await direct.begin({ size: 2000, mimeType: "video/mp4" }, context());
+    await expect(direct.finish(begun.uploadId, context(), { maxBytes: 9 })).rejects.toThrow(
+      /did not arrive/,
+    );
+    await storage.put(`uploads/space-1/user-1/${begun.uploadId}`, body(Buffer.alloc(2000)));
+    await expect(
+      direct.finish(begun.uploadId, { ...context(), userId: "user-2" }, { maxBytes: 9999 }),
+    ).rejects.toThrow(/did not arrive/);
+    await expect(direct.finish(begun.uploadId, context(), { maxBytes: 100 })).rejects.toThrow(
+      /too large/,
+    );
+    expect(storage.objects.size).toBe(0);
+    await expect(
+      direct.begin({ size: 201 * 1024 * 1024, mimeType: "video/mp4" }, context()),
+    ).rejects.toThrow(/outside/);
+  });
+});

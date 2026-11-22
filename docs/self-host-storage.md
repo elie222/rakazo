@@ -283,6 +283,20 @@ Set it in `.env` and restart the API, worker, and Docker supervisor (when used).
 limit advertised by the server. If a reverse proxy limits request bodies, allow
 room for base64 encoding (about 4/3 of the file size) and the JSON envelope.
 
+### Large files in the web app
+
+When the deployment uses object storage (`OBJECT_STORAGE_BUCKET`) and the backend can sign
+uploads, the web app sends files over `MAX_UPLOAD_SIZE_MB`, up to 200 MiB, straight from the
+browser to storage instead of through the API. The server hands out a one-hour address that
+accepts one file of the declared size, under the `uploads/` prefix of the same bucket and key
+prefix. When the browser finishes, the API seals the file into the artifact store with the
+space's key, deletes the upload, and counts it toward the person's storage limit.
+
+Operator steps: the bucket needs a CORS rule that allows `PUT` from the web app's origin with
+the `Content-Type` header. A file that is uploaded but never finished stays under `uploads/`;
+add a lifecycle rule that expires that prefix after a day. Backends that cannot sign uploads
+keep the `MAX_UPLOAD_SIZE_MB` limit.
+
 Files sent in direct messages from chat apps download in the background, up to
 `MAX_UPLOAD_SIZE_MB`, with retries. The sender is told when a file can't be received.
 

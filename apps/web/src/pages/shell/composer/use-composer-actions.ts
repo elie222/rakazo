@@ -406,10 +406,12 @@ export function useComposerActions({
           continue;
         }
         // Raster photos get a chance to shrink before server-side size validation.
-        if (file.size > attachmentMaxBytes(bootstrapMe) && !canPrepareImage(file)) {
-          skipped.push(
-            t`${file.name} (over ${attachmentSizeLabel(attachmentMaxBytes(bootstrapMe))})`,
-          );
+        const fileLimit = Math.max(
+          attachmentMaxBytes(bootstrapMe),
+          bootstrapMe?.largeUploadMaxBytes ?? 0,
+        );
+        if (file.size > fileLimit && !canPrepareImage(file)) {
+          skipped.push(t`${file.name} (over ${attachmentSizeLabel(fileLimit)})`);
           continue;
         }
         const mimeType = inferAttachmentMimeType(file.name, file.type);
@@ -599,29 +601,43 @@ export function useComposerActions({
             throw new Error(t`Unsupported file type: ${pending.file.name}`);
           }
           const file = await prepareImage(pending.file);
-          const contentBase64 = await readFileAsBase64(file);
           // Stable per pending attachment, so a retry under a new send nonce
           // (an edited draft) gets back the artifact this upload already made.
           // Scoped to the target: a retry rerouted to a group uploads afresh
           // rather than replaying another chat's artifact.
           const uploadNonce = `attachment:${groupTarget ?? botTarget}:${pending.id}`;
-          const artifact = await rpc.artifacts.create(
-            groupTarget
-              ? {
-                  groupId: groupTarget,
-                  name: pending.file.name,
-                  mimeType,
-                  contentBase64,
-                  clientNonce: uploadNonce,
-                }
-              : {
-                  botId: botTarget!,
-                  name: pending.file.name,
-                  mimeType,
-                  contentBase64,
-                  clientNonce: uploadNonce,
-                },
-          );
+          const target = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
+          let artifact: Awaited<ReturnType<typeof rpc.artifacts.create>>;
+          if (file.size > attachmentMaxBytes(bootstrapMe)) {
+            // Too big for the request body: the browser sends it to storage itself.
+            const upload = await rpc.artifacts.createUpload({
+              ...target,
+              name: pending.file.name,
+              mimeType,
+              size: file.size,
+            });
+            const response = await fetch(upload.url, {
+              method: "PUT",
+              headers: upload.headers,
+              body: file,
+            });
+            if (!response.ok) throw new Error(t`Could not upload ${pending.file.name}. Try again.`);
+            artifact = await rpc.artifacts.completeUpload({
+              ...target,
+              uploadId: upload.uploadId,
+              name: pending.file.name,
+              mimeType,
+              clientNonce: uploadNonce,
+            });
+          } else {
+            artifact = await rpc.artifacts.create({
+              ...target,
+              name: pending.file.name,
+              mimeType,
+              contentBase64: await readFileAsBase64(file),
+              clientNonce: uploadNonce,
+            });
+          }
           uploaded.set(pending.file, artifact.id);
           artifactIds.push(artifact.id);
         }

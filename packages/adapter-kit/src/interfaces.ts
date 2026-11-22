@@ -575,6 +575,14 @@ export interface ObjectStorage {
   list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
   delete(keys: readonly string[]): Promise<void>;
+  /**
+   * A short-lived address a browser can send one object of exactly `size` bytes to, without
+   * the service's credentials. Absent when the backend cannot sign uploads.
+   */
+  signUpload?(
+    key: string,
+    options: { size: number; contentType: string; expiresInSeconds: number },
+  ): Promise<{ url: string; headers: Record<string, string> }>;
 }
 
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
@@ -601,8 +609,41 @@ export interface KeyProvider {
   unwrap(wrapped: WrappedDataKey, context: KeyWrapContext): Promise<Uint8Array>;
 }
 
+/** Files a browser sends straight to storage, so they never pass through the API as base64. */
+export interface DirectArtifactUpload {
+  /** The most one direct upload may hold. */
+  readonly maxBytes: number;
+  begin(
+    input: { size: number; mimeType: string },
+    context: AdapterContext,
+  ): Promise<{
+    uploadId: string;
+    url: string;
+    headers: Record<string, string>;
+    expiresAt: string;
+  }>;
+  /**
+   * Stores what the browser sent as a file the artifact store owns and clears the upload.
+   * Throws `DirectUploadError` when nothing arrived, or the object is empty or over `maxBytes`.
+   */
+  finish(
+    uploadId: string,
+    context: AdapterContext,
+    options: { maxBytes: number },
+  ): Promise<{ id: string; size: number; sha256: string }>;
+}
+
+export class DirectUploadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DirectUploadError";
+  }
+}
+
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
+  /** Present when the store can take files straight from a browser. */
+  readonly directUpload?: DirectArtifactUpload;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;

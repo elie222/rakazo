@@ -11,6 +11,8 @@ import { IsolationError, LISTED_ARTIFACT, parseComputerMode } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
 import {
+  beginDirectUpload,
+  completeDirectUpload,
   createOwnedArtifact,
   deleteArtifactFamily,
   getOwnedArtifact,
@@ -28,6 +30,17 @@ const EXPORT_MESSAGE_PAGE_SIZE = 500;
 
 export function contentRoutes(ctx: RouterContext) {
   const { deps, repos, favicons, groupRepos, authed, refreshExpiredCredential } = ctx;
+  /** The bot an upload is stored under; a group's is its first member. */
+  const artifactTargetBotId = async (
+    actor: Parameters<typeof repos.getBot>[0],
+    target: { botId?: string; groupId?: string },
+  ) => {
+    const botId = target.botId
+      ? (await repos.getBot(actor, target.botId)).id
+      : (await groupRepos.getGroupTarget(actor, target.groupId!)).members[0]?.bot.id;
+    if (!botId) throw new IsolationError();
+    return botId;
+  };
   return {
     artifacts: {
       list: authed.artifacts.list.handler(async ({ context, input }) => {
@@ -61,16 +74,35 @@ export function contentRoutes(ctx: RouterContext) {
         return listArtifactVersions(deps, context.actor, input);
       }),
       create: authed.artifacts.create.handler(async ({ context, input }) => {
-        const botId = input.botId
-          ? (await repos.getBot(context.actor, input.botId)).id
-          : (await groupRepos.getGroupTarget(context.actor, input.groupId!)).members[0]?.bot.id;
-        if (!botId) throw new IsolationError();
+        const botId = await artifactTargetBotId(context.actor, input);
         try {
           return await createOwnedArtifact(
             { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
             context.actor,
             { ...input, botId },
           );
+        } catch (error) {
+          if (error instanceof AttachmentValidationError) {
+            throw new ClientError("BAD_REQUEST", error.message);
+          }
+          throw error;
+        }
+      }),
+      createUpload: authed.artifacts.createUpload.handler(async ({ context, input }) => {
+        const botId = await artifactTargetBotId(context.actor, input);
+        try {
+          return await beginDirectUpload(deps, context.actor, { ...input, botId });
+        } catch (error) {
+          if (error instanceof AttachmentValidationError) {
+            throw new ClientError("BAD_REQUEST", error.message);
+          }
+          throw error;
+        }
+      }),
+      completeUpload: authed.artifacts.completeUpload.handler(async ({ context, input }) => {
+        const botId = await artifactTargetBotId(context.actor, input);
+        try {
+          return await completeDirectUpload(deps, context.actor, { ...input, botId });
         } catch (error) {
           if (error instanceof AttachmentValidationError) {
             throw new ClientError("BAD_REQUEST", error.message);
