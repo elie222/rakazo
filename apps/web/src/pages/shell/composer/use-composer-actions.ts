@@ -35,6 +35,8 @@ import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/r
 import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
+  FileUploadError,
+  putFileWithProgress,
   readFileAsBase64,
   revokePendingAttachmentPreviews,
   usePendingAttachmentPreviewCleanup,
@@ -143,6 +145,10 @@ export function useComposerActions({
     const shown = withPendingSends(messages, pendingSends, activeThreadKey, threadId, meId);
     return shown === messages ? null : foldPeerReplies(shown, { includePeerReceipts: true });
   }, [activeSnapshot, activeThreadKey, meId, pendingSends]);
+  // Attachment id to the share uploaded, or null while sending one whose progress is unknown.
+  const [uploadProgress, setUploadProgress] = useState<ReadonlyMap<string, number | null>>(
+    () => new Map(),
+  );
   const [sentCount, setSentCount] = useState(0);
   useEffect(() => {
     setComposerUnsavedWork({ sending, attachments: pendingAttachments.length > 0 });
@@ -600,6 +606,12 @@ export function useComposerActions({
           if (!mimeType) {
             throw new Error(t`Unsupported file type: ${pending.file.name}`);
           }
+          const showProgress = (fraction: number | null) =>
+            setUploadProgress((current) => {
+              if (current.has(pending.id) && current.get(pending.id) === fraction) return current;
+              return new Map(current).set(pending.id, fraction);
+            });
+          showProgress(null);
           const file = await prepareImage(pending.file);
           // Stable per pending attachment, so a retry under a new send nonce
           // (an edited draft) gets back the artifact this upload already made.
@@ -616,12 +628,15 @@ export function useComposerActions({
               mimeType,
               size: file.size,
             });
-            const response = await fetch(upload.url, {
-              method: "PUT",
-              headers: upload.headers,
-              body: file,
-            });
-            if (!response.ok) throw new Error(t`Could not upload ${pending.file.name}. Try again.`);
+            try {
+              // Whole percents, so a large file re-renders the chip at most a hundred times.
+              await putFileWithProgress(upload.url, upload.headers, file, (fraction) =>
+                showProgress(Math.floor(fraction * 100) / 100),
+              );
+            } catch (error) {
+              if (!(error instanceof FileUploadError)) throw error;
+              throw new Error(t`Could not upload ${pending.file.name}. Try again.`);
+            }
             artifact = await rpc.artifacts.completeUpload({
               ...target,
               uploadId: upload.uploadId,
@@ -713,6 +728,7 @@ export function useComposerActions({
       } finally {
         sendingRef.current = false;
         setSending(false);
+        setUploadProgress(new Map());
       }
     },
     [
@@ -818,6 +834,7 @@ export function useComposerActions({
     clearReply,
     sending,
     pendingSends,
+    uploadProgress,
     sentCount,
     /** Laid over the transcript's own props: scroll on send, and the sends not stored yet. */
     transcriptProps: {

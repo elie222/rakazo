@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import type { PendingAttachment } from "../chat/chat-shared";
@@ -10,45 +10,67 @@ import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
 
-/** The files waiting to go with the next message, each with its remove button. */
+/**
+ * The files waiting to go with the next message, each with its remove button.
+ * While a send uploads one, its chip shows a spinner and, once known, the share sent.
+ */
 export function PendingAttachmentChips({
   attachments,
+  uploadProgress,
   onRemove,
 }: {
   attachments: PendingAttachment[];
+  uploadProgress?: ReadonlyMap<string, number | null>;
   onRemove: (attachment: PendingAttachment) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   if (!attachments.length) return null;
   return (
-    <div className="mb-3 flex flex-wrap gap-2">
-      {attachments.map((attachment) => (
-        <div
-          key={attachment.id}
-          className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75"
-        >
-          {attachment.previewUrl ? (
-            <img
-              src={attachment.previewUrl}
-              alt={attachment.file.name}
-              className="h-8 w-8 rounded object-cover"
-            />
-          ) : (
-            <Paperclip size={14} strokeWidth={1.8} />
-          )}
-          <span className="max-w-[180px] truncate" dir="auto">
-            {attachment.file.name}
-          </span>
-          <button
-            type="button"
-            aria-label={t`Remove ${attachment.file.name}`}
-            onClick={() => onRemove(attachment)}
-            className="text-muted-foreground hover:text-foreground"
+    <div className="mb-3 flex min-w-0 flex-wrap gap-2">
+      {attachments.map((attachment) => {
+        const uploading = uploadProgress?.has(attachment.id) ?? false;
+        const progress = uploadProgress?.get(attachment.id) ?? null;
+        return (
+          <div
+            key={attachment.id}
+            className="flex min-w-0 items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-body-sm text-foreground/75"
           >
-            <X size={13} strokeWidth={2} />
-          </button>
-        </div>
-      ))}
+            {uploading ? (
+              <Spinner
+                aria-label={t`Uploading ${attachment.file.name}`}
+                className="size-3.5 motion-reduce:animate-none"
+              />
+            ) : attachment.previewUrl ? (
+              <img
+                src={attachment.previewUrl}
+                alt={attachment.file.name}
+                className="h-8 w-8 rounded object-cover"
+              />
+            ) : (
+              <Paperclip size={14} strokeWidth={1.8} />
+            )}
+            <span className="max-w-[180px] truncate" dir="auto">
+              {attachment.file.name}
+            </span>
+            {uploading ? (
+              progress === null ? null : (
+                <span className="text-muted-foreground tabular-nums">
+                  {new Intl.NumberFormat(i18n.locale, { style: "percent" }).format(progress)}
+                </span>
+              )
+            ) : (
+              <button
+                type="button"
+                aria-label={t`Remove ${attachment.file.name}`}
+                onClick={() => onRemove(attachment)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X size={13} strokeWidth={2} />
+              </button>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -42,6 +42,36 @@ export function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
+export class FileUploadError extends Error {}
+
+/**
+ * PUTs a file to a signed storage address, reporting the share sent (0 to 1).
+ * XHR rather than fetch, because only XHR reports upload progress.
+ */
+export function putFileWithProgress(
+  url: string,
+  headers: Record<string, string>,
+  file: Blob,
+  onProgress: (fraction: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("PUT", url);
+    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) resolve();
+      else reject(new FileUploadError(`Upload failed with status ${request.status}`));
+    };
+    // Storage refusing the browser (CORS) or the network dropping both land here.
+    request.onerror = () => reject(new FileUploadError("Upload did not reach storage"));
+    request.onabort = () => reject(new FileUploadError("Upload was cancelled"));
+    request.send(file);
+  });
+}
+
 /** Release the latest previews when the shell leaves, including space remounts. */
 export function usePendingAttachmentPreviewCleanup(
   attachments: readonly PendingAttachmentPreview[],
