@@ -93,6 +93,7 @@ const ComposerBody = memo(function Composer({
   onDismissError,
   onRetryRun,
   sending,
+  uploadProgress,
   fileInputRef,
   onAttachmentPick,
   onRemoveAttachment,
@@ -133,6 +134,7 @@ const ComposerBody = memo(function Composer({
   /** Present while the failed reply on screen can run again. */
   onRetryRun?: () => void;
   sending: boolean;
+  uploadProgress?: ReadonlyMap<string, number | null>;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onAttachmentPick: (files: FileList | readonly File[] | null) => boolean;
   onRemoveAttachment: (attachment: PendingAttachment) => void;
@@ -707,6 +709,7 @@ const ComposerBody = memo(function Composer({
       ) : null}
       <PendingAttachmentChips
         attachments={pendingAttachments}
+        uploadProgress={uploadProgress}
         onRemove={(attachment) => {
           markEdited();
           onRemoveAttachment(attachment);
