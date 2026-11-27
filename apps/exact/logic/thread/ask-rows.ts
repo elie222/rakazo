@@ -13,7 +13,7 @@ type ChoiceBlock = Extract<MessageBlock, { kind: "choice" }>;
 type AskAction = NonNullable<AskBlock["actions"]>[number];
 
 /** The parts of an ask row the block decides; the caller adds its id and time. */
-export type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options">;
+type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options">;
 
 /** What the onboarding question stores as its answer when it was closed without one. */
 const DISMISSED_CHOICE = "_dismissed";

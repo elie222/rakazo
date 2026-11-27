@@ -1,15 +1,10 @@
 // Settings: a list of sections that pushes each one on a phone, the sections beside the one
 // shown on a window. The container is the platform's: a sheet, a dialog, or the Mac's Settings window.
 use Page, Viewport, Session, Reply from "../shapes.contract"
-use Account, SpaceSettings, Server from "./shapes.contract"
+use Account, SpaceSettings, Server, Pane from "./shapes.contract"
 use getScreenDetails, ScreenDetails from "@exact/window-management"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
 use sheetSide from "../ui/sheet.contract"
-
-shape Pane
-  id: string
-  title: string
-  symbol: string
 
 fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="appearance", title="Appearance", symbol="symbol:moon"), Pane(id="space", title="Space", symbol="symbol:people"), Pane(id="server", title="Server", symbol="symbol:globe")]
 

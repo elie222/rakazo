@@ -32,9 +32,10 @@ whether notes are sent and whether to keep a diary; under `never`, skip all of t
 
 ## This app
 
-Read `README.md` for the layout. Screens go in `src/<feature>/`, their data in `logic/<feature>/`,
-and `app.contract` stays the navigation shell. Reuse `@rakazo/contracts` types and
-`@rakazo/core/live-thread` rather than restating server shapes, and run `bun run shared` after
+Read `README.md` for the layout and its rules, and follow them: screens in `src/<feature>/`, their
+shapes beside them, their data in `logic/<feature>/`, shared controls in `src/ui/`, and
+`app.contract` as the navigation shell. Reuse `@rakazo/contracts` types and the `@rakazo/core`
+entries rather than restating server shapes or shared behaviour, and run `bun run shared` after
 changing either package. Tests use fixture answers only, so they pass with no server running.
 
 ## What building this taught us
@@ -58,6 +59,7 @@ Contract rules that cost time:
 - A grouped list (`appearance="auto"`) holds `section`s; a custom list is `appearance="none"`. A virtualized list takes no margin.
 - Symbols are roles (`symbol:add`, `symbol:search`, `symbol:person`). `contract vocab symbol` lists them.
 - Colours are tokens from `app.forma`, or platform roles. A literal colour is warned.
+- A `:hover` or `:active` row takes a literal value, not a computed one.
 - Padding on a box that shrinks to its text mis-measures on iOS at non-default text sizes. Put the inset on the text as `margin`.
 - A task whose action refreshes what its own gate or key reads is refused (`analyze-change-cycle`). To fetch what a resource lists and then show it, chain resources one way: the list, the fetch that takes the list, and the view that takes the fetch's count.
 - A row of a virtualized list must not search another list (`lower-row-lookup`): join in the data module and give the row the field.
@@ -67,7 +69,7 @@ Data module rules:
 - `grants` is a literal array joined with `"\n"`. Every kept name needs a `secret.keep` line.
 - No `setInterval`, `WebSocket` or `EventSource`. A live stream is `fetch(url, { exactStream })` returned as a resource's answer. An `overlay` may not read the clock.
 - A source answers a shape exactly: every field, no extras.
-- A picture is shown from a file: write its bytes under `app:/cache` (`fs.write`) and give `image` the path. A picked file is read from `app:/tmp/picked` (`fs.read`). A native request holds 4 MiB.
+- An `image` takes a public address as it is (an app's logo). A picture the server gives only to a signed-in request (a chat's artifact) is shown from a file: write its bytes under `app:/cache` (`fs.write`) and give `image` the path. A picked file is read from `app:/tmp/picked` (`fs.read`). A native request holds 4 MiB.
 - Tests answer requests with `answer fetch "<url prefix>" with <status> <json>`. Streams have no fixture, so code must work when a stream fails to open.
 - The app holds one `notifications/subscribe` stream (`inboxSignals`). Its answer counts each signal kind a screen reads on (`seq` for the roster, `integrations`); to re-read on another kind, add a count to `Signals` and pass it to the screen as its resource's `with`. Never open a second stream.
 - An opened browser is a held ticket under the driver: answer it with `tap "@browser" opened`, then move the clock (`clock +2000`) to fire the task that asks whether the sign-in finished.
@@ -82,7 +84,7 @@ Windows:
 - A `link` with `aria-keyshortcuts="Meta+,"` is the Mac's Settings menu item, and with `target="settings"` its click opens the Settings window too. That window runs the whole root at `/settings`, with `exactPage().name` of `settings`.
 - A named window opens at the app window's size. `setBounds` in an `after(300, …)` task sizes it; run sooner, the host drops it while it places the window. `WindowPlacement` in `src/settings/` centres the Settings window on its display, read with `@exact/window-management`.
 - A route with `navigationBar="none"` in a named window gets a bare title bar: no title and no back and forward pair. The Settings window draws its own pane title.
-- A Mac sheet (`navigationPresentation="modal"`) is as large as its route's `width` and `height`, and shrinks to its content without them. A narrow Mac window measures only its list column as the viewport (200 points), so size a sheet in points with `sheetSide`, never in `vw`.
+- A Mac sheet (`navigationPresentation="modal"`) is as large as its route's `width` and `height`, and shrinks to its content without them. A narrow Mac window measures only its list column as the viewport (200 points), so size a sheet in points with `sheetSide` (`src/ui/sheet.contract`), never in `vw`.
 - An `alertdialog` with no `text` message draws on the Mac as a small untitled menu. Give it a message.
 - A prominent `buttonStyle` takes the accent, which is white in dark, under a white label on iOS (`forma-contrast`). Draw the primary action with `SettingsButton` or `PrimaryButton`.
 - Windows share kept state, not resources. What one window changes reaches another through the server's signal, or through a `persist` state a resource reads `with`.

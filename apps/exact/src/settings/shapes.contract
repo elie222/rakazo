@@ -19,3 +19,9 @@ shape SpaceSettings
 shape Server
   address: string
   version: string
+
+// One settings section, as the list of sections names it.
+shape Pane
+  id: string
+  title: string
+  symbol: string

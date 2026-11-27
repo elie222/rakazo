@@ -1,13 +1,13 @@
 // Builds shared/: the code this app shares with the other clients, in the form Exact can read.
 //
 // Exact type-checks a data module against `.d.ts` files only, and traces every import it
-// resolves, so the packages' source (hundreds of modules) is turned into four files:
+// resolves, so the packages' source (hundreds of modules) is turned into a few files:
 //   live-thread.js    the live-thread reducers of `@rakazo/core`, bundled, with live-thread.d.ts
 //   avatar-art.js     the still bot avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
 //   app-catalog.js    the app catalog's ordering, state and naming of `@rakazo/core`, with app-catalog.d.ts
 //   thread-cards.js   how `@rakazo/core` reads questions, tool work and failed runs, with thread-cards.d.ts
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
-// Both declarations point into types.d.ts, where each source module is one ambient module.
+// Every declaration points into types.d.ts, where each source module is one ambient module.
 // Run it with `bun run shared` after a change under packages/contracts or packages/core.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, globSync, readFileSync, rmSync, writeFileSync } from "node:fs";

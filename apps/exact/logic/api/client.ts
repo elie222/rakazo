@@ -52,12 +52,12 @@ export function rethrowBake(error: unknown): void {
 /** A refusal the app itself words, shown to the person as written. */
 export class Refusal extends Error {}
 
-export function errorText(error: unknown): string {
+function errorText(error: unknown): string {
   if (error instanceof ApiError || error instanceof Refusal) return error.message;
   return "Something went wrong. Try again.";
 }
 
-export type Reply = { error: string };
+type Reply = { error: string };
 
 /** A write's outcome as a shaped reply, so the screen that sent it can stay open and say why. */
 export async function reply(work: () => Promise<void>): Promise<Reply> {
