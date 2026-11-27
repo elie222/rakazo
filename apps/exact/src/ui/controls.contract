@@ -1,18 +1,23 @@
 // Controls drawn the Rakazo way: primary is ink, never a hue.
 
-// The one strong action of a surface, a round ink button holding a symbol.
+// The one strong action of a surface, a round button holding a symbol. It is ink, or the
+// colour `tint` names (a bot's own, in its chat); with nothing to act on it is a quiet fill.
 component RoundAction
   props
     symbol: string
     label: string
     enabled: bool
+    tint: string
     press: action
     testId: string
   view
-    button press=press disabled=(not enabled) appearance="none" width=34 height=34 border-radius=17 flex-shrink=0
-      background-color="primary" color="primary-foreground" display="flex" align-items="center"
-      justify-content="center" opacity=(enabled ? 1 : 0.3) retainFocus=true aria-label=label testId=testId
-      image symbol font="-exact-subheadline"
+    button press=press disabled=(not enabled) appearance="none" width=30 height=30 border-radius=15 flex-shrink=0
+      background-color=(not enabled ? "secondary" : tint == "" ? "primary" : tint)
+      color=(not enabled ? "faint-foreground" : tint == "" ? "primary-foreground" : "chat-user-foreground")
+      display="flex" align-items="center" justify-content="center" retainFocus=true aria-label=label testId=testId
+      :active
+        opacity = 0.7
+      image symbol font="-exact-subheadline" font-weight=600
 
 // A full-width ink button with a label, for the action a form ends in.
 component PrimaryButton
@@ -55,7 +60,7 @@ component Field
         autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
         background-color="transparent" color="foreground" testId=testId
 
-// A quiet symbol button for a pane's own header, where the platform draws no bar.
+// A round symbol button for a pane's own header, where the platform draws no bar.
 component IconButton
   props
     symbol: string
@@ -63,7 +68,9 @@ component IconButton
     press: action
     testId: string
   view
-    button press=press appearance="none" width=30 height=30 border-radius=8 flex-shrink=0 display="flex"
-      align-items="center" justify-content="center" background-color="transparent" color="muted-foreground"
-      aria-label=label testId=testId
-      image symbol
+    button press=press appearance="none" width=28 height=28 border-radius=14 flex-shrink=0 display="flex"
+      align-items="center" justify-content="center" background-color="sidebar-accent" color="foreground"
+      box-shadow="0 0 0 1px border" aria-label=label testId=testId
+      :active
+        opacity = 0.6
+      image symbol font="-exact-subheadline"

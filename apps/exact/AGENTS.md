@@ -75,7 +75,8 @@ Data module rules:
 Layout:
 - A window at least 720 points wide shows panes side by side from one route (`Sidebar`, `ThreadPane`, `RightPanel`), with the chat picked held in state. A phone or a narrow window uses routes (`ChatList`, `ThreadScreen`) under the platform's bars.
 - A pane draws under the Mac title bar only inside the root route, which is why the window layout is not the built-in split view.
-- The Mac title bar takes clicks made on it in the middle pane, so a pressable there sits below `var(--exact-safe-area-inset-top)`.
+- `"display_override": ["window-controls-overlay"]` in `app.json` gives the Mac window a tall title row the page draws in: `env(titlebar-area-height, 52px)` is its height, `env(titlebar-area-x, 12px)` clears the window's controls, and a button in it takes its click (without the override the title bar takes it). Empty ground there drags the window.
+- Drive the window layout with `--size 1280x800`, not a `resize` op: a launch at the default size shows the phone layout first, and the toolbar its header brings stays over the panes.
 
 Windows:
 - A `link` with `aria-keyshortcuts="Meta+,"` is the Mac's Settings menu item, and with `target="settings"` its click opens the Settings window too. That window runs the whole root at `/settings`, with `exactPage().name` of `settings`.

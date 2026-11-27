@@ -36,6 +36,17 @@ export function forgetInbox(): void {
   signals = QUIET;
 }
 
+/** A preview as one clean line: what is left of Markdown's marks goes, and its line breaks. */
+function previewLine(text: string): string {
+  return text
+    .replace(/```\w*|`/g, "")
+    .replace(/(\*\*|__|~~)(.+?)\1/g, "$2")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(^|\s)(#{1,6}|[-*_]{3,}|\|)(?=\s|$)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function initial(name: string): string {
   return name.trim().charAt(0).toUpperCase() || "?";
 }
@@ -90,7 +101,7 @@ function chats(space: Space): Chat[] {
       id: bot.id,
       kind: "bot",
       name: bot.name,
-      preview: bot.preview,
+      preview: previewLine(bot.preview),
       unread: bot.unread,
       working: ACTIVE.has(bot.threadStatus ?? bot.status),
       failed: bot.runErrorId != null,
@@ -106,7 +117,7 @@ function chats(space: Space): Chat[] {
     id: group.id,
     kind: "group",
     name: group.name,
-    preview: group.preview,
+    preview: previewLine(group.preview) || group.members.map((member) => member.name).join(", "),
     unread: group.unread,
     working: false,
     failed: false,

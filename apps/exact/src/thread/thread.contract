@@ -113,27 +113,31 @@ component ThreadPane
 
   view
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
+      // Under a floating title the first message starts below the window's title row.
       list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1
         min-height=0 testId="transcript"
-        padding=(floatingTitle ? "calc(max(8px, var(--exact-safe-area-inset-top)) + 48px) 0 16px" : "8px 0 16px")
+        padding=(floatingTitle ? "calc(env(titlebar-area-height, 52px) + 6px) 0 12px" : "8px 0 12px")
         for r in thread.rows key=r.id
           Message(row=r, time=time, bubble=chat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             answer=answer, toggle=toggleSteps)
       if floatingTitle
-        // Below the Mac's title bar, which takes the clicks made on it.
-        row position="absolute" top="max(8px, var(--exact-safe-area-inset-top))" left="50%"
-          transform="translateX(-50%)" z-index=1
-          row border-radius=18 backgroundMaterial="glass"
+        // What scrolls under the title fades into the page, so no message shows cut off behind it.
+        box position="absolute" top=0 left=0 right=0 height="calc(env(titlebar-area-height, 52px) + 16px)"
+          pointer-events="none" background-image="linear-gradient(to bottom, background 0%, background 45%, transparent 100%)"
+          aria-hidden="true"
+        row position="absolute" top=0 left=0 right=0 height="env(titlebar-area-height, 52px)" align-items="center"
+          justify-content="center" pointer-events="none" z-index=1
+          row border-radius=17 backgroundMaterial="glass" pointer-events="auto" box-shadow="0 0 0 1px border"
             if kind == "bot"
-              link href=path("botSettings", id) display="flex" align-items="center" gap=8 padding="5px 14px 5px 8px"
-                border-radius=18 text-decoration="none" color="foreground" aria-label=`${chat.name} settings`
+              link href=path("botSettings", id) display="flex" align-items="center" gap=7 padding="5px 14px 5px 7px"
+                border-radius=17 text-decoration="none" color="foreground" aria-label=`${chat.name} settings`
                 testId="open-bot-settings"
                 ChatAvatar(chat=chat, size=24)
-                text chat.name font-weight=600 testId="thread-title"
+                text chat.name font-weight=500 testId="thread-title"
             else
-              row role="heading" aria-level=2 align-items="center" gap=8 padding="5px 14px 5px 8px"
+              row role="heading" aria-level=2 align-items="center" gap=7 padding="5px 14px 5px 7px"
                 ChatAvatar(chat=chat, size=24)
-                text chat.name font-weight=600 testId="thread-title"
+                text chat.name font-weight=500 testId="thread-title"
       if thread.error != "" and not pending(retried)
         row align-items="center" justify-content="center" gap=10 padding="4px 16px"
           text thread.error color="destructive" font="-exact-footnote" text-align="center" min-width=0
@@ -151,35 +155,40 @@ component ThreadPane
       if sendError != ""
         text sendError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
           testId="send-error"
-      column align-items="center" padding="6px 12px 8px"
-        column width="100%" box-sizing="border-box" max-width="47.5rem" border-radius=24 backgroundMaterial="glass"
-          testId="composer-bar"
+      column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px")
+        // One rounded field of glass over the chat, which a window outlines with a hairline.
+        column width="100%" box-sizing="border-box" max-width="60rem" border-radius=22
+          backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") testId="composer-bar"
           if attachedPaths.length > 0
             row gap=6 flex-wrap="wrap" padding="10px 12px 0"
               for p, i in attachedPaths key=p
                 row align-items="center" gap=6 padding="4px 4px 4px 10px" border-radius=10 max-width="100%"
                   background-color="secondary" testId=`attached-${i}`
+                  image "symbol:document" font="-exact-caption1" color="muted-foreground" aria-hidden="true"
                   text (match attachedNames.at(i) { case some(n) => n, case none => "" }) font="-exact-footnote"
-                    line-clamp=1 min-width=0 testId=`attached-name-${i}`
+                    font-weight=500 line-clamp=1 min-width=0 testId=`attached-name-${i}`
                   button press=detach(p) appearance="none" width=22 height=22 border-radius=11 flex-shrink=0
                     display="flex" align-items="center" justify-content="center" background-color="transparent"
                     color="muted-foreground" aria-label="Remove" testId=`detach-${i}`
                     image "symbol:close" font="-exact-caption2"
-          row align-items="flex-end" padding="0 7px 0 7px"
-            column padding="7px 0"
-              button press=attach disabled=(attachedPaths.length >= 4) appearance="none" width=34 height=34
-                border-radius=17 flex-shrink=0 display="flex" align-items="center" justify-content="center"
-                background-color="transparent" color="muted-foreground" retainFocus=true aria-label="Attach"
+          row align-items="flex-end" padding="0 6px"
+            column padding="6px 0"
+              button press=attach disabled=(attachedPaths.length >= 4) appearance="none" width=30 height=30
+                border-radius=15 flex-shrink=0 display="flex" align-items="center" justify-content="center"
+                background-color="transparent" border="1px solid border" color="foreground"
+                opacity=(attachedPaths.length >= 4 ? 0.4 : 1) retainFocus=true aria-label="Attach"
                 testId="attach-button"
-                image "symbol:add"
+                :active
+                  background-color = "accent"
+                image "symbol:add" font="-exact-subheadline"
             input type="file" id="attach" multiple=true display="none" change=attached testId="attach"
             textarea id="composer" value=draft input=edit rows=1 field-sizing="content" max-height=140
               placeholder=`Message ${chat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
-              padding="13px 4px" border="none" background-color="transparent" color="foreground"
-            column padding="7px 0"
+              padding="12px 8px" border="none" outline="none" background-color="transparent" color="foreground"
+            column padding="6px 0"
               if thread.working and draft.trim() == "" and attachedPaths.length == 0
-                RoundAction(symbol="symbol:stop", label="Stop", enabled=true, press=stop, testId="stop")
+                RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
               else
-                RoundAction(symbol="symbol:send", label="Send",
+                RoundAction(symbol="symbol:send", label="Send", tint=chat.bubble,
                   enabled=((draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)), press=post,
                   testId="send")

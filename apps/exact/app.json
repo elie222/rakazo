@@ -28,6 +28,7 @@
   "id": "com.rakazo.exact",
   "start_url": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay"],
   "app": {
     "id": "com.rakazo.exact",
     "name": "Rakazo"
