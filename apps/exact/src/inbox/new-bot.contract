@@ -2,7 +2,7 @@
 // once it exists, so the chat opens next.
 use BotAvatar from "../shapes.contract"
 use Avatar from "../ui/avatar.contract"
-use TextField from "../ui/controls.contract"
+use TextField, PrimaryButton from "../ui/controls.contract"
 
 component NewBot
   props
@@ -20,20 +20,22 @@ component NewBot
   resource look = newBotLook(opening) as shape BotAvatar else empty()
   view
     column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="new-bot-form"
-      position="absolute" inset=0 width=(sized ? 420 : "100%") height=(sized ? 240 : "100%")
+      position="absolute" inset=0 width=(sized ? 420 : "100%") height=(sized ? 300 : "100%")
       background-color="background" testId="new-bot-screen"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
         button id="back" press=back testId="new-bot-cancel"
           text "Cancel"
-        text "New bot" role="heading"
-        button press=create buttonStyle="filled" disabled=(name.trim() == "" or busy) testId="new-bot-create"
-          text (busy ? "Creating…" : "Create")
+        // Where the header is drawn as written, the title stays centred beside Cancel.
+        text "New bot" role="heading" flex=1 text-align="center" margin-right=66
       scroll id="new-bot-form" flex=1 min-height=0
         column align-items="center" gap=20 padding="28px 24px 24px" box-sizing="border-box"
           Avatar(avatar=look, initial="", size=96)
           column width="100%" gap=8
-            TextField(value=name, label="Name", placeholder="Name your Bot", kind="text", align="center", limit=80, focus=true,
+            TextField(value=name, label="Name", placeholder="Name your Bot", kind="text", align="start", limit=80, focus=true,
               edit=edit, submit=create, testId="new-bot-name")
             if error != ""
               text error role="alert" color="destructive" font="-exact-subheadline" text-align="center"
                 testId="new-bot-error"
+            box height=4 flex-shrink=0
+            PrimaryButton(label=(busy ? "Creating…" : "Create"), enabled=(name.trim() != "" and not busy),
+              press=create, testId="new-bot-create")

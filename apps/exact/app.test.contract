@@ -137,8 +137,7 @@ test "disconnecting an app asks first, then lists it as available"
   expect tree has "app-connect-c1:mail"
   expect tree missing "app-disconnect-c1:mail"
   expect tree missing "apps-remove-error"
-// The Mac test driver has no window for the sheet, so it cannot press the sheet's own Create button.
-test "a refused new bot says why, and creating it then closes the sheet" on web
+test "a refused new bot says why, and creating it then closes the sheet"
   answer fetch "https://rakazo.test/rpc/bots/create" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "A bot with this name already exists"}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
