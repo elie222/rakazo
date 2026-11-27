@@ -42,7 +42,8 @@ changing either package. Tests use fixture answers only, so they pass with no se
 Setup:
 - Exact runs from a checkout (`EXACT=<path>`), with Bun 1.4.2 and the Apple Silicon Rust toolchain. `EXACT_IDENTITY=-` signs the Mac build ad hoc.
 - `bun run shared` first, and again after changing `packages/contracts` or `packages/core`: `shared/` is generated and not committed. `bun run tokens` regenerates `app.forma`.
-- `tools/dev-backend.sh [port]` is a throwaway API with scripted bots and a demo account. `.env.local` holds `RAKAZO_API_URL`. The web build is trusted by it only on port 8765 (`bun exact.mjs agent web --port 8765 …`).
+- `tools/dev-backend.sh [port]` is a throwaway API with scripted bots and a demo account. `.env.local` holds `RAKAZO_API_URL`. The web build is trusted by it only on port 8765 (`bun exact.mjs agent web --port 8765 …`). `tools/dev-backend.sh --connectors [port] [postgres-port] [container]` adds offline app connectors, so Connect apps has a catalog.
+- An Exact package (`@exact/in-app-browser`) is not a `package.json` dependency: `exact add` writes a `file:` path into the checkout, which fails every install where no checkout exists. Name it in `tools/link-packages.mjs` instead; `bun run shared` links it into `node_modules`.
 
 The loop:
 - `bun exact.mjs contract build app.contract` compiles the screens and type-checks `logic/`. Fix every error it names; it reports many at once.
@@ -64,6 +65,8 @@ Data module rules:
 - No `setInterval`, `WebSocket` or `EventSource`. A live stream is `fetch(url, { exactStream })` returned as a resource's answer. An `overlay` may not read the clock.
 - A source answers a shape exactly: every field, no extras.
 - Tests answer requests with `answer fetch "<url prefix>" with <status> <json>`. Streams have no fixture, so code must work when a stream fails to open.
+- The app holds one `notifications/subscribe` stream (`inboxSignals`). Its answer counts each signal kind a screen reads on (`seq` for the roster, `integrations`); to re-read on another kind, add a count to `Signals` and pass it to the screen as its resource's `with`. Never open a second stream.
+- An opened browser is a held ticket under the driver: answer it with `tap "@browser" opened`, then move the clock (`clock +2000`) to fire the task that asks whether the sign-in finished.
 
 Layout:
 - A window at least 720 points wide shows panes side by side from one route (`Sidebar`, `ThreadPane`, `RightPanel`), with the chat picked held in state. A phone or a narrow window uses routes (`ChatList`, `ThreadScreen`) under the platform's bars.

@@ -70,6 +70,14 @@ shape Live
   connected: bool
   status: number
 
+// The app's one signal stream. `seq` moves when the chat list may have changed; each other count
+// moves when the server says that part of the Space changed.
+shape Signals
+  seq: number
+  connected: bool
+  status: number
+  integrations: number
+
 // `kind` is "mine", "bot", "note", "working" or "day".
 shape Row
   id: string

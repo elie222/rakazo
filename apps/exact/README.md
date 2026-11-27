@@ -5,14 +5,14 @@ native iOS app, a native macOS app and a web app. It talks to the same API as th
 
 This is a first version. It covers the core: sign in to a server, the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message, stopping a run, creating a
-bot, switching Space and signing out.
+bot, connecting and disconnecting apps, switching Space and signing out.
 
 ## Layout
 
 | Path | What lives there |
 | --- | --- |
 | `app.contract` | The root: routes, the session, and navigation. Exact requires routes in this file. |
-| `src/` | Screens, written in Contract, one folder per feature (`auth`, `inbox`, `thread`, `settings`) plus `ui` for shared parts and `shapes.contract` for the data shapes. |
+| `src/` | Screens, written in Contract, one folder per feature (`auth`, `inbox`, `thread`, `apps`, `settings`) plus `ui` for shared parts and `shapes.contract` for the data shapes. |
 | `app.ts` | The data module's entry. It only re-exports from `logic/`. |
 | `logic/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport: RPC calls, auth routes and live streams. |
 | `src/ui/` | The component library: `Avatar` (the drawn bot face), `RoundAction`, `PrimaryButton`, `SecondaryButton` and `Field`. Screens compose these with the platform's own bars, sheets, lists and alerts. |
@@ -42,6 +42,7 @@ Rust. Clone it, run `bun scripts/exact.mjs setup` there once, then point this ap
 export EXACT=/path/to/exact
 bun run shared
 tools/dev-backend.sh            # a throwaway API on port 3140 with scripted bots and a demo account
+                                # (--connectors adds offline app connectors for Connect apps)
 echo RAKAZO_API_URL=http://127.0.0.1:3140 > .env.local
 bun exact.mjs ios --run         # the iOS Simulator
 bun exact.mjs mac --run         # macOS. EXACT_IDENTITY=- signs ad hoc

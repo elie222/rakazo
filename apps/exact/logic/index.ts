@@ -1,4 +1,5 @@
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
+import { appsSources } from "./apps/apps.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { panelSources } from "./panel/panel.ts";
 import { sessionSources } from "./session/session.ts";
@@ -15,7 +16,13 @@ export const grants = [
   "secret.keep session.space",
 ].join("\n");
 
-const sources: Sources = { ...sessionSources, ...inboxSources, ...threadSources, ...panelSources };
+const sources: Sources = {
+  ...sessionSources,
+  ...inboxSources,
+  ...threadSources,
+  ...panelSources,
+  ...appsSources,
+};
 
 export const answer: Answer = (source, args, store, storage, native) =>
   sources[source](args, store, storage, native);

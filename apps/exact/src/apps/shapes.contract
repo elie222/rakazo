@@ -1,0 +1,34 @@
+// The app catalog as the data module answers it.
+
+// `logo` is the app's artwork as an image address, "" when it has none.
+shape AppMark
+  name: string
+  logo: string
+  initial: string
+
+// `removable` says this person may disconnect it: it is theirs, or shared and theirs to manage.
+shape AppRow
+  key: string
+  name: string
+  logo: string
+  initial: string
+  connected: bool
+  removable: bool
+
+// `rows` has connected apps first. `marks` are the few connected apps a small stack shows.
+shape Apps
+  loaded: bool
+  rows: AppRow[]
+  marks: AppMark[]
+
+// A connection that was started. `url` is the sign-in page to open, "" when none is needed.
+shape Connecting
+  ok: bool
+  error: string
+  connectionId: string
+  url: string
+  connected: bool
+
+// `status` is "connected", "pending" or "stopped".
+shape AppCheck
+  status: string

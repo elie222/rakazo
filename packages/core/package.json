@@ -15,6 +15,11 @@
       "development": "./src/primitives/user-error.ts",
       "default": "./src/primitives/user-error.ts"
     },
+    "./app-catalog": {
+      "types": "./src/integrations/app-catalog.ts",
+      "development": "./src/integrations/app-catalog.ts",
+      "default": "./src/integrations/app-catalog.ts"
+    },
     "./avatar-art": {
       "types": "./src/avatars/avatar-art.ts",
       "development": "./src/avatars/avatar-art.ts",

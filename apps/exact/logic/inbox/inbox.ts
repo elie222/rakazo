@@ -18,11 +18,22 @@ type Space = SpaceNavigation["spaces"][number];
 
 const ACTIVE = new Set(["queued", "leased", "running", "working"]);
 
-/** What the roster stream last said, for the resource that holds it open. */
-let signals = { seq: 0, connected: false, status: 0 };
+/**
+ * What the app's one signal stream last said, for the resource that holds it open. `seq` counts
+ * roster signals; every other field counts the Space change signals of that name, so a screen
+ * re-reads on the one it cares about without opening a stream of its own.
+ */
+const QUIET = { seq: 0, connected: false, status: 0, integrations: 0 };
+let signals = QUIET;
+
+type SpaceChange = Exclude<keyof typeof QUIET, "seq" | "connected" | "status">;
+
+function isSpaceChange(kind: unknown): kind is SpaceChange {
+  return kind === "integrations";
+}
 
 export function forgetInbox(): void {
-  signals = { seq: 0, connected: false, status: 0 };
+  signals = QUIET;
 }
 
 function initial(name: string): string {
@@ -99,13 +110,16 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     };
   },
 
-  // The server signals on connect and whenever a chat list may have changed. The count is the
-  // only content: the inbox re-reads through its own request.
+  // The server signals on connect and whenever something a screen reads may have changed. The
+  // counts are the only content: each screen re-reads through its own request.
   inboxSignals: ([signedIn, _attempt], store) => {
     if (!signedIn) return signals;
     return rpcStream(store, "notifications/subscribe", undefined, {
       onEvent: (event) => {
-        if (event.type === "roster") signals = { seq: signals.seq + 1, connected: true, status: 0 };
+        if (event.type === "roster")
+          signals = { ...signals, seq: signals.seq + 1, connected: true, status: 0 };
+        else if (isSpaceChange(event.type))
+          signals = { ...signals, [event.type]: signals[event.type] + 1 };
       },
       onEnd: (end: LiveEnd) => {
         signals = { ...signals, connected: false, status: end.status };

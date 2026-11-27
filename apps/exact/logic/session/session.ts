@@ -10,6 +10,7 @@ import {
   rpc,
   serverBase,
 } from "../api/client.ts";
+import { forgetApps } from "../apps/apps.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
 
@@ -34,6 +35,7 @@ function forgetSession(store: Store): void {
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
   forgetInbox();
+  forgetApps();
   forgetThreads();
 }
 

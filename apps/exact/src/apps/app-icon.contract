@@ -1,0 +1,27 @@
+// An app's artwork on the light plate logos are drawn for, or its initial when it has none.
+use AppMark from "./shapes.contract"
+
+component AppIcon
+  props
+    logo: string
+    initial: string
+    size: number
+  view
+    box width=size height=size border-radius=(size * 0.27) overflow="hidden" flex-shrink=0 display="flex"
+      align-items="center" justify-content="center"
+      background-color=(logo == "" ? "secondary" : "favicon-plate") aria-hidden="true"
+      if logo == ""
+        text initial font-weight=600 font-size=(size * 0.45) color="foreground"
+      else
+        image logo alt="" width=(size * 0.76) height=(size * 0.76) object-fit="contain"
+
+// The connected apps as a small overlapping stack, ringed in the muted fill it sits on.
+component AppMarkStack
+  props
+    marks: AppMark[]
+    size: number
+  view
+    row align-items="center" flex-shrink=0 testId="app-marks"
+      for m in marks key=m.name
+        box margin-left=-6 border-radius=(size * 0.27 + 2) border="2px solid secondary"
+          AppIcon(logo=m.logo, initial=m.initial, size=size)

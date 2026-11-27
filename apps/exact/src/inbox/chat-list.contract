@@ -3,6 +3,7 @@ use EmptyState from "exact:content"
 use Inbox, Chat, Time from "../shapes.contract"
 use Avatar from "../ui/avatar.contract"
 use IconButton from "../ui/controls.contract"
+use AppsEntry from "../apps/apps-entry.contract"
 
 // The list as a route of its own, under the platform's navigation bar (a phone).
 component ChatList
@@ -23,6 +24,8 @@ component ChatList
     openSettings: action
     chooseSpace: action
     pick: action
+    appsRevision: number
+    openApps: action
   view
     column navigationKey=`${entry.id}` navigationScroll="chats" position="absolute" inset=0 display="flex"
       flex-direction="column" background-color="background"
@@ -39,6 +42,7 @@ component ChatList
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, shown=shown, selected=selected, loading=loading, failed=failed, query=query, time=time,
         routed=true, pick=pick, reload=reload, openNew=openNew)
+      AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
 
 // The list as the first pane of a window. It runs to the top, beside the window's controls.
@@ -59,6 +63,8 @@ component Sidebar
     openSettings: action
     chooseSpace: action
     pick: action
+    appsRevision: number
+    openApps: action
   view
     column width="20rem" flex-shrink=0 min-height=0 background-color="sidebar" border-right="1px solid sidebar-border"
       testId="sidebar"
@@ -77,6 +83,7 @@ component Sidebar
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, shown=shown, selected=selected, loading=loading, failed=failed, query=query, time=time,
         routed=false, pick=pick, reload=reload, openNew=openNew)
+      AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
 
 component SearchField

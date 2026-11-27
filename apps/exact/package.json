@@ -4,7 +4,7 @@
   "scripts": {
     "build": "bun exact.mjs web-build --out dist",
     "start": "bun exact.mjs serve dist",
-    "shared": "bun tools/sync-shared.mjs",
+    "shared": "bun tools/sync-shared.mjs && bun tools/link-packages.mjs",
     "tokens": "bun tools/sync-tokens.mjs"
   },
   "dependencies": {

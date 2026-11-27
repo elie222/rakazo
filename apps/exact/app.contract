@@ -1,17 +1,19 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
-use Page, Viewport, Session, SignInOptions, Reply, Time, Inbox, Chat, BotAvatar, Live, Created from "./src/shapes.contract"
+use Page, Viewport, Session, SignInOptions, Reply, Time, Inbox, Chat, BotAvatar, Signals, Created from "./src/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use Settings from "./src/settings/settings.contract"
 use NewBot from "./src/inbox/new-bot.contract"
+use AppsScreen from "./src/apps/apps.contract"
 
 routes nav
   inbox "/"
     chat "/chat/:kind/:id"
     newBot "/new"
     settings "/settings"
+    apps "/apps"
 
 fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, failed=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", pinned=false, at=0) }
 
@@ -63,7 +65,7 @@ component App
   state query = ""
   state botName = ""
   state attempt = 0
-  resource signals = inboxSignals(session.signedIn, attempt) as shape Live else empty()
+  resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
   resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
   mutation spaceChosen as shape Reply refreshes inbox
   mutation created as shape Created refreshes inbox then afterCreate
@@ -97,6 +99,12 @@ component App
     nav = push(nav, "/new")
   action openSettings
     nav = push(nav, "/settings")
+  // Moves when this device changes what is connected, for the chat list's stack of apps.
+  state appsChanged = 0
+  action openApps
+    nav = push(nav, "/apps")
+  action appsDidChange
+    appsChanged = appsChanged + 1
   action editBotName(v: string)
     botName = v
   action create
@@ -127,14 +135,16 @@ component App
               ChatList(entry=e, inbox=inbox, shown=shown, selected=openChat, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
                 toggleSearch=toggleSearch, reload=reload, openNew=openNew, openSettings=openSettings,
-                chooseSpace=chooseSpace, pick=pick)
+                chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
+                openApps=openApps)
             else
               // A window: the chats, the chat picked, and what belongs to its bot, side by side.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
                 background-color="background" testId="window"
                 Sidebar(inbox=inbox, shown=shown, selected=picked, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time, search=search, toggleSearch=toggleSearch,
-                  reload=reload, openNew=openNew, openSettings=openSettings, chooseSpace=chooseSpace, pick=pick)
+                  reload=reload, openNew=openNew, openSettings=openSettings, chooseSpace=chooseSpace, pick=pick,
+                  appsRevision=signals.integrations + appsChanged, openApps=openApps)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
@@ -149,3 +159,6 @@ component App
             back=goBack)
         if e.name == "settings"
           Settings(entry=e, session=session, back=goBack, signOut=signOut)
+        if e.name == "apps" and session.signedIn
+          AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
+            changed=appsDidChange, back=goBack)

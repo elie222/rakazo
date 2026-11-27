@@ -10,6 +10,8 @@ answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "na
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
 answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
 answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": [{"connectorId": "c1", "slug": "notes", "name": "Notes", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "calendar", "name": "Calendar", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "mail", "name": "Mail", "logo": null, "connected": true, "noAuth": false}]}
+answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id": "n1", "connectorId": "c1", "provider": "mail", "displayName": "Mail", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T08:00:00.000Z"}]}
 
 test "a refused sign-in says why and stays on the form"
   answer fetch "https://rakazo.test/api/auth/sign-in/email" with 401 {"message": "Invalid email or password"}
@@ -66,3 +68,67 @@ test "signing out returns to the sign-in form"
   tap "sign-out-confirm"
   clock data
   expect tree has "sign-in"
+
+test "the app catalog lists connected apps first, and search narrows it"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "app-marks"
+  tap "connect-apps"
+  clock settle
+  clock data
+  expect text "app-state-c1:mail" == "Connected"
+  expect tree has "app-disconnect-c1:mail"
+  expect tree has "app-connect-c1:notes"
+  expect tree has "app-connect-c1:calendar"
+  type "apps-search" "cal"
+  expect tree has "app-c1:calendar"
+  expect tree missing "app-c1:mail"
+  expect tree missing "app-c1:notes"
+
+test "connecting an app opens its sign-in page and shows it connected once that finishes"
+  answer fetch "https://rakazo.test/rpc/connections/begin" with 200 {"json": {"connectionId": "n2", "authorizationUrl": "https://sign-in.rakazo.test/notes"}}
+  answer fetch "https://rakazo.test/rpc/connections/complete" with 200 {"json": {"id": "n2", "connectorId": "c1", "provider": "notes", "displayName": "Notes", "status": "pending", "capabilities": [], "createdAt": "2026-01-01T09:00:00.000Z"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "app-connect-c1:notes"
+  clock data
+  tap "@browser" opened
+  clock data
+  expect tree has "app-cancel-c1:notes"
+  answer fetch "https://rakazo.test/rpc/connections/complete" with 200 {"json": {"id": "n2", "connectorId": "c1", "provider": "notes", "displayName": "Notes", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": [{"id": "n1", "connectorId": "c1", "provider": "mail", "displayName": "Mail", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T08:00:00.000Z"}, {"id": "n2", "connectorId": "c1", "provider": "notes", "displayName": "Notes", "status": "connected", "capabilities": [], "createdAt": "2026-01-01T09:00:00.000Z"}]}
+  clock +2000
+  clock data
+  expect text "app-state-c1:notes" == "Connected"
+  expect tree missing "app-connect-c1:notes"
+  expect tree missing "apps-error"
+
+test "disconnecting an app asks first, then lists it as available"
+  answer fetch "https://rakazo.test/rpc/connections/revoke" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "app-disconnect-c1:mail"
+  clock settle
+  expect tree has "app-disconnect-c1:mail"
+  answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": [{"connectorId": "c1", "slug": "notes", "name": "Notes", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "calendar", "name": "Calendar", "logo": null, "connected": false, "noAuth": false}, {"connectorId": "c1", "slug": "mail", "name": "Mail", "logo": null, "connected": false, "noAuth": false}]}
+  answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": []}
+  tap "app-disconnect-confirm"
+  clock data
+  expect tree has "app-connect-c1:mail"
+  expect tree missing "app-disconnect-c1:mail"
+  expect tree missing "apps-remove-error"

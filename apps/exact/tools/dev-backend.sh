@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # A throwaway Rakazo API for developing this app: its own Postgres container, scripted bot
 # replies, no model key, no billing. Ctrl-C stops the API; the container is removed with it.
-#   apps/exact/tools/dev-backend.sh [port]      (default 3140)
+#   apps/exact/tools/dev-backend.sh [--connectors] [port] [postgres-port] [container]
+# The defaults are 3140, 54340 and rakazo-exact-dev-postgres; name others to run a second copy.
+# --connectors adds offline app connectors, so Connect apps has a catalog: some apps connect at
+# once, others answer with a sign-in address and connect when the app next checks.
 set -euo pipefail
 
+CONNECTORS=
+if [ "${1:-}" = --connectors ]; then
+  CONNECTORS=1
+  shift
+fi
 PORT=${1:-3140}
+PG_PORT=${2:-54340}
+CONTAINER=${3:-rakazo-exact-dev-postgres}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-CONTAINER=rakazo-exact-dev-postgres
-PG_PORT=54340
 DATA_DIR=$(mktemp -d)
 
 cleanup() {
@@ -42,4 +50,8 @@ pnpm db:migrate
     -d "{\"email\":\"$DEMO_ACCOUNT_EMAIL\",\"password\":\"$DEMO_ACCOUNT_PASSWORD\",\"name\":\"Demo\"}" > /dev/null
   echo "[dev-backend] http://127.0.0.1:$PORT is ready. Sign in with the demo account."
 ) &
+if [ -n "$CONNECTORS" ]; then
+  export ENCRYPTION_KEY=dev-encryption-key-dev-encryption-key
+  exec pnpm exec tsx packages/testkit/src/cli/emulated-connectors-api.ts
+fi
 exec pnpm --filter @rakazo/api exec tsx src/index.ts
