@@ -380,7 +380,7 @@ test "a bot is renamed from its chat, and the chat list follows"
   clock data
   tap "chat-b1"
   clock data
-  tap "thread-title"
+  tap "open-bot-settings"
   clock data
   clock settle
   expect text "bot-name" == "Research"
@@ -440,7 +440,7 @@ test "on a phone, settings push each section and a chat's bar opens its bot"
   tap "chat-b1"
   clock data
   clock settle
-  expect tree has "thread-title"
+  expect tree has "open-bot-settings"
   type "home" "/bot/b1"
   clock data
   clock settle
