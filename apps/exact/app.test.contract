@@ -132,3 +132,129 @@ test "disconnecting an app asks first, then lists it as available"
   expect tree has "app-connect-c1:mail"
   expect tree missing "app-disconnect-c1:mail"
   expect tree missing "apps-remove-error"
+test "a question shows its options, takes an answer and marks it"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Book the trip"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Which city should I use?", "status": "pending", "actions": [{"id": "choice-1", "label": "Berlin"}, {"id": "choice-2", "label": "Seoul"}]}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "ask-text-m2#0" == "Which city should I use?"
+  expect enabled "option-m2#0-choice-2"
+  expect tree missing "working"
+  answer fetch "https://rakazo.test/rpc/threads/answer" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 5, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Book the trip"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Which city should I use?", "status": "answered", "answer": "choice-2", "actions": [{"id": "choice-1", "label": "Berlin"}, {"id": "choice-2", "label": "Seoul"}]}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:05.000Z", "blocks": [{"kind": "text", "text": "Booked Seoul."}]}]}}
+  tap "option-m2#0-choice-2"
+  clock data
+  expect disabled "option-m2#0-choice-2"
+  expect tree has "chosen-m2#0-choice-2"
+  expect tree missing "chosen-m2#0-choice-1"
+  expect text "message-m3" == "Booked Seoul."
+  expect tree missing "answer-error"
+
+test "the tools behind a reply are one line that opens, and an unknown block is skipped"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "steps", "steps": [{"label": "Write file", "count": 2, "outcomes": {"succeeded": 2}}, {"label": "Attach file", "count": 1, "outcomes": {"failed": 1}}], "durationMs": 4200}, {"kind": "from_the_future", "text": "?"}, {"kind": "text", "text": "Attached."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "steps-summary-m1#0" == "3 tools"
+  expect text "steps-time-m1#0" == "4.2s"
+  expect tree missing "steps-list-m1#0"
+  expect text "message-m1" == "Attached."
+  tap "steps-m1#0"
+  expect text "step-m1#0-0" == "Write file ×2"
+  tap "steps-m1#0"
+  expect tree missing "steps-list-m1#0"
+
+test "a failed run says why and can be run again"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "activeRuns": [], "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "failed", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": "Scripted run failure", "retryable": true, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Try it"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "run-error" == "The model provider returned an error."
+  answer fetch "https://rakazo.test/rpc/threads/retry" with 200 {"json": {"runId": "r2"}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 4, "olderCursor": null, "activeRuns": [], "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Try it"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r2", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Done."}]}]}}
+  tap "retry-run"
+  clock data
+  expect tree missing "run-error"
+  expect text "message-m2" == "Done."
+
+test "a message shows its picture and its file"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Here they are."}, {"kind": "image", "artifactId": "a1", "mimeType": "image/png", "name": "chart.png"}, {"kind": "file", "artifactId": "a2", "mimeType": "text/plain", "name": "notes.txt", "size": 2048}]}]}}
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json": {"id": "a1", "botId": "b1", "groupId": null, "runId": null, "name": "chart.png", "description": null, "mimeType": "image/png", "size": 68, "version": 1, "createdAt": "2026-01-01T09:00:00.000Z", "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "message-m1" == "Here they are."
+  expect tree has "picture-m1#1"
+  expect tree missing "picture-pending-m1#1"
+  expect text "file-name-m1#2" == "notes.txt"
+
+test "a picked file is attached, can be removed, and is sent with the message" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "attach-button"
+  pick "attach" "fixtures/note.txt"
+  expect text "attached-name-0" == "note.txt"
+  expect enabled "send"
+  tap "detach-0"
+  expect tree missing "attached-0"
+  tap "attach-button"
+  pick "attach" "fixtures/note.txt"
+  answer fetch "https://rakazo.test/rpc/artifacts/create" with 200 {"json": {"id": "a9", "botId": "b1", "groupId": null, "runId": null, "name": "note.txt", "description": null, "mimeType": "text/plain", "size": 21, "version": 1, "createdAt": "2026-01-01T09:01:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 9, "olderCursor": null, "run": null, "messages": [{"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "file", "artifactId": "a9", "mimeType": "text/plain", "name": "note.txt", "size": 21}]}]}}
+  tap "send"
+  clock data
+  expect text "file-name-m3#0" == "note.txt"
+  expect tree missing "attached-0"
+  expect tree missing "send-error"
+
+test "a group shows its members in the list and names each bot that answers"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "preview": "Ship the fix.", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 4, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "What ships first?"}]}, {"id": "m2", "threadId": "t9", "seq": 2, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The fix."}]}, {"id": "m3", "threadId": "t9", "seq": 3, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:01.000Z", "blocks": [{"kind": "text", "text": "Then the docs."}]}, {"id": "m4", "threadId": "t9", "seq": 4, "role": "bot", "botId": "b2", "createdAt": "2026-01-01T09:00:02.000Z", "blocks": [{"kind": "text", "text": "Agreed."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "faces-g1"
+  tap "chat-g1"
+  clock data
+  expect text "author-author:m2" == "Research"
+  expect tree missing "author-author:m3"
+  expect text "author-author:m4" == "Standup"
+  expect text "message-m4" == "Agreed."
+
+test "a table in a reply is drawn as a table between its text"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The numbers:\n\n| Region | Sales |\n| --- | ---: |\n| North | 12 |\n| South | 9 |\n\nThat is all."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "message-m1" == "The numbers:"
+  expect text "th-m1#0:table1-1" == "Sales"
+  expect text "td-m1#0:table1-2-0" == "South"
+  expect text "message-m1#0:2" == "That is all."

@@ -12,6 +12,7 @@ import {
 } from "../api/client.ts";
 import { forgetApps } from "../apps/apps.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
+import { forgetPictures } from "../thread/attachments.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
 
 type Session = Result<"session">;
@@ -116,8 +117,9 @@ export const sessionSources: Pick<
       await signInWith(store, base, body.demoAccount.email, body.demoAccount.password);
     }),
 
-  signOut: (_args, store) =>
+  signOut: (_args, store, storage) =>
     reply(async () => {
+      await forgetPictures(storage);
       try {
         await auth(store, "sign-out", { method: "POST", body: {} });
       } catch {

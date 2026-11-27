@@ -59,11 +59,15 @@ Contract rules that cost time:
 - Symbols are roles (`symbol:add`, `symbol:search`, `symbol:person`). `contract vocab symbol` lists them.
 - Colours are tokens from `app.forma`, or platform roles. A literal colour is warned.
 - Padding on a box that shrinks to its text mis-measures on iOS at non-default text sizes. Put the inset on the text as `margin`.
+- A task whose action refreshes what its own gate or key reads is refused (`analyze-change-cycle`). To fetch what a resource lists and then show it, chain resources one way: the list, the fetch that takes the list, and the view that takes the fetch's count.
+- A row of a virtualized list must not search another list (`lower-row-lookup`): join in the data module and give the row the field.
+- A `table` has no `border-collapse`: use `border-spacing=0` and a border on each cell.
 
 Data module rules:
 - `grants` is a literal array joined with `"\n"`. Every kept name needs a `secret.keep` line.
 - No `setInterval`, `WebSocket` or `EventSource`. A live stream is `fetch(url, { exactStream })` returned as a resource's answer. An `overlay` may not read the clock.
 - A source answers a shape exactly: every field, no extras.
+- A picture is shown from a file: write its bytes under `app:/cache` (`fs.write`) and give `image` the path. A picked file is read from `app:/tmp/picked` (`fs.read`). A native request holds 4 MiB.
 - Tests answer requests with `answer fetch "<url prefix>" with <status> <json>`. Streams have no fixture, so code must work when a stream fails to open.
 - The app holds one `notifications/subscribe` stream (`inboxSignals`). Its answer counts each signal kind a screen reads on (`seq` for the roster, `integrations`); to re-read on another kind, add a count to `Signals` and pass it to the screen as its resource's `with`. Never open a second stream.
 - An opened browser is a held ticket under the driver: answer it with `tap "@browser" opened`, then move the clock (`clock +2000`) to fire the task that asks whether the sign-in finished.

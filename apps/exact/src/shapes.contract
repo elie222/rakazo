@@ -43,7 +43,15 @@ shape BotAvatar
   eye: string
   tilt: number
 
-// `bubble` is the colour of your messages in this chat, "" for the neutral one.
+// One member's avatar inside a group's: its corner and size, as fractions of the whole.
+shape Face
+  avatar: BotAvatar
+  x: number
+  y: number
+  scale: number
+
+// `bubble` is the colour of your messages in this chat, "" for the neutral one. A group has
+// `faces`, its members' avatars, and `more` counts the members they leave out ("+3", or "").
 shape Chat
   id: string
   kind: string
@@ -57,6 +65,8 @@ shape Chat
   initial: string
   pinned: bool
   at: number
+  faces: Face[]
+  more: string
 
 shape Inbox
   spaceId: string
@@ -78,19 +88,54 @@ shape Signals
   status: number
   integrations: number
 
-// `kind` is "mine", "bot", "note", "working" or "day".
+// One choice of a question or approval. `letter` is "" for an approval's plain buttons.
+shape RowOption
+  id: string
+  letter: string
+  label: string
+  chosen: bool
+
+// `state` is "done", "failed" or "current".
+shape RowStep
+  label: string
+  state: string
+
+// One line of a table: the first is its header.
+shape RowLine
+  cells: string[]
+
+// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "steps", "image", "file",
+// "table" or "author", which names the bot the rows under it are from, in a group.
+// `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
+// An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
 shape Row
   id: string
   kind: string
   text: string
   author: string
   at: number
+  detail: string
+  code: bool
+  note: string
+  state: string
+  options: RowOption[]
+  steps: RowStep[]
+  mine: bool
+  src: string
+  avatar: BotAvatar
+  table: RowLine[]
 
+// How many pictures this launch has brought onto the device.
+shape Kept
+  count: number
+
+// `retryRunId` is the failed run a retry would run again, "" when none is offered.
 shape Thread
   loaded: bool
   rows: Row[]
   working: bool
   error: string
+  retryRunId: string
   hasOlder: bool
   lastId: string
   firstId: string

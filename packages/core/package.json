@@ -25,6 +25,11 @@
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
+    "./thread-cards": {
+      "types": "./src/threads/thread-cards.ts",
+      "development": "./src/threads/thread-cards.ts",
+      "default": "./src/threads/thread-cards.ts"
+    },
     "./live-thread": {
       "types": "./src/threads/live-thread.ts",
       "development": "./src/threads/live-thread.ts",

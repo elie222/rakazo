@@ -41,7 +41,7 @@ function initial(name: string): string {
 }
 
 /** A bot's still avatar: its organic body, its colour, and which ink its eyes take. */
-function botAvatar(id: string, value: string): Chat["avatar"] {
+export function botAvatar(id: string, value: string): Chat["avatar"] {
   const parsed = parseBotAvatarValue(value);
   const color = resolvePersonaColorDef(
     id,
@@ -56,7 +56,32 @@ function botAvatar(id: string, value: string): Chat["avatar"] {
   };
 }
 
-const NO_AVATAR: Chat["avatar"] = { path: "", color: "", eye: "page", tilt: 0 };
+export const NO_AVATAR: Chat["avatar"] = { path: "", color: "", eye: "page", tilt: 0 };
+
+type Member = Space["groups"][number]["members"][number];
+
+/**
+ * A group's members as one avatar, placed as the other clients place them: two on a diagonal,
+ * three in a triangle, and past three the first two beside a count of the rest.
+ */
+function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
+  const face = (member: Member, x: number, y: number, scale: number) => ({
+    avatar: botAvatar(member.botId, member.color),
+    x,
+    y,
+    scale,
+  });
+  const [first, second, third] = members;
+  if (!first) return { faces: [], more: "" };
+  if (!second) return { faces: [face(first, 0, 0, 1)], more: "" };
+  if (members.length === 2)
+    return { faces: [face(first, 0, 0, 0.65), face(second, 0.35, 0.35, 0.65)], more: "" };
+  const top = face(first, 0.23, 0, 0.54);
+  const left = face(second, 0, 0.46, 0.54);
+  return members.length === 3 && third
+    ? { faces: [top, left, face(third, 0.46, 0.46, 0.54)], more: "" }
+    : { faces: [top, left], more: `+${members.length - 2}` };
+}
 
 function chats(space: Space): Chat[] {
   const bots: Chat[] = space.bots
@@ -74,6 +99,8 @@ function chats(space: Space): Chat[] {
       initial: initial(bot.name),
       pinned: bot.pinned,
       at: Date.parse(bot.updatedAt),
+      faces: [],
+      more: "",
     }));
   const groups: Chat[] = space.groups.map((group) => ({
     id: group.id,
@@ -88,6 +115,7 @@ function chats(space: Space): Chat[] {
     initial: initial(group.name),
     pinned: group.pinned,
     at: Date.parse(group.updatedAt),
+    ...groupFaces(group.members),
   }));
   // Pinned chats lead; within each part the most recently active is first.
   return [...bots, ...groups].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);

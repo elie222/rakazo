@@ -5,7 +5,10 @@ native iOS app, a native macOS app and a web app. It talks to the same API as th
 
 This is a first version. It covers the core: sign in to a server, the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message, stopping a run, creating a
-bot, connecting and disconnecting apps, switching Space and signing out.
+bot, connecting and disconnecting apps, switching Space and signing out. A transcript draws what
+chats hold besides text: questions and approvals with their choices, the tools a bot used, a failed
+run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
+group, and Markdown tables.
 
 ## Layout
 
@@ -27,7 +30,8 @@ A screen never calls the network. It declares what it reads (`resource`) and wha
 ## Shared code
 
 The app uses the types of `@rakazo/contracts` and the live-thread reducers of `@rakazo/core`
-(`@rakazo/core/live-thread`), so it folds thread events exactly as the other clients do. Bot
+(`@rakazo/core/live-thread`), so it folds thread events exactly as the other clients do, and reads
+questions, tool work and failed runs with `@rakazo/core/thread-cards`. Bot
 avatars and chat colours come from `@rakazo/core/avatar-art`, the same art the other clients draw.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
@@ -52,6 +56,7 @@ bun exact.mjs test web          # or test macos, test ios
 
 ## Not here yet
 
-Voice and calls, meetings, pages and artifacts, attachments, ask cards, push notifications,
-passkeys and single sign-on, billing, translations, Android and Windows. Markdown tables show as
-text: Exact's Markdown reader does not draw tables yet.
+Voice and calls, meetings, pages, push notifications, passkeys and single sign-on, billing,
+translations, Android and Windows. In a transcript: cards that take a secret or a login, opening or
+saving a file, and the richer cards (charts, apps, helpers) are not drawn. A file to send is at most
+2.9 MB, since it travels inside one request and a native request holds 4 MiB.

@@ -42,6 +42,18 @@ export function openThread(kind: string, id: string): OpenThread {
   return thread;
 }
 
+/** Who is signed in, which decides whose questions and retries these are. "" until it is read. */
+let viewerId = "";
+
+export function viewer(): string {
+  return viewerId;
+}
+
+export function rememberViewer(id: string): void {
+  viewerId = id;
+}
+
 export function forgetThreads(): void {
   threads.clear();
+  viewerId = "";
 }

@@ -15,6 +15,7 @@
     "../../../packages/core/src/threads/live-thread.ts",
     "../../../packages/core/src/avatars/avatar-art.ts",
     "../../../packages/core/src/integrations/app-catalog.ts",
+    "../../../packages/core/src/threads/thread-cards.ts",
     "../../../packages/contracts/src/index.ts"
   ]
 }
