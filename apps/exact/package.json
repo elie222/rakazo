@@ -9,11 +9,12 @@
   },
   "dependencies": {
     "@orpc/contract": "1.16.2",
+    "@rakazo/contracts": "workspace:*",
+    "@rakazo/core": "workspace:*",
+    "@rakazo/ui-tokens": "workspace:*",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/core": "workspace:*",
     "typescript": "7.0.2"
   }
 }

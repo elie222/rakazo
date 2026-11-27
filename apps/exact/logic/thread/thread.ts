@@ -93,7 +93,8 @@ export const threadSources: Pick<
   sendMessage: ([kind, id, text], store) =>
     reply(async () => {
       const thread = openThread(kind, id);
-      const clientNonce = `${Date.now().toString(36)}-${(sends += 1)}-${Math.random().toString(36).slice(2)}`;
+      sends += 1;
+      const clientNonce = `${Date.now().toString(36)}-${sends}-${Math.random().toString(36).slice(2)}`;
       const receipt = await rpc(store, "threads/send", {
         ...threadTarget(kind, id),
         text,

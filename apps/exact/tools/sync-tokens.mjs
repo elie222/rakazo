@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { botEyeColor, darkTokens, lightTokens } from "../../../packages/ui-tokens/src/index.ts";
+import { botEyeColor, darkTokens, lightTokens } from "@rakazo/ui-tokens";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RENAMED = { link: "link-ink" };
