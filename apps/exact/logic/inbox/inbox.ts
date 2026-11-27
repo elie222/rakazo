@@ -1,32 +1,24 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
-import {
-  avatarIdentitySeed,
-  botEyeTone,
-  chatUserBubbleColors,
-  organicAvatarEyeTilt,
-  organicAvatarPath,
-  parseBotAvatarValue,
-  resolvePersonaColorDef,
-} from "@rakazo/core/avatar-art";
+import { chatUserBubbleColors } from "@rakazo/core/avatar-art";
+import { isRunWorking } from "@rakazo/core/thread-cards";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import type { LiveEnd } from "../api/client.ts";
 import { KEPT, reply, rpc, rpcStream } from "../api/client.ts";
+import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
+import { initial } from "../common/initial.ts";
 
 type Inbox = Result<"inbox">;
 type Chat = Inbox["chats"][number];
 type Space = SpaceNavigation["spaces"][number];
-
-const ACTIVE = new Set(["queued", "leased", "running", "working"]);
 
 /**
  * What the app's one signal stream last said, for the resource that holds it open. `seq` counts
  * roster signals; every other field counts the Space change signals of that name, so a screen
  * re-reads on the one it cares about without opening a stream of its own.
  */
-const QUIET = { seq: 0, connected: false, status: 0, integrations: 0 };
+const QUIET = { seq: 0, connected: false, integrations: 0 };
 let signals = QUIET;
 
-type SpaceChange = Exclude<keyof typeof QUIET, "seq" | "connected" | "status">;
+type SpaceChange = Exclude<keyof typeof QUIET, "seq" | "connected">;
 
 function isSpaceChange(kind: unknown): kind is SpaceChange {
   return kind === "integrations";
@@ -46,28 +38,6 @@ function previewLine(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-
-function initial(name: string): string {
-  return name.trim().charAt(0).toUpperCase() || "?";
-}
-
-/** A bot's still avatar: its organic body, its colour, and which ink its eyes take. */
-export function botAvatar(id: string, value: string): Chat["avatar"] {
-  const parsed = parseBotAvatarValue(value);
-  const color = resolvePersonaColorDef(
-    id,
-    parsed.kind === "color" || parsed.kind === "shape" ? parsed.color : undefined,
-  ).hex;
-  const seed = avatarIdentitySeed(id);
-  return {
-    path: organicAvatarPath(seed),
-    color,
-    eye: botEyeTone(color),
-    tilt: organicAvatarEyeTilt(seed),
-  };
-}
-
-export const NO_AVATAR: Chat["avatar"] = { path: "", color: "", eye: "page", tilt: 0 };
 
 type Member = Space["groups"][number]["members"][number];
 
@@ -94,42 +64,47 @@ function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
     : { faces: [top, left], more: `+${members.length - 2}` };
 }
 
+/** A Space's chats. Pinned ones lead; within each part the most recently active is first. */
 function chats(space: Space): Chat[] {
-  const bots: Chat[] = space.bots
+  const bots = space.bots
     .filter((bot) => !bot.parentBotId)
-    .map((bot) => ({
-      id: bot.id,
-      kind: "bot",
-      name: bot.name,
-      preview: previewLine(bot.preview),
-      unread: bot.unread,
-      working: ACTIVE.has(bot.threadStatus ?? bot.status),
-      failed: bot.runErrorId != null,
-      avatar: botAvatar(bot.id, bot.color),
-      bubble: chatUserBubbleColors(bot.color, bot.id)?.background ?? "",
-      initial: initial(bot.name),
-      pinned: bot.pinned,
-      at: Date.parse(bot.updatedAt),
-      faces: [],
-      more: "",
-    }));
-  const groups: Chat[] = space.groups.map((group) => ({
-    id: group.id,
-    kind: "group",
-    name: group.name,
-    preview: previewLine(group.preview) || group.members.map((member) => member.name).join(", "),
-    unread: group.unread,
-    working: false,
-    failed: false,
-    avatar: NO_AVATAR,
-    bubble: "",
-    initial: initial(group.name),
-    pinned: group.pinned,
-    at: Date.parse(group.updatedAt),
-    ...groupFaces(group.members),
-  }));
-  // Pinned chats lead; within each part the most recently active is first.
-  return [...bots, ...groups].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
+    .map((bot) => {
+      const status = bot.threadStatus ?? bot.status;
+      const chat: Chat = {
+        id: bot.id,
+        kind: "bot",
+        name: bot.name,
+        preview: previewLine(bot.preview),
+        unread: bot.unread,
+        working: isRunWorking(status) || status === "working",
+        avatar: botAvatar(bot.id, bot.color),
+        bubble: chatUserBubbleColors(bot.color, bot.id)?.background ?? "",
+        initial: initial(bot.name),
+        at: Date.parse(bot.updatedAt),
+        faces: [],
+        more: "",
+      };
+      return { chat, pinned: bot.pinned };
+    });
+  const groups = space.groups.map((group) => {
+    const chat: Chat = {
+      id: group.id,
+      kind: "group",
+      name: group.name,
+      preview: previewLine(group.preview) || group.members.map((member) => member.name).join(", "),
+      unread: group.unread,
+      working: false,
+      avatar: NO_AVATAR,
+      bubble: "",
+      initial: initial(group.name),
+      at: Date.parse(group.updatedAt),
+      ...groupFaces(group.members),
+    };
+    return { chat, pinned: group.pinned };
+  });
+  return [...bots, ...groups]
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.chat.at - a.chat.at)
+    .map((entry) => entry.chat);
 }
 
 export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace"> = {
@@ -143,7 +118,6 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
       spaces: navigation.spaces.map((space) => ({
         id: space.id,
         name: space.name,
-        unread: space.bots.some((bot) => bot.unread) || space.groups.some((group) => group.unread),
       })),
       chats: current ? chats(current) : [],
     };
@@ -156,12 +130,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     return rpcStream(store, "notifications/subscribe", undefined, {
       onEvent: (event) => {
         if (event.type === "roster")
-          signals = { ...signals, seq: signals.seq + 1, connected: true, status: 0 };
+          signals = { ...signals, seq: signals.seq + 1, connected: true };
         else if (isSpaceChange(event.type))
           signals = { ...signals, [event.type]: signals[event.type] + 1 };
       },
-      onEnd: (end: LiveEnd) => {
-        signals = { ...signals, connected: false, status: end.status };
+      onEnd: () => {
+        signals = { ...signals, connected: false };
       },
       value: () => signals,
     });

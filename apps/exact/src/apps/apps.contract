@@ -1,8 +1,8 @@
 // The app catalog: what is connected, what can be, and the way to change either.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use EmptyState from "exact:content"
-use Reply from "../shapes.contract"
-use Apps, AppRow, Connecting, AppCheck, WindowSize from "./shapes.contract"
+use Reply, Viewport from "../shapes.contract"
+use Apps, AppRow, Connecting, AppCheck from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
 use SearchBox from "../ui/controls.contract"
 
@@ -18,7 +18,7 @@ component AppsScreen
     sized: bool
     changed: action
     back: action
-  resource viewport = exactViewport() as shape WindowSize
+  resource viewport = exactViewport() as shape Viewport
   // A wide dialog, as the other clients show: the window less a margin, up to 960 by 560, under the sheet's own title and button rows.
   derive sheetWidth = viewport.width - 96 > 960 ? 960 : viewport.width - 96
   derive sheetHeight = viewport.height - 240 > 560 ? 560 : viewport.height - 240

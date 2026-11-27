@@ -31,6 +31,13 @@ function keptProfile(store: Store): Profile {
   }
 }
 
+/** Who is signed in, as the server knows them, kept for a launch that cannot reach it. */
+export async function readProfile(store: Store): Promise<Profile & { userId: string }> {
+  const me = await rpc(store, "me", {}, { space: null });
+  store.set(KEPT.profile, JSON.stringify({ name: me.name, email: me.email }));
+  return { name: me.name, email: me.email, userId: me.userId };
+}
+
 function forgetSession(store: Store): void {
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
@@ -70,9 +77,8 @@ export const sessionSources: Pick<
   session: async (_args, store) => {
     if (!store.get(KEPT.token)) return signedOut(store);
     try {
-      const me = await rpc(store, "me", {}, { space: null });
-      store.set(KEPT.profile, JSON.stringify({ name: me.name, email: me.email }));
-      return { signedIn: true, server: serverBase(store), name: me.name, email: me.email };
+      const { name, email } = await readProfile(store);
+      return { signedIn: true, server: serverBase(store), name, email };
     } catch (error) {
       if (!isUnauthorized(error))
         return { signedIn: true, server: serverBase(store), ...keptProfile(store) };
@@ -83,7 +89,7 @@ export const sessionSources: Pick<
 
   signInOptions: async ([server], store) => {
     const base = normalizeServer(server);
-    if (!base) return { reachable: false, demo: false };
+    if (!base) return { demo: false };
     try {
       const { body } = await auth<AuthCapabilities>(
         store,
@@ -91,9 +97,9 @@ export const sessionSources: Pick<
         { method: "GET" },
         { base, token: null },
       );
-      return { reachable: true, demo: body.demoAccount != null };
+      return { demo: body.demoAccount != null };
     } catch {
-      return { reachable: false, demo: false };
+      return { demo: false };
     }
   },
 

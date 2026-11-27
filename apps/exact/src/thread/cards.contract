@@ -1,5 +1,5 @@
 // The cards a transcript holds between its bubbles: a question or approval, and the tools a bot used.
-use Row from "../shapes.contract"
+use Row from "./shapes.contract"
 
 // A question with its choices. Lettered choices stay in place once answered, the chosen one
 // marked; an approval's buttons give way to what was decided.

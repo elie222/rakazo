@@ -8,7 +8,8 @@ import {
   nextCatalogAccountLabel,
 } from "@rakazo/core/app-catalog";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
-import { Refusal, reply, rpc } from "../api/client.ts";
+import { ApiError, Refusal, reply, rpc } from "../api/client.ts";
+import { initial } from "../common/initial.ts";
 
 type Apps = Result<"apps">;
 
@@ -19,10 +20,6 @@ let connections: Connection[] = [];
 export function forgetApps(): void {
   catalog = [];
   connections = [];
-}
-
-function initial(name: string): string {
-  return Array.from(name.trim())[0]?.toUpperCase() ?? "?";
 }
 
 /** The accounts of an app this person may disconnect: their own, or shared ones they manage. */
@@ -64,7 +61,7 @@ function itemOf(key: string): ConnectionCatalogItem {
   return item;
 }
 
-const STOPPED = { ok: true, error: "", connectionId: "", url: "", connected: false };
+const NOT_STARTED = { error: "", connectionId: "", url: "" };
 
 export const appsSources: Pick<Sources, "apps" | "connectApp" | "checkApp" | "disconnectApp"> = {
   apps: async ([signedIn, spaceId], store) => {
@@ -76,7 +73,7 @@ export const appsSources: Pick<Sources, "apps" | "connectApp" | "checkApp" | "di
   // Starts a connection. An app that needs a sign-in answers with the page to open; any other is
   // finished here, so it shows as connected when this returns.
   connectApp: async ([key], store) => {
-    let started = STOPPED;
+    let started = NOT_STARTED;
     const result = await reply(async () => {
       const item = itemOf(key);
       const begun = await rpc(store, "connections/begin", {
@@ -85,15 +82,8 @@ export const appsSources: Pick<Sources, "apps" | "connectApp" | "checkApp" | "di
         displayName: nextCatalogAccountLabel(connections, item),
       });
       const url = begun.authorizationUrl ?? "";
-      const row = url
-        ? null
-        : await rpc(store, "connections/complete", { connectionId: begun.connectionId });
-      started = {
-        ...STOPPED,
-        connectionId: begun.connectionId,
-        url,
-        connected: item.noAuth || row?.status === "connected",
-      };
+      if (!url) await rpc(store, "connections/complete", { connectionId: begun.connectionId });
+      started = { error: "", connectionId: begun.connectionId, url };
     });
     return { ...started, ...result };
   },
@@ -106,7 +96,8 @@ export const appsSources: Pick<Sources, "apps" | "connectApp" | "checkApp" | "di
       if (row.status === "connected") return { status: "connected" };
       return { status: row.status === "revoked" ? "stopped" : "pending" };
     } catch (error) {
-      return { status: (error as { code?: string }).code === "NOT_FOUND" ? "stopped" : "pending" };
+      const gone = error instanceof ApiError && error.code === "NOT_FOUND";
+      return { status: gone ? "stopped" : "pending" };
     }
   },
 

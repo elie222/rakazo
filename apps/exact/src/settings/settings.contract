@@ -1,29 +1,9 @@
 // Settings: a list of sections that pushes each one on a phone, the sections beside the one
 // shown on a window. The container is the platform's: a sheet, a dialog, or the Mac's Settings window.
 use Page, Viewport, Session, Reply from "../shapes.contract"
+use Account, SpaceSettings, Server from "./shapes.contract"
 use getScreenDetails, ScreenDetails from "@exact/window-management"
 use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError, sheetSide from "../ui/settings.contract"
-
-shape Account
-  name: string
-  email: string
-
-shape Member
-  id: string
-  name: string
-  email: string
-  initial: string
-  owner: bool
-
-shape SpaceSettings
-  id: string
-  name: string
-  canRename: bool
-  members: Member[]
-
-shape Server
-  address: string
-  version: string
 
 shape Pane
   id: string

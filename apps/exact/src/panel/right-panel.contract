@@ -1,5 +1,6 @@
 // Beside a bot's chat on a window: who it is, its computer's screen, and its routines.
-use Computer, Routine, Reply, Time, Chat from "../shapes.contract"
+use Reply, Time, Chat from "../shapes.contract"
+use Computer, Routine from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 
 component RightPanel

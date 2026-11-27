@@ -1,24 +1,21 @@
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { auth, KEPT, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+import { auth, Refusal, reply, rpc, serverBase } from "../api/client.ts";
+import { readProfile } from "../auth/session.ts";
+import { initial } from "../common/initial.ts";
 
 type Space = Result<"spaceSettings">;
 
 const NAME_MAX = 80;
 
-function initial(name: string): string {
-  return name.trim().charAt(0).toUpperCase() || "?";
-}
-
-const NO_SPACE: Space = { id: "", name: "", canRename: false, members: [] };
+const NO_SPACE: Space = { name: "", canRename: false, members: [] };
 
 export const settingsSources: Pick<
   Sources,
   "account" | "renameAccount" | "spaceSettings" | "renameSpace" | "server"
 > = {
   account: async (_args, store) => {
-    const me = await rpc(store, "me", {}, { space: null });
-    store.set(KEPT.profile, JSON.stringify({ name: me.name, email: me.email }));
-    return { name: me.name, email: me.email };
+    const { name, email } = await readProfile(store);
+    return { name, email };
   },
 
   renameAccount: ([name], store) =>
@@ -36,7 +33,6 @@ export const settingsSources: Pick<
     ]);
     const space = navigation.spaces.find((candidate) => candidate.id === spaceId);
     return {
-      id: spaceId,
       name: space?.name ?? members.spaceName,
       canRename: space?.canRename === true,
       members: members.members.map((member) => ({

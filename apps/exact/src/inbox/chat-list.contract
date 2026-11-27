@@ -1,6 +1,7 @@
 // The chats of one Space, newest activity first. A row opens its chat.
 use EmptyState from "exact:content"
-use Inbox, Chat, Time, Page from "../shapes.contract"
+use Chat, Time, Page from "../shapes.contract"
+use Inbox from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use IconButton, SearchBox from "../ui/controls.contract"
 use AppsEntry from "../apps/apps-entry.contract"

@@ -26,7 +26,6 @@ export const panelSources: Pick<
       label: STATE_LABEL[status.state] ?? status.state,
       running,
       screen: preview?.image ?? "",
-      aspect: status.screenWidth / status.screenHeight,
     };
   },
 

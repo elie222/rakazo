@@ -45,7 +45,7 @@ export function isUnauthorized(error: unknown): boolean {
 }
 
 /** The build bakes first answers with no network; those must fail the bake, not be answered. */
-function rethrowBake(error: unknown): void {
+export function rethrowBake(error: unknown): void {
   if ((error as { code?: string } | null)?.code === "bake") throw error;
 }
 
@@ -57,16 +57,16 @@ export function errorText(error: unknown): string {
   return "Something went wrong. Try again.";
 }
 
-export type Reply = { ok: boolean; error: string };
+export type Reply = { error: string };
 
 /** A write's outcome as a shaped reply, so the screen that sent it can stay open and say why. */
 export async function reply(work: () => Promise<void>): Promise<Reply> {
   try {
     await work();
-    return { ok: true, error: "" };
+    return { error: "" };
   } catch (error) {
     rethrowBake(error);
-    return { ok: false, error: errorText(error) };
+    return { error: errorText(error) };
   }
 }
 

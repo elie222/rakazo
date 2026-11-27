@@ -1,5 +1,6 @@
 // One row of a transcript: a day stamp, a bubble, a note, a card, or the bot at work.
-use Row, Time from "../shapes.contract"
+use Time from "../shapes.contract"
+use Row from "./shapes.contract"
 use AskCard, StepsLine, TableCard from "./cards.contract"
 use PictureRow, FileRow from "./attachments.contract"
 use Avatar from "../ui/avatar.contract"

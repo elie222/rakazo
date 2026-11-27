@@ -1,5 +1,5 @@
 // What a message carries besides its words: pictures shown in place, and files by name.
-use Row from "../shapes.contract"
+use Row from "./shapes.contract"
 
 component PictureRow
   props

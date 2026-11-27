@@ -23,17 +23,10 @@ shape Apps
 
 // A connection that was started. `url` is the sign-in page to open, "" when none is needed.
 shape Connecting
-  ok: bool
   error: string
   connectionId: string
   url: string
-  connected: bool
 
 // `status` is "connected", "pending" or "stopped".
 shape AppCheck
   status: string
-
-// The window, for sizing the catalog's sheet.
-shape WindowSize
-  width: number
-  height: number

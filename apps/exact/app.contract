@@ -1,12 +1,15 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
-use Page, Viewport, Session, SignInOptions, Reply, Time, Inbox, Chat, BotAvatar, Signals, Created from "./src/shapes.contract"
+use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
+use SignInOptions from "./src/auth/shapes.contract"
+use Inbox, Signals from "./src/inbox/shapes.contract"
+use Created from "./src/bots/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use SettingsScreen from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
-use NewBot from "./src/inbox/new-bot.contract"
+use NewBot from "./src/bots/new-bot.contract"
 use AppsScreen from "./src/apps/apps.contract"
 
 routes nav
@@ -18,7 +21,7 @@ routes nav
     settingsPane "/settings/:pane"
     botSettings "/bot/:id"
 
-fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, failed=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", pinned=false, at=0, faces=[], more="") }
+fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="") }
 
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.

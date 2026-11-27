@@ -1,5 +1,5 @@
 import type { Storage, Store } from "../../app.contract.d.ts";
-import { Refusal, rpc } from "../api/client.ts";
+import { Refusal, rethrowBake, rpc } from "../api/client.ts";
 import { threadTarget } from "./thread-store.ts";
 
 /** Where downloaded pictures are kept so an `image` can show them; emptied at sign-out. */
@@ -62,7 +62,7 @@ async function keepPicture(
     await storage.fs.atomicWriteFile(path, toBytes(artifact.contentBase64));
     kept.set(artifactId, path);
   } catch (error) {
-    if ((error as { code?: string } | null)?.code === "bake") throw error;
+    rethrowBake(error);
     // One picture that cannot be read leaves the others showing, and is not asked for again.
     kept.set(artifactId, "");
   }
@@ -87,7 +87,7 @@ export async function forgetPictures(storage: Storage): Promise<void> {
   await storage.fs.rm(PICTURES).catch(() => undefined);
 }
 
-export type PickedFile = { path: string; name: string; type: string };
+type PickedFile = { path: string; name: string; type: string };
 
 /** Saves a picked file as an artifact of the chat and answers its id, to send with a message. */
 export async function upload(
@@ -114,10 +114,4 @@ export async function upload(
     { timeout: TRANSFER_TIMEOUT_MS },
   );
   return artifact.id;
-}
-
-export function sizeLabel(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
