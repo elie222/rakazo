@@ -123,3 +123,43 @@ test "a failed run says why and can be run again"
   clock data
   expect tree missing "run-error"
   expect text "message-m2" == "Done."
+
+test "a message shows its picture and its file"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Here they are."}, {"kind": "image", "artifactId": "a1", "mimeType": "image/png", "name": "chart.png"}, {"kind": "file", "artifactId": "a2", "mimeType": "text/plain", "name": "notes.txt", "size": 2048}]}]}}
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json": {"id": "a1", "botId": "b1", "groupId": null, "runId": null, "name": "chart.png", "description": null, "mimeType": "image/png", "size": 68, "version": 1, "createdAt": "2026-01-01T09:00:00.000Z", "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "message-m1" == "Here they are."
+  expect tree has "picture-m1#1"
+  expect tree missing "picture-pending-m1#1"
+  expect text "file-name-m1#2" == "notes.txt"
+
+test "a picked file is attached, can be removed, and is sent with the message" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "attach-button"
+  pick "attach" "fixtures/note.txt"
+  expect text "attached-name-0" == "note.txt"
+  expect enabled "send"
+  tap "detach-0"
+  expect tree missing "attached-0"
+  tap "attach-button"
+  pick "attach" "fixtures/note.txt"
+  answer fetch "https://rakazo.test/rpc/artifacts/create" with 200 {"json": {"id": "a9", "botId": "b1", "groupId": null, "runId": null, "name": "note.txt", "description": null, "mimeType": "text/plain", "size": 21, "version": 1, "createdAt": "2026-01-01T09:01:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 9, "olderCursor": null, "run": null, "messages": [{"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "file", "artifactId": "a9", "mimeType": "text/plain", "name": "note.txt", "size": 21}]}]}}
+  tap "send"
+  clock data
+  expect text "file-name-m3#0" == "note.txt"
+  expect tree missing "attached-0"
+  expect tree missing "send-error"

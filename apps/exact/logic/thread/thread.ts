@@ -10,7 +10,8 @@ import {
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
 import { Refusal, reply, rpc, rpcStream } from "../api/client.ts";
-import { blankRow, rowBlock, threadView } from "./thread-rows.ts";
+import { keepPictures, upload } from "./attachments.ts";
+import { blankRow, missingPictures, rowBlock, threadView } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store.ts";
 
@@ -47,6 +48,19 @@ async function readSnapshot(
   thread.seq += 1;
 }
 
+const rereads = new Map<OpenThread, Promise<void>>();
+
+/** Reads a stale snapshot again, once for everything that asks while it is being read. */
+async function fresh(store: Store, kind: string, id: string, thread: OpenThread): Promise<void> {
+  if (!thread.snapshot || !thread.stale) return;
+  let reread = rereads.get(thread);
+  if (!reread) {
+    reread = readSnapshot(store, kind, id, thread).finally(() => rereads.delete(thread));
+    rereads.set(thread, reread);
+  }
+  await reread;
+}
+
 const live = (thread: OpenThread) => ({
   seq: thread.seq,
   connected: thread.connected,
@@ -63,12 +77,14 @@ export const threadSources: Pick<
   | "stopRun"
   | "answerAsk"
   | "retryRun"
+  | "missingPictures"
+  | "keepPictures"
 > = {
   // Asked again whenever the stream reports a change. It reads the server only after a lifecycle
   // event or a gap: every other answer is the snapshot the stream source read, as events patched it.
-  thread: async ([kind, id, utcOffset], store) => {
+  thread: async ([kind, id, utcOffset, _picturesKept], store) => {
     const thread = openThread(kind, id);
-    if (thread.snapshot && thread.stale) await readSnapshot(store, kind, id, thread);
+    await fresh(store, kind, id, thread);
     return threadView(thread, utcOffset, viewer());
   },
 
@@ -110,13 +126,30 @@ export const threadSources: Pick<
     );
   },
 
-  sendMessage: ([kind, id, text], store) =>
+  missingPictures: async ([kind, id], store) => {
+    const thread = openThread(kind, id);
+    await fresh(store, kind, id, thread);
+    return missingPictures(thread);
+  },
+
+  keepPictures: ([kind, id, artifactIds], store, storage) =>
+    keepPictures(store, storage, kind, id, artifactIds),
+
+  // The files are saved first, each as an artifact of the chat, and the message names them.
+  sendMessage: ([kind, id, text, paths, names, types], store, storage) =>
     reply(async () => {
       const thread = openThread(kind, id);
-      const clientNonce = `${Date.now().toString(36)}-${(sends += 1)}-${Math.random().toString(36).slice(2)}`;
+      sends += 1;
+      const clientNonce = `${Date.now().toString(36)}-${sends}-${Math.random().toString(36).slice(2)}`;
+      const artifactIds: string[] = [];
+      for (const [at, path] of paths.entries()) {
+        const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };
+        artifactIds.push(await upload(store, storage, kind, id, file, `${clientNonce}-${at}`));
+      }
       const receipt = await rpc(store, "threads/send", {
         ...threadTarget(kind, id),
         text,
+        ...(artifactIds.length > 0 ? { artifactIds } : {}),
         clientNonce,
       });
       thread.snapshot = applyThreadSendReceipt(
@@ -187,7 +220,7 @@ export const threadSources: Pick<
  */
 export const threadOverlay: Overlay = (source, args, answer, writes) => {
   if (source !== "thread") return undefined;
-  const [kind, id] = args as unknown as [string, string, number];
+  const [kind, id] = args as unknown as [string, string, number, number];
   const shown = answer as Thread;
   const here = (write: (typeof writes)[number], name: string) => {
     const [writeKind, writeId] = write.args as unknown as [string, string];
@@ -203,10 +236,24 @@ export const threadOverlay: Overlay = (source, args, answer, writes) => {
   );
   const sending = writes
     .filter((write) => here(write, "sendMessage"))
-    .map((write) => ({
-      ...blankRow(`sending:${write.id}`, "mine", shown.rows.at(-1)?.at ?? 0),
-      text: (write.args as unknown as [string, string, string])[2],
-    }));
+    .flatMap((write) => {
+      const [, , text, , names] = write.args as unknown as [
+        string,
+        string,
+        string,
+        string[],
+        string[],
+      ];
+      const at = shown.rows.at(-1)?.at ?? 0;
+      return [
+        ...(text ? [{ ...blankRow(`sending:${write.id}`, "mine", at), text }] : []),
+        ...names.map((name, index) => ({
+          ...blankRow(`sending:${write.id}:${index}`, "file", at),
+          text: name,
+          mine: true,
+        })),
+      ];
+    });
   if (sending.length === 0 && picked.size === 0) return undefined;
   const rows = [
     ...shown.rows

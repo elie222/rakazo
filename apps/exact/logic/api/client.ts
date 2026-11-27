@@ -70,7 +70,13 @@ export async function reply(work: () => Promise<void>): Promise<Reply> {
   }
 }
 
-type RequestOptions = { base?: string; token?: string | null; space?: string | null };
+type RequestOptions = {
+  base?: string;
+  token?: string | null;
+  space?: string | null;
+  /** For a call that carries a file, which takes longer than the rest. */
+  timeout?: number;
+};
 
 function requestHeaders(store: Store, options: RequestOptions): Record<string, string> {
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -116,7 +122,7 @@ export async function rpc<Path extends RpcPath>(
       method: "POST",
       headers: requestHeaders(store, options),
       body: JSON.stringify({ json: input ?? {} }),
-      exactTimeout: RPC_TIMEOUT_MS,
+      exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
     });
   } catch (error) {
     rethrowBake(error);

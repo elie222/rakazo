@@ -82,7 +82,8 @@ shape RowStep
   label: string
   state: string
 
-// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask" or "steps".
+// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "steps", "image" or "file".
+// `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
 // An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
 shape Row
   id: string
@@ -96,6 +97,12 @@ shape Row
   state: string
   options: RowOption[]
   steps: RowStep[]
+  mine: bool
+  src: string
+
+// How many pictures this launch has brought onto the device.
+shape Kept
+  count: number
 
 // `retryRunId` is the failed run a retry would run again, "" when none is offered.
 shape Thread

@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
 import { askRow, choiceRow } from "./ask-rows.ts";
+import { pictureAt, sizeLabel } from "./attachments.ts";
 import { stepsRow } from "./steps-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 
@@ -32,6 +33,8 @@ export function blankRow(id: string, kind: string, at: number): Row {
     state: "",
     options: [],
     steps: [],
+    mine: false,
+    src: "",
   };
 }
 
@@ -104,6 +107,22 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         if (choice) rows.push({ ...blankRow(id, "ask", at), ...choice });
         break;
       }
+      case "image":
+        rows.push({
+          ...blankRow(id, "image", at),
+          text: block.name,
+          src: pictureAt(block.artifactId).src,
+          mine: message.role === "user",
+        });
+        break;
+      case "file":
+        rows.push({
+          ...blankRow(id, "file", at),
+          text: block.name,
+          note: sizeLabel(block.size),
+          mine: message.role === "user",
+        });
+        break;
       case "steps":
         if (block.steps.length > 0)
           rows.push({ ...blankRow(id, "steps", at), ...stepsRow(block, live) });
@@ -122,6 +141,16 @@ function liveActivity(thread: OpenThread): string {
     (block) => block.kind === "progress" && block.activity === true,
   );
   return status?.kind === "progress" ? status.text.trim() : "";
+}
+
+/** The pictures a chat shows that are not on this device yet. */
+export function missingPictures(thread: OpenThread): string[] {
+  const blocks = (thread.snapshot?.messages ?? []).flatMap(
+    (message) => message.blocks as MessageBlock[],
+  );
+  return blocks.flatMap((block) =>
+    block.kind === "image" && !pictureAt(block.artifactId).known ? [block.artifactId] : [],
+  );
 }
 
 export function emptyThread(): Thread {
