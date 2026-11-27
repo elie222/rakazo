@@ -87,14 +87,11 @@ component App
     nav = go(nav, "/")
 
   state query = ""
-  state botName = ""
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
   resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
   mutation spaceChosen as shape Reply refreshes inbox
   mutation created as shape Created refreshes inbox then afterCreate
-  derive shown = inbox.chats.filter(c => query.trim() == "" or c.name.toLowerCase().includes(query.trim().toLowerCase()))
-  derive openChat = match stack(nav).filter(e => e.name == "chat").at(-1) { case some(e) => e.params.id, case none => "" }
   derive pickedChat = chatOf(inbox.chats, picked)
   derive createError = match created { case some(r) => r.error, case none => "" }
   derive createdId = match created { case some(r) => r.id, case none => "" }
@@ -122,7 +119,6 @@ component App
     nav = back(nav)
   state newBotOpenings = 0
   action openNew
-    botName = ""
     newBotOpenings = newBotOpenings + 1
     nav = push(nav, "/new")
   action openBotSettings(id: string)
@@ -133,11 +129,9 @@ component App
     nav = push(nav, "/apps")
   action appsDidChange
     appsChanged = appsChanged + 1
-  action editBotName(v: string)
-    botName = v
-  action create
-    if botName.trim() != "" and not pending(created)
-      send created = createBot(botName.trim())
+  action create(name: string)
+    if name != "" and not pending(created)
+      send created = createBot(name)
   action afterCreate
     if createError == "" and createdId != "" and top(nav).name == "newBot"
       picked = createdId
@@ -160,7 +154,7 @@ component App
               editPassword=editPassword, signIn=signIn, signInDemo=signInDemo)
           else
             if nativeBar
-              ChatList(entry=e, inbox=inbox, shown=shown, selected=openChat, searching=searching,
+              ChatList(entry=e, inbox=inbox, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
                 toggleSearch=toggleSearch, reload=reload, openNew=openNew,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
@@ -169,7 +163,7 @@ component App
               // A window: the chats, the chat picked, and what belongs to its bot, side by side.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
                 background-color="background" testId="window"
-                Sidebar(inbox=inbox, shown=shown, selected=picked, searching=searching, loading=pending(inbox),
+                Sidebar(inbox=inbox, selected=picked, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, chooseSpace=chooseSpace, pick=pick,
@@ -185,8 +179,8 @@ component App
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             openBot=openBotSettings(e.params.id))
         if e.name == "newBot"
-          NewBot(entry=e, name=botName, busy=pending(created), error=createError, sized=(not nativeBar),
-            opening=newBotOpenings, edit=editBotName, create=create, back=goBack)
+          NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
+            opening=newBotOpenings, create=create, back=goBack)
         if e.name == "settings" and session.signedIn
           SettingsScreen(entry=e, pane="", wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)

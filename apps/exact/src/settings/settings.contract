@@ -3,7 +3,8 @@
 use Page, Viewport, Session, Reply from "../shapes.contract"
 use Account, SpaceSettings, Server from "./shapes.contract"
 use getScreenDetails, ScreenDetails from "@exact/window-management"
-use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError, sheetSide from "../ui/settings.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use sheetSide from "../ui/sheet.contract"
 
 shape Pane
   id: string

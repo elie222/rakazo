@@ -2,6 +2,7 @@
 use Reply, Time, Chat from "../shapes.contract"
 use Computer, Routine from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
+use SmallButton from "../ui/buttons.contract"
 
 component RightPanel
   props
@@ -31,10 +32,7 @@ component RightPanel
             row align-items="center" gap=8 min-height=22 padding="0 2px"
               text "Computer" font="-exact-subheadline" color="muted-foreground" flex=1
               if computer.running
-                button press=stop disabled=pending(switched) appearance="none" min-height=22 padding="0 9px"
-                  border-radius=7 background-color="transparent" border="1px solid border" color="foreground" display="flex" align-items="center"
-                  opacity=(pending(switched) ? 0.5 : 1) testId="computer-stop"
-                  text "Stop" font="-exact-subheadline" font-weight=500
+                SmallButton(label="Stop", height=22, inset=9, font="-exact-subheadline", fill="transparent", busy=pending(switched), press=stop, testId="computer-stop")
             column border-radius=14 overflow="hidden" background-color="card" aspect-ratio="16 / 10"
               align-items="center" justify-content="center" gap=10 testId="computer-screen"
               if computer.screen != ""
@@ -48,10 +46,9 @@ component RightPanel
                 else
                   text computer.label color="muted-foreground" testId="computer-state"
                 if not computer.running and computer.state != "booting" and computer.label != ""
-                  button press=start disabled=pending(switched) appearance="none" min-height=26 padding="0 12px"
-                    border-radius=8 background-color="background" border="1px solid border" color="foreground" display="flex" align-items="center"
-                    opacity=(pending(switched) ? 0.5 : 1) testId="computer-start"
-                    text (pending(switched) ? "Waking…" : "Wake") font="-exact-subheadline" font-weight=500
+                  SmallButton(label=(pending(switched) ? "Waking…" : "Wake"), height=26, inset=12,
+                    font="-exact-subheadline", fill="background", busy=pending(switched), press=start,
+                    testId="computer-start")
             if switchError != ""
               text switchError color="destructive" font="-exact-subheadline" padding="0 2px" testId="computer-error"
           column gap=8

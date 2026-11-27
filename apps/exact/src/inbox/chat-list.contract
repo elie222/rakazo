@@ -3,7 +3,8 @@ use EmptyState from "exact:content"
 use Chat, Time, Page from "../shapes.contract"
 use Inbox from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
-use IconButton, SearchBox from "../ui/controls.contract"
+use IconButton from "../ui/buttons.contract"
+use SearchBox from "../ui/fields.contract"
 use AppsEntry from "../apps/apps-entry.contract"
 
 // The list as a route of its own, under the platform's navigation bar (a phone).
@@ -11,8 +12,6 @@ component ChatList
   props
     entry: Entry
     inbox: Inbox
-    shown: Chat[]
-    selected: string
     searching: bool
     loading: bool
     failed: bool
@@ -42,8 +41,8 @@ component ChatList
           image "symbol:add"
       if searching
         SearchField(query=query, search=search)
-      ChatRows(inbox=inbox, shown=shown, selected=selected, loading=loading, failed=failed, query=query, time=time,
-        routed=true, pick=pick, reload=reload, openNew=openNew)
+      ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true,
+        pick=pick, reload=reload, openNew=openNew)
       AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
 
@@ -51,7 +50,6 @@ component ChatList
 component Sidebar
   props
     inbox: Inbox
-    shown: Chat[]
     selected: string
     searching: bool
     loading: bool
@@ -84,7 +82,7 @@ component Sidebar
       if searching
         SearchField(query=query, search=search)
       column flex=1 min-height=0 position="relative"
-        ChatRows(inbox=inbox, shown=shown, selected=selected, loading=loading, failed=failed, query=query, time=time,
+        ChatRows(inbox=inbox, selected=selected, loading=loading, failed=failed, query=query, time=time,
           routed=false, pick=pick, reload=reload, openNew=openNew)
         // The account and the apps float over the list's end, which fades out beneath them.
         row position="absolute" left=0 right=0 bottom=0 align-items="center" padding="28px 0 12px 12px"
@@ -124,11 +122,10 @@ component SpaceMenu
           text s.name
 
 // The rows, or what stands in their place. `routed` rows are links to the chat's route; the
-// others select the chat for the pane beside them.
+// others select the chat for the pane beside them, and mark the one `selected`.
 component ChatRows
   props
     inbox: Inbox
-    shown: Chat[]
     selected: string
     loading: bool
     failed: bool
@@ -138,6 +135,8 @@ component ChatRows
     pick: action
     reload: action
     openNew: action
+  derive needle = query.trim().toLowerCase()
+  derive shown = inbox.chats.filter(c => needle == "" or c.name.toLowerCase().includes(needle))
   // The row under the pointer, in a window.
   state pointed = ""
   action point(id: string, over: bool)

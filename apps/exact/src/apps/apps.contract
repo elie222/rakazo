@@ -4,7 +4,8 @@ use EmptyState from "exact:content"
 use Reply, Viewport from "../shapes.contract"
 use Apps, AppRow, Connecting, AppCheck from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
-use SearchBox from "../ui/controls.contract"
+use SmallButton from "../ui/buttons.contract"
+use SearchBox from "../ui/fields.contract"
 
 component AppsScreen
   props
@@ -13,9 +14,9 @@ component AppsScreen
     spaceId: string
     // Moves when the server says the connected apps changed.
     revision: number
-    // Tells the rest of the app that this screen changed what is connected.
     // A window gives the sheet a size of its own. A phone's sheet fills the screen.
     sized: bool
+    // Tells the rest of the app that this screen changed what is connected.
     changed: action
     back: action
   resource viewport = exactViewport() as shape Viewport
@@ -108,10 +109,9 @@ component AppsScreen
         input type="search" value=query input=search placeholder="Search apps" aria-label="Search apps"
           margin="12px 20px 8px" flex-shrink=0 testId="apps-search"
       if failure != ""
-        text failure role="alert" color="destructive" font="-exact-subheadline" margin="0 22px 8px" testId="apps-error"
+        Refusal(message=failure, testId="apps-error")
       if removeFailure != ""
-        text removeFailure role="alert" color="destructive" font="-exact-subheadline" margin="0 22px 8px"
-          testId="apps-remove-error"
+        Refusal(message=removeFailure, testId="apps-remove-error")
       if failed(apps) and not apps.loaded
         column flex=1 min-height=0 align-items="center" justify-content="center"
           EmptyState(symbol="symbol:alert", title="Can’t load apps", message="Check your connection.")
@@ -135,15 +135,9 @@ component AppsScreen
               SectionTitle(title="Your apps")
               row flex-wrap="wrap"
                 for a in connected key=a.key
-                  row width=tileWidth box-sizing="border-box" padding="8px 10px" gap=12 align-items="center"
-                    min-height=54 testId=`app-${a.key}`
-                    AppIcon(logo=a.logo, initial=a.initial, size=36)
-                    column flex=1 min-width=0 gap=1
-                      text a.name font-weight=500 line-clamp=1
-                      text "Connected" font="-exact-subheadline" color="muted-foreground" line-clamp=1
-                        testId=`app-state-${a.key}`
+                  AppTile(app=a, width=tileWidth, note="Connected")
                     if a.removable
-                      AppAction(label=(pending(removed) and aimed == a.key ? "Removing…" : "Disconnect"),
+                      SmallAction(label=(pending(removed) and aimed == a.key ? "Removing…" : "Disconnect"),
                         busy=(pending(removed) and aimed == a.key), press=ask(a.key, a.name),
                         testId=`app-disconnect-${a.key}`)
             if available.length > 0
@@ -151,17 +145,11 @@ component AppsScreen
                 SectionTitle(title="More apps")
               row flex-wrap="wrap"
                 for a in available key=a.key
-                  row width=tileWidth box-sizing="border-box" padding="8px 10px" gap=12 align-items="center"
-                    min-height=54 testId=`app-${a.key}`
-                    AppIcon(logo=a.logo, initial=a.initial, size=36)
-                    column flex=1 min-width=0 gap=1
-                      text a.name font-weight=500 line-clamp=1
-                      if starting == a.key and waiting != ""
-                        text "Waiting for sign-in" font="-exact-subheadline" color="muted-foreground" line-clamp=1
+                  AppTile(app=a, width=tileWidth, note=(starting == a.key and waiting != "" ? "Waiting for sign-in" : ""))
                     if starting == a.key and waiting != ""
-                      AppAction(label="Cancel", busy=false, press=stopWaiting, testId=`app-cancel-${a.key}`)
+                      SmallAction(label="Cancel", busy=false, press=stopWaiting, testId=`app-cancel-${a.key}`)
                     else
-                      AppAction(label=(starting == a.key ? "Connecting…" : "Connect"), busy=(starting == a.key),
+                      SmallAction(label=(starting == a.key ? "Connecting…" : "Connect"), busy=(starting == a.key),
                         press=connect(a.key), testId=`app-connect-${a.key}`)
       dialog id="disconnect-app" role="alertdialog" aria-label=`Disconnect ${aimedName}?`
         text "Your bots will no longer have access to it."
@@ -178,17 +166,37 @@ component SectionTitle
   view
     text title role="heading" aria-level=2 font="-exact-body" font-weight=600 margin="14px 10px 6px"
 
-// A row's one action, outlined.
-component AppAction
+// One app: its artwork, its name over a note on its state, and the action the caller indents under it.
+component AppTile
+  props
+    app: AppRow
+    width: string
+    note: string
+  slot
+  view
+    row width=width box-sizing="border-box" padding="8px 10px" gap=12 align-items="center" min-height=54
+      testId=`app-${app.key}`
+      AppIcon(logo=app.logo, initial=app.initial, size=36)
+      column flex=1 min-width=0 gap=1
+        text app.name font-weight=500 line-clamp=1
+        if note != ""
+          text note font="-exact-subheadline" color="muted-foreground" line-clamp=1 testId=`app-state-${app.key}`
+      children
+
+component SmallAction
   props
     label: string
     busy: bool
     press: action
     testId: string
   view
-    button press=press disabled=busy appearance="none" min-height=28 padding="0 11px" border-radius=8
-      flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="transparent"
-      border="1px solid border" color="foreground" opacity=(busy ? 0.5 : 1) testId=testId
-      :hover
-        background-color = "accent"
-      text label font="-exact-subheadline" font-weight=500
+    SmallButton(label=label, height=28, inset=11, font="-exact-subheadline", fill="transparent",
+      busy=busy, press=press, testId=testId)
+
+// Why a connect or a disconnect was refused, over the list.
+component Refusal
+  props
+    message: string
+    testId: string
+  view
+    text message role="alert" color="destructive" font="-exact-subheadline" margin="0 22px 8px" testId=testId
