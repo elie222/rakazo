@@ -21,7 +21,6 @@ component ChatList
     toggleSearch: action
     reload: action
     openNew: action
-    openSettings: action
     chooseSpace: action
     pick: action
     appsRevision: number
@@ -62,7 +61,6 @@ component Sidebar
     toggleSearch: action
     reload: action
     openNew: action
-    openSettings: action
     chooseSpace: action
     pick: action
     appsRevision: number

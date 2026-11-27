@@ -39,11 +39,6 @@ component App
   derive settingsWindow = page.name == "settings"
   derive settingsWide = settingsWindow or viewport.width >= 640
   state scheme = "system" persist
-  // The Settings window would open at the app window's size, so it is given its own.
-  task placeSettings when settingsWindow key=page.name
-    after(300, sizeSettings)
-  action sizeSettings
-    setBounds(DOMRect(x=240, y=160, width=720, height=520))
   state searching = false
   // The chat a window shows in its middle pane. A phone opens a chat as a route instead.
   state picked = ""
@@ -127,8 +122,6 @@ component App
     nav = push(nav, "/new")
   action openBotSettings(id: string)
     nav = push(nav, path("botSettings", id))
-  action openSettings
-    nav = push(nav, "/settings")
   // Moves when this device changes what is connected, for the chat list's stack of apps.
   state appsChanged = 0
   action openApps
@@ -164,7 +157,7 @@ component App
             if nativeBar
               ChatList(entry=e, inbox=inbox, shown=shown, selected=openChat, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
-                toggleSearch=toggleSearch, reload=reload, openNew=openNew, openSettings=openSettings,
+                toggleSearch=toggleSearch, reload=reload, openNew=openNew,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
                 openApps=openApps)
             else
@@ -173,7 +166,7 @@ component App
                 background-color="background" testId="window"
                 Sidebar(inbox=inbox, shown=shown, selected=picked, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time, search=search, toggleSearch=toggleSearch,
-                  reload=reload, openNew=openNew, openSettings=openSettings, chooseSpace=chooseSpace, pick=pick,
+                  reload=reload, openNew=openNew, chooseSpace=chooseSpace, pick=pick,
                   appsRevision=signals.integrations + appsChanged, openApps=openApps)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
