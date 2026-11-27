@@ -8,14 +8,16 @@ transcript kept current by the live event stream, sending a message, stopping a 
 bot, connecting and disconnecting apps, switching Space and signing out. A transcript draws what
 chats hold besides text: questions and approvals with their choices, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
-group, and Markdown tables.
+group, and Markdown tables. Settings (account, appearance, Space, server) open in the
+Mac's Settings window, a sheet on a phone and a dialog on the web, and a chat's title opens its bot's
+settings: name, instructions, archive and delete.
 
 ## Layout
 
 | Path | What lives there |
 | --- | --- |
 | `app.contract` | The root: routes, the session, and navigation. Exact requires routes in this file. |
-| `src/` | Screens, written in Contract, one folder per feature (`auth`, `inbox`, `thread`, `apps`, `settings`) plus `ui` for shared parts and `shapes.contract` for the data shapes. |
+| `src/` | Screens, written in Contract, one folder per feature (`auth`, `inbox`, `thread`, `panel`, `apps`, `settings`, `bots`) plus `ui` for shared parts and `shapes.contract` for the data shapes. |
 | `app.ts` | The data module's entry. It only re-exports from `logic/`. |
 | `logic/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport: RPC calls, auth routes and live streams. |
 | `src/ui/` | The component library: `Avatar` (the drawn bot face), `RoundAction`, `PrimaryButton`, `SecondaryButton` and `Field`. Screens compose these with the platform's own bars, sheets, lists and alerts. |

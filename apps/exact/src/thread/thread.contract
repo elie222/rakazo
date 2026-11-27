@@ -12,11 +12,15 @@ component ThreadScreen
     id: string
     chat: Chat
     time: Time
+    openBot: action
   view
     column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
       display="flex" flex-direction="column" background-color="background" testId="thread"
       header display="flex" align-items="center" gap=8
         text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
+        if kind == "bot"
+          button press=openBot aria-label="Bot settings" testId="open-bot-settings"
+            image "symbol:info"
         box role="status" aria-label=chat.name
           ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time)
@@ -110,16 +114,26 @@ component ThreadPane
   view
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
       list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1
-        min-height=0 padding=(floatingTitle ? "56px 0 16px" : "8px 0 16px") testId="transcript"
+        min-height=0 testId="transcript"
+        padding=(floatingTitle ? "calc(max(8px, var(--exact-safe-area-inset-top)) + 48px) 0 16px" : "8px 0 16px")
         for r in thread.rows key=r.id
           Message(row=r, time=time, bubble=chat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             answer=answer, toggle=toggleSteps)
       if floatingTitle
-        row position="absolute" top=8 left=0 right=0 justify-content="center" pointer-events="none"
-          row role="heading" aria-level=2 align-items="center" gap=8 padding="5px 14px 5px 8px" border-radius=18
-            backgroundMaterial="glass"
-            ChatAvatar(chat=chat, size=24)
-            text chat.name font-weight=600 testId="thread-title"
+        // Below the Mac's title bar, which takes the clicks made on it.
+        row position="absolute" top="max(8px, var(--exact-safe-area-inset-top))" left="50%"
+          transform="translateX(-50%)" z-index=1
+          row border-radius=18 backgroundMaterial="glass"
+            if kind == "bot"
+              link href=path("botSettings", id) display="flex" align-items="center" gap=8 padding="5px 14px 5px 8px"
+                border-radius=18 text-decoration="none" color="foreground" aria-label=`${chat.name} settings`
+                testId="open-bot-settings"
+                ChatAvatar(chat=chat, size=24)
+                text chat.name font-weight=600 testId="thread-title"
+            else
+              row role="heading" aria-level=2 align-items="center" gap=8 padding="5px 14px 5px 8px"
+                ChatAvatar(chat=chat, size=24)
+                text chat.name font-weight=600 testId="thread-title"
       if thread.error != "" and not pending(retried)
         row align-items="center" justify-content="center" gap=10 padding="4px 16px"
           text thread.error color="destructive" font="-exact-footnote" text-align="center" min-width=0

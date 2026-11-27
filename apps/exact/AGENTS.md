@@ -75,3 +75,10 @@ Data module rules:
 Layout:
 - A window at least 720 points wide shows panes side by side from one route (`Sidebar`, `ThreadPane`, `RightPanel`), with the chat picked held in state. A phone or a narrow window uses routes (`ChatList`, `ThreadScreen`) under the platform's bars.
 - A pane draws under the Mac title bar only inside the root route, which is why the window layout is not the built-in split view.
+- The Mac title bar takes clicks made on it in the middle pane, so a pressable there sits below `var(--exact-safe-area-inset-top)`.
+
+Windows:
+- A `link` with `aria-keyshortcuts="Meta+,"` is the Mac's Settings menu item, and with `target="settings"` its click opens the Settings window too. That window runs the whole root at `/settings`, with `exactPage().name` of `settings`.
+- A named window opens at the app window's size. `setBounds` in an `after(300, …)` task sizes it; run sooner, the host drops it while it places the window.
+- Windows share kept state, not resources. What one window changes reaches another through the server's signal, or through a `persist` state a resource reads `with`.
+- A test opens settings with `type "home" "/settings"`: tapping the link opens a second window on the Mac, which a test cannot follow.

@@ -1,0 +1,102 @@
+// A bot's settings, over its chat: its name, its instructions, and the ways to put it away.
+use Reply from "../shapes.contract"
+
+shape BotDetails
+  id: string
+  name: string
+  instructions: string
+
+component BotSettings
+  props
+    entry: Entry
+    botId: string
+    done: action
+    // The bot changed, so the chat list reads again.
+    changed: action
+    // The bot is archived or deleted: its chat closes.
+    removed: action
+  state nameDraft = ""
+  state nameEdited = false
+  state instructionsDraft = ""
+  state instructionsEdited = false
+  resource bot = botSettings(botId) as shape BotDetails else empty()
+  mutation saved as shape Reply refreshes bot then afterSave
+  mutation archived as shape Reply then afterGone
+  mutation deleted as shape Reply then afterGone
+  derive name = nameEdited ? nameDraft : bot.name
+  derive instructions = instructionsEdited ? instructionsDraft : bot.instructions
+  derive dirty = name.trim() != bot.name or instructions.trim() != bot.instructions.trim()
+  derive busy = pending(saved) or pending(archived) or pending(deleted)
+  derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
+  action editName(v: string)
+    nameDraft = v
+    nameEdited = true
+  action editInstructions(v: string)
+    instructionsDraft = v
+    instructionsEdited = true
+  action save
+    if bot.id != "" and dirty and name.trim() != "" and not busy
+      send saved = saveBot(botId, name.trim(), instructions, bot.instructions)
+  action afterSave
+    if saveError == ""
+      changed()
+      done()
+  action archive
+    send archived = archiveBot(botId)
+  action keepMemories
+    send deleted = deleteBot(botId, false)
+  action deleteMemories
+    send deleted = deleteBot(botId, true)
+  action afterGone
+    if goneError == ""
+      removed()
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="bot-form"
+      position="absolute" inset=0 width="32.5rem" height="35rem" testId="bot-settings"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        text (bot.name == "" ? "Bot" : bot.name) role="heading" testId="bot-settings-title"
+        button id="back" press=done aria-label="Done" testId="bot-done"
+          image "symbol:close"
+      list id="bot-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            text "Name"
+            input value=name input=editName submit=save aria-label="Name" maxlength=80 text-align="end" flex=1
+              min-width=0 testId="bot-name"
+          footer
+            text (pending(saved) ? "" : failed(bot) ? "Can’t load this bot." : saveError) color="-exact-system-red"
+              testId="bot-error"
+        section
+          header
+            text "Instructions"
+          row
+            textarea value=instructions input=editInstructions rows=8 aria-label="Instructions" flex=1 min-width=0
+              testId="bot-instructions"
+        if dirty and name.trim() != ""
+          section
+            button press=save disabled=busy testId="bot-save"
+              text (pending(saved) ? "Saving…" : "Save")
+        section
+          button commandfor="archive-bot" command="show-modal" disabled=busy testId="bot-archive"
+            text "Archive"
+          button commandfor="delete-bot" command="show-modal" destructive=true disabled=busy testId="bot-delete"
+            text "Delete"
+          footer
+            text (pending(archived) or pending(deleted) ? "" : goneError) color="-exact-system-red"
+              testId="bot-gone-error"
+      dialog id="archive-bot" role="alertdialog" aria-label=`Archive ${bot.name}?`
+        button press=archive commandfor="archive-bot" command="close" testId="bot-archive-confirm"
+          text "Archive"
+        button commandfor="archive-bot" command="close"
+          text "Cancel"
+      dialog id="delete-bot" role="alertdialog" aria-label=`Delete ${bot.name}?`
+        text "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
+        button press=keepMemories destructive=true commandfor="delete-bot" command="close"
+          testId="bot-delete-keep"
+          text "Keep memories"
+        button press=deleteMemories destructive=true commandfor="delete-bot" command="close"
+          testId="bot-delete-all"
+          text "Delete memories too"
+        button commandfor="delete-bot" command="close"
+          text "Cancel"

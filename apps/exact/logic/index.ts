@@ -1,8 +1,10 @@
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appsSources } from "./apps/apps.ts";
+import { botSettingsSources } from "./bots/bot-settings.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { panelSources } from "./panel/panel.ts";
 import { sessionSources } from "./session/session.ts";
+import { settingsSources } from "./settings/settings.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
@@ -26,6 +28,8 @@ const sources: Sources = {
   ...threadSources,
   ...panelSources,
   ...appsSources,
+  ...settingsSources,
+  ...botSettingsSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>
