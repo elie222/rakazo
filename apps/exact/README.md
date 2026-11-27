@@ -20,7 +20,7 @@ settings: name, instructions, archive and delete.
 | `src/` | Screens, written in Contract, one folder per feature (`auth`, `inbox`, `thread`, `panel`, `apps`, `settings`, `bots`) plus `ui` for shared parts and `shapes.contract` for the data shapes. |
 | `app.ts` | The data module's entry. It only re-exports from `logic/`. |
 | `logic/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport: RPC calls, auth routes and live streams. |
-| `src/ui/` | The component library: `Avatar` (the drawn bot face), `RoundAction`, `PrimaryButton`, `SecondaryButton`, and the outlined `TextField` with its `FieldLabel`. Screens compose these with the platform's own bars, sheets, lists and alerts. |
+| `src/ui/` | The component library: `Avatar` (the drawn bot face), `RoundAction`, `PrimaryButton`, `SecondaryButton`, the outlined `TextField` with its `FieldLabel`, and in `settings.contract` the cards settings are built from (`SettingsSection`, `SettingsRow`, `SettingsInput`, `SettingsButton`). Screens compose these with the platform's own bars, sheets, lists and alerts. |
 | `app.forma` | The colour tokens, generated from `@rakazo/ui-tokens` by `bun run tokens`. Screens name tokens (`background`, `card`, `muted-foreground`), never values. |
 | `app.test.contract` | Tests. They run unchanged on every host against fixture answers, with no network. |
 | `tools/` | Scripts for developing the app. Nothing the app reads at run time. |

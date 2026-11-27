@@ -304,7 +304,7 @@ test "settings rename the account, and say why when the server refuses" on web, 
   tap "account-save"
   clock data
   expect text "account-name" == "Ada Lovelace"
-  expect tree missing "account-save"
+  expect disabled "account-save"
 
 test "the appearance chosen is kept across launches" on web, macos
   type "server" "rakazo.test"
@@ -341,7 +341,7 @@ test "the Space section lists members and renames the Space for its owner" on we
   tap "space-save"
   clock data
   expect text "space-settings-name" == "Home"
-  expect tree missing "space-save"
+  expect disabled "space-save"
   clock settle
   tap "settings-server"
   clock data
@@ -390,8 +390,6 @@ test "an archived bot leaves the chat list" on web, macos
   answer fetch "https://rakazo.test/rpc/bots/archive" with 200 {"json": {"ok": true}}
   answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
   tap "bot-archive"
-  clock settle
-  tap "bot-archive-confirm"
   clock data
   clock settle
   expect tree missing "bot-settings"

@@ -79,6 +79,10 @@ Layout:
 
 Windows:
 - A `link` with `aria-keyshortcuts="Meta+,"` is the Mac's Settings menu item, and with `target="settings"` its click opens the Settings window too. That window runs the whole root at `/settings`, with `exactPage().name` of `settings`.
-- A named window opens at the app window's size. `setBounds` in an `after(300, …)` task sizes it; run sooner, the host drops it while it places the window.
+- A named window opens at the app window's size. `setBounds` in an `after(300, …)` task sizes it; run sooner, the host drops it while it places the window. `WindowPlacement` in `src/settings/` centres the Settings window on its display, read with `@exact/window-management`.
+- A route with `navigationBar="none"` in a named window gets a bare title bar: no title and no back and forward pair. The Settings window draws its own pane title.
+- A Mac sheet (`navigationPresentation="modal"`) is as large as its route's `width` and `height`, and shrinks to its content without them. A narrow Mac window measures only its list column as the viewport (200 points), so size a sheet in points with `sheetSide`, never in `vw`.
+- An `alertdialog` with no `text` message draws on the Mac as a small untitled menu. Give it a message.
+- A prominent `buttonStyle` takes the accent, which is white in dark, under a white label on iOS (`forma-contrast`). Draw the primary action with `SettingsButton` or `PrimaryButton`.
 - Windows share kept state, not resources. What one window changes reaches another through the server's signal, or through a `persist` state a resource reads `with`.
 - A test opens settings with `type "home" "/settings"`: tapping the link opens a second window on the Mac, which a test cannot follow.

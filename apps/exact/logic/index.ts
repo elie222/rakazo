@@ -11,10 +11,12 @@ import { threadOverlay, threadSources } from "./thread/thread.ts";
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
 // A chat's pictures are kept in the cache to show them, and a picked file is read to send it.
+// The displays are read to centre the Mac's Settings window.
 export const grants = [
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
   "fs.read app:/tmp/picked",
+  "device.window-management",
   "net.fetch https:",
   "net.fetch loopback",
   "secret.keep session.token",
