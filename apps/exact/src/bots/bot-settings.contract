@@ -86,7 +86,7 @@ component BotSettings
               color="foreground" testId="bot-instructions"
           if saveError != "" and not pending(saved)
             SettingsError(message=saveError, testId="bot-error")
-          row gap=8 padding="0 16px" align-items="center"
+          row gap=8 align-items="center"
             SettingsButton(label=(pending(archived) ? "Archiving…" : "Archive"), kind="secondary", enabled=(not busy),
               press=archive, testId="bot-archive")
             SettingsButton(label=(pending(deleted) ? "Deleting…" : "Delete"), kind="destructive", enabled=(not busy),

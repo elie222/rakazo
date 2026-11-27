@@ -17,7 +17,7 @@ component Avatar
           text initial font-weight=600 font-size=(size * 0.4) color="foreground"
       else
         svg width=size height=size viewBox="-60 -60 120 120"
-          path d=avatar.path fill=avatar.color
+          path d=avatar.path fill=avatar.color stroke="glass-stroke" stroke-width=2
           g transform=`rotate(${avatar.tilt})`
             rect x=-14 y=-12 width=7 height=24 rx=3.5 fill=eyeInk(avatar.eye)
             rect x=7 y=-12 width=7 height=24 rx=3.5 fill=eyeInk(avatar.eye)

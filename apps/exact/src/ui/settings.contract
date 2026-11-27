@@ -62,7 +62,7 @@ component SettingsInput
       autocorrect="off" flex=1 min-width=0 max-width="20rem" height=32 padding="0 10px" box-sizing="border-box"
       border="1px solid input" border-radius=8 background-color="background" color="foreground" testId=testId
 
-// A compact button. `kind` is "primary" (ink), "secondary" (the muted fill) or "destructive".
+// A compact button. `kind` is "primary" (ink), "secondary" (outlined) or "destructive" (outlined, red).
 component SettingsButton
   props
     label: string
@@ -73,7 +73,8 @@ component SettingsButton
   view
     button press=press disabled=(not enabled) appearance="none" height=32 padding="0 12px" border-radius=8
       flex-shrink=0 display="flex" align-items="center" justify-content="center" box-sizing="border-box"
-      background-color=(kind == "primary" ? "primary" : "secondary")
+      background-color=(kind == "primary" ? "primary" : "transparent")
+      border=(kind == "primary" ? "1px solid primary" : "1px solid border")
       color=(kind == "primary" ? "primary-foreground" : kind == "destructive" ? "destructive" : "foreground")
       opacity=(enabled ? 1 : 0.4) testId=testId
       :active

@@ -32,7 +32,7 @@ component PrimaryButton
       justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
       text label font-weight=600
 
-// A quiet full-width button on the muted fill, for the alternative beside a primary action.
+// A quiet full-width outlined button, for the alternative beside a primary action.
 component SecondaryButton
   props
     label: string
@@ -41,8 +41,10 @@ component SecondaryButton
     testId: string
   view
     button press=press disabled=(not enabled) appearance="none" min-height=48 border-radius=14
-      background-color="secondary" color="foreground" display="flex" align-items="center"
+      background-color="transparent" border="1px solid border" color="foreground" display="flex" align-items="center"
       justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
+      :hover
+        background-color = "accent"
       text label font-weight=500
 
 // A round symbol button for a pane's own header, where the platform draws no bar.
@@ -92,3 +94,20 @@ component FieldLabel
     label: string
   view
     text label font="-exact-subheadline" color="muted-foreground" margin="0 2px 6px"
+
+// A search field drawn the same on every host: a hairline pill with the glass and the words.
+component SearchBox
+  props
+    query: string
+    placeholder: string
+    label: string
+    focus: bool
+    search: action
+    testId: string
+  view
+    row min-height=36 padding="0 12px" border-radius=18 border="1px solid border" background-color="transparent"
+      align-items="center" gap=8 flex-shrink=0
+      image "symbol:search" font="-exact-subheadline" color="muted-foreground" aria-hidden="true"
+      input type="text" value=query input=search placeholder=placeholder aria-label=label autofocus=focus
+        autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none" outline="none"
+        background-color="transparent" color="foreground" testId=testId

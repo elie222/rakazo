@@ -200,7 +200,7 @@ component AccountPane
           SettingsValue(value=known.email, testId="account-email")
       if renameError != "" and not pending(renamed)
         SettingsError(message=renameError, testId="account-error")
-      row padding="0 16px"
+      row
         SettingsButton(label="Sign out", kind="secondary", enabled=true, press=askSignOut, testId="sign-out")
     dialog id="sign-out" role="alertdialog" aria-label="Sign out of Rakazo?"
       text known.email

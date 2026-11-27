@@ -16,18 +16,20 @@ component AppsEntry
     if compact
       row flex-shrink=0 justify-content="flex-end" padding="8px 16px"
         button press=open appearance="none" min-width=44 height=44 border-radius=22 padding="0 12px"
-          display="flex" align-items="center" justify-content="center" background-color="secondary"
-          color="foreground" aria-label="Connect apps" testId="connect-apps"
+          display="flex" align-items="center" justify-content="center" backgroundMaterial="glass"
+          box-shadow="0 0 0 1px border" color="foreground" aria-label="Connect apps" testId="connect-apps"
           if apps.marks.length == 0
             image "symbol:link"
           else
             row padding-left=6
               AppMarkStack(marks=apps.marks, size=26)
     else
-      row flex-shrink=0 padding="8px 12px 12px"
-        button press=open appearance="none" flex=1 min-width=0 min-height=38 border-radius=10 padding="0 12px"
-          display="flex" align-items="center" gap=8 background-color="secondary" color="foreground"
-          testId="connect-apps"
+      row flex-shrink=0 padding="0 12px 0 8px"
+        button press=open appearance="none" flex=1 min-width=0 min-height="2.75rem" border-radius="1.375rem" padding="0 12px"
+          display="flex" align-items="center" gap=8 background-color="sidebar-accent" box-shadow="0 0 0 1px border"
+          color="foreground" testId="connect-apps"
+          :active
+            opacity = 0.6
           image "symbol:link" color="muted-foreground" aria-hidden="true"
           text "Connect apps" flex=1 min-width=0 line-clamp=1 text-align="start" font="-exact-subheadline"
             font-weight=500

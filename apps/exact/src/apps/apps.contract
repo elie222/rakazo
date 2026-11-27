@@ -4,6 +4,7 @@ use EmptyState from "exact:content"
 use Reply from "../shapes.contract"
 use Apps, AppRow, Connecting, AppCheck, WindowSize from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
+use SearchBox from "../ui/controls.contract"
 
 component AppsScreen
   props
@@ -98,8 +99,14 @@ component AppsScreen
         text "Integrations" role="heading"
         button id="back" press=back testId="apps-done"
           text "Done"
-      input type="search" value=query input=search placeholder="Search apps" aria-label="Search apps"
-        margin="12px 20px 8px" flex-shrink=0 testId="apps-search"
+      // A window draws the product's own field; a phone keeps its platform's, which the list scrolls under.
+      if sized
+        column padding="12px 20px 8px" flex-shrink=0
+          SearchBox(query=query, placeholder="Search apps", label="Search apps", focus=false, search=search,
+            testId="apps-search")
+      else
+        input type="search" value=query input=search placeholder="Search apps" aria-label="Search apps"
+          margin="12px 20px 8px" flex-shrink=0 testId="apps-search"
       if failure != ""
         text failure role="alert" color="destructive" font="-exact-subheadline" margin="0 22px 8px" testId="apps-error"
       if removeFailure != ""
@@ -171,7 +178,7 @@ component SectionTitle
   view
     text title role="heading" aria-level=2 font="-exact-body" font-weight=600 margin="14px 10px 6px"
 
-// A row's one action, quiet on the muted fill.
+// A row's one action, outlined.
 component AppAction
   props
     label: string
@@ -180,8 +187,8 @@ component AppAction
     testId: string
   view
     button press=press disabled=busy appearance="none" min-height=28 padding="0 11px" border-radius=8
-      flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="secondary"
-      color="foreground" opacity=(busy ? 0.5 : 1) testId=testId
+      flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="transparent"
+      border="1px solid border" color="foreground" opacity=(busy ? 0.5 : 1) testId=testId
       :hover
         background-color = "accent"
       text label font="-exact-subheadline" font-weight=500

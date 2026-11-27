@@ -1,5 +1,5 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
-use Thread, Live, Reply, Kept, Time, Chat from "../shapes.contract"
+use Thread, Live, Reply, Kept, Time, Chat, Page from "../shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use RoundAction from "../ui/controls.contract"
 use Message from "./message.contract"
@@ -17,10 +17,11 @@ component ThreadScreen
     column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
       display="flex" flex-direction="column" background-color="background" testId="thread"
       header display="flex" align-items="center" gap=8
-        text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
+        // A bot's name is the way into its settings, as the title pill is in a window.
         if kind == "bot"
-          button press=openBot aria-label="Bot settings" testId="open-bot-settings"
-            image "symbol:info"
+          text chat.name role="heading" aria-level=2 flex=1 press=openBot testId="thread-title"
+        else
+          text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
         box role="status" aria-label=chat.name
           ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time)
@@ -34,6 +35,7 @@ component ThreadPane
     // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
     time: Time
+  resource page = exactPage() as shape Page
   state draft = ""
   state attempt = 0
   // `live` reads the chat, then holds its event stream open; `thread` is what those events made.
@@ -120,6 +122,12 @@ component ThreadPane
         for r in thread.rows key=r.id
           Message(row=r, time=time, bubble=chat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             answer=answer, toggle=toggleSteps)
+      if thread.loaded and thread.rows.length == 0
+        // A chat nothing has been said in yet shows who it is with.
+        column position="absolute" inset=0 align-items="center" justify-content="center" gap=12
+          pointer-events="none" testId="empty-chat"
+          ChatAvatar(chat=chat, size=72)
+          text chat.name font="-exact-title3" font-weight=600
       if floatingTitle
         // What scrolls under the title fades into the page, so no message shows cut off behind it.
         box position="absolute" top=0 left=0 right=0 height="calc(env(titlebar-area-height, 52px) + 16px)"
@@ -144,7 +152,7 @@ component ThreadPane
             testId="run-error"
           if thread.retryRunId != ""
             button press=retry appearance="none" min-height=26 padding="0 10px" border-radius=8 flex-shrink=0
-              background-color="secondary" color="foreground" testId="retry-run"
+              background-color="transparent" border="1px solid border" color="foreground" testId="retry-run"
               text "Retry" font="-exact-footnote" font-weight=500
       if answerError != "" and not pending(answered)
         text answerError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
@@ -184,7 +192,7 @@ component ThreadPane
             input type="file" id="attach" multiple=true display="none" change=attached testId="attach"
             textarea id="composer" value=draft input=edit rows=1 field-sizing="content" max-height=140
               placeholder=`Message ${chat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
-              padding="12px 8px" border="none" outline="none" background-color="transparent" color="foreground"
+              padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
             column padding="6px 0"
               if thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
