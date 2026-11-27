@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { botEyeColor, darkTokens, lightTokens } from "@rakazo/ui-tokens";
+import { darkTokens, lightTokens } from "@rakazo/ui-tokens";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RENAMED = { link: "link-ink" };
@@ -36,6 +36,5 @@ ${lines.join("\n")}
   eye-page = ${pair(lightTokens.background, darkTokens.background)}
   eye-dark = ${pair(lightTokens.foreground, darkTokens.background)}
   eye-light = ${pair(lightTokens.background, darkTokens.foreground)}
-  eye-fixed = ${botEyeColor.toLowerCase()}  scheme=fixed
 `,
 );

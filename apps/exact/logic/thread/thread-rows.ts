@@ -4,14 +4,15 @@ import { activeThreadRuns, isActive } from "@rakazo/core/live-thread";
 import {
   answerableAskMessageIds,
   canRetryRun,
+  formatFileSize,
   isRunWorking,
   normalizeRunError,
   separateAskAnswers,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
-import { botAvatar, NO_AVATAR } from "../inbox/inbox.ts";
+import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
 import { askRow, choiceRow } from "./ask-rows.ts";
-import { pictureAt, sizeLabel } from "./attachments.ts";
+import { pictureAt } from "./attachments.ts";
 import { flattenLists } from "./markdown-lists.ts";
 import { splitTables } from "./markdown-tables.ts";
 import { stepsRow } from "./steps-rows.ts";
@@ -28,7 +29,6 @@ export function blankRow(id: string, kind: string, at: number): Row {
     id,
     kind,
     text: "",
-    author: "",
     at,
     detail: "",
     code: false,
@@ -138,7 +138,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         rows.push({
           ...blankRow(id, "file", at),
           text: block.name,
-          note: sizeLabel(block.size),
+          note: formatFileSize(block.size),
           mine: message.role === "user",
         });
         break;
@@ -172,7 +172,7 @@ export function missingPictures(thread: OpenThread): string[] {
   );
 }
 
-export function emptyThread(): Thread {
+function emptyThread(): Thread {
   return {
     loaded: false,
     rows: [],
@@ -181,7 +181,6 @@ export function emptyThread(): Thread {
     retryRunId: "",
     hasOlder: false,
     lastId: "",
-    firstId: "",
   };
 }
 
@@ -229,7 +228,6 @@ export function threadView(thread: OpenThread, utcOffset: number, viewerId: stri
   if (runs.some((run) => isRunWorking(run.status)) && !showsWork)
     rows.push({ ...blankRow("working", "working", at || Date.now()), text: liveActivity(thread) });
   const failed = !working && snapshot.run?.status === "failed" ? snapshot.run : null;
-  const messages = rows.filter((entry) => entry.kind !== "day");
   return {
     loaded: true,
     rows,
@@ -238,6 +236,5 @@ export function threadView(thread: OpenThread, utcOffset: number, viewerId: stri
     retryRunId: failed && canRetryRun(failed, viewerId) ? failed.id : "",
     hasOlder: snapshot.olderCursor != null,
     lastId: rows.at(-1)?.id ?? "",
-    firstId: messages[0]?.id ?? "",
   };
 }

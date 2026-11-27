@@ -9,7 +9,8 @@ import {
 } from "@rakazo/core/live-thread";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
-import { Refusal, reply, rpc, rpcStream } from "../api/client.ts";
+import { Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
+import { readProfile } from "../auth/session.ts";
 import { keepPictures, upload } from "./attachments.ts";
 import { blankRow, missingPictures, rowBlock, threadView } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
@@ -26,9 +27,9 @@ const READY_TO_OPEN = -1;
 async function readViewer(store: Store): Promise<void> {
   if (viewer()) return;
   try {
-    rememberViewer((await rpc(store, "me", {}, { space: null })).userId);
+    rememberViewer((await readProfile(store)).userId);
   } catch (error) {
-    if ((error as { code?: string } | null)?.code === "bake") throw error;
+    rethrowBake(error);
   }
 }
 
@@ -78,7 +79,7 @@ export const threadSources: Pick<
   | "answerAsk"
   | "retryRun"
   | "missingPictures"
-  | "keepPictures"
+  | "keptPictures"
 > = {
   // Asked again whenever the stream reports a change. It reads the server only after a lifecycle
   // event or a gap: every other answer is the snapshot the stream source read, as events patched it.
@@ -132,7 +133,7 @@ export const threadSources: Pick<
     return missingPictures(thread);
   },
 
-  keepPictures: ([kind, id, artifactIds], store, storage) =>
+  keptPictures: ([kind, id, artifactIds], store, storage) =>
     keepPictures(store, storage, kind, id, artifactIds),
 
   // The files are saved first, each as an artifact of the chat, and the message names them.

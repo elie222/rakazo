@@ -4,12 +4,5 @@
  */
 export { parseBotAvatarValue } from "@rakazo/contracts";
 export { newBotLook } from "../bots/bot-look.js";
-export {
-  avatarEyeRects,
-  avatarIdentitySeed,
-  ORGANIC_AVATAR_EYES,
-  ORGANIC_AVATAR_VIEWBOX,
-  organicAvatarEyeTilt,
-  organicAvatarPath,
-} from "./avatar-shape.js";
+export { avatarIdentitySeed, organicAvatarEyeTilt, organicAvatarPath } from "./avatar-shape.js";
 export { botEyeTone, chatUserBubbleColors, resolvePersonaColorDef } from "./bot-avatar-colors.js";

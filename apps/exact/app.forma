@@ -46,4 +46,3 @@ theme
   eye-page = light-dark(#fcfcfc, #141414)
   eye-dark = light-dark(#000000, #141414)
   eye-light = light-dark(#fcfcfc, #ffffff)
-  eye-fixed = #101014  scheme=fixed

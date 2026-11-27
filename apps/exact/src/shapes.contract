@@ -1,4 +1,5 @@
-// The shapes the data module answers with. logic/ fills them; every screen reads them.
+// The shapes more than one feature reads. A shape only one feature reads is in that feature's
+// own shapes.contract. logic/ fills them all.
 
 shape Time
   epochAtZero: number
@@ -11,6 +12,7 @@ shape Page
 
 shape Viewport
   width: number
+  height: number
 
 shape Session
   signedIn: bool
@@ -18,23 +20,9 @@ shape Session
   name: string
   email: string
 
-shape SignInOptions
-  reachable: bool
-  demo: bool
-
+// A write's outcome: `error` says why it was refused, "" when it was not.
 shape Reply
-  ok: bool
   error: string
-
-shape Created
-  ok: bool
-  error: string
-  id: string
-
-shape SpaceRow
-  id: string
-  name: string
-  unread: bool
 
 // A bot's still avatar. `path` is its body in a -60..60 box, "" for a chat that has none;
 // `eye` is "page", "dark" or "light".
@@ -51,8 +39,9 @@ shape Face
   y: number
   scale: number
 
-// `bubble` is the colour of your messages in this chat, "" for the neutral one. A group has
-// `faces`, its members' avatars, and `more` counts the members they leave out ("+3", or "").
+// `kind` is "bot" or "group". `bubble` is the colour of your messages in this chat, "" for the
+// neutral one. A group has `faces`, its members' avatars, and `more` counts the members they
+// leave out ("+3", or "").
 shape Chat
   id: string
   kind: string
@@ -60,98 +49,9 @@ shape Chat
   preview: string
   unread: bool
   working: bool
-  failed: bool
   avatar: BotAvatar
   bubble: string
   initial: string
-  pinned: bool
   at: number
   faces: Face[]
   more: string
-
-shape Inbox
-  spaceId: string
-  spaceName: string
-  spaces: SpaceRow[]
-  chats: Chat[]
-
-// A live stream's state: `seq` moves on every change it reports.
-shape Live
-  seq: number
-  connected: bool
-  status: number
-
-// The app's one signal stream. `seq` moves when the chat list may have changed; each other count
-// moves when the server says that part of the Space changed.
-shape Signals
-  seq: number
-  connected: bool
-  status: number
-  integrations: number
-
-// One choice of a question or approval. `letter` is "" for an approval's plain buttons.
-shape RowOption
-  id: string
-  letter: string
-  label: string
-  chosen: bool
-
-// `state` is "done", "failed" or "current".
-shape RowStep
-  label: string
-  state: string
-
-// One line of a table: the first is its header.
-shape RowLine
-  cells: string[]
-
-// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "steps", "image", "file",
-// "table" or "author", which names the bot the rows under it are from, in a group.
-// `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
-// An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
-shape Row
-  id: string
-  kind: string
-  text: string
-  author: string
-  at: number
-  detail: string
-  code: bool
-  note: string
-  state: string
-  options: RowOption[]
-  steps: RowStep[]
-  mine: bool
-  src: string
-  avatar: BotAvatar
-  table: RowLine[]
-
-// How many pictures this launch has brought onto the device.
-shape Kept
-  count: number
-
-// `retryRunId` is the failed run a retry would run again, "" when none is offered.
-shape Thread
-  loaded: bool
-  rows: Row[]
-  working: bool
-  error: string
-  retryRunId: string
-  hasOlder: bool
-  lastId: string
-  firstId: string
-
-// A bot's computer. `screen` is a still of it as an image address, "" when there is none to show.
-shape Computer
-  state: string
-  label: string
-  running: bool
-  screen: string
-  aspect: number
-
-// `next` is when it runs next, 0 when nothing is scheduled.
-shape Routine
-  id: string
-  name: string
-  active: bool
-  next: number

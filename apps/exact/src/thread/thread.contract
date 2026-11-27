@@ -1,7 +1,8 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
-use Thread, Live, Reply, Kept, Time, Chat, Page from "../shapes.contract"
+use Reply, Time, Chat, Page from "../shapes.contract"
+use Thread, Live, Kept from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
-use RoundAction from "../ui/controls.contract"
+use RoundAction, SmallButton from "../ui/buttons.contract"
 use Message from "./message.contract"
 
 // The chat as a route of its own, under the platform's navigation bar (a phone).
@@ -44,7 +45,7 @@ component ThreadPane
   // Pictures are files on this device: the ones a chat still lacks are fetched, and the count of
   // those kept moves so the transcript reads again and shows them.
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
-  resource pictures = keepPictures(kind, id, missing) as shape Kept else empty()
+  resource pictures = keptPictures(kind, id, missing) as shape Kept else empty()
   resource thread = thread(kind, id, time.utcOffset, pictures.count) with live.seq as shape Thread else empty()
   // The files picked for the next message, as parallel lists: where each copy is, its name, its type.
   state attachedPaths = []
@@ -152,18 +153,14 @@ component ThreadPane
           text thread.error color="destructive" font="-exact-footnote" text-align="center" min-width=0
             testId="run-error"
           if thread.retryRunId != ""
-            button press=retry appearance="none" min-height=26 padding="0 10px" border-radius=8 flex-shrink=0
-              background-color="transparent" border="1px solid border" color="foreground" testId="retry-run"
-              text "Retry" font="-exact-footnote" font-weight=500
+            SmallButton(label="Retry", height=26, inset=10, font="-exact-footnote", fill="transparent",
+              busy=false, press=retry, testId="retry-run")
       if answerError != "" and not pending(answered)
-        text answerError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
-          testId="answer-error"
+        Refusal(message=answerError, testId="answer-error")
       if retryError != "" and not pending(retried)
-        text retryError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
-          testId="retry-error"
+        Refusal(message=retryError, testId="retry-error")
       if sendError != ""
-        text sendError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
-          testId="send-error"
+        Refusal(message=sendError, testId="send-error")
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px")
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius=22
@@ -201,3 +198,11 @@ component ThreadPane
                 RoundAction(symbol="symbol:send", label="Send", tint=chat.bubble,
                   enabled=((draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)), press=post,
                   testId="send")
+
+// Why a write was refused, over the composer.
+component Refusal
+  props
+    message: string
+    testId: string
+  view
+    text message color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center" testId=testId

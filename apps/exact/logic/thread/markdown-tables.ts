@@ -1,5 +1,5 @@
 /** A stretch of a message's Markdown: prose the Markdown reader draws, or a table drawn as one. */
-export type Segment = { text: string } | { table: string[][] };
+type Segment = { text: string } | { table: string[][] };
 
 const FENCE = /^\s*(```|~~~)/;
 const DELIMITER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;

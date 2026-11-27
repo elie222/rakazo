@@ -16,8 +16,6 @@ export type OpenThread = {
   terminalRuns: Set<string>;
 };
 
-export type ChatKind = "bot" | "group";
-
 const threads = new Map<string, OpenThread>();
 
 export function threadTarget(kind: string, id: string): { botId: string } | { groupId: string } {

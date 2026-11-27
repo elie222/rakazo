@@ -1,5 +1,6 @@
 // Sign in to a server the person names.
-use TextField, FieldLabel, PrimaryButton, SecondaryButton from "../ui/controls.contract"
+use PrimaryButton, SecondaryButton from "../ui/buttons.contract"
+use TextField, FieldFrame, FieldLabel from "../ui/fields.contract"
 
 component SignIn
   props
@@ -15,11 +16,6 @@ component SignIn
     editPassword: action
     signIn: action
     signInDemo: action
-  state serverFocused = false
-  action serverGotFocus
-    serverFocused = true
-  action serverLostFocus
-    serverFocused = false
   view
     column navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0 background-color="background"
       testId="sign-in"
@@ -51,9 +47,7 @@ component SignIn
             box height=22 flex-shrink=0
             FieldLabel(label="Server")
             // Read when the field is left, not on each key: the address is asked what it offers.
-            row min-height=44 padding="0 14px" border-radius=14 border-width=1 border-style="solid"
-              border-color=(serverFocused ? "ring" : "input") align-items="center" focusin=serverGotFocus
-              focusout=serverLostFocus
+            FieldFrame()
               input type="url" value=server change=editServer placeholder="https://" aria-label="Server"
                 autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
                 outline="none" background-color="transparent" color="foreground" testId="server"

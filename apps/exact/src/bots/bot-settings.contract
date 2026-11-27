@@ -1,11 +1,8 @@
 // A bot's settings, over its chat: its name, its instructions, and the ways to put it away.
 use Page, Viewport, Reply from "../shapes.contract"
-use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError, sheetSide from "../ui/settings.contract"
-
-shape BotDetails
-  id: string
-  name: string
-  instructions: string
+use BotDetails from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use sheetSide from "../ui/sheet.contract"
 
 component BotSettings
   props
