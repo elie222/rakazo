@@ -5,14 +5,16 @@ native iOS app, a native macOS app and a web app. It talks to the same API as th
 
 This is a first version. It covers the core: sign in to a server, the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message, stopping a run, creating a
-bot, switching Space and signing out.
+bot, switching Space and signing out. Settings (account, appearance, Space, server) open in the Mac's
+Settings window, a sheet on a phone and a dialog on the web, and a chat's title opens its bot's
+settings: name, instructions, archive and delete.
 
 ## Layout
 
 | Path | What lives there |
 | --- | --- |
 | `app.contract` | The root: routes, the session, and navigation. Exact requires routes in this file. |
-| `src/` | Screens, written in Contract, one folder per feature (`auth`, `inbox`, `thread`, `settings`) plus `ui` for shared parts and `shapes.contract` for the data shapes. |
+| `src/` | Screens, written in Contract, one folder per feature (`auth`, `inbox`, `thread`, `panel`, `settings`, `bots`) plus `ui` for shared parts and `shapes.contract` for the data shapes. |
 | `app.ts` | The data module's entry. It only re-exports from `logic/`. |
 | `logic/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport: RPC calls, auth routes and live streams. |
 | `src/ui/` | The component library: `Avatar` (the drawn bot face), `RoundAction`, `PrimaryButton`, `SecondaryButton` and `Field`. Screens compose these with the platform's own bars, sheets, lists and alerts. |

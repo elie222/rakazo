@@ -1,7 +1,9 @@
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
+import { botSettingsSources } from "./bots/bot-settings.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { panelSources } from "./panel/panel.ts";
 import { sessionSources } from "./session/session.ts";
+import { settingsSources } from "./settings/settings.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
@@ -15,7 +17,14 @@ export const grants = [
   "secret.keep session.space",
 ].join("\n");
 
-const sources: Sources = { ...sessionSources, ...inboxSources, ...threadSources, ...panelSources };
+const sources: Sources = {
+  ...sessionSources,
+  ...inboxSources,
+  ...threadSources,
+  ...panelSources,
+  ...settingsSources,
+  ...botSettingsSources,
+};
 
 export const answer: Answer = (source, args, store, storage, native) =>
   sources[source](args, store, storage, native);

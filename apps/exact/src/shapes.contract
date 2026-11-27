@@ -4,9 +4,10 @@ shape Time
   epochAtZero: number
   utcOffset: number
 
-// `platform` is "ios", "macos", "web" and so on.
+// `platform` is "ios", "macos", "web" and so on. `name` is the window: "main", or a named one.
 shape Page
   platform: string
+  name: string
 
 shape Viewport
   width: number

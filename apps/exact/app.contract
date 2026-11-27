@@ -4,7 +4,8 @@ use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
-use Settings from "./src/settings/settings.contract"
+use SettingsScreen from "./src/settings/settings.contract"
+use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/inbox/new-bot.contract"
 
 routes nav
@@ -12,6 +13,8 @@ routes nav
     chat "/chat/:kind/:id"
     newBot "/new"
     settings "/settings"
+    settingsPane "/settings/:pane"
+    botSettings "/bot/:id"
 
 fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, failed=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", pinned=false, at=0) }
 
@@ -30,13 +33,24 @@ component App
   derive phone = page.platform == "ios" or page.platform == "android"
   derive nativeBar = phone or viewport.width < 720
   derive roomForPanel = viewport.width >= 1080
+  // The Mac opens settings in a window of their own, named for the route.
+  derive settingsWindow = page.name == "settings"
+  derive settingsWide = settingsWindow or viewport.width >= 640
+  state scheme = "system" persist
+  // The Settings window would open at the app window's size, so it is given its own.
+  task placeSettings when settingsWindow key=page.name
+    after(300, sizeSettings)
+  action sizeSettings
+    setBounds(DOMRect(x=240, y=160, width=720, height=520))
   state searching = false
   // The chat a window shows in its middle pane. A phone opens a chat as a route instead.
   state picked = ""
-  resource session = session() as shape Session
+  // Windows share kept state, so signing out in one makes the others read the session again.
+  state sessionEpoch = 0 persist
+  resource session = session() with sessionEpoch as shape Session
   resource options = signInOptions(serverText) as shape SignInOptions else empty()
   mutation signedIn as shape Reply refreshes session then afterSignIn
-  mutation signedOut as shape Reply refreshes session
+  mutation signedOut as shape Reply refreshes session then afterSignOut
   derive serverText = server == "" ? session.server : server
   derive signInError = match signedIn { case some(r) => r.error, case none => "" }
 
@@ -58,6 +72,18 @@ component App
   action signOut
     picked = ""
     send signedOut = signOut()
+  action afterSignOut
+    sessionEpoch = sessionEpoch + 1
+    if settingsWindow
+      close()
+    else
+      nav = go(nav, "/")
+  action chooseScheme(s: string)
+    scheme = s
+    setScheme(s)
+  action botRemoved
+    picked = ""
+    refresh inbox
     nav = go(nav, "/")
 
   state query = ""
@@ -88,13 +114,17 @@ component App
     query = ""
   action reload
     refresh inbox
+  // A window swaps the settings section shown; a phone pushes it over the list of sections.
+  derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane"
   action follow(url: string)
-    nav = top(nav).name == "chat" and url.startsWith("/chat/") ? replace(nav, url) : go(nav, url)
+    nav = (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
   action goBack
     nav = back(nav)
   action openNew
     botName = ""
     nav = push(nav, "/new")
+  action openBotSettings(id: string)
+    nav = push(nav, path("botSettings", id))
   action openSettings
     nav = push(nav, "/settings")
   action editBotName(v: string)
@@ -143,9 +173,16 @@ component App
                   if pickedChat.kind == "bot" and roomForPanel
                     RightPanel(botId=pickedChat.id, revision=signals.seq, time=time)
         if e.name == "chat" and session.signedIn
-          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time)
+          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
+            openBot=openBotSettings(e.params.id))
         if e.name == "newBot"
           NewBot(entry=e, name=botName, busy=pending(created), error=createError, edit=editBotName, create=create,
             back=goBack)
-        if e.name == "settings"
-          Settings(entry=e, session=session, back=goBack, signOut=signOut)
+        if e.name == "settings" and session.signedIn
+          SettingsScreen(entry=e, pane="", wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
+        if e.name == "settingsPane" and session.signedIn
+          SettingsScreen(entry=e, pane=e.params.pane, wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
+        if e.name == "botSettings" and session.signedIn
+          BotSettings(entry=e, botId=e.params.id, done=goBack, changed=reload, removed=botRemoved)
