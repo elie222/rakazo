@@ -384,6 +384,25 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
+  apps/exact:
+    dependencies:
+      '@orpc/contract':
+        specifier: 1.16.2
+        version: 1.16.2(@opentelemetry/api@1.10.0)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@rakazo/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@rakazo/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   apps/mobile:
     dependencies:
       '@expo/metro-runtime':

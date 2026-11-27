@@ -15,6 +15,16 @@
       "development": "./src/primitives/user-error.ts",
       "default": "./src/primitives/user-error.ts"
     },
+    "./avatar-art": {
+      "types": "./src/avatars/avatar-art.ts",
+      "development": "./src/avatars/avatar-art.ts",
+      "default": "./src/avatars/avatar-art.ts"
+    },
+    "./live-thread": {
+      "types": "./src/threads/live-thread.ts",
+      "development": "./src/threads/live-thread.ts",
+      "default": "./src/threads/live-thread.ts"
+    },
     "./message-quote": {
       "types": "./src/messages/message-quote.ts",
       "development": "./src/messages/message-quote.ts",

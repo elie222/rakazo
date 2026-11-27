@@ -1,0 +1,19 @@
+{
+  "name": "@rakazo/exact",
+  "private": true,
+  "scripts": {
+    "build": "bun exact.mjs web-build --out dist",
+    "start": "bun exact.mjs serve dist",
+    "shared": "bun tools/sync-shared.mjs",
+    "tokens": "bun tools/sync-tokens.mjs"
+  },
+  "dependencies": {
+    "@orpc/contract": "1.16.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@rakazo/contracts": "workspace:*",
+    "@rakazo/core": "workspace:*",
+    "typescript": "7.0.2"
+  }
+}

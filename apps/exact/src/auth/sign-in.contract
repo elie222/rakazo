@@ -1,0 +1,40 @@
+// Sign in to a server the person names.
+use Field, PrimaryButton, SecondaryButton from "../ui/controls.contract"
+
+component SignIn
+  props
+    entry: Entry
+    server: string
+    email: string
+    password: string
+    demo: bool
+    busy: bool
+    error: string
+    editServer: action
+    editEmail: action
+    editPassword: action
+    signIn: action
+    signInDemo: action
+  view
+    column navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
+      background-color="background" testId="sign-in"
+      scroll width="100%" flex=1 min-height=0
+        column width="100%" max-width="24rem" margin="0 auto" box-sizing="border-box" padding="72px 20px 24px" gap=10
+          text "Rakazo" role="heading" aria-level=1 font="-exact-large-title" font-weight=700 text-align="center"
+            margin="0 0 18px"
+          Field(value=email, label="Email", kind="email", edit=editEmail, submit=signIn, testId="email")
+          Field(value=password, label="Password", kind="password", edit=editPassword, submit=signIn,
+            testId="password")
+          if error != ""
+            text error color="destructive" font="-exact-footnote" padding="0 4px" testId="sign-in-error"
+          column gap=10 margin="8px 0 0"
+            PrimaryButton(label=(busy ? "Signing in…" : "Sign in"),
+              enabled=(not busy and email.trim() != "" and password != ""), press=signIn, testId="sign-in-submit")
+            if demo
+              SecondaryButton(label="Sign in with demo account", enabled=(not busy), press=signInDemo,
+                testId="sign-in-demo")
+          text "Server" font="-exact-footnote" color="muted-foreground" padding="0 4px" margin="18px 0 0"
+          row min-height=50 padding="0 16px" border-radius=14 background-color="card" align-items="center"
+            input type="url" value=server change=editServer placeholder="https://" aria-label="Server"
+              autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
+              background-color="transparent" color="foreground" testId="server"

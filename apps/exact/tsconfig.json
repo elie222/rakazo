@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "paths": {
+      "@rakazo/contracts": ["./shared/contracts"],
+      "@rakazo/core/avatar-art": ["./shared/avatar-art"],
+      "@rakazo/core/live-thread": ["./shared/live-thread"]
+    }
+  }
+}

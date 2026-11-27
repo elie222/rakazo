@@ -1,0 +1,161 @@
+// The chats of one Space, newest activity first. A row opens its chat.
+use EmptyState from "exact:content"
+use Inbox, Chat, Time from "../shapes.contract"
+use Avatar from "../ui/avatar.contract"
+use IconButton from "../ui/controls.contract"
+
+// The list as a route of its own, under the platform's navigation bar (a phone).
+component ChatList
+  props
+    entry: Entry
+    inbox: Inbox
+    shown: Chat[]
+    selected: string
+    searching: bool
+    loading: bool
+    failed: bool
+    query: string
+    time: Time
+    search: action
+    toggleSearch: action
+    reload: action
+    openNew: action
+    openSettings: action
+    chooseSpace: action
+    pick: action
+  view
+    column navigationKey=`${entry.id}` navigationScroll="chats" position="absolute" inset=0 display="flex"
+      flex-direction="column" background-color="background"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button press=openSettings aria-label="Account" testId="open-settings"
+          image "symbol:person"
+        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
+          contextPopover="space-menu" testId="space-name"
+        button press=toggleSearch aria-label="Search" testId="toggle-search"
+          image "symbol:search"
+        button press=openNew aria-label="New bot" testId="new-bot"
+          image "symbol:add"
+      if searching
+        SearchField(query=query, search=search)
+      ChatRows(inbox=inbox, shown=shown, selected=selected, loading=loading, failed=failed, query=query, time=time,
+        routed=true, pick=pick, reload=reload, openNew=openNew)
+      SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
+
+// The list as the first pane of a window. It runs to the top, beside the window's controls.
+component Sidebar
+  props
+    inbox: Inbox
+    shown: Chat[]
+    selected: string
+    searching: bool
+    loading: bool
+    failed: bool
+    query: string
+    time: Time
+    search: action
+    toggleSearch: action
+    reload: action
+    openNew: action
+    openSettings: action
+    chooseSpace: action
+    pick: action
+  view
+    column width="20rem" flex-shrink=0 min-height=0 background-color="sidebar" border-right="1px solid sidebar-border"
+      testId="sidebar"
+      // The window's controls sit at the start of this row, so the actions keep to its end.
+      row height=38 flex-shrink=0 align-items="center" justify-content="flex-end" gap=2 box-sizing="border-box"
+        padding="0 10px 0 env(titlebar-area-x, 12px)"
+        IconButton(symbol="symbol:search", label="Search", press=toggleSearch, testId="toggle-search")
+        IconButton(symbol="symbol:add", label="New bot", press=openNew, testId="new-bot")
+        IconButton(symbol="symbol:person", label="Account", press=openSettings, testId="open-settings")
+      button popovertarget="space-menu" appearance="none" display="flex" align-items="center" gap=4
+        align-self="flex-start" margin="0 12px 4px" padding="4px 6px" border-radius=8 background-color="transparent"
+        color="muted-foreground" aria-label="Spaces" testId="spaces"
+        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) font="-exact-footnote" font-weight=500
+          testId="space-name"
+      if searching
+        SearchField(query=query, search=search)
+      ChatRows(inbox=inbox, shown=shown, selected=selected, loading=loading, failed=failed, query=query, time=time,
+        routed=false, pick=pick, reload=reload, openNew=openNew)
+      SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
+
+component SearchField
+  props
+    query: string
+    search: action
+  view
+    row margin="0 12px 6px" min-height=36 padding="0 12px" border-radius=10 background-color="secondary"
+      align-items="center" gap=8
+      image "symbol:search" color="muted-foreground" aria-hidden="true"
+      input type="search" value=query input=search placeholder="Search" aria-label="Search chats" autofocus=true
+        flex=1 min-width=0 border="none" background-color="transparent" color="foreground" testId="search"
+
+component SpaceMenu
+  props
+    inbox: Inbox
+    chooseSpace: action
+  view
+    column id="space-menu" popover="auto" role="menu"
+      for s in inbox.spaces key=s.id
+        button press=chooseSpace(s.id) popovertarget="space-menu" popovertargetaction="hide" testId=`space-${s.id}`
+          if s.id == inbox.spaceId
+            image "symbol:checkmark"
+          text s.name
+
+// The rows, or what stands in their place. `routed` rows are links to the chat's route; the
+// others select the chat for the pane beside them.
+component ChatRows
+  props
+    inbox: Inbox
+    shown: Chat[]
+    selected: string
+    loading: bool
+    failed: bool
+    query: string
+    time: Time
+    routed: bool
+    pick: action
+    reload: action
+    openNew: action
+  view
+    column flex=1 min-height=0
+      if failed and inbox.chats.length == 0
+        EmptyState(symbol="symbol:alert", title="Can’t load chats", message="Check your connection.")
+          button press=reload testId="retry"
+            text "Try again"
+      else if inbox.chats.length == 0 and not loading
+        EmptyState(symbol="symbol:sparkles", title="No bots yet", message="Create a bot to start a chat.")
+          button press=openNew testId="empty-new-bot"
+            text "New bot"
+      else if shown.length == 0 and not loading
+        EmptyState(symbol="symbol:search", title=`No results for “${query.trim()}”`, message="Try another name.")
+      else
+        list id="chats" appearance="none" flex=1 min-height=0 padding="4px 8px" testId="chats"
+          for c in shown key=c.id
+            if routed
+              link href=path("chat", c.kind, c.id) display="flex" padding="9px 8px" border-radius=14
+                text-decoration="none" color="foreground" testId=`chat-${c.id}`
+                ChatRow(chat=c, time=time)
+            else
+              button press=pick(c.id) appearance="none" display="flex" width="100%" box-sizing="border-box"
+                padding="9px 8px" border-radius=14 text-align="start" color="foreground"
+                background-color=(c.id == selected ? "sidebar-accent" : "transparent") testId=`chat-${c.id}`
+                ChatRow(chat=c, time=time)
+
+component ChatRow
+  props
+    chat: Chat
+    time: Time
+  view
+    row flex=1 min-width=0 gap=12 align-items="center"
+      Avatar(avatar=chat.avatar, initial=chat.initial, size=48)
+      column flex=1 min-width=0 gap=2
+        row gap=8 align-items="baseline"
+          text chat.name flex=1 min-width=0 line-clamp=1 font-weight=(chat.unread ? 600 : 500)
+          text formatDay(chat.at, time.epochAtZero, time.utcOffset, "list") font="-exact-footnote"
+            color="muted-foreground" flex-shrink=0
+        row gap=8 align-items="center"
+          text (chat.working ? "Working…" : chat.preview) flex=1 min-width=0 line-clamp=1 font="-exact-subheadline"
+            color="muted-foreground"
+          if chat.unread
+            box width=10 height=10 border-radius=5 flex-shrink=0 background-color="unread" aria-label="Unread"

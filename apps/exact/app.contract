@@ -1,0 +1,151 @@
+// The root file: the routes, who is signed in, and the signed-in app's navigation.
+use Page, Viewport, Session, SignInOptions, Reply, Time, Inbox, Chat, BotAvatar, Live, Created from "./src/shapes.contract"
+use SignIn from "./src/auth/sign-in.contract"
+use ChatList, Sidebar from "./src/inbox/chat-list.contract"
+use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
+use RightPanel from "./src/panel/right-panel.contract"
+use Settings from "./src/settings/settings.contract"
+use NewBot from "./src/inbox/new-bot.contract"
+
+routes nav
+  inbox "/"
+    chat "/chat/:kind/:id"
+    newBot "/new"
+    settings "/settings"
+
+fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, failed=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", pinned=false, at=0) }
+
+// The root holds the routes: who is signed in decides between the sign-in screen and the app,
+// and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
+component App
+  state server = ""
+  state email = ""
+  state password = ""
+  resource time = exactTime() as shape Time
+  resource page = exactPage() as shape Page
+  // A phone gets the platform's navigation bars. A window draws its own pane headers.
+  resource viewport = exactViewport() as shape Viewport
+  // A window wide enough shows its panes side by side. A phone, or a narrow window, shows one
+  // screen at a time under the platform's navigation bar.
+  derive phone = page.platform == "ios" or page.platform == "android"
+  derive nativeBar = phone or viewport.width < 720
+  derive roomForPanel = viewport.width >= 1080
+  state searching = false
+  // The chat a window shows in its middle pane. A phone opens a chat as a route instead.
+  state picked = ""
+  resource session = session() as shape Session
+  resource options = signInOptions(serverText) as shape SignInOptions else empty()
+  mutation signedIn as shape Reply refreshes session then afterSignIn
+  mutation signedOut as shape Reply refreshes session
+  derive serverText = server == "" ? session.server : server
+  derive signInError = match signedIn { case some(r) => r.error, case none => "" }
+
+  action editServer(v: string)
+    server = v
+  action editEmail(v: string)
+    email = v
+  action editPassword(v: string)
+    password = v
+  action signIn
+    if email.trim() != "" and password != "" and not pending(signedIn)
+      send signedIn = signIn(serverText, email, password)
+  action signInDemo
+    if not pending(signedIn)
+      send signedIn = signInDemo(serverText)
+  action afterSignIn
+    if signInError == ""
+      password = ""
+  action signOut
+    picked = ""
+    send signedOut = signOut()
+    nav = go(nav, "/")
+
+  state query = ""
+  state botName = ""
+  state attempt = 0
+  resource signals = inboxSignals(session.signedIn, attempt) as shape Live else empty()
+  resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
+  mutation spaceChosen as shape Reply refreshes inbox
+  mutation created as shape Created refreshes inbox then afterCreate
+  derive shown = inbox.chats.filter(c => query.trim() == "" or c.name.toLowerCase().includes(query.trim().toLowerCase()))
+  derive openChat = match stack(nav).filter(e => e.name == "chat").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive pickedChat = chatOf(inbox.chats, picked)
+  derive createError = match created { case some(r) => r.error, case none => "" }
+  derive createdId = match created { case some(r) => r.id, case none => "" }
+
+  // The stream ended: ask for it again, which re-reads the list when it opens.
+  task reconnect when signals.seq > 0 and not signals.connected key=attempt
+    after(2000, again)
+  action again
+    attempt = attempt + 1
+
+  action search(v: string)
+    query = v
+  action pick(id: string)
+    picked = id
+  action toggleSearch
+    searching = not searching
+    query = ""
+  action reload
+    refresh inbox
+  action follow(url: string)
+    nav = top(nav).name == "chat" and url.startsWith("/chat/") ? replace(nav, url) : go(nav, url)
+  action goBack
+    nav = back(nav)
+  action openNew
+    botName = ""
+    nav = push(nav, "/new")
+  action openSettings
+    nav = push(nav, "/settings")
+  action editBotName(v: string)
+    botName = v
+  action create
+    if botName.trim() != "" and not pending(created)
+      send created = createBot(botName.trim())
+  action afterCreate
+    if createError == "" and createdId != "" and top(nav).name == "newBot"
+      picked = createdId
+      nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
+  action chooseSpace(id: string)
+    send spaceChosen = chooseSpace(id)
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"
+      viewport-fit="cover" width="100%" height="100%" testId="home"
+      for e in stack(nav) key=e.id
+        if e.name == "inbox"
+          if pending(session)
+            column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
+              justify-content="center"
+              progress aria-label="Loading"
+          else if not session.signedIn
+            SignIn(entry=e, server=serverText, email=email, password=password, demo=options.demo,
+              busy=pending(signedIn), error=signInError, editServer=editServer, editEmail=editEmail,
+              editPassword=editPassword, signIn=signIn, signInDemo=signInDemo)
+          else
+            if nativeBar
+              ChatList(entry=e, inbox=inbox, shown=shown, selected=openChat, searching=searching,
+                loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
+                toggleSearch=toggleSearch, reload=reload, openNew=openNew, openSettings=openSettings,
+                chooseSpace=chooseSpace, pick=pick)
+            else
+              // A window: the chats, the chat picked, and what belongs to its bot, side by side.
+              row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+                background-color="background" testId="window"
+                Sidebar(inbox=inbox, shown=shown, selected=picked, searching=searching, loading=pending(inbox),
+                  failed=failed(inbox), query=query, time=time, search=search, toggleSearch=toggleSearch,
+                  reload=reload, openNew=openNew, openSettings=openSettings, chooseSpace=chooseSpace, pick=pick)
+                if pickedChat.name == ""
+                  column flex=1 min-width=0 align-items="center" justify-content="center"
+                    text "Choose a chat" color="faint-foreground" testId="no-chat"
+                else
+                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
+                  if pickedChat.kind == "bot" and roomForPanel
+                    RightPanel(botId=pickedChat.id, revision=signals.seq, time=time)
+        if e.name == "chat" and session.signedIn
+          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time)
+        if e.name == "newBot"
+          NewBot(entry=e, name=botName, busy=pending(created), error=createError, edit=editBotName, create=create,
+            back=goBack)
+        if e.name == "settings"
+          Settings(entry=e, session=session, back=goBack, signOut=signOut)

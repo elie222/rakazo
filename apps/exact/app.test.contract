@@ -1,0 +1,68 @@
+// The core flow against a server that is only fixtures: no network, the same on every host.
+// Live streams have no fixture, so they fail to open here and the app shows what its reads returned.
+// Wide enough for a window's side-by-side panes. A phone keeps its own size.
+size 1100x760
+fail fetch "http://127.0.0.1"
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"demoAccount": null}
+answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
+answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
+answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
+answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+
+test "a refused sign-in says why and stays on the form"
+  answer fetch "https://rakazo.test/api/auth/sign-in/email" with 401 {"message": "Invalid email or password"}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "wrong-password"
+  tap "sign-in-submit"
+  clock data
+  expect text "sign-in-error" == "Invalid email or password"
+  expect tree has "sign-in"
+
+test "signing in opens the chats of the current Space"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect text "space-name" == "Personal"
+  expect tree has "chat-b1"
+  expect tree has "chat-b2"
+  expect tree missing "sign-in"
+
+test "a chat shows its messages, and a sent message with its reply"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "thread-title" == "Research"
+  expect text "message-m1" == "Is the report done?"
+  expect tree has "message-m2"
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 9, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "text", "text": "Send it to the team"}]}, {"id": "m4", "threadId": "t1", "seq": 4, "role": "bot", "createdAt": "2026-01-01T09:01:05.000Z", "blocks": [{"kind": "text", "text": "Sent."}]}]}}
+  type "composer" "Send it to the team"
+  tap "send"
+  clock data
+  expect text "message-m3" == "Send it to the team"
+  expect tree has "message-m4"
+  expect tree missing "send-error"
+
+test "signing out returns to the sign-in form"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-settings"
+  clock settle
+  expect text "account-email" == "ada@rakazo.test"
+  tap "sign-out"
+  clock settle
+  tap "sign-out-confirm"
+  clock data
+  expect tree has "sign-in"

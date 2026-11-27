@@ -1,0 +1,53 @@
+// Beside a bot's chat on a window: its computer's screen, and its routines.
+use Computer, Routine, Reply, Time from "../shapes.contract"
+
+component RightPanel
+  props
+    botId: string
+    // Moves when the server says something changed, so the panel reads again.
+    revision: number
+    time: Time
+  resource computer = computer(botId) with revision as shape Computer else empty()
+  resource routines = routines(botId) with revision as shape Routine[] else empty()
+  mutation switched as shape Reply refreshes computer
+  derive switchError = match switched { case some(r) => r.error, case none => "" }
+  action start
+    send switched = startComputer(botId)
+  action stop
+    send switched = stopComputer(botId)
+  view
+    column width="18.75rem" flex-shrink=0 min-height=0 background-color="sidebar" border-left="1px solid sidebar-border"
+      testId="right-panel"
+      scroll flex=1 min-height=0
+        column padding="46px 14px 16px" gap=22
+          column gap=8
+            row align-items="center" gap=8
+              text "Computer" font="-exact-footnote" font-weight=600 color="muted-foreground" flex=1
+              text computer.label font="-exact-footnote" color="muted-foreground" testId="computer-state"
+            column border-radius=12 overflow="hidden" background-color="card" aspect-ratio="16 / 10"
+              align-items="center" justify-content="center" testId="computer-screen"
+              if computer.screen != ""
+                image computer.screen alt="The computer’s screen" width="100%" height="100%" object-fit="cover"
+              else
+                text computer.label font="-exact-footnote" color="faint-foreground"
+            if computer.running
+              button press=stop disabled=pending(switched) appearance="none" min-height=32 border-radius=10
+                background-color="secondary" color="foreground" display="flex" align-items="center"
+                justify-content="center" testId="computer-stop"
+                text "Stop" font="-exact-footnote" font-weight=500
+            else
+              button press=start disabled=pending(switched) appearance="none" min-height=32 border-radius=10
+                background-color="secondary" color="foreground" display="flex" align-items="center"
+                justify-content="center" testId="computer-start"
+                text (pending(switched) ? "Starting…" : "Start") font="-exact-footnote" font-weight=500
+            if switchError != ""
+              text switchError color="destructive" font="-exact-caption1" testId="computer-error"
+          column gap=8
+            text "Routines" font="-exact-footnote" font-weight=600 color="muted-foreground"
+            if routines.length == 0 and not pending(routines)
+              text "No routines" font="-exact-footnote" color="faint-foreground" testId="routines-empty"
+            for r in routines key=r.id
+              column padding="10px 12px" border-radius=12 background-color="card" gap=2 testId=`routine-${r.id}`
+                text r.name font="-exact-subheadline" font-weight=500 line-clamp=1
+                text (not r.active ? "Paused" : r.next == 0 ? "Runs on a trigger" : formatDay(r.next, time.epochAtZero, time.utcOffset, "day-time"))
+                  font="-exact-caption1" color="muted-foreground"

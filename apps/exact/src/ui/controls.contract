@@ -1,0 +1,69 @@
+// Controls drawn the Rakazo way: primary is ink, never a hue.
+
+// The one strong action of a surface, a round ink button holding a symbol.
+component RoundAction
+  props
+    symbol: string
+    label: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" width=34 height=34 border-radius=17 flex-shrink=0
+      background-color="primary" color="primary-foreground" display="flex" align-items="center"
+      justify-content="center" opacity=(enabled ? 1 : 0.3) retainFocus=true aria-label=label testId=testId
+      image symbol font="-exact-subheadline"
+
+// A full-width ink button with a label, for the action a form ends in.
+component PrimaryButton
+  props
+    label: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" min-height=48 border-radius=14
+      background-color="primary" color="primary-foreground" display="flex" align-items="center"
+      justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
+      text label font-weight=600
+
+// A quiet full-width button on the muted fill, for the alternative beside a primary action.
+component SecondaryButton
+  props
+    label: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" min-height=48 border-radius=14
+      background-color="secondary" color="foreground" display="flex" align-items="center"
+      justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
+      text label font-weight=500
+
+// A text field on the card surface, with its label for assistive tech only.
+component Field
+  props
+    value: string
+    label: string
+    kind: string
+    edit: action
+    submit: action
+    testId: string
+  view
+    row min-height=50 padding="0 16px" border-radius=14 background-color="card" align-items="center"
+      input type=kind value=value input=edit submit=submit placeholder=label aria-label=label
+        autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
+        background-color="transparent" color="foreground" testId=testId
+
+// A quiet symbol button for a pane's own header, where the platform draws no bar.
+component IconButton
+  props
+    symbol: string
+    label: string
+    press: action
+    testId: string
+  view
+    button press=press appearance="none" width=30 height=30 border-radius=8 flex-shrink=0 display="flex"
+      align-items="center" justify-content="center" background-color="transparent" color="muted-foreground"
+      aria-label=label testId=testId
+      image symbol

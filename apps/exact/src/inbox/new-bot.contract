@@ -1,0 +1,28 @@
+// A sheet that names a new bot. The server greets from it once it exists, so the chat opens next.
+
+component NewBot
+  props
+    entry: Entry
+    name: string
+    busy: bool
+    error: string
+    edit: action
+    create: action
+    back: action
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="new-bot-form"
+      position="absolute" inset=0
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        button id="back" press=back aria-label="Cancel" testId="new-bot-cancel"
+          image "symbol:close"
+        text "New bot" role="heading"
+        button press=create aria-label="Create" testId="new-bot-create"
+          disabled=(name.trim() == "" or busy)
+          image "symbol:checkmark"
+      list id="new-bot-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=name input=edit submit=create placeholder="Name" aria-label="Name" autofocus=true
+              maxlength=80 flex=1 min-width=0 testId="new-bot-name"
+          footer
+            text error color="-exact-system-red" testId="new-bot-error"

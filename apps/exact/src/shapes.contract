@@ -1,0 +1,103 @@
+// The shapes the data module answers with. logic/ fills them; every screen reads them.
+
+shape Time
+  epochAtZero: number
+  utcOffset: number
+
+// `platform` is "ios", "macos", "web" and so on.
+shape Page
+  platform: string
+
+shape Viewport
+  width: number
+
+shape Session
+  signedIn: bool
+  server: string
+  name: string
+  email: string
+
+shape SignInOptions
+  reachable: bool
+  demo: bool
+
+shape Reply
+  ok: bool
+  error: string
+
+shape Created
+  ok: bool
+  error: string
+  id: string
+
+shape SpaceRow
+  id: string
+  name: string
+  unread: bool
+
+// A bot's still avatar. `path` is its body in a -60..60 box, "" for a chat that has none;
+// `eye` is "page", "dark" or "light".
+shape BotAvatar
+  path: string
+  color: string
+  eye: string
+  tilt: number
+
+// `bubble` is the colour of your messages in this chat, "" for the neutral one.
+shape Chat
+  id: string
+  kind: string
+  name: string
+  preview: string
+  unread: bool
+  working: bool
+  failed: bool
+  avatar: BotAvatar
+  bubble: string
+  initial: string
+  pinned: bool
+  at: number
+
+shape Inbox
+  spaceId: string
+  spaceName: string
+  spaces: SpaceRow[]
+  chats: Chat[]
+
+// A live stream's state: `seq` moves on every change it reports.
+shape Live
+  seq: number
+  connected: bool
+  status: number
+
+// `kind` is "mine", "bot", "note", "working" or "day".
+shape Row
+  id: string
+  kind: string
+  text: string
+  author: string
+  at: number
+
+shape Thread
+  loaded: bool
+  rows: Row[]
+  working: bool
+  error: string
+  hasOlder: bool
+  lastId: string
+  firstId: string
+
+// A bot's computer. `screen` is a still of it as an image address, "" when there is none to show.
+shape Computer
+  state: string
+  label: string
+  running: bool
+  screen: string
+  aspect: number
+
+// `next` is when it runs next, 0 when nothing is scheduled.
+shape Routine
+  id: string
+  name: string
+  active: bool
+  next: number

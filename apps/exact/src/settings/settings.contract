@@ -1,0 +1,37 @@
+// The account this device is signed in to, and the way out.
+use Session from "../shapes.contract"
+
+component Settings
+  props
+    entry: Entry
+    session: Session
+    back: action
+    signOut: action
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="settings-list"
+      position="absolute" inset=0
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        text "Settings" role="heading"
+        button id="back" press=back aria-label="Done" testId="settings-done"
+          image "symbol:checkmark"
+      list id="settings-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          header
+            text "Account"
+          row
+            column flex=1 min-width=0
+              text session.name testId="account-name"
+              text session.email color="-exact-secondary-label" font="-exact-footnote" testId="account-email"
+        section
+          header
+            text "Server"
+          row
+            text session.server flex=1 min-width=0 overflow-wrap="anywhere" testId="account-server"
+        section
+          button commandfor="sign-out" command="show-modal" destructive=true testId="sign-out"
+            text "Sign out"
+      dialog id="sign-out" role="alertdialog" aria-label="Sign out of Rakazo?"
+        button press=signOut destructive=true commandfor="sign-out" command="close" testId="sign-out-confirm"
+          text "Sign out"
+        button commandfor="sign-out" command="close"
+          text "Cancel"

@@ -1,0 +1,103 @@
+// One chat: its transcript, kept current by the server's event stream, over a composer.
+use Thread, Live, Reply, Time, Chat from "../shapes.contract"
+use Avatar from "../ui/avatar.contract"
+use RoundAction from "../ui/controls.contract"
+use Message from "./message.contract"
+
+// The chat as a route of its own, under the platform's navigation bar (a phone).
+component ThreadScreen
+  props
+    entry: Entry
+    kind: string
+    id: string
+    chat: Chat
+    time: Time
+  view
+    column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
+      display="flex" flex-direction="column" background-color="background" testId="thread"
+      header display="flex" align-items="center" gap=8
+        text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
+        box role="status" aria-label=chat.name
+          Avatar(avatar=chat.avatar, initial=chat.initial, size=30)
+      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time)
+
+// The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
+component ThreadPane
+  props
+    kind: string
+    id: string
+    chat: Chat
+    // The pane names its chat in a pill floating over the transcript, where no bar does.
+    floatingTitle: bool
+    time: Time
+  state draft = ""
+  state attempt = 0
+  // `live` reads the chat, then holds its event stream open; `thread` is what those events made.
+  resource live = threadLive(kind, id, attempt) as shape Live else empty()
+  resource thread = thread(kind, id, time.utcOffset) with live.seq as shape Thread else empty()
+  mutation sent as shape Reply refreshes thread then toEnd
+  mutation older as shape Reply refreshes thread
+  mutation read as shape Reply
+  mutation stopped as shape Reply refreshes thread
+  derive sendError = match sent { case some(r) => r.error, case none => "" }
+
+  // Opening a chat, and each message that lands while it is open, marks it read.
+  task seen when thread.loaded key=thread.lastId
+    change(markSeen)
+  action markSeen
+    send read = markRead(kind, id)
+
+  // The chat is read: open its stream now.
+  task open when live.status == -1 key=attempt
+    after(1, again)
+  // The stream ended: open it again. The data module re-reads the chat when it does.
+  task reconnect when live.seq > 0 and not live.connected and live.status != -1 key=attempt
+    after(1500, again)
+  action again
+    attempt = attempt + 1
+
+  action edit(v: string)
+    draft = v
+  action post
+    if draft.trim() != "" and not pending(sent)
+      send sent = sendMessage(kind, id, draft.trim())
+      draft = ""
+    focus("composer")
+  action toEnd
+    scrollIntoView("transcript", thread.lastId, block="end")
+  action earlier
+    if thread.hasOlder and not pending(older)
+      send older = loadOlder(kind, id)
+  action stop
+    send stopped = stopRun(kind, id)
+
+  view
+    column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
+      list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1
+        min-height=0 padding=(floatingTitle ? "56px 0 16px" : "8px 0 16px") testId="transcript"
+        for r in thread.rows key=r.id
+          Message(row=r, time=time, bubble=chat.bubble)
+      if floatingTitle
+        row position="absolute" top=8 left=0 right=0 justify-content="center" pointer-events="none"
+          row role="heading" aria-level=2 align-items="center" gap=8 padding="5px 14px 5px 8px" border-radius=18
+            backgroundMaterial="glass"
+            Avatar(avatar=chat.avatar, initial=chat.initial, size=24)
+            text chat.name font-weight=600 testId="thread-title"
+      if thread.error != ""
+        text thread.error color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
+          testId="run-error"
+      if sendError != ""
+        text sendError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
+          testId="send-error"
+      column align-items="center" padding="6px 12px 8px"
+        row align-items="flex-end" width="100%" box-sizing="border-box" max-width="47.5rem" padding="0 7px 0 18px"
+          border-radius=24 backgroundMaterial="glass" testId="composer-bar"
+          textarea id="composer" value=draft input=edit rows=1 field-sizing="content" max-height=140
+            placeholder=`Message ${chat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
+            padding="13px 0" border="none" background-color="transparent" color="foreground"
+          column padding="7px 0"
+            if thread.working and draft.trim() == ""
+              RoundAction(symbol="symbol:stop", label="Stop", enabled=true, press=stop, testId="stop")
+            else
+              RoundAction(symbol="symbol:send", label="Send", enabled=(draft.trim() != "" and not pending(sent)),
+                press=post, testId="send")
