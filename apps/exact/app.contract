@@ -122,8 +122,10 @@ component App
     nav = (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
   action goBack
     nav = back(nav)
+  state newBotOpenings = 0
   action openNew
     botName = ""
+    newBotOpenings = newBotOpenings + 1
     nav = push(nav, "/new")
   action openBotSettings(id: string)
     nav = push(nav, path("botSettings", id))
@@ -186,8 +188,8 @@ component App
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             openBot=openBotSettings(e.params.id))
         if e.name == "newBot"
-          NewBot(entry=e, name=botName, busy=pending(created), error=createError, edit=editBotName, create=create,
-            back=goBack)
+          NewBot(entry=e, name=botName, busy=pending(created), error=createError, sized=(not nativeBar),
+            opening=newBotOpenings, edit=editBotName, create=create, back=goBack)
         if e.name == "settings" and session.signedIn
           SettingsScreen(entry=e, pane="", wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
@@ -198,4 +200,4 @@ component App
           BotSettings(entry=e, botId=e.params.id, done=goBack, changed=reload, removed=botRemoved)
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
-            changed=appsDidChange, back=goBack)
+            sized=(not nativeBar), changed=appsDidChange, back=goBack)

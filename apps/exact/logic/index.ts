@@ -2,6 +2,7 @@ import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appsSources } from "./apps/apps.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { inboxSources } from "./inbox/inbox.ts";
+import { newBotSources } from "./inbox/new-bot.ts";
 import { panelSources } from "./panel/panel.ts";
 import { sessionSources } from "./session/session.ts";
 import { settingsSources } from "./settings/settings.ts";
@@ -25,6 +26,7 @@ export const grants = [
 const sources: Sources = {
   ...sessionSources,
   ...inboxSources,
+  ...newBotSources,
   ...threadSources,
   ...panelSources,
   ...appsSources,

@@ -121,7 +121,7 @@ function chats(space: Space): Chat[] {
   return [...bots, ...groups].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
 }
 
-export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace" | "createBot"> = {
+export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace"> = {
   inbox: async ([signedIn], store) => {
     if (!signedIn) return { spaceId: "", spaceName: "", spaces: [], chats: [] };
     const navigation = await rpc(store, "spaces/list", {});
@@ -160,12 +160,4 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     reply(async () => {
       store.set(KEPT.space, spaceId);
     }),
-
-  createBot: async ([name], store) => {
-    let id = "";
-    const result = await reply(async () => {
-      id = (await rpc(store, "bots/create", { name: name.trim() })).id;
-    });
-    return { ...result, id };
-  },
 };

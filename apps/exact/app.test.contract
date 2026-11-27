@@ -137,6 +137,27 @@ test "disconnecting an app asks first, then lists it as available"
   expect tree has "app-connect-c1:mail"
   expect tree missing "app-disconnect-c1:mail"
   expect tree missing "apps-remove-error"
+// The Mac test driver has no window for the sheet, so it cannot press the sheet's own Create button.
+test "a refused new bot says why, and creating it then closes the sheet" on web
+  answer fetch "https://rakazo.test/rpc/bots/create" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "A bot with this name already exists"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock settle
+  type "new-bot-name" "Scout"
+  clock settle
+  tap "new-bot-create"
+  clock data
+  expect text "new-bot-error" == "A bot with this name already exists"
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json": {"id": "b9"}}
+  tap "new-bot-create"
+  clock data
+  clock settle
+  expect tree missing "new-bot-name"
+
 test "a question shows its options, takes an answer and marks it"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Book the trip"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Which city should I use?", "status": "pending", "actions": [{"id": "choice-1", "label": "Berlin"}, {"id": "choice-2", "label": "Seoul"}]}]}]}}
   type "server" "rakazo.test"

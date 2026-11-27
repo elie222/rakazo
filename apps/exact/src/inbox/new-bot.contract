@@ -1,4 +1,8 @@
-// A sheet that names a new bot. The server greets from it once it exists, so the chat opens next.
+// A sheet that names a new bot and shows the look it will have. The server greets from the bot
+// once it exists, so the chat opens next.
+use BotAvatar from "../shapes.contract"
+use Avatar from "../ui/avatar.contract"
+use TextField from "../ui/controls.contract"
 
 component NewBot
   props
@@ -6,23 +10,30 @@ component NewBot
     name: string
     busy: bool
     error: string
+    // A window gives the sheet a size of its own. A phone's sheet fills the screen.
+    sized: bool
+    // Moves each time the screen opens, so the look is read again.
+    opening: number
     edit: action
     create: action
     back: action
+  resource look = newBotLook(opening) as shape BotAvatar else empty()
   view
     column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="new-bot-form"
-      position="absolute" inset=0
+      position="absolute" inset=0 width=(sized ? 420 : "100%") height=(sized ? 240 : "100%")
+      background-color="background" testId="new-bot-screen"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
-        button id="back" press=back aria-label="Cancel" testId="new-bot-cancel"
-          image "symbol:close"
+        button id="back" press=back testId="new-bot-cancel"
+          text "Cancel"
         text "New bot" role="heading"
-        button press=create aria-label="Create" testId="new-bot-create"
-          disabled=(name.trim() == "" or busy)
-          image "symbol:checkmark"
-      list id="new-bot-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-        section
-          row
-            input value=name input=edit submit=create placeholder="Name" aria-label="Name" autofocus=true
-              maxlength=80 flex=1 min-width=0 testId="new-bot-name"
-          footer
-            text error color="-exact-system-red" testId="new-bot-error"
+        button press=create buttonStyle="filled" disabled=(name.trim() == "" or busy) testId="new-bot-create"
+          text (busy ? "Creating…" : "Create")
+      scroll id="new-bot-form" flex=1 min-height=0
+        column align-items="center" gap=20 padding="28px 24px 24px" box-sizing="border-box"
+          Avatar(avatar=look, initial="", size=96)
+          column width="100%" gap=8
+            TextField(value=name, label="Name", placeholder="Name your Bot", kind="text", align="center", limit=80, focus=true,
+              edit=edit, submit=create, testId="new-bot-name")
+            if error != ""
+              text error role="alert" color="destructive" font="-exact-subheadline" text-align="center"
+                testId="new-bot-error"

@@ -40,21 +40,6 @@ component SecondaryButton
       justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
       text label font-weight=500
 
-// A text field on the card surface, with its label for assistive tech only.
-component Field
-  props
-    value: string
-    label: string
-    kind: string
-    edit: action
-    submit: action
-    testId: string
-  view
-    row min-height=50 padding="0 16px" border-radius=14 background-color="card" align-items="center"
-      input type=kind value=value input=edit submit=submit placeholder=label aria-label=label
-        autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
-        background-color="transparent" color="foreground" testId=testId
-
 // A quiet symbol button for a pane's own header, where the platform draws no bar.
 component IconButton
   props
@@ -67,3 +52,36 @@ component IconButton
       align-items="center" justify-content="center" background-color="transparent" color="muted-foreground"
       aria-label=label testId=testId
       image symbol
+
+// An outlined text field that draws its own focus: the outline turns to the ring colour.
+// `label` names it for assistive tech; a form that shows a label puts `FieldLabel` above it.
+component TextField
+  props
+    value: string
+    label: string
+    placeholder: string
+    kind: string
+    align: string
+    limit: number
+    focus: bool
+    edit: action
+    submit: action
+    testId: string
+  state focused = false
+  action gotFocus
+    focused = true
+  action lostFocus
+    focused = false
+  view
+    row min-height=44 padding="0 14px" border-radius=14 border-width=1 border-style="solid"
+      border-color=(focused ? "ring" : "input") align-items="center" focusin=gotFocus focusout=lostFocus
+      input type=kind value=value input=edit submit=submit placeholder=placeholder aria-label=label
+        autofocus=focus maxlength=limit autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
+        outline="none" text-align=align background-color="transparent" color="foreground" testId=testId
+
+// The quiet label above a field.
+component FieldLabel
+  props
+    label: string
+  view
+    text label font="-exact-subheadline" color="muted-foreground" margin="0 2px 6px"

@@ -32,3 +32,8 @@ shape Connecting
 // `status` is "connected", "pending" or "stopped".
 shape AppCheck
   status: string
+
+// The window, for sizing the catalog's sheet.
+shape WindowSize
+  width: number
+  height: number

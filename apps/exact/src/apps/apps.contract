@@ -2,7 +2,7 @@
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use EmptyState from "exact:content"
 use Reply from "../shapes.contract"
-use Apps, AppRow, Connecting, AppCheck from "./shapes.contract"
+use Apps, AppRow, Connecting, AppCheck, WindowSize from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
 
 component AppsScreen
@@ -13,8 +13,15 @@ component AppsScreen
     // Moves when the server says the connected apps changed.
     revision: number
     // Tells the rest of the app that this screen changed what is connected.
+    // A window gives the sheet a size of its own. A phone's sheet fills the screen.
+    sized: bool
     changed: action
     back: action
+  resource viewport = exactViewport() as shape WindowSize
+  // A wide dialog, as the other clients show: the window less a margin, up to 960 by 560, under the sheet's own title and button rows.
+  derive sheetWidth = viewport.width - 96 > 960 ? 960 : viewport.width - 96
+  derive sheetHeight = viewport.height - 240 > 560 ? 560 : viewport.height - 240
+  derive tileWidth = sized and sheetWidth >= 640 ? "50%" : "100%"
   state query = ""
   // The app a disconnect is being confirmed for.
   state aimed = ""
@@ -85,55 +92,84 @@ component AppsScreen
 
   view
     column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="apps-list"
-      position="absolute" inset=0 background-color="background"
+      position="absolute" inset=0 width=(sized ? sheetWidth : "100%") height=(sized ? sheetHeight : "100%")
+      background-color="background" testId="apps-screen"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
         text "Integrations" role="heading"
-        button id="back" press=back aria-label="Done" testId="apps-done"
-          image "symbol:checkmark"
+        button id="back" press=back testId="apps-done"
+          text "Done"
       input type="search" value=query input=search placeholder="Search apps" aria-label="Search apps"
-        margin="4px 16px 8px" flex-shrink=0 testId="apps-search"
+        margin="12px 20px 8px" flex-shrink=0 testId="apps-search"
       if failure != ""
-        text failure color="destructive" font="-exact-footnote" margin="0 16px 8px" testId="apps-error"
+        text failure role="alert" color="destructive" font="-exact-subheadline" margin="0 22px 8px" testId="apps-error"
       if removeFailure != ""
-        text removeFailure color="destructive" font="-exact-footnote" margin="0 16px 8px"
+        text removeFailure role="alert" color="destructive" font="-exact-subheadline" margin="0 22px 8px"
           testId="apps-remove-error"
       if failed(apps) and not apps.loaded
-        EmptyState(symbol="symbol:alert", title="Can’t load apps", message="Check your connection.")
-          button press=reload testId="apps-retry"
-            text "Try again"
+        column flex=1 min-height=0 align-items="center" justify-content="center"
+          EmptyState(symbol="symbol:alert", title="Can’t load apps", message="Check your connection.")
+            button press=reload testId="apps-retry"
+              text "Try again"
       else if not apps.loaded
-        column flex=1 align-items="center" justify-content="center"
+        column flex=1 min-height=0 align-items="center" justify-content="center"
           progress aria-label="Loading"
       else if apps.rows.length == 0
-        EmptyState(symbol="symbol:link", title="No apps", message="Apps haven’t been enabled on this server.")
+        column flex=1 min-height=0 align-items="center" justify-content="center" padding="0 24px"
+          text "Apps haven’t been enabled on this server." color="muted-foreground" text-align="center"
+            testId="apps-none"
       else if shown.length == 0
-        EmptyState(symbol="symbol:search", title="No apps match your search", message="Try another name.")
+        column flex=1 min-height=0 align-items="center" justify-content="center" padding="0 24px"
+          text "No apps match your search." role="status" color="muted-foreground" text-align="center"
+            testId="apps-no-match"
       else
-        list id="apps-list" appearance="none" flex=1 min-height=0 padding="0 8px 16px" testId="apps"
-          for a in connected key=a.key
-            row padding="8px" gap=12 align-items="center" testId=`app-${a.key}`
-              AppIcon(logo=a.logo, initial=a.initial, size=36)
-              column flex=1 min-width=0
-                text a.name font-weight=500 line-clamp=1
-                text "Connected" font="-exact-footnote" color="muted-foreground" testId=`app-state-${a.key}`
-              if a.removable
-                AppAction(label="Disconnect", busy=(pending(removed) and aimed == a.key),
-                  press=ask(a.key, a.name), testId=`app-disconnect-${a.key}`)
-          for a in available key=a.key
-            row padding="8px" gap=12 align-items="center" testId=`app-${a.key}`
-              AppIcon(logo=a.logo, initial=a.initial, size=36)
-              text a.name flex=1 min-width=0 font-weight=500 line-clamp=1
-              if starting == a.key and waiting != ""
-                AppAction(label="Cancel", busy=false, press=stopWaiting, testId=`app-cancel-${a.key}`)
-              else
-                AppAction(label=(starting == a.key ? "Working…" : "Connect"), busy=(starting == a.key),
-                  press=connect(a.key), testId=`app-connect-${a.key}`)
+        scroll id="apps-list" flex=1 min-height=0 testId="apps"
+          column padding="4px 12px 20px" box-sizing="border-box"
+            if connected.length > 0
+              SectionTitle(title="Your apps")
+              row flex-wrap="wrap"
+                for a in connected key=a.key
+                  row width=tileWidth box-sizing="border-box" padding="8px 10px" gap=12 align-items="center"
+                    min-height=54 testId=`app-${a.key}`
+                    AppIcon(logo=a.logo, initial=a.initial, size=36)
+                    column flex=1 min-width=0 gap=1
+                      text a.name font-weight=500 line-clamp=1
+                      text "Connected" font="-exact-subheadline" color="muted-foreground" line-clamp=1
+                        testId=`app-state-${a.key}`
+                    if a.removable
+                      AppAction(label=(pending(removed) and aimed == a.key ? "Removing…" : "Disconnect"),
+                        busy=(pending(removed) and aimed == a.key), press=ask(a.key, a.name),
+                        testId=`app-disconnect-${a.key}`)
+            if available.length > 0
+              if connected.length > 0
+                SectionTitle(title="More apps")
+              row flex-wrap="wrap"
+                for a in available key=a.key
+                  row width=tileWidth box-sizing="border-box" padding="8px 10px" gap=12 align-items="center"
+                    min-height=54 testId=`app-${a.key}`
+                    AppIcon(logo=a.logo, initial=a.initial, size=36)
+                    column flex=1 min-width=0 gap=1
+                      text a.name font-weight=500 line-clamp=1
+                      if starting == a.key and waiting != ""
+                        text "Waiting for sign-in" font="-exact-subheadline" color="muted-foreground" line-clamp=1
+                    if starting == a.key and waiting != ""
+                      AppAction(label="Cancel", busy=false, press=stopWaiting, testId=`app-cancel-${a.key}`)
+                    else
+                      AppAction(label=(starting == a.key ? "Connecting…" : "Connect"), busy=(starting == a.key),
+                        press=connect(a.key), testId=`app-connect-${a.key}`)
       dialog id="disconnect-app" role="alertdialog" aria-label=`Disconnect ${aimedName}?`
+        text "Your bots will no longer have access to it."
         button press=disconnect destructive=true commandfor="disconnect-app" command="close"
           testId="app-disconnect-confirm"
           text "Disconnect"
         button commandfor="disconnect-app" command="close"
           text "Cancel"
+
+// The heading over a group of apps.
+component SectionTitle
+  props
+    title: string
+  view
+    text title role="heading" aria-level=2 font="-exact-body" font-weight=600 margin="14px 10px 6px"
 
 // A row's one action, quiet on the muted fill.
 component AppAction
@@ -143,7 +179,9 @@ component AppAction
     press: action
     testId: string
   view
-    button press=press disabled=busy appearance="none" min-height=30 padding="0 12px" border-radius=15
+    button press=press disabled=busy appearance="none" min-height=28 padding="0 11px" border-radius=8
       flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="secondary"
       color="foreground" opacity=(busy ? 0.5 : 1) testId=testId
-      text label font="-exact-footnote" font-weight=500
+      :hover
+        background-color = "accent"
+      text label font="-exact-subheadline" font-weight=500

@@ -1,5 +1,5 @@
 // Sign in to a server the person names.
-use Field, PrimaryButton, SecondaryButton from "../ui/controls.contract"
+use TextField, FieldLabel, PrimaryButton, SecondaryButton from "../ui/controls.contract"
 
 component SignIn
   props
@@ -15,26 +15,45 @@ component SignIn
     editPassword: action
     signIn: action
     signInDemo: action
+  state serverFocused = false
+  action serverGotFocus
+    serverFocused = true
+  action serverLostFocus
+    serverFocused = false
   view
-    column navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
-      background-color="background" testId="sign-in"
+    column navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0 background-color="background"
+      testId="sign-in"
       scroll width="100%" flex=1 min-height=0
-        column width="100%" max-width="24rem" margin="0 auto" box-sizing="border-box" padding="72px 20px 24px" gap=10
-          text "Rakazo" role="heading" aria-level=1 font="-exact-large-title" font-weight=700 text-align="center"
-            margin="0 0 18px"
-          Field(value=email, label="Email", kind="email", edit=editEmail, submit=signIn, testId="email")
-          Field(value=password, label="Password", kind="password", edit=editPassword, submit=signIn,
-            testId="password")
-          if error != ""
-            text error color="destructive" font="-exact-footnote" padding="0 4px" testId="sign-in-error"
-          column gap=10 margin="8px 0 0"
-            PrimaryButton(label=(busy ? "Signing in…" : "Sign in"),
-              enabled=(not busy and email.trim() != "" and password != ""), press=signIn, testId="sign-in-submit")
-            if demo
-              SecondaryButton(label="Sign in with demo account", enabled=(not busy), press=signInDemo,
-                testId="sign-in-demo")
-          text "Server" font="-exact-footnote" color="muted-foreground" padding="0 4px" margin="18px 0 0"
-          row min-height=50 padding="0 16px" border-radius=14 background-color="card" align-items="center"
-            input type="url" value=server change=editServer placeholder="https://" aria-label="Server"
-              autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
-              background-color="transparent" color="foreground" testId="server"
+        // The card sits in the middle of a window and clear of its controls at any height.
+        column min-height="100%" box-sizing="border-box" align-items="center" justify-content="center"
+          padding="max(var(--exact-safe-area-inset-top), 44px) 16px 32px"
+          column width="100%" max-width="34rem" box-sizing="border-box" padding="32px 28px 28px" border-radius=28
+            background-color="card" border="1px solid border" testId="sign-in-card"
+            image "assets/logo.png" alt="" width=72 height=72 border-radius=18 align-self="center"
+            text "Welcome back" role="heading" aria-level=1 font="-exact-title1" text-align="center"
+              margin="18px 0 22px"
+            FieldLabel(label="Email")
+            TextField(value=email, label="Email", placeholder="Your email address", kind="email", align="start",
+              limit=254, focus=false, edit=editEmail, submit=signIn, testId="email")
+            box height=14 flex-shrink=0
+            FieldLabel(label="Password")
+            TextField(value=password, label="Password", placeholder="Password", kind="password", align="start",
+              limit=256, focus=false, edit=editPassword, submit=signIn, testId="password")
+            if error != ""
+              text error role="alert" color="destructive" font="-exact-subheadline" margin="8px 2px 0"
+                testId="sign-in-error"
+            column gap=10 margin="20px 0 0"
+              PrimaryButton(label=(busy ? "Signing in…" : "Sign in"),
+                enabled=(not busy and email.trim() != "" and password != ""), press=signIn, testId="sign-in-submit")
+              if demo
+                SecondaryButton(label="Sign in with demo account", enabled=(not busy), press=signInDemo,
+                  testId="sign-in-demo")
+            box height=22 flex-shrink=0
+            FieldLabel(label="Server")
+            // Read when the field is left, not on each key: the address is asked what it offers.
+            row min-height=44 padding="0 14px" border-radius=14 border-width=1 border-style="solid"
+              border-color=(serverFocused ? "ring" : "input") align-items="center" focusin=serverGotFocus
+              focusout=serverLostFocus
+              input type="url" value=server change=editServer placeholder="https://" aria-label="Server"
+                autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
+                outline="none" background-color="transparent" color="foreground" testId="server"
