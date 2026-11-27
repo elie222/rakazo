@@ -36,3 +36,35 @@ Read `README.md` for the layout. Screens go in `src/<feature>/`, their data in `
 and `app.contract` stays the navigation shell. Reuse `@rakazo/contracts` types and
 `@rakazo/core/live-thread` rather than restating server shapes, and run `bun run shared` after
 changing either package. Tests use fixture answers only, so they pass with no server running.
+
+## What building this taught us
+
+Setup:
+- Exact runs from a checkout (`EXACT=<path>`), with Bun 1.4.2 and the Apple Silicon Rust toolchain. `EXACT_IDENTITY=-` signs the Mac build ad hoc.
+- `bun run shared` first, and again after changing `packages/contracts` or `packages/core`: `shared/` is generated and not committed. `bun run tokens` regenerates `app.forma`.
+- `tools/dev-backend.sh [port]` is a throwaway API with scripted bots and a demo account. `.env.local` holds `RAKAZO_API_URL`. The web build is trusted by it only on port 8765 (`bun exact.mjs agent web --port 8765 …`).
+
+The loop:
+- `bun exact.mjs contract build app.contract` compiles the screens and type-checks `logic/`. Fix every error it names; it reports many at once.
+- `bun exact.mjs test web|macos|ios` runs `app.test.contract`. `bun exact.mjs agent <host> --storage <name> "<op>" …` drives the app by hand: `clock data` waits for requests, `clock settle` for transitions, `tree` lists test ids, `logs` shows requests and refusals, `screenshot <png>` captures. On macOS add `--chrome platform` and `screenshot <png> window` for the real window.
+- `bun exact.mjs contract vocab <name>` answers a tag, attribute or recipe. `.exact/checkout/docs/` has the guides.
+
+Contract rules that cost time:
+- `routes` and everything that writes `nav` live in the root component of `app.contract`. The navigation root (`main navigationKey=…`) is the view's first element.
+- A component may declare `resource`, `mutation` and `task` only where it is used under an `if` arm or as a route, never under a `for` over data.
+- Two resources must not read each other: the web build throws at run time. Break the cycle in the data module.
+- An action prop is `name: action`. An action cannot share a name with a function (`back`, `open`, `push`).
+- A grouped list (`appearance="auto"`) holds `section`s; a custom list is `appearance="none"`. A virtualized list takes no margin.
+- Symbols are roles (`symbol:add`, `symbol:search`, `symbol:person`). `contract vocab symbol` lists them.
+- Colours are tokens from `app.forma`, or platform roles. A literal colour is warned.
+- Padding on a box that shrinks to its text mis-measures on iOS at non-default text sizes. Put the inset on the text as `margin`.
+
+Data module rules:
+- `grants` is a literal array joined with `"\n"`. Every kept name needs a `secret.keep` line.
+- No `setInterval`, `WebSocket` or `EventSource`. A live stream is `fetch(url, { exactStream })` returned as a resource's answer. An `overlay` may not read the clock.
+- A source answers a shape exactly: every field, no extras.
+- Tests answer requests with `answer fetch "<url prefix>" with <status> <json>`. Streams have no fixture, so code must work when a stream fails to open.
+
+Layout:
+- A window at least 720 points wide shows panes side by side from one route (`Sidebar`, `ThreadPane`, `RightPanel`), with the chat picked held in state. A phone or a narrow window uses routes (`ChatList`, `ThreadScreen`) under the platform's bars.
+- A pane draws under the Mac title bar only inside the root route, which is why the window layout is not the built-in split view.
