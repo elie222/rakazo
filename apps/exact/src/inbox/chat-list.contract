@@ -57,6 +57,8 @@ component Sidebar
     failed: bool
     query: string
     time: Time
+    // Who is signed in, for the account button's initial.
+    account: string
     search: action
     toggleSearch: action
     reload: action
@@ -69,25 +71,30 @@ component Sidebar
   view
     column width="20rem" flex-shrink=0 min-height=0 background-color="sidebar" border-right="1px solid sidebar-border"
       testId="sidebar"
-      // The window's controls sit at the start of this row, so the actions keep to its end.
-      row height=38 flex-shrink=0 align-items="center" justify-content="flex-end" gap=2 box-sizing="border-box"
-        padding="0 10px 0 env(titlebar-area-x, 12px)"
+      // The window's own title row: its controls sit at the start, so the actions keep to its end.
+      row height="env(titlebar-area-height, 52px)" flex-shrink=0 align-items="center" justify-content="flex-end" gap=6
+        box-sizing="border-box" padding="0 12px 0 env(titlebar-area-x, 12px)"
         IconButton(symbol="symbol:search", label="Search", press=toggleSearch, testId="toggle-search")
         IconButton(symbol="symbol:add", label="New bot", press=openNew, testId="new-bot")
-        link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+," width=30 height=30 border-radius=8 flex-shrink=0 display="flex"
-          align-items="center" justify-content="center" color="muted-foreground" text-decoration="none"
-          aria-label="Settings" testId="open-settings"
-          image "symbol:person"
       button popovertarget="space-menu" appearance="none" display="flex" align-items="center" gap=4
-        align-self="flex-start" margin="0 12px 4px" padding="4px 6px" border-radius=8 background-color="transparent"
+        align-self="flex-start" margin="2px 10px 4px" padding="4px 8px" border-radius=8 background-color="transparent"
         color="muted-foreground" aria-label="Spaces" testId="spaces"
-        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) font="-exact-footnote" font-weight=500
-          testId="space-name"
+        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) font="-exact-subheadline" testId="space-name"
       if searching
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, shown=shown, selected=selected, loading=loading, failed=failed, query=query, time=time,
         routed=false, pick=pick, reload=reload, openNew=openNew)
-      AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
+      row flex-shrink=0 align-items="center"
+        link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+,"
+          width="2.6rem" height="2.6rem" border-radius="1.3rem" margin="8px 0 12px 14px" flex-shrink=0 display="flex" align-items="center"
+          justify-content="center" background-color="secondary" color="secondary-foreground" text-decoration="none"
+          aria-label="Settings" testId="open-settings"
+          if account.trim() == ""
+            image "symbol:person" font="-exact-subheadline"
+          else
+            text account.trim().slice(0, 1).toUpperCase() font-weight=600
+        column flex=1 min-width=0
+          AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
 
 component SearchField
@@ -95,11 +102,11 @@ component SearchField
     query: string
     search: action
   view
-    row margin="0 12px 6px" min-height=36 padding="0 12px" border-radius=10 background-color="secondary"
-      align-items="center" gap=8
+    row margin="0 12px 8px" min-height=32 padding="0 10px" border-radius=10 background-color="secondary"
+      align-items="center" gap=8 flex-shrink=0
       image "symbol:search" color="muted-foreground" aria-hidden="true"
       input type="search" value=query input=search placeholder="Search" aria-label="Search chats" autofocus=true
-        flex=1 min-width=0 border="none" background-color="transparent" color="foreground" testId="search"
+        flex=1 min-width=0 border="none" outline="none" background-color="transparent" color="foreground" testId="search"
 
 component SpaceMenu
   props
@@ -128,6 +135,10 @@ component ChatRows
     pick: action
     reload: action
     openNew: action
+  // The row under the pointer, in a window.
+  state pointed = ""
+  action point(id: string, over: bool)
+    pointed = over ? id : pointed == id ? "" : pointed
   view
     column flex=1 min-height=0
       if failed and inbox.chats.length == 0
@@ -141,32 +152,39 @@ component ChatRows
       else if shown.length == 0 and not loading
         EmptyState(symbol="symbol:search", title=`No results for “${query.trim()}”`, message="Try another name.")
       else
-        list id="chats" appearance="none" flex=1 min-height=0 padding="4px 8px" testId="chats"
+        list id="chats" appearance="none" flex=1 min-height=0 padding=(routed ? "4px 8px" : "2px 10px 8px") testId="chats"
           for c in shown key=c.id
             if routed
               link href=path("chat", c.kind, c.id) display="flex" padding="9px 8px" border-radius=14
                 text-decoration="none" color="foreground" testId=`chat-${c.id}`
-                ChatRow(chat=c, time=time)
+                ChatRow(chat=c, time=time, size=48)
             else
-              button press=pick(c.id) appearance="none" display="flex" width="100%" box-sizing="border-box"
-                padding="9px 8px" border-radius=14 text-align="start" color="foreground"
-                background-color=(c.id == selected ? "sidebar-accent" : "transparent") testId=`chat-${c.id}`
-                ChatRow(chat=c, time=time)
+              button press=pick(c.id) hover=point(c.id) appearance="none" display="flex" width="100%"
+                box-sizing="border-box" margin="0 0 2px" padding="8px 10px" border-radius=12 text-align="start"
+                color="foreground" testId=`chat-${c.id}`
+                background-color=(c.id == selected ? "sidebar-accent" : c.id == pointed ? "accent" : "transparent")
+                ChatRow(chat=c, time=time, size=40)
+
+// When a chat was last active: the time today, the weekday this week, else the day.
+fn rowTime(at: number, now: number, offset: number): string = now - at < 6 * 86400000 ? formatDay(at, now, offset, "list") : formatDate(at, offset, "month-day")
 
 component ChatRow
   props
     chat: Chat
     time: Time
+    size: number
   view
     row flex=1 min-width=0 gap=12 align-items="center"
-      ChatAvatar(chat=chat, size=48)
-      column flex=1 min-width=0 gap=2
-        row gap=8 align-items="baseline"
+      ChatAvatar(chat=chat, size=size)
+      column flex=1 min-width=0 gap=3
+        row gap=6 align-items="center"
           text chat.name flex=1 min-width=0 line-clamp=1 font-weight=(chat.unread ? 600 : 500)
-          text formatDay(chat.at, time.epochAtZero, time.utcOffset, "list") font="-exact-footnote"
-            color="muted-foreground" flex-shrink=0
-        row gap=8 align-items="center"
-          text (chat.working ? "Working…" : chat.preview) flex=1 min-width=0 line-clamp=1 font="-exact-subheadline"
-            color="muted-foreground"
+          text rowTime(chat.at, time.epochAtZero, time.utcOffset) font="-exact-subheadline"
+            font-variant-numeric="tabular-nums" color="faint-foreground" flex-shrink=0
           if chat.unread
-            box width=10 height=10 border-radius=5 flex-shrink=0 background-color="unread" aria-label="Unread"
+            box width=8 height=8 border-radius=4 flex-shrink=0 background-color="unread" aria-label="Unread"
+        if chat.working
+          text "Working…" line-clamp=1 font="-exact-subheadline" font-weight=600 color="status-working"
+        else if chat.preview != ""
+          text chat.preview white-space="nowrap" overflow="hidden" text-overflow="ellipsis" font="-exact-subheadline"
+            color=(chat.unread ? "foreground" : "muted-foreground") testId=`preview-${chat.id}`

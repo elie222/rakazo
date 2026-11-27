@@ -4,7 +4,7 @@ import { reply, rpc } from "../api/client.ts";
 type Computer = Result<"computer">;
 
 const STATE_LABEL: Record<string, string> = {
-  stopped: "Off",
+  stopped: "Asleep",
   booting: "Starting…",
   running: "Running",
   suspended: "Asleep",

@@ -34,7 +34,7 @@ component App
   // screen at a time under the platform's navigation bar.
   derive phone = page.platform == "ios" or page.platform == "android"
   derive nativeBar = phone or viewport.width < 720
-  derive roomForPanel = viewport.width >= 1080
+  derive roomForPanel = viewport.width >= 1100
   // The Mac opens settings in a window of their own, named for the route.
   derive settingsWindow = page.name == "settings"
   derive settingsWide = settingsWindow or viewport.width >= 640
@@ -167,7 +167,8 @@ component App
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
                 background-color="background" testId="window"
                 Sidebar(inbox=inbox, shown=shown, selected=picked, searching=searching, loading=pending(inbox),
-                  failed=failed(inbox), query=query, time=time, search=search, toggleSearch=toggleSearch,
+                  failed=failed(inbox), query=query, time=time,
+                  account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, chooseSpace=chooseSpace, pick=pick,
                   appsRevision=signals.integrations + appsChanged, openApps=openApps)
                 if pickedChat.name == ""
@@ -176,7 +177,7 @@ component App
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
                   if pickedChat.kind == "bot" and roomForPanel
-                    RightPanel(botId=pickedChat.id, revision=signals.seq, time=time)
+                    RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq, time=time)
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             openBot=openBotSettings(e.params.id))

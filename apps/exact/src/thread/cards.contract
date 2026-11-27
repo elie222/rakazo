@@ -9,7 +9,7 @@ component AskCard
     busy: bool
     answer: action
   view
-    column align-self="flex-start" margin="3px 0" padding="12px 14px" gap=8 border-radius=20 width="100%"
+    column align-self="flex-start" margin="3px 0" padding="14px 14px 12px" gap=8 border-radius=18 width="100%"
       box-sizing="border-box" max-width="26.25rem" background-color="card" testId=`ask-${row.id}`
       text row.text markup="markdown" overflow-wrap="break-word" color="card-foreground" user-select="text"
         testId=`ask-text-${row.id}`
@@ -38,8 +38,9 @@ component AskCard
                 background-color=(o.chosen ? "secondary" : "transparent")
                 opacity=(row.state == "open" or o.chosen ? 1 : 0.45) testId=`option-${row.id}-${o.id}`
                 aria-pressed=o.chosen
-                column width="1.5rem" height="1.5rem" border-radius=7 flex-shrink=0 align-items="center" justify-content="center"
-                  background-color=(o.chosen ? "primary" : "secondary")
+                column width="1.7rem" height="1.7rem" border-radius=7 flex-shrink=0 align-items="center" justify-content="center"
+                  box-sizing="border-box" border=(o.chosen ? "none" : "1px solid input")
+                  background-color=(o.chosen ? "primary" : "transparent")
                   if o.chosen
                     image "symbol:checkmark" font="-exact-caption1" color="primary-foreground" aria-hidden="true"
                       testId=`chosen-${row.id}-${o.id}`
@@ -97,7 +98,7 @@ component TableCard
   props
     row: Row
   view
-    column align-self="flex-start" margin="3px 0" max-width="100%" border-radius=16 overflow-x="auto"
+    column align-self="flex-start" margin="3px 0" max-width="100%" border-radius=14 overflow-x="auto"
       background-color="card" testId=`table-${row.id}`
       table border-spacing=0
         // A table's lines and cells have no identity but their place.
