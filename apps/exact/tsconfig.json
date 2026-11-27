@@ -3,7 +3,8 @@
     "paths": {
       "@rakazo/contracts": ["./shared/contracts"],
       "@rakazo/core/avatar-art": ["./shared/avatar-art"],
-      "@rakazo/core/live-thread": ["./shared/live-thread"]
+      "@rakazo/core/live-thread": ["./shared/live-thread"],
+      "@rakazo/core/thread-cards": ["./shared/thread-cards"]
     }
   }
 }

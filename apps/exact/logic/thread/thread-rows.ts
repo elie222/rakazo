@@ -1,7 +1,16 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import { activeThreadRuns, isActive } from "@rakazo/core/live-thread";
+import {
+  answerableAskMessageIds,
+  canRetryRun,
+  isRunWorking,
+  normalizeRunError,
+  separateAskAnswers,
+} from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
+import { askRow, choiceRow } from "./ask-rows.ts";
+import { stepsRow } from "./steps-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 
 type Thread = Result<"thread">;
@@ -9,45 +18,110 @@ type Row = Thread["rows"][number];
 
 const DAY_MS = 86_400_000;
 
-/** The words a block shows in a plain transcript, or "" for one this client does not draw yet. */
-function blockText(block: MessageBlock): string {
-  switch (block.kind) {
-    case "text":
-    case "meta":
-    case "ask":
-    case "channel_message":
-      return block.text;
-    case "progress":
-      return block.text;
-    case "image":
-    case "file":
-      return block.name;
-    default:
-      return "";
-  }
+/** A row with nothing on it but what every row has. */
+export function blankRow(id: string, kind: string, at: number): Row {
+  return {
+    id,
+    kind,
+    text: "",
+    author: "",
+    at,
+    detail: "",
+    code: false,
+    note: "",
+    state: "",
+    options: [],
+    steps: [],
+  };
 }
 
-function row(message: LiveThreadMessage, fallbackAt: number): Row | null {
+/** A block's row id, which also says where its block is: `<message id>#<block index>`. */
+function blockRowId(messageId: string, index: number): string {
+  return `${messageId}#${index}`;
+}
+
+/** The message and block a row id names. */
+export function rowBlock(rowId: string): { messageId: string; index: number } {
+  const split = rowId.lastIndexOf("#");
+  return { messageId: rowId.slice(0, split), index: Number(rowId.slice(split + 1)) };
+}
+
+type Reading = {
+  answerable: ReadonlySet<string>;
+  /** Asks whose typed answer is already in the transcript as the person's own message. */
+  answerShown: ReadonlyMap<string, ReadonlySet<MessageBlock>>;
+};
+
+/**
+ * A message as rows, one per block this client draws, in the message's order. A block of a kind
+ * it does not know draws nothing and leaves the rest of the message in place.
+ */
+function messageRows(message: LiveThreadMessage, at: number, reading: Reading): Row[] {
   const live = message.id.startsWith("progress:");
   const blocks = message.blocks as MessageBlock[];
-  const text = blocks.map(blockText).filter(Boolean).join("\n\n").trim();
-  const activity =
-    live && blocks.every((block) => block.kind !== "progress" || block.activity === true);
-  if (!text && !live) return null;
-  return {
-    id: message.id,
-    kind:
-      message.role === "user"
-        ? "mine"
-        : message.role === "system"
-          ? "note"
-          : live && (activity || !text)
-            ? "working"
-            : "bot",
-    text: live && !text ? "" : text,
-    author: message.author?.name ?? "",
-    at: message.createdAt ? Date.parse(message.createdAt) : fallbackAt,
+  if (blocks.some((block) => block.kind === "delivery")) return [];
+  const bubble = message.role === "user" ? "mine" : message.role === "system" ? "note" : "bot";
+  const rows: Row[] = [];
+  let said = false;
+  const say = (index: number, kind: string, text: string): void => {
+    const last = rows.at(-1);
+    // Text blocks that follow each other read as one bubble.
+    if (last?.kind === kind && kind !== "note") {
+      last.text = `${last.text}\n\n${text}`;
+      return;
+    }
+    // The first bubble keeps the message's own id, which is what anchors the transcript.
+    const id = said ? blockRowId(message.id, index) : message.id;
+    said = true;
+    rows.push({ ...blankRow(id, kind, at), text });
   };
+  blocks.forEach((block, index) => {
+    const id = blockRowId(message.id, index);
+    switch (block.kind) {
+      case "text":
+      case "channel_message":
+        if (block.text.trim()) say(index, bubble, block.text.trim());
+        break;
+      case "progress":
+        // A tool's own status line is the steps row's to show.
+        if (block.text.trim() && block.activity !== true) say(index, bubble, block.text.trim());
+        break;
+      case "meta":
+        if (block.text.trim()) say(index, "note", block.text.trim());
+        break;
+      case "ask":
+        rows.push({
+          ...blankRow(id, "ask", at),
+          ...askRow(
+            block,
+            reading.answerable.has(message.id),
+            reading.answerShown.get(message.id)?.has(block) ?? false,
+          ),
+        });
+        break;
+      case "choice": {
+        const choice = choiceRow(block);
+        if (choice) rows.push({ ...blankRow(id, "ask", at), ...choice });
+        break;
+      }
+      case "steps":
+        if (block.steps.length > 0)
+          rows.push({ ...blankRow(id, "steps", at), ...stepsRow(block, live) });
+        break;
+      default:
+        break;
+    }
+  });
+  return rows;
+}
+
+/** What a tool last said it is doing, for a run that has nothing else to show yet. */
+function liveActivity(thread: OpenThread): string {
+  const live = thread.snapshot?.messages.findLast((message) => message.id.startsWith("progress:"));
+  const status = (live?.blocks as MessageBlock[] | undefined)?.findLast(
+    (block) => block.kind === "progress" && block.activity === true,
+  );
+  return status?.kind === "progress" ? status.text.trim() : "";
 }
 
 export function emptyThread(): Thread {
@@ -56,6 +130,7 @@ export function emptyThread(): Thread {
     rows: [],
     working: false,
     error: "",
+    retryRunId: "",
     hasOlder: false,
     lastId: "",
     firstId: "",
@@ -63,35 +138,42 @@ export function emptyThread(): Thread {
 }
 
 /** The transcript as rows, each new day opened by a day row, as the chat patterns draw it. */
-export function threadView(thread: OpenThread, utcOffset: number): Thread {
+export function threadView(thread: OpenThread, utcOffset: number, viewerId: string): Thread {
   const snapshot = thread.snapshot;
   if (!snapshot) return emptyThread();
+  const reading: Reading = {
+    answerable: answerableAskMessageIds(snapshot, viewerId || undefined),
+    answerShown: separateAskAnswers(snapshot.messages as Parameters<typeof separateAskAnswers>[0]),
+  };
   const rows: Row[] = [];
   let day: number | null = null;
   let at = 0;
   for (const message of snapshot.messages) {
-    const next = row(message, at || Date.now());
-    if (!next) continue;
-    at = next.at;
-    const messageDay = Math.floor((next.at + utcOffset * 60_000) / DAY_MS);
-    if (messageDay !== day)
-      rows.push({ id: `day:${messageDay}`, kind: "day", text: "", author: "", at: next.at });
+    const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
+    const next = messageRows(message, messageAt, reading);
+    if (next.length === 0) continue;
+    at = messageAt;
+    const messageDay = Math.floor((at + utcOffset * 60_000) / DAY_MS);
+    if (messageDay !== day) rows.push(blankRow(`day:${messageDay}`, "day", at));
     day = messageDay;
-    rows.push(next);
+    rows.push(...next);
   }
   const runs = activeThreadRuns(snapshot);
   const working = runs.some((run) => isActive(run.status as Parameters<typeof isActive>[0]));
-  const failed = snapshot.run?.status === "failed" ? (snapshot.run.error ?? "") : "";
-  // A run that has started but not yet said anything still shows the bot at work.
-  if (working && rows.at(-1)?.kind !== "working") {
-    rows.push({ id: "working", kind: "working", text: "", author: "", at: at || Date.now() });
-  }
+  // A run that is working but has nothing live to show yet still shows the bot at work.
+  const last = rows.at(-1);
+  const showsWork = last?.kind === "steps" && last.state === "live";
+  // A run waiting on the person is not at work: its question is what shows.
+  if (runs.some((run) => isRunWorking(run.status)) && !showsWork)
+    rows.push({ ...blankRow("working", "working", at || Date.now()), text: liveActivity(thread) });
+  const failed = !working && snapshot.run?.status === "failed" ? snapshot.run : null;
   const messages = rows.filter((entry) => entry.kind !== "day");
   return {
     loaded: true,
     rows,
     working,
-    error: working ? "" : failed,
+    error: failed ? normalizeRunError(failed.error ?? "", undefined, "en-US", at).summary : "",
+    retryRunId: failed && canRetryRun(failed, viewerId) ? failed.id : "",
     hasOlder: snapshot.olderCursor != null,
     lastId: rows.at(-1)?.id ?? "",
     firstId: messages[0]?.id ?? "",

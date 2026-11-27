@@ -70,19 +70,40 @@ shape Live
   connected: bool
   status: number
 
-// `kind` is "mine", "bot", "note", "working" or "day".
+// One choice of a question or approval. `letter` is "" for an approval's plain buttons.
+shape RowOption
+  id: string
+  letter: string
+  label: string
+  chosen: bool
+
+// `state` is "done", "failed" or "current".
+shape RowStep
+  label: string
+  state: string
+
+// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask" or "steps".
+// An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
 shape Row
   id: string
   kind: string
   text: string
   author: string
   at: number
+  detail: string
+  code: bool
+  note: string
+  state: string
+  options: RowOption[]
+  steps: RowStep[]
 
+// `retryRunId` is the failed run a retry would run again, "" when none is offered.
 shape Thread
   loaded: bool
   rows: Row[]
   working: bool
   error: string
+  retryRunId: string
   hasOlder: bool
   lastId: string
   firstId: string

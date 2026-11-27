@@ -9,10 +9,10 @@ import {
 } from "@rakazo/core/live-thread";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
-import { reply, rpc, rpcStream } from "../api/client.ts";
-import { threadView } from "./thread-rows.ts";
+import { Refusal, reply, rpc, rpcStream } from "../api/client.ts";
+import { blankRow, rowBlock, threadView } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
-import { openThread, threadTarget } from "./thread-store.ts";
+import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store.ts";
 
 type Thread = Result<"thread">;
 
@@ -21,13 +21,26 @@ let sends = 0;
 /** `Live.status` once the snapshot is read and the stream can open. */
 const READY_TO_OPEN = -1;
 
+/** Without it the transcript still reads; only a retry, which needs to be yours, is not offered. */
+async function readViewer(store: Store): Promise<void> {
+  if (viewer()) return;
+  try {
+    rememberViewer((await rpc(store, "me", {}, { space: null })).userId);
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code === "bake") throw error;
+  }
+}
+
 async function readSnapshot(
   store: Store,
   kind: string,
   id: string,
   thread: OpenThread,
 ): Promise<void> {
-  const next = await rpc(store, "threads/get", threadTarget(kind, id));
+  const [next] = await Promise.all([
+    rpc(store, "threads/get", threadTarget(kind, id)),
+    readViewer(store),
+  ]);
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
   thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
   thread.stale = false;
@@ -42,14 +55,21 @@ const live = (thread: OpenThread) => ({
 
 export const threadSources: Pick<
   Sources,
-  "thread" | "threadLive" | "sendMessage" | "loadOlder" | "markRead" | "stopRun"
+  | "thread"
+  | "threadLive"
+  | "sendMessage"
+  | "loadOlder"
+  | "markRead"
+  | "stopRun"
+  | "answerAsk"
+  | "retryRun"
 > = {
   // Asked again whenever the stream reports a change. It reads the server only after a lifecycle
   // event or a gap: every other answer is the snapshot the stream source read, as events patched it.
   thread: async ([kind, id, utcOffset], store) => {
     const thread = openThread(kind, id);
     if (thread.snapshot && thread.stale) await readSnapshot(store, kind, id, thread);
-    return threadView(thread, utcOffset);
+    return threadView(thread, utcOffset, viewer());
   },
 
   // The first ask reads the snapshot, which gives the stream its cursor; the view then asks
@@ -128,22 +148,79 @@ export const threadSources: Pick<
     reply(async () => {
       await rpc(store, "threads/stop", threadTarget(kind, id));
     }),
+
+  // The row names its message and block; what kind of question it is decides where the answer goes.
+  answerAsk: ([kind, id, rowId, optionId], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      const { messageId, index } = rowBlock(rowId);
+      const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
+      const block = message?.blocks[index];
+      if (!message || !block) throw new Refusal("This question is no longer here.");
+      if (block.kind === "choice") {
+        await rpc(store, "onboarding/choose", { botId: id, optionId });
+      } else {
+        await rpc(store, "threads/answer", {
+          ...threadTarget(kind, id),
+          runId: message.runId ?? "",
+          messageId,
+          answer: optionId,
+        });
+      }
+      // The answered card arrives as an event; without the stream it has to be read.
+      thread.stale = true;
+      thread.seq += 1;
+    }),
+
+  retryRun: ([kind, id, runId], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      await rpc(store, "threads/retry", { ...threadTarget(kind, id), runId });
+      thread.stale = true;
+      thread.seq += 1;
+    }),
 };
 
-/** A sent message shows in its chat from the tap until the server's copy of it arrives. */
+/**
+ * What the person just did shows from the tap until the server's copy arrives: a sent message in
+ * its chat, and the option picked on a question.
+ */
 export const threadOverlay: Overlay = (source, args, answer, writes) => {
   if (source !== "thread") return undefined;
   const [kind, id] = args as unknown as [string, string, number];
   const shown = answer as Thread;
-  const sending = writes.flatMap((write) => {
-    if (write.source !== "sendMessage" || write.reply) return [];
-    const [writeKind, writeId, text] = write.args as unknown as [string, string, string];
-    if (writeKind !== kind || writeId !== id) return [];
-    return [
-      { id: `sending:${write.id}`, kind: "mine", text, author: "", at: shown.rows.at(-1)?.at ?? 0 },
-    ];
-  });
-  if (sending.length === 0) return undefined;
-  const rows = [...shown.rows.filter((entry) => entry.id !== "working"), ...sending];
+  const here = (write: (typeof writes)[number], name: string) => {
+    const [writeKind, writeId] = write.args as unknown as [string, string];
+    return write.source === name && !write.reply && writeKind === kind && writeId === id;
+  };
+  const picked = new Map(
+    writes
+      .filter((write) => here(write, "answerAsk"))
+      .map((write) => {
+        const [, , rowId, optionId] = write.args as unknown as [string, string, string, string];
+        return [rowId, optionId] as const;
+      }),
+  );
+  const sending = writes
+    .filter((write) => here(write, "sendMessage"))
+    .map((write) => ({
+      ...blankRow(`sending:${write.id}`, "mine", shown.rows.at(-1)?.at ?? 0),
+      text: (write.args as unknown as [string, string, string])[2],
+    }));
+  if (sending.length === 0 && picked.size === 0) return undefined;
+  const rows = [
+    ...shown.rows
+      .filter((entry) => sending.length === 0 || entry.id !== "working")
+      .map((entry) => {
+        const optionId = picked.get(entry.id);
+        if (optionId === undefined || entry.state !== "open") return entry;
+        return {
+          ...entry,
+          state: "chosen",
+          options: entry.options.map((option) => ({ ...option, chosen: option.id === optionId })),
+        };
+      }),
+    ...sending,
+  ];
   return { ...shown, rows, lastId: rows.at(-1)?.id ?? "" } as never;
 };

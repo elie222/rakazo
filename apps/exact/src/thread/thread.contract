@@ -39,7 +39,13 @@ component ThreadPane
   mutation older as shape Reply refreshes thread
   mutation read as shape Reply
   mutation stopped as shape Reply refreshes thread
+  mutation answered as shape Reply refreshes thread
+  mutation retried as shape Reply refreshes thread
+  // The tool summaries the reader opened.
+  state openSteps = []
   derive sendError = match sent { case some(r) => r.error, case none => "" }
+  derive answerError = match answered { case some(r) => r.error, case none => "" }
+  derive retryError = match retried { case some(r) => r.error, case none => "" }
 
   // Opening a chat, and each message that lands while it is open, marks it read.
   task seen when thread.loaded key=thread.lastId
@@ -70,22 +76,42 @@ component ThreadPane
       send older = loadOlder(kind, id)
   action stop
     send stopped = stopRun(kind, id)
+  action answer(rowId: string, optionId: string)
+    if not pending(answered)
+      send answered = answerAsk(kind, id, rowId, optionId)
+  action retry
+    if thread.retryRunId != "" and not pending(retried)
+      send retried = retryRun(kind, id, thread.retryRunId)
+  action toggleSteps(rowId: string)
+    openSteps = openSteps.includes(rowId) ? openSteps.filter(o => o != rowId) : openSteps.concat([rowId])
 
   view
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
       list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1
         min-height=0 padding=(floatingTitle ? "56px 0 16px" : "8px 0 16px") testId="transcript"
         for r in thread.rows key=r.id
-          Message(row=r, time=time, bubble=chat.bubble)
+          Message(row=r, time=time, bubble=chat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
+            answer=answer, toggle=toggleSteps)
       if floatingTitle
         row position="absolute" top=8 left=0 right=0 justify-content="center" pointer-events="none"
           row role="heading" aria-level=2 align-items="center" gap=8 padding="5px 14px 5px 8px" border-radius=18
             backgroundMaterial="glass"
             Avatar(avatar=chat.avatar, initial=chat.initial, size=24)
             text chat.name font-weight=600 testId="thread-title"
-      if thread.error != ""
-        text thread.error color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
-          testId="run-error"
+      if thread.error != "" and not pending(retried)
+        row align-items="center" justify-content="center" gap=10 padding="4px 16px"
+          text thread.error color="destructive" font="-exact-footnote" text-align="center" min-width=0
+            testId="run-error"
+          if thread.retryRunId != ""
+            button press=retry appearance="none" min-height=26 padding="0 10px" border-radius=8 flex-shrink=0
+              background-color="secondary" color="foreground" testId="retry-run"
+              text "Retry" font="-exact-footnote" font-weight=500
+      if answerError != "" and not pending(answered)
+        text answerError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
+          testId="answer-error"
+      if retryError != "" and not pending(retried)
+        text retryError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
+          testId="retry-error"
       if sendError != ""
         text sendError color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center"
           testId="send-error"
