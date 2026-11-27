@@ -93,6 +93,20 @@ test "the app catalog lists connected apps first, and search narrows it"
   expect tree missing "app-c1:mail"
   expect tree missing "app-c1:notes"
 
+test "an app whose artwork does not load shows its letter"
+  answer fetch "https://rakazo.test/rpc/connections/catalog" with 200 {"json": [{"connectorId": "c1", "slug": "notes", "name": "Notes", "logo": "data:image/png;base64,bm90IGEgcGljdHVyZQ==", "connected": false, "noAuth": false}]}
+  answer fetch "https://rakazo.test/rpc/connections/list" with 200 {"json": []}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  clock +500 real
+  expect text "app-letter" == "N"
+
 test "connecting an app opens its sign-in page and shows it connected once that finishes"
   answer fetch "https://rakazo.test/rpc/connections/begin" with 200 {"json": {"connectionId": "n2", "authorizationUrl": "https://sign-in.rakazo.test/notes"}}
   answer fetch "https://rakazo.test/rpc/connections/complete" with 200 {"json": {"id": "n2", "connectorId": "c1", "provider": "notes", "displayName": "Notes", "status": "pending", "capabilities": [], "createdAt": "2026-01-01T09:00:00.000Z"}}
