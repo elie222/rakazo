@@ -220,16 +220,16 @@ export class FakeComposioClient implements ComposioClient {
 
   private readonly directory: readonly ToolkitDirectoryEntry[];
 
-  /** `logos` gives an app artwork by its slug in lower case; the others keep none. */
+  /** `logoFor` answers an app's artwork by its slug in lower case; the others keep none. */
   constructor(
     directory: readonly ToolkitDirectoryEntry[] = DEFAULT_DIRECTORY,
-    options: { logos?: Readonly<Record<string, string>> } = {},
+    options: { logoFor?: (slug: string) => string | undefined } = {},
   ) {
-    const { logos } = options;
-    this.directory = logos
+    const { logoFor } = options;
+    this.directory = logoFor
       ? directory.map((entry) => ({
           ...entry,
-          logo: logos[entry.slug.toLowerCase()] ?? entry.logo,
+          logo: logoFor(entry.slug.toLowerCase()) ?? entry.logo,
         }))
       : directory;
   }

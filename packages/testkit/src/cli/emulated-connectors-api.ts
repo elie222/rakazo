@@ -35,21 +35,26 @@ const marks = new Map(
     .filter((file) => extname(file) in MARK_TYPES)
     .map((file) => [file, readFileSync(join(MARKS_DIR, file))]),
 );
-const logos = Object.fromEntries(
+const localLogos = new Map(
   [...marks.keys()].map((file) => [
     basename(file, extname(file)),
     `${required("API_URL")}${MARKS_PATH}${file}`,
   ]),
 );
+// APP_MARK_BASE_URL names a host that answers `<base>/<slug>` with artwork, for the apps with no
+// fixture. Unset, they show their letter and nothing outside this machine is asked.
+const markBase = process.env.APP_MARK_BASE_URL?.trim().replace(/\/$/, "");
+const logoFor = (slug: string) =>
+  localLogos.get(slug) ?? (markBase ? `${markBase}/${slug}` : undefined);
 
-const thirdParties = new ThirdPartyConnectorEmulator();
+const thirdParties = new ThirdPartyConnectorEmulator({ logoFor });
 const transport = { fetch: thirdParties.fetch, resolveHostname: thirdParties.resolveHostname };
 const handles = await createApp({
   databaseUrl: required("DATABASE_URL"),
   dataDir: required("DATA_DIR"),
   apiHost: required("API_HOST"),
   apiUrl: required("API_URL"),
-  composio: new ComposioConnector({ client: new FakeComposioClient(undefined, { logos }) }),
+  composio: new ComposioConnector({ client: new FakeComposioClient(undefined, { logoFor }) }),
   pipedream: new PipedreamConnector(
     {
       clientId: "fake-client-id",
