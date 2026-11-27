@@ -13,7 +13,7 @@ routes nav
     newBot "/new"
     settings "/settings"
 
-fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, failed=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", pinned=false, at=0) }
+fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, failed=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", pinned=false, at=0, faces=[], more="") }
 
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.

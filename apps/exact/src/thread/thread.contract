@@ -1,6 +1,6 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Thread, Live, Reply, Kept, Time, Chat from "../shapes.contract"
-use Avatar from "../ui/avatar.contract"
+use ChatAvatar from "../ui/avatar.contract"
 use RoundAction from "../ui/controls.contract"
 use Message from "./message.contract"
 
@@ -18,7 +18,7 @@ component ThreadScreen
       header display="flex" align-items="center" gap=8
         text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
         box role="status" aria-label=chat.name
-          Avatar(avatar=chat.avatar, initial=chat.initial, size=30)
+          ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
@@ -118,7 +118,7 @@ component ThreadPane
         row position="absolute" top=8 left=0 right=0 justify-content="center" pointer-events="none"
           row role="heading" aria-level=2 align-items="center" gap=8 padding="5px 14px 5px 8px" border-radius=18
             backgroundMaterial="glass"
-            Avatar(avatar=chat.avatar, initial=chat.initial, size=24)
+            ChatAvatar(chat=chat, size=24)
             text chat.name font-weight=600 testId="thread-title"
       if thread.error != "" and not pending(retried)
         row align-items="center" justify-content="center" gap=10 padding="4px 16px"

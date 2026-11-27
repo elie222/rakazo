@@ -91,3 +91,26 @@ component StepsLine
                 image "symbol:checkmark" font="-exact-caption2" color="success" aria-hidden="true"
               text s.label font="-exact-footnote" line-clamp=1 min-width=0 testId=`step-${row.id}-${i}`
                 color=(s.state == "current" ? "foreground" : "muted-foreground")
+
+// A Markdown table drawn as a table, on the card surface a bot's bubble uses.
+component TableCard
+  props
+    row: Row
+  view
+    column align-self="flex-start" margin="3px 0" max-width="100%" border-radius=16 overflow-x="auto"
+      background-color="card" testId=`table-${row.id}`
+      table border-spacing=0
+        // A table's lines and cells have no identity but their place.
+        // exact-accept lower-key-position
+        for line, i in row.table key=i
+          tr
+            // exact-accept lower-key-position
+            for c, j in line.cells key=j
+              if i == 0
+                th scope="col" padding="9px 14px" text-align="start" border-bottom="1px solid border"
+                  text c markup="markdown" font="-exact-subheadline" font-weight=600 color="card-foreground"
+                    testId=`th-${row.id}-${j}`
+              else
+                td padding="8px 14px" border-top=(i > 1 ? "1px solid border" : "none")
+                  text c markup="markdown" font="-exact-subheadline" color="card-foreground" user-select="text"
+                    testId=`td-${row.id}-${i}-${j}`

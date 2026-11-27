@@ -43,7 +43,15 @@ shape BotAvatar
   eye: string
   tilt: number
 
-// `bubble` is the colour of your messages in this chat, "" for the neutral one.
+// One member's avatar inside a group's: its corner and size, as fractions of the whole.
+shape Face
+  avatar: BotAvatar
+  x: number
+  y: number
+  scale: number
+
+// `bubble` is the colour of your messages in this chat, "" for the neutral one. A group has
+// `faces`, its members' avatars, and `more` counts the members they leave out ("+3", or "").
 shape Chat
   id: string
   kind: string
@@ -57,6 +65,8 @@ shape Chat
   initial: string
   pinned: bool
   at: number
+  faces: Face[]
+  more: string
 
 shape Inbox
   spaceId: string
@@ -82,7 +92,12 @@ shape RowStep
   label: string
   state: string
 
-// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "steps", "image" or "file".
+// One line of a table: the first is its header.
+shape RowLine
+  cells: string[]
+
+// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "steps", "image", "file",
+// "table" or "author", which names the bot the rows under it are from, in a group.
 // `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
 // An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
 shape Row
@@ -99,6 +114,8 @@ shape Row
   steps: RowStep[]
   mine: bool
   src: string
+  avatar: BotAvatar
+  table: RowLine[]
 
 // How many pictures this launch has brought onto the device.
 shape Kept

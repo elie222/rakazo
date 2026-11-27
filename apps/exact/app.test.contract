@@ -163,3 +163,33 @@ test "a picked file is attached, can be removed, and is sent with the message" o
   expect text "file-name-m3#0" == "note.txt"
   expect tree missing "attached-0"
   expect tree missing "send-error"
+
+test "a group shows its members in the list and names each bot that answers"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "preview": "Ship the fix.", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 4, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "What ships first?"}]}, {"id": "m2", "threadId": "t9", "seq": 2, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The fix."}]}, {"id": "m3", "threadId": "t9", "seq": 3, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:01.000Z", "blocks": [{"kind": "text", "text": "Then the docs."}]}, {"id": "m4", "threadId": "t9", "seq": 4, "role": "bot", "botId": "b2", "createdAt": "2026-01-01T09:00:02.000Z", "blocks": [{"kind": "text", "text": "Agreed."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "faces-g1"
+  tap "chat-g1"
+  clock data
+  expect text "author-author:m2" == "Research"
+  expect tree missing "author-author:m3"
+  expect text "author-author:m4" == "Standup"
+  expect text "message-m4" == "Agreed."
+
+test "a table in a reply is drawn as a table between its text"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The numbers:\n\n| Region | Sales |\n| --- | ---: |\n| North | 12 |\n| South | 9 |\n\nThat is all."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "message-m1" == "The numbers:"
+  expect text "th-m1#0:table1-1" == "Sales"
+  expect text "td-m1#0:table1-2-0" == "South"
+  expect text "message-m1#0:2" == "That is all."

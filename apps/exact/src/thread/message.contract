@@ -1,7 +1,8 @@
 // One row of a transcript: a day stamp, a bubble, a note, a card, or the bot at work.
 use Row, Time from "../shapes.contract"
-use AskCard, StepsLine from "./cards.contract"
+use AskCard, StepsLine, TableCard from "./cards.contract"
 use PictureRow, FileRow from "./attachments.contract"
+use Avatar from "../ui/avatar.contract"
 
 component Message
   props
@@ -34,6 +35,12 @@ component Message
           AskCard(row=row, busy=busy, answer=answer)
         else if row.kind == "steps"
           StepsLine(row=row, open=open, toggle=toggle)
+        else if row.kind == "table"
+          TableCard(row=row)
+        else if row.kind == "author"
+          row align-self="flex-start" align-items="center" gap=6 margin="8px 0 0 2px"
+            Avatar(avatar=row.avatar, initial="", size=20)
+            text row.text font="-exact-footnote" font-weight=500 color="muted-foreground" testId=`author-${row.id}`
         else if row.kind == "image"
           PictureRow(row=row)
         else if row.kind == "file"

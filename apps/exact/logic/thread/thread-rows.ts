@@ -9,8 +9,10 @@ import {
   separateAskAnswers,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
+import { botAvatar, NO_AVATAR } from "../inbox/inbox.ts";
 import { askRow, choiceRow } from "./ask-rows.ts";
 import { pictureAt, sizeLabel } from "./attachments.ts";
+import { splitTables } from "./markdown-tables.ts";
 import { stepsRow } from "./steps-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 
@@ -35,6 +37,8 @@ export function blankRow(id: string, kind: string, at: number): Row {
     steps: [],
     mine: false,
     src: "",
+    avatar: NO_AVATAR,
+    table: [],
   };
 }
 
@@ -74,7 +78,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       return;
     }
     // The first bubble keeps the message's own id, which is what anchors the transcript.
-    const id = said ? blockRowId(message.id, index) : message.id;
+    const id = said ? `${blockRowId(message.id, index)}:${rows.length}` : message.id;
     said = true;
     rows.push({ ...blankRow(id, kind, at), text });
   };
@@ -82,6 +86,20 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
     const id = blockRowId(message.id, index);
     switch (block.kind) {
       case "text":
+        // A bot's tables are drawn as tables; what a person typed stays as they typed it.
+        if (bubble !== "bot") {
+          if (block.text.trim()) say(index, bubble, block.text.trim());
+          break;
+        }
+        splitTables(block.text).forEach((segment, part) => {
+          if ("text" in segment) say(index, bubble, segment.text);
+          else
+            rows.push({
+              ...blankRow(`${blockRowId(message.id, index)}:table${part}`, "table", at),
+              table: segment.table.map((line) => ({ cells: line })),
+            });
+        });
+        break;
       case "channel_message":
         if (block.text.trim()) say(index, bubble, block.text.trim());
         break;
@@ -174,17 +192,31 @@ export function threadView(thread: OpenThread, utcOffset: number, viewerId: stri
     answerable: answerableAskMessageIds(snapshot, viewerId || undefined),
     answerShown: separateAskAnswers(snapshot.messages as Parameters<typeof separateAskAnswers>[0]),
   };
+  // In a group each run of one bot's messages opens with who it is.
+  const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
   const rows: Row[] = [];
   let day: number | null = null;
   let at = 0;
+  let speaker = "";
   for (const message of snapshot.messages) {
     const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
     const next = messageRows(message, messageAt, reading);
     if (next.length === 0) continue;
     at = messageAt;
     const messageDay = Math.floor((at + utcOffset * 60_000) / DAY_MS);
-    if (messageDay !== day) rows.push(blankRow(`day:${messageDay}`, "day", at));
+    if (messageDay !== day) {
+      rows.push(blankRow(`day:${messageDay}`, "day", at));
+      speaker = "";
+    }
     day = messageDay;
+    const member = message.role === "bot" && message.botId ? members.get(message.botId) : undefined;
+    if (member && member.botId !== speaker)
+      rows.push({
+        ...blankRow(`author:${message.id}`, "author", at),
+        text: member.name,
+        avatar: botAvatar(member.botId, member.color),
+      });
+    speaker = member?.botId ?? "";
     rows.push(...next);
   }
   const runs = activeThreadRuns(snapshot);
