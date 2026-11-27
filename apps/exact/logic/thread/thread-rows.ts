@@ -12,6 +12,7 @@ import type { Result } from "../../app.contract.d.ts";
 import { botAvatar, NO_AVATAR } from "../inbox/inbox.ts";
 import { askRow, choiceRow } from "./ask-rows.ts";
 import { pictureAt, sizeLabel } from "./attachments.ts";
+import { flattenLists } from "./markdown-lists.ts";
 import { splitTables } from "./markdown-tables.ts";
 import { stepsRow } from "./steps-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
@@ -92,7 +93,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           break;
         }
         splitTables(block.text).forEach((segment, part) => {
-          if ("text" in segment) say(index, bubble, segment.text);
+          if ("text" in segment) say(index, bubble, flattenLists(segment.text));
           else
             rows.push({
               ...blankRow(`${blockRowId(message.id, index)}:table${part}`, "table", at),

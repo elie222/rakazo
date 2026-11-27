@@ -19,7 +19,7 @@ component AppsEntry
           display="flex" align-items="center" justify-content="center" backgroundMaterial="glass"
           box-shadow="0 0 0 1px border" color="foreground" aria-label="Connect apps" testId="connect-apps"
           if apps.marks.length == 0
-            image "symbol:link"
+            PlugIcon(size=20, ink="foreground")
           else
             row padding-left=6
               AppMarkStack(marks=apps.marks, size=26)
@@ -30,7 +30,17 @@ component AppsEntry
           color="foreground" testId="connect-apps"
           :active
             opacity = 0.6
-          image "symbol:link" color="muted-foreground" aria-hidden="true"
+          PlugIcon(size=16, ink="muted-foreground")
           text "Connect apps" flex=1 min-width=0 line-clamp=1 text-align="start" font="-exact-subheadline"
             font-weight=500
           AppMarkStack(marks=apps.marks, size=20)
+
+// The plug the other clients mark this entry with; the platform's symbols have none.
+component PlugIcon
+  props
+    size: number
+    ink: string
+  view
+    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
+      path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" fill="none" stroke=ink
+        stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
