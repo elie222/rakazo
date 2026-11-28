@@ -664,10 +664,23 @@ function LayoutContent() {
                   <ScrollView
                     keyboardShouldPersistTaps="handled"
                     style={[
-                      { flexGrow: 0, flexShrink: 1, maxHeight: "50%" },
+                      // The page colour, so the call bar and player sit on the screen above them
+                      // rather than on the window's black.
+                      {
+                        flexGrow: 0,
+                        flexShrink: 1,
+                        maxHeight: "50%",
+                        backgroundColor: String(native.page),
+                      },
                       // Without the tab bar's accessory, the bars float on top of the tab bar.
                       tabBarLift
-                        ? { position: "absolute", left: 0, right: 0, bottom: tabBarLift }
+                        ? {
+                            position: "absolute",
+                            left: 0,
+                            right: 0,
+                            bottom: tabBarLift,
+                            backgroundColor: "transparent",
+                          }
                         : null,
                     ]}
                   >
