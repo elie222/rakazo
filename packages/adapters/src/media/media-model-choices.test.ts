@@ -57,13 +57,21 @@ describe("media model choices", () => {
     expect(view.video).toEqual({ options: [], selected: null });
   });
 
-  it("shows the chosen model as the one bots use", async () => {
-    const view = await mediaModelsView(
-      prisma([{ id: "key", label: "Work" }], { credentialId: "key", modelId: "gpt-image-1-mini" }),
-      target,
-    );
+  it("shows the chosen model as the one bots use and clears the pin when reset to match bot model", async () => {
+    const db = prisma([{ id: "key", label: "Work" }], {
+      credentialId: "key",
+      modelId: "gpt-image-1-mini",
+    });
+    const view = await mediaModelsView(db, target);
     expect(view.image.selected).toEqual({ credentialId: "key", modelId: "gpt-image-1-mini" });
+    expect(view.image.pinned).toBe(true);
     expect(view.image.options.map((option) => option.label)).toContain("GPT Image 1 Mini");
+
+    await setMediaModel(db, target, "image", null);
+    expect(updateModelRole).toHaveBeenCalledWith(db, target, "image", {
+      primary: null,
+      backups: [],
+    });
   });
 
   it("refuses a model the connection does not offer for that media", async () => {

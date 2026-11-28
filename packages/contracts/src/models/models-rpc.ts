@@ -8,11 +8,7 @@ import {
 import { Id, ThinkingLevelSchema } from "../ids.js";
 import { SettingsScopeSchema, settingsScopeInput } from "../settings-scope.js";
 import { DeploymentModelSettingsSchema, DeploymentModelUpdateSchema } from "./deployment-model.js";
-import {
-  MediaModelChoiceSchema,
-  MediaModelRoleSchema,
-  MediaModelsViewSchema,
-} from "./media-models.js";
+import { MediaModelRoleSchema, MediaModelsViewSchema } from "./media-models.js";
 import {
   ModelApiProtocolSchema,
   ModelCatalogEntrySchema,
@@ -93,11 +89,18 @@ export const modelsRpc = {
       .output(MediaModelsViewSchema),
     setMedia: oc
       .input(
-        MediaModelChoiceSchema.extend({
-          role: MediaModelRoleSchema,
-          expectedUserId: Id.optional(),
-          scope: SettingsScopeSchema.optional(),
-        }),
+        z
+          .object({
+            role: MediaModelRoleSchema,
+            credentialId: Id.optional(),
+            modelId: z.string().min(1).max(200).optional(),
+            expectedUserId: Id.optional(),
+            scope: SettingsScopeSchema.optional(),
+          })
+          .refine(
+            (input) => (input.credentialId === undefined) === (input.modelId === undefined),
+            "credentialId and modelId must be set together or omitted together",
+          ),
       )
       .output(MediaModelsViewSchema),
     list: oc.output(z.array(ModelCatalogEntrySchema)),

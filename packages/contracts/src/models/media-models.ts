@@ -26,6 +26,8 @@ export type MediaModelOption = z.infer<typeof MediaModelOptionSchema>;
 export const MediaModelRoleViewSchema = z.object({
   options: z.array(MediaModelOptionSchema),
   selected: MediaModelChoiceSchema.nullable(),
+  /** True when the member explicitly pinned a model; false when bots match their own provider first. */
+  pinned: z.boolean().optional(),
 });
 export type MediaModelRoleView = z.infer<typeof MediaModelRoleViewSchema>;
 

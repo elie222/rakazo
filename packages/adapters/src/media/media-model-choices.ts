@@ -71,6 +71,10 @@ async function roleView(
       connectionLabel: connection.label,
     })),
   );
+  const pinned = Boolean(
+    chosen &&
+      connections.some((item) => item.id === chosen.credentialId && item.media[ROLE_KIND[role]]),
+  );
   const choice = mediaChoice(role, connections, chosen);
   if (!choice) return { options, selected: null };
   const selected = { credentialId: choice.connection.id, modelId: choice.model };
@@ -87,7 +91,7 @@ async function roleView(
       provider: choice.connection.provider,
       connectionLabel: choice.connection.label,
     });
-  return { options, selected };
+  return { options, selected, pinned };
 }
 
 /** The image and video models the member's own connections offer, and the ones bots use. */
@@ -107,13 +111,20 @@ export async function mediaModelsView(
   return { image: imageView, video: videoView };
 }
 
-/** Saves the member's model for one kind of media, which must be one its connection offers. */
+/**
+ * Saves or clears the member's pinned model for one kind of media. Passing `null` clears the pin
+ * so bots match their own model provider when supported, else fall back to the newest connection.
+ */
 export async function setMediaModel(
   prisma: PrismaClient,
   target: { userId: string; spaceId: string; scope?: ModelRoleTarget["scope"] },
   role: MediaModelRole,
-  choice: MediaModelChoice,
+  choice: MediaModelChoice | null,
 ): Promise<void> {
+  if (!choice) {
+    await updateModelRole(prisma, target, role, { primary: null, backups: [] });
+    return;
+  }
   const connection = (await mediaConnections(prisma, target.userId)).find(
     (item) => item.id === choice.credentialId,
   );

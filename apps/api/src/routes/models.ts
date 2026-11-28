@@ -231,7 +231,7 @@ export function modelsRoutes(ctx: RouterContext) {
           deps.prisma,
           { userId: actor.userId, spaceId: actor.spaceId, scope },
           role,
-          { credentialId, modelId },
+          credentialId && modelId ? { credentialId, modelId } : null,
         );
         return mediaModelsView(deps.prisma, await modelRoleTarget(deps.prisma, actor, scope));
       }),

@@ -41,6 +41,7 @@ const images: MediaModelsView = {
       },
     ],
     selected: { credentialId: "key", modelId: "lab/draw" },
+    pinned: true,
   },
   video: { options: [], selected: null },
 };
@@ -99,4 +100,30 @@ it("offers only the media a connection makes, and saves the chosen model", async
   expect(models.setMedia).toHaveBeenCalledWith(
     expect.objectContaining({ role: "image", credentialId: "key", modelId: "lab/sketch" }),
   );
+});
+
+it("lets the user toggle Match bot's model on to clear a pinned image model", async () => {
+  models.media.mockResolvedValue(images);
+  models.setMedia.mockResolvedValue({
+    ...images,
+    image: { ...images.image, pinned: false },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MediaModelSettings userId="u" spaceId="s" scope="account" connectionIds={["key"]} />
+      </QueryClientProvider>,
+    );
+  });
+  await act(flush);
+  const toggle = host.querySelector<HTMLElement>('[role="switch"]')!;
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  await act(async () => toggle.click());
+  await act(flush);
+  expect(models.setMedia).toHaveBeenCalledWith({
+    role: "image",
+    expectedUserId: "u",
+    scope: "account",
+  });
 });
