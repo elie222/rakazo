@@ -23,6 +23,10 @@ import {
   OPENAI_IMAGE_MODELS,
   OpenAIMediaGenerationProvider,
 } from "../providers/media/openai/openai-media.js";
+import {
+  OPENAI_CODEX_IMAGE_MODELS,
+  OpenAICodexMediaGenerationProvider,
+} from "../providers/media/openai-codex/openai-codex-media.js";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { openRouterMediaModels } from "../providers/media/openrouter/openrouter-media-models.js";
 import { XAI_IMAGE_MODELS, XaiMediaGenerationProvider } from "../providers/media/xai/xai-media.js";
@@ -100,6 +104,10 @@ const openAIImages: MediaModelList = {
   defaultModel: OPENAI_IMAGE_MODELS[0]!,
   models: async () => OPENAI_IMAGE_MODELS.map(({ id, label }) => ({ id, label })),
 };
+const openAICodexImages: MediaModelList = {
+  defaultModel: OPENAI_CODEX_IMAGE_MODELS[0],
+  models: async () => OPENAI_CODEX_IMAGE_MODELS.map(({ id, label }) => ({ id, label })),
+};
 const openRouterImages: MediaModelList = {
   defaultModel: { id: "openai/gpt-image-2", label: "OpenAI: GPT Image 2" },
   models: () => openRouterMediaModels("images"),
@@ -138,6 +146,15 @@ export const modelProviders = {
         url: "https://chatgpt.com/#settings/Security",
         note: "Workspace accounts need an admin to turn this on.",
       },
+    },
+    media: {
+      images: openAICodexImages,
+      supportsOAuth: true,
+      create: ({ apiKey, imageModel }) =>
+        new OpenAICodexMediaGenerationProvider({
+          apiKey,
+          imageModel: imageModel ?? openAICodexImages.defaultModel.id,
+        }),
     },
   },
   openai: {

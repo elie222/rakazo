@@ -204,6 +204,67 @@ describe("run media sources", () => {
     await expect(sources.image?.()).rejects.toBeInstanceOf(MediaConnectionRefreshError);
   });
 
+  it("uses an openai-codex OAuth sign-in for image generation and matches the run's model provider when unpinned", async () => {
+    const both = deps([
+      { id: "xai-newer", provider: "xai" },
+      { id: "codex-older", provider: "openai-codex" },
+    ]);
+    both.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "oauth-token",
+          refresh: "oauth-refresh",
+          expires: Date.now() + 3_600_000,
+        },
+      });
+
+    // Without a preferred run model, newest connection wins.
+    expect(await settle((await resolveRunMediaSources(both, scope)).image)).toEqual({
+      record: { kind: "connection", connectionId: "xai-newer", model: "grok-imagine-image-2.0" },
+      provider: "xai",
+    });
+
+    // When the run uses openai-codex and no image model is pinned, it matches openai-codex.
+    expect(
+      await settle(
+        (
+          await resolveRunMediaSources(both, scope, {
+            credentialId: "codex-older",
+            provider: "openai-codex",
+          })
+        ).image,
+      ),
+    ).toEqual({
+      record: { kind: "connection", connectionId: "codex-older", model: "gpt-6.1-sol" },
+      provider: "openai-codex",
+    });
+
+    // An explicit pinned image choice still overrides the run's model provider.
+    const pinned = deps(
+      [
+        { id: "xai-newer", provider: "xai" },
+        { id: "codex-older", provider: "openai-codex" },
+      ],
+      [{ role: "image", credentialId: "xai-newer", modelId: "grok-imagine-image-2.0" }],
+    );
+    pinned.secretStore.load = both.secretStore.load;
+    expect(
+      await settle(
+        (
+          await resolveRunMediaSources(pinned, scope, {
+            credentialId: "codex-older",
+            provider: "openai-codex",
+          })
+        ).image,
+      ),
+    ).toEqual({
+      record: { kind: "connection", connectionId: "xai-newer", model: "grok-imagine-image-2.0" },
+      provider: "xai",
+    });
+  });
+
   it("keeps rejecting OAuth credentials for providers whose media does not support OAuth", async () => {
     const openaiOAuth = deps({ id: "connection", provider: "openai" });
     openaiOAuth.secretStore.load = async () =>

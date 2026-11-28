@@ -55,6 +55,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
           ),
         },
         hold.run,
+        { credentialId: model.credential?.id, provider: model.runModelProvider },
       )
     : {};
   const tools = await selectRunTools(services, hold, {
