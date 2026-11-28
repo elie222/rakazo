@@ -104,6 +104,30 @@ export function OutgoingDraftCard({
             <Text style={[styles.recipientValue, ...body]}>{shown.to}</Text>
           )}
         </View>
+        {isEmail && draft.keys.bcc && (open || (shown.kind === "email" && shown.bcc)) ? (
+          <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
+            <Text style={caption}>{t`BCC`}</Text>
+            {open && values.kind === "email" ? (
+              <TextInput
+                accessibilityLabel={t`BCC`}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                multiline
+                placeholder={t`BCC`}
+                placeholderTextColor={tokens.mutedForeground}
+                value={values.bcc ?? ""}
+                onChangeText={(bcc) => setValues({ ...values, bcc })}
+                style={[styles.input, styles.recipientValue, ...body]}
+                editable={editable}
+              />
+            ) : (
+              <Text style={[styles.recipientValue, ...body]}>
+                {shown.kind === "email" ? (shown.bcc ?? "") : ""}
+              </Text>
+            )}
+          </View>
+        ) : null}
         {open ? (
           <TextInput
             accessibilityLabel={t`Message`}

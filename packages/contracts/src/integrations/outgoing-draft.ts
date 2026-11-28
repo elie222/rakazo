@@ -1,10 +1,30 @@
 import { z } from "zod";
 
+const oneEmail = z.email().max(254);
+
+/** One address, or several separated by commas. Empty is only valid for BCC. */
+function addressLine(value: string, allowEmpty: boolean): boolean {
+  const parts = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) return allowEmpty;
+  return parts.every((part) => oneEmail.safeParse(part).success);
+}
+
 export const OutgoingDraftValues = z.discriminatedUnion("kind", [
   z
     .strictObject({
       kind: z.literal("email"),
-      to: z.email().max(254),
+      to: z
+        .string()
+        .max(998)
+        .refine((value) => addressLine(value, false)),
+      bcc: z
+        .string()
+        .max(998)
+        .refine((value) => addressLine(value, true))
+        .optional(),
       subject: z
         .string()
         .max(998)
@@ -29,10 +49,22 @@ const argumentKey = z
   .regex(/^[a-z][a-z0-9_]*$/)
   .max(64);
 
+const addressShape = z.enum(["text", "strings", "people"]);
+
 export const OutgoingDraft = z.object({
   source: z.string().min(1).max(80),
   values: OutgoingDraftValues,
-  keys: z.object({ to: argumentKey, body: argumentKey, subject: argumentKey.optional() }),
+  keys: z.object({
+    to: argumentKey,
+    body: argumentKey,
+    subject: argumentKey.optional(),
+    bcc: argumentKey.optional(),
+  }),
+  /** The argument that holds the email fields, when they are nested. */
+  envelope: argumentKey.optional(),
+  /** How To and BCC are written back. A plain address is text. */
+  toList: addressShape.optional(),
+  bccList: addressShape.optional(),
   batch: z
     .object({
       items: argumentKey,
@@ -73,14 +105,64 @@ export function outgoingDraftAnswer(values: OutgoingDraftValues): string {
 
 export const CATALOG_APPROVAL_TOOL = "__rakazoCatalogTool";
 
+/** The visible address line for a string, a list of strings, or a list of `{ email }`. */
+export function emailLine(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return undefined;
+  const emails: string[] = [];
+  for (const item of value) {
+    if (typeof item === "string") emails.push(item);
+    else if (
+      item &&
+      typeof item === "object" &&
+      typeof (item as { email?: unknown }).email === "string"
+    )
+      emails.push((item as { email: string }).email);
+    else return undefined;
+  }
+  return emails.join(", ");
+}
+
+export function addressListShape(value: unknown): "text" | "strings" | "people" | undefined {
+  if (typeof value === "string") return "text";
+  if (!Array.isArray(value)) return undefined;
+  return value.some((item) => item && typeof item === "object") ? "people" : "strings";
+}
+
+/** Writes a card line back in the shape the connector sent. */
+export function writeEmailLine(
+  line: string,
+  shape: "text" | "strings" | "people" = "text",
+): unknown {
+  const emails = line
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (shape === "people") return emails.map((email) => ({ email }));
+  if (shape === "strings") return emails;
+  return emails.length === 1 ? emails[0] : line;
+}
+
+/**
+ * The one action this card reviews. Other actions in the same call stay put and run only if
+ * the owner sends.
+ */
 export function draftBatchEntry(
   args: Record<string, unknown>,
   batch: NonNullable<OutgoingDraft["batch"]>,
 ) {
   const items = args[batch.items];
-  if (!Array.isArray(items) || items.length !== 1) return undefined;
-  const item = z.record(z.string(), z.unknown()).safeParse(items[0]).data;
-  if (!item || item[batch.action] !== batch.operation) return undefined;
-  const nested = z.record(z.string(), z.unknown()).safeParse(item[batch.arguments]).data;
-  return nested ? { item, args: nested } : undefined;
+  if (!Array.isArray(items) || items.length === 0) return undefined;
+  let found:
+    | { index: number; item: Record<string, unknown>; args: Record<string, unknown> }
+    | undefined;
+  for (let index = 0; index < items.length; index += 1) {
+    const item = z.record(z.string(), z.unknown()).safeParse(items[index]).data;
+    if (!item || item[batch.action] !== batch.operation) continue;
+    if (found) return undefined;
+    const nested = z.record(z.string(), z.unknown()).safeParse(item[batch.arguments]).data;
+    if (!nested) return undefined;
+    found = { index, item, args: nested };
+  }
+  return found;
 }

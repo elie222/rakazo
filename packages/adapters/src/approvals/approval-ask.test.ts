@@ -122,6 +122,109 @@ describe("buildApprovalAskBlock", () => {
     ).not.toHaveProperty("outgoingDraft");
   });
 
+  it("keeps the email card when BCC, HTML, From, or another action is included", () => {
+    const outgoingDraft = {
+      kind: "email" as const,
+      source: "Gmail",
+      keys: { to: "recipient_email", subject: "subject", body: "body", bcc: "bcc" },
+      defaults: { user_id: "me" },
+      passthrough: ["is_html", "from_email"],
+      bccList: "strings" as const,
+      recipientAlias: "to",
+    };
+    const send = {
+      tool_slug: "GMAIL_SEND_EMAIL",
+      arguments: {
+        recipient_email: "sam@example.test",
+        subject: "Review",
+        body: "<p>Hello</p>",
+        bcc: ["copy@example.test"],
+        is_html: true,
+        from_email: "matt@example.test",
+        user_id: "me",
+      },
+    };
+    const block = buildApprovalAskBlock(
+      "effect",
+      "COMPOSIO_MULTI_EXECUTE_TOOL",
+      { tools: [{ tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: "in:inbox" } }, send] },
+      [],
+      {
+        allowOutgoingDraft: true,
+        batch: {
+          items: "tools",
+          action: "tool_slug",
+          arguments: "arguments",
+          outgoingDrafts: { GMAIL_SEND_EMAIL: outgoingDraft },
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        bccList: "strings",
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          bcc: "copy@example.test",
+          subject: "Review",
+          body: "<p>Hello</p>",
+        },
+      },
+    });
+    expect(
+      buildApprovalAskBlock(
+        "effect",
+        "send_email",
+        { ...send.arguments, attachment: "file.pdf" },
+        [],
+        { allowOutgoingDraft: true, outgoingDraft },
+      ),
+    ).not.toHaveProperty("outgoingDraft");
+  });
+
+  it("opens the same card for a nested Nylas send", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "send_message",
+      {
+        grant_id: "grant-1",
+        confirmation_hash: "hash-1",
+        message_request: {
+          to: [{ email: "sam@example.test", name: "Sam" }],
+          subject: "Hello",
+          body: "Hi Sam",
+          cc: [{ email: "cc@example.test" }],
+        },
+      },
+      [],
+      {
+        allowOutgoingDraft: true,
+        outgoingDraft: {
+          kind: "email",
+          source: "Email",
+          keys: { to: "to", subject: "subject", body: "body", bcc: "bcc" },
+          envelope: "message_request",
+          passthrough: ["confirmation_hash", "grant_id", "cc"],
+          bccList: "people",
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        envelope: "message_request",
+        toList: "people",
+        bccList: "people",
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          bcc: "",
+          subject: "Hello",
+          body: "Hi Sam",
+        },
+      },
+    });
+  });
+
   it("offers no Always allow on an approval that asks every time", () => {
     const block = buildApprovalAskBlock(
       "effect-1",

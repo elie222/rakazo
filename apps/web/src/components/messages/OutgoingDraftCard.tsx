@@ -101,6 +101,37 @@ export function OutgoingDraftCard({
               <p className="min-w-0 break-all text-body">{shown.to}</p>
             )}
           </div>
+          {isEmail && draft.keys.bcc && (open || (shown.kind === "email" && shown.bcc)) ? (
+            <div className="flex min-w-0 items-baseline gap-3 border-b border-border py-2">
+              {open ? (
+                <label
+                  htmlFor={`${id}-bcc`}
+                  className="shrink-0 text-body-sm text-muted-foreground"
+                >
+                  {t`BCC`}
+                </label>
+              ) : (
+                <span className="shrink-0 text-body-sm text-muted-foreground">{t`BCC`}</span>
+              )}
+              {open && values.kind === "email" ? (
+                <Textarea
+                  id={`${id}-bcc`}
+                  rows={1}
+                  inputMode="email"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  placeholder={t`BCC`}
+                  className={`${inlineField} min-h-0 resize-none break-all`}
+                  value={values.bcc ?? ""}
+                  onChange={(event) => setValues({ ...values, bcc: event.target.value })}
+                />
+              ) : (
+                <p className="min-w-0 break-all text-body">
+                  {shown.kind === "email" ? shown.bcc || "" : ""}
+                </p>
+              )}
+            </div>
+          ) : null}
           <div className="py-4">
             {open ? (
               <Textarea

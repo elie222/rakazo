@@ -1,8 +1,10 @@
 import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
+  addressListShape,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
+  emailLine,
   OutgoingDraft,
   TEAM_CHAT_RULES_MAX_LENGTH,
 } from "@rakazo/contracts";
@@ -558,23 +560,49 @@ function previewOutgoingDraft(
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  const { kind, source, defaults = {}, recipientAlias } = descriptor;
-  const keys =
-    recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
-      ? { ...descriptor.keys, to: recipientAlias }
-      : descriptor.keys;
+  const { envelope, passthrough = [] } = descriptor;
+  const allowed = new Set(passthrough);
+  if (envelope) {
+    const inner = args[envelope];
+    if (!inner || typeof inner !== "object" || Array.isArray(inner)) return undefined;
+    if (Object.keys(args).some((key) => key !== envelope && !allowed.has(key))) return undefined;
+    const draft = previewDraftFields(descriptor, inner as Record<string, unknown>, secrets);
+    return draft && OutgoingDraft.safeParse({ ...draft, envelope }).data;
+  }
+  return previewDraftFields(descriptor, args, secrets);
+}
+
+function previewDraftFields(
+  descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
+  args: Record<string, unknown>,
+  secrets: string[],
+) {
+  const { kind, source, defaults = {}, recipientAlias, bodyAlias, passthrough = [] } = descriptor;
+  const keys = { ...descriptor.keys };
+  if (recipientAlias && !Object.hasOwn(args, keys.to)) keys.to = recipientAlias;
+  if (bodyAlias && !Object.hasOwn(args, keys.body) && Object.hasOwn(args, bodyAlias))
+    keys.body = bodyAlias;
   const editable = new Set(Object.values(keys));
-  // Attachments, extra recipients, formatting and other options stay on the full approval card.
+  const allowed = new Set(passthrough);
+  // Attachments and anything this card cannot show stay on the full approval card.
+  // From, HTML, and other listed options stay with the send and do not hide the card.
   if (
     Object.entries(args).some(
       ([key, value]) =>
-        !editable.has(key) && (!Object.hasOwn(defaults, key) || value !== defaults[key]),
+        !editable.has(key) &&
+        !allowed.has(key) &&
+        (!Object.hasOwn(defaults, key) || value !== defaults[key]),
     )
   )
     return undefined;
+  const to = emailLine(args[keys.to]);
+  const bccKey = keys.bcc;
+  const bcc = bccKey && Object.hasOwn(args, bccKey) ? emailLine(args[bccKey]) : "";
+  if (to === undefined || bcc === undefined) return undefined;
   const values = {
     kind,
-    to: args[keys.to],
+    to,
+    ...(bccKey ? { bcc } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
     ...(keys.subject ? { subject: args[keys.subject] } : {}),
   };
@@ -585,5 +613,13 @@ function previewOutgoingDraft(
     )
   )
     return undefined;
-  return OutgoingDraft.safeParse({ source, keys, values }).data;
+  const toList = addressListShape(args[keys.to]);
+  const bccList = bccKey ? (addressListShape(args[bccKey]) ?? descriptor.bccList) : undefined;
+  return OutgoingDraft.safeParse({
+    source,
+    keys,
+    values,
+    ...(toList && toList !== "text" ? { toList } : {}),
+    ...(bccList && bccList !== "text" ? { bccList } : {}),
+  }).data;
 }

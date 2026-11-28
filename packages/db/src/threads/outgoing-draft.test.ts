@@ -62,6 +62,13 @@ describe("editOutgoingDraft", () => {
     expect(
       editOutgoingDraft({ id: "effect", request: { tools: [item, item] } }, batchDraft, answer),
     ).toBeUndefined();
+    const other = { action: "label", arguments: { id: "thread-1" } };
+    expect(
+      editOutgoingDraft({ id: "effect", request: { tools: [other, item] } }, batchDraft, answer),
+    ).toEqual({
+      values,
+      request: { tools: [other, { ...item, arguments: edited }] },
+    });
     expect(
       editOutgoingDraft(
         { id: "effect", request: { tools: [{ ...item, action: "another" }] } },
@@ -97,6 +104,63 @@ describe("editOutgoingDraft", () => {
     expect(editOutgoingDraft(effect, card, outgoingDraftAnswer(update))?.request).toEqual({
       channel: "#general",
       text: message.body,
+    });
+  });
+
+  it("writes an edited BCC back in the shape the connector uses", () => {
+    const people = {
+      ...draft,
+      keys: { ...draft.keys, bcc: "bcc" },
+      bccList: "people" as const,
+      values: { ...draft.values, bcc: "hidden@example.test" },
+    };
+    const request = {
+      ...args,
+      bcc: [{ email: "hidden@example.test", name: "Hidden" }],
+    };
+    const next = { ...values, bcc: "copy@example.test" };
+    expect(
+      editOutgoingDraft({ id: "effect", request }, people, outgoingDraftAnswer(next))?.request,
+    ).toEqual({
+      recipient: next.to,
+      subject: next.subject,
+      body: next.body,
+      bcc: [{ email: "copy@example.test" }],
+    });
+    expect(
+      editOutgoingDraft(
+        { id: "effect", request },
+        people,
+        outgoingDraftAnswer({ ...next, bcc: "" }),
+      )?.request,
+    ).toEqual({ recipient: next.to, subject: next.subject, body: next.body });
+  });
+
+  it("edits the email inside a Nylas send and keeps the confirmation hash", () => {
+    const message = {
+      to: [{ email: draft.values.to }],
+      subject: draft.values.subject,
+      body: draft.values.body,
+    };
+    const card = {
+      ...draft,
+      keys: { to: "to", subject: "subject", body: "body", bcc: "bcc" },
+      envelope: "message_request",
+      toList: "people" as const,
+      bccList: "people" as const,
+      values: { ...draft.values, bcc: "" },
+    };
+    const request = { grant_id: "grant-1", confirmation_hash: "hash-1", message_request: message };
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(values))?.request,
+    ).toEqual({
+      grant_id: "grant-1",
+      confirmation_hash: "hash-1",
+      message_request: {
+        to: [{ email: values.to }],
+        subject: values.subject,
+        body: values.body,
+      },
     });
   });
 

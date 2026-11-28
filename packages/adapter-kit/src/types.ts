@@ -351,9 +351,17 @@ export interface ConnectorTool {
 export interface OutgoingDraftDescriptor {
   kind: "email" | "message";
   source: string;
-  keys: { to: string; body: string; subject?: string };
+  keys: { to: string; body: string; subject?: string; bcc?: string };
   defaults?: Record<string, string | boolean>;
   recipientAlias?: string;
+  /** Body field used when `keys.body` is absent, such as an HTML body. */
+  bodyAlias?: string;
+  /** Arguments that may be present without leaving this card. They are not edited. */
+  passthrough?: readonly string[];
+  /** Argument that holds the email fields, when a send wraps them. */
+  envelope?: string;
+  /** How a missing BCC is written back. */
+  bccList?: "strings" | "people";
 }
 
 /**

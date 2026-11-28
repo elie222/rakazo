@@ -36,6 +36,7 @@ import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 import { composioMcpToolFields } from "../providers/integration/composio/composio-batch.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
+import { emailOutgoingDraft, withFreshNylasHash } from "./email-draft.js";
 import { mcpToolAppResourceUri, mcpToolVisibleToModel } from "./mcp-app.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
@@ -140,10 +141,12 @@ export function mcpToolFields(
   tool: Tool,
   endpoint?: string | null,
 ): Pick<ConnectorTool, "inputSchema" | "readOnly" | "batch" | "outgoingDraft"> {
+  const composio = composioMcpToolFields(tool.name, endpoint);
   return {
     inputSchema: tool.inputSchema as Record<string, unknown>,
     readOnly: tool.annotations?.readOnlyHint,
-    ...composioMcpToolFields(tool.name, endpoint),
+    ...composio,
+    outgoingDraft: composio.outgoingDraft ?? emailOutgoingDraft(tool.name, endpoint),
   };
 }
 
@@ -202,8 +205,25 @@ export async function callRemoteMcpTool(
   const long = options.longToolCalls === true;
   return withScopedMcpClient(
     options,
-    (client, signal, router) =>
-      callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult),
+    async (client, signal, router) => {
+      const argsToSend = await withFreshNylasHash(
+        (name, confirmArgs) =>
+          callMcpTool(client, signal, router, options.asker, name, confirmArgs, long),
+        options.endpoint,
+        toolName,
+        args,
+      );
+      return callMcpTool(
+        client,
+        signal,
+        router,
+        options.asker,
+        toolName,
+        argsToSend,
+        long,
+        projectResult,
+      );
+    },
     // A long call keeps its own clock, which leaves out the time a person spends answering.
     long ? null : MCP_TIMEOUT_MS,
   );
