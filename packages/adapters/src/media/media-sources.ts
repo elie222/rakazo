@@ -151,6 +151,14 @@ export function mediaChoice(
   return newest && { connection: newest, model: newest.media[kind]!.defaultModel.id };
 }
 
+/** A transient OAuth refresh failure; must not silently fall back to the billed hosted provider. */
+export class MediaConnectionRefreshError extends Error {
+  constructor(connectionId: string, cause: unknown) {
+    super(`Could not refresh media connection ${connectionId}`, { cause });
+    this.name = "MediaConnectionRefreshError";
+  }
+}
+
 /** Builds the connection's media provider from its stored key or OAuth sign-in; undefined once gone. */
 async function connectionProvider(
   deps: MediaSourceDeps,
@@ -207,13 +215,8 @@ async function connectionProvider(
         return apiKey ? media.create({ apiKey, ...models }) : undefined;
       } catch (error) {
         if (error instanceof SecretStoreUnavailableError) throw error;
-        if (!isRetiredModelCredentialError(error)) {
-          getLogger().warn("media.connection_oauth_unavailable", {
-            "media.connection_id": connectionId,
-            error,
-          });
-        }
-        return undefined;
+        if (isRetiredModelCredentialError(error)) return undefined;
+        throw new MediaConnectionRefreshError(connectionId, error);
       }
     });
   }

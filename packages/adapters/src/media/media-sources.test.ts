@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { serializeModelSecret } from "../models/model-secret.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
 import type { MediaSource, MediaSourceDeps } from "./media-sources.js";
-import { mediaVideoProviderForSource, resolveRunMediaSources } from "./media-sources.js";
+import {
+  MediaConnectionRefreshError,
+  mediaVideoProviderForSource,
+  resolveRunMediaSources,
+} from "./media-sources.js";
 
 const scope = { userId: "owner", spaceId: "space" };
 
@@ -174,6 +178,30 @@ describe("run media sources", () => {
       record: { kind: "hosted" },
       provider: "fake",
     });
+  });
+
+  it("propagates transient xAI OAuth refresh failures instead of falling back to hosted credits", async () => {
+    const xai = deps({ id: "xai-sub", provider: "xai" });
+    xai.prisma.$transaction = vi
+      .fn()
+      .mockRejectedValue(
+        new Error("temporary refresh failure"),
+      ) as unknown as MediaSourceDeps["prisma"]["$transaction"];
+    xai.secretStore.put = vi.fn();
+    xai.secretStore.delete = vi.fn();
+    xai.secretStore.isRemote = () => false;
+    xai.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "stale-token",
+          refresh: "xai-refresh-token",
+          expires: Date.now() - 1_000,
+        },
+      });
+    const sources = await resolveRunMediaSources(xai, scope);
+    await expect(sources.image?.()).rejects.toBeInstanceOf(MediaConnectionRefreshError);
   });
 
   it("keeps rejecting OAuth credentials for providers whose media does not support OAuth", async () => {

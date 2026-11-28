@@ -16,7 +16,11 @@ import {
   VIDEO_JOB_UNAVAILABLE,
 } from "../../media/media-generation-tools.js";
 import type { MediaSource, ResolvedMediaSource } from "../../media/media-sources.js";
-import { mediaVideoProviderForSource, readMediaJobSource } from "../../media/media-sources.js";
+import {
+  MediaConnectionRefreshError,
+  mediaVideoProviderForSource,
+  readMediaJobSource,
+} from "../../media/media-sources.js";
 import { hostedMediaPrice } from "../../media/media-usage.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
@@ -120,8 +124,13 @@ export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly
       saved ?? (name === "generate_image" ? ctx.providers.media.image : ctx.providers.media.video)
     )?.();
   } catch (error) {
-    if (!(error instanceof SecretStoreUnavailableError)) throw error;
-    getLogger().warn("media.connection_secret_unavailable", { "run.id": run.id, error });
+    if (error instanceof SecretStoreUnavailableError) {
+      getLogger().warn("media.connection_secret_unavailable", { "run.id": run.id, error });
+    } else if (error instanceof MediaConnectionRefreshError) {
+      getLogger().warn("media.connection_oauth_unavailable", { "run.id": run.id, error });
+    } else {
+      throw error;
+    }
   }
   if (!source) return { error: MEDIA_UNAVAILABLE };
   const mediaGeneration = source.provider;
