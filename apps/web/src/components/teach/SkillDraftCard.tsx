@@ -60,6 +60,8 @@ export function SkillDraftCard({
     }
     setSavedFields(savedSnapshot(block));
     if (sameSkill && synced.current.fields !== JSON.stringify({ name, playbook })) return;
+    // A different skill opens as its summary, not in the previous skill's editor.
+    if (!sameSkill) setEditing(false);
     synced.current = { skillId: block.skillId, fields: fieldsOf(block), wrote: false };
     setName(block.name);
     setPlaybook(block.playbook);
