@@ -107,6 +107,91 @@ describe("run media sources", () => {
     });
   });
 
+  it("uses an xAI OAuth sign-in for image generation when the token is fresh", async () => {
+    const xai = deps({ id: "xai-sub", provider: "xai" });
+    xai.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "xai-access-token",
+          refresh: "xai-refresh-token",
+          expires: Date.now() + 3_600_000,
+        },
+      });
+    const sources = await resolveRunMediaSources(xai, scope);
+    expect(await settle(sources.image)).toEqual({
+      record: { kind: "connection", connectionId: "xai-sub", model: "grok-imagine-image-2.0" },
+      provider: "xai",
+    });
+    expect(await settle(sources.video)).toEqual({ record: { kind: "hosted" }, provider: "fake" });
+  });
+
+  it("resolves an xAI OAuth sign-in through the locked credential refresh path when full store deps exist", async () => {
+    const xai = deps({ id: "xai-sub", provider: "xai" });
+    xai.prisma.$transaction = vi.fn() as unknown as MediaSourceDeps["prisma"]["$transaction"];
+    xai.secretStore.put = vi.fn();
+    xai.secretStore.delete = vi.fn();
+    xai.secretStore.isRemote = () => false;
+    xai.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "xai-locked-token",
+          refresh: "xai-refresh-token",
+          expires: Date.now() + 3_600_000,
+        },
+      });
+    const sources = await resolveRunMediaSources(xai, scope);
+    expect(await settle(sources.image)).toEqual({
+      record: { kind: "connection", connectionId: "xai-sub", model: "grok-imagine-image-2.0" },
+      provider: "xai",
+    });
+  });
+
+  it("falls back to the deployment for an xAI OAuth sign-in that needs reconnect or is expired without refresh", async () => {
+    const reconnect = deps({ id: "xai-sub", provider: "xai" });
+    reconnect.secretStore.load = async () =>
+      serializeModelSecret({ kind: "oauth", reconnectRequired: true });
+    expect(await settle((await resolveRunMediaSources(reconnect, scope)).image)).toEqual({
+      record: { kind: "hosted" },
+      provider: "fake",
+    });
+
+    const expired = deps({ id: "xai-sub", provider: "xai" });
+    expired.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "stale-token",
+          refresh: "xai-refresh-token",
+          expires: Date.now() - 1_000,
+        },
+      });
+    expect(await settle((await resolveRunMediaSources(expired, scope)).image)).toEqual({
+      record: { kind: "hosted" },
+      provider: "fake",
+    });
+  });
+
+  it("keeps rejecting OAuth credentials for providers whose media does not support OAuth", async () => {
+    const openaiOAuth = deps({ id: "connection", provider: "openai" });
+    openaiOAuth.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "some-oauth-token",
+          refresh: "some-refresh-token",
+          expires: Date.now() + 3_600_000,
+        },
+      });
+    const sources = await resolveRunMediaSources(openaiOAuth, scope);
+    expect(await settle(sources.image)).toEqual({ record: { kind: "hosted" }, provider: "fake" });
+  });
+
   it("rebuilds a saved job's provider from its connection, and none once it is gone", async () => {
     const source = { kind: "connection" as const, connectionId: "connection" };
     const live = deps({ id: "connection", provider: "openai" });

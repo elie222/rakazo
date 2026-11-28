@@ -1,4 +1,5 @@
 import type { MediaGenerationProvider, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { MediaModelRole, ModelRoleSettings } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -11,12 +12,18 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import {
+  resolveStoredModelAuth,
+  withModelCredentialLock,
+} from "../models/model-credential-refresh.js";
+import {
   modelProviderAllowed,
   modelProviderAllowlist,
 } from "../models/model-provider-allowlist.js";
 import type { ModelProviderDefinition } from "../models/model-provider-registry.js";
 import { modelProviderDefinition, modelProviders } from "../models/model-provider-registry.js";
 import { parseModelSecret } from "../models/model-secret.js";
+import { isRetiredModelCredentialError } from "../runtime/pi/models/pi-oauth.js";
+import type { SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import type { MediaKind } from "./media-models.js";
 
 /**
@@ -70,6 +77,9 @@ export interface RunMediaSources {
   video?: MediaSource;
 }
 
+type MediaOAuthPrisma = Pick<PrismaClient, "$transaction" | "secret"> & SecretCleanupDeps["prisma"];
+type MediaOAuthSecretStore = Pick<SecretStore, "load" | "put" | "delete" | "isRemote">;
+
 export interface MediaSourceDeps {
   prisma: Pick<
     PrismaClient,
@@ -78,10 +88,22 @@ export interface MediaSourceDeps {
     | "spaceSettingOverride"
     | "userModelRoleChoice"
     | "spaceModelRoleChoice"
-  >;
-  secretStore: Pick<SecretStore, "load">;
+  > &
+    Partial<MediaOAuthPrisma>;
+  secretStore: Pick<SecretStore, "load"> & Partial<MediaOAuthSecretStore>;
   /** The deployment-wide provider, used when the owner has no connection that makes the media. */
   mediaGeneration?: MediaGenerationProvider;
+}
+
+function canRefreshOAuth(
+  deps: MediaSourceDeps,
+): deps is MediaSourceDeps & { prisma: MediaOAuthPrisma; secretStore: MediaOAuthSecretStore } {
+  return (
+    typeof deps.prisma.$transaction === "function" &&
+    typeof deps.secretStore.put === "function" &&
+    typeof deps.secretStore.delete === "function" &&
+    typeof deps.secretStore.isRemote === "function"
+  );
 }
 
 type ConnectionMedia = NonNullable<ModelProviderDefinition["media"]>;
@@ -129,21 +151,21 @@ export function mediaChoice(
   return newest && { connection: newest, model: newest.media[kind]!.defaultModel.id };
 }
 
-/** Builds the connection's media provider from its stored key; undefined once it is gone. */
+/** Builds the connection's media provider from its stored key or OAuth sign-in; undefined once gone. */
 async function connectionProvider(
   deps: MediaSourceDeps,
-  userId: string,
+  scope: { userId: string; spaceId?: string },
   connectionId: string,
   models: { imageModel?: string; videoModel?: string },
 ): Promise<MediaGenerationProvider | undefined> {
   const connection = await deps.prisma.userModelCredential.findFirst({
-    where: { id: connectionId, userId },
-    select: { provider: true, secretId: true },
+    where: { id: connectionId, userId: scope.userId },
+    select: { id: true, provider: true, secretId: true },
   });
   const media = connection && connectionMedia(connection.provider);
   if (!media) return undefined;
   const row = await deps.prisma.secret.findFirst({
-    where: { id: connection.secretId, userId, spaceId: null },
+    where: { id: connection.secretId, userId: scope.userId, spaceId: null },
   });
   if (!row) return undefined;
   const plaintext = await deps.secretStore.load(row.ciphertext, row.id);
@@ -155,9 +177,48 @@ async function connectionProvider(
     getLogger().warn("media.connection_secret_unreadable", { "media.connection_id": connectionId });
     return undefined;
   }
-  return secret.kind === "api_key"
-    ? media.create({ apiKey: secret.key, zeroDataRetention: secret.zeroDataRetention, ...models })
-    : undefined;
+  if (secret.kind === "api_key") {
+    return media.create({
+      apiKey: secret.key,
+      zeroDataRetention: secret.zeroDataRetention,
+      ...models,
+    });
+  }
+  if (secret.kind !== "oauth" || !media.supportsOAuth || secret.reconnectRequired) {
+    return undefined;
+  }
+  if (scope.spaceId && canRefreshOAuth(deps)) {
+    const spaceId = scope.spaceId;
+    return withModelCredentialLock(connection.secretId, async () => {
+      const lockedRow = await deps.prisma.secret.findFirst({
+        where: { id: connection.secretId, userId: scope.userId, spaceId: null },
+      });
+      if (!lockedRow) return undefined;
+      const stored = await deps.secretStore.load(lockedRow.ciphertext, lockedRow.id);
+      try {
+        const { apiKey } = await resolveStoredModelAuth(
+          deps.prisma,
+          deps.secretStore,
+          { userId: scope.userId, spaceId },
+          { id: connection.id, secretId: connection.secretId },
+          stored,
+          connection.provider,
+        );
+        return apiKey ? media.create({ apiKey, ...models }) : undefined;
+      } catch (error) {
+        if (error instanceof SecretStoreUnavailableError) throw error;
+        if (!isRetiredModelCredentialError(error)) {
+          getLogger().warn("media.connection_oauth_unavailable", {
+            "media.connection_id": connectionId,
+            error,
+          });
+        }
+        return undefined;
+      }
+    });
+  }
+  if (secret.credential.expires <= Date.now()) return undefined;
+  return media.create({ apiKey: secret.credential.access, ...models });
 }
 
 /** The provider that made, or will keep checking, a video job saved with this source. */
@@ -165,10 +226,13 @@ export function mediaVideoProviderForSource(
   deps: MediaSourceDeps,
   userId: string,
   source: MediaSourceRecord,
+  spaceId?: string,
 ): Promise<MediaGenerationProvider | undefined> {
   return source.kind === "hosted"
     ? Promise.resolve(deps.mediaGeneration)
-    : connectionProvider(deps, userId, source.connectionId, { videoModel: source.model });
+    : connectionProvider(deps, { userId, spaceId }, source.connectionId, {
+        videoModel: source.model,
+      });
 }
 
 /**
@@ -202,7 +266,7 @@ export async function resolveRunMediaSources(
       // A failed key lookup is not kept, so a later call in the same turn tries it again.
       own ??= connectionProvider(
         deps,
-        scope.userId,
+        scope,
         connection.id,
         role === "image" ? { imageModel: model } : { videoModel: model },
       ).catch((error: unknown) => {

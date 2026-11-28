@@ -25,6 +25,7 @@ import {
 } from "../providers/media/openai/openai-media.js";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { openRouterMediaModels } from "../providers/media/openrouter/openrouter-media-models.js";
+import { XAI_IMAGE_MODELS, XaiMediaGenerationProvider } from "../providers/media/xai/xai-media.js";
 import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
 
 /**
@@ -75,10 +76,12 @@ export interface ModelProviderDefinition {
   routingFields?: ModelRoutingField[];
   /** A connection can ask that requests only reach endpoints that keep no prompts or replies. */
   dataRetentionControl?: true;
-  /** An API key connection can also generate media, which bots then use instead of the hosted provider. */
+  /** A model connection can also generate media, which bots then use instead of the hosted provider. */
   media?: {
     images?: MediaModelList;
     video?: MediaModelList;
+    /** Subscription OAuth tokens reach the same media endpoint as API keys. */
+    supportsOAuth?: true;
     /** A model left out is the list's default. */
     create(connection: {
       apiKey: string;
@@ -104,6 +107,10 @@ const openRouterImages: MediaModelList = {
 const openRouterVideo: MediaModelList = {
   defaultModel: { id: "google/veo-3.1-lite", label: "Google: Veo 3.1 Lite" },
   models: () => openRouterMediaModels("video"),
+};
+const xaiImages: MediaModelList = {
+  defaultModel: XAI_IMAGE_MODELS[0],
+  models: async () => XAI_IMAGE_MODELS.map(({ id, label }) => ({ id, label })),
 };
 
 const subscriptionNames = {
@@ -219,6 +226,15 @@ export const modelProviders = {
       loginLabel: "Sign in with SuperGrok or X Premium",
       hint: "SuperGrok / key",
       billing: "Sign in with SuperGrok or X Premium, or paste an xAI API key. Rakazo does not pay.",
+    },
+    media: {
+      images: xaiImages,
+      supportsOAuth: true,
+      create: ({ apiKey, imageModel }) =>
+        new XaiMediaGenerationProvider({
+          apiKey,
+          imageModel: imageModel ?? xaiImages.defaultModel.id,
+        }),
     },
   },
   deepseek: {
