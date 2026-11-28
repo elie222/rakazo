@@ -235,10 +235,13 @@ it("keeps an edit made after a save when the saved status arrives late", async (
     );
   act(() => render(draft));
   const card = container.querySelector('[data-testid="skill-draft-card"]')!;
-  const button = () => card.querySelector("button")!;
+  const button = () =>
+    [...card.querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
   await act(async () => button().click());
   expect(button().textContent).toBe("Saved");
 
+  const edit = [...card.querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
+  act(() => edit.click());
   const input = card.querySelector("input")!;
   const type = (value: string) =>
     act(() => {
@@ -249,7 +252,7 @@ it("keeps an edit made after a save when the saved status arrives late", async (
   act(() => render({ ...draft, status: "saved" }));
 
   expect(input.value).toBe("Edited");
-  expect(button().textContent).toBe("Save");
+  expect(button().textContent).toBe("Save skill");
 
   // A different skill always loads its own fields.
   act(() => render({ ...draft, skillId: "other", name: "Other" }));
