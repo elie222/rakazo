@@ -22,6 +22,7 @@ import {
   chatAppTakeoverText,
   nextBotMessageHop,
   pageLinksAsTitles,
+  productTextLines,
   teamChatResponseText,
 } from "@rakazo/core";
 import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -49,7 +50,7 @@ import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { loadBotMessageContext } from "./bot-messages.js";
-import { MessagingSendError } from "./chat-sdk-surface.js";
+import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
 import { splitOutboundBody } from "./messaging-platforms.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 
@@ -1213,6 +1214,37 @@ export class MessagingDelivery {
     }
   }
 
+  /** A team-thread reply as one row per platform-sized part, like the DM and group paths. */
+  private teamRows(
+    threadId: string,
+    key: string,
+    body: string,
+    sourceMessageId: string | null,
+  ): OutboundRow[] {
+    const outbound = this.platformFor(providerOfThreadId(threadId))?.outbound;
+    return splitOutboundBody(outbound, body).map((part, index) => ({
+      idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
+      kind: "team",
+      threadId,
+      body: part,
+      sourceMessageId,
+    }));
+  }
+
+  private async teamChatReply(runId: string) {
+    const rows = await this.deps.prisma.message.findMany({
+      where: { runId, role: "bot" },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    const reply = rows.pop();
+    if (!reply) return undefined;
+    const products = rows.flatMap((row) =>
+      storedMessageBlocks(row).filter((block) => block.kind === "products"),
+    );
+    return { id: reply.id, blocks: [...products, ...storedMessageBlocks(reply)] };
+  }
+
   /**
    * A team-chat run's answer, in the thread its message came from: the reply, silence when an
    * ambient run chose none, or a short failure notice. Taking the message from running to
@@ -1238,18 +1270,11 @@ export class MessagingDelivery {
         message.replyThreadId,
       ),
     };
-    const reply =
-      run.status === "completed"
-        ? await this.deps.prisma.message.findFirst({
-            where: { runId: run.id, role: "bot" },
-            orderBy: { seq: "desc" },
-            select: { id: true, blocks: true },
-          })
-        : null;
+    const reply = run.status === "completed" ? await this.teamChatReply(run.id) : null;
     const ambient = message.kind === "ambient";
     const body =
       run.status === "completed"
-        ? teamChatResponseText(reply ? storedMessageBlocks(reply) : [], run.bot.name, ambient)
+        ? teamChatResponseText(reply?.blocks ?? [], run.bot.name, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -1259,18 +1284,18 @@ export class MessagingDelivery {
         data: { status: "delivered" },
       });
       if (claimed.count !== 1 || !body) return false;
-      await this.recordIn(tx, lane, [
-        {
-          idempotencyKey:
-            run.status === "completed"
-              ? `external-message:${message.id}`
-              : `external-message:${message.id}:failure`,
-          kind: "team",
-          threadId: lane.threadId,
+      await this.recordIn(
+        tx,
+        lane,
+        this.teamRows(
+          lane.threadId,
+          run.status === "completed"
+            ? `external-message:${message.id}`
+            : `external-message:${message.id}:failure`,
           body,
-          sourceMessageId: reply?.id ?? run.sourceMessageId,
-        },
-      ]);
+          reply?.id ?? run.sourceMessageId,
+        ),
+      );
       return true;
     });
     return recorded ? lane : undefined;
@@ -1294,18 +1319,11 @@ export class MessagingDelivery {
   ): Promise<OutboundLane | undefined> {
     const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
     if (!origin) return undefined;
-    const reply =
-      run.status === "completed"
-        ? await this.deps.prisma.message.findFirst({
-            where: { runId: run.id, role: "bot" },
-            orderBy: { seq: "desc" },
-            select: { id: true, blocks: true },
-          })
-        : null;
+    const reply = run.status === "completed" ? await this.teamChatReply(run.id) : null;
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
-        : teamChatResponseText(reply ? storedMessageBlocks(reply) : [], run.bot.name, true);
+        : teamChatResponseText(reply?.blocks ?? [], run.bot.name, true);
     if (!body) return undefined;
     const lane = {
       identityId: null,
@@ -1316,15 +1334,16 @@ export class MessagingDelivery {
     };
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
-      await this.recordIn(tx, lane, [
-        {
-          idempotencyKey: `team-chat-run:${run.id}`,
-          kind: "team",
-          threadId: lane.threadId,
+      await this.recordIn(
+        tx,
+        lane,
+        this.teamRows(
+          lane.threadId,
+          `team-chat-run:${run.id}`,
           body,
-          sourceMessageId: reply?.id ?? run.sourceMessageId,
-        },
-      ]);
+          reply?.id ?? run.sourceMessageId,
+        ),
+      );
       return true;
     });
     return recorded ? lane : undefined;
@@ -1525,6 +1544,7 @@ function extractText(
       (block: { kind?: unknown; text?: unknown; pageId?: unknown; title?: unknown } | null) => {
         if (block?.kind === "text" && typeof block.text === "string")
           return [pageLinksAsTitles(block.text)];
+        if (block?.kind === "products") return productTextLines(block);
         if (options.asks && block?.kind === "ask") {
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];

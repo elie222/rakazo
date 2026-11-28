@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { toolStepsHistoryText } from "@rakazo/core";
+import { productTextLines, toolStepsHistoryText } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
 
 function objectBlocks(blocks: Prisma.JsonValue): MessageBlock[] {
@@ -43,7 +43,9 @@ export function historyReadText(blocks: Prisma.JsonValue): string {
   return objectBlocks(blocks)
     .flatMap((block) => {
       const steps = toolSteps(block);
-      return steps.length ? [toolStepsHistoryText(steps, { full: true })] : conversationText(block);
+      if (steps.length) return [toolStepsHistoryText(steps, { full: true })];
+      // Read only: the search index does not cover product cards.
+      return block.kind === "products" ? productTextLines(block) : conversationText(block);
     })
     .join("\n");
 }

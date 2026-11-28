@@ -33,6 +33,31 @@ function sql(mock: ReturnType<typeof db>["mock"], call = 0) {
   return mock.$queryRaw.mock.calls[call]![0] as Prisma.Sql;
 }
 describe("local history retrieval", () => {
+  it("reads the text of a products-only message by ID", async () => {
+    const { mock, prisma } = db();
+    mock.$queryRaw.mockResolvedValue([
+      {
+        ...row(4),
+        role: "bot",
+        blocks: [
+          {
+            kind: "products",
+            items: [
+              {
+                title: "Kettle",
+                price: "$32",
+                store: "Shop",
+                images: ["https://images.example.test/photo.png"],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(JSON.stringify(await readHistory(prisma, scope, { messageId: "message-4" }))).toContain(
+      "Kettle: $32 (Shop)",
+    );
+  });
   it.each([false, true])(
     "excludes per-bot waiting rows across search and read queries (cross-chat: %s)",
     async (crossChat) => {

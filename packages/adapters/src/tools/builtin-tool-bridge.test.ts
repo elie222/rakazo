@@ -75,10 +75,17 @@ describe("built-in tool bridge", () => {
     // the Space's shared memory too, and says what stays out of memory and how to make room
     // without abbreviating; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
-    // stretch is one routine; find_tool also finds apps and paid services.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_343);
+    // stretch is one routine; find_tool also finds apps and paid services, and its name index
+    // lists show_products.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_359);
     expect(deferred.map((tool) => tool.name)).toEqual(
-      expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
+      expect.arrayContaining([
+        "render_plot",
+        "show_products",
+        "create_space",
+        "generate_secret",
+        "scratchpad_add",
+      ]),
     );
   });
 
@@ -96,6 +103,7 @@ describe("built-in tool bridge", () => {
     const description = listed.find((tool) => tool.name === FIND_TOOL)!.description;
     for (const tool of deferred) expect(description).toContain(tool.name);
     expect(description).toContain("secrets:\n");
+    expect(description).toMatch(/media:\n {2}[^\n]*\bshow_products\b/);
     expect(description).not.toContain("inputSchema");
     expect(listed.some((tool) => tool.name === USE_TOOL)).toBe(true);
   });
@@ -111,6 +119,7 @@ describe("built-in tool bridge", () => {
 
     const names = async (query: string) =>
       (await find(deferred, { query })).tools.map((tool) => tool.name);
+    expect(await names("products")).toContain("show_products");
     expect(await names("chart")).toContain("render_plot");
     expect((await names("new space"))[0]).toBe("create_space");
     expect((await names("generate password"))[0]).toBe("generate_secret");

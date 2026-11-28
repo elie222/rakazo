@@ -27,6 +27,8 @@ vi.mock("react-native", async () => {
       onLongPress,
       numberOfLines,
       disabled,
+      accessibilityActions,
+      onAccessibilityAction,
       accessibilityState,
       accessibilityRole,
       accessibilityLabel,
@@ -38,6 +40,8 @@ vi.mock("react-native", async () => {
       onLongPress?: () => void;
       numberOfLines?: number;
       disabled?: boolean;
+      accessibilityActions?: readonly { name: string }[];
+      onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
       accessibilityState?: { expanded?: boolean; selected?: boolean };
       accessibilityRole?: string;
       accessibilityLabel?: string;
@@ -54,16 +58,51 @@ vi.mock("react-native", async () => {
           "aria-expanded": accessibilityState?.expanded,
           "aria-pressed": accessibilityState?.selected || undefined,
           disabled,
+          "data-actions": accessibilityActions?.map((action) => action.name).join(" "),
           role: accessibilityRole,
           "aria-label": accessibilityLabel,
           onClick: onPress,
-          onContextMenu: onLongPress,
+          // A View has no press handlers, so a long press on one does nothing.
+          onContextMenu: tag === "div" ? undefined : onLongPress,
+          // Stands in for an assistive-technology action: the key names the action.
+          onKeyDown:
+            onAccessibilityAction &&
+            ((event: KeyboardEvent) =>
+              onAccessibilityAction({ nativeEvent: { actionName: event.key } })),
         },
         children,
       );
     };
   return {
     Alert: { alert: vi.fn() },
+    I18nManager: { isRTL: false },
+    Image: ({ source, onError }: { source: { uri: string }; onError?: () => void }) =>
+      createElement("img", { src: source.uri, onError }),
+    ScrollView: ({
+      children,
+      horizontal,
+      snapToInterval,
+      decelerationRate,
+      showsHorizontalScrollIndicator,
+    }: {
+      children?: ReactNode;
+      horizontal?: boolean;
+      snapToInterval?: number;
+      decelerationRate?: string;
+      showsHorizontalScrollIndicator?: boolean;
+    }) =>
+      createElement(
+        "section",
+        {
+          "data-snap": JSON.stringify({
+            horizontal,
+            snapToInterval,
+            decelerationRate,
+            showsHorizontalScrollIndicator,
+          }),
+        },
+        children,
+      ),
     Appearance: { getColorScheme: () => "light", addChangeListener: () => ({ remove() {} }) },
     Linking: { openURL: vi.fn().mockResolvedValue(undefined) },
     Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
@@ -105,6 +144,7 @@ vi.mock("@rakazo/chat-ui/native", () => ({
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
   withBlockMentions: <T,>(blocks: T) => blocks,
   useNativeLinkConfirm: () => linkConfirm,
+  useLinkFavicon: () => ({ icon: null, unusable: () => undefined }),
 }));
 
 vi.mock("../messages/message-caption", () => ({
@@ -416,6 +456,143 @@ describe("thread cards", () => {
     expect(container.children).toHaveLength(1);
     expect(container.textContent).toBe("First\nSecond");
     expect(container.querySelectorAll("button")).toHaveLength(1);
+  });
+
+  it("swipes the product cards one at a time without a scroll bar", () => {
+    renderBlocks([
+      {
+        kind: "products",
+        items: [{ title: "Kettle", images: ["https://img.example.test/k.png"] }],
+      },
+    ]);
+    // A 393pt screen: cards are 60% of it, 236pt, with a 12pt gap.
+    expect(JSON.parse(container.querySelector("section")!.getAttribute("data-snap")!)).toEqual({
+      horizontal: true,
+      snapToInterval: 248,
+      decelerationRate: "fast",
+      showsHorizontalScrollIndicator: false,
+    });
+  });
+
+  it("shows every detail on a product card, including a zero rating", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          {
+            title: "Kettle",
+            href: "https://www.shop.example.test/kettle",
+            images: ["https://img.example.test/k.png"],
+            price: "$32",
+            badge: "Top rated",
+            rating: 0,
+            reviews: 0,
+          },
+        ],
+      },
+    ]);
+    const card = container.querySelector('[role="link"]')!;
+    for (const detail of ["Kettle", "Top rated", "★ 0", "(0)", "$32", "shop.example.test"])
+      expect(card.textContent).toContain(detail);
+    expect(card.querySelector('[aria-label="Rated 0 out of 5"]')).not.toBeNull();
+    expect(card.querySelector('[aria-label="0 reviews"]')).not.toBeNull();
+  });
+
+  it("tries the next photo when one fails, then the store's letter", () => {
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          {
+            title: "Kettle",
+            store: "Shop",
+            images: ["https://img.example.test/a.png", "https://img.example.test/b.png"],
+          },
+        ],
+      },
+    ]);
+    const photo = () => container.querySelector("img");
+    act(() => photo()!.dispatchEvent(new Event("error")));
+    expect(photo()?.getAttribute("src")).toBe("https://img.example.test/b.png");
+    act(() => photo()!.dispatchEvent(new Event("error")));
+    expect(photo()).toBeNull();
+    expect(container.querySelector("section")?.textContent).toMatch(/^SKettle/);
+  });
+
+  it("counts a single review in the singular", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    renderBlocks([
+      {
+        kind: "products",
+        items: [{ title: "Kettle", images: ["https://img.example.test/k.png"], reviews: 1 }],
+      },
+    ]);
+    expect(container.querySelector('[aria-label="1 review"]')).not.toBeNull();
+  });
+
+  it("offers the message actions on each product without hiding its link", () => {
+    const onLongPress = vi.fn();
+    const onAccessibilityAction = vi.fn();
+    renderBlocks(
+      [
+        {
+          kind: "products",
+          items: [
+            { title: "Kettle", images: ["https://img.example.test/k.png"] },
+            {
+              title: "Mug",
+              href: "https://shop.example.test/mug",
+              images: ["https://img.example.test/m.png"],
+            },
+          ],
+        },
+      ],
+      {
+        actionProps: {
+          onLongPress,
+          accessibilityActions: [{ name: "reply", label: "Reply" }],
+          onAccessibilityAction,
+        },
+      },
+    );
+    const products = [...container.querySelectorAll('[data-actions="reply"]')];
+    expect(products.map((product) => [product.getAttribute("role"), product.textContent])).toEqual([
+      [null, "Kettle"],
+      ["link", "MugSshop.example.test"],
+    ]);
+    act(() => {
+      for (const product of products)
+        product.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    });
+    expect(onLongPress).toHaveBeenCalledTimes(2);
+    act(() => {
+      for (const product of products)
+        product.dispatchEvent(new KeyboardEvent("keydown", { key: "reply", bubbles: true }));
+    });
+    expect(onAccessibilityAction.mock.calls).toEqual([
+      [{ nativeEvent: { actionName: "reply" } }],
+      [{ nativeEvent: { actionName: "reply" } }],
+    ]);
+  });
+
+  it("confirms a product link before opening it, wherever the card is pressed", () => {
+    const href = "https://shop.example.test/kettle";
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          { title: "Kettle", href, price: "$32", images: ["https://img.example.test/k.png"] },
+        ],
+      },
+    ]);
+    const price = [...container.querySelectorAll("span")].find(
+      (span) => span.textContent === "$32",
+    );
+    act(() => price!.click());
+    expect(linkConfirm).toHaveBeenCalledWith(href);
   });
 
   it("keeps cloud links accessible alongside text", () => {

@@ -6,6 +6,7 @@ import {
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
+  isPeerReplyBlock,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -146,18 +147,14 @@ async function withoutPeerRunMessages<
       return blocks.some(isBackgroundInputBlock);
     }
     if (!peerRunIds.has(row.runId)) return true;
-    // Keep peer receipts (chips), ask cards, and the bot's text, chart, page or attachment reply.
+    // Keep peer receipts (chips), ask cards, and the bot's reply content.
     return blocks.some(
       (block) =>
         block.kind === "bot_message_sent" ||
         block.kind === "bot_message_received" ||
         block.kind === "ask" ||
-        block.kind === "text" ||
-        block.kind === "chart" ||
-        block.kind === "app" ||
-        block.kind === "file" ||
-        block.kind === "image" ||
-        block.kind === "page",
+        isPeerReplyBlock(block) ||
+        block.kind === "app",
     );
   });
 }
@@ -222,12 +219,8 @@ export function shouldForwardPeerThreadEvent(event: {
         (block.kind === "bot_message_received" ||
           block.kind === "bot_message_sent" ||
           block.kind === "ask" ||
-          block.kind === "text" ||
-          block.kind === "chart" ||
-          block.kind === "app" ||
-          block.kind === "file" ||
-          block.kind === "image" ||
-          block.kind === "page"),
+          isPeerReplyBlock(block) ||
+          block.kind === "app"),
     )
   );
 }

@@ -312,6 +312,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "reflect_memory",
   "remember",
   "render_plot",
+  "show_products",
   "request_secret",
   "save_memory",
   "save_page",
