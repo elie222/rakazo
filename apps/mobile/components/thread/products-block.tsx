@@ -8,7 +8,7 @@ import {
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
-import { isShopImageUrl } from "@rakazo/core";
+import { productStoreName } from "@rakazo/core";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -41,13 +41,12 @@ export function ProductsBlockView({
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();
-  // The bot writes the photo URL, which can carry chat text to its host, so only big stores' image
-  // servers load without the reader's choice.
+  // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
+  // reader's choice about web images.
   const loadRemote = useContext(RemoteImagesContext);
   const [, setRevision] = useState(0);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
-  const loads = (src: string) =>
-    !failed.has(src) && (isShopImageUrl(src) || remoteImageRenders(src, loadRemote, false));
+  const loads = (src: string) => !failed.has(src) && remoteImageRenders(src, loadRemote, false);
   // A card shows its first photo that loads, so only a card with none waits for the reader.
   const held = items.flatMap((item) =>
     item.images.some(loads) ? [] : item.images.filter((src) => !failed.has(src)),
@@ -162,14 +161,14 @@ function ProductCard({
             {item.price}
           </Text>
         )}
-        {storeName(item) && (
+        {productStoreName(item) && (
           <View style={styles.store}>
             <StoreMark item={item} size={20} radius={6} tokens={tokens} />
             <Text
               numberOfLines={1}
               style={[styles.detail, styles.shrink, { color: tokens.mutedForeground }]}
             >
-              {storeName(item)}
+              {productStoreName(item)}
             </Text>
           </View>
         )}
@@ -273,21 +272,11 @@ function StoreMark({
           style={[styles.letter, { fontSize: size / 2, color: tokens.mutedForeground }]}
           allowFontScaling={false}
         >
-          {Array.from(storeName(item) ?? item.title)[0]?.toUpperCase()}
+          {Array.from(productStoreName(item) ?? item.title)[0]?.toUpperCase()}
         </Text>
       )}
     </View>
   );
-}
-
-function storeName({ store, href }: ProductItem): string | undefined {
-  if (store) return store;
-  if (!href) return undefined;
-  try {
-    return new URL(href).hostname.replace(/^www\./, "");
-  } catch {
-    return undefined;
-  }
 }
 
 const styles = StyleSheet.create({

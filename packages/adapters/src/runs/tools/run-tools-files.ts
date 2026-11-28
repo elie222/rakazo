@@ -172,6 +172,28 @@ async function generateMedia(ctx: RunContext, call: ToolCall) {
   return call.finish(await callMediaTool(ctx, call));
 }
 
+/**
+ * A URL part as written and after each round of percent-decoding (repeated, up to a few rounds).
+ * A malformed escape stays as written without stopping the valid ones around it.
+ */
+function percentDecodings(value: string): string[] {
+  const forms = [value];
+  for (let round = 0; round < 3; round++) {
+    const next = forms[forms.length - 1]!.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run.replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
+          String.fromCharCode(Number.parseInt(hex, 16)),
+        );
+      }
+    });
+    if (next === forms[forms.length - 1]) break;
+    forms.push(next);
+  }
+  return forms;
+}
+
 const INVISIBLE_TEXT = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 
 /** Workspace files, attachments, plots and generated media. */
@@ -236,9 +258,13 @@ export const fileTools: ToolHandlers = {
     const redact = (value: string) => redactSecrets(stripDirectionalControls(value), secrets);
     const safeUrl = (raw: string | undefined) => {
       if (!raw || redact(raw) !== raw || !cloudAgentHttpsUrl(raw)) return undefined;
-      const href = new URL(raw).href;
-      // Normalization can expose a secret that wasn't present verbatim in the supplied URL.
-      return redact(href) === href ? href : undefined;
+      const url = new URL(raw);
+      // Normalization and percent-decoding can expose a secret that wasn't present verbatim in the
+      // supplied URL.
+      const parts = [url.href, url.host, url.pathname, url.search, url.hash];
+      return parts.flatMap(percentDecodings).every((part) => redact(part) === part)
+        ? url.href
+        : undefined;
     };
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;

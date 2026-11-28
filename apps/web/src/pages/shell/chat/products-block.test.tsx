@@ -101,11 +101,17 @@ it("holds photos from other hosts until Show photos, which loads the whole row",
   expect(container.textContent).not.toContain("Show photos");
 });
 
-it("loads photos from a store's own image host without asking", () => {
+it("holds a store's own image host photo like any other while web images are off", () => {
   const shop = "https://m.media-amazon.com/images/I/kettle.jpg";
   render([{ ...tumbler, images: [shop] }], false);
-  expect(container.querySelector("img")?.getAttribute("src")).toBe(shop);
-  expect(container.textContent).not.toContain("Show photos");
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("li")?.textContent).toMatch(/^T/);
+  expect(container.textContent).toContain("Show photos");
+});
+
+it("renders a card whose link is not a readable address", () => {
+  render([{ title: "Paper filters", images: [photo("paper")], href: "https://[bad" }]);
+  expect(container.querySelector("li")?.textContent).toContain("Paper filters");
 });
 
 it("loads every photo when web images are on, without sending the page address", () => {

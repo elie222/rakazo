@@ -1,3 +1,4 @@
+import type { ProductItem } from "@rakazo/contracts";
 import { ProductsBlock } from "@rakazo/contracts";
 import { stripDirectionalControls } from "./text-safety.js";
 
@@ -26,4 +27,10 @@ export function productTextLines(block: unknown, { links = true } = {}): string[
       `${title}${price ? `: ${price}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}`,
     ];
   });
+}
+
+/** The store a card names: the one the bot gave, else the link's host, or nothing if it has neither. */
+export function productStoreName({ store, href }: Pick<ProductItem, "store" | "href">) {
+  if (store) return store;
+  return href && URL.canParse(href) ? new URL(href).hostname.replace(/^www\./, "") : undefined;
 }

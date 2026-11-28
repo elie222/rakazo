@@ -2,6 +2,7 @@ import { SandboxFileTooLargeError, SandboxProviderAccountError } from "@rakazo/a
 import { productTextLines } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
+import type * as RunMessagesModule from "../assembly/run-messages.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { fileTools } from "./run-tools-files.js";
@@ -108,7 +109,7 @@ describe("read_file with a suspended computer", () => {
 });
 
 vi.mock("../assembly/run-messages.js", async (original) => ({
-  ...(await original<typeof import("../assembly/run-messages.js")>()),
+  ...(await original<typeof RunMessagesModule>()),
   publishMessage: vi.fn(),
 }));
 
@@ -222,6 +223,37 @@ describe("show_products", () => {
           images,
         },
       ],
+    });
+  });
+
+  it.each([
+    ["path", "https://shop.example.test/%73ynthetic-secret-value"],
+    ["query", "https://shop.example.test/p?q=synthetic%2Dsecret%2Dvalue"],
+    ["hash", "https://shop.example.test/p#synthetic-%73ecret-value"],
+    ["host", "https://synthetic-%73ecret-value.example.test/p"],
+    ["double encoding", "https://shop.example.test/%2573ynthetic-secret-value"],
+    ["a malformed escape beside it", "https://shop.example.test/%ZZ/%73ynthetic-secret-value"],
+    ["a truncated escape beside it", "https://shop.example.test/%7/p?q=%73ynthetic-secret-value"],
+  ])(
+    "leaves out a photo and a link that hold the secret percent-encoded in the %s",
+    async (_, url) => {
+      await show(
+        [{ title: "Mug", href: url, images: [url, ...images] }],
+        ["synthetic-secret-value"],
+      );
+      expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+        kind: "products",
+        items: [{ title: "Mug", images }],
+      });
+    },
+  );
+
+  it("keeps a URL with a malformed escape that holds no secret", async () => {
+    const href = "https://shop.example.test/100%/mug";
+    await show([{ title: "Mug", href, images }], ["synthetic-secret-value"]);
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: "Mug", href, images }],
     });
   });
 

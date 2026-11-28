@@ -527,7 +527,7 @@ describe("thread cards", () => {
     expect(container.querySelector("section")?.textContent).toMatch(/^SKettle/);
   });
 
-  it("holds product photos from other hosts until Show photos, but not a store's", () => {
+  it("holds every product photo, a store's own host included, until Show photos", () => {
     i18n.load("en", {});
     i18n.activate("en");
     const shop = "https://m.media-amazon.com/images/I/flask.jpg";
@@ -550,7 +550,8 @@ describe("thread cards", () => {
       ),
     );
     const photos = () => [...container.querySelectorAll("img")].map((image) => image.src);
-    expect(photos()).toEqual([shop]);
+    expect(photos()).toEqual([]);
+    expect(container.querySelector("section")?.textContent).toMatch(/^K/);
     const show = [...container.querySelectorAll("button")].filter(
       (button) => button.textContent === "Show photos",
     );
@@ -559,21 +560,19 @@ describe("thread cards", () => {
     expect(photos()).toEqual([...held, shop]);
     expect(container.textContent).not.toContain("Show photos");
 
-    // A card already showing a store's photo has nothing to reveal.
-    const mixed: MessageBlock = {
+    // Photos the reader already chose stay loaded; when one fails, the card's next photo waits.
+    const backups: MessageBlock = {
       kind: "products",
       items: [{ title: "Pot", images: [shop, "https://img.example.test/held-c.png"] }],
     };
     act(() =>
       root.render(
         <RemoteImagesContext.Provider value={false}>
-          <Bubble message={{ id: "message-2", role: "bot", blocks: [mixed] }} />
+          <Bubble message={{ id: "message-2", role: "bot", blocks: [backups] }} />
         </RemoteImagesContext.Provider>,
       ),
     );
     expect(photos()).toEqual([shop]);
-    expect(container.textContent).not.toContain("Show photos");
-    // Until that photo fails: then its backup waits for the reader.
     act(() => container.querySelector("img")!.dispatchEvent(new Event("error")));
     expect(photos()).toEqual([]);
     const backup = [...container.querySelectorAll("button")].find(

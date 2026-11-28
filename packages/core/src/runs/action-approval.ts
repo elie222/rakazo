@@ -426,12 +426,23 @@ function actionsOf(args: Record<string, unknown>): Record<string, unknown>[] {
     : [];
 }
 
+/** The http(s) addresses a show_products call writes into its photos and links. */
+function productLinks(args: Record<string, unknown>): string[] {
+  const items = Array.isArray(args.items) ? args.items : [];
+  return items
+    .flatMap((item: Record<string, unknown> | null) => [
+      item?.href,
+      ...(Array.isArray(item?.images) ? item.images : []),
+    ])
+    .filter((link): link is string => typeof link === "string" && HTTP_LINK.test(link.trim()));
+}
+
 /**
  * Whether a call on the bot's own computer could send something off it, and so goes to the approval
  * model in Auto once outside text entered the run (see isRunTainted): a shell command, which can
  * reach anything; a page opened, or typed or uploaded into, on a site the run was not given
  * (`pageSiteGiven`, see outboundSiteGate); desktop typing or key presses (which can paste), or an
- * app opened with a URI. Page clicks, pointer moves, scrolling and opening a file or app send
+ * app opened with a URI, or products shown with photo or store addresses. Page clicks, pointer moves, scrolling and opening a file or app send
  * nothing the bot chose. Like every taint check it only informs the review; Ask and Never ask treat
  * the call as they treat any other. The predicates are only checked for calls that could send
  * something.
@@ -473,6 +484,9 @@ function whatCouldSend(
         : undefined;
     case "launch_app":
       return String(args.uri ?? "").trim() ? "other" : undefined;
+    case "show_products":
+      // Readers load each photo from the address the bot wrote, and a link opens it.
+      return productLinks(args).length > 0 ? "other" : undefined;
     default:
       return undefined;
   }

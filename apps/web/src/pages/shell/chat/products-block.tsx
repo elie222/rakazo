@@ -8,7 +8,7 @@ import {
   useLinkPrompt,
 } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
-import { isShopImageUrl } from "@rakazo/core";
+import { productStoreName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
@@ -27,11 +27,11 @@ export function ProductsBlockView({ items }: { items: readonly ProductItem[] }) 
   const endArrow = useRef<HTMLButtonElement>(null);
   const refocus = useRef<RefObject<HTMLButtonElement | null>>(null);
   const [edges, setEdges] = useState<RowEdges>({ start: false, end: false, rtl: false });
-  // The bot writes the photo URL, which can carry chat text to its host, so only big stores' image
-  // servers load without the reader's choice.
+  // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
+  // reader's choice about web images.
   const loadRemote = useContext(RemoteImagesContext);
   const [, setRevision] = useState(0);
-  const loads = (src: string) => isShopImageUrl(src) || remoteImageRenders(src, loadRemote, false);
+  const loads = (src: string) => remoteImageRenders(src, loadRemote, false);
   const held = items.flatMap((item) => item.images).filter((src) => !loads(src));
   const measure = useCallback(() => {
     const element = row.current;
@@ -213,11 +213,11 @@ function ProductCard({ item, loads }: { item: ProductItem; loads: (src: string) 
               {item.price}
             </span>
           )}
-          {storeName(item) && (
+          {productStoreName(item) && (
             <span className="mt-auto flex min-w-0 items-center gap-2 pt-4 text-body text-muted-foreground">
               <StoreMark item={item} className="size-5 rounded-md text-caption" />
-              <span className="truncate" dir="auto" title={storeName(item)}>
-                {storeName(item)}
+              <span className="truncate" dir="auto" title={productStoreName(item)}>
+                {productStoreName(item)}
               </span>
             </span>
           )}
@@ -360,13 +360,9 @@ function StoreMark({ item, className }: { item: ProductItem; className: string }
         className,
       )}
     >
-      {Array.from(storeName(item) ?? item.title)[0]}
+      {Array.from(productStoreName(item) ?? item.title)[0]}
     </span>
   );
-}
-
-function storeName({ store, href }: ProductItem): string | undefined {
-  return store ?? (href ? new URL(href).hostname.replace(/^www\./, "") : undefined);
 }
 
 function directionSign(element: HTMLElement): number {

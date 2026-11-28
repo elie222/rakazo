@@ -50,8 +50,9 @@ import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { loadBotMessageContext } from "./bot-messages.js";
-import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
+import { MessagingSendError } from "./chat-sdk-surface.js";
 import { splitOutboundBody } from "./messaging-platforms.js";
+import { loadTeamChatReply, teamChatRows } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
@@ -206,6 +207,8 @@ export class MessagingDelivery {
   private platformFor(provider: string) {
     return this.deps.messaging.platforms().find((platform) => platform.provider === provider);
   }
+
+  private readonly platformOutbound = (provider: string) => this.platformFor(provider)?.outbound;
 
   /**
    * Records rows for one conversation in the caller's transaction. Under the conversation's
@@ -1214,37 +1217,6 @@ export class MessagingDelivery {
     }
   }
 
-  /** A team-thread reply as one row per platform-sized part, like the DM and group paths. */
-  private teamRows(
-    threadId: string,
-    key: string,
-    body: string,
-    sourceMessageId: string | null,
-  ): OutboundRow[] {
-    const outbound = this.platformFor(providerOfThreadId(threadId))?.outbound;
-    return splitOutboundBody(outbound, body).map((part, index) => ({
-      idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
-      kind: "team",
-      threadId,
-      body: part,
-      sourceMessageId,
-    }));
-  }
-
-  private async teamChatReply(runId: string) {
-    const rows = await this.deps.prisma.message.findMany({
-      where: { runId, role: "bot" },
-      orderBy: { seq: "asc" },
-      select: { id: true, blocks: true },
-    });
-    const reply = rows.pop();
-    if (!reply) return undefined;
-    const products = rows.flatMap((row) =>
-      storedMessageBlocks(row).filter((block) => block.kind === "products"),
-    );
-    return { id: reply.id, blocks: [...products, ...storedMessageBlocks(reply)] };
-  }
-
   /**
    * A team-chat run's answer, in the thread its message came from: the reply, silence when an
    * ambient run chose none, or a short failure notice. Taking the message from running to
@@ -1270,7 +1242,8 @@ export class MessagingDelivery {
         message.replyThreadId,
       ),
     };
-    const reply = run.status === "completed" ? await this.teamChatReply(run.id) : null;
+    const reply =
+      run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : null;
     const ambient = message.kind === "ambient";
     const body =
       run.status === "completed"
@@ -1287,7 +1260,8 @@ export class MessagingDelivery {
       await this.recordIn(
         tx,
         lane,
-        this.teamRows(
+        teamChatRows(
+          this.platformOutbound,
           lane.threadId,
           run.status === "completed"
             ? `external-message:${message.id}`
@@ -1319,7 +1293,8 @@ export class MessagingDelivery {
   ): Promise<OutboundLane | undefined> {
     const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
     if (!origin) return undefined;
-    const reply = run.status === "completed" ? await this.teamChatReply(run.id) : null;
+    const reply =
+      run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : null;
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
@@ -1337,7 +1312,8 @@ export class MessagingDelivery {
       await this.recordIn(
         tx,
         lane,
-        this.teamRows(
+        teamChatRows(
+          this.platformOutbound,
           lane.threadId,
           `team-chat-run:${run.id}`,
           body,
