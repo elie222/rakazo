@@ -201,10 +201,11 @@ postgres("feedback hourly limit under concurrency (PostgreSQL)", () => {
 
       settledEarly = secondSettledBeforeRelease;
       releaseHold.resolve();
+      await hold;
       results = await Promise.all([first, second]);
     } finally {
       releaseHold.resolve();
-      await hold.catch(() => undefined);
+      await Promise.allSettled([hold]);
     }
 
     expect(results[0]).toEqual({ sent: true, id: expect.any(String) });
