@@ -36,7 +36,14 @@ function KeepCallAwake() {
   return null;
 }
 
-export function CallCard({ showReturnBar = true }: { showReturnBar?: boolean }) {
+export function CallCard({
+  showReturnBar = true,
+  aboveTabBar = false,
+}: {
+  showReturnBar?: boolean;
+  /** The bar floats on top of a tab bar, so it needs no room for the home indicator. */
+  aboveTabBar?: boolean;
+}) {
   const call = useCallSession();
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -124,7 +131,7 @@ export function CallCard({ showReturnBar = true }: { showReturnBar?: boolean }) 
   return (
     <>
       {Platform.OS !== "android" || !serviceStarted ? <KeepCallAwake /> : null}
-      {minimized && showReturnBar ? <CallReturnBar /> : null}
+      {minimized && showReturnBar ? <CallReturnBar aboveTabBar={aboveTabBar} /> : null}
       <Modal
         visible={!minimized}
         animationType="slide"

@@ -14,7 +14,14 @@ import { NativeSymbol } from "../native/native-symbol";
  * tab bar's accessory, which is glass already, it is a row with the call's clock and End, and
  * beside a minimized tab bar ("inline") just the phone and the clock.
  */
-export function CallReturnBar({ inTabBar }: { inTabBar?: "regular" | "inline" }) {
+export function CallReturnBar({
+  inTabBar,
+  aboveTabBar = false,
+}: {
+  inTabBar?: "regular" | "inline";
+  /** Floating on top of a tab bar, without the home indicator's room below it. */
+  aboveTabBar?: boolean;
+}) {
   const call = useCallSession();
   const elapsed = useCallElapsed();
   const { t } = useLingui();
@@ -69,7 +76,7 @@ export function CallReturnBar({ inTabBar }: { inTabBar?: "regular" | "inline" })
       onPress={restoreCall}
       style={({ pressed }) => [
         styles.bar,
-        { backgroundColor: tokens.success, marginBottom: insets.bottom + 8 },
+        { backgroundColor: tokens.success, marginBottom: aboveTabBar ? 8 : insets.bottom + 8 },
         pressed && styles.pressed,
       ]}
     >
