@@ -638,6 +638,10 @@ describe("destroyBot", () => {
       currentTx.push("secret.deleteMany");
       return { count: 1 };
     });
+    const expireLeases = vi.fn(async () => {
+      currentTx.push("computerExecutionLease.updateMany");
+      return { count: 1 };
+    });
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
       outerOrder.push("$transaction");
       currentTx = [];
@@ -671,7 +675,10 @@ describe("destroyBot", () => {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: deleteSecrets,
         },
-        computerExecutionLease: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        computerExecutionLease: {
+          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+          updateMany: expireLeases,
+        },
         computer: {
           updateMany: vi.fn().mockResolvedValue({ count: 0 }),
           findMany: vi.fn().mockResolvedValue([]),
@@ -722,7 +729,12 @@ describe("destroyBot", () => {
       "run.updateManyAndReturn",
       "externalEffect.deleteMany",
       "secret.deleteMany",
+      "computerExecutionLease.updateMany",
     ]);
+    expect(expireLeases).toHaveBeenCalledWith({
+      where: { botId: "bot-1", runId: { in: ["run-1"] } },
+      data: { expiresAt: new Date(0) },
+    });
     expect(deleteEffects).toHaveBeenCalledWith({
       where: {
         runId: { in: ["run-1"] },

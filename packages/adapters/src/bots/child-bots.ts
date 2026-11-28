@@ -23,12 +23,10 @@ import {
   createRepos,
   createThreadMessageInTransaction,
   deletePageShareSecrets,
-  draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
   pageImageStorageKeys,
   recordComputerRunEnd,
-  runWithWarmContentKeys,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
@@ -52,6 +50,11 @@ import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { removePiBotSessions } from "../runtime/pi/pi-session.js";
 import { forgetPageShareSecrets } from "../secrets/vault/page-share-secrets.js";
 import { removeAgentHome, removeAgentHomeFolders } from "../storage/home.js";
+import {
+  archiveBotInTransaction,
+  cancelActiveRunsForDestroy,
+  releasedComputerLease,
+} from "./bot-run-cancellation.js";
 
 export function confirmSpawnedBotName(confirmName: string, botName: string) {
   if (confirmName !== botName) {
@@ -332,57 +335,10 @@ export async function archiveBot(
       select: { id: true },
     }),
   ]);
-  const cancelledRuns = await runWithWarmContentKeys(
-    deps.prisma,
-    bot.spaceId,
-    () =>
-      deps.prisma.$transaction(async (tx) => {
-        const now = new Date();
-        const runsToCancel = await tx.run.findMany({
-          where: activeRunsWhere,
-          select: { id: true, taskId: true, userId: true, spaceId: true },
-        });
-        const cancelled = await cancelRunsInTransaction(tx, runsToCancel, now);
-        // The routines that were on are marked, so restoring the bot turns the same ones back on.
-        await tx.routine.updateMany({
-          where: { botId: bot.id, active: true },
-          data: { resumeOnRestore: true },
-        });
-        await tx.routine.updateMany({
-          where: { botId: bot.id },
-          data: { active: false, nextRunAt: null },
-        });
-        // The asking run keeps its computer lease until it ends, so its heartbeat does not abort it.
-        await expireComputerExecutionLeases(tx, {
-          botId: bot.id,
-          ...(options?.keepRunId ? { runId: { not: options.keepRunId } } : {}),
-        });
-        // Archiving ends a person's control of the bot's screen, and the recording made under it.
-        const held = await tx.computer.findMany({
-          where: { controlBotId: bot.id, controlLeaseId: { not: null } },
-          select: { spaceId: true, controlLeaseId: true },
-        });
-        await tx.computer.updateMany({
-          where: { controlBotId: bot.id },
-          data: releasedComputerLease(),
-        });
-        for (const { spaceId, controlLeaseId } of held) {
-          await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
-        }
-        if (dedicated) {
-          await tx.computer.updateMany({
-            where: { id: dedicated.id, state: { notIn: ["running", "quarantined"] } },
-            data: { state: "stopped" },
-          });
-        }
-        await tx.bot.update({
-          where: { id: bot.id },
-          data: { archivedAt: bot.archivedAt ?? now, pinned: false },
-        });
-        return cancelled;
-      }),
-    { forReads: true, preload: activeRuns.length > 0 },
-  );
+  const cancelledRuns = await archiveBotInTransaction(deps.prisma, bot, dedicated?.id, {
+    keepRunId: options?.keepRunId,
+    preloadKeys: activeRuns.length > 0,
+  });
   // Activity leaves out archived bots' runs, and their routines are paused.
   await deps.events?.publishSpaceChange?.(bot.spaceId, "runs");
   await deps.events?.publishSpaceChange?.(bot.spaceId, "routines");
@@ -443,22 +399,7 @@ export async function destroyBot(
   if (runIds.length > 0) {
     // clearEndedRunState reads bot message blocks to deny open approval effects; warm keys
     // before locking runs and load any newly rotated key outside the transaction on a cache miss.
-    cancelledRunIds = await runWithWarmContentKeys(
-      deps.prisma,
-      bot.spaceId,
-      () =>
-        deps.prisma.$transaction(async (tx) => {
-          const cancelled = await tx.run.updateManyAndReturn({
-            where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
-            data: { status: "cancelled", completedAt: new Date() },
-            select: { id: true },
-          });
-          const ids = cancelled.map((run) => run.id);
-          await clearEndedRunState(tx, ids);
-          return ids;
-        }),
-      { forReads: true },
-    );
+    cancelledRunIds = await cancelActiveRunsForDestroy(deps.prisma, bot);
   }
   const jobCancelRunIds = [...new Set([...runIds, ...cancelledRunIds])];
   await Promise.allSettled([
@@ -816,16 +757,6 @@ async function removeStoredArtifacts(
 function archivedMemoryDirectory(name: string, botId: string) {
   const safeName = name.replace(/[\\/]/g, "-").trim() || "Bot";
   return `Archived bots/${safeName} (${botId})`;
-}
-
-function releasedComputerLease() {
-  return {
-    controlHolder: "none" as const,
-    controlLeaseId: null,
-    controlUserId: null,
-    controlLeaseExpiresAt: null,
-    controlBotId: null,
-  };
 }
 
 async function releaseTeamComputerScreen(
