@@ -40,6 +40,7 @@ describe("loadTurnContext", () => {
         },
         prisma: {
           message: { findMany: vi.fn(async () => []) },
+          steeringMessage: { findMany: vi.fn(async () => []) },
           scratchpadItem: {
             findMany: vi.fn(async () => [
               {
