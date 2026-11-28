@@ -105,6 +105,8 @@ describe("MCP app shell", () => {
     expect(MCP_APP_SHELL_HTML).toContain("<!--rakazo-app-boot-->");
     expect(MCP_APP_SHELL_HTML).toContain('sandbox="allow-scripts allow-forms"');
     expect(MCP_APP_SHELL_HTML).not.toContain("allow-same-origin");
+    // Follows the embedding frame's scheme, so a dark app sits on a see-through backdrop, not a light one.
+    expect(MCP_APP_SHELL_HTML).toContain('<meta name="color-scheme" content="light dark">');
   });
 });
 

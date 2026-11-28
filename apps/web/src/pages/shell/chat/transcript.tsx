@@ -753,6 +753,7 @@ export const Transcript = memo(function Transcript({
                           ? undefined
                           : message.blocks.some(
                                 (block) =>
+                                  block.kind === "app" ||
                                   block.kind === "ask" ||
                                   block.kind === "mcp_approval" ||
                                   block.kind === "tool_question",

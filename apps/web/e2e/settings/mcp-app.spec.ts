@@ -64,6 +64,14 @@ test("an MCP server's app shows its tool result in the chat", async ({ page }, t
           page.locator('iframe[title="Forecast"]').evaluate((frame) => frame.clientHeight),
         )
         .toBeGreaterThan(200);
+      // The card uses the whole message column, not a fixed-width box.
+      const widths = await page
+        .getByTestId("mcp-app")
+        .evaluate((card) => [
+          card.getBoundingClientRect().width,
+          card.closest('[data-testid="message-bubble-frame"]')?.getBoundingClientRect().width,
+        ]);
+      expect(widths[0]).toBeCloseTo(widths[1] ?? 0, 0);
       await expect(page.locator("body")).toHaveJSProperty("scrollWidth", viewport.width);
       await captureScreenshot(page, testInfo, `mcp-app-${theme}-${viewport.name}`);
     }
