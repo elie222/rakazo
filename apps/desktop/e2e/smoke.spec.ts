@@ -77,6 +77,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     return {
       computerKeys: desktop?.computer ? Object.keys(desktop.computer).sort() : [],
       deviceKeys: desktop?.device ? Object.keys(desktop.device).sort() : [],
+      proxyKeys: desktop?.proxy ? Object.keys(desktop.proxy).sort() : [],
       bridgeKeys: desktop ? Object.keys(desktop).sort() : [],
       windowKeys: desktop ? Object.keys(desktop.window).sort() : [],
       updateKeys: desktop ? Object.keys(desktop.update).sort() : [],
@@ -109,6 +110,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "oauth",
     "passkeys",
     "platform",
+    "proxy",
     "server",
     "settings",
     "update",
@@ -123,6 +125,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "revokeAccess",
   ]);
   expect(renderer.deviceKeys).toEqual(["setAllowed", "state"]);
+  expect(renderer.proxyKeys).toEqual(["setEnabled", "state"]);
   expect(renderer.windowKeys).toEqual(["close", "minimize", "state", "toggleMaximize"]);
   expect(renderer.updateKeys).toEqual(["check", "download", "install", "state"]);
   expect(renderer.badgeKeys).toEqual(["set"]);
