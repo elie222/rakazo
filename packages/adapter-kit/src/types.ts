@@ -364,6 +364,10 @@ export interface OutgoingDraftDescriptor {
   bccList?: "strings" | "people";
   /** The send's confirmation is bound to the exact message, so an edit must confirm again. */
   refreshConfirmation?: boolean;
+  /** A reply may omit the subject and recipients the thread already has. */
+  reply?: boolean;
+  /** Argument names for the message being answered. Shown read-only when present. */
+  replyContext?: { subject?: string; from?: string; id?: string };
 }
 
 /**

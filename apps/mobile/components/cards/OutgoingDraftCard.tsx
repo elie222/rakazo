@@ -73,6 +73,7 @@ export function OutgoingDraftCard({
             {block.detail}
           </Text>
         ) : null}
+        {draft.context ? <Text style={caption}>{t`In reply to ${draft.context}`}</Text> : null}
         {shown.kind === "email" ? (
           open && values.kind === "email" ? (
             <TextInput

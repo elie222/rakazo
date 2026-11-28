@@ -50,12 +50,15 @@ describe("prepareMailSend", () => {
     ).toBe(args);
   });
 
-  it("reads a hash nested in a text block and stops when confirmation fails", async () => {
+  it("reads a hash nested in a text block", () => {
     expect(
       confirmationHash({
         content: [{ type: "text", text: JSON.stringify({ confirmation_hash: "from-text" }) }],
       }),
     ).toBe("from-text");
+  });
+
+  it("stops when confirmation fails", async () => {
     const error = vi.spyOn(getLogger(), "error").mockImplementation(() => {});
     await expect(
       prepareMailSend(async () => ({}), "https://mcp.eu.nylas.com", "send_message", args, true),
@@ -65,6 +68,21 @@ describe("prepareMailSend", () => {
         async () => {
           throw new Error("down");
         },
+        "https://mcp.eu.nylas.com",
+        "send_message",
+        args,
+        true,
+      ),
+    ).rejects.toThrow("could not confirm the edited message");
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("stops when confirmation reports an error", async () => {
+    const error = vi.spyOn(getLogger(), "error").mockImplementation(() => {});
+    await expect(
+      prepareMailSend(
+        async () => ({ isError: true, structuredContent: { confirmation_hash: "fresh" } }),
         "https://mcp.eu.nylas.com",
         "send_message",
         args,

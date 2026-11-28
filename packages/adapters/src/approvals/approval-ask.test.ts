@@ -197,6 +197,61 @@ describe("buildApprovalAskBlock", () => {
     expect(withFile.detail).toContain("file.pdf");
   });
 
+  it("opens a Gmail reply card with the quoted sender and subject", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "GMAIL_REPLY_TO_THREAD",
+      {
+        thread_id: "thread-1",
+        message_body: "Thanks",
+        quoted_from: "Sam",
+        quoted_subject: "Invoice",
+      },
+      [],
+      {
+        allowOutgoingDraft: true,
+        outgoingDraft: {
+          kind: "email",
+          source: "Gmail",
+          keys: { to: "recipient_email", subject: "subject", body: "message_body", bcc: "bcc" },
+          reply: true,
+          replyContext: { from: "quoted_from", subject: "quoted_subject", id: "thread_id" },
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        context: "Sam, Invoice",
+        values: { kind: "email", to: "", subject: "", body: "Thanks", reply: true },
+      },
+    });
+  });
+
+  it("opens an Outlook reply card without a subject or recipient", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "OUTLOOK_REPLY_EMAIL",
+      { message_id: "msg-1", message: "Thanks" },
+      [],
+      {
+        allowOutgoingDraft: true,
+        outgoingDraft: {
+          kind: "email",
+          source: "Outlook",
+          keys: { to: "to_email", subject: "subject", body: "message", bcc: "bcc_emails" },
+          reply: true,
+          replyContext: { id: "message_id" },
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        context: "msg-1",
+        values: { kind: "email", to: "", subject: "", body: "Thanks", reply: true },
+      },
+    });
+  });
+
   it("opens the card for an Outlook send", () => {
     const block = buildApprovalAskBlock(
       "effect",

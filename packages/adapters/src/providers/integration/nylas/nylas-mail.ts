@@ -9,6 +9,7 @@ const NYLAS_SEND: OutgoingDraftDescriptor = {
   passthrough: ["confirmation_hash", "grant_id", "cc", "reply_to_message_id"],
   bccList: "people",
   refreshConfirmation: true,
+  replyContext: { id: "reply_to_message_id" },
 };
 
 function nylasHost(endpoint: string | null | undefined): boolean {
@@ -85,6 +86,8 @@ export async function refreshEditedConfirmation(
       message_request: message,
       ...(typeof args.grant_id === "string" ? { grant_id: args.grant_id } : {}),
     });
+    if (result && typeof result === "object" && (result as { isError?: unknown }).isError === true)
+      throw new Error(CONFIRM_FAILED);
     const hash = confirmationHash(result);
     if (!hash) throw new Error(CONFIRM_FAILED);
     return { ...args, confirmation_hash: hash };

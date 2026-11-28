@@ -67,6 +67,11 @@ export function OutgoingDraftCard({
           </p>
         ) : null}
         <fieldset disabled={answer.pending} className="mt-4 min-w-0">
+          {draft.context ? (
+            <p className="mb-1 break-words text-body-sm text-muted-foreground">
+              {t`In reply to ${draft.context}`}
+            </p>
+          ) : null}
           {shown.kind === "email" ? (
             open && values.kind === "email" ? (
               <Input

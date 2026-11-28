@@ -34,12 +34,12 @@ function reviewedMatches(original: Record<string, unknown>, draft: OutgoingDraft
   const values = draft.values;
   const toMissing = values.to === "" && !Object.hasOwn(original, draft.keys.to);
   if (!toMissing && !sameAddress(original[draft.keys.to], values.to)) return false;
-  if (
-    values.kind === "email" &&
-    draft.keys.subject &&
-    original[draft.keys.subject] !== values.subject
-  )
-    return false;
+  if (values.kind === "email" && draft.keys.subject) {
+    const current = original[draft.keys.subject];
+    if (current === undefined) {
+      if (values.subject !== "") return false;
+    } else if (current !== values.subject) return false;
+  }
   const bodyOmitted = values.kind === "email" && !Object.hasOwn(original, draft.keys.body);
   if (bodyOmitted) {
     if (values.body !== "") return false;
@@ -70,7 +70,10 @@ function applyDraft(
       original[draft.keys.to],
     );
   if (bodyWasOmitted && values.body === "") delete updated[draft.keys.body];
-  if (values.kind === "email" && draft.keys.subject) updated[draft.keys.subject] = values.subject;
+  if (values.kind === "email" && draft.keys.subject) {
+    const omitted = !Object.hasOwn(original, draft.keys.subject);
+    if (!(omitted && values.subject === "")) updated[draft.keys.subject] = values.subject;
+  }
   if (values.kind === "email" && draft.keys.bcc) {
     const line = values.bcc ?? "";
     if (line.trim() === "") delete updated[draft.keys.bcc];

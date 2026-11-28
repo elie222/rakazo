@@ -190,6 +190,35 @@ describe("editOutgoingDraft", () => {
     ).toEqual(request);
   });
 
+  it("leaves an omitted reply subject out until the owner writes one", () => {
+    const card = {
+      ...draft,
+      keys: { to: "to", subject: "subject", body: "body" },
+      values: { kind: "email" as const, to: "", subject: "", body: "Thanks", reply: true as const },
+    };
+    const request = { body: "Thanks" };
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(card.values))?.request,
+    ).toEqual(request);
+    expect(
+      editOutgoingDraft(
+        { id: "effect", request },
+        card,
+        outgoingDraftAnswer({ ...card.values, subject: "Hello" }),
+      )?.request,
+    ).toEqual({ ...request, subject: "Hello" });
+  });
+
+  it("rejects an address line with an empty entry", () => {
+    expect(
+      editOutgoingDraft(
+        { id: "effect", request: args },
+        draft,
+        outgoingDraftAnswer({ ...values, to: "a@example.com,,b@example.com" }),
+      ),
+    ).toBeUndefined();
+  });
+
   it("rejects an unreviewed request, invalid destination or extra arguments", () => {
     const effect = { id: "effect", request: args };
     expect(editOutgoingDraft(effect, draft, "allow")).toBeUndefined();

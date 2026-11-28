@@ -2,14 +2,12 @@ import { z } from "zod";
 
 const oneEmail = z.email().max(254);
 
-/** One address, or several separated by commas. Empty is only valid for BCC. */
+/** One address, or several separated by commas. A blank line is only valid for BCC. */
 function addressLine(value: string, allowEmpty: boolean): boolean {
-  const parts = value
+  if (value.trim() === "") return allowEmpty;
+  return value
     .split(",")
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
-  if (parts.length === 0) return allowEmpty;
-  return parts.every((part) => oneEmail.safeParse(part).success);
+    .every((part) => part.trim().length > 0 && oneEmail.safeParse(part.trim()).success);
 }
 
 export const OutgoingDraftValues = z.discriminatedUnion("kind", [
@@ -30,12 +28,14 @@ export const OutgoingDraftValues = z.discriminatedUnion("kind", [
         .max(998)
         .regex(/^[^\r\n]*$/),
       body: z.string().max(16_000),
+      /** A reply may take its subject and recipients from the thread. */
+      reply: z.literal(true).optional(),
     })
-    .refine(
-      ({ to, bcc, subject, body }) =>
-        (addressLine(to, false) || addressLine(bcc ?? "", false)) &&
-        (subject.trim().length > 0 || body.trim().length > 0),
-    ),
+    .refine(({ to, bcc, subject, body, reply }) => {
+      const content = subject.trim().length > 0 || body.trim().length > 0;
+      const recipient = addressLine(to, false) || addressLine(bcc ?? "", false);
+      return reply ? content : recipient && content;
+    }),
   z.strictObject({
     kind: z.literal("message"),
     // The connector owns its destination format. A review card takes one bounded, visible line.
@@ -71,6 +71,8 @@ export const OutgoingDraft = z.object({
   bccList: addressShape.optional(),
   /** An edit must confirm the message again before it can send. */
   refreshConfirmation: z.boolean().optional(),
+  /** Who and which message a reply answers, when the send already names them. */
+  context: z.string().max(998).optional(),
   batch: z
     .object({
       items: argumentKey,
@@ -173,7 +175,7 @@ export function writeEmailLine(
     .filter((part) => part.length > 0);
   if (shape === "people") return emails.map((email) => personFor(email, original));
   if (shape === "strings") return emails;
-  return emails.length === 1 ? emails[0] : line;
+  return emails.join(", ");
 }
 
 function personFor(email: string, original: unknown): unknown {

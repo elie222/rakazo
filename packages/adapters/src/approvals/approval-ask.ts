@@ -585,6 +585,7 @@ function hiddenDraftDetail(
   secrets: string[],
 ): string | undefined {
   const lines: string[] = [];
+  const later: string[] = [];
   let emailArgs = args;
   const batch = draft.batch;
   if (batch) {
@@ -605,11 +606,9 @@ function hiddenDraftDetail(
               ? (nested as Record<string, unknown>)
               : {};
           const { first, last } = argumentLines(nestedArgs, secrets);
-          lines.push(
-            [readableToolName(typeof action === "string" ? action : "Action"), ...first, ...last]
-              .filter((line) => line.length > 0)
-              .join("\n"),
-          );
+          const name = readableToolName(typeof action === "string" ? action : "Action");
+          lines.push(name, ...first);
+          later.push(...last.map((line) => `${name} ${line}`));
         }
       }
     }
@@ -625,9 +624,10 @@ function hiddenDraftDetail(
       Object.entries(reviewed as Record<string, unknown>).filter(([key]) => !shown.has(key)),
     );
     const { first, last } = argumentLines(hidden, secrets);
-    lines.push(...first, ...last);
+    lines.push(...first);
+    later.push(...last);
   }
-  const text = lines.filter((line) => line.length > 0).join("\n");
+  const text = [...lines, ...later].filter((line) => line.length > 0).join("\n");
   return text.length > 0 ? text : undefined;
 }
 
@@ -668,19 +668,32 @@ function previewDraftFields(
     )
   )
     return undefined;
+  const replying =
+    descriptor.reply === true ||
+    Boolean(descriptor.replyContext?.id && Object.hasOwn(args, descriptor.replyContext.id));
+  const context = replyContextLine(descriptor.replyContext, args);
   const to = Object.hasOwn(args, keys.to) ? emailLine(args[keys.to]) : "";
   const bccKey = keys.bcc;
   const bcc = bccKey && Object.hasOwn(args, bccKey) ? emailLine(args[bccKey]) : "";
   if (to === undefined || bcc === undefined) return undefined;
+  const subject = keys.subject
+    ? typeof args[keys.subject] === "string"
+      ? args[keys.subject]
+      : replying
+        ? ""
+        : undefined
+    : undefined;
   const values = {
     kind,
     to,
     ...(bccKey ? { bcc } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
-    ...(keys.subject ? { subject: args[keys.subject] } : {}),
+    ...(typeof subject === "string" ? { subject } : {}),
+    ...(replying && kind === "email" ? { reply: true as const } : {}),
   };
   // A redacted preview must never stand in for the exact message the person reviews.
   if (
+    (context && context !== redactSecrets(context, secrets)) ||
     Object.values(values).some(
       (value) => typeof value === "string" && value !== redactSecrets(value, secrets),
     )
@@ -695,5 +708,18 @@ function previewDraftFields(
     ...(toList && toList !== "text" ? { toList } : {}),
     ...(bccList && bccList !== "text" ? { bccList } : {}),
     ...(descriptor.refreshConfirmation ? { refreshConfirmation: true } : {}),
+    ...(context ? { context } : {}),
   }).data;
+}
+
+function replyContextLine(
+  context: { subject?: string; from?: string; id?: string } | undefined,
+  args: Record<string, unknown>,
+): string | undefined {
+  if (!context) return undefined;
+  const text = (key: string | undefined) =>
+    key && typeof args[key] === "string" ? args[key].trim() : "";
+  const quoted = [text(context.from), text(context.subject)].filter(Boolean).join(", ");
+  const line = quoted || text(context.id);
+  return line ? line.slice(0, 998) : undefined;
 }

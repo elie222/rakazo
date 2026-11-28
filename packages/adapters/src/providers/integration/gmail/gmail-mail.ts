@@ -1,6 +1,5 @@
 import type { OutgoingDraftDescriptor } from "@rakazo/adapter-kit";
-
-const SEND = /^(send_message|send_mail|send_email|reply|reply_all|reply_message)$/;
+import { MAIL_SEND_TOOL, mailEndpointHost } from "../../../integrations/mail-send.js";
 
 const GMAIL_SEND: OutgoingDraftDescriptor = {
   kind: "email",
@@ -12,8 +11,7 @@ const GMAIL_SEND: OutgoingDraftDescriptor = {
 };
 
 function gmailHost(endpoint: string | null | undefined): boolean {
-  if (!endpoint || !URL.canParse(endpoint)) return false;
-  const host = new URL(endpoint).host;
+  const host = mailEndpointHost(endpoint);
   return host === "gmailmcp.googleapis.com" || host.endsWith(".gmail.googleapis.com");
 }
 
@@ -22,5 +20,8 @@ export function gmailOutgoingDraft(
   toolName: string,
   endpoint: string | null | undefined,
 ): OutgoingDraftDescriptor | undefined {
-  return gmailHost(endpoint) && SEND.test(toolName) ? GMAIL_SEND : undefined;
+  if (!gmailHost(endpoint) || !MAIL_SEND_TOOL.test(toolName)) return undefined;
+  return /^reply(?:_all|_message)?$/.test(toolName)
+    ? { ...GMAIL_SEND, reply: true, replyContext: { id: "replyThreadId" } }
+    : GMAIL_SEND;
 }

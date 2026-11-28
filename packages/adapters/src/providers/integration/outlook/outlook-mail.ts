@@ -1,6 +1,5 @@
 import type { OutgoingDraftDescriptor } from "@rakazo/adapter-kit";
-
-const SEND = /^(send_message|send_mail|send_email|reply|reply_all|reply_message)$/;
+import { MAIL_SEND_TOOL, mailEndpointHost } from "../../../integrations/mail-send.js";
 
 const OUTLOOK_SEND: OutgoingDraftDescriptor = {
   kind: "email",
@@ -12,8 +11,7 @@ const OUTLOOK_SEND: OutgoingDraftDescriptor = {
 };
 
 function outlookHost(endpoint: string | null | undefined): boolean {
-  if (!endpoint || !URL.canParse(endpoint)) return false;
-  const host = new URL(endpoint).host;
+  const host = mailEndpointHost(endpoint);
   return (
     host === "graph.microsoft.com" ||
     host === "outlook.office.com" ||
@@ -28,5 +26,8 @@ export function outlookOutgoingDraft(
   toolName: string,
   endpoint: string | null | undefined,
 ): OutgoingDraftDescriptor | undefined {
-  return outlookHost(endpoint) && SEND.test(toolName) ? OUTLOOK_SEND : undefined;
+  if (!outlookHost(endpoint) || !MAIL_SEND_TOOL.test(toolName)) return undefined;
+  return /^reply(?:_all|_message)?$/.test(toolName)
+    ? { ...OUTLOOK_SEND, reply: true, replyContext: { id: "replyToMessageId" } }
+    : OUTLOOK_SEND;
 }
