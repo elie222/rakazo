@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { isRecord } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { createRowId } from "../database/row-id.js";
@@ -206,6 +207,41 @@ export function contentEncryptionOf(prisma: unknown): ContentEncryption | undefi
 /** Longer than the longest of these transactions, lock wait included, may stay open. */
 const KEYS_OUTLAST_TRANSACTION_MS = 30_000;
 
+export interface WarmContentKeys {
+  readonly byId: Map<string, DataKey>;
+  readonly currentBySpace: Map<string, DataKey>;
+}
+
+const COLD_KEY_IO_GUARD = new AsyncLocalStorage<WarmContentKeys>();
+
+/**
+ * Thrown inside a transaction wrapped with `runWithoutColdKeyIo` when opening or sealing a row
+ * would require unwrapping or creating a Space key from the key manager, so the transaction rolls
+ * back immediately and the caller warms those keys outside the transaction before retrying.
+ */
+export class ColdContentKeyError extends Error {
+  constructor(
+    readonly keyIds: readonly string[],
+    readonly spaceId?: string,
+  ) {
+    super("Content key must be loaded outside the transaction");
+    this.name = "ColdContentKeyError";
+  }
+}
+
+/**
+ * Runs a callback with cache-only key lookups inside `withContentEncryption`: keys retained in
+ * `warm` or already cached in the ring are used synchronously with no KMS or key-store I/O, and
+ * any missing key throws `ColdContentKeyError` so a transaction can roll back and load it outside
+ * its timeout budget.
+ */
+export function runWithoutColdKeyIo<T>(
+  action: () => Promise<T>,
+  warm: WarmContentKeys = { byId: new Map(), currentBySpace: new Map() },
+): Promise<T> {
+  return COLD_KEY_IO_GUARD.run(warm, action);
+}
+
 /**
  * Loads a Space's content keys before a transaction seals or decrypts its rows, so the transaction
  * does not wait on the key store or, for keys no longer in memory, the key manager. A Space
@@ -225,6 +261,43 @@ export async function loadSpaceContentKeys(
       "load a Space's content keys",
       ring.preload(spaceId, KEYS_OUTLAST_TRANSACTION_MS, { refresh: options?.forReads }),
     );
+}
+
+/**
+ * Warms a Space's content keys and runs a transaction callback with cache-only key lookups.
+ * If another process rotates a key or a cached key is evicted before the transaction opens or
+ * seals a row, `ColdContentKeyError` rolls back the transaction, loads only the missing keys
+ * outside the transaction, retains them across retries, and retries the callback.
+ */
+export async function runWithWarmContentKeys<T>(
+  prisma: unknown,
+  spaceId: string,
+  action: () => Promise<T>,
+  options?: { forReads?: boolean },
+): Promise<T> {
+  await loadSpaceContentKeys(prisma, spaceId, options);
+  const ring = contentEncryptionOf(prisma)?.ring;
+  if (!ring) return action();
+  const warm: WarmContentKeys = { byId: new Map(), currentBySpace: new Map() };
+  for (;;) {
+    try {
+      return await runWithoutColdKeyIo(action, warm);
+    } catch (error) {
+      if (!(error instanceof ColdContentKeyError)) throw error;
+      const missingKeyIds = error.keyIds.filter((id) => !warm.byId.has(id));
+      const missingSpace = Boolean(error.spaceId && !warm.currentBySpace.has(error.spaceId));
+      if (!missingKeyIds.length && !missingSpace) throw error;
+      if (missingKeyIds.length) {
+        const loaded = await Promise.all(missingKeyIds.map((id) => ring.byId(id)));
+        for (const key of loaded) warm.byId.set(key.id, key);
+      }
+      if (missingSpace && error.spaceId) {
+        const key = await ring.current(error.spaceId);
+        warm.byId.set(key.id, key);
+        warm.currentBySpace.set(key.spaceId, key);
+      }
+    }
+  }
 }
 
 /**
@@ -376,9 +449,20 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
   async function open(pending: Pending[]) {
     const encrypted = pending.filter((entry) => keyIdsOf(entry).length);
     const ids = [...new Set(encrypted.flatMap(keyIdsOf))];
-    const keys = new Map(
-      await Promise.all(ids.map(async (id) => [id, await ring.byId(id)] as const)),
-    );
+    const warm = COLD_KEY_IO_GUARD.getStore();
+    let keys: Map<string, DataKey>;
+    if (warm) {
+      keys = new Map();
+      const cold: string[] = [];
+      for (const id of ids) {
+        const cached = warm.byId.get(id) ?? ring.cachedKey(id);
+        if (cached) keys.set(id, cached);
+        else cold.push(id);
+      }
+      if (cold.length) throw new ColdContentKeyError(cold);
+    } else {
+      keys = new Map(await Promise.all(ids.map(async (id) => [id, await ring.byId(id)] as const)));
+    }
     for (const { row, spec } of encrypted) {
       const rowKeyIds = keyIdsOf({ row, spec });
       const owner = row[ownerOf(spec)];
@@ -411,7 +495,16 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
   async function seal(spec: ModelSpec, data: RecordValue, rowId: string, context: RowContext) {
     const fields = Object.keys(spec.fields).filter((field) => writable(data[field]));
     if (!fields.length) return data;
-    const key: DataKey = await ring.current(context.spaceId);
+    const warm = COLD_KEY_IO_GUARD.getStore();
+    let key: DataKey;
+    if (warm) {
+      const cached =
+        warm.currentBySpace.get(context.spaceId) ?? ring.cachedCurrent(context.spaceId);
+      if (!cached) throw new ColdContentKeyError([], context.spaceId);
+      key = cached;
+    } else {
+      key = await ring.current(context.spaceId);
+    }
     const next = { ...data };
     const words: string[] = [];
     const strings: string[] = [];

@@ -5,8 +5,10 @@ import { Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../database/client.js";
 import {
+  ColdContentKeyError,
   contentEncryptionOf,
   loadSpaceContentKeys,
+  runWithWarmContentKeys,
   withContentEncryption,
 } from "./content-encryption.js";
 import type { SpaceKeyRecord, SpaceKeyStore } from "./content-keys.js";
@@ -372,6 +374,130 @@ describe("loadSpaceContentKeys", () => {
     expect(unwrap).toHaveBeenCalledTimes(2);
     await expect(ring.byId("key-2")).resolves.toMatchObject({ id: "key-2", version: 2 });
     expect(unwrap).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not join a stale in-flight preload when refreshing for reads after key rotation", async () => {
+    const provider = new LocalKeyProvider([{ id: "a", key: randomBytes(32) }]);
+    const v1 = {
+      id: "key-1",
+      spaceId: "s",
+      version: 1,
+      ...(await provider.wrap(randomBytes(32), { spaceId: "s", version: 1 })),
+    };
+    const v2 = {
+      id: "key-2",
+      spaceId: "s",
+      version: 2,
+      ...(await provider.wrap(randomBytes(32), { spaceId: "s", version: 2 })),
+    };
+    const firstScan = deferred<SpaceKeyRecord[]>();
+    let scans = 0;
+    const unwrap = vi.spyOn(provider, "unwrap");
+    const ring = new ContentKeyRing(provider, {
+      ...store,
+      forSpace: async (spaceId) => {
+        if (spaceId !== "s") return [];
+        scans += 1;
+        return scans === 1 ? firstScan.promise : [v1, v2];
+      },
+    });
+    const client = withContentEncryption(new PrismaClient({ adapter: new PrismaPg(pool) }), ring);
+
+    const staleWriteWarmup = loadSpaceContentKeys(client, "s");
+    // Another process rotates to v2 while the first preload's scan is still in flight.
+    const readRefresh = loadSpaceContentKeys(client, "s", { forReads: true });
+    await readRefresh;
+    firstScan.resolve([v1]);
+    await staleWriteWarmup;
+
+    expect(scans).toBe(2);
+    expect(unwrap).toHaveBeenCalledTimes(2);
+    await expect(ring.byId("key-2")).resolves.toMatchObject({ id: "key-2", version: 2 });
+    expect(unwrap).toHaveBeenCalledTimes(2);
+  });
+
+  it("rolls back and warms newly rotated keys outside the transaction in runWithWarmContentKeys", async () => {
+    const provider = new LocalKeyProvider([{ id: "a", key: randomBytes(32) }]);
+    const v1 = {
+      id: "key-1",
+      spaceId: "s",
+      version: 1,
+      ...(await provider.wrap(randomBytes(32), { spaceId: "s", version: 1 })),
+    };
+    const v2 = {
+      id: "key-2",
+      spaceId: "s",
+      version: 2,
+      ...(await provider.wrap(randomBytes(32), { spaceId: "s", version: 2 })),
+    };
+    let stored = [v1];
+    const allById = new Map([
+      [v1.id, v1],
+      [v2.id, v2],
+    ]);
+    let inTransaction = false;
+    let unwrapsInTransaction = 0;
+    const rawUnwrap = provider.unwrap.bind(provider);
+    const unwrap = vi.spyOn(provider, "unwrap").mockImplementation(async (record, context) => {
+      if (inTransaction) unwrapsInTransaction += 1;
+      return rawUnwrap(record, context);
+    });
+    const ring = new ContentKeyRing(
+      provider,
+      {
+        ...store,
+        forSpace: async (spaceId) => (spaceId === "s" ? stored : []),
+        byId: async (id) => allById.get(id),
+        rowContext: async () => ({ spaceId: "s", owner: "thread-1" }),
+      },
+      { encryptWrites: false },
+    );
+    const client = withContentEncryption(new PrismaClient({ adapter: new PrismaPg(pool) }), ring);
+    const encryption = contentEncryptionOf(client)!;
+
+    // Seal a message row with v2 (created on another process after initial warmup).
+    const otherRing = new ContentKeyRing(provider, {
+      ...store,
+      forSpace: async () => [v1, v2],
+      byId: async (id) => allById.get(id),
+      rowContext: async () => ({ spaceId: "s", owner: "thread-1" }),
+    });
+    const otherClient = withContentEncryption(
+      new PrismaClient({ adapter: new PrismaPg(pool) }),
+      otherRing,
+    );
+    const sealed = await contentEncryptionOf(otherClient)!.sealRow("Message", {
+      id: "msg-1",
+      threadId: "thread-1",
+      spaceId: "s",
+      blocks: [{ kind: "text", text: "secret approval" }],
+    });
+    unwrap.mockClear();
+
+    let attempts = 0;
+    const opened = await runWithWarmContentKeys(
+      client,
+      "s",
+      async () => {
+        attempts += 1;
+        // Another process rotates and writes msg-1 with v2 after warmup finished.
+        stored = [v1, v2];
+        inTransaction = true;
+        try {
+          return await encryption.openRows("Message", [structuredClone(sealed)]);
+        } finally {
+          inTransaction = false;
+        }
+      },
+      { forReads: true },
+    );
+
+    expect(attempts).toBe(2);
+    expect(unwrapsInTransaction).toBe(0);
+    expect(unwrap).toHaveBeenCalledTimes(2);
+    expect(opened[0]?.blocks).toEqual([{ kind: "text", text: "secret approval" }]);
+    // Ensure the ColdContentKeyError class is exported and typed cleanly.
+    expect(new ColdContentKeyError(["key-2"]).keyIds).toEqual(["key-2"]);
   });
 
   it("does nothing for clients without content encryption", async () => {

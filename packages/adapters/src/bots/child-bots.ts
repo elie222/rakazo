@@ -26,9 +26,9 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
-  loadSpaceContentKeys,
   pageImageStorageKeys,
   recordComputerRunEnd,
+  runWithWarmContentKeys,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
@@ -331,50 +331,54 @@ export async function archiveBot(
       select: { id: true },
     }),
   ]);
-  if (activeRuns.length > 0) {
-    await loadSpaceContentKeys(deps.prisma, bot.spaceId, { forReads: true });
-  }
-  const now = new Date();
-  const cancelledRuns = await deps.prisma.$transaction(async (tx) => {
-    const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
-    // The routines that were on are marked, so restoring the bot turns the same ones back on.
-    await tx.routine.updateMany({
-      where: { botId: bot.id, active: true },
-      data: { resumeOnRestore: true },
-    });
-    await tx.routine.updateMany({
-      where: { botId: bot.id },
-      data: { active: false, nextRunAt: null },
-    });
-    // The asking run keeps its computer lease until it ends, so its heartbeat does not abort it.
-    await expireComputerExecutionLeases(tx, {
-      botId: bot.id,
-      ...(options?.keepRunId ? { runId: { not: options.keepRunId } } : {}),
-    });
-    // Archiving ends a person's control of the bot's screen, and the recording made under it.
-    const held = await tx.computer.findMany({
-      where: { controlBotId: bot.id, controlLeaseId: { not: null } },
-      select: { spaceId: true, controlLeaseId: true },
-    });
-    await tx.computer.updateMany({
-      where: { controlBotId: bot.id },
-      data: releasedComputerLease(),
-    });
-    for (const { spaceId, controlLeaseId } of held) {
-      await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
-    }
-    if (dedicated) {
-      await tx.computer.updateMany({
-        where: { id: dedicated.id, state: { notIn: ["running", "quarantined"] } },
-        data: { state: "stopped" },
+  const runArchiveTransaction = () =>
+    deps.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
+      // The routines that were on are marked, so restoring the bot turns the same ones back on.
+      await tx.routine.updateMany({
+        where: { botId: bot.id, active: true },
+        data: { resumeOnRestore: true },
       });
-    }
-    await tx.bot.update({
-      where: { id: bot.id },
-      data: { archivedAt: bot.archivedAt ?? now, pinned: false },
+      await tx.routine.updateMany({
+        where: { botId: bot.id },
+        data: { active: false, nextRunAt: null },
+      });
+      // The asking run keeps its computer lease until it ends, so its heartbeat does not abort it.
+      await expireComputerExecutionLeases(tx, {
+        botId: bot.id,
+        ...(options?.keepRunId ? { runId: { not: options.keepRunId } } : {}),
+      });
+      // Archiving ends a person's control of the bot's screen, and the recording made under it.
+      const held = await tx.computer.findMany({
+        where: { controlBotId: bot.id, controlLeaseId: { not: null } },
+        select: { spaceId: true, controlLeaseId: true },
+      });
+      await tx.computer.updateMany({
+        where: { controlBotId: bot.id },
+        data: releasedComputerLease(),
+      });
+      for (const { spaceId, controlLeaseId } of held) {
+        await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
+      }
+      if (dedicated) {
+        await tx.computer.updateMany({
+          where: { id: dedicated.id, state: { notIn: ["running", "quarantined"] } },
+          data: { state: "stopped" },
+        });
+      }
+      await tx.bot.update({
+        where: { id: bot.id },
+        data: { archivedAt: bot.archivedAt ?? now, pinned: false },
+      });
+      return cancelled;
     });
-    return cancelled;
-  });
+  const cancelledRuns =
+    activeRuns.length > 0
+      ? await runWithWarmContentKeys(deps.prisma, bot.spaceId, runArchiveTransaction, {
+          forReads: true,
+        })
+      : await runArchiveTransaction();
   // Activity leaves out archived bots' runs, and their routines are paused.
   await deps.events?.publishSpaceChange?.(bot.spaceId, "runs");
   await deps.events?.publishSpaceChange?.(bot.spaceId, "routines");
@@ -434,18 +438,23 @@ export async function destroyBot(
   let cancelledRunIds: string[] = [];
   if (runIds.length > 0) {
     // clearEndedRunState reads bot message blocks to deny open approval effects; warm keys
-    // before locking runs so a cold KMS unwrap never exhausts Prisma's transaction timeout.
-    await loadSpaceContentKeys(deps.prisma, bot.spaceId, { forReads: true });
-    cancelledRunIds = await deps.prisma.$transaction(async (tx) => {
-      const cancelled = await tx.run.updateManyAndReturn({
-        where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
-        data: { status: "cancelled", completedAt: new Date() },
-        select: { id: true },
-      });
-      const ids = cancelled.map((run) => run.id);
-      await clearEndedRunState(tx, ids);
-      return ids;
-    });
+    // before locking runs and load any newly rotated key outside the transaction on a cache miss.
+    cancelledRunIds = await runWithWarmContentKeys(
+      deps.prisma,
+      bot.spaceId,
+      () =>
+        deps.prisma.$transaction(async (tx) => {
+          const cancelled = await tx.run.updateManyAndReturn({
+            where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
+            data: { status: "cancelled", completedAt: new Date() },
+            select: { id: true },
+          });
+          const ids = cancelled.map((run) => run.id);
+          await clearEndedRunState(tx, ids);
+          return ids;
+        }),
+      { forReads: true },
+    );
   }
   const jobCancelRunIds = [...new Set([...runIds, ...cancelledRunIds])];
   await Promise.allSettled([

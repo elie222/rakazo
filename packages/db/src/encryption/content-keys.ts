@@ -368,17 +368,22 @@ export class ContentKeyRing {
     return promise;
   }
 
-  private async unwrap(record: SpaceKeyRecord, freshForMs = 0): Promise<DataKey> {
+  private unwrap(record: SpaceKeyRecord, freshForMs = 0): Promise<DataKey> {
     const cached = this.keys.get(record.id, freshForMs);
-    if (cached) return cached;
-    const key: DataKey = {
-      id: record.id,
-      spaceId: record.spaceId,
-      version: record.version,
-      key: await this.provider.unwrap(record, { spaceId: record.spaceId, version: record.version }),
-    };
-    this.keys.set(record.id, key);
-    return key;
+    if (cached) return Promise.resolve(cached);
+    return this.once(`unwrap:${record.id}`, async () => {
+      const key: DataKey = {
+        id: record.id,
+        spaceId: record.spaceId,
+        version: record.version,
+        key: await this.provider.unwrap(record, {
+          spaceId: record.spaceId,
+          version: record.version,
+        }),
+      };
+      this.keys.set(record.id, key);
+      return key;
+    });
   }
 
   /**
@@ -394,13 +399,18 @@ export class ContentKeyRing {
   ): Promise<void> {
     const cached = options?.refresh ? undefined : this.versions.get(spaceId, freshForMs);
     if (cached?.every((key) => this.keys.get(key.id, freshForMs))) return;
-    await this.once(`preload:${spaceId}`, async () => {
+    const load = async () => {
       const records = await this.store.forSpace(spaceId);
       const keys = await Promise.all(records.map((record) => this.unwrap(record, freshForMs)));
       // A rotation that finished meanwhile cached a newer version; keep it.
       const newest = this.versions.get(spaceId)?.at(-1)?.version ?? 0;
       if (keys.length && keys.at(-1)!.version >= newest) this.versions.set(spaceId, keys);
-    });
+    };
+    if (options?.refresh) {
+      await load();
+      return;
+    }
+    await this.once(`preload:${spaceId}`, load);
   }
 
   /** Every key version of a space, oldest first. Empty when the space has none yet. */
@@ -454,6 +464,17 @@ export class ContentKeyRing {
       if (!record) throw new Error("Encrypted content names a space key that no longer exists");
       return this.unwrap(record);
     });
+  }
+
+  /** Cached unwrapped key by id, without store or key-manager I/O. */
+  cachedKey(id: string, freshForMs = 0): DataKey | undefined {
+    return this.keys.get(id, freshForMs);
+  }
+
+  /** Cached current unwrapped key for `spaceId`, without store or key-manager I/O. */
+  cachedCurrent(spaceId: string, freshForMs = 0): DataKey | undefined {
+    const current = this.versions.get(spaceId, freshForMs)?.at(-1);
+    return current ? this.keys.get(current.id, freshForMs) : undefined;
   }
 
   remember(source: SpaceSource, id: string, context: RowContext) {
