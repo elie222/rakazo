@@ -163,3 +163,131 @@ it("treats a blank or whitespace-only skill name as no name", async () => {
   });
   expect(skill.name).toBe("Expense report");
 });
+
+it("preloads Space keys and cancels active runs with checkpoints, leases, and progress in one transaction", async () => {
+  const outerOrder: string[] = [];
+  const txOrder: string[] = [];
+  const topRunUpdate = vi.fn();
+  const topEffectDelete = vi.fn();
+  const preload = vi.fn(async () => {
+    outerOrder.push("ring.preload");
+  });
+  const txRunUpdate = vi.fn(async () => {
+    txOrder.push("run.updateManyAndReturn");
+    return [{ id: "run-1" }];
+  });
+  const txEffectDelete = vi.fn(async () => {
+    txOrder.push("externalEffect.deleteMany");
+    return { count: 1 };
+  });
+  const txSecretDelete = vi.fn(async () => {
+    txOrder.push("secret.deleteMany");
+    return { count: 0 };
+  });
+  const txLeaseUpdate = vi.fn(async () => {
+    txOrder.push("computerExecutionLease.updateMany");
+    return { count: 1 };
+  });
+  const txEventDelete = vi.fn(async () => {
+    txOrder.push("event.deleteMany");
+    return { count: 1 };
+  });
+  const tx = {
+    run: {
+      updateManyAndReturn: txRunUpdate,
+      findMany: vi.fn(async () => [{ id: "run-1", userId: actor.userId, spaceId: actor.spaceId }]),
+    },
+    message: { findMany: vi.fn(async () => []) },
+    externalEffect: { deleteMany: txEffectDelete },
+    secret: { deleteMany: txSecretDelete },
+    computerExecutionLease: { updateMany: txLeaseUpdate },
+    event: { deleteMany: txEventDelete },
+  };
+  const transaction = vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => {
+    outerOrder.push("$transaction");
+    return callback(tx);
+  });
+  const prisma = {
+    $contentEncryption: () => ({
+      ring: { encryptWrites: false, preload },
+    }),
+    $transaction: transaction,
+    bot: {
+      findFirst: vi.fn(async () => ({
+        id: "bot-1",
+        spaceId: actor.spaceId,
+        thread: { id: "thread-1" },
+        computerId: null,
+        // Stop right after cancelActiveRuns inside ensureGraphicalComputer.
+        computer: null,
+        archivedAt: null,
+      })),
+    },
+    taughtSkill: { findFirst: vi.fn(async () => null) },
+    run: {
+      findFirst: vi.fn(async ({ where }: { where?: { userId?: unknown } }) =>
+        where?.userId === actor.userId ? { id: "run-1" } : null,
+      ),
+      updateManyAndReturn: topRunUpdate,
+    },
+    externalEffect: { deleteMany: topEffectDelete },
+  };
+  const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
+
+  await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
+
+  expect(outerOrder).toEqual(["ring.preload", "$transaction"]);
+  expect(preload).toHaveBeenCalledWith(actor.spaceId, expect.any(Number));
+  expect(transaction).toHaveBeenCalledTimes(1);
+  expect(topRunUpdate).not.toHaveBeenCalled();
+  expect(topEffectDelete).not.toHaveBeenCalled();
+  expect(txOrder).toEqual([
+    "run.updateManyAndReturn",
+    "externalEffect.deleteMany",
+    "secret.deleteMany",
+    "computerExecutionLease.updateMany",
+    "event.deleteMany",
+  ]);
+  expect(txEffectDelete).toHaveBeenCalledWith({
+    where: {
+      runId: { in: ["run-1"] },
+      kind: "runtime_checkpoint",
+      status: "runtime_checkpoint",
+    },
+  });
+
+  // If cleanup fails inside the transaction, cancellation does not commit outside it.
+  txEffectDelete.mockRejectedValueOnce(new Error("cleanup failed"));
+  await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow("cleanup failed");
+  expect(topRunUpdate).not.toHaveBeenCalled();
+});
+
+it("does not preload Space keys or open a cancellation transaction when starting a lesson on an idle bot", async () => {
+  const preload = vi.fn(async () => {
+    throw new Error("KMS unavailable");
+  });
+  const transaction = vi.fn();
+  const prisma = {
+    $contentEncryption: () => ({
+      ring: { encryptWrites: false, preload },
+    }),
+    $transaction: transaction,
+    bot: {
+      findFirst: vi.fn(async () => ({
+        id: "bot-1",
+        spaceId: actor.spaceId,
+        thread: { id: "thread-1" },
+        computerId: null,
+        computer: null,
+        archivedAt: null,
+      })),
+    },
+    taughtSkill: { findFirst: vi.fn(async () => null) },
+    run: { findFirst: vi.fn(async () => null) },
+  };
+  const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
+
+  await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
+  expect(preload).not.toHaveBeenCalled();
+  expect(transaction).not.toHaveBeenCalled();
+});

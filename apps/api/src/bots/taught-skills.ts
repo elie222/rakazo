@@ -45,6 +45,7 @@ import {
   expireComputerExecutionLeases,
   IsolationError,
   isUniqueViolation,
+  loadSpaceContentKeys,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -100,21 +101,33 @@ async function cancelActiveRuns(
   actor: Actor,
   botId: string,
 ): Promise<void> {
-  const activeRuns = await deps.prisma.run.updateManyAndReturn({
-    where: {
-      botId,
-      userId: actor.userId,
-      status: { in: [...ACTIVE_RUN_STATUSES] },
-      ...computerUsingRuns(),
-    },
-    data: { status: "cancelled", completedAt: new Date() },
+  const activeRunWhere = {
+    botId,
+    userId: actor.userId,
+    status: { in: [...ACTIVE_RUN_STATUSES] },
+    ...computerUsingRuns(),
+  };
+  const hasActiveRun = await deps.prisma.run.findFirst({
+    where: activeRunWhere,
     select: { id: true },
   });
-  const runIds = activeRuns.map((run) => run.id);
-  await clearEndedRunState(deps.prisma, runIds);
-  await expireComputerExecutionLeases(deps.prisma, { botId, runId: { in: runIds } });
-  await deps.prisma.event.deleteMany({
-    where: { type: "thread.progress", runId: { in: runIds } },
+  if (!hasActiveRun) return;
+  // clearEndedRunState reads bot message blocks inside the transaction; warm existing Space keys
+  // beforehand only when there are runs to cancel so an idle bot never waits on KMS.
+  await loadSpaceContentKeys(deps.prisma, actor.spaceId, { forReads: true });
+  await deps.prisma.$transaction(async (tx) => {
+    const activeRuns = await tx.run.updateManyAndReturn({
+      where: activeRunWhere,
+      data: { status: "cancelled", completedAt: new Date() },
+      select: { id: true },
+    });
+    const runIds = activeRuns.map((run) => run.id);
+    if (runIds.length === 0) return;
+    await clearEndedRunState(tx, runIds);
+    await expireComputerExecutionLeases(tx, { botId, runId: { in: runIds } });
+    await tx.event.deleteMany({
+      where: { type: "thread.progress", runId: { in: runIds } },
+    });
   });
 }
 

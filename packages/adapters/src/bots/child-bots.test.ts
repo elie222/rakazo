@@ -605,15 +605,47 @@ describe("destroyBot", () => {
     expect(removeArtifact).not.toHaveBeenCalled();
   });
 
-  it("deletes the waiting one-time answer of a run it cancels", async () => {
-    const deleteSecrets = vi.fn().mockResolvedValue({ count: 1 });
-    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
-      callback({
+  it("preloads Space keys and cancels active runs with their checkpoints and waiting secrets in one transaction", async () => {
+    const outerOrder: string[] = [];
+    const txCalls: string[][] = [];
+    const topRunUpdate = vi.fn();
+    const topEffectDelete = vi.fn();
+    const cancelJob = vi.fn().mockResolvedValue(undefined);
+    const preload = vi.fn(async () => {
+      outerOrder.push("ring.preload");
+    });
+    let currentTx: string[] = [];
+    const cancelRuns = vi.fn(async () => {
+      currentTx.push("run.updateManyAndReturn");
+      // finished-run ended after the initial snapshot while run-1 started before the transaction.
+      return [{ id: "run-1" }];
+    });
+    const deleteEffects = vi.fn(async () => {
+      currentTx.push("externalEffect.deleteMany");
+      return { count: 1 };
+    });
+    const deleteSecrets = vi.fn(async () => {
+      currentTx.push("secret.deleteMany");
+      return { count: 1 };
+    });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      outerOrder.push("$transaction");
+      currentTx = [];
+      txCalls.push(currentTx);
+      return callback({
         $queryRaw: vi.fn().mockResolvedValue([{ id: "bot-1" }]),
         chatGroup: {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
+        run: {
+          updateManyAndReturn: cancelRuns,
+          findMany: vi
+            .fn()
+            .mockResolvedValue([{ id: "run-1", userId: "user-1", spaceId: "workspace-1" }]),
+        },
+        externalEffect: { deleteMany: deleteEffects },
+        message: { findMany: vi.fn(async () => []) },
         artifact: {
           findMany: vi.fn().mockResolvedValue([]),
           deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -625,7 +657,7 @@ describe("destroyBot", () => {
         },
         secret: {
           findMany: vi.fn().mockResolvedValue([]),
-          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+          deleteMany: deleteSecrets,
         },
         computerExecutionLease: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         computer: {
@@ -635,20 +667,18 @@ describe("destroyBot", () => {
         $executeRaw: vi.fn().mockResolvedValue(1),
         botDeletion: { create: vi.fn().mockResolvedValue({}) },
         bot: { delete: vi.fn().mockResolvedValue({}) },
-      }),
-    );
+      });
+    });
     const prisma = {
+      $contentEncryption: () => ({
+        ring: { encryptWrites: false, preload },
+      }),
       computer: { findUnique: vi.fn().mockResolvedValue(null) },
       run: {
-        findMany: vi
-          .fn()
-          .mockResolvedValueOnce([{ id: "run-1" }])
-          .mockResolvedValueOnce([{ id: "run-1", userId: "user-1", spaceId: "workspace-1" }]),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findMany: vi.fn().mockResolvedValue([{ id: "finished-run" }]),
+        updateMany: topRunUpdate,
       },
-      externalEffect: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
-      message: { findMany: vi.fn(async () => []) },
-      secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteSecrets },
+      externalEffect: { deleteMany: topEffectDelete },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: transaction,
     } as unknown as PrismaClient;
@@ -658,7 +688,7 @@ describe("destroyBot", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         home: {} as AgentHomeStore,
-        jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+        jobs: { cancel: cancelJob } as unknown as JobPublisher,
         artifacts: { remove: vi.fn() } as unknown as ArtifactStore,
       },
       {
@@ -672,6 +702,22 @@ describe("destroyBot", () => {
       { deleteMemories: false },
     );
 
+    expect(outerOrder.slice(0, 2)).toEqual(["ring.preload", "$transaction"]);
+    expect(preload).toHaveBeenCalledWith("workspace-1", expect.any(Number));
+    expect(topRunUpdate).not.toHaveBeenCalled();
+    expect(topEffectDelete).not.toHaveBeenCalled();
+    expect(txCalls[0]).toEqual([
+      "run.updateManyAndReturn",
+      "externalEffect.deleteMany",
+      "secret.deleteMany",
+    ]);
+    expect(deleteEffects).toHaveBeenCalledWith({
+      where: {
+        runId: { in: ["run-1"] },
+        kind: "runtime_checkpoint",
+        status: "runtime_checkpoint",
+      },
+    });
     expect(deleteSecrets).toHaveBeenCalledWith({
       where: {
         OR: [
@@ -682,6 +728,43 @@ describe("destroyBot", () => {
         ],
       },
     });
+    expect(cancelJob.mock.calls).toEqual([["run:finished-run"], ["run:run-1"]]);
+
+    // If checkpoint cleanup fails inside the cancel transaction, bot deletion does not proceed.
+    const deleteBot = vi.fn();
+    deleteEffects.mockRejectedValueOnce(new Error("checkpoint cleanup failed"));
+    const failingPrisma = {
+      ...prisma,
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          run: { updateManyAndReturn: cancelRuns, findMany: vi.fn().mockResolvedValue([]) },
+          externalEffect: { deleteMany: deleteEffects },
+          message: { findMany: vi.fn(async () => []) },
+          secret: { deleteMany: deleteSecrets },
+          bot: { delete: deleteBot },
+        }),
+      ),
+    } as unknown as PrismaClient;
+    await expect(
+      destroyBot(
+        {
+          prisma: failingPrisma,
+          sandbox: {} as SandboxProvider,
+          home: {} as AgentHomeStore,
+          jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+        },
+        {
+          id: "bot-1",
+          spaceId: "workspace-1",
+          userId: "user-1",
+          name: "Researcher",
+          archivedAt: null,
+        },
+        context,
+        { deleteMemories: false },
+      ),
+    ).rejects.toThrow("checkpoint cleanup failed");
+    expect(deleteBot).not.toHaveBeenCalled();
   });
 
   it.each([true, false])(
@@ -2626,6 +2709,78 @@ describe("archiveBot", () => {
       },
     });
     expect(cancel).toHaveBeenCalledWith("run:run-1");
+  });
+
+  it("preloads Space keys before cancelling active runs and skips preload when idle", async () => {
+    const order: string[] = [];
+    const preload = vi.fn(async () => {
+      order.push("ring.preload");
+    });
+    const makePrisma = (activeRuns: Array<Record<string, unknown>>) =>
+      ({
+        $contentEncryption: () => ({
+          ring: { encryptWrites: false, preload },
+        }),
+        computer: { findUnique: vi.fn().mockResolvedValue(null) },
+        run: { findMany: vi.fn().mockResolvedValue(activeRuns) },
+        routine: { findMany: vi.fn().mockResolvedValue([]) },
+        $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+          order.push("$transaction");
+          return callback({
+            run: {
+              updateManyAndReturn: vi.fn().mockResolvedValue(activeRuns.map(({ id }) => ({ id }))),
+              findMany: vi.fn().mockResolvedValue(activeRuns),
+            },
+            attempt: { updateMany: vi.fn().mockResolvedValue({ count: activeRuns.length }) },
+            task: { updateMany: vi.fn().mockResolvedValue({ count: activeRuns.length }) },
+            externalEffect: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+            message: { findMany: vi.fn().mockResolvedValue([]) },
+            secret: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+            routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+            computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+            computer: {
+              updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+              findMany: vi.fn().mockResolvedValue([]),
+            },
+            bot: { update: vi.fn().mockResolvedValue({}) },
+          });
+        }),
+      }) as unknown as PrismaClient;
+    const bot = {
+      id: "bot-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      name: "Researcher",
+      archivedAt: null,
+    };
+
+    await archiveBot(
+      {
+        prisma: makePrisma([]),
+        sandbox: {} as SandboxProvider,
+        home: {} as AgentHomeStore,
+        jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+      },
+      bot,
+      context,
+    );
+    expect(preload).not.toHaveBeenCalled();
+
+    order.length = 0;
+    await archiveBot(
+      {
+        prisma: makePrisma([
+          { id: "run-1", taskId: "task-1", userId: "user-1", spaceId: "workspace-1" },
+        ]),
+        sandbox: {} as SandboxProvider,
+        home: {} as AgentHomeStore,
+        jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+      },
+      bot,
+      context,
+    );
+    expect(order).toEqual(["ring.preload", "$transaction"]);
+    expect(preload).toHaveBeenCalledExactlyOnceWith("workspace-1", expect.any(Number));
   });
 
   it("surfaces computer stop failures and leaves the provider state retryable", async () => {

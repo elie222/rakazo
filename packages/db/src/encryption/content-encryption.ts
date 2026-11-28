@@ -207,14 +207,20 @@ export function contentEncryptionOf(prisma: unknown): ContentEncryption | undefi
 const KEYS_OUTLAST_TRANSACTION_MS = 30_000;
 
 /**
- * Loads a Space's content keys before a transaction seals its rows, so the transaction does not
- * wait on the key store or, for keys no longer in memory, the key manager. A Space without keys
- * yet is left for the transaction to create them. A load that fails changes nothing: the
- * transaction makes its own checks first and meets the same failure only where it seals.
+ * Loads a Space's content keys before a transaction seals or decrypts its rows, so the transaction
+ * does not wait on the key store or, for keys no longer in memory, the key manager. A Space
+ * without keys yet is left alone (no key is created). Pass `{ forReads: true }` when a
+ * transaction may decrypt existing ciphertext even while `CONTENT_ENCRYPTION=off`. A load that
+ * fails changes nothing: the transaction makes its own checks first and meets the same failure
+ * only where it seals or decrypts.
  */
-export async function loadSpaceContentKeys(prisma: unknown, spaceId: string): Promise<void> {
+export async function loadSpaceContentKeys(
+  prisma: unknown,
+  spaceId: string,
+  options?: { forReads?: boolean },
+): Promise<void> {
   const ring = contentEncryptionOf(prisma)?.ring;
-  if (ring?.encryptWrites)
+  if (ring && (ring.encryptWrites || options?.forReads))
     await bestEffort(
       "load a Space's content keys",
       ring.preload(spaceId, KEYS_OUTLAST_TRANSACTION_MS),

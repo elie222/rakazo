@@ -26,6 +26,7 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
+  loadSpaceContentKeys,
   pageImageStorageKeys,
   recordComputerRunEnd,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -330,6 +331,9 @@ export async function archiveBot(
       select: { id: true },
     }),
   ]);
+  if (activeRuns.length > 0) {
+    await loadSpaceContentKeys(deps.prisma, bot.spaceId, { forReads: true });
+  }
   const now = new Date();
   const cancelledRuns = await deps.prisma.$transaction(async (tx) => {
     const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
@@ -427,13 +431,25 @@ export async function destroyBot(
     deps.prisma.routine.findMany({ where: { botId: bot.id }, select: { id: true } }),
   ]);
   const runIds = activeRuns.map((run) => run.id);
-  await deps.prisma.run.updateMany({
-    where: { id: { in: runIds } },
-    data: { status: "cancelled", completedAt: new Date() },
-  });
-  await clearEndedRunState(deps.prisma, runIds);
+  let cancelledRunIds: string[] = [];
+  if (runIds.length > 0) {
+    // clearEndedRunState reads bot message blocks to deny open approval effects; warm keys
+    // before locking runs so a cold KMS unwrap never exhausts Prisma's transaction timeout.
+    await loadSpaceContentKeys(deps.prisma, bot.spaceId, { forReads: true });
+    cancelledRunIds = await deps.prisma.$transaction(async (tx) => {
+      const cancelled = await tx.run.updateManyAndReturn({
+        where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
+        data: { status: "cancelled", completedAt: new Date() },
+        select: { id: true },
+      });
+      const ids = cancelled.map((run) => run.id);
+      await clearEndedRunState(tx, ids);
+      return ids;
+    });
+  }
+  const jobCancelRunIds = [...new Set([...runIds, ...cancelledRunIds])];
   await Promise.allSettled([
-    ...activeRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
+    ...jobCancelRunIds.map((runId) => deps.jobs.cancel(runJobKey(runId))),
     ...routines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
   ]);
   const sharedComputer = await releaseTeamComputerScreen(deps, bot, dedicated?.id, context, {

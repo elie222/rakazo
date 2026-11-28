@@ -317,6 +317,30 @@ describe("loadSpaceContentKeys", () => {
     await expect(loadSpaceContentKeys(client, "s")).resolves.toBeUndefined();
   });
 
+  it("preloads keys for reads even when encryptWrites is off", async () => {
+    const provider = new LocalKeyProvider([{ id: "a", key: randomBytes(32) }]);
+    const record = {
+      id: "key-1",
+      spaceId: "s",
+      version: 1,
+      ...(await provider.wrap(randomBytes(32), { spaceId: "s", version: 1 })),
+    };
+    const unwrap = vi.spyOn(provider, "unwrap");
+    const readOnly = new ContentKeyRing(
+      provider,
+      { ...store, forSpace: async (spaceId) => (spaceId === "s" ? [record] : []) },
+      { encryptWrites: false },
+    );
+    const client = withContentEncryption(
+      new PrismaClient({ adapter: new PrismaPg(pool) }),
+      readOnly,
+    );
+    await loadSpaceContentKeys(client, "s");
+    expect(unwrap).not.toHaveBeenCalled();
+    await loadSpaceContentKeys(client, "s", { forReads: true });
+    expect(unwrap).toHaveBeenCalledTimes(1);
+  });
+
   it("does nothing for clients without content encryption", async () => {
     await expect(loadSpaceContentKeys({}, "s")).resolves.toBeUndefined();
   });
