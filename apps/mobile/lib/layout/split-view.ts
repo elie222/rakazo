@@ -26,7 +26,8 @@ export function closesSplitPane(
   paneSpaceId: string | null,
   selectedSpaceId: string,
 ): boolean {
-  return pathname !== "/" && paneSpaceId !== selectedSpaceId;
+  // The Chats and Activity tabs show the list itself, so they stay when its Space changes.
+  return pathname !== "/" && pathname !== "/activity" && paneSpaceId !== selectedSpaceId;
 }
 
 export function splitsWindow(windowWidth: number): boolean {

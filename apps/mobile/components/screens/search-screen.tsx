@@ -111,6 +111,9 @@ export default function SearchSheet({ inTab = false }: { inTab?: boolean }) {
         opening.current = false;
       };
       arm();
+      // As a tab it stays mounted, so coming back to it focuses the field again (iOS 26's search
+      // tab focuses its own field).
+      if (inTab && !nativeSearch) field.current?.focus();
       // A native dismissal blurs the sheet only once its animation ends, so a pending open is
       // cancelled as soon as the sheet starts closing, and re-armed if the gesture is abandoned.
       const unsubscribe = navigation.addListener("transitionStart", (event) => {
@@ -121,7 +124,7 @@ export default function SearchSheet({ inTab = false }: { inTab?: boolean }) {
         cancelOpen();
         unsubscribe();
       };
-    }, [navigation, cancelOpen]),
+    }, [navigation, cancelOpen, inTab, nativeSearch]),
   );
 
   // Native formSheet may finish attaching after TextInput's autoFocus runs.

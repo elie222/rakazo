@@ -1,10 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ROUTINE_MENTION_BATCH_MAX } from "@rakazo/contracts";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { useMemo, useSyncExternalStore } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { rpcQuery } from "../../lib/query/query";
@@ -16,13 +17,15 @@ import { NativeActionButton } from "../native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
 /** Every bot's routines, asked in batches the API accepts, as one read. */
-function routinesForBots(botIds: string[]) {
+function routinesForBots(botIds: string[], spaceId: string | undefined) {
   const batches: string[][] = [];
   for (let start = 0; start < botIds.length; start += ROUTINE_MENTION_BATCH_MAX) {
     batches.push(botIds.slice(start, start + ROUTINE_MENTION_BATCH_MAX));
   }
-  const reads = batches.map((ids) => rpcQuery("routines/listForMentions", { botIds: ids }));
-  const first = reads[0] ?? rpcQuery("routines/listForMentions", { botIds: [] });
+  const reads = batches.map((ids) =>
+    rpcQuery("routines/listForMentions", { botIds: ids }, spaceId),
+  );
+  const first = reads[0] ?? rpcQuery("routines/listForMentions", { botIds: [] }, spaceId);
   return {
     queryKey: [...first.queryKey.slice(0, -1), "batches", ...batches],
     queryFn: async (context: Parameters<typeof first.queryFn>[0]) =>
@@ -40,13 +43,19 @@ export default function AllRoutines() {
   const spaces = useSyncExternalStore(subscribeSearchInbox, getSearchInbox);
   // Space selection can change without the search inbox republishing, so follow it directly.
   const spaceId = useSyncExternalStore(subscribeSpaceSelection, selectedSpaceId);
-  const bots = useMemo(() => {
-    const space = spaces.find((candidate) => candidate.id === spaceId) ?? spaces[0];
-    return space?.bots ?? [];
-  }, [spaces, spaceId]);
-  const read = useScreenQuery(routinesForBots(bots.map((bot) => bot.id)), {
-    enabled: bots.length > 0,
-  });
+  // Until the selected Space reaches the search inbox, the first Space shows, read in its own
+  // scope so its bots and their routines always match.
+  const space = spaces.find((candidate) => candidate.id === spaceId) ?? spaces[0];
+  const bots = useMemo(() => space?.bots ?? [], [space]);
+  const read = useScreenQuery(
+    routinesForBots(
+      bots.map((bot) => bot.id),
+      space?.id,
+    ),
+    { enabled: bots.length > 0 },
+  );
+  // Routines changed elsewhere (another device, a bot) update the counts while the tab is open.
+  useSpaceChanges("routines", () => read.refetch(), useIsFocused() && bots.length > 0);
   const withRoutines = useMemo(() => {
     const counts = new Map(
       (read.data ?? []).map((entry) => [

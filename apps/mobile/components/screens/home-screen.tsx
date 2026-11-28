@@ -67,7 +67,7 @@ import { useUiLocale } from "../../lib/i18n/i18n";
 import { useArchivedCount } from "../../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../../lib/inbox/chat-rpc";
 import type { CreateAction } from "../../lib/inbox/create-chooser";
-import { onInboxChanged, onOpenChatFromInbox } from "../../lib/inbox/inbox-changes";
+import { onOpenChatFromInbox } from "../../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../../lib/inbox/inbox-retention";
 import type { InboxItem, InboxSpace, PinnedChat } from "../../lib/inbox/inbox-spaces";
 import {
@@ -89,6 +89,7 @@ import type { OrganizeTarget } from "../../lib/inbox/sections/organize-target";
 import { findOrganizeTarget } from "../../lib/inbox/sections/organize-target";
 import { useCollapsedSections } from "../../lib/inbox/sections/use-collapsed-sections";
 import { useInbox } from "../../lib/inbox/use-inbox";
+import { useRefreshOnInboxChange } from "../../lib/inbox/use-inbox-change-refresh";
 import { useInboxChatActions } from "../../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../../lib/inbox/use-inbox-header";
@@ -142,6 +143,8 @@ export type InboxView = "chats" | "activity";
 export type InboxPaneProps = {
   onSelectSpace?: (spaceId: string) => void;
   onShareSelect?: (bot: MobileBot | SpaceBot) => void;
+  /** Beside a chat, switching views changes only the list, not the stack. */
+  onToggleView?: () => void;
 };
 
 export function HomeSession({
@@ -149,6 +152,7 @@ export function HomeSession({
   view = "chats",
   onSelectSpace,
   onShareSelect,
+  onToggleView,
 }: InboxPaneProps & { embedded?: boolean; view?: InboxView }) {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
@@ -163,6 +167,7 @@ export function HomeSession({
       view={view}
       onSelectSpace={onSelectSpace}
       onShareSelect={onShareSelect}
+      onToggleView={onToggleView}
     />
   );
 }
@@ -172,6 +177,7 @@ function Home({
   view,
   onSelectSpace,
   onShareSelect,
+  onToggleView,
 }: InboxPaneProps & { embedded: boolean; view: InboxView }) {
   const tokens = mobileTokens();
   const appearance = resolveMobileAppearance();
@@ -244,8 +250,9 @@ function Home({
   // Headers without the tab bar (the list beside a chat) still switch between the two views.
   const toggleActivityMode = useCallback(() => {
     hapticSelection();
-    tabRouter.navigate(activityMode ? "/" : "/activity");
-  }, [activityMode, tabRouter]);
+    if (onToggleView) onToggleView();
+    else tabRouter.navigate(activityMode ? "/" : "/activity");
+  }, [activityMode, onToggleView, tabRouter]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
@@ -290,7 +297,7 @@ function Home({
   // the chat route owns focus.
   const inboxShown = hasSession && (embedded || isFocused);
   useRosterSignals(loadBots, inboxShown);
-  useEffect(() => onInboxChanged(() => void refreshBots().catch(() => undefined)), [refreshBots]);
+  useRefreshOnInboxChange(refreshBots, inboxShown);
 
   const archivedCount = useArchivedCount(me?.spaceId, hasSession);
   const {

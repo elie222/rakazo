@@ -16,19 +16,24 @@ export function ActivityRoute() {
 
 /** The chat list beside the open chat on a wide window. */
 export function InboxPane({ onSelectSpace, onShareSelect }: InboxPaneProps) {
-  // Beside the stack, the list follows the Chats and Activity tabs, and keeps showing the last
-  // one while a chat opened from it fills the stack.
+  // The list follows the Chats and Activity tabs when they open, and its own toggle switches it
+  // without touching the chat beside it.
   const pathname = usePathname();
-  const [view, setView] = useState<InboxView>("chats");
-  const tab = onShareSelect
-    ? "chats"
-    : pathname === "/activity"
-      ? "activity"
-      : pathname === "/"
-        ? "chats"
-        : view;
-  if (tab !== view) setView(tab);
+  const [view, setView] = useState<InboxView>(pathname === "/activity" ? "activity" : "chats");
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (pathname !== seenPath) {
+    setSeenPath(pathname);
+    if (pathname === "/activity") setView("activity");
+    else if (pathname === "/") setView("chats");
+  }
+  const shown = onShareSelect ? "chats" : view;
   return (
-    <HomeSession embedded view={view} onSelectSpace={onSelectSpace} onShareSelect={onShareSelect} />
+    <HomeSession
+      embedded
+      view={shown}
+      onSelectSpace={onSelectSpace}
+      onShareSelect={onShareSelect}
+      onToggleView={() => setView((current) => (current === "chats" ? "activity" : "chats"))}
+    />
   );
 }
