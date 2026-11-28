@@ -18,7 +18,6 @@ import { ACTIVE_RUN_STATUSES, retry } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   cancelRunsInTransaction,
-  clearEndedRunState,
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
