@@ -510,11 +510,8 @@ async function readWorkspaceDirectory(home: string, relative: string) {
   } catch (error) {
     if (
       (error instanceof WorkspacePathError ||
-        (error instanceof Error &&
-          "code" in error &&
-          "path" in error &&
-          error.path !== home &&
-          (error.code === "ENOENT" || error.code === "ENOTDIR"))) &&
+        ((hasErrorCode(error, "ENOENT") || hasErrorCode(error, "ENOTDIR")) &&
+          error.path !== home)) &&
       (await isExistingDirectory(home))
     ) {
       throw new WorkspaceDirectoryError();
@@ -527,9 +524,12 @@ async function isExistingDirectory(target: string) {
   try {
     return (await stat(target)).isDirectory();
   } catch (error) {
-    if (error && typeof error === "object" && "code" in error) {
-      const code = (error as { code?: unknown }).code;
-      if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") return false;
+    if (
+      hasErrorCode(error, "ENOENT") ||
+      hasErrorCode(error, "ENOTDIR") ||
+      hasErrorCode(error, "ELOOP")
+    ) {
+      return false;
     }
     throw error;
   }
