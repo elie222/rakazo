@@ -81,7 +81,7 @@ import {
   loadInboxWidth,
   useSplitView,
 } from "../lib/layout/split-view";
-import { useTabBarHoldsBottomBars } from "../lib/layout/tab-accessory";
+import { useTabBarHoldsBottomBars, useTabBarLift } from "../lib/layout/tab-accessory";
 import { loadLinkFavicon } from "../lib/messages/link-favicons";
 import { OpenPageContext } from "../lib/messages/message-mentions";
 import { loadHapticsPreference } from "../lib/native/haptics";
@@ -289,6 +289,7 @@ function LayoutContent() {
   const { t } = useLingui();
   const insets = useSafeAreaInsets();
   const tabBarHoldsBars = useTabBarHoldsBottomBars();
+  const tabBarLift = useTabBarLift();
   // Beside the list a chat swaps in place, the way it does when picked from a sidebar.
   const { split, inboxHidden, foldActive } = useSplitView();
   const canInvite = Boolean(useReferral());
@@ -662,11 +663,19 @@ function LayoutContent() {
                   </SplitFrame>
                   <ScrollView
                     keyboardShouldPersistTaps="handled"
-                    style={{ flexGrow: 0, flexShrink: 1, maxHeight: "50%" }}
+                    style={[
+                      { flexGrow: 0, flexShrink: 1, maxHeight: "50%" },
+                      // Without the tab bar's accessory, the bars float on top of the tab bar.
+                      tabBarLift
+                        ? { position: "absolute", left: 0, right: 0, bottom: tabBarLift }
+                        : null,
+                    ]}
                   >
                     <CallCard />
                     {tabBarHoldsBars ? null : (
-                      <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
+                      <VoicePlayerBar
+                        style={{ marginTop: 8, marginBottom: tabBarLift ? 8 : insets.bottom + 8 }}
+                      />
                     )}
                   </ScrollView>
                 </KeyboardAvoidingView>

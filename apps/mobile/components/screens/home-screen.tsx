@@ -372,7 +372,8 @@ function Home({
           : [],
     [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
   );
-  usePublishSearchInbox(inboxSpaces, me !== null);
+  // Chats and Activity each keep an inbox; only the one on screen speaks for Search.
+  usePublishSearchInbox(inboxSpaces, me !== null && inboxShown);
   const snoozeNow = useSnoozeClock(
     inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
   );
