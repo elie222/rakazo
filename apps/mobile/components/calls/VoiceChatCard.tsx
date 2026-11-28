@@ -5,13 +5,10 @@ import { typeScale } from "@rakazo/ui-tokens";
 import { Fragment, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
+import { callClock } from "../../lib/calls/call-clock";
 import { canSelectMessage } from "../../lib/messages/message-selection";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
-
-function clock(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
 
 /** One call's exchange, collapsed to a card; expanding it shows the transcript. */
 export function VoiceChatCard({
@@ -35,7 +32,7 @@ export function VoiceChatCard({
   );
   const summary = voiceChatSummary(group);
   const title = t`Voice chat`;
-  const duration = clock(voiceChatDuration(group));
+  const duration = callClock(voiceChatDuration(group));
   return (
     <View style={[styles.card, { backgroundColor: native.fill }]}>
       <Pressable

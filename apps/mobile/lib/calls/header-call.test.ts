@@ -1,5 +1,12 @@
+import { flush } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { onCallRequest, onShowCall, requestCall, showCall } from "./header-call";
+import {
+  forgetPendingCalls,
+  onCallRequest,
+  onShowCall,
+  requestCall,
+  showCall,
+} from "./header-call";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -33,13 +40,13 @@ describe("header call", () => {
     requestCall("bot-2", 1_000);
     const late = vi.fn();
     listen("bot-2", late, 5_000);
-    await Promise.resolve();
+    await flush();
     expect(late).toHaveBeenCalledOnce();
 
     requestCall("bot-3", 1_000);
     const tooLate = vi.fn();
     listen("bot-3", tooLate, 20_000);
-    await Promise.resolve();
+    await flush();
     expect(tooLate).not.toHaveBeenCalled();
   });
 
@@ -55,5 +62,21 @@ describe("header call", () => {
     cleanups.push(onShowCall(show));
     showCall();
     expect(show).toHaveBeenCalledOnce();
+  });
+
+  it("drops a kept tap when its chat closes first, or the session changes", async () => {
+    requestCall("bot-6", 1_000);
+    const closing = vi.fn();
+    const close = onCallRequest("bot-6", closing, 2_000);
+    close();
+    await flush();
+    expect(closing).not.toHaveBeenCalled();
+
+    requestCall("bot-7", 1_000);
+    forgetPendingCalls();
+    const next = vi.fn();
+    listen("bot-7", next, 2_000);
+    await flush();
+    expect(next).not.toHaveBeenCalled();
   });
 });

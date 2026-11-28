@@ -10,10 +10,10 @@ import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from "re
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
+import { callClock } from "../../lib/calls/call-clock";
 import type { CallPhase } from "../../lib/calls/call-session";
 import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
 import {
-  callClock,
   minimizeCall,
   restoreCall,
   useCallElapsed,

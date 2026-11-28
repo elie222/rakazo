@@ -3,8 +3,9 @@ import { useLingui } from "@lingui/react/macro";
 import { typeScale } from "@rakazo/ui-tokens";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { callClock } from "../../lib/calls/call-clock";
 import { hangUp, useCallSession } from "../../lib/calls/call-session";
-import { callClock, restoreCall, useCallElapsed } from "../../lib/calls/call-view";
+import { restoreCall, useCallElapsed } from "../../lib/calls/call-view";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 

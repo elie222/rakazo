@@ -27,16 +27,26 @@ export function onCallRequest(botId: string, listener: () => void, now = Date.no
   const forBot = listeners.get(botId) ?? [];
   forBot.push(listener);
   listeners.set(botId, forBot);
-  const askedAt = pending.get(botId);
-  if (askedAt !== undefined) {
+  const asked = pending.get(botId);
+  if (asked !== undefined) {
     pending.delete(botId);
-    if (now - askedAt <= PENDING_MS) queueMicrotask(listener);
+    if (now - asked <= PENDING_MS) {
+      // The chat may close before this runs; then the tap is dropped.
+      queueMicrotask(() => {
+        if (forBot.includes(listener)) listener();
+      });
+    }
   }
   return () => {
     const index = forBot.indexOf(listener);
     if (index >= 0) forBot.splice(index, 1);
     if (forBot.length === 0 && listeners.get(botId) === forBot) listeners.delete(botId);
   };
+}
+
+/** Drops taps still waiting for a chat, as a sign-out or account switch does. */
+export function forgetPendingCalls(): void {
+  pending.clear();
 }
 
 /** Brings a minimized call back to full screen, as Call does while a call is already on. */

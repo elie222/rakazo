@@ -319,9 +319,10 @@ export function useThreadVoiceCall({
     const unsubscribeShortcut = onShortcutVoiceChat(() => {
       if (takeShortcutVoiceChat(botId)) void startVoiceCallRef.current();
     });
-    // During a call, Call brings it back instead of hanging up to dial again.
+    // During a call with this bot, Call brings it back instead of hanging up to dial again; in
+    // another bot's chat it calls that bot, as the composer button did.
     const unsubscribeHeader = onCallRequest(botId, () => {
-      if (getCallSnapshot()) showCall();
+      if (getCallSnapshot()?.botId === botId) showCall();
       else void startVoiceCallRef.current();
     });
     const unsubscribe = () => {

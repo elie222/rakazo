@@ -67,6 +67,7 @@ import { useReferral } from "../lib/billing/referral";
 import { AvatarScreenFocus } from "../lib/bots/avatar-life";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { useCallActive } from "../lib/calls/call-session";
+import { forgetPendingCalls } from "../lib/calls/header-call";
 import { startIncomingCalls } from "../lib/calls/incoming-calls";
 import { loadComposerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-preference";
 import { loadComposerModelPickerPreference } from "../lib/composer/composer-model-picker-preference";
@@ -130,6 +131,8 @@ registerSessionDiskCache((sameAccount) => {
 });
 installClientUpdates();
 registerSessionDiskCache(() => void clearAppBadge());
+// A Call tap from before a sign-out or account switch never rings in the next session.
+registerSessionDiskCache(forgetPendingCalls);
 // Keep the splash up until the saved appearance applies, so the first frame isn't in the OS scheme.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
