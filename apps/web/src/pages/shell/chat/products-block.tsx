@@ -1,12 +1,19 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useLinkFavicon, useLinkPrompt } from "@rakazo/chat-ui/web";
+import {
+  markRemoteImageLoaded,
+  RemoteImagesContext,
+  remoteImageRenders,
+  useLinkFavicon,
+  useLinkPrompt,
+} from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
+import { isShopImageUrl } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
 import type { ReactNode, RefObject, UIEvent } from "react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** Whether the row can scroll toward each side, and which way its start faces. */
 type RowEdges = { start: boolean; end: boolean; rtl: boolean };
@@ -20,6 +27,12 @@ export function ProductsBlockView({ items }: { items: readonly ProductItem[] }) 
   const endArrow = useRef<HTMLButtonElement>(null);
   const refocus = useRef<RefObject<HTMLButtonElement | null>>(null);
   const [edges, setEdges] = useState<RowEdges>({ start: false, end: false, rtl: false });
+  // The bot writes the photo URL, which can carry chat text to its host, so only big stores' image
+  // servers load without the reader's choice.
+  const loadRemote = useContext(RemoteImagesContext);
+  const [, setRevision] = useState(0);
+  const loads = (src: string) => isShopImageUrl(src) || remoteImageRenders(src, loadRemote, false);
+  const held = items.flatMap((item) => item.images).filter((src) => !loads(src));
   const measure = useCallback(() => {
     const element = row.current;
     if (!element) return;
@@ -66,7 +79,7 @@ export function ProductsBlockView({ items }: { items: readonly ProductItem[] }) 
           className="flex list-none snap-x snap-mandatory gap-4 overflow-x-auto [scrollbar-width:none]"
         >
           {items.map((item, index) => (
-            <ProductCard key={`${item.title}-${index}`} item={item} />
+            <ProductCard key={`${item.title}-${index}`} item={item} loads={loads} />
           ))}
         </ul>
         {edges.start && (
@@ -86,6 +99,20 @@ export function ProductsBlockView({ items }: { items: readonly ProductItem[] }) 
           />
         )}
       </div>
+      {held.length > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2"
+          onClick={() => {
+            for (const src of held) markRemoteImageLoaded(src);
+            setRevision((revision) => revision + 1);
+          }}
+        >
+          <ImageIcon aria-hidden="true" />
+          {t`Show photos`}
+        </Button>
+      )}
       {dialog}
     </div>
   );
@@ -121,12 +148,12 @@ function ArrowButton({
   );
 }
 
-function ProductCard({ item }: { item: ProductItem }) {
+function ProductCard({ item, loads }: { item: ProductItem; loads: (src: string) => boolean }) {
   const { t } = useLingui();
   const track = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
-  const photos = item.images.filter((src) => !failed.has(src));
+  const photos = item.images.filter((src) => loads(src) && !failed.has(src));
   const current = Math.min(active, photos.length - 1);
   const show = (index: number) => {
     setActive(index);
@@ -197,12 +224,19 @@ function ProductCard({ item }: { item: ProductItem }) {
         </div>
       </ProductLink>
       {item.badge && (
-        <Badge className="pointer-events-none absolute start-3 top-3 max-w-[calc(100%-1.5rem)] truncate bg-black/60 text-white backdrop-blur-sm">
+        <Badge
+          // A dark pill in both themes, over the photo's white.
+          dark
+          className="pointer-events-none absolute start-3 top-3 max-w-[calc(100%-1.5rem)] truncate bg-card text-card-foreground"
+        >
           {item.badge}
         </Badge>
       )}
       {photos.length > 1 && (
-        <div className="absolute inset-x-0 top-56 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-2 backdrop-blur-sm">
+        <div
+          data-theme="dark"
+          className="absolute inset-x-0 top-56 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-card/80 px-2.5 py-2 backdrop-blur-sm"
+        >
           {photos.map((src, index) => (
             <button
               key={src}
@@ -212,7 +246,9 @@ function ProductCard({ item }: { item: ProductItem }) {
               onClick={() => show(index)}
               className={cn(
                 "h-1.5 rounded-full transition-all duration-150 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                index === current ? "w-4 bg-white" : "w-1.5 bg-white/50 hover:bg-white/80",
+                index === current
+                  ? "w-4 bg-foreground"
+                  : "w-1.5 bg-foreground/50 hover:bg-foreground/80",
               )}
             />
           ))}
@@ -272,10 +308,19 @@ function ProductMeta({ item, className }: { item: ProductItem; className: string
   );
 }
 
-function Badge({ className, children }: { className?: string; children: string }) {
+function Badge({
+  className,
+  dark,
+  children,
+}: {
+  className?: string;
+  dark?: boolean;
+  children: string;
+}) {
   return (
     <span
       title={children}
+      data-theme={dark ? "dark" : undefined}
       className={cn(
         "rounded-full bg-foreground/10 px-2.5 py-0.5 text-label font-medium text-muted-foreground",
         className,

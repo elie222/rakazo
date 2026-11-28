@@ -1,11 +1,18 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useLinkFavicon, useNativeLinkConfirm } from "@rakazo/chat-ui/native";
+import {
+  markRemoteImageLoaded,
+  RemoteImagesContext,
+  remoteImageRenders,
+  useLinkFavicon,
+  useNativeLinkConfirm,
+} from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
+import { isShopImageUrl } from "@rakazo/core";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import type { StyleProp, ViewInstance, ViewStyle } from "react-native";
 import {
   I18nManager,
@@ -31,8 +38,20 @@ export function ProductsBlockView({
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
 }) {
+  const { t } = useLingui();
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();
+  // The bot writes the photo URL, which can carry chat text to its host, so only big stores' image
+  // servers load without the reader's choice.
+  const loadRemote = useContext(RemoteImagesContext);
+  const [, setRevision] = useState(0);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const loads = (src: string) =>
+    !failed.has(src) && (isShopImageUrl(src) || remoteImageRenders(src, loadRemote, false));
+  // A card shows its first photo that loads, so only a card with none waits for the reader.
+  const held = items.flatMap((item) =>
+    item.images.some(loads) ? [] : item.images.filter((src) => !failed.has(src)),
+  );
   const frame = useRef<ViewInstance>(null);
   const [bleed, setBleed] = useState(0);
   const cardWidth = Math.min(Math.round(screenWidth * 0.6), CARD_MAX_WIDTH);
@@ -63,9 +82,23 @@ export function ProductsBlockView({
             width={cardWidth}
             actionProps={actionProps}
             tokens={tokens}
+            loads={loads}
+            onFail={(src) => setFailed((current) => new Set(current).add(src))}
           />
         ))}
       </ScrollView>
+      {held.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            for (const src of held) markRemoteImageLoaded(src);
+            setRevision((revision) => revision + 1);
+          }}
+          style={[styles.showPhotos, { backgroundColor: tokens.secondary }]}
+        >
+          <Text style={[styles.detail, { color: tokens.foreground }]}>{t`Show photos`}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -75,16 +108,19 @@ function ProductCard({
   width,
   actionProps,
   tokens,
+  loads,
+  onFail,
 }: {
   item: ProductItem;
   width: number;
   actionProps: MessageActionProps;
   tokens: ColorTokens;
+  loads: (src: string) => boolean;
+  onFail: (src: string) => void;
 }) {
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
-  const photo = item.images.find((src) => !failed.has(src));
+  const photo = item.images.find(loads);
   return (
     <ProductLink
       href={item.href}
@@ -104,7 +140,7 @@ function ProductCard({
             source={{ uri: photo }}
             resizeMode="contain"
             accessibilityIgnoresInvertColors
-            onError={() => setFailed((failed) => new Set(failed).add(photo))}
+            onError={() => onFail(photo)}
             style={styles.photoImage}
           />
         ) : (
@@ -256,6 +292,14 @@ function storeName({ store, href }: ProductItem): string | undefined {
 
 const styles = StyleSheet.create({
   strip: { flexDirection: "row", gap: CARD_GAP },
+  showPhotos: {
+    alignSelf: "flex-start",
+    marginTop: 8,
+    minHeight: 44,
+    justifyContent: "center",
+    borderRadius: 999,
+    paddingHorizontal: 14,
+  },
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
   photoImage: { width: "100%", height: "100%" },

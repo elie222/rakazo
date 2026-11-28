@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { RemoteImagesContext } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -65,12 +66,49 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const render = (items: ProductItem[]) =>
-  act(() => root.render(<ProductsBlockView items={items} />));
+// Most cases read as someone who turned on loading web images.
+const render = (items: ProductItem[], loadRemote = true) =>
+  act(() =>
+    root.render(
+      <RemoteImagesContext.Provider value={loadRemote}>
+        <ProductsBlockView items={items} />
+      </RemoteImagesContext.Provider>,
+    ),
+  );
 const button = (name: string) =>
   container.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`);
 
-it("loads product photos without asking, and without sending the page address", () => {
+it("holds photos from other hosts until Show photos, which loads the whole row", () => {
+  const held = [photo("held-front"), photo("held-side")];
+  render(
+    [
+      { ...tumbler, images: held },
+      { ...tumbler, title: "Metro mug", images: [photo("held-mug")] },
+    ],
+    false,
+  );
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("li")?.textContent).toMatch(/^T/);
+  const show = [...container.querySelectorAll("button")].filter(
+    (b) => b.textContent === "Show photos",
+  );
+  expect(show).toHaveLength(1);
+  act(() => show[0]!.click());
+  expect([...container.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([
+    ...held,
+    photo("held-mug"),
+  ]);
+  expect(container.textContent).not.toContain("Show photos");
+});
+
+it("loads photos from a store's own image host without asking", () => {
+  const shop = "https://m.media-amazon.com/images/I/kettle.jpg";
+  render([{ ...tumbler, images: [shop] }], false);
+  expect(container.querySelector("img")?.getAttribute("src")).toBe(shop);
+  expect(container.textContent).not.toContain("Show photos");
+});
+
+it("loads every photo when web images are on, without sending the page address", () => {
   render([tumbler]);
   const images = [...container.querySelectorAll("img")];
   expect(images.map((image) => image.getAttribute("src"))).toEqual(tumbler.images);

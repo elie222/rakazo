@@ -26,7 +26,20 @@ for (const width of [1280, 375, 320]) {
         await expect(cards).toHaveCount(7);
         const photo = cards.first().locator("img").first();
         await carousel.scrollIntoViewIfNeeded();
+        // Test photos come from no store's image host, so they wait for the reader, at full size.
+        const showPhotos = carousel
+          .locator("xpath=../..")
+          .getByRole("button", { name: "Show photos" });
+        await expect(cards.first().locator('img[src*="/products/"]')).toHaveCount(0);
+        const heldHeight = (await cards.first().boundingBox())?.height;
+        if (width === 1280 && theme === "dark") {
+          await showPhotos.evaluate((element) => element.scrollIntoView({ block: "end" }));
+          await captureScreenshot(page, testInfo, "products-carousel-held-1280-dark");
+        }
+        await showPhotos.click();
+        await expect(showPhotos).toHaveCount(0);
         await expect(photo).toBeVisible();
+        expect((await cards.first().boundingBox())?.height).toBe(heldHeight);
         await expect
           .poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth))
           .toBeGreaterThan(0);

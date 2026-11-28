@@ -138,6 +138,7 @@ vi.mock("../../lib/native/native", () => ({
 }));
 
 const linkConfirm = vi.hoisted(() => vi.fn());
+const loadedImages = vi.hoisted(() => new Set<string>());
 
 vi.mock("@rakazo/chat-ui/native", () => ({
   MarkdownLongPressContext: createContext(undefined),
@@ -145,6 +146,10 @@ vi.mock("@rakazo/chat-ui/native", () => ({
   withBlockMentions: <T,>(blocks: T) => blocks,
   useNativeLinkConfirm: () => linkConfirm,
   useLinkFavicon: () => ({ icon: null, unusable: () => undefined }),
+  // Most cases read as someone who turned on loading web images.
+  RemoteImagesContext: createContext(true),
+  remoteImageRenders: (href: string, loadRemote: boolean) => loadRemote || loadedImages.has(href),
+  markRemoteImageLoaded: (href: string) => loadedImages.add(href),
 }));
 
 vi.mock("../messages/message-caption", () => ({
@@ -223,6 +228,7 @@ vi.mock("../../lib/api/api", async (original) => ({
   rpc: vi.fn(async () => ({ ok: true })),
 }));
 
+import { RemoteImagesContext } from "@rakazo/chat-ui/native";
 import { rpc } from "../../lib/api/api";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { MessageBubble } from "./message-bubble";
@@ -519,6 +525,66 @@ describe("thread cards", () => {
     act(() => photo()!.dispatchEvent(new Event("error")));
     expect(photo()).toBeNull();
     expect(container.querySelector("section")?.textContent).toMatch(/^SKettle/);
+  });
+
+  it("holds product photos from other hosts until Show photos, but not a store's", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const shop = "https://m.media-amazon.com/images/I/flask.jpg";
+    const held = ["https://img.example.test/held-a.png", "https://img.example.test/held-b.png"];
+    const blocks: MessageBlock[] = [
+      {
+        kind: "products",
+        items: [
+          { title: "Kettle", images: [held[0]!] },
+          { title: "Mug", images: [held[1]!] },
+          { title: "Flask", images: [shop] },
+        ],
+      },
+    ];
+    act(() =>
+      root.render(
+        <RemoteImagesContext.Provider value={false}>
+          <Bubble message={{ id: "message-1", role: "bot", blocks }} />
+        </RemoteImagesContext.Provider>,
+      ),
+    );
+    const photos = () => [...container.querySelectorAll("img")].map((image) => image.src);
+    expect(photos()).toEqual([shop]);
+    const show = [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent === "Show photos",
+    );
+    expect(show).toHaveLength(1);
+    act(() => show[0]!.click());
+    expect(photos()).toEqual([...held, shop]);
+    expect(container.textContent).not.toContain("Show photos");
+
+    // A card already showing a store's photo has nothing to reveal.
+    const mixed: MessageBlock = {
+      kind: "products",
+      items: [{ title: "Pot", images: [shop, "https://img.example.test/held-c.png"] }],
+    };
+    act(() =>
+      root.render(
+        <RemoteImagesContext.Provider value={false}>
+          <Bubble message={{ id: "message-2", role: "bot", blocks: [mixed] }} />
+        </RemoteImagesContext.Provider>,
+      ),
+    );
+    expect(photos()).toEqual([shop]);
+    expect(container.textContent).not.toContain("Show photos");
+    // Until that photo fails: then its backup waits for the reader.
+    act(() => container.querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(photos()).toEqual([]);
+    const backup = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Show photos",
+    );
+    act(() => backup!.click());
+    expect(photos()).toEqual(["https://img.example.test/held-c.png"]);
+    // Once every photo has failed, nothing is left to show.
+    act(() => container.querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(photos()).toEqual([]);
+    expect(container.textContent).not.toContain("Show photos");
   });
 
   it("counts a single review in the singular", () => {

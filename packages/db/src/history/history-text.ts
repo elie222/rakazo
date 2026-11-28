@@ -44,7 +44,6 @@ export function historyReadText(blocks: Prisma.JsonValue): string {
     .flatMap((block) => {
       const steps = toolSteps(block);
       if (steps.length) return [toolStepsHistoryText(steps, { full: true })];
-      // Read only: the search index does not cover product cards.
       return block.kind === "products" ? productTextLines(block) : conversationText(block);
     })
     .join("\n");
@@ -63,8 +62,9 @@ export function historyAttachmentBlocks(
 }
 
 /**
- * What history search matches: the message text, its tool steps' labels and notes, and the
- * names of its attachments. Mirrors the expression of messages_history_search_steps_idx.
+ * What history search matches: the message text, its tool steps' labels and notes, the names of
+ * its attachments, and its products' titles, prices and stores. Mirrors the expression of
+ * messages_history_search_products_idx.
  */
 export function historySearchText(blocks: Prisma.JsonValue): string {
   const steps = objectBlocks(blocks).flatMap(toolSteps);
@@ -73,6 +73,7 @@ export function historySearchText(blocks: Prisma.JsonValue): string {
     ...historyAttachmentBlocks(blocks).map((block) => block.name),
     ...steps.map((step) => step.label),
     ...steps.flatMap((step) => (typeof step.note === "string" ? [step.note] : [])),
+    ...objectBlocks(blocks).flatMap((block) => productTextLines(block, { links: false })),
   ]
     .filter(Boolean)
     .join("\n");
