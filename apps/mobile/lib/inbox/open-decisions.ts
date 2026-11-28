@@ -1,9 +1,12 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { RunActivityRow, ThreadMessage } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { useEffect, useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { rpc } from "../api/api";
 import type { InboxItem } from "./inbox-spaces";
+import { inboxSignal } from "./inbox-spaces";
 import type { InboxSignal } from "./offscreen-unreads";
 
 /** A question, approval or form a bot is stopped on, which only the person can answer. */
@@ -25,14 +28,16 @@ export function openDecision(
   messages: readonly DecisionMessage[],
   now = Date.now(),
 ): { messageId: string; text: string } | null {
-  if (run.status !== "waiting_input") return null;
+  // A tool's question is answered while its run keeps running; a bot's own ask stops the run.
+  const waiting = run.status === "waiting_input";
+  if (!waiting && run.status !== "running") return null;
   const newest = messages.reduce<DecisionMessage | undefined>(
     (latest, message) => (!latest || message.seq > latest.seq ? message : latest),
     undefined,
   );
   if (!newest || newest.runId !== run.runId) return null;
   for (const block of newest.blocks) {
-    if (block.kind === "ask" && block.status === "pending" && !block.dismissed) {
+    if (waiting && block.kind === "ask" && block.status === "pending" && !block.dismissed) {
       const text = block.text.trim();
       if (text) return { messageId: newest.id, text };
     }
@@ -49,72 +54,149 @@ export function openDecision(
 }
 
 const runKey = (run: RunActivityRow) => `${run.runId}:${run.status}:${run.updatedAt}`;
+/** A run is read only when it could hold a decision: stopped for input, or running a tool. */
+const mayDecide = (run: RunActivityRow) =>
+  run.status === "waiting_input" || run.status === "running";
+
+/** A failed read is tried again after this long. */
+const RETRY_MS = 15_000;
+/** At most this many runs' answers are kept between screens. */
+const KEPT_CHECKS = 200;
+
+type Check = { found: { messageId: string; text: string } | null } | { failed: true };
 
 /**
- * The decisions waiting on the person, checked against each waiting chat's newest messages.
- * Null until the first check ends, so nothing is claimed before it is confirmed. Read again
- * whenever a waiting run changes; a chat that can't be read shows no card.
+ * Each run's answer, by the run and its last change, shared by Chats and Activity so a run is read
+ * once per change rather than once per screen.
  */
-export function useOpenDecisions(runs: readonly RunActivityRow[]): OpenDecision[] | null {
-  const [decisions, setDecisions] = useState<OpenDecision[] | null>(null);
-  const waiting = runs.filter((run) => run.status === "waiting_input");
-  const key = waiting.map(runKey).join("|");
+const checks = new Map<string, Check>();
+const reading = new Set<string>();
+const checkListeners = new Set<() => void>();
+let checksVersion = 0;
+
+function subscribeChecks(listener: () => void): () => void {
+  checkListeners.add(listener);
+  return () => {
+    checkListeners.delete(listener);
+  };
+}
+
+function checkRun(run: RunActivityRow, again = false): void {
+  const key = runKey(run);
+  if (reading.has(key) || (!again && checks.has(key))) return;
+  reading.add(key);
+  void bestEffort(
+    "open decision",
+    rpc("threads/messages", run.groupId ? { groupId: run.groupId } : { botId: run.botId }),
+  ).then((page) => {
+    reading.delete(key);
+    checks.delete(key);
+    checks.set(key, page ? { found: openDecision(run, page.messages) } : { failed: true });
+    while (checks.size > KEPT_CHECKS) checks.delete(checks.keys().next().value as string);
+    checksVersion += 1;
+    for (const listener of checkListeners) listener();
+  });
+}
+
+/** What the check found for the runs on screen. */
+export type DecisionCheck = {
+  decisions: OpenDecision[];
+  /** Runs read and found to have no decision, or one. */
+  settled: ReadonlySet<string>;
+  /** Runs whose chat could not be read; they are tried again shortly. */
+  unreadable: ReadonlySet<string>;
+  /** Some run on screen has not been read since it last changed. */
+  checking: boolean;
+};
+
+/**
+ * The decisions waiting on the person among `runs`, checked against each chat's newest messages.
+ * Only runs on screen count, so a Space switch never shows the last Space's cards. Each run is read
+ * again when it changes, and when the screen comes back into view.
+ */
+export function useOpenDecisions(runs: readonly RunActivityRow[]): DecisionCheck {
+  useSyncExternalStore(subscribeChecks, () => checksVersion);
+  const candidates = runs.filter(mayDecide);
+  const key = candidates.map(runKey).join("|");
+  const candidatesRef = useRef(candidates);
+  candidatesRef.current = candidates;
   useEffect(() => {
-    let current = true;
-    void Promise.all(
-      waiting.map(async (run): Promise<OpenDecision | null> => {
-        const page = await bestEffort(
-          "open decision",
-          rpc("threads/messages", run.groupId ? { groupId: run.groupId } : { botId: run.botId }),
-        );
-        const found = page ? openDecision(run, page.messages) : null;
-        return found ? { run, ...found } : null;
-      }),
-    ).then((found) => {
-      if (current) setDecisions(found.filter((entry): entry is OpenDecision => entry !== null));
-    });
-    return () => {
-      current = false;
-    };
-    // `key` names the waiting runs and their last change, so the check repeats only when one moves.
+    for (const run of candidates) checkRun(run);
+    // `key` names the runs and their last change, so a run is read again only when it moves.
   }, [key]);
-  return decisions;
+  // A question can be answered elsewhere without its run changing, so a return re-reads.
+  useFocusEffect(
+    useCallback(() => {
+      for (const run of candidatesRef.current) checkRun(run, true);
+    }, []),
+  );
+  const decisions: OpenDecision[] = [];
+  const settled = new Set<string>();
+  const unreadable = new Set<string>();
+  let checking = false;
+  for (const run of candidates) {
+    const check = checks.get(runKey(run));
+    if (!check) checking = true;
+    else if ("failed" in check) unreadable.add(run.runId);
+    else {
+      settled.add(run.runId);
+      if (check.found) decisions.push({ run, ...check.found });
+    }
+  }
+  useTimeout(
+    () => {
+      for (const run of candidatesRef.current) {
+        if (unreadable.has(run.runId)) checkRun(run, true);
+      }
+    },
+    unreadable.size > 0 ? RETRY_MS : null,
+    `${key}:${checksVersion}`,
+  );
+  return { decisions, settled, unreadable, checking };
 }
 
 type InboxChat = { id: string; snoozedUntil?: string | null };
 
-/** The open decisions in the chats the inbox lists and that are awake, when `enabled`. */
+/**
+ * The open decisions in the chats the inbox lists and that are awake, when `enabled`. Null until
+ * the Space's activity has loaded, so nothing is claimed before the runs are known.
+ */
 export function useInboxDecisions({
   enabled,
+  loaded,
   active,
   bots,
   groups,
+  now,
 }: {
   enabled: boolean;
+  loaded: boolean;
   active: readonly RunActivityRow[];
   bots: readonly InboxChat[];
   groups: readonly InboxChat[];
-}): OpenDecision[] | null {
-  const waiting = useMemo(() => {
+  /** The snooze clock, so a chat whose snooze ends is checked again. */
+  now: number;
+}): DecisionCheck | null {
+  const runs = useMemo(() => {
     if (!enabled) return [];
-    const now = Date.now();
     const listed = (run: RunActivityRow) => {
       const chat = run.groupId
         ? groups.find((group) => group.id === run.groupId)
         : bots.find((bot) => bot.id === run.botId);
       return chat !== undefined && !chatSnoozed(chat, now);
     };
-    return active.filter((run) => run.status === "waiting_input" && listed(run));
-  }, [enabled, active, bots, groups]);
-  return useOpenDecisions(waiting);
+    return active.filter((run) => mayDecide(run) && listed(run));
+  }, [enabled, active, bots, groups, now]);
+  const check = useOpenDecisions(runs);
+  return enabled && loaded ? check : null;
 }
 
-/** The bots with an open decision in a one-to-one chat, or null before the first check. */
-export function decisionBotIds(
-  decisions: readonly OpenDecision[] | null,
-): ReadonlySet<string> | null {
-  return decisions
-    ? new Set(decisions.flatMap((decision) => (decision.run.groupId ? [] : [decision.run.botId])))
+/** The bots with an open decision in a one-to-one chat, or null while the check is incomplete. */
+export function decisionBotIds(check: DecisionCheck | null): ReadonlySet<string> | null {
+  return check && !check.checking
+    ? new Set(
+        check.decisions.flatMap((decision) => (decision.run.groupId ? [] : [decision.run.botId])),
+      )
     : null;
 }
 
@@ -136,4 +218,31 @@ export function withDecisionAttention(
     return { ...signal, attention };
   }
   return signal;
+}
+
+/**
+ * What the top of Chats shows: "Needs you" while a decision is open, or, once every chat was read
+ * and none has one, the field to give a bot its next task. Neither before the check is complete.
+ */
+export function inboxTopState(
+  check: DecisionCheck | null,
+  { shown, canGiveTask }: { shown: boolean; canGiveTask: boolean },
+): { showNeedsYou: boolean; showGiveTask: boolean } {
+  const showNeedsYou = shown && (check?.decisions.length ?? 0) > 0;
+  const showGiveTask =
+    shown &&
+    canGiveTask &&
+    check !== null &&
+    !check.checking &&
+    check.unreadable.size === 0 &&
+    check.decisions.length === 0;
+  return { showNeedsYou, showGiveTask };
+}
+
+/** Every row's jump-pill signal, with attention following the open decisions. */
+export function decisionSignals(
+  items: readonly InboxItem[],
+  botIds: ReadonlySet<string> | null,
+): InboxSignal[] {
+  return items.map((item) => withDecisionAttention(item, inboxSignal(item), botIds));
 }

@@ -54,19 +54,23 @@ export function ActivitySection({
   // Only chats in the inbox, so a chat archived from here leaves at once, like its inbox row.
   const inInbox = (run: RunActivityRow) =>
     run.groupId ? groupsById.has(run.groupId) : botsById.has(run.botId);
+  // A waiting run counts only while its question is still open: runs can be left waiting after
+  // the chat moved on. One read and found with nothing open is left out before the runs are
+  // grouped, so a chat's newer work takes its place; one not read yet, or unreadable, stays.
+  // Failed and stuck work keeps its place here.
+  const active = activity.active.filter(inInbox);
+  const check = useOpenDecisions(active);
+  const questions = new Map(check.decisions.map((decision) => [decision.run.runId, decision.text]));
   const sections = activitySections({
-    active: activity.active.filter(inInbox),
+    active: active.filter(
+      (run) =>
+        run.status !== "waiting_input" || questions.has(run.runId) || !check.settled.has(run.runId),
+    ),
     recent: activity.recent.filter(inInbox),
     bots,
     groups,
   });
-  // A waiting run counts only while its question is still open: runs can be left waiting after
-  // the chat moved on. Failed and stuck work keeps its place here.
-  const decisions = useOpenDecisions(sections.attention);
-  const questions = new Map(decisions?.map((decision) => [decision.run.runId, decision.text]));
-  const attention = sections.attention.filter(
-    (run) => run.status !== "waiting_input" || questions.has(run.runId),
-  );
+  const attention = sections.attention;
   // The inbox's swipe actions and menu.
   const swipeable = (target: SwipeTarget, row: (actions?: RowActions) => ReactElement) => {
     if (!swipe) return row();

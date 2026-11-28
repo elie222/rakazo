@@ -2,6 +2,8 @@ import type { ThreadMessage } from "@rakazo/contracts";
 import { expect, it, vi } from "vitest";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
+vi.mock("expo-router", () => ({ useFocusEffect: vi.fn() }));
+vi.mock("./inbox-spaces", () => ({ inboxSignal: () => ({ unread: 0, attention: 0 }) }));
 
 const { decisionBotIds, openDecision, withDecisionAttention } = await import("./open-decisions");
 
@@ -48,10 +50,15 @@ it("leaves out answered questions and forms that expired", () => {
 });
 
 it("marks only bots with an open decision as needing attention in the jump pills", () => {
-  const botIds = decisionBotIds([
-    { run: { botId: "b1" }, messageId: "m1", text: "Q" },
-    { run: { botId: "b2", groupId: "g1" }, messageId: "m2", text: "Q" },
-  ] as never);
+  const botIds = decisionBotIds({
+    decisions: [
+      { run: { botId: "b1" }, messageId: "m1", text: "Q" },
+      { run: { botId: "b2", groupId: "g1" }, messageId: "m2", text: "Q" },
+    ],
+    settled: new Set(),
+    unreadable: new Set(),
+    checking: false,
+  } as never);
   const stale = { unread: 0, attention: 1 };
   const bot = (id: string) => ({ type: "bot", bot: { id } }) as never;
   expect(withDecisionAttention(bot("b1"), { unread: 0, attention: 0 }, botIds).attention).toBe(1);
@@ -70,4 +77,40 @@ it("marks only bots with an open decision as needing attention in the jump pills
   });
   // Before the first check, the row keeps its own signal.
   expect(withDecisionAttention(bot("b3"), stale, null)).toBe(stale);
+});
+
+it("finds a tool's pending question while its run keeps running, but not a bot's ask", () => {
+  const running = { runId: "run-1", status: "running" as const };
+  const question = {
+    kind: "tool_question",
+    status: "pending",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    question: { message: "Allow the upload?" },
+  };
+  expect(openDecision(running, [message(1, "run-1", [question])])).toEqual({
+    messageId: "m1",
+    text: "Allow the upload?",
+  });
+  expect(openDecision(running, [message(1, "run-1", [ask("Which file?")])])).toBeNull();
+});
+
+it("shows Needs you or the task field only once every chat was read", async () => {
+  const { inboxTopState } = await import("./open-decisions");
+  const check = (over: object) =>
+    ({
+      decisions: [],
+      settled: new Set(),
+      unreadable: new Set(),
+      checking: false,
+      ...over,
+    }) as never;
+  const on = { shown: true, canGiveTask: true };
+  expect(inboxTopState(null, on)).toEqual({ showNeedsYou: false, showGiveTask: false });
+  expect(inboxTopState(check({ checking: true }), on).showGiveTask).toBe(false);
+  expect(inboxTopState(check({ unreadable: new Set(["r"]) }), on).showGiveTask).toBe(false);
+  expect(inboxTopState(check({}), on)).toEqual({ showNeedsYou: false, showGiveTask: true });
+  expect(inboxTopState(check({ decisions: [{}] }), on)).toEqual({
+    showNeedsYou: true,
+    showGiveTask: false,
+  });
 });

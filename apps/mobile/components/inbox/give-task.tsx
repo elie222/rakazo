@@ -3,22 +3,15 @@ import { useLingui } from "@lingui/react/macro";
 import { newClientId } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { Href } from "expo-router";
-import { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { useRef, useState } from "react";
+import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { BotAvatar } from "../bots/bot-avatar";
+import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { FALLBACK_COLOR } from "./inbox-rows";
 
@@ -51,14 +44,7 @@ function createStyles() {
     },
     chipName: { color: native.label, ...typeScale.secondary, fontWeight: "600", maxWidth: 110 },
     field: { flex: 1, minWidth: 0, color: native.label, ...typeScale.body, paddingVertical: 8 },
-    send: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: tokens.primary,
-    },
+    send: { alignSelf: "center" },
   });
 }
 
@@ -71,17 +57,20 @@ export function GiveTask({
   openChat: (href: Href) => void;
 }) {
   const styles = useThemedStyles(createStyles);
-  const tokens = mobileTokens();
+  const _tokens = mobileTokens();
   const colorScheme = useResolvedAppearance();
   const { t } = useLingui();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [text, setText] = useState("");
+  // One id per drafted task, so retrying a send whose answer was lost cannot post it twice.
+  const nonce = useRef(newClientId());
   const bot = bots.find((candidate) => candidate.id === chosenId) ?? bots[0];
   const task = useSave<{ bot: MobileBot; text: string }>({
     save: ({ bot: target, text: words }, send) =>
-      send("threads/send", { botId: target.id, text: words, clientNonce: newClientId() }),
+      send("threads/send", { botId: target.id, text: words, clientNonce: nonce.current }),
     onSaved: (_sent, { bot: target }) => {
       setText("");
+      nonce.current = newClientId();
       openChat({ pathname: "/thread", params: { botId: target.id, name: target.name } });
     },
     onFailed: (error) => Alert.alert(t`Could not send`, errorText(error, t`Try again.`)),
@@ -131,7 +120,10 @@ export function GiveTask({
         </MenuView>
         <TextInput
           value={text}
-          onChangeText={setText}
+          onChangeText={(next) => {
+            if (next.trim() !== text.trim()) nonce.current = newClientId();
+            setText(next);
+          }}
           placeholder={t`Give ${bot.name} a task`}
           placeholderTextColor={native.tertiaryLabel}
           accessibilityLabel={t`Give ${bot.name} a task`}
@@ -141,25 +133,15 @@ export function GiveTask({
           style={styles.field}
         />
         {words ? (
-          <Pressable
-            accessibilityRole="button"
+          <NativeActionButton
             accessibilityLabel={t`Send to ${bot.name}`}
-            disabled={task.pending}
+            icon={{ ios: "arrow.up", android: "arrow-up" }}
+            fill={false}
+            busy={task.pending}
+            // The native button aligns itself to the top of a row unless told otherwise.
+            style={styles.send}
             onPress={submit}
-            style={({ pressed }) => [styles.send, pressed && { transform: [{ scale: 0.95 }] }]}
-          >
-            {task.pending ? (
-              <ActivityIndicator color={tokens.primaryForeground} />
-            ) : (
-              <NativeSymbol
-                ios="arrow.up"
-                android="arrow-up"
-                size={17}
-                weight="bold"
-                color={tokens.primaryForeground}
-              />
-            )}
-          </Pressable>
+          />
         ) : null}
       </View>
     </View>

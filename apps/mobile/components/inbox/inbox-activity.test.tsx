@@ -24,10 +24,15 @@ vi.mock("../../lib/inbox/activity", () => ({ formatActivityRelativeTime: () => "
 // Which waiting runs the chats confirm are still stopped on an open question.
 const openRuns = vi.hoisted(() => ({ ids: new Set<string>(["ask"]) }));
 vi.mock("../../lib/inbox/open-decisions", () => ({
-  useOpenDecisions: (runs: { runId: string }[]) =>
-    runs
+  // Every run is read; the ones in `openRuns` still hold an open question.
+  useOpenDecisions: (runs: { runId: string }[]) => ({
+    decisions: runs
       .filter((run) => openRuns.ids.has(run.runId))
       .map((run) => ({ run, messageId: "m", text: "q" })),
+    settled: new Set(runs.map((run) => run.runId)),
+    unreadable: new Set(),
+    checking: false,
+  }),
 }));
 vi.mock("@rakazo/i18n/activity", () => ({
   activityPreview: () => "",

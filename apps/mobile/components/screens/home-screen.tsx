@@ -71,14 +71,13 @@ import { chatRpc } from "../../lib/inbox/chat-rpc";
 import type { CreateAction } from "../../lib/inbox/create-chooser";
 import { onOpenChatFromInbox } from "../../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../../lib/inbox/inbox-retention";
-import type { InboxItem, InboxSpace, PinnedChat } from "../../lib/inbox/inbox-spaces";
+import type { InboxItem, InboxSpace, inboxSignal, PinnedChat } from "../../lib/inbox/inbox-spaces";
 import {
   canDeleteInboxSpace,
   deleteSpaceTitle,
   inboxHasNoChats,
   inboxItemKey,
   inboxNeedsCreateHint,
-  inboxSignal,
   removeInboxSpace,
   retryInboxSpaceFallback,
   selectInboxSpace,
@@ -87,8 +86,9 @@ import {
 import { applyUnreadOverrides, withoutArchiving } from "../../lib/inbox/inbox-swipe";
 import {
   decisionBotIds,
+  decisionSignals,
+  inboxTopState,
   useInboxDecisions,
-  withDecisionAttention,
 } from "../../lib/inbox/open-decisions";
 import { inboxChats, preloadChats } from "../../lib/inbox/preload-chats";
 import { loadSavedInbox } from "../../lib/inbox/saved-chats";
@@ -346,15 +346,6 @@ function Home({
       withoutArchiving("group", applyUnreadOverrides("group", groups, unreadOverrides), archiving),
     [groups, unreadOverrides, archiving],
   );
-  // Decisions only the person can make, confirmed against each waiting chat's newest messages.
-  const decisions = useInboxDecisions({
-    enabled: !activityMode && !onShareSelect,
-    active: activity.active,
-    bots: visible,
-    groups: visibleGroups,
-  });
-  // The jump pills' "needs attention" follows the same decisions.
-  const attentionBots = useMemo(() => decisionBotIds(decisions), [decisions]);
   const shownSpaces = useMemo(
     () =>
       archiving.size === 0
@@ -394,6 +385,16 @@ function Home({
   const snoozeNow = useSnoozeClock(
     inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
   );
+  // Decisions only the person can make, read from each chat; the jump pills follow them too.
+  const decisions = useInboxDecisions({
+    enabled: !activityMode && !onShareSelect,
+    loaded: activityStatus === "loaded",
+    active: activity.active,
+    bots: visible,
+    groups: visibleGroups,
+    now: snoozeNow,
+  });
+  const attentionBots = useMemo(() => decisionBotIds(decisions), [decisions]);
   // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
   // renderer, so a new preview doesn't re-render every row.
   const [keptSections, setKeptSections] = useState<Pick<InboxSpace, "id" | "botSections">[]>([]);
@@ -491,9 +492,7 @@ function Home({
     useMemo(() => {
       let previous: ReturnType<typeof inboxSignal>[] = [];
       return () => {
-        const next = listData.map((item) =>
-          withDecisionAttention(item, inboxSignal(item), attentionBots),
-        );
+        const next = decisionSignals(listData, attentionBots);
         if (
           next.length !== previous.length ||
           next.some(
@@ -810,16 +809,10 @@ function Home({
   const activityView = !onShareSelect && activityMode && Boolean(userId);
   const showActivity = activityView && !showLoadFailure;
   const rows = activityView || showLoadFailure ? [] : listData;
-  // Shown only while some chat has a question still waiting on the person.
-  const showNeedsYou = !activityView && !showLoadFailure && (decisions?.length ?? 0) > 0;
-  // Once the check finds nothing waiting, the same place offers to hand out the next task.
-  const showGiveTask =
-    !activityView &&
-    !showLoadFailure &&
-    !onShareSelect &&
-    decisions !== null &&
-    decisions.length === 0 &&
-    visible.length > 0;
+  const { showNeedsYou, showGiveTask } = inboxTopState(decisions, {
+    shown: !activityView && !showLoadFailure,
+    canGiveTask: !onShareSelect && visible.length > 0,
+  });
   const hasListHeader = Boolean(
     inlineError || spaceRecoveryId || showActivity || showNeedsYou || showGiveTask,
   );
@@ -837,7 +830,7 @@ function Home({
         </Pressable>
       ) : null}
       {showNeedsYou ? (
-        <NeedsYou decisions={decisions ?? []} bots={visible} openChat={openChat} />
+        <NeedsYou decisions={decisions?.decisions ?? []} bots={visible} openChat={openChat} />
       ) : null}
       {showGiveTask ? <GiveTask bots={visible} openChat={openChat} /> : null}
       {showActivity ? (
