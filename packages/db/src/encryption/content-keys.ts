@@ -306,10 +306,12 @@ class TtlCache<V> {
   get(key: string, freshForMs = 0): V | undefined {
     const entry = this.entries.get(key);
     if (!entry) return;
-    if (entry.expires <= Date.now() + freshForMs) {
+    const now = Date.now();
+    if (entry.expires <= now) {
       this.entries.delete(key);
       return;
     }
+    if (entry.expires <= now + freshForMs) return;
     return entry.value;
   }
   set(key: string, value: V) {

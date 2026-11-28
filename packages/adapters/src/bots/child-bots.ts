@@ -307,6 +307,11 @@ export async function archiveBot(
   context: AdapterContext,
   options?: { keepRunId?: string },
 ) {
+  const activeRunsWhere = {
+    botId: bot.id,
+    status: { in: [...ACTIVE_RUN_STATUSES] },
+    ...(options?.keepRunId ? { id: { not: options.keepRunId } } : {}),
+  };
   const [dedicated, activeRuns, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({
       where: {
@@ -319,66 +324,65 @@ export async function archiveBot(
       },
     }),
     deps.prisma.run.findMany({
-      where: {
-        botId: bot.id,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
-        ...(options?.keepRunId ? { id: { not: options.keepRunId } } : {}),
-      },
-      select: { id: true, taskId: true, userId: true, spaceId: true },
+      where: activeRunsWhere,
+      select: { id: true },
     }),
     deps.prisma.routine.findMany({
       where: { botId: bot.id, active: true },
       select: { id: true },
     }),
   ]);
-  const runArchiveTransaction = () =>
-    deps.prisma.$transaction(async (tx) => {
-      const now = new Date();
-      const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
-      // The routines that were on are marked, so restoring the bot turns the same ones back on.
-      await tx.routine.updateMany({
-        where: { botId: bot.id, active: true },
-        data: { resumeOnRestore: true },
-      });
-      await tx.routine.updateMany({
-        where: { botId: bot.id },
-        data: { active: false, nextRunAt: null },
-      });
-      // The asking run keeps its computer lease until it ends, so its heartbeat does not abort it.
-      await expireComputerExecutionLeases(tx, {
-        botId: bot.id,
-        ...(options?.keepRunId ? { runId: { not: options.keepRunId } } : {}),
-      });
-      // Archiving ends a person's control of the bot's screen, and the recording made under it.
-      const held = await tx.computer.findMany({
-        where: { controlBotId: bot.id, controlLeaseId: { not: null } },
-        select: { spaceId: true, controlLeaseId: true },
-      });
-      await tx.computer.updateMany({
-        where: { controlBotId: bot.id },
-        data: releasedComputerLease(),
-      });
-      for (const { spaceId, controlLeaseId } of held) {
-        await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
-      }
-      if (dedicated) {
-        await tx.computer.updateMany({
-          where: { id: dedicated.id, state: { notIn: ["running", "quarantined"] } },
-          data: { state: "stopped" },
+  const cancelledRuns = await runWithWarmContentKeys(
+    deps.prisma,
+    bot.spaceId,
+    () =>
+      deps.prisma.$transaction(async (tx) => {
+        const now = new Date();
+        const runsToCancel = await tx.run.findMany({
+          where: activeRunsWhere,
+          select: { id: true, taskId: true, userId: true, spaceId: true },
         });
-      }
-      await tx.bot.update({
-        where: { id: bot.id },
-        data: { archivedAt: bot.archivedAt ?? now, pinned: false },
-      });
-      return cancelled;
-    });
-  const cancelledRuns =
-    activeRuns.length > 0
-      ? await runWithWarmContentKeys(deps.prisma, bot.spaceId, runArchiveTransaction, {
-          forReads: true,
-        })
-      : await runArchiveTransaction();
+        const cancelled = await cancelRunsInTransaction(tx, runsToCancel, now);
+        // The routines that were on are marked, so restoring the bot turns the same ones back on.
+        await tx.routine.updateMany({
+          where: { botId: bot.id, active: true },
+          data: { resumeOnRestore: true },
+        });
+        await tx.routine.updateMany({
+          where: { botId: bot.id },
+          data: { active: false, nextRunAt: null },
+        });
+        // The asking run keeps its computer lease until it ends, so its heartbeat does not abort it.
+        await expireComputerExecutionLeases(tx, {
+          botId: bot.id,
+          ...(options?.keepRunId ? { runId: { not: options.keepRunId } } : {}),
+        });
+        // Archiving ends a person's control of the bot's screen, and the recording made under it.
+        const held = await tx.computer.findMany({
+          where: { controlBotId: bot.id, controlLeaseId: { not: null } },
+          select: { spaceId: true, controlLeaseId: true },
+        });
+        await tx.computer.updateMany({
+          where: { controlBotId: bot.id },
+          data: releasedComputerLease(),
+        });
+        for (const { spaceId, controlLeaseId } of held) {
+          await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
+        }
+        if (dedicated) {
+          await tx.computer.updateMany({
+            where: { id: dedicated.id, state: { notIn: ["running", "quarantined"] } },
+            data: { state: "stopped" },
+          });
+        }
+        await tx.bot.update({
+          where: { id: bot.id },
+          data: { archivedAt: bot.archivedAt ?? now, pinned: false },
+        });
+        return cancelled;
+      }),
+    { forReads: true, preload: activeRuns.length > 0 },
+  );
   // Activity leaves out archived bots' runs, and their routines are paused.
   await deps.events?.publishSpaceChange?.(bot.spaceId, "runs");
   await deps.events?.publishSpaceChange?.(bot.spaceId, "routines");

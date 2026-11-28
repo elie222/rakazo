@@ -273,9 +273,11 @@ export async function runWithWarmContentKeys<T>(
   prisma: unknown,
   spaceId: string,
   action: () => Promise<T>,
-  options?: { forReads?: boolean },
+  options?: { forReads?: boolean; preload?: boolean },
 ): Promise<T> {
-  await loadSpaceContentKeys(prisma, spaceId, options);
+  if (options?.preload !== false) {
+    await loadSpaceContentKeys(prisma, spaceId, options);
+  }
   const ring = contentEncryptionOf(prisma)?.ring;
   if (!ring) return action();
   const warm: WarmContentKeys = { byId: new Map(), currentBySpace: new Map() };

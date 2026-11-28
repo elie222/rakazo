@@ -416,6 +416,56 @@ describe("loadSpaceContentKeys", () => {
     expect(unwrap).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a still-valid cached key available when a refresh warmup fails near expiry", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-11-28T10:00:00.000Z"));
+      const provider = new LocalKeyProvider([{ id: "a", key: randomBytes(32) }]);
+      const v1 = {
+        id: "key-1",
+        spaceId: "s",
+        version: 1,
+        ...(await provider.wrap(randomBytes(32), { spaceId: "s", version: 1 })),
+      };
+      const rawUnwrap = provider.unwrap.bind(provider);
+      let failUnwrap = false;
+      const unwrap = vi.spyOn(provider, "unwrap").mockImplementation(async (record, context) => {
+        if (failUnwrap) throw new Error("KMS temporarily unavailable");
+        return rawUnwrap(record, context);
+      });
+      const ring = new ContentKeyRing(
+        provider,
+        {
+          ...store,
+          forSpace: async (spaceId) => (spaceId === "s" ? [v1] : []),
+          byId: async (id) => (id === v1.id ? v1 : undefined),
+        },
+        { ttlMs: 60_000, encryptWrites: false },
+      );
+      const client = withContentEncryption(new PrismaClient({ adapter: new PrismaPg(pool) }), ring);
+
+      await loadSpaceContentKeys(client, "s", { forReads: true });
+      expect(unwrap).toHaveBeenCalledTimes(1);
+
+      // Advance to 25 seconds before expiry (inside the 30-second preload refresh window).
+      vi.advanceTimersByTime(35_000);
+      failUnwrap = true;
+      await loadSpaceContentKeys(client, "s", { forReads: true });
+      expect(unwrap).toHaveBeenCalledTimes(2);
+
+      // The previously unwrapped key remains usable in memory until its actual TTL expires.
+      expect(ring.cachedKey("key-1")).toMatchObject({ id: "key-1", version: 1 });
+      await expect(ring.byId("key-1")).resolves.toMatchObject({ id: "key-1", version: 1 });
+      expect(unwrap).toHaveBeenCalledTimes(2);
+
+      // Once actual TTL expires, the key is evicted.
+      vi.advanceTimersByTime(25_000);
+      expect(ring.cachedKey("key-1")).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rolls back and warms newly rotated keys outside the transaction in runWithWarmContentKeys", async () => {
     const provider = new LocalKeyProvider([{ id: "a", key: randomBytes(32) }]);
     const v1 = {
