@@ -1,4 +1,5 @@
 import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { createKimiCodeRuntime } from "./runtime.js";
 
@@ -28,7 +29,7 @@ const message = (text: string) =>
 const goodReceipt = { runId: "r", connectionId: "c", modelId: "text-model" };
 
 function fake(tail: string[], admitted = true, receipt: typeof goodReceipt | null = goodReceipt) {
-  const close = vi.fn();
+  const close = vi.fn(async () => {});
   const send = vi.fn(async (_frame: object) => {});
   const consumeVerifiedProviderCompletion = vi.fn(() => receipt ?? undefined);
   const open = vi.fn((_input: object) => ({
@@ -125,7 +126,7 @@ describe("dormant Kimi Code runtime", () => {
   });
 
   it("aborts its child without publishing buffered text", async () => {
-    const close = vi.fn();
+    const close = vi.fn(async () => {});
     let runtime: AgentRuntime;
     runtime = createKimiCodeRuntime({
       admitsInteractiveOwnerTurn: () => true,
@@ -146,6 +147,53 @@ describe("dormant Kimi Code runtime", () => {
     });
     await expect(collect(runtime)).rejects.toThrow("did not complete");
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the run active and withholds output until the isolated child is disposed", async () => {
+    const f = fake([message("answer"), terminal]);
+    const disposal = deferred<void>();
+    f.close.mockImplementation(() => disposal.promise);
+    const turn = f.runtime.run(request)[Symbol.asyncIterator]();
+    const observed = vi.fn();
+    const first = turn.next().then(observed);
+    try {
+      await vi.waitFor(() => expect(f.close).toHaveBeenCalledTimes(1));
+      expect(observed).not.toHaveBeenCalled();
+      await expect(collect(f.runtime)).rejects.toThrow("eligible personal");
+      expect(f.open).toHaveBeenCalledTimes(1);
+    } finally {
+      disposal.resolve();
+    }
+    await first;
+    expect(observed).toHaveBeenCalledWith({
+      done: false,
+      value: { type: "text", text: "answer" },
+    });
+    await turn.return?.();
+  });
+
+  it("withholds a verified answer when teardown fails without exposing the child error", async () => {
+    const f = fake([message("answer"), terminal]);
+    f.close.mockRejectedValue(new Error("private diagnostics"));
+    const turn = f.runtime.run(request)[Symbol.asyncIterator]();
+    await expect(turn.next()).rejects.toThrow(/^Kimi Code ACP turn did not complete\.$/);
+    expect(f.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards a verified answer if cancellation arrives during teardown", async () => {
+    const f = fake([message("answer"), terminal]);
+    const disposal = deferred<void>();
+    f.close.mockImplementation(() => disposal.promise);
+    const turn = f.runtime.run(request)[Symbol.asyncIterator]();
+    const rejected = expect(turn.next()).rejects.toThrow(/^Kimi Code ACP turn did not complete\.$/);
+    try {
+      await vi.waitFor(() => expect(f.close).toHaveBeenCalledTimes(1));
+      await f.runtime.abort(request.runId);
+    } finally {
+      disposal.resolve();
+    }
+    await rejected;
+    expect(f.close).toHaveBeenCalledTimes(1);
   });
 
   it("does not return echoed credentials", async () => {

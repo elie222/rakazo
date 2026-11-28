@@ -28,7 +28,11 @@ interface IsolatedAcpChild {
    * must not produce a verdict. This does not implement the egress observer.
    */
   consumeVerifiedProviderCompletion(): ACPProviderBinding | undefined;
-  close(): void;
+  /**
+   * Stop reads/writes, reap the whole isolated process tree and dispose of its home.
+   * Resolve only after disposal; reject if disposal cannot be verified.
+   */
+  close(): Promise<void>;
 }
 
 interface KimiRuntimeOptions {
@@ -88,18 +92,21 @@ export function createKimiCodeRuntime(options: KimiRuntimeOptions): AgentRuntime
         : controller.signal;
       const signal = deadlineSignal(90_000, parent);
       active.set(runId, controller);
-      let close: (() => void) | undefined;
+      let close: (() => Promise<boolean>) | undefined;
       let result: string | undefined;
+      let disposed = true;
       try {
         signal.throwIfAborted();
-        let closed = false;
+        let closing: Promise<boolean> | undefined;
         const binding = { runId, connectionId: model.connectionId, modelId: model.id };
         const child = options.open({ ...binding, apiKey: model.apiKey, signal });
-        close = () => {
-          if (closed) return;
-          closed = true;
-          child.close();
-        };
+        close = () =>
+          (closing ??= Promise.resolve()
+            .then(() => child.close())
+            .then(
+              () => true,
+              () => false,
+            ));
         signal.addEventListener("abort", close, { once: true });
         signal.throwIfAborted();
         // Use one ephemeral native session; conversation replay is plain text only.
@@ -144,13 +151,13 @@ export function createKimiCodeRuntime(options: KimiRuntimeOptions): AgentRuntime
         // Never expose child diagnostics, which can carry credentials or prompts.
         throw new Error("Kimi Code ACP turn did not complete.");
       } finally {
-        active.delete(runId);
         if (close) {
           signal.removeEventListener("abort", close);
-          close();
+          disposed = await close();
         }
+        active.delete(runId);
       }
-      signal.throwIfAborted();
+      if (!disposed || signal.aborted) throw new Error("Kimi Code ACP turn did not complete.");
       yield { type: "text", text: result };
       yield { type: "done", text: result };
     },
