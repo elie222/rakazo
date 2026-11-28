@@ -261,6 +261,30 @@ describe("skill tools", () => {
     });
   });
 
+  it.each(["toString", "constructor", "__proto__"])(
+    "rejects prototype key %j when reading a skill reference file",
+    async (file) => {
+      const localPrisma = makePrisma([
+        {
+          id: "skill-proto",
+          spaceId: owner.spaceId,
+          userId: owner.userId,
+          name: "billing",
+          description: "Invoice checklist",
+          content: "# Billing",
+          source: "user",
+          files: { "references/rates.md": "Rates table" },
+        },
+      ]);
+      expect(
+        await skillReadFromTool(localPrisma as never, owner, { name: "billing", file }),
+      ).toEqual({
+        error: `No file "${file}" in this skill.`,
+        files: ["references/rates.md"],
+      });
+    },
+  );
+
   it("preserves extra frontmatter keys on update", async () => {
     const content = buildSkillMd({
       name: "Review PR",
