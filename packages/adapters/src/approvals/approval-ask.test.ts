@@ -120,6 +120,15 @@ describe("buildApprovalAskBlock", () => {
         options,
       ),
     ).not.toHaveProperty("outgoingDraft");
+    expect(
+      buildApprovalAskBlock(
+        "effect",
+        "send_email",
+        { ...args, recipient_email: args.to },
+        [],
+        options,
+      ),
+    ).not.toHaveProperty("outgoingDraft");
   });
 
   it("keeps the email card when BCC, HTML, From, or another action is included", () => {
@@ -171,17 +180,21 @@ describe("buildApprovalAskBlock", () => {
         },
       },
     });
-    expect(
-      buildApprovalAskBlock(
-        "effect",
-        "send_email",
-        { ...send.arguments, attachment: "file.pdf" },
-        [],
-        { allowOutgoingDraft: true, outgoingDraft },
-      ),
-    ).toMatchObject({
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("matt@example.test");
+    expect(block.detail).toContain("in:inbox");
+    const withFile = buildApprovalAskBlock(
+      "effect",
+      "send_email",
+      { ...send.arguments, attachment: "file.pdf" },
+      [],
+      { allowOutgoingDraft: true, outgoingDraft },
+    );
+    expect(withFile).toMatchObject({
       outgoingDraft: { values: { to: "sam@example.test", body: "<p>Hello</p>" } },
     });
+    if (withFile.kind !== "ask") throw new Error("expected ask block");
+    expect(withFile.detail).toContain("file.pdf");
   });
 
   it("opens the card for an Outlook send", () => {
@@ -254,6 +267,8 @@ describe("buildApprovalAskBlock", () => {
         },
       },
     });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("cc@example.test");
   });
 
   it("offers no Always allow on an approval that asks every time", () => {

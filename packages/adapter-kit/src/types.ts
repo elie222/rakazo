@@ -362,6 +362,8 @@ export interface OutgoingDraftDescriptor {
   envelope?: string;
   /** How a missing BCC is written back. */
   bccList?: "strings" | "people";
+  /** The send's confirmation is bound to the exact message, so an edit must confirm again. */
+  refreshConfirmation?: boolean;
 }
 
 /**
@@ -399,6 +401,8 @@ export interface ConnectorCall {
   withApp?: boolean;
   /** Include selected schemas in an internal catalog search. */
   withCatalogSchemas?: boolean;
+  /** The owner edited this send on the card, so a bound confirmation can be refreshed. */
+  cardEdited?: boolean;
 }
 
 /**

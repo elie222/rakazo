@@ -370,7 +370,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
           ...this.mcpSessionOptions(context, install),
         };
         const result = await callRemoteMcpTool(
-          session,
+          { ...session, cardEdited: call.cardEdited },
           call.route?.toolName ?? call.tool,
           call.args,
         );

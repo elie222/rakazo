@@ -88,13 +88,15 @@ export function buildApprovalAskBlock(
     : undefined;
   if (draft) {
     const reviewReason = options?.reviewReason?.trim();
+    const aside = hiddenDraftDetail(draft, args, secrets);
+    const detail = [reviewReason, aside].filter((part) => part && part.length > 0).join("\n");
     return {
       kind: "ask",
       approvalEffectId: effectId,
       text: draft.source,
       outgoingDraft: draft,
-      detail: reviewReason
-        ? truncate(redactSecrets(reviewReason, secrets), MAX_APPROVAL_DETAIL_LENGTH)
+      detail: detail
+        ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
         : undefined,
       status: "pending",
       actions: [
@@ -576,6 +578,59 @@ function previewOutgoingDraft(
   return previewDraftFields(descriptor, args, secrets);
 }
 
+/** Arguments the card does not edit, plus every other action in the same call. */
+function hiddenDraftDetail(
+  draft: OutgoingDraft,
+  args: Record<string, unknown>,
+  secrets: string[],
+): string | undefined {
+  const lines: string[] = [];
+  let emailArgs = args;
+  const batch = draft.batch;
+  if (batch) {
+    const entry = draftBatchEntry(args, batch);
+    if (entry) {
+      emailArgs = entry.args;
+      const items = args[batch.items];
+      if (Array.isArray(items)) {
+        for (let index = 0; index < items.length; index += 1) {
+          if (index === entry.index) continue;
+          const item = items[index];
+          if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+          const record = item as Record<string, unknown>;
+          const action = record[batch.action];
+          const nested = record[batch.arguments];
+          const nestedArgs =
+            nested && typeof nested === "object" && !Array.isArray(nested)
+              ? (nested as Record<string, unknown>)
+              : {};
+          const { first, last } = argumentLines(nestedArgs, secrets);
+          lines.push(
+            [readableToolName(typeof action === "string" ? action : "Action"), ...first, ...last]
+              .filter((line) => line.length > 0)
+              .join("\n"),
+          );
+        }
+      }
+    }
+  }
+  const reviewed = draft.envelope ? emailArgs[draft.envelope] : emailArgs;
+  const shown = new Set(
+    [draft.keys.to, draft.keys.body, draft.keys.subject, draft.keys.bcc].filter(
+      (key): key is string => typeof key === "string",
+    ),
+  );
+  if (reviewed && typeof reviewed === "object" && !Array.isArray(reviewed)) {
+    const hidden = Object.fromEntries(
+      Object.entries(reviewed as Record<string, unknown>).filter(([key]) => !shown.has(key)),
+    );
+    const { first, last } = argumentLines(hidden, secrets);
+    lines.push(...first, ...last);
+  }
+  const text = lines.filter((line) => line.length > 0).join("\n");
+  return text.length > 0 ? text : undefined;
+}
+
 function previewDraftFields(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
@@ -583,12 +638,17 @@ function previewDraftFields(
 ) {
   const { kind, source, defaults = {}, recipientAlias, bodyAlias, passthrough = [] } = descriptor;
   const keys = { ...descriptor.keys };
+  // Both a field and its alias would leave the one the card does not edit stale after Send.
   if (
     kind === "email" &&
-    recipientAlias &&
-    Object.hasOwn(args, keys.to) &&
-    Object.hasOwn(args, recipientAlias) &&
-    emailLine(args[keys.to]) !== emailLine(args[recipientAlias])
+    ((recipientAlias &&
+      Object.hasOwn(args, keys.to) &&
+      Object.hasOwn(args, recipientAlias) &&
+      keys.to !== recipientAlias) ||
+      (bodyAlias &&
+        Object.hasOwn(args, keys.body) &&
+        Object.hasOwn(args, bodyAlias) &&
+        keys.body !== bodyAlias))
   )
     return undefined;
   if (recipientAlias && !Object.hasOwn(args, keys.to)) keys.to = recipientAlias;
@@ -596,7 +656,7 @@ function previewDraftFields(
     keys.body = bodyAlias;
   const editable = new Set(Object.values(keys));
   const allowed = new Set(passthrough);
-  // An email keeps every other argument, so From, HTML, files, and replies still open the card.
+  // An email still opens this card. Arguments it cannot edit are listed on the card.
   // A chat message stays strict: anything the card cannot show uses the full approval card.
   if (
     kind !== "email" &&
@@ -634,5 +694,6 @@ function previewDraftFields(
     values,
     ...(toList && toList !== "text" ? { toList } : {}),
     ...(bccList && bccList !== "text" ? { bccList } : {}),
+    ...(descriptor.refreshConfirmation ? { refreshConfirmation: true } : {}),
   }).data;
 }

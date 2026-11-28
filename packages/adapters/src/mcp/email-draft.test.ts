@@ -1,50 +1,77 @@
-import { describe, expect, it } from "vitest";
-import { confirmationHash, emailOutgoingDraft, withFreshNylasHash } from "./email-draft.js";
+import { getLogger } from "@rakazo/logging";
+import { describe, expect, it, vi } from "vitest";
+import { confirmationHash, mailOutgoingDraft, prepareMailSend } from "./mail-draft.js";
 
-describe("emailOutgoingDraft", () => {
+describe("mailOutgoingDraft", () => {
   it("recognizes Nylas and Gmail sends and ignores other servers", () => {
-    expect(emailOutgoingDraft("send_message", "https://mcp.eu.nylas.com")?.envelope).toBe(
+    expect(mailOutgoingDraft("send_message", "https://mcp.eu.nylas.com")?.envelope).toBe(
       "message_request",
     );
     expect(
-      emailOutgoingDraft("send_message", "https://gmailmcp.googleapis.com/mcp/v1")?.source,
+      mailOutgoingDraft("send_message", "https://gmailmcp.googleapis.com/mcp/v1")?.source,
     ).toBe("Gmail");
-    expect(emailOutgoingDraft("reply", "https://outlook.office.com/mcp")?.source).toBe("Outlook");
-    expect(emailOutgoingDraft("send_mail", "https://graph.microsoft.com/mcp")?.source).toBe(
+    expect(mailOutgoingDraft("reply", "https://outlook.office.com/mcp")?.source).toBe("Outlook");
+    expect(mailOutgoingDraft("send_mail", "https://graph.microsoft.com/mcp")?.source).toBe(
       "Outlook",
     );
-    expect(emailOutgoingDraft("list_messages", "https://mcp.eu.nylas.com")).toBeUndefined();
-    expect(emailOutgoingDraft("send_message", "https://mcp.example.test")).toBeUndefined();
-    expect(emailOutgoingDraft("send_message", "https://nylas.com.evil.test")).toBeUndefined();
+    expect(mailOutgoingDraft("list_messages", "https://mcp.eu.nylas.com")).toBeUndefined();
+    expect(mailOutgoingDraft("send_message", "https://mcp.example.test")).toBeUndefined();
+    expect(mailOutgoingDraft("send_message", "https://nylas.com.evil.test")).toBeUndefined();
   });
 });
 
-describe("withFreshNylasHash", () => {
-  it("confirms the edited message and keeps the returned hash", async () => {
-    const args = {
-      grant_id: "grant-1",
-      confirmation_hash: "old",
-      message_request: { to: [{ email: "sam@example.test" }], subject: "Hi", body: "Hello" },
-    };
-    const next = await withFreshNylasHash(
+describe("prepareMailSend", () => {
+  const args = {
+    grant_id: "grant-1",
+    confirmation_hash: "old",
+    message_request: { to: [{ email: "sam@example.test" }], subject: "Hi", body: "Hello" },
+  };
+
+  it("confirms an edited message and keeps the returned hash", async () => {
+    const next = await prepareMailSend(
       async () => ({ structuredContent: { confirmation_hash: "fresh" } }),
       "https://mcp.eu.nylas.com",
       "send_message",
       args,
+      true,
     );
     expect(next.confirmation_hash).toBe("fresh");
     expect(next.message_request).toBe(args.message_request);
   });
 
-  it("reads a hash nested in a text block and leaves other tools alone", async () => {
+  it("leaves an unedited send and other tools on their own confirmation", async () => {
+    const confirm = vi.fn(async () => ({ confirmation_hash: "fresh" }));
+    expect(
+      await prepareMailSend(confirm, "https://mcp.eu.nylas.com", "send_message", args, false),
+    ).toBe(args);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(
+      await prepareMailSend(confirm, "https://mcp.eu.nylas.com", "list_messages", args, true),
+    ).toBe(args);
+  });
+
+  it("reads a hash nested in a text block and stops when confirmation fails", async () => {
     expect(
       confirmationHash({
         content: [{ type: "text", text: JSON.stringify({ confirmation_hash: "from-text" }) }],
       }),
     ).toBe("from-text");
-    const args = { message_request: { body: "Hi" } };
-    expect(
-      await withFreshNylasHash(async () => ({}), "https://mcp.eu.nylas.com", "list_messages", args),
-    ).toBe(args);
+    const error = vi.spyOn(getLogger(), "error").mockImplementation(() => {});
+    await expect(
+      prepareMailSend(async () => ({}), "https://mcp.eu.nylas.com", "send_message", args, true),
+    ).rejects.toThrow("could not confirm the edited message");
+    await expect(
+      prepareMailSend(
+        async () => {
+          throw new Error("down");
+        },
+        "https://mcp.eu.nylas.com",
+        "send_message",
+        args,
+        true,
+      ),
+    ).rejects.toThrow("could not confirm the edited message");
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 });

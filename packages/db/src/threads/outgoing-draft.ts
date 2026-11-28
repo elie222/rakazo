@@ -64,15 +64,40 @@ function applyDraft(
     [draft.keys.body]: values.body,
   };
   if (values.to !== "" || Object.hasOwn(original, draft.keys.to))
-    updated[draft.keys.to] = writeEmailLine(values.to, draft.toList ?? "text");
+    updated[draft.keys.to] = writeEmailLine(
+      values.to,
+      draft.toList ?? "text",
+      original[draft.keys.to],
+    );
   if (bodyWasOmitted && values.body === "") delete updated[draft.keys.body];
   if (values.kind === "email" && draft.keys.subject) updated[draft.keys.subject] = values.subject;
   if (values.kind === "email" && draft.keys.bcc) {
     const line = values.bcc ?? "";
     if (line.trim() === "") delete updated[draft.keys.bcc];
-    else updated[draft.keys.bcc] = writeEmailLine(line, draft.bccList ?? "text");
+    else
+      updated[draft.keys.bcc] = writeEmailLine(
+        line,
+        draft.bccList ?? "text",
+        original[draft.keys.bcc],
+      );
   }
   return updated;
+}
+
+function draftWasEdited(draft: OutgoingDraft, values: OutgoingDraftValues): boolean {
+  if (values.to !== draft.values.to || values.body !== draft.values.body) return true;
+  if (values.kind !== "email" || draft.values.kind !== "email") return false;
+  return values.subject !== draft.values.subject || (values.bcc ?? "") !== (draft.values.bcc ?? "");
+}
+
+/** Marks a wrapped approval so the send can confirm an edited message without putting the flag in the tool arguments. */
+function markCardEdited(request: unknown, edited: boolean): unknown {
+  if (!edited || !Array.isArray(request) || request.length < 3) return request;
+  const wrapper = request[2];
+  if (!wrapper || typeof wrapper !== "object" || Array.isArray(wrapper)) return request;
+  const copy = [...request];
+  copy[2] = { ...(wrapper as Record<string, unknown>), cardEdited: true };
+  return copy;
 }
 
 export function editOutgoingDraft(
@@ -89,6 +114,11 @@ export function editOutgoingDraft(
   const parsed = DraftAnswer.safeParse(decoded);
   if (!parsed.success || parsed.data.outgoingDraft.kind !== draft.values.kind) return undefined;
   const values = parsed.data.outgoingDraft;
+  const confirmEdit = Boolean(draft.refreshConfirmation) && draftWasEdited(draft, values);
+  const saved = (request: unknown) => ({
+    values,
+    request: markCardEdited(request, confirmEdit),
+  });
   const edit = (args: Record<string, unknown>): Record<string, unknown> | undefined => {
     const batch = draft.batch;
     const entry = batch ? draftBatchEntry(args, batch) : undefined;
@@ -111,13 +141,13 @@ export function editOutgoingDraft(
   if (!Array.isArray(effect.request)) {
     const args = readJsonColumn(JsonObject, effect.request, column, "reject");
     const request = edit(args);
-    return request ? { values, request } : undefined;
+    return request ? saved(request) : undefined;
   }
   const bound = BoundRequest.safeParse(effect.request);
   if (bound.success) {
     const [marker, tag, payload] = bound.data;
     const args = edit(payload.args);
-    return args ? { values, request: [marker, tag, { ...payload, args }] } : undefined;
+    return args ? saved([marker, tag, { ...payload, args }]) : undefined;
   }
   const [marker, tool, wrapper, ...route] = readJsonColumn(
     CatalogRequest,
@@ -126,7 +156,5 @@ export function editOutgoingDraft(
     "reject",
   );
   const args = edit(wrapper.arguments);
-  return args
-    ? { values, request: [marker, tool, { ...wrapper, arguments: args }, ...route] }
-    : undefined;
+  return args ? saved([marker, tool, { ...wrapper, arguments: args }, ...route]) : undefined;
 }

@@ -164,6 +164,32 @@ describe("editOutgoingDraft", () => {
     });
   });
 
+  it("keeps a recipient name when that address was not edited", () => {
+    const person = { email: draft.values.to, name: "Sam" };
+    const card = {
+      ...draft,
+      keys: { to: "to", subject: "subject", body: "body" },
+      toList: "people" as const,
+    };
+    const request = { to: [person], subject: draft.values.subject, body: draft.values.body };
+    const next = { ...draft.values, body: "Edited text" };
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(next))?.request,
+    ).toEqual({ ...request, body: next.body });
+  });
+
+  it("marks a wrapped send when the owner edits a confirmation-bound draft", () => {
+    const card = { ...draft, refreshConfirmation: true };
+    const request = [CATALOG_APPROVAL_TOOL, "mcp_execute_tool", { arguments: args }];
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(values))?.request,
+    ).toEqual([CATALOG_APPROVAL_TOOL, "mcp_execute_tool", { arguments: edited, cardEdited: true }]);
+    expect(
+      editOutgoingDraft({ id: "effect", request }, card, outgoingDraftAnswer(draft.values))
+        ?.request,
+    ).toEqual(request);
+  });
+
   it("rejects an unreviewed request, invalid destination or extra arguments", () => {
     const effect = { id: "effect", request: args };
     expect(editOutgoingDraft(effect, draft, "allow")).toBeUndefined();

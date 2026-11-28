@@ -112,6 +112,8 @@ export interface ToolCall {
   readonly finish: (result: unknown) => Promise<unknown>;
   /** Claim the effect to execute it, or return what an earlier attempt already settled. */
   readonly claimOrReturn: (from: "approved" | "intended") => Promise<unknown | undefined>;
+  /** The owner edited the approved send, so a bound confirmation has to be refreshed. */
+  readonly cardEdited?: boolean;
 }
 
 export type ToolHandler = (ctx: RunContext, call: ToolCall) => Promise<unknown>;
@@ -583,6 +585,7 @@ export async function gateToolCall(
     nextApprovedTool,
     bypassApproval: gateDecision === "allow" && gated,
     spend: spends,
+    cardEdited: request.cardEdited,
   });
   const card = {
     reviewReason,

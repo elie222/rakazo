@@ -3,6 +3,7 @@ import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import {
   OutgoingDraftValues,
   outgoingDraftAnswer,
+  outgoingDraftBccRow,
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
 import { Button, Input, Textarea } from "@rakazo/ui-web";
@@ -45,6 +46,7 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input : undefined,
   );
   const open = status === "pending";
+  const bcc = outgoingDraftBccRow(draft.keys, shown, open);
   const toLabel = t`To`;
   const Icon = isEmail ? Mail : MessageSquare;
   const inlineField = "rounded-sm border-transparent px-0 py-0 shadow-none dark:bg-transparent";
@@ -101,7 +103,7 @@ export function OutgoingDraftCard({
               <p className="min-w-0 break-all text-body">{shown.to}</p>
             )}
           </div>
-          {isEmail && draft.keys.bcc && (open || (shown.kind === "email" && shown.bcc)) ? (
+          {bcc.show ? (
             <div className="flex min-w-0 items-baseline gap-3 border-b border-border py-2">
               {open ? (
                 <label
@@ -126,9 +128,7 @@ export function OutgoingDraftCard({
                   onChange={(event) => setValues({ ...values, bcc: event.target.value })}
                 />
               ) : (
-                <p className="min-w-0 break-all text-body">
-                  {shown.kind === "email" ? shown.bcc || "" : ""}
-                </p>
+                <p className="min-w-0 break-all text-body">{bcc.text}</p>
               )}
             </div>
           ) : null}

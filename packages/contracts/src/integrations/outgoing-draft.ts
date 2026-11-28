@@ -69,6 +69,8 @@ export const OutgoingDraft = z.object({
   /** How To and BCC are written back. A plain address is text. */
   toList: addressShape.optional(),
   bccList: addressShape.optional(),
+  /** An edit must confirm the message again before it can send. */
+  refreshConfirmation: z.boolean().optional(),
   batch: z
     .object({
       items: argumentKey,
@@ -107,6 +109,31 @@ export function outgoingDraftAnswer(values: OutgoingDraftValues): string {
   return JSON.stringify({ outgoingDraft: values });
 }
 
+/** Whether the BCC row is on the card, and the address line it shows once sent. */
+export function outgoingDraftBccRow(
+  keys: { bcc?: string },
+  shown: OutgoingDraftValues,
+  open: boolean,
+): { show: boolean; text: string } {
+  const email = shown.kind === "email";
+  return {
+    show: Boolean(keys.bcc) && email && (open || Boolean(email && shown.bcc)),
+    text: email ? (shown.bcc ?? "") : "",
+  };
+}
+
+/** The owner edited this send on the card. The flag sits beside the tool arguments, not in them. */
+export function approvalWasEdited(request: unknown): boolean {
+  if (!Array.isArray(request) || request.length < 3) return false;
+  const wrapper = request[2];
+  return (
+    wrapper !== null &&
+    typeof wrapper === "object" &&
+    !Array.isArray(wrapper) &&
+    (wrapper as { cardEdited?: unknown }).cardEdited === true
+  );
+}
+
 export const CATALOG_APPROVAL_TOOL = "__rakazoCatalogTool";
 
 /** The visible address line for a string, a list of strings, or a list of `{ email }`. */
@@ -133,23 +160,33 @@ export function addressListShape(value: unknown): "text" | "strings" | "people" 
   return value.some((item) => item && typeof item === "object") ? "people" : "strings";
 }
 
-/** Writes a card line back in the shape the connector sent. */
+/** Writes a card line back in the shape the connector sent. An unchanged line keeps its names. */
 export function writeEmailLine(
   line: string,
   shape: "text" | "strings" | "people" = "text",
+  original?: unknown,
 ): unknown {
+  if (emailLine(original) === line) return original;
   const emails = line
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
-  if (shape === "people") return emails.map((email) => ({ email }));
+  if (shape === "people") return emails.map((email) => personFor(email, original));
   if (shape === "strings") return emails;
   return emails.length === 1 ? emails[0] : line;
 }
 
+function personFor(email: string, original: unknown): unknown {
+  if (!Array.isArray(original)) return { email };
+  const kept = original.find(
+    (item) => item && typeof item === "object" && (item as { email?: unknown }).email === email,
+  );
+  return kept ?? { email };
+}
+
 /**
- * The one action this card reviews. Other actions in the same call stay put and run only if
- * the owner sends.
+ * The one email this card reviews. Other actions in the same call are listed on the card and
+ * run only if the owner sends.
  */
 export function draftBatchEntry(
   args: Record<string, unknown>,

@@ -3,6 +3,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import {
   OutgoingDraftValues,
   outgoingDraftAnswer,
+  outgoingDraftBccRow,
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
@@ -46,6 +47,7 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input?.answer : undefined,
   );
   const open = status === "pending";
+  const bcc = outgoingDraftBccRow(draft.keys, shown, open);
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const body = [typeScale.body, { color: tokens.foreground }];
@@ -104,7 +106,7 @@ export function OutgoingDraftCard({
             <Text style={[styles.recipientValue, ...body]}>{shown.to}</Text>
           )}
         </View>
-        {isEmail && draft.keys.bcc && (open || (shown.kind === "email" && shown.bcc)) ? (
+        {bcc.show ? (
           <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
             <Text style={caption}>{t`BCC`}</Text>
             {open && values.kind === "email" ? (
@@ -122,9 +124,7 @@ export function OutgoingDraftCard({
                 editable={editable}
               />
             ) : (
-              <Text style={[styles.recipientValue, ...body]}>
-                {shown.kind === "email" ? (shown.bcc ?? "") : ""}
-              </Text>
+              <Text style={[styles.recipientValue, ...body]}>{bcc.text}</Text>
             )}
           </View>
         ) : null}
