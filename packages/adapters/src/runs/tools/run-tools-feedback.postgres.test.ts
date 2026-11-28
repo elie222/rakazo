@@ -176,11 +176,13 @@ postgres("feedback hourly limit under concurrency (PostgreSQL)", () => {
     };
 
     let results: unknown[];
+    let first: Promise<unknown> | undefined;
+    let second: Promise<unknown> | undefined;
     let secondSettledBeforeRelease = false;
     let settledEarly = false;
     try {
       const holderPid = await lockHeld.promise;
-      const first = sendFeedback(runA, "worker-a", "First concurrent report");
+      first = sendFeedback(runA, "worker-a", "First concurrent report");
       await vi.waitFor(
         async () => expect(await queuedBehind(holderPid)).toBeGreaterThanOrEqual(1),
         {
@@ -188,7 +190,7 @@ postgres("feedback hourly limit under concurrency (PostgreSQL)", () => {
         },
       );
 
-      const second = sendFeedback(runB, "worker-b", "Second concurrent report").finally(() => {
+      second = sendFeedback(runB, "worker-b", "Second concurrent report").finally(() => {
         secondSettledBeforeRelease = true;
       });
       await vi.waitFor(
@@ -205,7 +207,7 @@ postgres("feedback hourly limit under concurrency (PostgreSQL)", () => {
       results = await Promise.all([first, second]);
     } finally {
       releaseHold.resolve();
-      await Promise.allSettled([hold]);
+      await Promise.allSettled([hold, ...(first ? [first] : []), ...(second ? [second] : [])]);
     }
 
     expect(results[0]).toEqual({ sent: true, id: expect.any(String) });
