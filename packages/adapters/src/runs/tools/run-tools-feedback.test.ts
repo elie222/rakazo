@@ -9,11 +9,20 @@ type Report = Record<string, unknown> & { userId: string; createdAt: Date };
 function fakeRun(existing: Report[] = [], trigger = "user") {
   const reports = [...existing];
   const messages: MessageBlock[][] = [];
+  const steps: string[] = [];
+  const txOptions: unknown[] = [];
+  const notify = vi.fn(async () => {});
   const tx = {
     $executeRaw: vi.fn(async () => 1),
-    $queryRaw: async () => [],
+    $queryRaw: vi.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      if (sql.join("").includes("pg_advisory_xact_lock")) steps.push(`lock:${String(values[0])}`);
+      return [];
+    }),
     thread: {
-      update: async () => ({ nextMessageSeq: 2, nextEventSeq: 2, spaceId: "space-1" }),
+      update: async () => {
+        steps.push("thread");
+        return { nextMessageSeq: 2, nextEventSeq: 2, spaceId: "space-1" };
+      },
     },
     run: { findUnique: async () => ({ status: "running", firstResponseAt: new Date() }) },
     message: {
@@ -24,7 +33,14 @@ function fakeRun(existing: Report[] = [], trigger = "user") {
     },
     event: { create: async () => ({ seq: 1 }) },
     feedbackReport: {
+      count: async ({ where }: { where: { userId: string; createdAt: { gte: Date } } }) => {
+        steps.push("count");
+        return reports.filter(
+          (report) => report.userId === where.userId && report.createdAt >= where.createdAt.gte,
+        ).length;
+      },
       create: async ({ data }: { data: { userId: string; description: string } }) => {
+        steps.push("create");
         const id = `report-${reports.length + 1}`;
         const description = sanitizeUtf16ForJson(data.description);
         reports.push({ ...data, id, description, createdAt: new Date() });
@@ -34,14 +50,11 @@ function fakeRun(existing: Report[] = [], trigger = "user") {
   };
   const ctx = {
     deps: {
-      events: { notify: async () => {} },
+      events: { notify },
       prisma: {
-        $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
-        feedbackReport: {
-          count: async ({ where }: { where: { userId: string; createdAt: { gte: Date } } }) =>
-            reports.filter(
-              (report) => report.userId === where.userId && report.createdAt >= where.createdAt.gte,
-            ).length,
+        $transaction: async (work: (client: typeof tx) => Promise<unknown>, options?: unknown) => {
+          txOptions.push(options);
+          return work(tx);
         },
       },
     },
@@ -65,7 +78,7 @@ function fakeRun(existing: Report[] = [], trigger = "user") {
         finish: async (result: unknown) => result,
       } as never,
     );
-  return { reports, call, messages, markUnread: tx.$executeRaw };
+  return { reports, call, messages, markUnread: tx.$executeRaw, steps, txOptions, notify };
 }
 
 describe("feedback", () => {
@@ -130,6 +143,37 @@ describe("feedback", () => {
     await expect(allowed.call({ kind: "feedback", description: "More" })).resolves.toMatchObject({
       sent: true,
     });
+  });
+
+  it("takes the per-user advisory lock before counting, creating, and locking the thread", async () => {
+    const allowed = fakeRun();
+    await expect(allowed.call({ kind: "bug", description: "Blank pane." })).resolves.toEqual({
+      sent: true,
+      id: "report-1",
+    });
+    expect(allowed.steps).toEqual([
+      "lock:feedback-limit:user-1",
+      "count",
+      "create",
+      "thread",
+      "thread",
+    ]);
+    expect(allowed.txOptions).toEqual([
+      expect.objectContaining({ isolationLevel: "ReadCommitted" }),
+    ]);
+    expect(allowed.notify).toHaveBeenCalledOnce();
+
+    const full = Array.from({ length: FEEDBACK_REPORTS_PER_HOUR }, () => ({
+      userId: "user-1",
+      createdAt: new Date(),
+    }));
+    const limited = fakeRun(full);
+    await expect(limited.call({ kind: "bug", description: "One too many." })).resolves.toEqual({
+      error: "Too many reports in the last hour. Try again later.",
+    });
+    expect(limited.steps).toEqual(["lock:feedback-limit:user-1", "count"]);
+    expect(limited.messages).toEqual([]);
+    expect(limited.notify).not.toHaveBeenCalled();
   });
 
   it("asks for approval and does not taint the run", () => {
