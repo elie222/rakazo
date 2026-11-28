@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { newClientId } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { Href } from "expo-router";
+import { useIsFocused } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
@@ -57,13 +58,14 @@ export function GiveTask({
   openChat: (href: Href) => void;
 }) {
   const styles = useThemedStyles(createStyles);
-  const _tokens = mobileTokens();
   const colorScheme = useResolvedAppearance();
   const { t } = useLingui();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [text, setText] = useState("");
   // One id per drafted task, so retrying a send whose answer was lost cannot post it twice.
   const nonce = useRef(newClientId());
+  const focused = useRef(true);
+  focused.current = useIsFocused();
   const bot = bots.find((candidate) => candidate.id === chosenId) ?? bots[0];
   const task = useSave<{ bot: MobileBot; text: string }>({
     save: ({ bot: target, text: words }, send) =>
@@ -71,6 +73,8 @@ export function GiveTask({
     onSaved: (_sent, { bot: target }) => {
       setText("");
       nonce.current = newClientId();
+      // Someone who moved to another tab meanwhile stays there; the chat is in Chats.
+      if (!focused.current) return;
       openChat({ pathname: "/thread", params: { botId: target.id, name: target.name } });
     },
     onFailed: (error) => Alert.alert(t`Could not send`, errorText(error, t`Try again.`)),

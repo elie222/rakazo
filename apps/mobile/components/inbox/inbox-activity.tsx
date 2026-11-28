@@ -62,10 +62,15 @@ export function ActivitySection({
   const check = useOpenDecisions(active);
   const questions = new Map(check.decisions.map((decision) => [decision.run.runId, decision.text]));
   const sections = activitySections({
-    active: active.filter(
-      (run) =>
-        run.status !== "waiting_input" || questions.has(run.runId) || !check.settled.has(run.runId),
-    ),
+    active: active.flatMap((run) => {
+      // A running tool's open question needs the person, like a bot's own ask.
+      if (run.status === "running" && questions.has(run.runId)) {
+        return [{ ...run, status: "waiting_input" as const }];
+      }
+      const stale =
+        run.status === "waiting_input" && !questions.has(run.runId) && check.settled.has(run.runId);
+      return stale ? [] : [run];
+    }),
     recent: activity.recent.filter(inInbox),
     bots,
     groups,

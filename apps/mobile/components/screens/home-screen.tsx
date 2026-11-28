@@ -71,7 +71,7 @@ import { chatRpc } from "../../lib/inbox/chat-rpc";
 import type { CreateAction } from "../../lib/inbox/create-chooser";
 import { onOpenChatFromInbox } from "../../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../../lib/inbox/inbox-retention";
-import type { InboxItem, InboxSpace, inboxSignal, PinnedChat } from "../../lib/inbox/inbox-spaces";
+import type { InboxItem, InboxSpace, PinnedChat } from "../../lib/inbox/inbox-spaces";
 import {
   canDeleteInboxSpace,
   deleteSpaceTitle,
@@ -85,7 +85,7 @@ import {
 } from "../../lib/inbox/inbox-spaces";
 import { applyUnreadOverrides, withoutArchiving } from "../../lib/inbox/inbox-swipe";
 import {
-  decisionBotIds,
+  decisionChatIds,
   decisionSignals,
   inboxTopState,
   useInboxDecisions,
@@ -394,7 +394,7 @@ function Home({
     groups: visibleGroups,
     now: snoozeNow,
   });
-  const attentionBots = useMemo(() => decisionBotIds(decisions), [decisions]);
+  const attentionBots = useMemo(() => decisionChatIds(decisions), [decisions]);
   // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
   // renderer, so a new preview doesn't re-render every row.
   const [keptSections, setKeptSections] = useState<Pick<InboxSpace, "id" | "botSections">[]>([]);
@@ -490,7 +490,7 @@ function Home({
   const jumpSignals = useSyncExternalStore(
     mobileLogoAvatarActivity.subscribe,
     useMemo(() => {
-      let previous: ReturnType<typeof inboxSignal>[] = [];
+      let previous = decisionSignals([], null);
       return () => {
         const next = decisionSignals(listData, attentionBots);
         if (

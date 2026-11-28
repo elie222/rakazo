@@ -1,4 +1,3 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { RunActivityRow, ThreadMessage } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -27,7 +26,7 @@ export function openDecision(
   run: Pick<RunActivityRow, "runId" | "status">,
   messages: readonly DecisionMessage[],
   now = Date.now(),
-): { messageId: string; text: string } | null {
+): { messageId: string; text: string; expiresAt?: string } | null {
   // A tool's question is answered while its run keeps running; a bot's own ask stops the run.
   const waiting = run.status === "waiting_input";
   if (!waiting && run.status !== "running") return null;
@@ -47,23 +46,28 @@ export function openDecision(
       Date.parse(block.expiresAt) > now
     ) {
       const text = block.question.message.trim();
-      if (text) return { messageId: newest.id, text };
+      if (text) return { messageId: newest.id, text, expiresAt: block.expiresAt };
     }
   }
   return null;
 }
 
-const runKey = (run: RunActivityRow) => `${run.runId}:${run.status}:${run.updatedAt}`;
+/**
+ * A run and its last change. A running run is read once per run rather than on every update, since
+ * busy bots update often and rarely ask; returning to the screen reads it again.
+ */
+const runKey = (run: RunActivityRow) =>
+  run.status === "running" ? `${run.runId}:running` : `${run.runId}:${run.status}:${run.updatedAt}`;
 /** A run is read only when it could hold a decision: stopped for input, or running a tool. */
 const mayDecide = (run: RunActivityRow) =>
   run.status === "waiting_input" || run.status === "running";
 
-/** A failed read is tried again after this long. */
-const RETRY_MS = 15_000;
 /** At most this many runs' answers are kept between screens. */
 const KEPT_CHECKS = 200;
 
-type Check = { found: { messageId: string; text: string } | null } | { failed: true };
+type Check =
+  | { found: { messageId: string; text: string; expiresAt?: string } | null }
+  | { failed: true };
 
 /**
  * Each run's answer, by the run and its last change, shared by Chats and Activity so a run is read
@@ -103,7 +107,7 @@ export type DecisionCheck = {
   decisions: OpenDecision[];
   /** Runs read and found to have no decision, or one. */
   settled: ReadonlySet<string>;
-  /** Runs whose chat could not be read; they are tried again shortly. */
+  /** Runs whose chat could not be read; they are read again when the screen returns. */
   unreadable: ReadonlySet<string>;
   /** Some run on screen has not been read since it last changed. */
   checking: boolean;
@@ -140,18 +144,13 @@ export function useOpenDecisions(runs: readonly RunActivityRow[]): DecisionCheck
     else if ("failed" in check) unreadable.add(run.runId);
     else {
       settled.add(run.runId);
-      if (check.found) decisions.push({ run, ...check.found });
+      // A tool's question stops counting once its time to answer runs out.
+      const { found } = check;
+      if (found && (!found.expiresAt || Date.parse(found.expiresAt) > Date.now())) {
+        decisions.push({ run, messageId: found.messageId, text: found.text });
+      }
     }
   }
-  useTimeout(
-    () => {
-      for (const run of candidatesRef.current) {
-        if (unreadable.has(run.runId)) checkRun(run, true);
-      }
-    },
-    unreadable.size > 0 ? RETRY_MS : null,
-    `${key}:${checksVersion}`,
-  );
   return { decisions, settled, unreadable, checking };
 }
 
@@ -191,29 +190,35 @@ export function useInboxDecisions({
   return enabled && loaded ? check : null;
 }
 
-/** The bots with an open decision in a one-to-one chat, or null while the check is incomplete. */
-export function decisionBotIds(check: DecisionCheck | null): ReadonlySet<string> | null {
+/** The chats with an open decision ("bot:" or "group:" and the id), or null while incomplete. */
+export function decisionChatIds(check: DecisionCheck | null): ReadonlySet<string> | null {
   return check && !check.checking
     ? new Set(
-        check.decisions.flatMap((decision) => (decision.run.groupId ? [] : [decision.run.botId])),
+        check.decisions.map((decision) =>
+          decision.run.groupId ? `group:${decision.run.groupId}` : `bot:${decision.run.botId}`,
+        ),
       )
     : null;
 }
 
 /**
  * A row's jump-pill signal with "needs attention" meaning what Needs you means: a bot with an open
- * decision. Before the first check, the row keeps the signal it came with.
+ * decision, in a bot or group chat. Before the check is complete, the row keeps its own signal.
  */
 export function withDecisionAttention(
   item: InboxItem,
   signal: InboxSignal,
-  botIds: ReadonlySet<string> | null,
+  chatIds: ReadonlySet<string> | null,
 ): InboxSignal {
-  if (!botIds) return signal;
-  if (item.type === "bot") return { ...signal, attention: botIds.has(item.bot.id) ? 1 : 0 };
+  if (!chatIds) return signal;
+  if (item.type === "bot")
+    return { ...signal, attention: chatIds.has(`bot:${item.bot.id}`) ? 1 : 0 };
+  if (item.type === "group") {
+    return { ...signal, attention: chatIds.has(`group:${item.group.id}`) ? 1 : 0 };
+  }
   if (item.type === "pinned") {
-    const attention = item.chats.filter(
-      (chat) => chat.kind === "bot" && botIds.has(chat.bot.id),
+    const attention = item.chats.filter((chat) =>
+      chatIds.has(chat.kind === "bot" ? `bot:${chat.bot.id}` : `group:${chat.group.id}`),
     ).length;
     return { ...signal, attention };
   }
@@ -242,7 +247,7 @@ export function inboxTopState(
 /** Every row's jump-pill signal, with attention following the open decisions. */
 export function decisionSignals(
   items: readonly InboxItem[],
-  botIds: ReadonlySet<string> | null,
+  chatIds: ReadonlySet<string> | null,
 ): InboxSignal[] {
-  return items.map((item) => withDecisionAttention(item, inboxSignal(item), botIds));
+  return items.map((item) => withDecisionAttention(item, inboxSignal(item), chatIds));
 }

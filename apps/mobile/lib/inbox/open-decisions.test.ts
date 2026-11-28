@@ -5,7 +5,7 @@ vi.mock("../api/api", () => ({ rpc: vi.fn() }));
 vi.mock("expo-router", () => ({ useFocusEffect: vi.fn() }));
 vi.mock("./inbox-spaces", () => ({ inboxSignal: () => ({ unread: 0, attention: 0 }) }));
 
-const { decisionBotIds, openDecision, withDecisionAttention } = await import("./open-decisions");
+const { decisionChatIds, openDecision, withDecisionAttention } = await import("./open-decisions");
 
 const message = (seq: number, runId: string, blocks: unknown[]) =>
   ({ id: `m${seq}`, seq, runId, blocks }) as Pick<ThreadMessage, "id" | "seq" | "runId" | "blocks">;
@@ -49,8 +49,8 @@ it("leaves out answered questions and forms that expired", () => {
   ).toBeNull();
 });
 
-it("marks only bots with an open decision as needing attention in the jump pills", () => {
-  const botIds = decisionBotIds({
+it("marks only chats with an open decision as needing attention in the jump pills", () => {
+  const chatIds = decisionChatIds({
     decisions: [
       { run: { botId: "b1" }, messageId: "m1", text: "Q" },
       { run: { botId: "b2", groupId: "g1" }, messageId: "m2", text: "Q" },
@@ -61,21 +61,27 @@ it("marks only bots with an open decision as needing attention in the jump pills
   } as never);
   const stale = { unread: 0, attention: 1 };
   const bot = (id: string) => ({ type: "bot", bot: { id } }) as never;
-  expect(withDecisionAttention(bot("b1"), { unread: 0, attention: 0 }, botIds).attention).toBe(1);
-  expect(withDecisionAttention(bot("b3"), stale, botIds).attention).toBe(0);
-  expect(withDecisionAttention(bot("b2"), stale, botIds).attention).toBe(0);
+  const group = (id: string) => ({ type: "group", group: { id } }) as never;
+  expect(withDecisionAttention(bot("b1"), { unread: 0, attention: 0 }, chatIds).attention).toBe(1);
+  expect(withDecisionAttention(bot("b3"), stale, chatIds).attention).toBe(0);
+  // b2 asks in the group, not in its own chat.
+  expect(withDecisionAttention(bot("b2"), stale, chatIds).attention).toBe(0);
+  expect(withDecisionAttention(group("g1"), { unread: 0, attention: 0 }, chatIds).attention).toBe(
+    1,
+  );
   const pinned = {
     type: "pinned",
     chats: [
       { kind: "bot", bot: { id: "b1" } },
       { kind: "bot", bot: { id: "b3" } },
+      { kind: "group", group: { id: "g1" } },
     ],
   } as never;
-  expect(withDecisionAttention(pinned, { unread: 2, attention: 2 }, botIds)).toEqual({
+  expect(withDecisionAttention(pinned, { unread: 2, attention: 2 }, chatIds)).toEqual({
     unread: 2,
-    attention: 1,
+    attention: 2,
   });
-  // Before the first check, the row keeps its own signal.
+  // Before the check is complete, the row keeps its own signal.
   expect(withDecisionAttention(bot("b3"), stale, null)).toBe(stale);
 });
 
@@ -90,6 +96,7 @@ it("finds a tool's pending question while its run keeps running, but not a bot's
   expect(openDecision(running, [message(1, "run-1", [question])])).toEqual({
     messageId: "m1",
     text: "Allow the upload?",
+    expiresAt: question.expiresAt,
   });
   expect(openDecision(running, [message(1, "run-1", [ask("Which file?")])])).toBeNull();
 });
