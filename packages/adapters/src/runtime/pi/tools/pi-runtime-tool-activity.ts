@@ -75,7 +75,7 @@ export function describeToolActivity(
   if (toolName === "list_subagents") return "Checking running subagents";
   if (toolName === "cancel_subagent") {
     if (record.all === true) return "Stopping all subagents";
-    const target = detail(record.name ?? record.id);
+    const target = detail(record.name);
     return target ? `Stopping subagent: ${target}` : "Stopping subagent";
   }
   if (toolName === "create_space") return `Creating space: ${detail(record.name)}`;
