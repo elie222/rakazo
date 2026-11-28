@@ -505,6 +505,76 @@ it.each([
   }
 });
 
+it("backs off while subscribing keeps failing, up to the cap", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  api.bots.list.mockResolvedValue([]);
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [] });
+  const page = await renderBoard(undefined, new Error("Down"));
+  api.boards.subscribe.mockRejectedValue(new Error("Down"));
+  try {
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTimeAsync(3_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    // 8 s, then 16 s, then every later wait sits at the 30 s cap.
+    await act(async () => vi.advanceTimersByTimeAsync(8_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(5);
+    await act(async () => vi.advanceTimersByTimeAsync(16_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(6);
+    await act(async () => vi.advanceTimersByTimeAsync(29_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(6);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(7);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(8);
+  } finally {
+    if (page.container.isConnected) await page.cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it("starts its subscribe backoff over after the board stream opened and dropped", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  api.bots.list.mockResolvedValue([]);
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [] });
+  const live = liveStream();
+  const page = await renderBoard(live.stream, new Error("Down"));
+  api.boards.subscribe.mockRejectedValueOnce(new Error("Down"));
+  try {
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await settle();
+    expect(page.container.querySelector('[role="alert"]')).toBeNull();
+    // The opened stream ends cleanly; the next open follows at once.
+    api.boards.subscribe.mockRejectedValue(new Error("Down"));
+    await act(async () => live.end());
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    // The outage starts from the first wait again, not from the earlier failures.
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(5);
+  } finally {
+    if (page.container.isConnected) await page.cleanup();
+    vi.useRealTimers();
+  }
+});
+
 it("renders the back control as a plain link", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.bots.list.mockResolvedValue([]);
