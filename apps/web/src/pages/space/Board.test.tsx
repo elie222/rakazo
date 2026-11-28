@@ -48,13 +48,22 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Button: (props: ComponentProps<"button">) => <button {...props} />,
     Dialog: ({
       children,
+      disablePointerDismissal,
       onOpenChange,
     }: {
       children?: ReactNode;
+      disablePointerDismissal?: boolean;
       onOpenChange: (open: boolean) => void;
     }) => (
       <div>
         {children}
+        <button
+          type="button"
+          aria-label="Dialog backdrop"
+          onClick={() => {
+            if (!disablePointerDismissal) onOpenChange(false);
+          }}
+        />
         <button type="button" aria-label="Close" onClick={() => onOpenChange(false)} />
       </div>
     ),
@@ -644,6 +653,25 @@ async function openNewTicket(page: { container: HTMLElement }, title: string) {
       ),
   };
 }
+
+it("keeps an unsaved title when the new ticket dialog backdrop is clicked", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockResolvedValue({ tickets: [] });
+  const page = await renderBoard();
+  try {
+    await openNewTicket(page, "Launch");
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('[aria-label="Dialog backdrop"]')!.click(),
+    );
+    expect(page.container.querySelector<HTMLInputElement>('input[id$="-title"]')?.value).toBe(
+      "Launch",
+    );
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("creates one ticket when submitted twice, holds the form meanwhile, then lists it and closes", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

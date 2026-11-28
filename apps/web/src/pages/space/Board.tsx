@@ -337,6 +337,7 @@ function TicketDialog({
   return (
     <Dialog
       open
+      disablePointerDismissal={textChanged}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
