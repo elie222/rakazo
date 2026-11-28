@@ -32,7 +32,8 @@ function sameAddress(current: unknown, shown: string): boolean {
 
 function reviewedMatches(original: Record<string, unknown>, draft: OutgoingDraft): boolean {
   const values = draft.values;
-  if (!sameAddress(original[draft.keys.to], values.to)) return false;
+  const toMissing = values.to === "" && !Object.hasOwn(original, draft.keys.to);
+  if (!toMissing && !sameAddress(original[draft.keys.to], values.to)) return false;
   if (
     values.kind === "email" &&
     draft.keys.subject &&
@@ -60,9 +61,10 @@ function applyDraft(
   const bodyWasOmitted = values.kind === "email" && !Object.hasOwn(original, draft.keys.body);
   const updated: Record<string, unknown> = {
     ...original,
-    [draft.keys.to]: writeEmailLine(values.to, draft.toList ?? "text"),
     [draft.keys.body]: values.body,
   };
+  if (values.to !== "" || Object.hasOwn(original, draft.keys.to))
+    updated[draft.keys.to] = writeEmailLine(values.to, draft.toList ?? "text");
   if (bodyWasOmitted && values.body === "") delete updated[draft.keys.body];
   if (values.kind === "email" && draft.keys.subject) updated[draft.keys.subject] = values.subject;
   if (values.kind === "email" && draft.keys.bcc) {

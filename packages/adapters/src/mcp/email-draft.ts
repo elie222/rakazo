@@ -28,15 +28,41 @@ function nylasHost(endpoint: string | null | undefined): boolean {
   return host === "nylas.com" || host.endsWith(".nylas.com");
 }
 
+function outlookHost(endpoint: string | null | undefined): boolean {
+  const host = hostOf(endpoint);
+  return (
+    host === "graph.microsoft.com" ||
+    host === "outlook.office.com" ||
+    host.endsWith(".outlook.office.com") ||
+    host === "outlook.office365.com" ||
+    host.endsWith(".outlook.office365.com")
+  );
+}
+
+function gmailHost(endpoint: string | null | undefined): boolean {
+  const host = hostOf(endpoint);
+  return host === "gmailmcp.googleapis.com" || host.endsWith(".gmail.googleapis.com");
+}
+
+const SEND_TOOL = /^(send_message|send_mail|send_email|reply|reply_all|reply_message)$/;
+
 /** The editable email card for a send tool this server already knows. */
 export function emailOutgoingDraft(
   toolName: string,
   endpoint: string | null | undefined,
 ): OutgoingDraftDescriptor | undefined {
-  const host = hostOf(endpoint);
   if (nylasHost(endpoint) && toolName === "send_message") return NYLAS_SEND;
-  if (host === "gmailmcp.googleapis.com" && (toolName === "send_message" || toolName === "reply"))
-    return GMAIL_SEND;
+  if (!SEND_TOOL.test(toolName)) return undefined;
+  if (gmailHost(endpoint)) return GMAIL_SEND;
+  if (outlookHost(endpoint))
+    return {
+      kind: "email",
+      source: "Outlook",
+      keys: { to: "to", subject: "subject", body: "body", bcc: "bcc" },
+      recipientAlias: "to_email",
+      bodyAlias: "htmlBody",
+      bccList: "strings",
+    };
   return undefined;
 }
 

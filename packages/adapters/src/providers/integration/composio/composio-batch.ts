@@ -1,16 +1,35 @@
 import type { ConnectorTool, OutgoingDraftDescriptor, ToolBatch } from "@rakazo/adapter-kit";
 
 export const COMPOSIO_MULTI_EXECUTE_TOOL = "COMPOSIO_MULTI_EXECUTE_TOOL";
-const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
-  GMAIL_SEND_EMAIL: {
+function gmailDraft(body = "body"): OutgoingDraftDescriptor {
+  return {
     kind: "email",
     source: "Gmail",
-    keys: { to: "recipient_email", subject: "subject", body: "body", bcc: "bcc" },
+    keys: { to: "recipient_email", subject: "subject", body, bcc: "bcc" },
     defaults: { user_id: "me" },
-    passthrough: ["is_html", "from_email", "cc", "extra_recipients", "include_signature"],
     recipientAlias: "to",
+    bodyAlias: body === "body" ? "message_body" : "body",
     bccList: "strings",
-  },
+  };
+}
+
+function outlookDraft(body = "body"): OutgoingDraftDescriptor {
+  return {
+    kind: "email",
+    source: "Outlook",
+    keys: { to: "to_email", subject: "subject", body, bcc: "bcc_emails" },
+    defaults: { user_id: "me" },
+    recipientAlias: "to",
+    bodyAlias: "body",
+    bccList: "strings",
+  };
+}
+
+const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
+  GMAIL_SEND_EMAIL: gmailDraft(),
+  GMAIL_REPLY_TO_THREAD: gmailDraft("message_body"),
+  OUTLOOK_SEND_EMAIL: outlookDraft(),
+  OUTLOOK_REPLY_EMAIL: outlookDraft("message"),
   SLACK_SEND_MESSAGE: {
     kind: "message",
     source: "Slack",

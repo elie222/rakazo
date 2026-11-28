@@ -179,7 +179,38 @@ describe("buildApprovalAskBlock", () => {
         [],
         { allowOutgoingDraft: true, outgoingDraft },
       ),
-    ).not.toHaveProperty("outgoingDraft");
+    ).toMatchObject({
+      outgoingDraft: { values: { to: "sam@example.test", body: "<p>Hello</p>" } },
+    });
+  });
+
+  it("opens the card for an Outlook send", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "OUTLOOK_SEND_EMAIL",
+      {
+        to_email: "sam@example.test",
+        subject: "Invoice",
+        body: "Approved",
+        bcc_emails: ["copy@example.test"],
+      },
+      [],
+      {
+        allowOutgoingDraft: true,
+        outgoingDraft: {
+          kind: "email",
+          source: "Outlook",
+          keys: { to: "to_email", subject: "subject", body: "body", bcc: "bcc_emails" },
+          bccList: "strings",
+        },
+      },
+    );
+    expect(block).toMatchObject({
+      outgoingDraft: {
+        source: "Outlook",
+        values: { to: "sam@example.test", bcc: "copy@example.test", subject: "Invoice" },
+      },
+    });
   });
 
   it("opens the same card for a nested Nylas send", () => {

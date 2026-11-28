@@ -19,7 +19,7 @@ export const OutgoingDraftValues = z.discriminatedUnion("kind", [
       to: z
         .string()
         .max(998)
-        .refine((value) => addressLine(value, false)),
+        .refine((value) => addressLine(value, true)),
       bcc: z
         .string()
         .max(998)
@@ -31,7 +31,11 @@ export const OutgoingDraftValues = z.discriminatedUnion("kind", [
         .regex(/^[^\r\n]*$/),
       body: z.string().max(16_000),
     })
-    .refine(({ subject, body }) => subject.trim().length > 0 || body.trim().length > 0),
+    .refine(
+      ({ to, bcc, subject, body }) =>
+        (addressLine(to, false) || addressLine(bcc ?? "", false)) &&
+        (subject.trim().length > 0 || body.trim().length > 0),
+    ),
   z.strictObject({
     kind: z.literal("message"),
     // The connector owns its destination format. A review card takes one bounded, visible line.

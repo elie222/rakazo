@@ -9,6 +9,10 @@ describe("emailOutgoingDraft", () => {
     expect(
       emailOutgoingDraft("send_message", "https://gmailmcp.googleapis.com/mcp/v1")?.source,
     ).toBe("Gmail");
+    expect(emailOutgoingDraft("reply", "https://outlook.office.com/mcp")?.source).toBe("Outlook");
+    expect(emailOutgoingDraft("send_mail", "https://graph.microsoft.com/mcp")?.source).toBe(
+      "Outlook",
+    );
     expect(emailOutgoingDraft("list_messages", "https://mcp.eu.nylas.com")).toBeUndefined();
     expect(emailOutgoingDraft("send_message", "https://mcp.example.test")).toBeUndefined();
     expect(emailOutgoingDraft("send_message", "https://nylas.com.evil.test")).toBeUndefined();

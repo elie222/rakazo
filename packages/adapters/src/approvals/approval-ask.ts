@@ -565,7 +565,11 @@ function previewOutgoingDraft(
   if (envelope) {
     const inner = args[envelope];
     if (!inner || typeof inner !== "object" || Array.isArray(inner)) return undefined;
-    if (Object.keys(args).some((key) => key !== envelope && !allowed.has(key))) return undefined;
+    if (
+      descriptor.kind !== "email" &&
+      Object.keys(args).some((key) => key !== envelope && !allowed.has(key))
+    )
+      return undefined;
     const draft = previewDraftFields(descriptor, inner as Record<string, unknown>, secrets);
     return draft && OutgoingDraft.safeParse({ ...draft, envelope }).data;
   }
@@ -579,14 +583,23 @@ function previewDraftFields(
 ) {
   const { kind, source, defaults = {}, recipientAlias, bodyAlias, passthrough = [] } = descriptor;
   const keys = { ...descriptor.keys };
+  if (
+    kind === "email" &&
+    recipientAlias &&
+    Object.hasOwn(args, keys.to) &&
+    Object.hasOwn(args, recipientAlias) &&
+    emailLine(args[keys.to]) !== emailLine(args[recipientAlias])
+  )
+    return undefined;
   if (recipientAlias && !Object.hasOwn(args, keys.to)) keys.to = recipientAlias;
   if (bodyAlias && !Object.hasOwn(args, keys.body) && Object.hasOwn(args, bodyAlias))
     keys.body = bodyAlias;
   const editable = new Set(Object.values(keys));
   const allowed = new Set(passthrough);
-  // Attachments and anything this card cannot show stay on the full approval card.
-  // From, HTML, and other listed options stay with the send and do not hide the card.
+  // An email keeps every other argument, so From, HTML, files, and replies still open the card.
+  // A chat message stays strict: anything the card cannot show uses the full approval card.
   if (
+    kind !== "email" &&
     Object.entries(args).some(
       ([key, value]) =>
         !editable.has(key) &&
@@ -595,7 +608,7 @@ function previewDraftFields(
     )
   )
     return undefined;
-  const to = emailLine(args[keys.to]);
+  const to = Object.hasOwn(args, keys.to) ? emailLine(args[keys.to]) : "";
   const bccKey = keys.bcc;
   const bcc = bccKey && Object.hasOwn(args, bccKey) ? emailLine(args[bccKey]) : "";
   if (to === undefined || bcc === undefined) return undefined;
