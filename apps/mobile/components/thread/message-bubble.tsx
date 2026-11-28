@@ -50,6 +50,7 @@ import { AskReceiptView } from "../cards/ask-receipt";
 import { ChoiceCard } from "../cards/ChoiceCard";
 import { ComputerCard } from "../cards/ComputerCard";
 import { ChangeUndo, isUndoableChange } from "../cards/change-undo";
+import { FeedbackReceiptCard } from "../cards/feedback-receipt-card";
 import { ImportSetupCard } from "../cards/ImportSetupCard";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { OutgoingDraftCard } from "../cards/OutgoingDraftCard";
@@ -158,6 +159,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
     block.kind === "app" ||
     block.kind === "card" ||
     block.kind === "result_cards" ||
+    block.kind === "feedback_receipt" ||
     block.kind === "tool_question"
   );
 }
@@ -179,17 +181,15 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
     const first = blocks[0]!;
     if (first.kind === "page")
       return <PageCard key={`page-${index}`} block={first} messageId={message.id} />;
-    if (first.kind === "result_cards")
+    if (first.kind === "card" || first.kind === "result_cards")
       return (
-        <View key={`result-cards-${index}`} {...props.actionProps}>
-          <ResultCards block={first} />
+        <View key={`${first.kind}-${index}`} {...props.actionProps}>
+          {first.kind === "card" ? <StatusCard block={first} /> : <ResultCards block={first} />}
         </View>
       );
-    if (first.kind === "card")
+    if (first.kind === "feedback_receipt")
       return (
-        <View key={`card-${index}`} {...props.actionProps}>
-          <StatusCard block={first} />
-        </View>
+        <FeedbackReceiptCard key={first.reportId} block={first} actionProps={props.actionProps} />
       );
     if (first.kind === "tool_question")
       return (
