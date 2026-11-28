@@ -383,10 +383,16 @@ export class ContentKeyRing {
 
   /**
    * Loads a space's keys so they stay in memory at least `freshForMs` longer, reloading them when
-   * they would expire sooner. The keys in memory stay usable until their replacements are in.
+   * they would expire sooner. Pass `{ refresh: true }` to check the key store for newly rotated
+   * versions while still reusing unexpired unwrapped keys from memory. The keys in memory stay
+   * usable until their replacements are in.
    */
-  async preload(spaceId: string, freshForMs: number): Promise<void> {
-    const cached = this.versions.get(spaceId, freshForMs);
+  async preload(
+    spaceId: string,
+    freshForMs: number,
+    options?: { refresh?: boolean },
+  ): Promise<void> {
+    const cached = options?.refresh ? undefined : this.versions.get(spaceId, freshForMs);
     if (cached?.every((key) => this.keys.get(key.id, freshForMs))) return;
     await this.once(`preload:${spaceId}`, async () => {
       const records = await this.store.forSpace(spaceId);

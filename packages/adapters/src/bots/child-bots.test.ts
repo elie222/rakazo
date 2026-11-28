@@ -703,7 +703,7 @@ describe("destroyBot", () => {
     );
 
     expect(outerOrder.slice(0, 2)).toEqual(["ring.preload", "$transaction"]);
-    expect(preload).toHaveBeenCalledWith("workspace-1", expect.any(Number));
+    expect(preload).toHaveBeenCalledWith("workspace-1", expect.any(Number), { refresh: true });
     expect(topRunUpdate).not.toHaveBeenCalled();
     expect(topEffectDelete).not.toHaveBeenCalled();
     expect(txCalls[0]).toEqual([
@@ -2780,7 +2780,9 @@ describe("archiveBot", () => {
       context,
     );
     expect(order).toEqual(["ring.preload", "$transaction"]);
-    expect(preload).toHaveBeenCalledExactlyOnceWith("workspace-1", expect.any(Number));
+    expect(preload).toHaveBeenCalledExactlyOnceWith("workspace-1", expect.any(Number), {
+      refresh: true,
+    });
   });
 
   it("surfaces computer stop failures and leaves the provider state retryable", async () => {

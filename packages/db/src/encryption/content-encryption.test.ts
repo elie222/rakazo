@@ -341,6 +341,39 @@ describe("loadSpaceContentKeys", () => {
     expect(unwrap).toHaveBeenCalledTimes(1);
   });
 
+  it("unwraps newly rotated key versions for reads without re-unwrapping cached keys", async () => {
+    const provider = new LocalKeyProvider([{ id: "a", key: randomBytes(32) }]);
+    const v1 = {
+      id: "key-1",
+      spaceId: "s",
+      version: 1,
+      ...(await provider.wrap(randomBytes(32), { spaceId: "s", version: 1 })),
+    };
+    const v2 = {
+      id: "key-2",
+      spaceId: "s",
+      version: 2,
+      ...(await provider.wrap(randomBytes(32), { spaceId: "s", version: 2 })),
+    };
+    let stored = [v1];
+    const unwrap = vi.spyOn(provider, "unwrap");
+    const ring = new ContentKeyRing(provider, {
+      ...store,
+      forSpace: async (spaceId) => (spaceId === "s" ? stored : []),
+    });
+    const client = withContentEncryption(new PrismaClient({ adapter: new PrismaPg(pool) }), ring);
+
+    await loadSpaceContentKeys(client, "s", { forReads: true });
+    expect(unwrap).toHaveBeenCalledTimes(1);
+
+    // Another process rotates the Space's key while v1 is still fresh in memory.
+    stored = [v1, v2];
+    await loadSpaceContentKeys(client, "s", { forReads: true });
+    expect(unwrap).toHaveBeenCalledTimes(2);
+    await expect(ring.byId("key-2")).resolves.toMatchObject({ id: "key-2", version: 2 });
+    expect(unwrap).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing for clients without content encryption", async () => {
     await expect(loadSpaceContentKeys({}, "s")).resolves.toBeUndefined();
   });

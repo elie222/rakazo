@@ -223,7 +223,7 @@ export async function loadSpaceContentKeys(
   if (ring && (ring.encryptWrites || options?.forReads))
     await bestEffort(
       "load a Space's content keys",
-      ring.preload(spaceId, KEYS_OUTLAST_TRANSACTION_MS),
+      ring.preload(spaceId, KEYS_OUTLAST_TRANSACTION_MS, { refresh: options?.forReads }),
     );
 }
 

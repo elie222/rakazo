@@ -237,7 +237,7 @@ it("preloads Space keys and cancels active runs with checkpoints, leases, and pr
   await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
 
   expect(outerOrder).toEqual(["ring.preload", "$transaction"]);
-  expect(preload).toHaveBeenCalledWith(actor.spaceId, expect.any(Number));
+  expect(preload).toHaveBeenCalledWith(actor.spaceId, expect.any(Number), { refresh: true });
   expect(transaction).toHaveBeenCalledTimes(1);
   expect(topRunUpdate).not.toHaveBeenCalled();
   expect(topEffectDelete).not.toHaveBeenCalled();
@@ -290,4 +290,66 @@ it("does not preload Space keys or open a cancellation transaction when starting
   await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
   expect(preload).not.toHaveBeenCalled();
   expect(transaction).not.toHaveBeenCalled();
+});
+
+it("recomputes the helper lease cutoff after key warmup before cancelling runs", async () => {
+  vi.useFakeTimers();
+  try {
+    const start = new Date("2026-11-28T10:00:00.000Z");
+    vi.setSystemTime(start);
+    let initialCutoff: Date | undefined;
+    let updateCutoff: Date | undefined;
+    const findFirst = vi.fn(
+      async ({
+        where,
+      }: {
+        where?: {
+          userId?: unknown;
+          OR?: Array<{ leaseExpiresAt?: { gt?: Date } }>;
+        };
+      }) => {
+        if (where?.userId !== actor.userId) return null;
+        initialCutoff = where?.OR?.[1]?.leaseExpiresAt?.gt;
+        return { id: "helper-run" };
+      },
+    );
+    const preload = vi.fn(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    const updateManyAndReturn = vi.fn(
+      async ({ where }: { where?: { OR?: Array<{ leaseExpiresAt?: { gt?: Date } }> } }) => {
+        updateCutoff = where?.OR?.[1]?.leaseExpiresAt?.gt;
+        return [];
+      },
+    );
+    const prisma = {
+      $contentEncryption: () => ({
+        ring: { encryptWrites: false, preload },
+      }),
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          run: { updateManyAndReturn },
+        }),
+      ),
+      bot: {
+        findFirst: vi.fn(async () => ({
+          id: "bot-1",
+          spaceId: actor.spaceId,
+          thread: { id: "thread-1" },
+          computerId: null,
+          computer: null,
+          archivedAt: null,
+        })),
+      },
+      taughtSkill: { findFirst: vi.fn(async () => null) },
+      run: { findFirst },
+    };
+    const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
+
+    await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
+    expect(initialCutoff).toEqual(start);
+    expect(updateCutoff).toEqual(new Date(start.getTime() + 15_000));
+  } finally {
+    vi.useRealTimers();
+  }
 });

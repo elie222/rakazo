@@ -101,14 +101,14 @@ async function cancelActiveRuns(
   actor: Actor,
   botId: string,
 ): Promise<void> {
-  const activeRunWhere = {
+  const activeRunWhere = () => ({
     botId,
     userId: actor.userId,
     status: { in: [...ACTIVE_RUN_STATUSES] },
     ...computerUsingRuns(),
-  };
+  });
   const hasActiveRun = await deps.prisma.run.findFirst({
-    where: activeRunWhere,
+    where: activeRunWhere(),
     select: { id: true },
   });
   if (!hasActiveRun) return;
@@ -117,7 +117,7 @@ async function cancelActiveRuns(
   await loadSpaceContentKeys(deps.prisma, actor.spaceId, { forReads: true });
   await deps.prisma.$transaction(async (tx) => {
     const activeRuns = await tx.run.updateManyAndReturn({
-      where: activeRunWhere,
+      where: activeRunWhere(),
       data: { status: "cancelled", completedAt: new Date() },
       select: { id: true },
     });
