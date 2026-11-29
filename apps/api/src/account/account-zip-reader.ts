@@ -57,7 +57,7 @@ export type ZipEntry = {
 
 /** Bounds one read so a single slice never holds a whole entry. */
 const READ_SLICE_BYTES = 16 * 1024;
-const CENTRAL_DIRECTORY_WINDOW_BYTES = 64 * 1024;
+const ZIP_READ_WINDOW_BYTES = 64 * 1024;
 
 const crcTable = (() => {
   const table = new Uint32Array(256);
@@ -114,10 +114,11 @@ const EMPTY_BYTES = new Uint8Array(0);
 
 /**
  * Reusable forward-sliding window over a FileHandle for sequential local-header validation.
+ * Each read is a fixed-size structure or a field with a 16-bit length, so it fits in one window.
  * Callers must consume returned subarrays before the next read.
  */
 class WindowedReader {
-  private readonly window = new Uint8Array(CENTRAL_DIRECTORY_WINDOW_BYTES);
+  private readonly window = new Uint8Array(ZIP_READ_WINDOW_BYTES);
   private start = 0;
   private length = 0;
 
@@ -129,11 +130,6 @@ class WindowedReader {
   async slice(offset: number, size: number): Promise<Uint8Array> {
     if (offset < 0 || size < 0 || offset > this.fileSize - size) throw new ZipFormatError();
     if (size === 0) return EMPTY_BYTES;
-    if (size > this.window.byteLength) {
-      const exact = new Uint8Array(size);
-      await readExact(this.handle, offset, exact);
-      return exact;
-    }
     if (offset < this.start || offset + size > this.start + this.length) {
       const want = Math.min(this.window.byteLength, this.fileSize - offset);
       await readExact(this.handle, offset, this.window.subarray(0, want));
@@ -331,7 +327,7 @@ export async function parseZipArchive(handle: FileHandle): Promise<ZipEntry[]> {
   let pending = new Uint8Array(0);
   while (position < end || pending.length > 0) {
     if (position < end) {
-      const want = Math.min(CENTRAL_DIRECTORY_WINDOW_BYTES, end - position);
+      const want = Math.min(ZIP_READ_WINDOW_BYTES, end - position);
       const chunk = new Uint8Array(want);
       await readExact(handle, position, chunk);
       position += want;
