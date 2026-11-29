@@ -183,8 +183,9 @@ async function savedTurnMode(
   // is asked whether it did. What says so is the trigger alone: the routine may have been deleted
   // while its run waited, which clears the run's routineId but not what its turn read.
   if (run.trigger !== "routine") return "other";
-  // A turn an earlier release saved may have read the computer. Only a run that was offered the
-  // computer records a call on it; a call the run was refused left no record and read nothing.
+  // compat-shim(after v0.16.0): a turn an earlier release saved may have read the computer. Only a
+  // run that was offered the computer records a call on it; a call the run was refused left no
+  // record and read nothing.
   const call = await deps.prisma.externalEffect.findFirst({
     where: { runId: run.id, spaceId: run.spaceId, kind: { in: [...ALL_USER_COMPUTER_TOOLS] } },
     select: { id: true },
@@ -226,7 +227,8 @@ export async function loadRunRecords(
     provider: run.modelProvider ?? "",
     id: run.modelId ?? "",
   });
-  // The saved turn ran with the owner's computer: it says so, or only its run's record does.
+  // The saved turn ran with the owner's computer: it says so, or only its run's record does
+  // (compat-shim(after v0.16.0): a turn an earlier release saved).
   const ranWithComputer = savedTurn === "owner-computer" || savedTurn === "unverified";
   // The owner's computer is offered only while the switch is on for this routine and the saved turn
   // is known to have run with it, or not to have run at all.
@@ -241,8 +243,8 @@ export async function loadRunRecords(
   // the routine no longer qualifies, or the turn is one an earlier release saved. What that turn
   // read keeps from the bot's own tools, and a call on the computer it waits on cannot run.
   const ownerComputerRevoked = ranWithComputer && !mayUseOwnerComputer;
-  // What the saved turn read beyond the approved prompt is not known, so no turn saved from it
-  // says that it ran with the computer.
+  // compat-shim(after v0.16.0): what a turn an earlier release saved read beyond the approved
+  // prompt is not known, so no turn saved from it says that it ran with the computer.
   const ownerComputerUnverified = savedTurn === "unverified";
   const historyReach = ownerComputerRoutine ? "none" : runHistoryReach(run);
   // Skip fetching and decrypting toolHistory whenever the trigger or channel already rules out replay.
