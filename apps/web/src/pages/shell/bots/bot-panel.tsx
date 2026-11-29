@@ -21,7 +21,15 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { Suspense, useEffect, useId, useRef, useState } from "react";
+import {
+  Suspense,
+  startTransition,
+  useEffect,
+  useId,
+  useOptimistic,
+  useRef,
+  useState,
+} from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { LoginBotSettings } from "../../../components/credential-providers/LoginBotSettings";
@@ -149,6 +157,7 @@ export function BotSettings({
     () => setCrossSpaceCommunication(bot.crossSpaceCommunication ?? true),
     [bot.crossSpaceCommunication],
   );
+  const [allowBackupModels, showBackupChoice] = useOptimistic(bot.allowBackupModels ?? true);
   const [dailyCheckIns, setDailyCheckIns] = useState(bot.dailyCheckIns ?? true);
   useEffect(() => setDailyCheckIns(bot.dailyCheckIns ?? true), [bot.dailyCheckIns]);
   const [fleetManagement, setFleetManagement] = useState(bot.fleetManagement);
@@ -684,9 +693,14 @@ export function BotSettings({
               <SwitchRow
                 id={`${ids}-allow-backup-models`}
                 label={<Trans>Allow backup models</Trans>}
-                checked={bot.allowBackupModels ?? true}
+                checked={allowBackupModels}
                 disabled={saving}
-                onChange={(allowBackupModels) => void enqueueSave({ allowBackupModels })}
+                onChange={(checked) =>
+                  startTransition(async () => {
+                    showBackupChoice(checked);
+                    await enqueueSave({ allowBackupModels: checked });
+                  })
+                }
               />
               <SwitchRow
                 id={`${ids}-notify-finish`}

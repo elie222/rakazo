@@ -3,7 +3,7 @@
 import { i18n } from "@lingui/core";
 import { ORPCError } from "@orpc/client";
 import type { Bot, BotAvatarSet } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -518,6 +518,20 @@ describe("BotSettings model autosave", () => {
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ computerMode: "team" });
     expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
+});
+
+it("shows the chosen backup setting while saving and restores it on failure", async () => {
+  await render();
+  await openSettings();
+  const saving = deferred<undefined>();
+  onSave.mockReturnValueOnce(saving.promise);
+  const toggle = container.querySelector<HTMLButtonElement>('button[id$="-allow-backup-models"]')!;
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(toggle.disabled).toBe(true);
+  await act(async () => saving.reject(new Error("offline")));
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(toggle.disabled).toBe(false);
 });
 
 describe("BotSettings bot management saves", () => {
