@@ -674,6 +674,21 @@ describe("signing in to an account's computer provider", () => {
     const revoke = fetch.mock.calls.find(([target]) => target.endsWith("/revoke"));
     expect(new URLSearchParams(String(revoke?.[1].body)).get("token")).toBe("fake-refresh");
   });
+
+  it("ends a sign-in it could not save, since Settings could never disconnect it", async () => {
+    const { deps, fetch, rows } = signInDeps();
+    const { url } = await beginAccountComputerSignIn(deps, actor, "test-sign-in");
+    vi.mocked(deps.secrets.put).mockRejectedValueOnce(new Error("secret store unavailable"));
+    await expect(
+      completeAccountComputerSignIn(deps, actor, {
+        state: new URL(url).searchParams.get("state")!,
+        code: "fake-code",
+      }),
+    ).rejects.toThrow("secret store unavailable");
+    expect(rows).toEqual([]);
+    const revoke = fetch.mock.calls.find(([target]) => target.endsWith("/revoke"));
+    expect(new URLSearchParams(String(revoke?.[1].body)).get("token")).toBe("fake-refresh");
+  });
 });
 
 it("answers a provider this build does not have with a client error and saves nothing", async () => {

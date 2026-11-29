@@ -386,15 +386,17 @@ async function saveAccountConnection(
       }),
     );
   } else {
-    const stored = await encrypt(deps, actor, saved);
+    let stored: Awaited<ReturnType<typeof encrypt>> | undefined;
     try {
+      stored = await encrypt(deps, actor, saved);
+      const { id, ciphertext } = stored;
       rows = await withTransactionRetry(() =>
         runAsSystem("an account saves computer settings", () =>
           deps.prisma.$transaction(
             async (tx) => {
               // Account-level, so it outlives any one space and only its owner can read it.
               const secret = await tx.secret.create({
-                data: { ...mine, id: stored.id, ciphertext: stored.ciphertext },
+                data: { ...mine, id, ciphertext },
               });
               const rows = await tx.secret.findMany({
                 where: { ...mine, id: { not: secret.id } },
@@ -409,7 +411,15 @@ async function saveAccountConnection(
         ),
       );
     } catch (error) {
-      await cleanUpUnsavedSecret(deps, rowSecret(stored));
+      if (stored) await cleanUpUnsavedSecret(deps, rowSecret(stored));
+      // A sign-in that was never saved could not be disconnected later, so it ends now.
+      const client =
+        saved.grant && saved.grant !== previous?.grant && signInClient(deps, saved.provider);
+      if (client && saved.grant)
+        await bestEffort(
+          "revoke an unsaved computer sign-in",
+          revokeComputerGrant(client, saved.grant, AbortSignal.timeout(VERIFY_TIMEOUT_MS)),
+        );
       throw error;
     }
   }
