@@ -29,11 +29,14 @@ runs:
       env:
         POSTGRES_IMAGE: ${{ inputs.image }}
       run: |
+        # A self-hosted runner may already serve another database on 5432; move this one when so.
+        port=5432
+        if docker ps --format '{{.Ports}}' | grep -qE '(:|->)5432->'; then port=5433; fi
         docker run -d --name ci-postgres \
           -e POSTGRES_USER=postgres \
           -e POSTGRES_PASSWORD=postgres \
           -e POSTGRES_DB=rakazo \
-          -p 5432:5432 \
+          -p "127.0.0.1:${port}:5432" \
           "$POSTGRES_IMAGE" \
           postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=500
-        echo "CI_POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/rakazo" >> "$GITHUB_ENV"
+        echo "CI_POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:${port}/rakazo" >> "$GITHUB_ENV"
