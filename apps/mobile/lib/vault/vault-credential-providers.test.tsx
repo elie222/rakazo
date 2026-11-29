@@ -316,7 +316,6 @@ const providerLogin = {
   connectionId: "conn-a",
   itemId: "a".repeat(26),
   fields,
-  fillWithoutAsking: false,
   updatedAt: stamp,
 };
 

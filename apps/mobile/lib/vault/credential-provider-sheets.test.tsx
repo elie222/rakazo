@@ -227,7 +227,6 @@ const login = (change: Partial<ProviderLogin> = {}): ProviderLogin => ({
   connectionId: "conn-a",
   itemId: "a".repeat(26),
   fields,
-  fillWithoutAsking: false,
   updatedAt: stamp,
   ...change,
 });
@@ -457,30 +456,14 @@ describe("ProviderLoginSheet", () => {
       "Remove",
     ]);
     expect(button("Show")).toBeUndefined();
-    expect(control("Fill without asking").dataset.detail).toBe("Login bots only, no approval card");
   });
 
-  it("turns Fill without asking on only after the person confirms it's them", async () => {
-    const callbacks = props();
-    state.rpc
-      .mockRejectedValueOnce(confirmationRequired())
-      .mockResolvedValueOnce(login({ fillWithoutAsking: true }));
-    await render(sheet(callbacks));
-    await press(control("Fill without asking"));
-    expect(state.confirmIdentity).toHaveBeenCalledTimes(1);
-    expect(state.rpc).toHaveBeenLastCalledWith("credentialProviders/saveLogin", {
-      scope: "account",
-      name: "tavor",
-      fillWithoutAsking: true,
-    });
-    expect(callbacks.onSaved).toHaveBeenCalledWith(login({ fillWithoutAsking: true }));
-  });
-
-  it("says why Fill without asking was refused", async () => {
-    state.rpc.mockRejectedValueOnce(new Error("Make a bot a login bot first."));
+  it("says why a change was not saved", async () => {
+    state.rpc.mockRejectedValueOnce(new Error("Pick one of the item's sites."));
     await render(sheet(props()));
-    await press(control("Fill without asking"));
-    expect(container.textContent).toContain("Make a bot a login bot first.");
+    await type(control<HTMLInputElement>("Title"), "Tavor work");
+    await press(button("Save"));
+    expect(container.textContent).toContain("Pick one of the item's sites.");
   });
 
   it("saves a new title and note, never a value", async () => {

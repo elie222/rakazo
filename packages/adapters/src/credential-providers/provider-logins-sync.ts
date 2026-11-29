@@ -263,7 +263,6 @@ async function mirror(
       connection: connectionId,
       item: item.id,
       fields: item.fields,
-      fillWithoutAsking: false,
       ...(item.code && { code: true }),
       auto: true,
     };

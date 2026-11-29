@@ -29,7 +29,6 @@ import {
   saveConnection,
   storeBotSecret,
   strictLoginBotAttested,
-  strictLoginBotKind,
 } from "@rakazo/adapters";
 import type {
   Actor,
@@ -129,26 +128,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
     }
   }
 
-  async function hasStrictLoginBot(actor: Actor): Promise<boolean> {
-    const rows = await deps.prisma.secret.findMany({
-      where: { userId: actor.userId, spaceId: null, kind: { startsWith: strictLoginBotKind("") } },
-      select: { kind: true },
-    });
-    for (const row of rows) {
-      const botId = row.kind.slice(strictLoginBotKind("").length);
-      const bot = await deps.prisma.bot.findFirst({
-        where: { id: botId, userId: actor.userId },
-        select: { spaceId: true },
-      });
-      if (
-        bot &&
-        (await strictLoginBotAttested(store, { botId, userId: actor.userId, spaceId: bot.spaceId }))
-      )
-        return true;
-    }
-    return false;
-  }
-
   const providerLogin = (scope: ReturnType<typeof vaultScope>, name: string) =>
     findProviderLogin(store, scope, name);
 
@@ -164,7 +143,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
       connectionId: reference.connection,
       itemId: reference.item,
       fields: reference.fields,
-      fillWithoutAsking: reference.fillWithoutAsking,
       updatedAt: row.updatedAt.toISOString(),
     };
   }
@@ -377,18 +355,9 @@ export function credentialProviderRoutes(ctx: RouterContext) {
             connection: connection.id,
             item: item.id,
             fields: item.fields,
-            fillWithoutAsking: false,
             ...(item.code && { code: true }),
           };
         }
-        const turnsOn = input.fillWithoutAsking === true && !reference.fillWithoutAsking;
-        if (turnsOn) {
-          await requireIdentityConfirmation(deps.auth, context);
-          if (!(await hasStrictLoginBot(actor)))
-            throw new ORPCError("BAD_REQUEST", { message: "Make a bot a login bot first." });
-        }
-        if (input.fillWithoutAsking !== undefined)
-          reference = { ...reference, fillWithoutAsking: input.fillWithoutAsking };
         const title =
           input.title ?? existing?.row.title ?? (new URL(site).host.replace(/^www\./, "") || "");
         const save = (name: string, createOnly: boolean) =>
@@ -413,22 +382,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         } catch (error) {
           throw storeError(error);
         }
-        if (turnsOn)
-          await announce(
-            actor,
-            {
-              type: "approval.policy.changed",
-              userId: actor.userId,
-              spaceId: actor.spaceId,
-              metadata: {
-                procedure: "credentialProviders.saveLogin",
-                kind: "credential_provider_login",
-                name,
-                fillWithoutAsking: true,
-              },
-            },
-            "A provider login now fills without asking",
-          );
         const saved = await providerLogin(scope, name);
         if (!saved) throw new ORPCError("CONFLICT", { message: "The login was not saved." });
         return loginView(saved.row, saved.reference);

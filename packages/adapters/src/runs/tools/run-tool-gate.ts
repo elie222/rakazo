@@ -388,7 +388,7 @@ export async function gateToolCall(
             ),
           )
         : false));
-  let plan = USER_COMPUTER_TOOLS.has(name)
+  const plan = USER_COMPUTER_TOOLS.has(name)
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
@@ -404,9 +404,6 @@ export async function gateToolCall(
         newDestination: siteGate === "new",
         purchase: paying,
       });
-  // A provider login asks a person every time, in Never ask as well.
-  if (plan === "allow" && mode === "never" && args.externalLoginApproval !== undefined)
-    plan = "ask";
   if (plan === "deny") {
     await auditToolCall(ctx, name, "denied", {
       reason: approvalResolved.decision === "deny" ? "rule" : "never_asks",

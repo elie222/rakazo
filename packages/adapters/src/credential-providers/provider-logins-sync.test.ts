@@ -112,7 +112,6 @@ describe("provider logins mirrored from the provider's items", () => {
           connection: "conn-1",
           item: ITEM,
           fields,
-          fillWithoutAsking: false,
           auto: true,
         },
       },
@@ -137,7 +136,6 @@ describe("provider logins mirrored from the provider's items", () => {
         connection: "conn-1",
         item: ITEM,
         fields: [{ label: "password", hidden: true }],
-        fillWithoutAsking: true,
       },
       "My Tavor",
     );
@@ -154,7 +152,6 @@ describe("provider logins mirrored from the provider's items", () => {
           connection: "conn-1",
           item: ITEM,
           fields,
-          fillWithoutAsking: true,
           code: true,
         },
       },
@@ -169,7 +166,6 @@ describe("provider logins mirrored from the provider's items", () => {
       connection: "conn-1",
       item: OTHER,
       fields,
-      fillWithoutAsking: false,
     };
     await saveProviderLogin("mine", mine, "Mine");
     await mirrorProviderLogins(deps, scope, "conn-1", []);

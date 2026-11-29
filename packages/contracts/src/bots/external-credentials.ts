@@ -37,8 +37,6 @@ export const ExternalLoginReference = z
     connection: ProviderConnectionId,
     item: ProviderItemId,
     fields: ProviderFields,
-    /** Fill on a strict login bot without asking each time. */
-    fillWithoutAsking: z.boolean(),
     /** The provider makes this login's authenticator codes; its key never leaves the provider. */
     code: z.literal(true).optional(),
     /** Made from the provider's item list, which removes it with its item; never one a person saved. */
@@ -55,6 +53,14 @@ export function isExternalLoginValue(value: unknown): boolean {
   return typeof value === "object" && value !== null && "external" in value;
 }
 
+/** References saved before the per-login "fill without asking" switch was removed still carry it. */
+function withoutRetiredFields(external: unknown): unknown {
+  if (typeof external !== "object" || external === null || !("fillWithoutAsking" in external))
+    return external;
+  const { fillWithoutAsking: _retired, ...rest } = external;
+  return rest;
+}
+
 /** The reference a stored login value holds, or undefined for any other value. */
 export function parseExternalLoginReference(plaintext: string): ExternalLoginReference | undefined {
   let parsed: unknown;
@@ -64,7 +70,9 @@ export function parseExternalLoginReference(plaintext: string): ExternalLoginRef
     return undefined;
   }
   if (!isExternalLoginValue(parsed)) return undefined;
-  const reference = ExternalLoginReference.safeParse((parsed as { external: unknown }).external);
+  const reference = ExternalLoginReference.safeParse(
+    withoutRetiredFields((parsed as { external: unknown }).external),
+  );
   return reference.success ? reference.data : undefined;
 }
 
@@ -118,12 +126,11 @@ export const ProviderLogin = z.object({
   connectionId: z.string(),
   itemId: z.string(),
   fields: z.array(ProviderField),
-  fillWithoutAsking: z.boolean(),
   updatedAt: z.string(),
 });
 export type ProviderLogin = z.infer<typeof ProviderLogin>;
 
-/** A new provider login, or (with `name`) a change to one: only its title, note or switch. */
+/** A new provider login, or (with `name`) a change to one: only its title or note. */
 export const ProviderLoginInput = settingsScopeInput.extend({
   name: z
     .string()
@@ -135,7 +142,6 @@ export const ProviderLoginInput = settingsScopeInput.extend({
   site: z.string().max(2048).optional(),
   title: z.string().trim().max(120).optional(),
   note: z.string().trim().max(200).optional(),
-  fillWithoutAsking: z.boolean().optional(),
 });
 export type ProviderLoginInput = z.infer<typeof ProviderLoginInput>;
 
@@ -152,9 +158,9 @@ const connectionInput = z.object({ connectionId: ProviderConnectionId }).strict(
 const ok = z.object({ ok: z.literal(true) });
 
 /**
- * Credential provider settings. `createPairing`, turning `strict` off and turning
- * `fillWithoutAsking` on need a recent identity confirmation on this session
- * (IDENTITY_CONFIRMATION_REQUIRED), and tell the account about the change.
+ * Credential provider settings. `createPairing` and turning `strict` off need a recent identity
+ * confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED), and tell the account about the
+ * change.
  */
 export const credentialProvidersContract = {
   status: oc.output(CredentialProvidersStatus),

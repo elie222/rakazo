@@ -192,14 +192,13 @@ describe("credential provider settings", () => {
       catalog,
     );
     const second = connection;
-    // Each item is already a login that asks first, without anyone saving it.
+    // Each item is already a login, without anyone saving it.
     const [mirrored] = await client.credentialProviders.logins();
     expect(mirrored).toMatchObject({
       name: "tavor",
       title: "Tavor",
       site: SITE,
       itemId: ITEM,
-      fillWithoutAsking: false,
     });
 
     await expect(
@@ -218,14 +217,9 @@ describe("credential provider settings", () => {
       site: SITE,
       connectionId: second.id,
       itemId: ITEM,
-      fillWithoutAsking: false,
       fields: catalog[0]!.fields,
     });
     expect(await client.credentialProviders.logins()).toEqual([mirrored, login]);
-    // Fill without asking needs a strict login bot.
-    await expect(
-      client.credentialProviders.saveLogin({ name: login.name, fillWithoutAsking: true }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST", message: "Make a bot a login bot first." });
     // The vault editor can't replace it with typed values.
     await expect(
       client.vault.put({

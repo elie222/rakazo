@@ -14,7 +14,6 @@ const reference = {
     { label: "Username", hidden: false },
     { label: "Password", hidden: true },
   ],
-  fillWithoutAsking: false,
 };
 
 describe("a saved login that refers to a credential provider", () => {
@@ -26,6 +25,11 @@ describe("a saved login that refers to a credential provider", () => {
   it("decodes a malformed reference the same way, never as typed fields", () => {
     expect(decodeLoginSecret(JSON.stringify({ external: { v: 2 } }))).toEqual({ fields: [] });
     expect(parseExternalLoginReference(JSON.stringify({ external: { v: 2 } }))).toBeUndefined();
+  });
+
+  it("still parses a reference saved with the retired fill-without-asking switch, ignoring it", () => {
+    const saved = JSON.stringify({ external: { ...reference, fillWithoutAsking: true } });
+    expect(parseExternalLoginReference(saved)).toEqual(reference);
   });
 
   it("can't be saved as a typed login", () => {

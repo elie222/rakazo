@@ -38,8 +38,6 @@ the worker, which holds the pairing keys.
 - **Disconnect** forgets the connection and its catalog. Run the provider's unpair command too.
 - **Vault → New login → From a credential provider**: one catalog item and one of its HTTPS
   sites. Its fields are the item's; visible ones are marked as seen by the bot.
-  **Fill without asking** is off by default; turning it on needs a recent identity confirmation
-  and at least one strict login bot, and is emailed to the account.
 - **Bot settings → Make this a login bot** (see below).
 
 These changes are recorded as security events and, where noted, emailed to the account: an app
@@ -47,7 +45,7 @@ notification needs a bot and a chat to come from, so account changes are not pus
 
 ## When a provider login fills
 
-At the approval card and again at the fill, all of these must hold:
+Before the call is gated and again at the fill, all of these must hold:
 
 1. The login's connection is the run user's, paired, and still allowed for them.
 2. The run is one the user started themselves, as approvals count it: their message, their
@@ -55,19 +53,10 @@ At the approval card and again at the fill, all of these must hold:
    team chat, email, other bots, webhooks, helpers and group chats never fill.
 3. The Space is not shared with other people.
 4. With Strict fills on, the bot is a strict login bot now.
-5. The person approved this call on its card, unless the login fills without asking on a strict
-   login bot and nothing but the bot's own page tools has brought outside content into the run.
-   A message from someone else, or a result from any other tool that reads outside text (a
-   connector or MCP read such as chat history, a fetched or searched page, email, files, the
-   screen, another bot), makes that sign-in ask on its card again. Pages read with the page tools
-   don't count, since every sign-in reads the site it signs in to; a page that tells the bot what to
-   do can still steer it on that one site.
 
-The card ("Sign in to _site_ with _title_?") asks in every approval mode, Never ask included, never
-offers Always allow, and is refused in webhook runs. A call fills one provider login and nothing
-else that needs a card: a call that signs in and also completes a purchase or types a saved card
-is refused. The fill checks that the gate approved this very execution and that the login was not
-changed since; an approval the model writes is dropped.
+A provider login asks for no approval of its own: the call is gated like any other `browser_act`
+call. A call fills one provider login, and a call that signs in and also completes a purchase or
+types a saved card is refused.
 
 Any failure types nothing: the call reports "This login could not be loaded from its provider" and
 the bot is told to ask the user to sign in themselves with `request_takeover`. The provider's
@@ -75,10 +64,10 @@ fields must carry exactly the saved labels (case included) and hidden flags.
 
 Every fill is a `credential.revealed` security event with `kind: credential_provider_fill`, the
 run, bot, connection and site, and the result `provided`: the value was handed to the page
-browser, which types it only on the saved site's page. Every refusal, at the card or at the fill,
+browser, which types it only on the saved site's page. Every refusal, before the gate or at the fill,
 is a denied `browser_act` call in the audit log, with the stage, connection, site and a reason
 such as `credential_provider_not_owner_started`, `_shared_space`, `_not_strict`,
-`_not_connected`, `_not_approved`, `_with_purchase` or the provider's refusal. Never a value.
+`_not_connected`, `_with_purchase` or the provider's refusal. Never a value.
 
 ## Strict login bots
 
@@ -144,5 +133,5 @@ Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`.
 No table of its own: connections (`credential-provider:<id>`, with the key), catalogs, strict login
 bot records are encrypted account-level rows in `secrets`. A provider login is a
 `vault_credentials` login whose encrypted value is `{"external":{...}}`: the connection, the item
-id, the field labels and the Fill without asking switch. Reveal shows no fields for it, and the
-vault editor cannot replace it with typed values.
+id and the field labels. Reveal shows no fields for it, and the vault editor cannot replace it
+with typed values.

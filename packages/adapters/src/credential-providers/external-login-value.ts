@@ -20,7 +20,6 @@ export type ProviderFillAnswer = { fields: LoginField[] } | { error: string };
 
 type ProviderLoginRequest = {
   name: string;
-  row: { id: string; updatedAt: Date };
   origin: string;
   reference: ExternalLoginReference;
 };
@@ -51,7 +50,6 @@ export function isExternalLoginValueText(plaintext: string): boolean {
  */
 export async function fillFromCredentialProvider(
   input: { name: string; field: string; external?: ProviderFill },
-  row: { id: string; updatedAt: Date },
   origin: string,
   plaintext: string,
   forms: {
@@ -67,7 +65,7 @@ export async function fillFromCredentialProvider(
   if (!isExternalLoginValueText(plaintext)) return undefined;
   const reference = parseExternalLoginReference(plaintext);
   if (!reference || !input.external) return { error: PROVIDER_FILL_FAILED };
-  const loaded = await input.external({ name: input.name, row, origin, reference });
+  const loaded = await input.external({ name: input.name, origin, reference });
   if ("error" in loaded) return loaded;
   const field = forms.findLoginField(loaded.fields, input.field);
   if (!field)
@@ -96,7 +94,6 @@ export async function fillFromCredentialProvider(
  */
 export async function codeFromCredentialProvider(
   input: { name: string; externalCode?: ProviderCode },
-  row: { id: string; updatedAt: Date },
   origin: string,
   plaintext: string,
   oneTimeCodeRedactions: (code: string) => string[],
@@ -109,7 +106,7 @@ export async function codeFromCredentialProvider(
   const reference = parseExternalLoginReference(plaintext);
   if (!reference || !input.externalCode) return { error: PROVIDER_FILL_FAILED };
   if (!reference.code) return { error: NO_AUTHENTICATOR_KEY };
-  const loaded = await input.externalCode({ name: input.name, row, origin, reference });
+  const loaded = await input.externalCode({ name: input.name, origin, reference });
   if ("error" in loaded) return loaded;
   return {
     text: loaded.code,

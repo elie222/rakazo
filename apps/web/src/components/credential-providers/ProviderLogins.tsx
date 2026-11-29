@@ -1,13 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotSecretMetadata, ProviderLogin, SettingsScope } from "@rakazo/contracts";
-import { isIdentityConfirmationRequired } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
-import { Button, DropdownMenuItem, Input, Label, OptionSelect, Switch } from "@rakazo/ui-web";
+import { Button, DropdownMenuItem, Input, Label, OptionSelect } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
-import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import { useVaultKindLabels, VaultTile } from "../vault/kinds";
 import {
@@ -203,7 +201,6 @@ function ProviderLoginPage({
   const cache = useProviderCache(scope);
   const label = useProviderLabel()(login.connectionId);
   const { one } = useVaultKindLabels();
-  const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(login.title);
   const [note, setNote] = useState(login.note);
@@ -212,22 +209,18 @@ function ProviderLoginPage({
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const locked = busy || saving;
 
-  async function save(change: { title?: string; note?: string; fillWithoutAsking?: boolean }) {
+  async function save(change: { title: string; note: string }) {
     if (saving) return false;
     setSaving(true);
     setSaveError(null);
     try {
-      const request = () =>
-        rpc.credentialProviders.saveLogin({ scope, name: login.name, ...change });
-      const saved = await (change.fillWithoutAsking
-        ? withIdentityConfirmation(request)
-        : request());
-      await cache.login(saved);
-      if (change.title !== undefined) await onSaved();
+      await cache.login(
+        await rpc.credentialProviders.saveLogin({ scope, name: login.name, ...change }),
+      );
+      await onSaved();
       return true;
     } catch (err) {
-      if (!isIdentityConfirmationRequired(err))
-        setSaveError(errorText(err, t`Could not save the credential`));
+      setSaveError(errorText(err, t`Could not save the credential`));
       return false;
     } finally {
       setSaving(false);
@@ -323,23 +316,6 @@ function ProviderLoginPage({
           {login.note ? <Row label={t`When to use`}>{login.note}</Row> : null}
         </div>
       )}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <Label htmlFor={`${ids}-ask`} className="text-body font-normal text-foreground">
-            <Trans>Fill without asking</Trans>
-          </Label>
-          <p className="text-body-sm text-muted-foreground">
-            <Trans>Login bots only, no approval card</Trans>
-          </p>
-        </div>
-        <Switch
-          id={`${ids}-ask`}
-          data-testid="vault-provider-fill-without-asking"
-          checked={login.fillWithoutAsking}
-          disabled={locked}
-          onCheckedChange={(checked) => void save({ fillWithoutAsking: checked })}
-        />
-      </div>
       {shownError ? (
         <p role="alert" className="text-body-sm text-destructive">
           {shownError}
@@ -398,7 +374,6 @@ function ProviderLoginPage({
           </Button>
         </div>
       )}
-      {identityDialog}
     </div>
   );
 }

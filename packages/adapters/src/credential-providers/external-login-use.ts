@@ -6,14 +6,12 @@ import {
   ProviderCatalogItem as ProviderCatalogItemSchema,
   parseExternalLoginReference,
 } from "@rakazo/contracts";
-import { toolResultTaintsRun } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { recordSecurityEvent, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { detectPurchase } from "../payments/purchase-gate.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { isRunTainted } from "../runs/assembly/run-context.js";
 import { isSubagentToolExecution } from "../runs/lifecycle/run-effects.js";
 import { auditToolCall } from "../runs/tools/run-tool-audit.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
@@ -41,10 +39,9 @@ import {
 
 /**
  * When a saved login whose values live with an external credential provider may fill, and the
- * fill itself. Every check runs when the approval card is prepared and again at the fill:
- * the person's own connection, a run the person started,
- * a Space nobody else uses, a strict login bot when the connection asks for one, and a card
- * the person approved for this very call unless the login fills without asking.
+ * fill itself. Every check runs before the call is gated and again at the fill: the person's own
+ * connection, a run the person started, a Space nobody else uses, the bot itself rather than a
+ * helper, and a strict login bot when the connection asks for one.
  */
 
 /**
@@ -167,8 +164,6 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
 
 const SIGN_IN_AND_BUY =
   "This call signs in and would also complete a purchase, so nothing was done. Sign in first; buy in a separate browser_act call.";
-const NOT_APPROVED =
-  "The user has not approved this sign-in, so nothing was typed. Call browser_act again; that asks the user.";
 const STRICT_REQUIRED =
   "This login fills only on a strict login bot, and this bot is not one now (its tools, computer or settings changed since it was made one, or it never was). Ask the user to sign in with request_takeover, or to make this bot a login bot again in its settings.";
 
@@ -255,13 +250,13 @@ function ownerProvenance(ctx: RunContext): boolean {
 }
 
 /**
- * A value-free record of a provider fill, or of why it was refused at the card or the fill. Only a
+ * A value-free record of a provider fill, or of why it was refused before the gate or at the fill. Only a
  * value handed to the page browser is a revealed credential; a refusal is a denied tool call.
  */
 function fillEvent(
   ctx: RunContext,
   where: {
-    stage: "card" | "fill";
+    stage: "prepare" | "fill";
     connectionId: string | undefined;
     site: string;
     /** An authenticator code rather than the login's fields. */
@@ -305,15 +300,10 @@ async function providerFillRefusal(
   ctx: RunContext,
   reference: ExternalLoginReference,
   executionId: string,
-): Promise<{ refusal?: Refusal; strict: boolean; label: string }> {
+): Promise<Refusal | undefined> {
   const { run } = ctx;
   const connection = await loadConnection(storeDeps(ctx), run.userId, reference.connection);
-  const label = connection?.label ?? "";
-  const refuse = (result: string, error = PROVIDER_FILL_FAILED) => ({
-    refusal: { error, result },
-    strict: false,
-    label,
-  });
+  const refuse = (result: string, error = PROVIDER_FILL_FAILED) => ({ error, result });
   if (
     !connection ||
     !connectionKey(connection) ||
@@ -338,42 +328,11 @@ async function providerFillRefusal(
   );
   // The run's own offer is fixed when it starts, before any later settings change.
   const runOffersCode = ctx.tools.builtins.some((tool) => CODE_CAPABLE.has(tool.name));
-  const strictNow = strict && !runOffersCode;
-  if (connection.strict && !strictNow) return refuse("not_strict", STRICT_REQUIRED);
-  return { strict: strictNow, label };
+  if (connection.strict && (!strict || runOffersCode)) return refuse("not_strict", STRICT_REQUIRED);
+  return undefined;
 }
 
-/** A provider login a person approved for one browser_act call, carried in its stored request. */
-export type ExternalLoginApproval = {
-  name: string;
-  site: string;
-  connection: string;
-  item: string;
-  title: string;
-  savedAt: string;
-  /** The call also types the login's authenticator code; no approval without it covers one. */
-  code?: true;
-};
-
-const ApprovalSchema = z
-  .object({
-    name: z.string(),
-    site: z.string(),
-    connection: z.string(),
-    item: z.string(),
-    title: z.string(),
-    savedAt: z.string(),
-    code: z.literal(true).optional(),
-  })
-  .strict();
-
-type VaultRow = {
-  id: string;
-  ciphertext: string;
-  origin: string;
-  title: string;
-  updatedAt: Date;
-};
+type VaultRow = { id: string; ciphertext: string; origin: string };
 
 /**
  * The provider login a vault name holds for this run, read as the fill reads it: a login only this
@@ -391,7 +350,7 @@ async function providerLoginNamed(
   if (!found || "hidden" in found || found.destination.auth.type !== "login") return undefined;
   const row = await deps.prisma.vaultCredential.findUnique({
     where: { id: found.id },
-    select: { id: true, ciphertext: true, origin: true, title: true, updatedAt: true },
+    select: { id: true, ciphertext: true, origin: true },
   });
   if (!row) return undefined;
   const plaintext = await deps.secretStore.load(row.ciphertext, row.id);
@@ -414,77 +373,27 @@ function filledLogins(actions: unknown): Map<string, { code: boolean }> {
   return logins;
 }
 
-/** Whether the call types this login's authenticator code, which its approval must name. */
-function asksCode(actions: unknown, name: string): boolean {
-  return Boolean(filledLogins(actions).get(name)?.code);
-}
-
-/** The page tools a sign-in itself needs; what they read is the site being signed in to. */
-const SIGN_IN_PAGE_TOOLS = new Set(["browser_navigate", "browser_snapshot", "browser_act"]);
-
 /**
- * Whether content from outside the page tools entered this run: a message someone else sent, or a
- * result of any tool that brings in outside text (connector and MCP reads such as chat history,
- * web pages fetched or searched, email, files, the screen, other bots). Reading pages with the
- * page tools does not count, since every sign-in reads the site it signs in to. A run whose
- * calls were not recorded is treated as having read outside content.
+ * Runs right after the saved-card step of a browser_act call: a call that fills a provider login is
+ * refused before it is gated when it could not fill. One that may goes on as any other call.
  */
-export async function outsideContentEnteredRun(ctx: RunContext): Promise<boolean> {
-  if (!(await isRunTainted(ctx))) return false;
-  if (await ctx.trust.receivedOutsideMessage()) return true;
-  const calls = await ctx.deps.prisma.event.findMany({
-    where: { runId: ctx.runId, type: "agent.tool.called" },
-    select: { payload: true },
-  });
-  if (calls.length === 0) return true;
-  return calls.some(({ payload }) => {
-    const name = (payload as { name?: unknown } | null)?.name;
-    return typeof name !== "string" || (toolResultTaintsRun(name) && !SIGN_IN_PAGE_TOOLS.has(name));
-  });
-}
-
-/**
- * "Fill without asking" holds only on a strict login bot and only while nothing but the site's
- * own pages has been read in this run; otherwise the fill asks like any other.
- */
-async function fillsWithoutAsking(
-  ctx: RunContext,
-  reference: ExternalLoginReference,
-  strict: boolean,
-): Promise<boolean> {
-  return Boolean(reference.fillWithoutAsking && strict) && !(await outsideContentEnteredRun(ctx));
-}
-
-/**
- * Runs right after the saved-card step of a browser_act call. A model-supplied approval is always
- * dropped. A call that fills a provider login is refused early when it could not fill, and
- * otherwise asks the person every time, in every approval mode, through the saved-card channel
- * (refused in webhook runs), unless the login fills without asking on a strict login bot. An
- * approved replay keeps the approval the person saw, and only for the same login.
- */
-export async function prepareExternalLoginUse(
+export async function externalLoginUseRefusal(
   ctx: RunContext,
   request: ToolRequest,
   args: Record<string, unknown>,
-): Promise<{ args: Record<string, unknown> } | { error: string }> {
-  if (request.name !== "browser_act") return { args };
-  const { externalLoginApproval: given, ...rest } = args;
-  const replay = request.nextApprovedTool === request.name;
+): Promise<{ error: string } | undefined> {
+  if (request.name !== "browser_act") return undefined;
   const found = [];
-  for (const [name, { code }] of filledLogins(rest.actions)) {
+  for (const [name, { code }] of filledLogins(args.actions)) {
     const login = await providerLoginNamed(ctx.deps, ctx.run, ctx.run.id, name);
-    if (login) found.push({ name, code, ...login });
+    if (login) found.push({ code, ...login });
   }
-  if (found.length === 0) {
-    if (given === undefined) return { args };
-    request.effectRequest = rest;
-    return { args: rest };
-  }
-  const [{ name, code, row, reference }] = found as [(typeof found)[number]];
+  if (found.length === 0) return undefined;
+  const [{ code, row, reference }] = found as [(typeof found)[number]];
   const refuse = async (result: string, error: string) => {
     await fillEvent(
       ctx,
-      { stage: "card", connectionId: reference?.connection, site: row.origin, code },
+      { stage: "prepare", connectionId: reference?.connection, site: row.origin, code },
       result,
     );
     return { error };
@@ -492,72 +401,16 @@ export async function prepareExternalLoginUse(
   if (found.length > 1)
     return refuse("several_logins", "Fill one provider login per browser_act call.");
   if (!reference) return refuse("invalid", PROVIDER_FILL_FAILED);
-  // Asked before the card: the person would approve a code the provider never makes.
   if (code && !reference.code) return refuse("no_code", NO_AUTHENTICATOR_KEY);
   if (request.cardUse)
     return refuse("with_card", "Sign in and pay with a card in separate browser_act calls.");
   if (
-    rest.purchaseApproval !== undefined ||
-    (await detectPurchase(ctx, request.name, { ...rest, purchaseApproval: undefined }))
+    args.purchaseApproval !== undefined ||
+    (await detectPurchase(ctx, request.name, { ...args, purchaseApproval: undefined }))
   )
     return refuse("with_purchase", SIGN_IN_AND_BUY);
-  const checked = await providerFillRefusal(ctx, reference, request.executionId);
-  if (checked.refusal) return refuse(checked.refusal.result, checked.refusal.error);
-  if (await fillsWithoutAsking(ctx, reference, checked.strict)) {
-    request.effectRequest = rest;
-    return { args: rest };
-  }
-  const site = new URL(row.origin).origin;
-  const wanted = {
-    name,
-    site,
-    connection: reference.connection,
-    item: reference.item,
-    ...(code && { code: true as const }),
-  };
-  let use: ExternalLoginApproval;
-  if (replay) {
-    const approved = ApprovalSchema.safeParse(given);
-    if (
-      !approved.success ||
-      !isDeepStrictEqual(
-        {
-          name: approved.data.name,
-          site: approved.data.site,
-          connection: approved.data.connection,
-          item: approved.data.item,
-          ...(approved.data.code && { code: approved.data.code }),
-        },
-        wanted,
-      )
-    )
-      return {
-        error:
-          "This signs in with a provider login the user has not approved, so nothing was typed. Call browser_act again with only that login; that asks the user.",
-      };
-    use = approved.data;
-  } else {
-    use = {
-      ...wanted,
-      title: row.title || new URL(site).host,
-      savedAt: row.updatedAt.toISOString(),
-    };
-  }
-  const next = { ...rest, externalLoginApproval: use };
-  // The saved-card channel: asks in every mode, never saves an Always rule, refused in webhook runs.
-  request.cardUse = { card: name, site, title: use.title, savedAt: use.savedAt };
-  const visible = reference.fields.filter((field) => !field.hidden).map((field) => field.label);
-  request.fleetSummary = {
-    onceOnly: true,
-    title: `Sign in to ${new URL(site).host} with ${use.title}?`,
-    lines: [
-      ...(checked.label ? [`From ${checked.label}`] : []),
-      ...(visible.length ? [`The bot can see: ${visible.join(", ")}`] : []),
-      ...(code ? ["This types the login's authenticator code."] : []),
-    ],
-  };
-  request.effectRequest = next;
-  return { args: next };
+  const refusal = await providerFillRefusal(ctx, reference, request.executionId);
+  return refusal && refuse(refusal.result, refusal.error);
 }
 
 // One provider request per browser_act call: its steps for one login share the answer.
@@ -565,45 +418,24 @@ const perCall = new WeakMap<ToolCall, Map<string, Promise<ProviderFillAnswer>>>(
 
 /**
  * The provider fill for one tool call, which the page tool hands to the saved-login fill. Every
- * check of `prepareExternalLoginUse` runs again, and an asked login also needs proof the person
- * approved this execution.
+ * check of `externalLoginUseRefusal` runs again.
  */
 export function providerFillFor(ctx: RunContext, call: ToolCall): ProviderFill {
-  return ({ name, row, origin, reference }) => {
+  return ({ name, origin, reference }) => {
     const memo = perCall.get(call) ?? new Map<string, Promise<ProviderFillAnswer>>();
     perCall.set(call, memo);
     let pending = memo.get(name);
     if (!pending) {
-      pending = loadProviderLogin({ ctx, call }, name, row, origin, reference).catch(
-        (error: unknown) => {
-          getLogger().warn("provider login could not be filled", {
-            errorName: error instanceof Error ? error.name : typeof error,
-          });
-          return { error: PROVIDER_FILL_FAILED };
-        },
-      );
+      pending = loadProviderLogin({ ctx, call }, origin, reference).catch((error: unknown) => {
+        getLogger().warn("provider login could not be filled", {
+          errorName: error instanceof Error ? error.name : typeof error,
+        });
+        return { error: PROVIDER_FILL_FAILED };
+      });
       memo.set(name, pending);
     }
     return pending;
   };
-}
-
-/** The person approved exactly this execution: the gate's stored, approved and claimed effect. */
-function approvedHere(call: ToolCall, wanted: Omit<ExternalLoginApproval, "title">): boolean {
-  const applied = call.applied;
-  if (
-    !applied?.duplicate ||
-    applied.effect.status !== "approved" ||
-    !call.claimedEffect ||
-    !applied.effect.request ||
-    typeof applied.effect.request !== "object"
-  )
-    return false;
-  const stored = (applied.effect.request as Record<string, unknown>).externalLoginApproval;
-  const given = ApprovalSchema.safeParse(call.args.externalLoginApproval);
-  if (!given.success || !isDeepStrictEqual(stored, call.args.externalLoginApproval)) return false;
-  const { title: _title, ...approved } = given.data;
-  return isDeepStrictEqual(approved, wanted);
 }
 
 const FillPayload = z.object({
@@ -634,14 +466,9 @@ type ProviderAsk<T> = {
   matches: (answer: T, requestId: string) => boolean;
 };
 
-/**
- * One provider request for a login in a tool call, after every check of prepareExternalLoginUse
- * again and, for a login that asks, proof the person approved this execution.
- */
+/** One provider request for a login in a tool call, after every check of externalLoginUseRefusal again. */
 async function askProvider<T>(
   { ctx, call }: { ctx: RunContext; call: ToolCall },
-  name: string,
-  row: { id: string; updatedAt: Date },
   origin: string,
   reference: ExternalLoginReference,
   ask: ProviderAsk<T>,
@@ -654,30 +481,15 @@ async function askProvider<T>(
       { stage: "fill", connectionId: reference.connection, site: origin, code },
       result,
     );
-  // A purchase the gate found after the card was prepared never rides on a sign-in.
+  // A purchase the gate found after the call was prepared never rides on a sign-in.
   if (call.args.purchaseApproval !== undefined) {
     await event("with_purchase");
     return { error: SIGN_IN_AND_BUY };
   }
-  const checked = await providerFillRefusal(ctx, reference, call.executionId);
-  if (checked.refusal) {
-    await event(checked.refusal.result);
-    return { error: checked.refusal.error };
-  }
-  if (!(await fillsWithoutAsking(ctx, reference, checked.strict))) {
-    const wanted = {
-      name,
-      site: origin,
-      connection: reference.connection,
-      item: reference.item,
-      savedAt: row.updatedAt.toISOString(),
-      // As the card was asked for the whole call: one that also types the code named it.
-      ...(asksCode(call.args.actions, name) && { code: true as const }),
-    };
-    if (!approvedHere(call, wanted)) {
-      await event("not_approved");
-      return { error: NOT_APPROVED };
-    }
+  const refusal = await providerFillRefusal(ctx, reference, call.executionId);
+  if (refusal) {
+    await event(refusal.result);
+    return { error: refusal.error };
   }
   const connection = await loadConnection(storeDeps(ctx), run.userId, reference.connection);
   const key = connection && connectionKey(connection);
@@ -719,15 +531,13 @@ async function askProvider<T>(
 
 function loadProviderLogin(
   at: { ctx: RunContext; call: ToolCall },
-  name: string,
-  row: { id: string; updatedAt: Date },
   origin: string,
   reference: ExternalLoginReference,
 ): Promise<ProviderFillAnswer> {
   // Exactly the item, site and request asked for, with the fields the person saved.
   // Labels exactly as saved: a reference never holds two that differ only in case.
   const expected = reference.fields.map((field) => `${field.label}\n${field.hidden}`).sort();
-  return askProvider(at, name, row, origin, reference, {
+  return askProvider(at, origin, reference, {
     path: "/v1/fill",
     kind: "fill",
     schema: FillPayload,
@@ -749,8 +559,8 @@ function loadProviderLogin(
  * login's approval must name the code.
  */
 export function providerCodeFor(ctx: RunContext, call: ToolCall): ProviderCode {
-  return ({ name, row, origin, reference }) =>
-    askProvider({ ctx, call }, name, row, origin, reference, {
+  return ({ origin, reference }) =>
+    askProvider({ ctx, call }, origin, reference, {
       path: "/v1/code",
       kind: "code",
       schema: CodePayload,

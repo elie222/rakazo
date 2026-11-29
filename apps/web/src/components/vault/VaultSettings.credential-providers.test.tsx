@@ -38,32 +38,6 @@ const credentialProviders = vi.hoisted(() => ({
   sync: vi.fn(),
 }));
 
-vi.mock("../account/ConfirmIdentityDialog", async () => {
-  const { useState } = await import("react");
-  const { runWithIdentityConfirmation } = await import("@rakazo/contracts");
-  return {
-    useIdentityConfirmation: () => {
-      const [settle, setSettle] = useState<((confirmed: boolean) => void) | null>(null);
-      const done = (confirmed: boolean) => {
-        settle?.(confirmed);
-        setSettle(null);
-      };
-      return {
-        withIdentityConfirmation: <T,>(action: () => Promise<T>) =>
-          runWithIdentityConfirmation(
-            action,
-            () => new Promise<boolean>((resolve) => setSettle(() => resolve)),
-          ),
-        identityDialog: settle ? (
-          <div data-testid="identity-dialog">
-            <button type="button" data-testid="identity-confirm" onClick={() => done(true)} />
-            <button type="button" data-testid="identity-cancel" onClick={() => done(false)} />
-          </div>
-        ) : null,
-      };
-    },
-  };
-});
 vi.mock("../../lib/query/rpc", () => {
   const client = { vault, bots, credentialProviders, spaces, spaceSettings };
   return {
@@ -132,7 +106,6 @@ const login = (change: Partial<ProviderLogin> = {}): ProviderLogin => ({
   connectionId: "conn-a",
   itemId: TAVOR_ITEM,
   fields,
-  fillWithoutAsking: false,
   updatedAt: stamp,
   ...change,
 });
@@ -341,39 +314,6 @@ describe("VaultSettings with a credential provider", () => {
     expect(find("vault-provider-login")).toBeNull();
   });
 
-  it("turns Fill without asking on only after the person confirms it's them", async () => {
-    credentialProviders.saveLogin
-      .mockRejectedValueOnce(
-        Object.assign(new Error("Confirm it's you"), { code: "IDENTITY_CONFIRMATION_REQUIRED" }),
-      )
-      .mockResolvedValueOnce(login({ fillWithoutAsking: true }));
-    await render();
-    await click(rowNamed("tavor"));
-    const toggle = find("vault-provider-fill-without-asking")!;
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    await click(toggle);
-    expect(find("identity-dialog")).not.toBeNull();
-    await click("identity-confirm");
-    expect(credentialProviders.saveLogin).toHaveBeenCalledTimes(2);
-    expect(credentialProviders.saveLogin).toHaveBeenLastCalledWith({
-      scope: "account",
-      name: "tavor",
-      fillWithoutAsking: true,
-    });
-    expect(find("vault-provider-fill-without-asking")?.getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("shows why Fill without asking was refused", async () => {
-    credentialProviders.saveLogin.mockRejectedValueOnce(new Error("Make a bot a login bot first."));
-    await render();
-    await click(rowNamed("tavor"));
-    await click("vault-provider-fill-without-asking");
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-      "Make a bot a login bot first.",
-    );
-    expect(find("vault-provider-fill-without-asking")?.getAttribute("aria-checked")).toBe("false");
-  });
-
   it("renames a provider login without touching what it fills", async () => {
     credentialProviders.saveLogin.mockResolvedValueOnce(login({ title: "Tavor work" }));
     await render();
@@ -391,6 +331,17 @@ describe("VaultSettings with a credential provider", () => {
     expect(vault.put).not.toHaveBeenCalled();
     expect(vault.list.mock.calls.length).toBeGreaterThan(reads);
     expect(find("vault-provider-login")?.textContent).toContain("Tavor work");
+  });
+
+  it("shows why a provider login was not saved", async () => {
+    credentialProviders.saveLogin.mockRejectedValueOnce(new Error("Pick one of the item's sites."));
+    await render();
+    await click(rowNamed("tavor"));
+    await click("vault-item-edit");
+    await click("vault-provider-login-save");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Pick one of the item's sites.",
+    );
   });
 
   it("removes a provider login like any other item", async () => {

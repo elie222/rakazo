@@ -370,24 +370,21 @@ export function ProviderLoginSheet({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const [title, setTitle] = useState(login.title);
   const [note, setNote] = useState(login.note);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const edited = title.trim() !== login.title || note.trim() !== login.note;
 
-  async function save(change: { title?: string; note?: string; fillWithoutAsking?: boolean }) {
+  async function save(change: { title: string; note: string }) {
     if (busy) return false;
     setBusy(true);
     setError(null);
     try {
-      const request = () =>
-        rpc("credentialProviders/saveLogin", { scope, name: login.name, ...change });
-      onSaved(await (change.fillWithoutAsking ? withIdentityConfirmation(request) : request()));
+      onSaved(await rpc("credentialProviders/saveLogin", { scope, name: login.name, ...change }));
       return true;
     } catch (err) {
-      if (!isIdentityConfirmationRequired(err)) setError(errorText(err, t`Could not save`));
+      setError(errorText(err, t`Could not save`));
       return false;
     } finally {
       setBusy(false);
@@ -472,15 +469,6 @@ export function ProviderLoginSheet({
           />
         ))}
       </SettingsGroup>
-      <SettingsGroup>
-        <SettingsSwitch
-          label={t`Fill without asking`}
-          detail={t`Login bots only, no approval card`}
-          value={login.fillWithoutAsking}
-          disabled={busy}
-          onChange={(fillWithoutAsking) => void save({ fillWithoutAsking })}
-        />
-      </SettingsGroup>
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
@@ -496,7 +484,6 @@ export function ProviderLoginSheet({
           onPress={remove}
         />
       </SettingsGroup>
-      {identityDialog}
     </Sheet>
   );
 }

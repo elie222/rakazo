@@ -42,11 +42,8 @@ import type { ProviderBehavior } from "./external-login-use.test-support.js";
 import { fakeCredentialProvider, providerDatabase } from "./external-login-use.test-support.js";
 import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login-value.js";
 
-// The gate's own storage and pause are stubbed: the approval card and the gate's decision are real.
+// The gate's own storage and pause are stubbed: the gate's decision is real.
 const PAUSED = { paused: "approval card shown" };
-const effects = vi.hoisted(() => ({
-  next: undefined as undefined | { duplicate: boolean; effect: Record<string, unknown> },
-}));
 vi.mock("../runs/lifecycle/run-effects.js", async (importOriginal) => ({
   ...(await importOriginal<typeof RunEffectsModule>()),
   recordEffect: async (
@@ -55,11 +52,10 @@ vi.mock("../runs/lifecycle/run-effects.js", async (importOriginal) => ({
     kind: string,
     key: string,
     request: unknown,
-  ) =>
-    effects.next ?? {
-      duplicate: false,
-      effect: { id: "effect-1", kind, idempotencyKey: key, status: "intended", request },
-    },
+  ) => ({
+    duplicate: false,
+    effect: { id: "effect-1", kind, idempotencyKey: key, status: "intended", request },
+  }),
   claimEffect: async () => true,
 }));
 // Audit rows go to the organization's audit log, which has no store here.
@@ -76,7 +72,6 @@ vi.mock("../runs/assembly/run-context.js", async (importOriginal) => ({
   ...(await importOriginal<typeof RunContextModule>()),
   pauseForApproval: () => PAUSED,
   nextMutatingEffectOccurrence: () => 0,
-  isRunTainted: async (ctx: { state: { tainted?: boolean } }) => Boolean(ctx.state.tainted),
 }));
 
 const CANARY = "CANARY-unit-q7Zp2x+/=";
@@ -103,9 +98,6 @@ const context: AdapterContext = {
 };
 const closers: Array<() => Promise<void>> = [];
 
-beforeEach(() => {
-  effects.next = undefined;
-});
 afterEach(async () => {
   vi.unstubAllEnvs();
   for (const close of closers.splice(0)) await close();
@@ -115,19 +107,11 @@ type WorldOptions = {
   /** The connection asks for strict login bots. */
   strict?: boolean;
   attested?: boolean;
-  fillWithoutAsking?: boolean;
-  /** Outside content already entered the run (upstream's taint flag). */
-  tainted?: boolean;
-  /** Tool calls recorded for the run, as agent.tool.called events. */
-  calledTools?: string[];
-  outsideMessage?: boolean;
   trigger?: string;
   ownerStartedRun?: boolean;
   /** Tools this run offers. */
   offered?: string[];
   purchase?: unknown;
-  rules?: unknown[];
-  preference?: { enabled: boolean; skipApprovals: boolean };
   /** The provider makes the login's authenticator codes. */
   code?: boolean;
 };
@@ -163,7 +147,6 @@ async function world(options: WorldOptions = {}) {
     connection: "conn1",
     item,
     fields: FIELDS,
-    fillWithoutAsking: options.fillWithoutAsking ?? false,
     ...(options.code && { code: true as const }),
   });
   const saveReference = (name: string, item?: string) =>
@@ -222,10 +205,6 @@ async function world(options: WorldOptions = {}) {
         ...db.prisma,
         taughtSkill: { findFirst: async () => null },
         computer: { findUnique: async () => null },
-        event: {
-          findMany: async () =>
-            (options.calledTools ?? []).map((name) => ({ payload: { name, executionId: name } })),
-        },
       },
       secretStore,
       events: { append: vi.fn(async () => undefined) },
@@ -263,18 +242,17 @@ async function world(options: WorldOptions = {}) {
       connectedPlugins: [],
     },
     trust: {
-      loadApprovalRules: async () => options.rules ?? [],
-      loadAutoReviewPreference: async () =>
-        options.preference ?? { enabled: false, skipApprovals: false },
+      loadApprovalRules: async () => [],
+      loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
       loadApprovalModel: async () => null,
       loadTrustedSites: async () => new Set<string>(),
       loadTrustedConnectors: async () => new Set<string>(),
-      receivedOutsideMessage: async () => options.outsideMessage ?? false,
+      receivedOutsideMessage: async () => false,
     },
     providers: { browser },
     secrets,
     state: {
-      tainted: options.tainted ?? false,
+      tainted: false,
       earlierAttempt: Promise.resolve(false),
       walletHosts: new Set<string>(),
       screen: {
@@ -338,41 +316,29 @@ async function callTool(w: World, request: ToolRequest, beforeFill?: () => unkno
   return { result: await pageBrowserTool(w.ctx as never, gated.call) };
 }
 
-/** The approved replay of the card the person saw: what the gate hands over after Allow once. */
-async function approvedReplay(
-  w: World,
-  stored: Record<string, unknown>,
-  beforeFill?: () => unknown,
-) {
-  effects.next = {
-    duplicate: true,
-    effect: { id: "effect-1", kind: "browser_act", status: "approved", request: stored },
-  };
-  const { refusal, request } = await prepare(w, stored, {
-    nextApprovedTool: "browser_act",
-    approvedEffectKey: "approved-key",
-  });
-  expect(refusal).toBeUndefined();
-  return callTool(w, request, beforeFill);
-}
-
-/** The page tool reached with this effect as the gate's record of the call. */
-function handlerWith(
-  w: World,
-  args: Record<string, unknown>,
-  applied: { duplicate: boolean; effect: Record<string, unknown> } | undefined,
-) {
+/** The page tool reached with these arguments, as the gate hands a call over. */
+function handlerWith(w: World, args: Record<string, unknown>) {
   return pageBrowserTool(
     w.ctx as never,
     {
       name: "browser_act",
       args,
       executionId: JSON.stringify(["pi-tool", "main", "call-1"]),
-      applied,
       claimedEffect: true,
       finish: async (value: unknown) => value,
     } as never,
   );
+}
+
+/** A sign-in from prepare through the gate to the page tool. */
+async function signInCall(
+  w: World,
+  actions: Record<string, unknown>[] = signIn(),
+  beforeFill?: () => unknown,
+) {
+  const { refusal, request } = await prepare(w, { actions });
+  expect(refusal).toBeUndefined();
+  return callTool(w, request, beforeFill);
 }
 
 const seen = (value: unknown) => JSON.stringify(value);
@@ -401,7 +367,6 @@ describe("a provider login is read safely by every reader of saved logins", () =
       connection: "conn1",
       item: ITEM,
       fields: FIELDS,
-      fillWithoutAsking: true,
     });
     const save = (credentialProvider?: boolean) =>
       storeBotSecret({
@@ -459,42 +424,26 @@ describe("a provider login is read safely by every reader of saved logins", () =
 });
 
 describe("a browser_act call that fills a provider login", () => {
-  it("asks with the saved-card channel and drops an approval the model wrote", async () => {
+  it("asks for no approval of its own and leaves the call as the model wrote it", async () => {
     const w = await world();
-    const forged = {
-      name: "tavor",
-      site: SITE,
-      connection: "conn1",
-      item: ITEM,
-      title: "Tavor",
-      savedAt: "2030-01-01T00:00:00.000Z",
-    };
-    const { refusal, request } = await prepare(w, {
-      actions: signIn(),
-      externalLoginApproval: forged,
-    });
+    const args = { actions: signIn() };
+    const { refusal, request } = await prepare(w, args);
     expect(refusal).toBeUndefined();
-    expect(request.cardUse).toMatchObject({ card: "tavor", site: SITE });
-    expect(request.fleetSummary).toEqual({
-      onceOnly: true,
-      title: "Sign in to tavor.example.test with Tavor?",
-      lines: ["From Home vault", "The bot can see: Username"],
-    });
-    const approval = request.args.externalLoginApproval as Record<string, unknown>;
-    expect(approval).toMatchObject({ name: "tavor", site: SITE, connection: "conn1", item: ITEM });
-    expect(approval.savedAt).not.toBe(forged.savedAt);
-    expect(request.effectRequest).toEqual(request.args);
+    expect(request.cardUse).toBeUndefined();
+    expect(request.fleetSummary).toBeUndefined();
+    expect(request.args).toEqual(args);
     expect(w.provider.control.requests).toBe(0);
   });
 
-  it('reads the name as the fill does, so " tavor" still asks', async () => {
-    const w = await world();
-    const { request } = await prepare(w, { actions: signIn(" tavor ") });
-    expect(request.cardUse).toMatchObject({ card: "tavor" });
+  it('reads the name as the fill does, so " tavor" is checked too', async () => {
+    const w = await world({ trigger: "bot_message", ownerStartedRun: false });
+    expect((await prepare(w, { actions: signIn(" tavor ") })).refusal).toEqual({
+      error: expect.stringContaining("request_takeover"),
+    });
   });
 
-  it("does not ask for a login this run has under the same name, which is never a provider login", async () => {
-    const w = await world();
+  it("does not check a login this run has under the same name, which is never a provider login", async () => {
+    const w = await world({ trigger: "bot_message", ownerStartedRun: false });
     const login = encodeRunLogin(
       SITE,
       encodeLoginSecret({ fields: [{ label: "Username", value: "x", hidden: false }] }),
@@ -509,19 +458,7 @@ describe("a browser_act call that fills a provider login", () => {
         ciphertext: stored.ciphertext,
       },
     });
-    const { refusal, request } = await prepare(w, { actions: signIn() });
-    expect(refusal).toBeUndefined();
-    expect(request.cardUse).toBeUndefined();
-  });
-
-  it("drops a model-written approval from a call without a provider login", async () => {
-    const w = await world();
-    const { request } = await prepare(w, {
-      actions: [{ kind: "click", ref: "e1" }],
-      externalLoginApproval: { name: "tavor" },
-    });
-    expect(request.args).toEqual({ actions: [{ kind: "click", ref: "e1" }] });
-    expect(request.effectRequest).toEqual(request.args);
+    expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
   });
 
   it("fills one provider login per call, never beside a saved card or a purchase", async () => {
@@ -559,101 +496,17 @@ describe("a browser_act call that fills a provider login", () => {
     expect(w.provider.control.requests).toBe(0);
   });
 
-  it("refuses a replay that carries a purchase approval, and never writes a card approval", async () => {
+  it("refuses an approved purchase riding on the sign-in", async () => {
     const w = await world();
-    const { request } = await prepare(w, { actions: signIn() });
-    expect(request.args.cardApproval).toBeUndefined();
-    const stored = {
-      ...request.args,
-      purchaseApproval: { steps: [2], site: "tavor.example.test", label: "Pay", amount: "$5" },
-    };
-    const replay = await prepare(w, stored, { nextApprovedTool: "browser_act" });
-    expect(replay.refusal).toEqual({ error: expect.stringContaining("Sign in first") });
-  });
-
-  it("keeps the approval the person saw on a replay, and only for that login", async () => {
-    const w = await world();
-    const { request } = await prepare(w, { actions: signIn() });
-    const replay = await prepare(w, request.args, { nextApprovedTool: "browser_act" });
-    expect(replay.refusal).toBeUndefined();
-    expect(replay.request.args.externalLoginApproval).toEqual(request.args.externalLoginApproval);
-    await w.saveReference("galil", "c".repeat(26));
-    const other = await prepare(
+    const replay = await prepare(
       w,
-      { ...request.args, actions: signIn("galil") },
+      {
+        actions: signIn(),
+        purchaseApproval: { steps: [2], site: "tavor.example.test", label: "Pay", amount: "$5" },
+      },
       { nextApprovedTool: "browser_act" },
     );
-    expect(other.refusal).toEqual({ error: expect.stringContaining("has not approved") });
-    const none = await prepare(w, { actions: signIn() }, { nextApprovedTool: "browser_act" });
-    expect(none.refusal).toEqual({ error: expect.stringContaining("has not approved") });
-  });
-
-  it("does not ask when the login fills without asking on a strict login bot", async () => {
-    const strict = await world({ fillWithoutAsking: true, strict: true, attested: true });
-    const { refusal, request } = await prepare(strict, {
-      actions: signIn(),
-      externalLoginApproval: { name: "tavor" },
-    });
-    expect(refusal).toBeUndefined();
-    expect(request.cardUse).toBeUndefined();
-    expect(request.args.externalLoginApproval).toBeUndefined();
-    // On a bot that is not a strict login bot the switch does nothing: it asks.
-    const loose = await world({ fillWithoutAsking: true });
-    expect((await prepare(loose, { actions: signIn() })).request.cardUse).toBeTruthy();
-  });
-
-  it("asks despite Fill without asking once content from outside the site's pages entered the run", async () => {
-    const asks = async (options: WorldOptions) =>
-      Boolean(
-        (
-          await prepare(
-            await world({ fillWithoutAsking: true, strict: true, attested: true, ...options }),
-            { actions: signIn() },
-          )
-        ).request.cardUse,
-      );
-    // Clean, or only the site's own pages were read: no card.
-    expect(await asks({})).toBe(false);
-    expect(
-      await asks({
-        tainted: true,
-        calledTools: ["browser_navigate", "browser_snapshot", "list_secrets"],
-      }),
-    ).toBe(false);
-    // A connector or MCP read (such as chat history), a fetched page, email or a message from
-    // someone else: the card.
-    expect(
-      await asks({ tainted: true, calledTools: ["browser_navigate", "mcp__chats__read_chat"] }),
-    ).toBe(true);
-    expect(await asks({ tainted: true, calledTools: ["web_fetch"] })).toBe(true);
-    expect(await asks({ tainted: true, calledTools: ["read_email"] })).toBe(true);
-    // A chat connector's tools, under any server name the owner gave it.
-    for (const name of [
-      "mcp__messages__read_chat",
-      "mcp__messages__list_chats",
-      "mcp__x__read_chat",
-    ])
-      expect(await asks({ tainted: true, calledTools: ["browser_navigate", name] }), name).toBe(
-        true,
-      );
-    expect(
-      await asks({ tainted: true, calledTools: ["browser_snapshot"], outsideMessage: true }),
-    ).toBe(true);
-    // Tainted with no record of what was read: the card.
-    expect(await asks({ tainted: true })).toBe(true);
-  });
-
-  it("refuses a fill without the card once outside content entered the run after the card was skipped", async () => {
-    const w = await world({ fillWithoutAsking: true, strict: true, attested: true });
-    const { request } = await prepare(w, { actions: signIn() });
-    expect(request.cardUse).toBeUndefined();
-    // A parallel call brought outside content in before the fill ran.
-    w.ctx.state.tainted = true;
-    (w.ctx.deps.prisma as { event: { findMany: () => Promise<unknown[]> } }).event.findMany =
-      async () => [{ payload: { name: "web_fetch" } }];
-    const { result } = await callTool(w, request);
-    expect(seen(result)).toContain("has not approved");
-    expect(w.provider.control.requests).toBe(0);
+    expect(replay.refusal).toEqual({ error: expect.stringContaining("Sign in first") });
   });
 
   describe("who may fill", () => {
@@ -712,38 +565,8 @@ describe("a browser_act call that fills a provider login", () => {
     it("lets a routine run fill, which counts as owner-started", async () => {
       const w = await world({ trigger: "routine" });
       expect(w.ctx.source.ownerStartedRun).toBe(true);
-      const { refusal, request } = await prepare(w, { actions: signIn() });
-      expect(refusal).toBeUndefined();
-      expect(request.cardUse).toBeTruthy();
+      expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
     });
-  });
-});
-
-describe("the approval gate asks for a provider login every time", () => {
-  it.each([
-    ["Ask", { enabled: false, skipApprovals: false }, []],
-    ["Never ask", { enabled: false, skipApprovals: true }, []],
-    ["Auto", { enabled: true, skipApprovals: false }, []],
-    [
-      "Always allow browser_act",
-      { enabled: false, skipApprovals: false },
-      [{ effect: "always_allow", matchKind: "tool", matchValue: "browser_act" }],
-    ],
-  ])("shows the card in %s", async (_mode, preference, rules) => {
-    const w = await world({ preference, rules });
-    const { request } = await prepare(w, { actions: signIn() });
-    const { gated } = await callTool(w, request);
-    expect(gated).toBe(PAUSED);
-    expect(w.acts).toEqual([]);
-    expect(w.provider.control.requests).toBe(0);
-  });
-
-  it("refuses in a webhook run, even for a login that fills without asking", async () => {
-    for (const fillWithoutAsking of [false, true]) {
-      const w = await world({ trigger: "webhook", ownerStartedRun: false, fillWithoutAsking });
-      const { refusal } = await prepare(w, { actions: signIn() });
-      expect(refusal).toEqual({ error: expect.stringContaining("request_takeover") });
-    }
   });
 });
 
@@ -754,14 +577,10 @@ describe("the fill", () => {
     installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
   });
 
-  async function approvedSignIn(w: World) {
-    const { request } = await prepare(w, { actions: signIn() });
-    return approvedReplay(w, request.args);
-  }
-
-  it("types the provider's fields after Allow once, hidden from the model and the logs", async () => {
+  it("types the provider's fields without asking, hidden from the model and the logs", async () => {
     const w = await world();
-    const { result } = await approvedSignIn(w);
+    const { result, gated } = await signInCall(w);
+    expect(gated).toBeUndefined();
     expect(w.acts).toEqual([
       [
         { kind: "fill", ref: "e1", text: USERNAME, origin: SITE, field: "username" },
@@ -781,53 +600,8 @@ describe("the fill", () => {
     expect(logged).toContain('"provided"');
   });
 
-  it("types nothing without the gate's proof that a person approved this very call", async () => {
-    const w = await world();
-    const { request } = await prepare(w, { actions: signIn() });
-    const approved = { id: "effect-1", status: "approved", request: request.args };
-    const other = { ...(request.args.externalLoginApproval as object), item: "c".repeat(26) };
-    for (const [args, applied] of [
-      // Reached without the gate's record, or with one nobody approved: Never ask ends at
-      // "executing" too, so that is no proof.
-      [request.args, undefined],
-      [request.args, { duplicate: false, effect: approved }],
-      [request.args, { duplicate: true, effect: { ...approved, status: "intended" } }],
-      [request.args, { duplicate: true, effect: { ...approved, status: "executing" } }],
-      // An approval in the arguments that is not the one stored, or not for this login.
-      [
-        { ...request.args, externalLoginApproval: other },
-        { duplicate: true, effect: approved },
-      ],
-      [request.args, { duplicate: true, effect: { ...approved, request: { actions: [] } } }],
-    ] as const) {
-      const result = await handlerWith(w, args, applied as never);
-      expect(seen(result)).toContain("has not approved this sign-in");
-    }
-    expect(w.acts).toEqual([]);
-    expect(w.provider.control.requests).toBe(0);
-  });
-
-  it("types nothing when the login changed after the person approved it", async () => {
-    const w = await world();
-    const { request } = await prepare(w, { actions: signIn() });
-    await w.saveReference("tavor");
-    const { result, gated } = await approvedReplay(w, request.args);
-    expect(seen(result ?? gated)).toMatch(/not approved|has not approved/);
-    expect(w.acts).toEqual([]);
-    expect(w.provider.control.requests).toBe(0);
-  });
-
-  it("fills without asking on a strict login bot", async () => {
-    const w = await world({ fillWithoutAsking: true, strict: true, attested: true });
-    const { request } = await prepare(w, { actions: signIn() });
-    const { result, gated } = await callTool(w, request);
-    expect(gated).toBeUndefined();
-    expect(seen(result)).not.toContain(CANARY);
-    expect(w.acts[0]).toContainEqual(expect.objectContaining({ text: CANARY }));
-  });
-
   it("resolves a single field through resolveLoginFill only with its tool call", async () => {
-    const w = await world({ fillWithoutAsking: true, strict: true, attested: true });
+    const w = await world();
     const input = {
       prisma: w.db.prisma,
       secretStore: w.secretStore,
@@ -863,7 +637,7 @@ describe("the fill", () => {
   ])("fails closed and types nothing when the provider answer is %s", async (behavior) => {
     const w = await world();
     w.provider.control.behavior = behavior;
-    const { result } = await approvedSignIn(w);
+    const { result } = await signInCall(w);
     expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
     expect(seen(result)).toContain('"completed":0');
     expect(w.acts).toEqual([]);
@@ -872,14 +646,10 @@ describe("the fill", () => {
 
   it("fails closed when the connection is gone, unpaired or no longer allowed", async () => {
     const gone = await world();
-    const { request } = await prepare(gone, { actions: signIn() });
     const forget = () =>
       gone.db.prisma.secret.deleteMany({ where: { kind: "credential-provider:conn1" } });
-    expect(seen((await approvedReplay(gone, request.args, forget)).result)).toContain(
-      PROVIDER_FILL_FAILED,
-    );
+    expect(seen((await signInCall(gone, signIn(), forget)).result)).toContain(PROVIDER_FILL_FAILED);
     const unpaired = await world();
-    const first = await prepare(unpaired, { actions: signIn() });
     const revoke = () =>
       saveConnection(unpaired.store, unpaired.scope, {
         id: "conn1",
@@ -890,13 +660,12 @@ describe("the fill", () => {
         strict: false,
         revokedAt: "2026-11-06T00:00:00.000Z",
       });
-    expect(seen((await approvedReplay(unpaired, first.request.args, revoke)).result)).toContain(
+    expect(seen((await signInCall(unpaired, signIn(), revoke)).result)).toContain(
       PROVIDER_FILL_FAILED,
     );
     const removed = await world();
-    const asked = await prepare(removed, { actions: signIn() });
     const unlist = () => vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "");
-    expect(seen((await approvedReplay(removed, asked.request.args, unlist)).result)).toContain(
+    expect(seen((await signInCall(removed, signIn(), unlist)).result)).toContain(
       PROVIDER_FILL_FAILED,
     );
     for (const w of [gone, unpaired, removed]) expect(w.acts).toEqual([]);
@@ -907,20 +676,17 @@ describe("the fill", () => {
   }, async () => {
     const w = await world();
     w.provider.control.behavior = "hang";
-    const { result } = await approvedSignIn(w);
+    const { result } = await signInCall(w);
     expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
     expect(w.acts).toEqual([]);
   });
 
   it("checks again at the fill that the bot is still a strict login bot", async () => {
     const w = await world({ strict: true, attested: true });
-    const { request } = await prepare(w, { actions: signIn() });
     const shellRan = () => {
       w.db.state.codeEffects = 1;
     };
-    expect(seen((await approvedReplay(w, request.args, shellRan)).result)).toContain(
-      "strict login bot",
-    );
+    expect(seen((await signInCall(w, signIn(), shellRan)).result)).toContain("strict login bot");
     expect(w.provider.control.requests).toBe(0);
   });
 });
@@ -1029,7 +795,7 @@ describe("review fixes", () => {
   const events = () =>
     sink.events.filter((event) => JSON.stringify(event).includes("credential_provider_fill"));
 
-  it("records a refusal at the card as a denied tool call, not a revealed credential", async () => {
+  it("records a refusal before the gate as a denied tool call, not a revealed credential", async () => {
     audit.record.mockClear();
     const w = await world({ trigger: "bot_message", ownerStartedRun: false });
     await prepare(w, { actions: signIn() });
@@ -1041,7 +807,7 @@ describe("review fixes", () => {
         target: expect.objectContaining({ id: "browser_act" }),
         metadata: expect.objectContaining({
           reason: "credential_provider_not_owner_started",
-          stage: "card",
+          stage: "prepare",
           connectionId: "conn1",
         }),
       }),
@@ -1049,16 +815,11 @@ describe("review fixes", () => {
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain(CANARY);
   });
 
-  it("types nothing when a purchase approval rides on the approved sign-in", async () => {
+  it("types nothing when a purchase approval reaches the fill with the sign-in", async () => {
     const w = await world();
-    const { request } = await prepare(w, { actions: signIn() });
-    const args = {
-      ...request.args,
+    const result = await handlerWith(w, {
+      actions: signIn(),
       purchaseApproval: { steps: [2], site: "tavor.example.test", label: "Pay", amount: "$5" },
-    };
-    const result = await handlerWith(w, args, {
-      duplicate: true,
-      effect: { id: "effect-1", status: "approved", request: args },
     });
     expect(seen(result)).toContain("Sign in first");
     expect(w.provider.control.requests).toBe(0);
@@ -1133,29 +894,7 @@ describe("a provider login's authenticator code", () => {
     expect(other).not.toHaveProperty("authenticatorCode");
   });
 
-  it("asks with a card that says it types the code, and approves only a call that names it", async () => {
-    const w = await world({ code: true });
-    const { refusal, request } = await prepare(w, { actions: withCode() });
-    expect(refusal).toBeUndefined();
-    expect(request.fleetSummary?.lines).toContain("This types the login's authenticator code.");
-    expect(request.args.externalLoginApproval).toMatchObject({ name: "tavor", code: true });
-    // A sign-in approved without the code does not cover a replay that adds it, nor the reverse.
-    const plain = await prepare(w, { actions: signIn() });
-    for (const [approved, actions] of [
-      [plain.request.args.externalLoginApproval, withCode()],
-      [request.args.externalLoginApproval, signIn()],
-    ]) {
-      const replay = await prepare(
-        w,
-        { actions, externalLoginApproval: approved },
-        { nextApprovedTool: "browser_act" },
-      );
-      expect(replay.refusal).toEqual({ error: expect.stringContaining("has not approved") });
-    }
-    expect(w.provider.control.requests).toBe(0);
-  });
-
-  it("is refused before the card for a login whose provider makes no codes", async () => {
+  it("is refused before the gate for a login whose provider makes no codes", async () => {
     const w = await world();
     expect((await prepare(w, { actions: withCode() })).refusal).toEqual({
       error: NO_AUTHENTICATOR_KEY,
@@ -1163,10 +902,9 @@ describe("a provider login's authenticator code", () => {
     expect(w.provider.control.requests).toBe(0);
   });
 
-  it("types the provider's code after Allow once, hidden from the model and the logs, once per run", async () => {
+  it("types the provider's code without asking, hidden from the model and the logs, once per run", async () => {
     const w = await world({ code: true });
-    const { request } = await prepare(w, { actions: withCode() });
-    const { result } = await approvedReplay(w, request.args);
+    const { result } = await signInCall(w, withCode());
     expect(w.acts).toEqual([
       [
         { kind: "fill", ref: "e1", text: USERNAME, origin: SITE, field: "username" },
@@ -1182,33 +920,17 @@ describe("a provider login's authenticator code", () => {
     expect(logged).not.toContain(CODE);
     expect(logged).toContain("credential_provider_code");
     // The same code again in this run is a replay: refused as a saved key's is.
-    const again = await approvedReplay(w, request.args);
+    const again = await signInCall(w, withCode());
     expect(seen(again.result)).toContain("already typed in this run");
     expect(w.acts).toHaveLength(1);
-  });
-
-  it("types the code without asking where the login fills without asking", async () => {
-    const w = await world({ code: true, fillWithoutAsking: true, strict: true, attested: true });
-    const { request } = await prepare(w, {
-      actions: [{ kind: "fill_code", ref: "e4", secret: "tavor" }],
-    });
-    const { result, gated } = await callTool(w, request);
-    expect(gated).toBeUndefined();
-    expect(seen(result)).not.toContain(CODE);
-    expect(w.acts).toEqual([
-      [{ kind: "fill", ref: "e4", text: CODE, origin: SITE, field: "code" }],
-    ]);
   });
 
   it.each<ProviderBehavior>(["refused", "bad_signature", "wrong_item", "garbled", "expired"])(
     "fails closed and types nothing when the provider's code answer is %s",
     async (behavior) => {
-      const w = await world({ code: true, fillWithoutAsking: true, strict: true, attested: true });
+      const w = await world({ code: true });
       w.provider.control.behavior = behavior;
-      const { request } = await prepare(w, {
-        actions: [{ kind: "fill_code", ref: "e4", secret: "tavor" }],
-      });
-      const { result } = await callTool(w, request);
+      const { result } = await signInCall(w, [{ kind: "fill_code", ref: "e4", secret: "tavor" }]);
       expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
       expect(w.acts).toEqual([]);
       expect(seen(sink.events)).not.toContain(CODE);
@@ -1216,18 +938,15 @@ describe("a provider login's authenticator code", () => {
   );
 
   it("is stopped as a saved key is, without asking the provider", async () => {
-    const w = await world({ code: true, fillWithoutAsking: true, strict: true, attested: true });
+    const w = await world({ code: true });
     for (const row of w.db.vaultRows()) row.codesStoppedAt = new Date();
-    const { request } = await prepare(w, {
-      actions: [{ kind: "fill_code", ref: "e4", secret: "tavor" }],
-    });
-    const { result } = await callTool(w, request);
+    const { result } = await signInCall(w, [{ kind: "fill_code", ref: "e4", secret: "tavor" }]);
     expect(seen(result)).toContain("saved key may be wrong");
     expect(w.provider.control.requests).toBe(0);
   });
 
   it("is resolved through resolveLoginFill only with its tool call", async () => {
-    const w = await world({ code: true, fillWithoutAsking: true, strict: true, attested: true });
+    const w = await world({ code: true });
     const input = {
       prisma: w.db.prisma,
       secretStore: w.secretStore,
