@@ -25,9 +25,7 @@ async function renderAvatar(bot: { id: string; color: string; avatarSet?: string
     : Buffer.from(source.slice(comma + 1), "base64");
   const { default: sharp } = await import("sharp");
   const image = sharp(bytes, { limitInputPixels: 16_777_216 }).rotate();
-  // A drawn avatar is two-tone art, which JPEG quality 30 softens around every edge. A small
-  // palette PNG stays sharp within the same payload budget and keeps the art's transparent
-  // corners, which a dark lock screen would otherwise show as a white square; photos keep JPEG.
+  // Palette PNG keeps drawn edges sharp and transparent within the push payload budget.
   const encode = (size: number) => {
     const resized = image.clone().resize(size, size, { fit: "cover" });
     return (
