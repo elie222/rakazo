@@ -416,6 +416,20 @@ export function modelsRoutes(ctx: RouterContext) {
           input.provider,
           input.credentialId,
         );
+        // A provider whose terms allow one account per server never gets a second connection;
+        // signing the current one in again still renews it.
+        if (!target && cliProfile?.singleAccount) {
+          const other = await deps.prisma.userModelCredential.findFirst({
+            where: { provider: modelCredentialProviderFilter(input.provider) },
+            select: { id: true },
+          });
+          if (other) {
+            throw new ORPCError("CONFLICT", {
+              message:
+                "This server already has an Antigravity account. Google's terms allow one account, so disconnect it before connecting another.",
+            });
+          }
+        }
         const { record, measure } = await startModelConnect(
           deps,
           context.actor,

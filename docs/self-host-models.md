@@ -268,6 +268,13 @@ it keeps its sign-in in, so your Antigravity hooks, MCP servers, skills and othe
 of the bot's turns. A sign-in the CLI saves there when it refreshes is replaced by the link again
 before the next turn, so signing out or switching accounts with `agy` reaches your bots.
 
+With `RAKAZO_ANTIGRAVITY_CLI=true` the CLI is also a provider in **Settings → Models**, signed in
+with `agy acp --login` into a profile folder of its own. A server keeps one Google account for
+Antigravity: Rakazo refuses a second connection and never moves a turn to another Google account,
+because Google's Antigravity terms forbid switching or pooling accounts. To change account,
+disconnect the current one first. Signing in to `agy` on the same computer with a different Google
+account than the one Rakazo uses counts as a second account too.
+
 If the model id is not one the CLI offers, the run's error lists the ones it does. Bots on
 Antigravity can use their computer's screen and see the images people send, as on OpenCode. Usage
 counts against your Google plan, and Rakazo shows no cost for these runs. Your use is covered by

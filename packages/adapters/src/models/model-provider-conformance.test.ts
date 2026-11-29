@@ -171,3 +171,12 @@ describe.each(entries)("%s model provider", (id, definition) => {
     });
   }
 });
+
+describe("single-account providers", () => {
+  it("keeps Antigravity to one Google account per server", async () => {
+    const { isSingleAccountModelProvider } = await import("./model-provider-registry.js");
+    expect(isSingleAccountModelProvider("antigravity-cli")).toBe(true);
+    expect(isSingleAccountModelProvider("openai-codex")).toBe(false);
+    expect(isSingleAccountModelProvider("anthropic")).toBe(false);
+  });
+});

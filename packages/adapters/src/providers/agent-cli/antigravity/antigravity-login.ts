@@ -195,7 +195,7 @@ export function createAntigravityCliLogin(options: AntigravityCliLoginOptions = 
 }
 
 /**
- * Extracts the signed-in Google account email (for distinguishing multiple connections in the UI)
+ * Extracts the signed-in Google account email (to label the connection in the UI)
  * from `agy acp --login` output or its diagnostic login log. Never reads any token files.
  */
 async function extractAuthenticatedEmail(

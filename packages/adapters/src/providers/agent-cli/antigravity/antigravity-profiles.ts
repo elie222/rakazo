@@ -11,7 +11,8 @@ export function isAntigravityProfileId(value: unknown): value is string {
 }
 
 /**
- * Opt-in gate for exposing Antigravity CLI as a selectable multi-account provider in Settings.
+ * Opt-in gate for exposing Antigravity CLI as a selectable provider in Settings, with one Google
+ * account per server.
  * Keeps multi-tenant / hosted deployments closed unless the operator explicitly enables it.
  */
 export function antigravityCliEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
