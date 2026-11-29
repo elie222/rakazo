@@ -7,6 +7,7 @@ import { installAuditEventStore } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
+import { McpEventRequestError } from "../mcp/events/event-protocol.js";
 import { protectedComputerLifecycleRefusal } from "../providers/computer/desktop/desktop-command-guard.js";
 import { accountVault, fakeAuditLog, fakeDatabase } from "../secrets/bot-secrets.test-support.js";
 import type { RoutineWatchTickDeps } from "./routine-watch.js";
@@ -211,6 +212,37 @@ describe("tickRoutineWatch", () => {
     expect(tick.run && tick.nextRunAt.getTime()).toBeGreaterThanOrEqual(
       scheduledAt.getTime() + 10 * 60_000,
     );
+  });
+
+  it("posts one chat notice while an MCP event check keeps failing", async () => {
+    const { deps, routine, messages } = setup(
+      {},
+      { kind: "mcp", mcpEvent: { serverId: "server-1", name: "report.ready" } },
+    );
+    deps.mcpEvents = {
+      poll: async () => {
+        throw new McpEventRequestError("The MCP server is temporarily unavailable.", true);
+      },
+      stillAuthorized: async () => true,
+    };
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    await tickRoutineWatch(
+      deps,
+      { ...routine, watchState: { ...routine.watchState, outcome: "failed", retrying: true } },
+      target,
+      scheduledAt,
+    );
+    expect(messages).toEqual([
+      expect.objectContaining({
+        role: "system",
+        blocks: [
+          {
+            kind: "meta",
+            text: "The **Brain check** routine's MCP event check failed: The MCP server is temporarily unavailable. I'll keep checking.",
+          },
+        ],
+      }),
+    ]);
   });
 
   it("clears a corrupt MCP cursor when pausing so the routine can resume", async () => {

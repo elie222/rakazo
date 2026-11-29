@@ -20,7 +20,11 @@ export async function checkRoutineMcpWatch(
   try {
     return mcpWatchOutcome(await client.poll(routine, event, previous?.mcp), previous, now);
   } catch (error) {
-    if (isMcpEventRetryable(error)) throw new RoutineWatchRetry("Could not check for MCP events.");
+    if (isMcpEventRetryable(error)) {
+      throw new RoutineWatchRetry(
+        error instanceof McpEventRequestError ? error.message : "Could not check for MCP events.",
+      );
+    }
     if (error instanceof McpEventRequestError) throw new RoutineWatchError(error.message);
     throw error;
   }

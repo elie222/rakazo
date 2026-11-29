@@ -691,7 +691,8 @@ export async function tickRoutineWatch(
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
       // These wait a full interval and record the failure, so the next check can tell.
-      const recorded = watch && (watch.kind === "http" || watch.kind === "mcp" || oneMoreCheck);
+      const remoteCheck = watch?.kind === "http" || watch?.kind === "mcp";
+      const recorded = watch && (remoteCheck || oneMoreCheck);
       const retryAt = recorded
         ? nextRoutineWatchAt(watch, now)
         : new Date(now.getTime() + RETRY_AFTER_MS);
@@ -716,12 +717,13 @@ export async function tickRoutineWatch(
       });
       if (deferred.count === 1) {
         await deps.jobs.enqueue(routineWakeupJob(routine.id, retryAt));
-        if (watch?.kind === "http" && previous?.retrying !== true) {
+        if (remoteCheck && previous?.retrying !== true) {
+          const label = watch.kind === "http" ? "HTTPS" : "MCP event";
           await postRoutineWatchMessage(deps, {
             spaceId: routine.spaceId,
             ...target,
             role: "system",
-            text: `The **${routine.name}** routine's HTTPS check failed: ${error.message} I'll keep checking.`,
+            text: `The **${routine.name}** routine's ${label} check failed: ${error.message} I'll keep checking.`,
           });
         }
       }

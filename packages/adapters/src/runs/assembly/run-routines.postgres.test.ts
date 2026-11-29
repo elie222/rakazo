@@ -266,6 +266,60 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     }
   });
 
+  it("holds the organization membership that authorizes an MCP event run until commit", async () => {
+    const { spaceId, botId } = identity;
+    const { organizationId } = await system.space.findUniqueOrThrow({ where: { id: spaceId } });
+    const userId = randomUUID();
+    await system.user.create({
+      data: { id: userId, name: "Routine owner", email: `${userId}@rakazo.test` },
+    });
+    try {
+      const createdAt = new Date();
+      const member = await system.member.create({
+        data: { id: randomUUID(), organizationId, userId, role: "member", createdAt },
+      });
+      const server = await system.mcpServer.create({
+        data: {
+          organizationId,
+          name: "Organization events",
+          slug: "organization-events",
+          endpoint: "https://events.example.test/mcp",
+          transport: "streamable_http",
+        },
+      });
+      await system.botMcpServer.create({ data: { spaceId, botId, userId, serverId: server.id } });
+      const client = new McpEventClient(
+        system,
+        {} as never,
+        new McpOAuthBroker(system, {} as never),
+      );
+      const locked = deferred();
+      const finish = deferred();
+      const claim = system.$transaction(async (tx) => {
+        const allowed = await client.stillAuthorized(
+          tx,
+          { spaceId, botId, userId },
+          server.id,
+          server.revision,
+        );
+        expect(allowed).toBe(true);
+        locked.resolve();
+        await finish.promise;
+      });
+      try {
+        await Promise.race([locked.promise, claim]);
+        await expect(system.$queryRaw`
+          SELECT id FROM "member" WHERE id = ${member.id} FOR NO KEY UPDATE NOWAIT
+        `).rejects.toMatchObject({ meta: { driverAdapterError: { cause: { code: "55P03" } } } });
+      } finally {
+        finish.resolve();
+        await claim;
+      }
+    } finally {
+      await system.user.delete({ where: { id: userId } });
+    }
+  });
+
   it("leaves the MCP wakeup retryable when access changes during a poll", async () => {
     const due = new Date(Date.now() - 60_000);
     const routine = await system.routine.create({

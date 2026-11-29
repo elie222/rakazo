@@ -180,15 +180,16 @@ export class McpEventClient {
     });
   }
 
-  /** Hold the configuration and assignment until the event's run commits. */
+  /** Hold the configuration, assignment, and organization access until the run commits. */
   async stillAuthorized(
     tx: ServerDb & Pick<Prisma.TransactionClient, "$queryRaw">,
     scope: Scope,
     serverId: string,
     revision: number,
   ) {
-    const [server] = await tx.$queryRaw<Array<{ allBots: boolean }>>`
-      SELECT "allBots" FROM "mcp_servers" WHERE id = ${serverId} AND revision = ${revision}
+    const [server] = await tx.$queryRaw<Array<Pick<McpServer, "allBots" | "organizationId">>>`
+      SELECT "allBots", "organizationId" FROM "mcp_servers"
+      WHERE id = ${serverId} AND revision = ${revision}
       FOR SHARE
     `;
     if (!server) return false;
@@ -200,6 +201,14 @@ export class McpEventClient {
         FOR SHARE
       `;
       if (!assignment) return false;
+    }
+    if (server.organizationId) {
+      const [member] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "member"
+        WHERE "organizationId" = ${server.organizationId} AND "userId" = ${scope.userId}
+        FOR SHARE
+      `;
+      if (!member) return false;
     }
     if (!(await botInScope(tx, scope))) return false;
     return Boolean(
