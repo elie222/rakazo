@@ -29,6 +29,14 @@ export interface ModelRoleTransport {
 }
 export type ModelRolePatch = Partial<ModelRoleSettings> &
   Pick<RpcInput<"models/setRole">, "enableImages">;
+
+export function modelRoleImageEnablement(
+  { credentialId, modelId }: ModelRoleChoice,
+  needsImages: boolean | undefined,
+): ModelRolePatch["enableImages"] {
+  return needsImages && credentialId ? { credentialId, modelId } : undefined;
+}
+
 export type ModelRoleState = {
   settings: ModelRoleView | null;
   catalog: ModelCatalogEntry[];

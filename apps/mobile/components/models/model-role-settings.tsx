@@ -26,6 +26,7 @@ import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
+  modelRoleImageEnablement,
   modelRoleListPatch,
   modelSettingsEditable,
   modelThinkingLevels,
@@ -366,10 +367,7 @@ export function ModelRoleSettings({
           ...(option.creditOfferingId ? { creditOfferingId: option.creditOfferingId } : {}),
           ...(option.credentialId ? { credentialId: option.credentialId } : {}),
         };
-        const enableImages =
-          option.needsImages && picked.credentialId
-            ? { credentialId: picked.credentialId, modelId: picked.modelId }
-            : undefined;
+        const enableImages = modelRoleImageEnablement(picked, option.needsImages);
         if (enableImages || !current || !sameModelRoleChoice(current, picked))
           void fill(slot, picked, enableImages);
       },

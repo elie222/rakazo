@@ -19,6 +19,7 @@ import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
+  modelRoleImageEnablement,
   modelRoleListPatch,
   modelSettingsEditable,
   modelThinkingLevels,
@@ -44,7 +45,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { spaceQueries } from "../../lib/query/query";
+import { refreshStaleQueries, spaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import type { ConnectableProvider, RoleModelOption } from "./role-model-picker";
 import { RoleModelPicker, rolePickerTrigger } from "./role-model-picker";
@@ -146,6 +147,12 @@ export function ModelRoleSettings({
     const input = { ...catalogInput, scope };
     const settingsKey = queries.models.role.queryKey({ input });
     const catalogKey = queries.models.forRole.queryKey({ input: catalogInput });
+    const staleAfterEnablingImages = [
+      queries.models.credentials.key(),
+      queries.models.list.key(),
+      queries.models.forRole.key(),
+      queries.models.role.key(),
+    ];
     const settings = queryClient.getQueryData(settingsKey);
     const catalog = queryClient.getQueryData(catalogKey);
     return createModelRoleSettings(
@@ -165,15 +172,7 @@ export function ModelRoleSettings({
         save: async (patch) => {
           const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
           queryClient.setQueryData(settingsKey, saved);
-          if (patch.enableImages) {
-            await Promise.allSettled([
-              queryClient.invalidateQueries({ queryKey: queries.models.credentials.key() }),
-              queryClient.invalidateQueries({ queryKey: queries.models.list.key() }),
-              queryClient.invalidateQueries({
-                queryKey: queries.models.role.queryKey({ input: { ...input, role: "main" } }),
-              }),
-            ]);
-          }
+          if (patch.enableImages) await refreshStaleQueries(queryClient, staleAfterEnablingImages);
           return saved;
         },
       },
@@ -330,10 +329,7 @@ export function ModelRoleSettings({
   const remove = (index: number) => void commit(rows.filter((_, item) => item !== index));
   const pick = (slot: ModelRoleChoice | "primary" | "add", option: RoleModelOption) => {
     const choice = choiceOf(option);
-    const enableImages =
-      option.needsImages && choice.credentialId
-        ? { credentialId: choice.credentialId, modelId: choice.modelId }
-        : undefined;
+    const enableImages = modelRoleImageEnablement(choice, option.needsImages);
     void (slot === "primary"
       ? setPrimary(choice, enableImages)
       : place(slot, choice, enableImages));
