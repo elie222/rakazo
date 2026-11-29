@@ -26,6 +26,40 @@ const running = new Map<string, AbortController>();
 const TURN_TIMEOUT_MS = 90_000;
 
 type Spawn = NonNullable<Options["spawnClaudeCodeProcess"]>;
+const ZAI_MESSAGES_BASE = "https://api.z.ai/api/anthropic";
+type CompatiblePin = Readonly<{ connectionId: string; modelId: string }>;
+
+function textCredential(
+  model: AgentRunRequest["model"],
+  apiKey: string,
+  pin: CompatiblePin | undefined,
+): Record<string, string> {
+  if (!pin) {
+    if (
+      model.provider !== nativeTextRuntime.provider ||
+      model.apiProtocol ||
+      (model.baseUrl &&
+        !["https://api.anthropic.com", "https://api.anthropic.com/"].includes(model.baseUrl))
+    )
+      throw new Error("The primary runtime needs its selected direct connection.");
+    return { ANTHROPIC_API_KEY: apiKey, ANTHROPIC_BASE_URL: "https://api.anthropic.com" };
+  }
+  if (
+    model.provider !== "zai" ||
+    !pin.connectionId ||
+    !pin.modelId ||
+    model.connectionId !== pin.connectionId ||
+    model.id !== pin.modelId ||
+    model.baseUrl !== ZAI_MESSAGES_BASE ||
+    model.apiProtocol !== "anthropic-messages" ||
+    model.billing !== "api_key" ||
+    model.headers ||
+    model.oauth ||
+    model.callObserver
+  )
+    throw new Error("The primary runtime needs its exact compatible connection.");
+  return { ANTHROPIC_AUTH_TOKEN: apiKey, ANTHROPIC_BASE_URL: ZAI_MESSAGES_BASE };
+}
 
 /** The launcher must provide the OS sandbox. There is no fallback to spawning on the host. */
 function isolatedLauncher(launcher: string): Spawn {
@@ -60,8 +94,15 @@ export function createNativeTextRuntime(
   return createTextRuntime(isolatedLauncher(launcher), sessionTurn);
 }
 
-/** Process transport is injected so tests can use the actual SDK against an offline endpoint. */
-export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionTurn): AgentRuntime {
+/**
+ * Process transport is injected so tests can use the actual SDK against an offline endpoint.
+ * Compatible connections are not registered with the product launcher.
+ */
+export function createTextRuntime(
+  start: Spawn,
+  sessionTurn?: NativeTextSessionTurn,
+  compatiblePin?: CompatiblePin,
+): AgentRuntime {
   return {
     describe: () => ({
       id: nativeTextRuntime.id,
@@ -77,6 +118,9 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
       ctx?: Partial<AdapterContext>,
     ): AsyncIterable<AgentRuntimeEvent> {
       if (!request.model.apiKey) throw new Error("The primary runtime needs its selected API key.");
+      const credential = textCredential(request.model, request.model.apiKey, compatiblePin);
+      if (compatiblePin && (sessionTurn || request.fallbackModels?.length))
+        throw new Error("The compatible text runtime does not resume or switch models.");
       if (running.has(request.runId))
         throw new Error("The primary runtime is already executing this run.");
       const controller = new AbortController();
@@ -130,8 +174,7 @@ export function createTextRuntime(start: Spawn, sessionTurn?: NativeTextSessionT
               CLAUDE_CONFIG_DIR: scratch,
               ...(scope ? { CLAUDE_CODE_PROJECT_DIR_NAME: NATIVE_TEXT_PROJECT } : {}),
               PATH: "/usr/bin:/bin",
-              ANTHROPIC_API_KEY: request.model.apiKey,
-              ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+              ...credential,
               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
               DISABLE_TELEMETRY: "1",
             },

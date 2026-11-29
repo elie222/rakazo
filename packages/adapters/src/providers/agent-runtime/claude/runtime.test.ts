@@ -26,22 +26,44 @@ async function collect(events: AsyncIterable<AgentRuntimeEvent>) {
   return result;
 }
 
-async function offlineApi() {
-  const seen: Array<{ key: string | undefined; body: Record<string, unknown> }> = [];
+async function offlineApi(compatible = false) {
+  const seen: Array<{
+    key: string | undefined;
+    bearer: string | undefined;
+    path: string;
+    body: Record<string, unknown>;
+  }> = [];
   const server = createServer(async (req, res) => {
-    if (!req.url?.startsWith("/v1/messages")) {
+    const basePath = compatible ? "/api/anthropic/v1/messages" : "/v1/messages";
+    if (req.method !== "POST" || !req.url || req.url.split("?")[0] !== basePath) {
       res.writeHead(404).end();
       return;
     }
     let body = "";
     for await (const chunk of req) body += chunk;
     const key = req.headers["x-api-key"];
-    seen.push({ key: typeof key === "string" ? key : undefined, body: JSON.parse(body) });
+    const bearer = req.headers.authorization;
+    const parsedBody = JSON.parse(body);
+    seen.push({
+      key: typeof key === "string" ? key : undefined,
+      bearer,
+      path: req.url,
+      body: parsedBody,
+    });
+    if (compatible && bearer !== "Bearer fixture-key-standard") {
+      const code = bearer === "Bearer fixture-key-overload" ? "1305" : "1309";
+      res.writeHead(429, {
+        "content-type": "application/json",
+        "x-should-retry": "false",
+      });
+      res.end(JSON.stringify({ error: { code, message: "synthetic provider denial" } }));
+      return;
+    }
     const message = {
       id: "msg_fixture",
       type: "message",
       role: "assistant",
-      model: "claude-sonnet-4-6",
+      model: compatible ? "glm-5.4" : "claude-sonnet-4-6",
       content: [],
       stop_reason: null,
       stop_sequence: null,
@@ -101,6 +123,93 @@ it("runs the pinned SDK against an offline API with separate per-run keys and no
         expect.objectContaining({ type: "usage", inputTokens: 8, outputTokens: 4 }),
       );
       expect(result.at(-1)).toEqual({ type: "done" });
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}, 30_000);
+
+it("keeps compatible provider plan denial and overload on the exact Bearer route", async () => {
+  const { seen, server } = await offlineApi(true);
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("Fixture listener is unavailable");
+    const transport: Parameters<typeof createTextRuntime>[0] = (options) => {
+      expect(options.env.ANTHROPIC_BASE_URL).toBe("https://api.z.ai/api/anthropic");
+      expect(options.env.ANTHROPIC_API_KEY).toBeUndefined();
+      return spawn(options.command, options.args, {
+        cwd: options.cwd,
+        env: {
+          HOME: options.cwd,
+          CLAUDE_CONFIG_DIR: options.cwd,
+          PATH: "/usr/bin:/bin",
+          ANTHROPIC_AUTH_TOKEN: options.env.ANTHROPIC_AUTH_TOKEN,
+          ANTHROPIC_BASE_URL: `http://127.0.0.1:${addr.port}/api/anthropic`,
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+          DISABLE_TELEMETRY: "1",
+        },
+        signal: options.signal,
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+    };
+    const start = vi.fn(transport);
+    const asCompatible = (id: string): AgentRunRequest => ({
+      ...request(id, `fixture-key-${id}`),
+      model: {
+        provider: "zai",
+        id: "glm-5.4",
+        connectionId: id,
+        apiKey: `fixture-key-${id}`,
+        billing: "api_key",
+        apiProtocol: "anthropic-messages",
+        baseUrl: "https://api.z.ai/api/anthropic",
+      },
+    });
+    const runtime = (connectionId: string) =>
+      createTextRuntime(start, undefined, { connectionId, modelId: "glm-5.4" });
+
+    // A valid credential for the same model and endpoint still cannot replace the named pin.
+    const standard = asCompatible("standard");
+    await expect(collect(runtime("expired").run(standard))).rejects.toThrow("exact compatible");
+    await expect(collect(createTextRuntime(start).run(standard))).rejects.toThrow(
+      "selected direct",
+    );
+    const pinned = asCompatible("expired");
+    await expect(
+      collect(
+        runtime("expired").run({
+          ...pinned,
+          model: { ...pinned.model, baseUrl: "https://api.z.ai/other-path" },
+        }),
+      ),
+    ).rejects.toThrow("exact compatible");
+    await expect(
+      collect(runtime("expired").run({ ...pinned, fallbackModels: [standard.model] })),
+    ).rejects.toThrow("does not resume or switch");
+    expect(start).not.toHaveBeenCalled();
+
+    const denied = ["expired", "overload"].map(async (id) => {
+      const turn = runtime(id).run(asCompatible(id))[Symbol.asyncIterator]();
+      await expect(turn.next()).rejects.toThrow(
+        /^The primary runtime failed or timed out\. No other runtime was used\.$/,
+      );
+    });
+    await Promise.all(denied);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(seen.map(({ bearer }) => bearer).sort()).toEqual([
+      "Bearer fixture-key-expired",
+      "Bearer fixture-key-overload",
+    ]);
+
+    // Positive control: the alternate credential works only when explicitly selected.
+    expect(await collect(runtime("standard").run(standard))).toContainEqual({ type: "done" });
+    expect(seen.at(-1)?.bearer).toBe("Bearer fixture-key-standard");
+    for (const { key, path, body } of seen) {
+      expect(key).toBeUndefined();
+      expect(path.split("?")[0]).toBe("/api/anthropic/v1/messages");
+      expect(body.model).toBe("glm-5.4");
+      expect(body.tools ?? []).toEqual([]);
     }
   } finally {
     server.closeAllConnections();
