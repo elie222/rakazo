@@ -1,7 +1,9 @@
 import { getLogger } from "@rakazo/logging";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExternalModelAccountError } from "./model-account-provider.js";
 import { ResellerModelAccountProvider } from "./reseller-model-account.js";
+
+afterEach(() => vi.unstubAllEnvs());
 
 const identity = { issuer: "https://identity.example.test", subject: "subject-1" };
 const config = {
@@ -131,6 +133,52 @@ describe("external model account protocol", () => {
           authorizationOrigins: ["http://gateway.example.test"],
         }),
     ).toThrow();
+  });
+
+  it("accepts a plain HTTP authorization origin for a listed development host", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("RAKAZO_DEV_PLAIN_HTTP_HOSTS", ".tunnel.example.test");
+    const transport = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        authorization_url: "http://gateway.tunnel.example.test/start",
+        expires_in: 300,
+      }),
+    );
+    const provider = new ResellerModelAccountProvider(
+      { ...config, authorizationOrigins: ["http://gateway.tunnel.example.test"] },
+      transport,
+    );
+    await expect(
+      provider.authorize({
+        identity,
+        redirectUri: "https://app.example.test/auth/model/callback",
+        state: "s".repeat(43),
+        codeChallenge: "c".repeat(43),
+      }),
+    ).resolves.toEqual({
+      url: "http://gateway.tunnel.example.test/start",
+      expiresIn: 300,
+    });
+  });
+
+  it.each([
+    ["without the list", ""],
+    ["for a host the listed suffix does not end", ".tunnel.example.test"],
+  ])("keeps refusing a plain HTTP authorization origin %s", (_case, hosts) => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("RAKAZO_DEV_PLAIN_HTTP_HOSTS", hosts);
+    expect(
+      () =>
+        new ResellerModelAccountProvider(
+          {
+            ...config,
+            authorizationOrigins: [
+              hosts ? "http://gateway-evil.example.test" : "http://gateway.tunnel.example.test",
+            ],
+          },
+          vi.fn<typeof fetch>(),
+        ),
+    ).toThrow("Invalid model account origin");
   });
 
   it("only obtains the user key and sends the exact identity contract", async () => {

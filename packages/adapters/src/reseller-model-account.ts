@@ -254,10 +254,13 @@ function invalidResponse(operation: string) {
   return new ExternalModelAccountError("unavailable");
 }
 
+// allowHttp: the API origin may be plain HTTP (model-account-config.ts already gates it on
+// RAKAZO_DEV_PLAIN_HTTP_HOSTS); otherwise plain HTTP needs a listed development host.
 function checkedOrigin(value: string, allowHttp = false) {
   const url = new URL(value);
   if (
-    (url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) ||
+    (url.protocol !== "https:" &&
+      !(url.protocol === "http:" && (allowHttp || isDevPlainHttpHost(url.hostname)))) ||
     url.username ||
     url.password ||
     url.search ||
