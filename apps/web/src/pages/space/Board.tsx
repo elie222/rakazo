@@ -316,8 +316,9 @@ function TicketDialog({
         // A first read still in flight was sent before the post, so it is not waited for.
         await queryClient.cancelQueries({ queryKey: commentsOptions.queryKey, exact: true });
       }
-      // Listed now, so the box empties before the list is read again.
-      setBody("");
+      // Listed now, so the box empties before the list is read again, unless a newer
+      // draft was typed while the post was in flight.
+      setBody((current) => (current === text ? "" : current));
     },
     stale: [commentsOptions.queryKey],
   });
