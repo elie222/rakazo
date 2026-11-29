@@ -1477,6 +1477,7 @@ describe("computer provisioning", () => {
           state: "running",
           providerRef: next.providerRef,
           kind: next.kind,
+          ownConnection: false,
           restorePending: false,
           runningSince: expect.any(Date),
           ...(next.kind === "boat" && {
@@ -2313,11 +2314,23 @@ describe("Team Computer wake", () => {
           userId: "user-1",
           kind: "e2b",
           providerRef: "sandbox-1",
+          ownConnection: false,
           startedAt,
         },
       ],
       skipDuplicates: true,
     });
+  });
+
+  it("records a run on the owner's own provider account as theirs", async () => {
+    const harness = wakeHarness("stopped", undefined, { ownConnection: true });
+
+    await boot(harness);
+
+    expect(activation(harness)).toMatchObject({ ownConnection: true });
+    expect(vi.mocked(harness.prisma.computerRun.createMany)).toHaveBeenCalledWith(
+      expect.objectContaining({ data: [expect.objectContaining({ ownConnection: true })] }),
+    );
   });
 
   it("records the sandbox the provider returned, not the one the computer had before", async () => {

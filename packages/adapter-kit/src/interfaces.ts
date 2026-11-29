@@ -166,6 +166,8 @@ export interface SandboxProvider {
    * choice can depend on whose it is.
    */
   provisionKind?(homeKey?: string): Promise<ComputerRef["kind"]>;
+  /** Whether provision() would start this home on a provider account its owner connected. */
+  ownConnection?(homeKey: string): Promise<boolean>;
   /**
    * Read-only probe that never starts or resumes anything. Resolves true only when the provider
    * reports this exact reference running, and false only when it reports it not running or gone;

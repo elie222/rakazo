@@ -140,6 +140,20 @@ describe("ConfiguredSandbox", () => {
     expect(desktop.calls).toEqual([]);
   });
 
+  it("marks a computer started on its owner's own connection, which pays for it", async () => {
+    const { sandbox, own } = setup({ provider: "desktop", settings });
+    own.set("mine", { ...settings, values: { ...values, desktopId: "ecd-own" } });
+    await sandbox.refresh();
+    expect(await sandbox.ownConnection("mine")).toBe(true);
+    expect(await sandbox.ownConnection("theirs")).toBe(false);
+    expect((await sandbox.provision({ botId: "mine", homePath: "/h" }, ctx)).ownConnection).toBe(
+      true,
+    );
+    expect(
+      (await sandbox.provision({ botId: "theirs", homePath: "/h" }, ctx)).ownConnection,
+    ).toBeUndefined();
+  });
+
   it("keeps a computer on the default desktop until it starts again on its owner's", async () => {
     const { sandbox, desktop, own } = setup({ provider: "desktop", settings });
     await sandbox.refresh();
@@ -184,6 +198,7 @@ describe("ConfiguredSandbox", () => {
     expect(await loadComputerOwnerSettings(prisma("team"), secrets, "team-k")).toEqual({
       ...settings,
       ciphertext: "c1",
+      secretId: "s1",
     });
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -305,6 +320,31 @@ it("reuses adapters only for the same ciphertext and credentials, and invalidate
   saved = { ...saved, values: { ...values, mcpToken: "replacement-token" } };
   await sandbox.refresh();
   expect(createProvider).toHaveBeenCalledTimes(4);
+});
+
+it("keeps one adapter for a sign-in while its tokens rotate", async () => {
+  let saved: StoredComputerSettings = {
+    ...settings,
+    values: {},
+    grant: { accessToken: "token-1", refreshToken: "refresh-1", expiresAt: 1 },
+    secretId: "secret-1",
+    ciphertext: "encrypted-1",
+  };
+  const createProvider = vi.fn(async () => new TestDesktop().provider());
+  const sandbox = new ConfiguredSandbox(
+    new FakeSandboxProvider(),
+    async () => ({ provider: "default", settings: null }),
+    { loadOwn: async () => saved, createProvider },
+  );
+  await sandbox.provision({ botId: "mine", homePath: "/h" }, ctx);
+  saved = {
+    ...saved,
+    grant: { accessToken: "token-2", refreshToken: "refresh-2", expiresAt: 2 },
+    ciphertext: "encrypted-2",
+  };
+  await sandbox.refresh();
+  await sandbox.provision({ botId: "mine", homePath: "/h" }, ctx);
+  expect(createProvider).toHaveBeenCalledOnce();
 });
 
 it("routes an existing computer through a retained deployment connection after a provider switch", async () => {

@@ -41,6 +41,21 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
           providers: computerProviderDescriptors(),
           values: {},
           savedSecrets: {},
+          signedIn: null,
+        },
+      },
+    }),
+  );
+  await page.route(/\/rpc\/computerProvider\/account\/get(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          provider: "default",
+          defaultProvider: "docker",
+          providers: computerProviderDescriptors(true, (id) => id === "test-sign-in"),
+          values: {},
+          savedSecrets: {},
+          signedIn: null,
         },
       },
     }),
@@ -58,6 +73,14 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
   await chooseOption(form.getByLabel("New computers run on"), "Test cloud");
   await expect(form.getByLabel("API key")).toBeVisible();
   await expect(form.getByLabel("Desktop ID")).toHaveCount(0);
+
+  // An account connects a provider that offers sign-in by signing in, not by pasting keys.
+  await settings.getByText("My computers").click();
+  const mine = settings.getByTestId("computer-provider-settings").nth(1);
+  await chooseOption(mine.getByLabel("New computers run on"), "Test sign-in");
+  await expect(mine.getByRole("button", { name: "Sign in to Test sign-in" })).toBeVisible();
+  await expect(mine.getByLabel("API key")).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "computer-provider-sign-in");
 });
 
 for (const enabled of [undefined, false]) {

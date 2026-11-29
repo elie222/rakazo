@@ -13,19 +13,25 @@ import {
   computerProviderDescriptor,
   computerProviderDescriptors,
   computerSettingsForProvider,
+  computerSignInUrl,
   DEPLOYMENT_COMPUTER_PROVIDER_RECORD,
+  exchangeComputerSignInCode,
   finishSecretCleanup,
+  grantUsable,
   loadComputerProviderSelection,
   loadAccountComputerSettings as loadSavedAccountComputerSettings,
+  readComputerSignInState,
   recordSecretCleanup,
   refreshComputerProvider,
+  revokeComputerGrant,
   savedSecretIn,
 } from "@rakazo/adapters";
 import type { Actor, ComputerProviderSettings, ComputerProviderUpdate } from "@rakazo/contracts";
+import { COMPUTER_SIGN_IN_CALLBACK_PATH } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma, runAsSystem, withTransactionRetry } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 
@@ -34,7 +40,15 @@ export interface ComputerProviderConfigDeps {
   secrets: Pick<SecretStore, "put" | "load" | "delete" | "isRemote">;
   jobs: SecretCleanupDeps["jobs"];
   sandbox: SandboxProvider;
-  env: Pick<RouterDeps["env"], "sandboxProvider" | "adminEmails" | "computerSettingsEnabled">;
+  env: Pick<
+    RouterDeps["env"],
+    | "sandboxProvider"
+    | "adminEmails"
+    | "computerSettingsEnabled"
+    | "computerSignInClients"
+    | "computerSignInKey"
+    | "webOrigin"
+  >;
   resolveHostname?: ResolveHostname;
   /** Test seam: confirm the desktop answers before saving. */
   verifyConnection?: (settings: StoredComputerSettings, signal: AbortSignal) => Promise<void>;
@@ -48,11 +62,13 @@ function view(
   defaultProvider: string,
   account = false,
   enabled = true,
+  signIn: (id: string) => boolean = () => false,
 ): ComputerProviderSettings {
   if (!enabled) provider = "default";
   const values: Record<string, string> = {};
   const savedSecrets: Record<string, boolean> = {};
-  if (saved && saved.provider === provider) {
+  const grant = saved?.provider === provider ? saved.grant : undefined;
+  if (saved && saved.provider === provider && !grant) {
     for (const field of computerProviderDescriptor(provider).fields) {
       if (field.kind === "secret") savedSecrets[field.key] = Boolean(saved.values[field.key]);
       else values[field.key] = saved.values[field.key] ?? "";
@@ -63,8 +79,13 @@ function view(
     defaultProvider,
     values,
     savedSecrets,
-    providers: enabled ? computerProviderDescriptors(account) : [],
+    signedIn: grant ? (grantUsable(grant) ? "active" : "expired") : null,
+    providers: enabled ? computerProviderDescriptors(account, signIn) : [],
   };
+}
+
+function signInClient(deps: ComputerProviderConfigDeps, provider: string) {
+  return deps.env.computerSignInClients?.find((client) => client.provider === provider);
 }
 
 async function checkedSettings(
@@ -264,7 +285,61 @@ export async function getAccountComputerSettings(
     // An account with saved keys still sees the form, so it can go back to the default.
     Boolean(deps.env.computerSettingsEnabled) &&
       (accountCanChoose(defaultProvider) || Boolean(saved)),
+    (id) => Boolean(signInClient(deps, id)),
   );
+}
+
+async function assertAccountCanChoose(deps: ComputerProviderConfigDeps) {
+  if (!deps.env.computerSettingsEnabled || !accountCanChoose(await deploymentProvider(deps)))
+    throw new ClientError("BAD_REQUEST", "This deployment cannot use account computer settings");
+}
+
+function signInRedirectUri(deps: ComputerProviderConfigDeps) {
+  return new URL(COMPUTER_SIGN_IN_CALLBACK_PATH, deps.env.webOrigin).href;
+}
+
+/** Where to send the browser so the account signs in to the provider. */
+export async function beginAccountComputerSignIn(
+  deps: ComputerProviderConfigDeps,
+  actor: Actor,
+  provider: string,
+): Promise<{ url: string }> {
+  await assertAccountCanChoose(deps);
+  const client = signInClient(deps, provider);
+  if (!client || !deps.env.computerSignInKey)
+    throw new ClientError("BAD_REQUEST", "This provider cannot be connected by signing in");
+  return {
+    url: computerSignInUrl(client, {
+      userId: actor.userId,
+      redirectUri: signInRedirectUri(deps),
+      key: deps.env.computerSignInKey,
+    }),
+  };
+}
+
+/** Saves the sign-in the provider sent back as the account's connection. */
+export async function completeAccountComputerSignIn(
+  deps: ComputerProviderConfigDeps,
+  actor: Actor,
+  input: { state: string; code: string },
+): Promise<ComputerProviderSettings> {
+  await assertAccountCanChoose(deps);
+  if (!deps.env.computerSignInKey)
+    throw new ClientError("BAD_REQUEST", "This provider cannot be connected by signing in");
+  const { provider, verifier } = readComputerSignInState(input.state, {
+    userId: actor.userId,
+    key: deps.env.computerSignInKey,
+  });
+  const client = signInClient(deps, provider);
+  if (!client)
+    throw new ClientError("BAD_REQUEST", "This provider cannot be connected by signing in");
+  const grant = await exchangeComputerSignInCode(client, {
+    code: input.code,
+    verifier,
+    redirectUri: signInRedirectUri(deps),
+    signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+  });
+  return saveAccountConnection(deps, actor, () => ({ provider, values: {}, grant }));
 }
 
 export async function updateAccountComputerSettings(
@@ -275,17 +350,26 @@ export async function updateAccountComputerSettings(
   // Those deployments run every computer on their own provider, never one chosen in Settings,
   // and one without computers has none for an account's private computers to fall back on.
   // Going back to the default stays open, so an account can always remove its saved keys.
-  if (
-    input.provider !== "default" &&
-    (!deps.env.computerSettingsEnabled || !accountCanChoose(await deploymentProvider(deps)))
-  )
-    throw new ORPCError("BAD_REQUEST", {
-      message: "This deployment cannot use account computer settings",
-    });
+  if (input.provider === "default") return saveAccountConnection(deps, actor, () => null);
+  await assertAccountCanChoose(deps);
+  return saveAccountConnection(deps, actor, (previous) =>
+    checkedSettings(deps, actor, input, previous, true),
+  );
+}
+
+/** Replaces the account's connection with what `next` builds from it, or removes it on `null`. */
+async function saveAccountConnection(
+  deps: ComputerProviderConfigDeps,
+  actor: Actor,
+  next: (
+    previous: StoredComputerSettings | null,
+  ) => StoredComputerSettings | null | Promise<StoredComputerSettings | null>,
+): Promise<ComputerProviderSettings> {
   const mine = { userId: actor.userId, spaceId: null, kind: COMPUTER_PROVIDER_SECRET_KIND };
-  let saved: StoredComputerSettings | null = null;
+  const previous = await loadSavedAccountComputerSettings(deps.prisma, deps.secrets, actor.userId);
+  const saved = await next(previous);
   let replaced: SecretCleanup[] = [];
-  if (input.provider === "default") {
+  if (!saved) {
     // The account's computers move to the deployment's desktop the next time they start.
     replaced = await runAsSystem("an account goes back to the deployment's computers", () =>
       deps.prisma.$transaction(async (tx) => {
@@ -298,12 +382,6 @@ export async function updateAccountComputerSettings(
       }),
     );
   } else {
-    const previous = await loadSavedAccountComputerSettings(
-      deps.prisma,
-      deps.secrets,
-      actor.userId,
-    );
-    saved = await checkedSettings(deps, actor, input, previous, true);
     const stored = await encrypt(deps, actor, saved);
     try {
       replaced = await withTransactionRetry(() =>
@@ -332,6 +410,17 @@ export async function updateAccountComputerSettings(
   }
   // A remote secret store keeps every saved value until it is deleted there too.
   await Promise.all(replaced.map((cleanup) => finishSecretCleanup(deps, cleanup)));
+  // Leaving a signed-in provider ends the sign-in there too. Signing in to it again does not:
+  // the provider may treat both sign-ins as one grant and end the new one with the old.
+  const dropped =
+    previous?.grant && saved?.provider !== previous.provider
+      ? signInClient(deps, previous.provider)
+      : undefined;
+  if (previous?.grant && dropped)
+    await bestEffort(
+      "revoke a replaced computer sign-in",
+      revokeComputerGrant(dropped, previous.grant, AbortSignal.timeout(VERIFY_TIMEOUT_MS)),
+    );
   await refreshComputerProvider(deps.sandbox);
   return view(
     saved?.provider ?? "default",
@@ -339,6 +428,7 @@ export async function updateAccountComputerSettings(
     await deploymentProvider(deps),
     true,
     Boolean(deps.env.computerSettingsEnabled),
+    (id) => Boolean(signInClient(deps, id)),
   );
 }
 

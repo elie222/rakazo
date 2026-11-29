@@ -24,6 +24,7 @@ import {
   computerProviderRegistry,
 } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
+import type { ComputerGrant } from "../sign-in/computer-sign-in.js";
 import { sandboxNotFoundError } from "./sandbox-errors.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
 
@@ -37,8 +38,12 @@ export interface StoredComputerSettings {
   values: Record<string, string>;
   /** Retain other deployment connections for computers already running there. */
   connections?: Record<string, Record<string, string>>;
+  /** An account's sign-in to the provider, which stands in for `values`. */
+  grant?: ComputerGrant;
   /** Ciphertext identifies a credential version without retaining another plaintext copy. */
   ciphertext?: string;
+  /** The account's secret row holding these settings. */
+  secretId?: string;
 }
 export interface ComputerProviderSelection {
   provider: string;
@@ -55,7 +60,11 @@ export function parseStoredComputerSettings(plaintext: string): StoredComputerSe
       Object.values(value.values).some((v) => typeof v !== "string")
     )
       return null;
-    computerProviderDescriptor(value.provider).verify(value.values);
+    const grant = parseGrant(value.grant);
+    if (grant === null) return null;
+    const descriptor = computerProviderDescriptor(value.provider);
+    if (grant && !descriptor.signIn) return null;
+    if (!grant) descriptor.verify(value.values);
     const connections: Record<string, Record<string, string>> = {};
     if (value.connections) {
       for (const [id, values] of Object.entries(value.connections)) {
@@ -73,11 +82,26 @@ export function parseStoredComputerSettings(plaintext: string): StoredComputerSe
     return {
       provider: value.provider,
       values: value.values,
+      ...(grant ? { grant } : {}),
       ...(Object.keys(connections).length ? { connections } : {}),
     };
   } catch {
     return null;
   }
+}
+/** Undefined when absent, null when malformed. */
+function parseGrant(value: unknown): ComputerGrant | null | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object") return null;
+  const { accessToken, refreshToken, expiresAt } = value as Record<string, unknown>;
+  if (typeof accessToken !== "string") return null;
+  if (refreshToken !== undefined && typeof refreshToken !== "string") return null;
+  if (expiresAt !== undefined && typeof expiresAt !== "number") return null;
+  return {
+    accessToken,
+    ...(refreshToken ? { refreshToken } : {}),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
+  };
 }
 /**
  * `strict` callers route computers, so a store that cannot be read right now fails the call
@@ -147,9 +171,10 @@ export async function loadAccountComputerSettings(
       select: { id: true, ciphertext: true },
     }),
   );
-  const settings = secret ? await decryptSettings(secrets, secret, strict) : null;
+  if (!secret) return null;
+  const settings = await decryptSettings(secrets, secret, strict);
   return settings && computerProviderDescriptor(settings.provider).capabilities.perAccount
-    ? settings
+    ? { ...settings, secretId: secret.id }
     : null;
 }
 export async function loadComputerOwnerSettings(
@@ -238,7 +263,11 @@ export class ConfiguredSandbox implements SandboxProvider {
     for (const { id } of computerProviderRegistry) this.providers.delete(`${owner}:${id}`);
   }
   private providerFor(settings: StoredComputerSettings, owner: string) {
-    const ciphertext = settings.ciphertext ?? credentialDigest(JSON.stringify(settings));
+    // A sign-in's tokens rotate in place; the adapter reads them itself, so it outlives each copy.
+    const ciphertext =
+      settings.grant && settings.secretId
+        ? `sign-in:${settings.secretId}`
+        : (settings.ciphertext ?? credentialDigest(JSON.stringify(settings)));
     const digest = credentialDigest(JSON.stringify(settings.values));
     const cached = this.providers.get(`${owner}:${settings.provider}`);
     if (cached?.ciphertext === ciphertext && cached.digest === digest) return cached.provider;
@@ -333,6 +362,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     ).describe();
   }
 
+  async ownConnection(homeKey: string): Promise<boolean> {
+    return Boolean(await this.ownSettings(homeKey));
+  }
+
   async provisionKind(homeKey?: string): Promise<ComputerRef["kind"]> {
     const target = await this.target(homeKey);
     if (target !== this.primary) return target.describe().id;
@@ -343,12 +376,14 @@ export class ConfiguredSandbox implements SandboxProvider {
     request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const target = await this.target(request.botId);
+    const own = await this.ownSettings(request.botId);
+    const target = own ? await this.providerFor(own, request.botId) : await this.target();
     const kind = target.describe().id;
     // A reference from the other provider means nothing to this one.
     const expectedKind = (await target.provisionKind?.(request.botId)) ?? kind;
     const providerRef = request.providerKind === expectedKind ? request.providerRef : undefined;
-    return target.provision({ ...request, providerRef }, context);
+    const ref = await target.provision({ ...request, providerRef }, context);
+    return own ? { ...ref, ownConnection: true } : ref;
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext) {
