@@ -23,6 +23,7 @@ vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
 
+import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { rpc } from "../../lib/query/rpc";
 import { ScratchpadSection } from "./ScratchpadSection";
 
@@ -34,6 +35,8 @@ afterEach(() => {
   rpcMock.scratchpad.list.mockReset().mockResolvedValue([]);
   rpcMock.scratchpad.create.mockReset();
   rpcMock.scratchpad.remove.mockReset();
+  openWorkFoldedPreference.set(false);
+  localStorage.clear();
 });
 
 async function mount(root: Root, botId: string) {
@@ -301,6 +304,47 @@ it.each(["remove", "complete"])("keeps the draft after the last item is %s", asy
       title: added.title,
     });
     expect(host.textContent).toContain(added.title);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("folds open work behind its heading, shows how many items wait, and keeps the choice", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  rpcMock.scratchpad.list.mockResolvedValue([
+    workItem("a", "Reconcile the invoices"),
+    workItem("b", "Draft the weekly summary"),
+  ]);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await mount(root, "bot-fixture");
+    const toggle = [...host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(
+      (node) => node.textContent?.startsWith("Open work"),
+    )!;
+    const list = host.querySelector<HTMLElement>(
+      `#${CSS.escape(toggle.getAttribute("aria-controls")!)}`,
+    )!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hidden).toBe(false);
+
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(list.hidden).toBe(true);
+    expect(toggle.textContent).toBe("Open work2");
+    expect(localStorage.getItem("rakazo.openWorkFolded")).toBe("folded");
+
+    // Adding into the folded section opens it with the new field ready.
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Add open work"]')!.click(),
+    );
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hidden).toBe(false);
+    expect(host.querySelector('[aria-label="New open-work item"]')).not.toBeNull();
+    expect(localStorage.getItem("rakazo.openWorkFolded")).toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();
