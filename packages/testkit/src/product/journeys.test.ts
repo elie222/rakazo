@@ -397,6 +397,59 @@ describeJourneys("required product journeys", () => {
     expect(computer.controlLeaseId).toBeNull();
   });
 
+  it("side panel lab off: Take control stays exclusive and the lab routes are absent", async () => {
+    const cookie = await signup(app, `side-panel-off-${stamp}@rakazo.test`, "Side panel");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", {
+      name: "Shell user",
+      title: "Shell user",
+      description: "Uses the shell",
+      instructions: "Help.",
+    });
+    await waitForDatabase(
+      async () =>
+        (await prisma.run.count({
+          where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
+        })) === 0,
+    );
+    await rpc(app, cookie, "computer/boot", { botId: bot.id });
+    const computerOf = () =>
+      prisma.computer.findFirstOrThrow({ where: { bots: { some: { id: bot.id } } } });
+
+    // Without the lab, the activity and browser-state routes do not exist for this person.
+    expect((await raw(app, cookie, "computer/activity", { botId: bot.id })).status).toBe(404);
+    expect((await raw(app, cookie, "computer/browserState", { botId: bot.id })).status).toBe(404);
+
+    // Asking for shared control without the lab is refused and takes no lease at all.
+    const refused = await raw(app, cookie, "computer/takeover", { botId: bot.id, mode: "shared" });
+    expect(refused.status).toBe(409);
+    let computer = await computerOf();
+    expect(computer.controlHolder).not.toBe("user");
+    expect(computer.controlLeaseId).toBeNull();
+
+    // Plain Take control is exclusive, with no activity window, exactly as before the lab.
+    await rpc(app, cookie, "computer/takeover", { botId: bot.id });
+    computer = await computerOf();
+    expect(computer.controlHolder).toBe("user");
+    expect(computer.controlMode).toBe("exclusive");
+    expect(computer.controlActiveUntil).toBeNull();
+    await rpc(app, cookie, "computer/release", { botId: bot.id });
+
+    // With the lab on, the same request holds a shared lease and input opens an activity window.
+    await rpc(app, cookie, "preferences/update", { labs: ["side-panel"] });
+    await rpc(app, cookie, "computer/takeover", { botId: bot.id, mode: "shared" });
+    computer = await computerOf();
+    expect(computer.controlHolder).toBe("user");
+    expect(computer.controlMode).toBe("shared");
+    const activity = await rpc<{ activeUntil: string }>(app, cookie, "computer/activity", {
+      botId: bot.id,
+    });
+    expect(Date.parse(activity.activeUntil)).toBeGreaterThan(Date.now());
+    await rpc(app, cookie, "computer/release", { botId: bot.id });
+    computer = await computerOf();
+    expect(computer.controlHolder).not.toBe("user");
+    expect(computer.controlLeaseId).toBeNull();
+  });
+
   it("maintenance leaves a run waiting on control", async () => {
     const cookie = await signup(app, `maintenance-waiting-${stamp}@rakazo.test`, "Maintenance");
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
