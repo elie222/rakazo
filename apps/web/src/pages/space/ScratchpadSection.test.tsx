@@ -311,11 +311,12 @@ it.each(["remove", "complete"])("keeps the draft after the last item is %s", asy
   }
 });
 
-it("folds open work behind its heading, shows how many items wait, and keeps the choice", async () => {
+it("folds open work behind its heading, counts what is still open, and keeps the choice", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.scratchpad.list.mockResolvedValue([
     workItem("a", "Reconcile the invoices"),
     workItem("b", "Draft the weekly summary"),
+    { ...workItem("c", "Plan the offsite"), status: "parked" as const },
   ]);
   const host = document.createElement("div");
   document.body.append(host);
