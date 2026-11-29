@@ -73,7 +73,8 @@ Before the call is gated and again at the fill, all of these must hold:
 
 1. The login's connection is the run user's, paired, and still allowed for them.
 2. The run is one the user started themselves, as approvals count it: their message, their
-   follow-up, the end of their call, or one of their scheduled routines. Runs from channels,
+   follow-up, the end of their call, or a run of one of their saved routines. As for the personal
+   calendar, a routine run counts only with the saved routine it ran for. Runs from channels,
    team chat, email, other bots, webhooks, helpers and group chats never fill.
 3. The Space is not shared with other people.
 4. The bot is a strict login bot now, and this run offers none of the tools a login bot has off.

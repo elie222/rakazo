@@ -651,9 +651,11 @@ describe("a browser_act call that fills a provider login", () => {
       await refused(w, /outside content/);
     });
 
-    it("lets a routine run fill, which counts as owner-started", async () => {
+    it("lets a run of one of the owner's saved routines fill, and no other routine run", async () => {
       const w = await world({ trigger: "routine" });
       expect(w.ctx.source.ownerStartedRun).toBe(true);
+      await refused(w, /runs the user started/);
+      Object.assign(w.ctx.run, { routineId: "routine-1" });
       expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
     });
   });

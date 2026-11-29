@@ -247,11 +247,14 @@ export async function strictLoginBotAttested(
   return used === 0;
 }
 
-/** Whether this run's owner started it, as a provider fill requires (see the module comment). */
+/**
+ * Whether this run's owner started it, as a provider fill requires (see the module comment). A
+ * routine run counts only as one of the owner's saved routines, as the personal calendar counts it.
+ */
 function ownerProvenance(ctx: RunContext): boolean {
   const { run, bot, thread, source } = ctx;
   if (source.messagingChannelRun || thread.groupId || run.userId !== bot.userId) return false;
-  return source.ownerStartedRun;
+  return source.ownerStartedRun && (run.trigger !== "routine" || Boolean(run.routineId));
 }
 
 /**
