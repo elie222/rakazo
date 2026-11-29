@@ -12,6 +12,8 @@ export interface UpdaterEnvironment {
   packaged: boolean;
   version: string;
   disabled?: boolean;
+  /** An app store installed this copy and replaces it with each release. */
+  storeManaged?: boolean;
   /**
    * Reads the version of the app on disk, which another install (another account, a manual
    * download) can replace while this one runs. When set, the app installs updates just before
@@ -24,6 +26,12 @@ export interface UpdaterEnvironment {
 export const INSTALL_BEFORE_QUIT_TIMEOUT_MS = 30_000;
 
 export function updaterSupport(env: UpdaterEnvironment): { supported: boolean; reason: string } {
+  if (env.storeManaged === true) {
+    return {
+      supported: false,
+      reason: t("Updates come from the store you installed Rakazo from."),
+    };
+  }
   if (env.disabled === true) {
     return { supported: false, reason: t("Automatic updates are turned off for this install.") };
   }

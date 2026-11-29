@@ -149,6 +149,29 @@
         "AppImage"
       ]
     },
+    "snapcraft": {
+      "base": "core24",
+      "core24": {
+        "useLXD": true,
+        "confinement": "strict",
+        "grade": "stable",
+        "summary": "Persistent AI teammates that do real work",
+        "description": "Rakazo gives you AI teammates that keep working across your chats, bots and Library. Bring your own keys and model, or connect to your own server.",
+        "plugs": [
+          "home",
+          "network",
+          "audio-playback",
+          "audio-record",
+          "password-manager-service",
+          {
+            "browser-sandbox": {
+              "interface": "browser-support",
+              "allow-sandbox": true
+            }
+          }
+        ]
+      }
+    },
     "publish": [
       {
         "provider": "github",
