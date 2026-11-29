@@ -1302,8 +1302,7 @@ describe("a Rakazo bot's export", () => {
   });
 
   it("never shows a key-shaped routine name, and lists a routine with nothing to do", () => {
-    // Built from parts so no scanner mistakes this file for a leak.
-    const keyName = ["sk", "-proj-", "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zAb3dE5gH7"].join("");
+    const keyName = "Bearer fake-example-routine-token-v1";
     const routines = [
       { name: keyName, prompt: "Warn about frost.", crons: ["every dawn"], timezone: "UTC" },
       { name: "Blank", prompt: "  \n", crons: ["0 7 * * *"], timezone: "UTC" },
