@@ -7,9 +7,14 @@ import { QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { spaceQueries } from "../../lib/query/query";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import type { RoutineDraftState } from "../../lib/routines/routine-draft";
-import { draftStateFromRoutine, emptyRoutineDraftState } from "../../lib/routines/routine-draft";
+import {
+  draftStateFromRoutine,
+  emptyRoutineDraftState,
+  watchFromDraft,
+} from "../../lib/routines/routine-draft";
 import { RoutineEditor } from "./RoutineEditor";
 
 // The test alias for the macro package has no Trans, so it renders its children as the web build does.
@@ -227,4 +232,41 @@ it("offers an end date only on a repeating routine and removes it with its butto
 it("offers no end date on a routine a webhook starts", async () => {
   await render({ ...routine, webhookEnabled: true } as Routine);
   expect(host.querySelector("input[type=date]")).toBeNull();
+});
+
+it("lets the owner clear arguments saved for an MCP event that stopped accepting them", async () => {
+  const botId = routine.botId;
+  const serverId = "server-1";
+  const name = "build.completed";
+  const queries = spaceQueries(null, null).routines;
+  root.queryClient.setDefaultOptions({ queries: { staleTime: Infinity, retry: false } });
+  root.queryClient.setQueryData(queries.mcpEventServers.queryKey({ input: { botId } }), [
+    { id: serverId, name: "Build events" },
+  ]);
+  root.queryClient.setQueryData(queries.mcpEventTypes.queryKey({ input: { botId, serverId } }), [
+    { name, acceptsArguments: false, argumentNames: [], requiredArguments: [] },
+  ]);
+  await render({
+    ...routine,
+    watch: {
+      kind: "mcp",
+      everyMinutes: 5,
+      loud: false,
+      mcpEvent: { serverId, name, arguments: { project: "example" } },
+    },
+  });
+  await act(async () => button("Edit").click());
+  await act(async () => button("Advanced").click());
+  const args = host.querySelector<HTMLTextAreaElement>('textarea[id$="-args"]');
+  expect(args?.value).toBe('{"project":"example"}');
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    setValue?.call(args, "");
+    args?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(watchFromDraft(latestDraft.watch!)).toHaveProperty("watch.mcpEvent", {
+    serverId,
+    name,
+    arguments: {},
+  });
 });

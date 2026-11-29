@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
-import { sliceWellFormed } from "../primitives/utf8.js";
+import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import { modelFallbackFailure, parseModelFallbackFailure } from "../runs/run-error.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isFeedbackReceiptMessage } from "./message-text.js";

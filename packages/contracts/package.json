@@ -11,6 +11,11 @@
       "default": "./src/index.ts"
     },
     "./local-settings": "./src/clients/local-settings.js",
+    "./mcp-paths": {
+      "types": "./src/bot-access/mcp-paths.ts",
+      "development": "./src/bot-access/mcp-paths.ts",
+      "default": "./src/bot-access/mcp-paths.ts"
+    },
     "./client-build": {
       "types": "./src/clients/client-build.ts",
       "development": "./src/clients/client-build.ts",

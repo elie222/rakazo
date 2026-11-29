@@ -24,7 +24,7 @@ function allowanceDeps(input: {
     byokTier?: ByokTier | null;
     byokPriceCents?: number | null;
   };
-  hours?: Array<{ kind: string; hours: number; size?: string | null }>;
+  hours?: Array<{ kind: string; hours: number; size?: string | null; ownConnection?: boolean }>;
   sandbox?: Partial<SandboxProvider>;
   granted?: { creditCents: number; since: Date };
   extraCents?: number;
@@ -436,6 +436,19 @@ describe("computer allowance", () => {
     });
     expect((await sandboxAllowance(deps, "organization"))?.usedMicros).toBe(400_000);
   });
+
+  it("counts time on the owner's own provider account as free", async () => {
+    const { deps } = allowanceDeps({
+      billing: true,
+      mode: "byok",
+      hours: [
+        { kind: "boat", hours: 2 },
+        { kind: "boat", hours: 10, ownConnection: true },
+      ],
+      sandbox: { billsWhileRunning: () => true },
+    });
+    expect((await sandboxAllowance(deps, "organization"))?.usedMicros).toBe(400_000);
+  });
 });
 
 describe("computer allowance used up", () => {
@@ -464,6 +477,12 @@ describe("computer allowance used up", () => {
       await sandboxAllowanceUsedUp(usedUpDeps(25), { spaceId: "space", kind: "desktop" }),
     ).toBe(false);
     expect(await sandboxAllowanceUsedUp(usedUpDeps(25, null), paid)).toBe(false);
+  });
+
+  it("never stops a computer on its owner's own provider account", async () => {
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(25), { ...paid, ownConnection: true })).toBe(
+      false,
+    );
   });
 });
 

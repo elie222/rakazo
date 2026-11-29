@@ -41,8 +41,7 @@ import {
 } from "../routines/routines.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
-  isBackgroundRun,
-  isPeerRun,
+  createThreadRunClassifier,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -141,21 +140,21 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const peerRunCache = new Map<string, Promise<boolean>>();
-        const backgroundRunCache = new Map<string, Promise<boolean>>();
+        const classifyRun = createThreadRunClassifier(deps.prisma);
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
           context,
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
           async (event) => {
-            if (await isPeerRun(deps.prisma, event.runId, peerRunCache)) {
-              return shouldForwardPeerThreadEvent(event);
+            switch (await classifyRun(event.runId)) {
+              case "peer":
+                return shouldForwardPeerThreadEvent(event);
+              case "background":
+                return shouldForwardBackgroundThreadEvent(event);
+              case "ordinary":
+                return true;
             }
-            if (await isBackgroundRun(deps.prisma, event.runId, backgroundRunCache)) {
-              return shouldForwardBackgroundThreadEvent(event);
-            }
-            return true;
           },
         );
         for await (const event of events) {
