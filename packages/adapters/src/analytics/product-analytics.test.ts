@@ -96,6 +96,27 @@ describe("content-free product analytics", () => {
     expect(JSON.parse(fetch.mock.calls[1]![1].body).batch[0]).toEqual(body.batch[0]);
   });
 
+  it("sets only allowlisted person properties, on the same pseudonymous person", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null));
+    const analytics = createProductAnalytics(env, fetch)!;
+    analytics.capture("internal-user-id", { name: "signed_in" });
+    analytics.setPersonProperties("internal-user-id", { billingCustomerId: "cus_fixture" });
+    analytics.setPersonProperties("internal-user-id", {
+      billingCustomerId: "cus_fixture",
+      email: "person@example.test",
+    } as never);
+    analytics.setPersonProperties("internal-user-id", { billingCustomerId: "person@example.test" });
+    await analytics.flush();
+    const [event, set, ...rest] = JSON.parse(fetch.mock.calls[0]![1].body).batch;
+    expect(rest).toEqual([]);
+    expect(set).toMatchObject({
+      event: "$set",
+      distinct_id: event.distinct_id,
+      properties: { $set: { billingCustomerId: "cus_fixture" }, $geoip_disable: true },
+    });
+    expect(set.properties).not.toHaveProperty("$process_person_profile");
+  });
+
   it("preserves identities across capture-token rotation without exporting its server secret", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null));
     const first = createProductAnalytics(env, fetch)!;

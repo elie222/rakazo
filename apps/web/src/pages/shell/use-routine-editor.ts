@@ -23,6 +23,7 @@ import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
+  routineDefaults,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
   watchFromDraft,
@@ -281,8 +282,8 @@ export function useRoutineEditor({
                 }
                 runAt = parsed.toISOString();
               }
-              const name = routineDraft.name || t`Routine`;
-              const prompt = routineDraft.prompt || t`Check in.`;
+              const name = routineDraft.name || routineDefaults().name;
+              const prompt = routineDraft.prompt || routineDefaults().prompt;
               saved = await rpc.routines.update({
                 routineId: targetRoutine.id,
                 name,
@@ -320,8 +321,8 @@ export function useRoutineEditor({
               const createTimezone = routineDraft.timezone ?? timezone ?? localTimezone();
               saved = await rpc.routines.create({
                 botId: targetBotId,
-                name: routineDraft.name || t`Routine`,
-                prompt: routineDraft.prompt || t`Check in.`,
+                name: routineDraft.name || routineDefaults().name,
+                prompt: routineDraft.prompt || routineDefaults().prompt,
                 crons,
                 timezone: createTimezone,
                 active: routineDraft.active,

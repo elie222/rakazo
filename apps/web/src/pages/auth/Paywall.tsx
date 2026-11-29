@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BillingStatus } from "@rakazo/contracts";
+import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
 import { paymentOverdue } from "@rakazo/contracts";
 import { formatBillingPrice } from "@rakazo/i18n/billing";
 import { Button } from "@rakazo/ui-web";
@@ -15,16 +15,27 @@ export function PaywallPage({
   status,
   client,
   dismissible = false,
+  initialTier,
+  initialInterval,
 }: {
   status: BillingStatus;
   /** The space `status` was read for, so a choice bills the organization whose prices show. */
   client: RpcClient;
   /** Opened from the app rather than required, so it closes instead of logging out. */
   dismissible?: boolean;
+  initialTier?: ByokTier;
+  initialInterval?: ByokInterval;
 }) {
   // A new plan would bill beside the overdue one, so only the billing portal is offered.
   return status.funding !== undefined && !(paymentOverdue(status) && !dismissible) ? (
-    <CreditChoice status={status} client={client} dismissible={dismissible} />
+    <CreditChoice
+      key={`${initialTier ?? ""}:${initialInterval ?? ""}`}
+      status={status}
+      client={client}
+      dismissible={dismissible}
+      initialTier={initialTier}
+      initialInterval={initialInterval}
+    />
   ) : (
     <LegacyPaywallPage status={status} client={client} />
   );

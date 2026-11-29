@@ -85,6 +85,7 @@ export function AgentAccessControl({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-56">
           <DropdownMenuCheckboxItem
+            disabled={disabled}
             checked={access.allBots}
             onCheckedChange={(allBots) => onChange({ ...access, allBots })}
           >
@@ -94,6 +95,7 @@ export function AgentAccessControl({
           {bots.map((bot) => (
             <DropdownMenuCheckboxItem
               key={bot.id}
+              disabled={disabled}
               checked={chosen.includes(bot.id)}
               onCheckedChange={() => toggle(bot.id)}
             >
