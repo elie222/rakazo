@@ -185,7 +185,10 @@ export function MediaModelSettings({
             <li className={`${rowClass} ${ordered ? "ps-8" : ""}`} data-testid="model-role-default">
               {ordered ? number(0) : null}
               <RoleModelPicker
-                trigger={rolePickerTrigger(t`Same as bot’s model`)}
+                trigger={rolePickerTrigger(
+                  t`Same as bot’s model`,
+                  t`Default when supported · pick one to override`,
+                )}
                 label={t`Change ${titles[role]}`}
                 options={pickerOptions}
                 providers={[]}
