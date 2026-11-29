@@ -46,12 +46,14 @@ test "signing in opens the chats of the current Space"
   expect tree has "chat-b2"
   expect tree missing "sign-in"
 
-test "native iPhone search filters the chat list" on ios
+test "native iPhone search opens from its button and filters the chat list" on ios
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
+  expect tree missing "search"
+  tap "toggle-search"
   type "search" "Standup"
   expect tree has "chat-b2"
   expect tree missing "chat-b1"
