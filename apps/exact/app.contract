@@ -45,7 +45,7 @@ component App
   state searching = false
   // The chat a window shows in its middle pane. A phone opens a chat as a route instead.
   state picked = ""
-  // Windows share kept state, so signing out in one makes the others read the session again.
+  // Windows share kept state, so session changes in one make the others read it again.
   state sessionEpoch = 0 persist
   resource session = session() with sessionEpoch as shape Session
   resource options = signInOptions(serverText) as shape SignInOptions else empty()
@@ -69,6 +69,7 @@ component App
   action afterSignIn
     if signInError == ""
       password = ""
+      sessionEpoch = sessionEpoch + 1
   action signOut
     picked = ""
     send signedOut = signOut()
