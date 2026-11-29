@@ -99,13 +99,7 @@ async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userI
       events,
       webOrigin: env.webOrigin,
     });
-    const { pushTokens, workActivities } = await createPushDelivery({
-      prisma,
-      jobs,
-      encryptionKey: env.encryptionKey,
-      expoAccessToken: env.expoAccessToken,
-      apnsVoip: env.apnsVoip,
-    });
+    const { pushTokens, workActivities } = await createPushDelivery({ prisma, jobs, env });
     const hooks = accountDeletionHooks({
       events,
       billing:

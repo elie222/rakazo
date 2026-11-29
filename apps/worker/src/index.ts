@@ -182,10 +182,12 @@ async function main() {
   const { notifications, workActivities } = await createPushDelivery({
     prisma,
     jobs,
-    encryptionKey: env.encryptionKey,
-    expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
-    apnsVoip: apnsVoipConfig(process.env),
-    apnsDesktop: apnsDesktopConfig(process.env),
+    env: {
+      encryptionKey: env.encryptionKey,
+      expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
+      apnsVoip: apnsVoipConfig(process.env),
+      apnsDesktop: apnsDesktopConfig(process.env),
+    },
   });
   foundation.useWorkActivities(workActivities);
   const email = configuredBotEmailProvider({

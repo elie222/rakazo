@@ -158,15 +158,18 @@ export async function startServerFoundation(input: {
 export async function createPushDelivery(input: {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  encryptionKey: string;
-  expoAccessToken: string | undefined;
-  apnsVoip: ApnsVoipConfig | undefined;
-  /** Desktop alerts sign with the same team key, under the desktop app's topic. */
-  apnsDesktop?: ApnsVoipConfig;
+  env: {
+    encryptionKey: string;
+    expoAccessToken?: string;
+    apnsVoip?: ApnsVoipConfig;
+    /** Desktop alerts sign with the same team key, under the desktop app's topic. */
+    apnsDesktop?: ApnsVoipConfig;
+  };
   /** Test-only stand-in; no push provider is built beside it. */
   notifications?: NotificationProvider;
 }) {
-  const { prisma, encryptionKey, apnsVoip } = input;
+  const { prisma } = input;
+  const { encryptionKey, apnsVoip } = input.env;
   const pushTokens = new PrismaPushTokenStore(prisma, encryptionKey);
   const notifications =
     input.notifications ??
@@ -180,9 +183,9 @@ export async function createPushDelivery(input: {
           })
         )?.notificationSounds === true,
       jobs: input.jobs,
-      accessToken: input.expoAccessToken,
+      accessToken: input.env.expoAccessToken,
       voip: await createApnsVoipProvider(apnsVoip),
-      desktop: await createApnsDesktopProvider(input.apnsDesktop),
+      desktop: await createApnsDesktopProvider(input.env.apnsDesktop),
     });
   const activityPush = await createApnsActivityProvider(apnsVoip);
   const workActivities = activityPush

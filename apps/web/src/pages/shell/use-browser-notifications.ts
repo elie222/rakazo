@@ -1,6 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
 import { abortableDelay, chatSnoozed, isRetryableError, retryDelayMs } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
@@ -169,14 +170,14 @@ export function useBrowserNotifications(
     if (!push) return;
     const stopped = new AbortController();
     // First and on its own: a slow token or server must not hold up the clicked chat.
-    void push
-      .takeOpened()
-      .then((opened) => {
+    void bestEffort(
+      "open the chat a desktop notification launched",
+      push.takeOpened().then((opened) => {
         if (opened && !stopped.signal.aborted) openChatRef.current(opened);
-      })
-      .catch(() => undefined);
+      }),
+    );
     void (async () => {
-      const token = await push.token().catch(() => null);
+      const token = await bestEffort("read the desktop push token", push.token());
       for (let attempt = 0; token && !stopped.signal.aborted && attempt < 5; attempt++) {
         try {
           await rpc.notifications.registerDesktopPush({ token });
