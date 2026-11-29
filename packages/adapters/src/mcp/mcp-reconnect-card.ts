@@ -4,6 +4,7 @@ import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  otherMembersRuns,
   readMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -87,17 +88,7 @@ export async function postMcpReconnectCard(
       orderBy: { createdAt: "desc" },
       take: RECENT_MESSAGES,
     });
-    const runIds = recent.flatMap((message) => (message.runId ? [message.runId] : []));
-    const others = new Set(
-      runIds.length
-        ? (
-            await tx.run.findMany({
-              where: { id: { in: runIds }, threadId: run.threadId, userId: { not: run.userId } },
-              select: { id: true },
-            })
-          ).map((other) => other.id)
-        : [],
-    );
+    const others = await otherMembersRuns(tx, run.threadId, run.userId, recent);
     for (const message of recent) {
       if (message.runId && others.has(message.runId)) continue;
       const { blocks, intact } = readMessageBlocks(message);

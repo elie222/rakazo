@@ -190,6 +190,28 @@ describe("resolveMcpApprovalCards", () => {
     expect(tx.message.update).not.toHaveBeenCalled();
   });
 
+  it("refuses a legacy approval when a teammate's card message lost a block", async () => {
+    const blocks = [{ kind: "mcp_approval", serverId: "other-server" }, null];
+    const { deps, actor, tx } = fixture(blocks);
+    tx.message.findMany.mockResolvedValue([{ id: "card", botId: "bot", runId: "run", blocks }]);
+    tx.run.findMany.mockResolvedValue([{ id: "run", userId: "another-member" }]);
+    const assign = vi.fn();
+    await expect(
+      resolveMcpApprovalCards(
+        deps,
+        actor,
+        {
+          botId: "bot",
+          serverId: "srv-a",
+          threadId: "group-thread",
+          status: "connected",
+        },
+        assign,
+      ),
+    ).rejects.toThrow("Only the person who asked can answer this card.");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("still assigns from settings after a card was dismissed", async () => {
     const blocks = [{ kind: "mcp_approval", name: "A", serverId: "srv-a", status: "dismissed" }];
     const { deps, actor, tx } = fixture(blocks);

@@ -6,7 +6,9 @@ import {
   changeMessageBlocks,
   HOLDS_CHAT,
   IsolationError,
+  otherMembersRuns,
   personalOrOrganizationItemIn,
+  readMessageBlocks,
   storedMessageBlocks,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -139,21 +141,20 @@ async function rewriteCards(
       select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
       orderBy: { createdAt: "desc" },
     });
-    const someoneElses = options.leaveOthersCards
-      ? await askedBySomeoneElse(tx, actor, thread.id, messages)
-      : () => false;
+    const others = options.leaveOthersCards
+      ? await otherMembersRuns(tx, thread.id, actor.userId, messages)
+      : undefined;
     for (const message of messages) {
       if (message.botId && message.botId !== input.botId) continue;
-      if (someoneElses(message.runId)) {
+      const { blocks, intact } = readMessageBlocks(message);
+      if (message.runId && others?.has(message.runId)) {
         if (
-          storedMessageBlocks(message).some(
-            (block) => isApproval(block, input.serverId) && selectable(block),
-          )
+          !intact ||
+          blocks.some((block) => isApproval(block, input.serverId) && selectable(block))
         )
           othersOpenCards = true;
         continue;
       }
-      const blocks = storedMessageBlocks(message);
       const matching = blocks.filter((block): block is ApprovalBlock =>
         isApproval(block, input.serverId),
       );
@@ -186,25 +187,6 @@ async function rewriteCards(
   return { seqs, flipped, dismissed, connected, othersOpenCards };
 }
 
-/** An organization's server is shared, but a card its sign-in posted belongs to the member whose
-    run hit it: another member's decision leaves it open for them to answer and carry on. */
-async function askedBySomeoneElse(
-  tx: Prisma.TransactionClient,
-  actor: Actor,
-  threadId: string,
-  messages: { runId: string | null }[],
-): Promise<(runId: string | null) => boolean> {
-  const runIds = messages.flatMap((message) => (message.runId ? [message.runId] : []));
-  const runs = runIds.length
-    ? await tx.run.findMany({
-        where: { id: { in: runIds }, threadId },
-        select: { id: true, userId: true },
-      })
-    : [];
-  const askers = new Map(runs.map((run) => [run.id, run.userId]));
-  return (runId) => runId !== null && askers.has(runId) && askers.get(runId) !== actor.userId;
-}
-
 /** The card a decision was made on: another member's is refused, and one already answered is
     returned so a repeat changes nothing. */
 async function clickedCard(
@@ -225,8 +207,8 @@ async function clickedCard(
   const card = cards.find(isOpen) ?? cards[0];
   if (!message || !card || (message.botId && message.botId !== input.botId))
     throw new IsolationError();
-  const someoneElses = await askedBySomeoneElse(tx, actor, message.threadId, [message]);
-  if (someoneElses(message.runId)) throw new McpCardOfAnotherMemberError();
+  const others = await otherMembersRuns(tx, message.threadId, actor.userId, [message]);
+  if (message.runId && others.has(message.runId)) throw new McpCardOfAnotherMemberError();
   return { open: isOpen(card), status: card.status };
 }
 
