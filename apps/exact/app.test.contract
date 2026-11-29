@@ -925,3 +925,28 @@ test "a one-time routine offers no end date" on web, macos
   type "routine-cron-0" "0 9 * * *"
   clock data
   expect tree has "routine-ends"
+
+test "a kept session shows its saved chats before the server answers" on macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}} after 5000
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b9", "name": "Later", "preview": "", "unread": false, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T10:00:00.000Z"}]}]}} after 5000
+  reload
+  expect tree has "chat-b1"
+  expect tree missing "chat-b9"
+  expect tree missing "sign-in"
+
+test "a kept session the server refuses returns to the sign-in form"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/rpc/me" with 401 {"json": {"message": "Unauthorized"}}
+  reload
+  clock settle
+  clock data
+  expect tree has "sign-in"

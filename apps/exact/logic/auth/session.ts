@@ -78,20 +78,35 @@ async function signInWith(
 
 export const sessionSources: Pick<
   Sources,
-  "session" | "signInOptions" | "signIn" | "signInDemo" | "signOut"
+  "session" | "checkSession" | "signInOptions" | "signIn" | "signInDemo" | "signOut"
 > = {
-  // A kept token is trusted until the server refuses it, so the app opens signed in while offline.
-  session: async (_args, store, storage) => {
-    if (!store.get(KEPT.token)) return signedOut(store);
+  // A kept token is trusted until the server refuses it, so the app opens signed in, with the
+  // saved chat list, without waiting for the network. `checkSession` asks the server afterwards.
+  session: (_args, store) =>
+    store.get(KEPT.token)
+      ? { signedIn: true, server: serverBase(store), ...keptProfile(store) }
+      : signedOut(store),
+
+  checkSession: async (_args, store, storage) => {
+    const token = store.get(KEPT.token);
+    if (!token) return { changed: false };
+    const kept = keptProfile(store);
     try {
-      const { name, email } = await readProfile(store);
-      return { signedIn: true, server: serverBase(store), name, email };
+      const me = await rpc(store, "me", {}, { space: null, token });
+      // An answer about a session that has since been replaced says nothing about the new one.
+      if (store.get(KEPT.token) !== token) return { changed: false };
+      store.set(KEPT.profile, JSON.stringify({ name: me.name, email: me.email }));
+      return { changed: me.name !== kept.name || me.email !== kept.email };
     } catch (error) {
       rethrowBake(error);
-      if (!isUnauthorized(error))
-        return { signedIn: true, server: serverBase(store), ...keptProfile(store) };
+      if (!isUnauthorized(error)) {
+        reportAuthFailure("Could not check the saved session.", error);
+        return { changed: false };
+      }
+      // A refusal of a session that has since been replaced says nothing about the new one.
+      if (store.get(KEPT.token) !== token) return { changed: false };
       await forgetSession(store, storage);
-      return signedOut(store);
+      return { changed: true };
     }
   },
 

@@ -1,6 +1,6 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
-use SignInOptions from "./src/auth/shapes.contract"
+use SignInOptions, SessionCheck from "./src/auth/shapes.contract"
 use Inbox, Signals from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
@@ -79,6 +79,15 @@ component App
     send signedOut = signOut()
   action afterSignOut
     sessionEpoch = sessionEpoch + 1
+  // The server's word on a kept session, asked once it has opened: a revoked one signs out.
+  mutation checked as shape SessionCheck then afterCheck
+  task checkSession when session.signedIn and not pending(session) key=session.signedIn
+    after(1, verifySession)
+  action verifySession
+    send checked = checkSession()
+  action afterCheck
+    if match checked { case some(r) => r.changed, case none => false }
+      sessionEpoch = sessionEpoch + 1
   task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
     change(returnedToSignIn)
   action returnedToSignIn
@@ -110,7 +119,7 @@ component App
     after(2000, reopenSignals)
   action reopenSignals
     if signals.status == 401
-      refresh session
+      send checked = checkSession()
       refresh inbox
     again()
   action again
@@ -173,7 +182,7 @@ component App
       viewport-fit="cover" width="100%" height="100%" testId="home"
       for e in stack(nav) key=e.id
         if e.name == "inbox"
-          if pending(session)
+          if pending(session) and not session.signedIn
             column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
               justify-content="center"
               progress aria-label="Loading"
