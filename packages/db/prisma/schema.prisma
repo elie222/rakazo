@@ -2723,7 +2723,7 @@ model BotMcpServer {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  @@unique([botId, serverId])
+  @@unique([botId, serverId, userId])
   @@index([spaceId, userId, botId])
   @@map("bot_mcp_servers")
 }

@@ -42,6 +42,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "Connect a model in Settings before running bots.",
         values,
       });
+    case "The sign-in token expired or was revoked. Connect that model provider again.":
+      return i18n._({
+        id: "The sign-in token expired or was revoked. Connect that model provider again.",
+        message: "The sign-in token expired or was revoked. Connect that model provider again.",
+        values,
+      });
     case "Connect your own API key in Models or choose Rakazo credits in Billing.":
       return i18n._({
         id: "Connect your own API key in Models or choose Rakazo credits in Billing.",

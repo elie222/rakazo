@@ -13,6 +13,7 @@ export const iconRoles = {
   check: { lucide: "check", sf: "checkmark", exact: "checkmark" },
   close: { lucide: "x", sf: "xmark", exact: "close" },
   document: { lucide: "file-text", sf: "doc", exact: "document" },
+  download: { lucide: "download", sf: "arrow.down.to.line", exact: "download" },
   forward: { lucide: "chevron-right", sf: "chevron.right", exact: "forward-chevron" },
   more: { lucide: "ellipsis", sf: "ellipsis", exact: "more" },
   people: { lucide: "users", sf: "person.2", exact: "people" },
@@ -20,10 +21,13 @@ export const iconRoles = {
   photo: { lucide: "image", sf: "photo", exact: "photo" },
   /** No SF Symbol draws this plug, so every client draws Lucide's. */
   plug: { lucide: "plug" },
+  react: { lucide: "smile", sf: "face.smiling", exact: "emoji" },
+  reply: { lucide: "reply", sf: "arrowshape.turn.up.left", exact: "reply" },
   routine: { lucide: "clock", sf: "clock.arrow.circlepath", exact: "timer" },
   search: { lucide: "search", sf: "magnifyingglass", exact: "search" },
   send: { lucide: "arrow-up", sf: "arrow.up", exact: "send" },
   server: { lucide: "globe", sf: "globe", exact: "globe" },
+  share: { lucide: "share", sf: "square.and.arrow.up", exact: "share" },
   sparkles: { lucide: "sparkles", sf: "sparkles", exact: "sparkles" },
   stop: { lucide: "square", sf: "stop.fill", exact: "stop" },
 } as const satisfies Record<string, { lucide: string; sf?: string; exact?: string }>;
