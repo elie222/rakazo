@@ -18,7 +18,9 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    # Exact's Swift host needs Swift 6.4 and the iOS 27.1 SDK, which come with Xcode 27.1; GitHub's
+    # macos-26 image tops out at Xcode 26, and the xcode-27 image is its hosted image with Xcode 27.
+    runs-on: xcode-27
     timeout-minutes: 60
     environment: desktop-release
     steps:
@@ -32,6 +34,13 @@ jobs:
           set -euo pipefail
           [[ "$EXACT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[1-9][0-9]*$ ]]
           test "$(uname -m)" = arm64
+      - name: Use the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name "Xcode_*.app" | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcrun swift --version
       - uses: ./.github/actions/setup-workspace
         with:
           filter: "@rakazo/exact..."

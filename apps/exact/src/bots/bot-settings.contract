@@ -79,8 +79,13 @@ component BotSettings
           column gap=8
             text "Instructions" font-size="1rem" font-weight=500 margin="0 16px"
             textarea value=instructions input=editInstructions rows=9 aria-label="Instructions" padding="10px 14px"
-              box-sizing="border-box" border="1px solid input" border-radius=14 background-color="dialog"
+              box-sizing="border-box" border="1px solid input" border-radius="radius.card" background-color="dialog"
               color="foreground" testId="bot-instructions"
+          SettingsSection(title="")
+            link href=path("botRoutines", botId) display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="bot-routines"
+              text "Routines" flex=1
+              image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
           if saveError != "" and not pending(saved)
             SettingsError(message=saveError, testId="bot-error")
           row gap=8 align-items="center"

@@ -1,3 +1,4 @@
+import type { MessageReaction } from "@rakazo/contracts";
 import type { ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
   applyThreadSendReceipt,
@@ -7,12 +8,19 @@ import {
   reduceThreadSnapshot,
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
+import { MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
-import { keepPictures, upload } from "./attachments.ts";
-import { blankRow, missingPictures, rowBlock, threadView } from "./thread-rows.ts";
+import { keepFile, keepPictures, upload } from "./attachments.ts";
+import {
+  blankRow,
+  missingPictures,
+  replyTargetLabel,
+  rowBlock,
+  threadView,
+} from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store.ts";
 
@@ -49,17 +57,17 @@ async function readSnapshot(
   thread.seq += 1;
 }
 
-const rereads = new Map<OpenThread, Promise<void>>();
+const snapshotReads = new Map<OpenThread, Promise<void>>();
 
-/** Reads a stale snapshot again, once for everything that asks while it is being read. */
+/** Share the snapshot read between the transcript, stream, and picture loader. */
 async function fresh(store: Store, kind: string, id: string, thread: OpenThread): Promise<void> {
-  if (!thread.snapshot || !thread.stale) return;
-  let reread = rereads.get(thread);
-  if (!reread) {
-    reread = readSnapshot(store, kind, id, thread).finally(() => rereads.delete(thread));
-    rereads.set(thread, reread);
+  if (thread.snapshot && !thread.stale) return;
+  let pending = snapshotReads.get(thread);
+  if (!pending) {
+    pending = readSnapshot(store, kind, id, thread).finally(() => snapshotReads.delete(thread));
+    snapshotReads.set(thread, pending);
   }
-  await reread;
+  await pending;
 }
 
 const live = (thread: OpenThread) => ({
@@ -74,6 +82,8 @@ export const threadSources: Pick<
   | "threadLive"
   | "composerIdentity"
   | "sendMessage"
+  | "replyTarget"
+  | "reactToMessage"
   | "loadOlder"
   | "markRead"
   | "stopRun"
@@ -81,21 +91,26 @@ export const threadSources: Pick<
   | "retryRun"
   | "missingPictures"
   | "keptPictures"
+  | "keptFile"
 > = {
-  // Asked again whenever the stream reports a change. It reads the server only after a lifecycle
-  // event or a gap: every other answer is the snapshot the stream source read, as events patched it.
-  thread: async ([kind, id, utcOffset, _picturesKept], store) => {
+  // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
+  // patch the cached snapshot in place.
+  thread: async ([kind, id, utcOffset, botName], store) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer());
+    return threadView(thread, utcOffset, viewer(), botName);
   },
+
+  replyTarget: ([kind, id, messageId, botName]) => ({
+    label: messageId ? replyTargetLabel(openThread(kind, id), messageId, botName, viewer()) : "",
+  }),
 
   // The first ask reads the snapshot, which gives the stream its cursor; the view then asks
   // again to open the stream, which replays what followed and stays open.
   threadLive: async ([kind, id, _attempt], store) => {
     const thread = openThread(kind, id);
     if (!thread.snapshot) {
-      await readSnapshot(store, kind, id, thread);
+      await fresh(store, kind, id, thread);
       thread.endStatus = READY_TO_OPEN;
       return live(thread);
     }
@@ -146,13 +161,21 @@ export const threadSources: Pick<
   keptPictures: ([kind, id, artifactIds], store, storage) =>
     keepPictures(store, storage, kind, id, artifactIds),
 
+  keptFile: async ([kind, id, artifactId, name], store, storage) => {
+    let path = "";
+    const answer = await reply(async () => {
+      path = await keepFile(store, storage, kind, id, artifactId, name);
+    });
+    return { ...answer, path };
+  },
+
   composerIdentity: () => {
     composers += 1;
     return { id: `${Date.now().toString(36)}-${composers}-${Math.random().toString(36).slice(2)}` };
   },
 
   // The files are saved first, each as an artifact of the chat, and the message names them.
-  sendMessage: ([kind, id, text, paths, names, types, clientNonce], store, storage) =>
+  sendMessage: ([kind, id, text, paths, names, types, clientNonce, replyTo], store, storage) =>
     reply(async () => {
       const thread = openThread(kind, id);
       const artifactIds: string[] = [];
@@ -164,6 +187,7 @@ export const threadSources: Pick<
         ...threadTarget(kind, id),
         text,
         ...(artifactIds.length > 0 ? { artifactIds } : {}),
+        ...(replyTo ? { replyToMessageId: replyTo } : {}),
         clientNonce,
       });
       thread.snapshot = applyThreadSendReceipt(
@@ -183,6 +207,23 @@ export const threadSources: Pick<
       if (before == null) return;
       const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
       thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+      thread.seq += 1;
+    }),
+
+  // An emoji is a reply to the message, which every client shows as a count under it.
+  reactToMessage: ([kind, id, messageId, reaction], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      if (!(MESSAGE_REACTIONS as readonly string[]).includes(reaction))
+        throw new Refusal("That reaction is not available.");
+      await rpc(store, "threads/react", {
+        ...threadTarget(kind, id),
+        messageId,
+        reaction: reaction as MessageReaction,
+        clientNonce: `${messageId}:${reaction}:${Date.now().toString(36)}`,
+      });
+      // The reaction arrives as an event; without the stream it has to be read.
+      thread.stale = true;
       thread.seq += 1;
     }),
 

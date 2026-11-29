@@ -36,6 +36,22 @@ for desktop and fake deployments.
 The account form offers only providers that declare support for account-owned computers.
 Team Computers follow their owner's account choice; Private Computers use the deployment choice. See [Wuying setup](./wuying-computers.md) for that adapter's fields and requirements.
 
+A computer on an account's own provider connection is billed by that provider to the account.
+Its running time is still recorded, but it costs nothing against the organization's computer
+allowance.
+
+### Signing in instead of pasting keys
+
+A provider can offer OAuth sign-in for accounts. Once the deployment registers an app with that
+provider, the account form shows **Sign in to <provider>** in place of the key fields. Rakazo
+keeps the tokens encrypted, refreshes them once across all processes, and ends the sign-in at the
+provider when the account switches away from it.
+
+Boat supports this. Register an app with the redirect URI `<WEB_ORIGIN>/computers/sign-in/callback`
+(`boat app create "<name>" --redirect-uri <that URI>`), then set `BOAT_OAUTH_CLIENT_ID` and
+`BOAT_OAUTH_CLIENT_SECRET` on the API and worker. Rakazo asks only for the scopes it uses, and may
+delete only sandboxes it created.
+
 ## Choosing a provider
 
 The Electron desktop app is a client of the same API. Docker remains the default. For an app-managed local instance, the local operator can choose **Use this Mac** (macOS) or **Use this computer** (Windows/Linux). After native confirmation, an authenticated bridge sends commands from the Docker backend to Electron, where they run under your OS account. **Computer Access…** in the app menu changes the choice; **Revoke Local Computer Access** immediately disconnects active operations and revokes the saved permission. Local execution requires the desktop app to remain running. Connecting to an existing remote instance does not grant it access to your computer. Browser and mobile clients use the deployment’s configured computer; they do not expose their own host. `SANDBOX_PROVIDER=desktop` is a separate, development-only configuration for backends running directly on the intended host.

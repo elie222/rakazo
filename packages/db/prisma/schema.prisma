@@ -2221,6 +2221,8 @@ model Computer {
   diskFreeBytes           BigInt?
   /// How full the disk was when the user hid its warning; the warning returns once it is fuller.
   diskDismissedPercent    Int?
+  /// The running machine is on a provider account its owner connected, which pays for it.
+  ownConnection           Boolean                  @default(false)
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   bots                    Bot[]
@@ -2285,6 +2287,8 @@ model ComputerRun {
   /// Null for older runs or providers that do not bill by size.
   size       String?
   providerRef String?
+  /// Ran on a provider account its owner connected: counted, but free against the allowance.
+  ownConnection Boolean @default(false)
   startedAt  DateTime
   /// Null while running. When the end was not seen as it happened, this is when it was detected.
   endedAt    DateTime?
@@ -2719,7 +2723,7 @@ model BotMcpServer {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  @@unique([botId, serverId])
+  @@unique([botId, serverId, userId])
   @@index([spaceId, userId, botId])
   @@map("bot_mcp_servers")
 }

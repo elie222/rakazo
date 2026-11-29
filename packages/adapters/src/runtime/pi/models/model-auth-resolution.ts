@@ -2,6 +2,7 @@ import type { OAuthAuth, OAuthCredential } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ModelCredentialFailedState, ModelCredentialRetireReason } from "@rakazo/adapter-kit";
 import { canonicalPiProviderId } from "@rakazo/contracts";
+import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
 import {
@@ -125,9 +126,7 @@ function decodeJwtPayload(token: string): Record<string, unknown> | undefined {
 export const OAUTH_ACCOUNT_CHANGED_ERROR =
   "The ChatGPT account changed during sign-in refresh. Connect the provider again.";
 
-/** Worded so `isModelCredentialRejected` moves a run to its backup model. */
-export const OAUTH_RECONNECT_REQUIRED_ERROR =
-  "The sign-in token expired or was revoked. Connect that model provider again.";
+export const OAUTH_RECONNECT_REQUIRED_ERROR = MODEL_SIGN_IN_EXPIRED_ERROR;
 
 function nonBlankString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
