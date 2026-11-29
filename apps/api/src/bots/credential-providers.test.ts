@@ -17,8 +17,8 @@ const actor: Actor = {
   email: "user@example.test",
   isDeploymentOwner: true,
 };
-const ITEM = "bxatl15s3iofy90u07pklaqyun";
-const SITE = "https://tavor.example.test";
+const ITEM = "item0000000000000000000001";
+const SITE = "https://bank.example.test";
 const closers: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -74,7 +74,7 @@ function setup(options: { confirmed?: boolean; origins?: string } = {}) {
 
 describe("credential provider settings", () => {
   it("are hidden unless the deployment names a provider for this person", async () => {
-    const { client } = setup({ origins: "http://127.0.0.1:18184@user_b" });
+    const { client } = setup({ origins: "http://127.0.0.1:8080@user_b" });
     expect(await client.credentialProviders.logins()).toEqual([]);
     expect(await client.credentialProviders.status()).toEqual({
       available: false,
@@ -82,12 +82,12 @@ describe("credential provider settings", () => {
       connections: [],
     });
     await expect(
-      client.credentialProviders.connect({ label: "Home", origin: "http://127.0.0.1:18184" }),
+      client.credentialProviders.connect({ label: "Home", origin: "http://127.0.0.1:8080" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("connect an allowed provider, at most two, and pair it once after confirming it's you", async () => {
-    const origin = "http://127.0.0.1:18184";
+    const origin = "http://127.0.0.1:8080";
     const unconfirmed = setup({ origins: `${origin}@user_a` });
     await expect(
       unconfirmed.client.credentialProviders.connect({
@@ -130,7 +130,7 @@ describe("credential provider settings", () => {
     const catalog = [
       {
         id: ITEM,
-        title: "Tavor",
+        title: "Bank",
         urls: [`${SITE}/login`, "http://plain.example.test"],
         revision: 1,
         fields: [
@@ -139,7 +139,7 @@ describe("credential provider settings", () => {
         ],
       },
     ];
-    const listed = "http://127.0.0.1:18184";
+    const listed = "http://127.0.0.1:8080";
     const { client, db, secrets } = setup({ confirmed: true, origins: `${listed}@user_a` });
     const store = { prisma: db.prisma, secretStore: secrets };
     const connection = await client.credentialProviders.connect({ label: "Home", origin: listed });
@@ -194,8 +194,8 @@ describe("credential provider settings", () => {
     // Each item is already a login, without anyone saving it.
     const [mirrored] = await client.credentialProviders.logins();
     expect(mirrored).toMatchObject({
-      name: "tavor",
-      title: "Tavor",
+      name: "bank",
+      title: "Bank",
       site: SITE,
       itemId: ITEM,
     });

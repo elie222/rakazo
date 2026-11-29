@@ -188,7 +188,7 @@ const fields = [
 const connection = (change: Partial<CredentialProviderConnection> = {}) => ({
   id: "conn-a",
   label: "Keyring",
-  origin: "http://gateway.example.test:18184",
+  origin: "http://gateway.example.test:8080",
   paired: true,
   allowed: true,
   createdAt: stamp,
@@ -196,8 +196,8 @@ const connection = (change: Partial<CredentialProviderConnection> = {}) => ({
   items: [
     {
       id: "a".repeat(26),
-      title: "Tavor",
-      urls: ["https://tavor.example.test/login", "https://app.tavor.example.test"],
+      title: "Bank",
+      urls: ["https://bank.example.test/login", "https://app.bank.example.test"],
       fields,
       revision: 1,
     },
@@ -212,10 +212,10 @@ const connection = (change: Partial<CredentialProviderConnection> = {}) => ({
   ...change,
 });
 const login = (change: Partial<ProviderLogin> = {}): ProviderLogin => ({
-  name: "tavor",
-  title: "Tavor",
+  name: "bank",
+  title: "Bank",
   note: "",
-  site: "https://tavor.example.test",
+  site: "https://bank.example.test",
   connectionId: "conn-a",
   itemId: "a".repeat(26),
   fields,
@@ -384,17 +384,17 @@ describe("ConnectSheet", () => {
     const onConnected = vi.fn();
     await render(
       createElement(ConnectSheet, {
-        origins: ["http://gateway.example.test:18184"],
+        origins: ["http://gateway.example.test:8080"],
         onClose: vi.fn(),
         onConnected,
       }),
     );
-    expect(rows()).toEqual(["Address: http://gateway.example.test:18184"]);
+    expect(rows()).toEqual(["Address: http://gateway.example.test:8080"]);
     await type(control<HTMLInputElement>("Name"), " Keyring ");
     await press(button("Connect"));
     await sent("credentialProviders/connect", {
       label: "Keyring",
-      origin: "http://gateway.example.test:18184",
+      origin: "http://gateway.example.test:8080",
     });
     await vi.waitFor(() => expect(onConnected).toHaveBeenCalled());
   });
@@ -414,7 +414,7 @@ describe("ProviderLoginSheet", () => {
     await render(sheet(props()));
     expect(container.textContent).toContain("Login from Keyring");
     expect(rows()).toEqual([
-      "Site: tavor.example.test",
+      "Site: bank.example.test",
       "username: Visible to the bot",
       "password: Hidden from the bot",
       "Remove",
@@ -425,7 +425,7 @@ describe("ProviderLoginSheet", () => {
   it("says why a change was not saved", async () => {
     state.rpc.mockRejectedValueOnce(new Error("Pick one of the item's sites."));
     await render(sheet(props()));
-    await type(control<HTMLInputElement>("Title"), "Tavor work");
+    await type(control<HTMLInputElement>("Title"), "Bank work");
     await press(button("Save"));
     await vi.waitFor(() =>
       expect(container.textContent).toContain("Pick one of the item's sites."),
@@ -434,16 +434,16 @@ describe("ProviderLoginSheet", () => {
 
   it("saves a new title and note, never a value", async () => {
     const callbacks = props();
-    state.rpc.mockResolvedValueOnce(login({ title: "Tavor work", note: "Work" }));
+    state.rpc.mockResolvedValueOnce(login({ title: "Bank work", note: "Work" }));
     await render(sheet(callbacks));
     expect(button("Save")).toBeUndefined();
-    await type(control<HTMLInputElement>("Title"), "Tavor work");
+    await type(control<HTMLInputElement>("Title"), "Bank work");
     await type(control<HTMLInputElement>("When to use"), "Work");
     await press(button("Save"));
     await sent("credentialProviders/saveLogin", {
       scope: "account",
-      name: "tavor",
-      title: "Tavor work",
+      name: "bank",
+      title: "Bank work",
       note: "Work",
     });
     await vi.waitFor(() => expect(callbacks.onSaved).toHaveBeenCalled());
@@ -454,9 +454,9 @@ describe("ProviderLoginSheet", () => {
     state.rpc.mockResolvedValueOnce({ ok: true });
     await render(sheet(callbacks));
     await press(row("Remove"));
-    expect(state.alert.mock.lastCall![0]).toBe("Remove Tavor?");
+    expect(state.alert.mock.lastCall![0]).toBe("Remove Bank?");
     await press(alertButton("Remove").onPress);
-    await sent("vault/remove", { scope: "account", name: "tavor" });
+    await sent("vault/remove", { scope: "account", name: "bank" });
     await vi.waitFor(() => expect(callbacks.onSaved).toHaveBeenCalled());
   });
 });
@@ -464,7 +464,7 @@ describe("ProviderLoginSheet", () => {
 describe("NewProviderLoginSheet", () => {
   it("saves one of the provider's items for one of its HTTPS sites", async () => {
     const onSaved = vi.fn();
-    state.rpc.mockResolvedValueOnce(login({ name: "tavor-2" }));
+    state.rpc.mockResolvedValueOnce(login({ name: "bank-2" }));
     await render(
       createElement(NewProviderLoginSheet, {
         target: { scope: "space", spaceId: "space-b" },
@@ -478,17 +478,17 @@ describe("NewProviderLoginSheet", () => {
     expect(container.textContent).toContain("LoginLogin from Keyring");
     // An item with no HTTPS site can't be offered.
     expect([...control("Item").querySelectorAll("option")].map((node) => node.textContent)).toEqual(
-      ["Tavor"],
+      ["Bank"],
     );
-    await type(control<HTMLSelectElement>("Site"), "https://app.tavor.example.test");
+    await type(control<HTMLSelectElement>("Site"), "https://app.bank.example.test");
     await type(control<HTMLInputElement>("When to use"), "Work account");
     await press(button("Save"));
     await sent("credentialProviders/saveLogin", {
       scope: "space",
       connectionId: "conn-a",
       itemId: "a".repeat(26),
-      site: "https://app.tavor.example.test",
-      title: "Tavor",
+      site: "https://app.bank.example.test",
+      title: "Bank",
       note: "Work account",
     });
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());

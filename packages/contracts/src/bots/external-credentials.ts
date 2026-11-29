@@ -14,8 +14,8 @@ import { settingsScopeInput } from "../settings-scope.js";
 export const PROVIDER_UNREACHABLE = "PROVIDER_UNREACHABLE";
 /** Connections a person may keep at once. */
 export const CREDENTIAL_PROVIDER_LIMIT = 2;
-/** The provider's item ids. */
-export const ProviderItemId = z.string().regex(/^[a-z0-9]{26}$/);
+/** A provider's item id: opaque, in whatever form the password manager behind it uses. */
+export const ProviderItemId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** A connection id as the pairing string and the protocol carry it. */
 export const ProviderConnectionId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 

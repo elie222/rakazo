@@ -81,9 +81,9 @@ vi.mock("../runs/assembly/run-context.js", async (importOriginal) => ({
 
 const CANARY = "CANARY-unit-q7Zp2x+/=";
 const CODE = "719305";
-const USERNAME = "ronen.lab";
-const SITE = "https://tavor.example.test";
-const ITEM = "bxatl15s3iofy90u07pklaqyun";
+const USERNAME = "alex@example.test";
+const SITE = "https://bank.example.test";
+const ITEM = "item0000000000000000000001";
 const KEY = Buffer.alloc(32, 3);
 const USER = "user_a";
 const SPACE = "space-1";
@@ -168,11 +168,11 @@ async function world(options: WorldOptions = {}) {
       scope,
       destination: { name, origin: SITE, auth: { type: "login" } },
       plaintext: encodeExternalLoginReference(reference(item)),
-      title: "Tavor",
+      title: "Bank",
       credentialProvider: true,
       alsoOn: options.alsoOn,
     });
-  await saveReference("tavor");
+  await saveReference("bank");
   db.state.bot = {
     id: BOT,
     userId: USER,
@@ -237,7 +237,7 @@ async function world(options: WorldOptions = {}) {
       trigger: options.trigger ?? "user",
     },
     runId: "run-1",
-    bot: { id: BOT, userId: USER, name: "Lab bot" },
+    bot: { id: BOT, userId: USER, name: "Login bot" },
     thread: { id: "thread-1", groupId: null as string | null },
     source: {
       ownerStartedRun:
@@ -294,7 +294,7 @@ async function world(options: WorldOptions = {}) {
 
 type World = Awaited<ReturnType<typeof world>>;
 
-const signIn = (name = "tavor") => [
+const signIn = (name = "bank") => [
   { kind: "fill_secret", ref: "e1", secret: name, field: "Username" },
   { kind: "fill_secret", ref: "e2", secret: name, field: "Password" },
   { kind: "click", ref: "e3" },
@@ -372,13 +372,13 @@ describe("a provider login is read safely by every reader of saved logins", () =
   it("has no values to redact, preview or reveal, and reveal shows no provider ids", async () => {
     const w = await world();
     expect(await loadLoginPasswordRedactions(w.db.prisma, w.secretStore, w.scope)).toEqual([]);
-    const [item] = await listVaultItems(w.db.prisma, w.secretStore, w.scope, "tavor");
+    const [item] = await listVaultItems(w.db.prisma, w.secretStore, w.scope, "bank");
     expect(item?.preview).toEqual({});
     const revealed = await revealBotSecret({
       prisma: w.db.prisma,
       secretStore: w.secretStore,
       scope: w.scope,
-      name: "tavor",
+      name: "bank",
     });
     expect(revealed).toEqual({ fields: [] });
     expect(seen(revealed)).not.toContain("conn1");
@@ -420,7 +420,7 @@ describe("a provider login is read safely by every reader of saved logins", () =
         prisma: w.db.prisma,
         secretStore: w.secretStore,
         scope: w.scope,
-        destination: { name: "tavor", origin: SITE, auth: { type: "login" } },
+        destination: { name: "bank", origin: SITE, auth: { type: "login" } },
         plaintext: typed,
       }),
     ).rejects.toThrow(/^Invalid credential destination — this login fills from a credential/);
@@ -433,14 +433,14 @@ describe("a provider login is read safely by every reader of saved logins", () =
     });
     await expect(w.saveReference("typed")).rejects.toThrow(/already exists/);
     // The provider route may change its own login.
-    await expect(w.saveReference("tavor")).resolves.toBeTruthy();
+    await expect(w.saveReference("bank")).resolves.toBeTruthy();
   });
 
   it("is listed for the bot with its source and field labels", async () => {
     const w = await world();
     const [listed] = await listBotSecrets(w.db.prisma, w.secretStore, w.scope);
     expect(listed).toMatchObject({
-      name: "tavor",
+      name: "bank",
       source: "provider",
       fields: ["Username", "Password"],
     });
@@ -460,9 +460,9 @@ describe("a browser_act call that fills a provider login", () => {
     expect(w.provider.control.requests).toBe(0);
   });
 
-  it('reads the name as the fill does, so " tavor" is checked too', async () => {
+  it('reads the name as the fill does, so " bank" is checked too', async () => {
     const w = await world({ trigger: "bot_message", ownerStartedRun: false });
-    expect((await prepare(w, { actions: signIn(" tavor ") })).refusal).toEqual({
+    expect((await prepare(w, { actions: signIn(" bank ") })).refusal).toEqual({
       error: expect.stringContaining("request_takeover"),
     });
   });
@@ -479,7 +479,7 @@ describe("a browser_act call that fills a provider login", () => {
         id: "run-login-1",
         userId: USER,
         spaceId: SPACE,
-        kind: runLoginKind("run-1", "tavor"),
+        kind: runLoginKind("run-1", "bank"),
         ciphertext: stored.ciphertext,
       },
     });
@@ -490,7 +490,7 @@ describe("a browser_act call that fills a provider login", () => {
     const w = await world();
     await w.saveReference("galil", "c".repeat(26));
     expect(
-      (await prepare(w, { actions: [...signIn("tavor"), ...signIn("galil")] })).refusal,
+      (await prepare(w, { actions: [...signIn("bank"), ...signIn("galil")] })).refusal,
     ).toEqual({ error: "Fill one provider login per browser_act call." });
     await storeBotSecret({
       prisma: w.db.prisma,
@@ -513,7 +513,7 @@ describe("a browser_act call that fills a provider login", () => {
 
   it("refuses a sign-in whose button the page says completes a purchase", async () => {
     const w = await world({
-      purchase: { steps: [2], site: "tavor.example.test", label: "Pay", amount: "$5" },
+      purchase: { steps: [2], site: "bank.example.test", label: "Pay", amount: "$5" },
     });
     expect((await prepare(w, { actions: signIn() })).refusal).toEqual({
       error: expect.stringContaining("Sign in first; buy in a separate browser_act call."),
@@ -527,7 +527,7 @@ describe("a browser_act call that fills a provider login", () => {
       w,
       {
         actions: signIn(),
-        purchaseApproval: { steps: [2], site: "tavor.example.test", label: "Pay", amount: "$5" },
+        purchaseApproval: { steps: [2], site: "bank.example.test", label: "Pay", amount: "$5" },
       },
       { nextApprovedTool: "browser_act" },
     );
@@ -694,18 +694,18 @@ describe("a vault whose values are under its own key", () => {
     const w = await sealedWorld();
     await signInCall(w);
     expect(seen(w.acts)).toContain(CANARY);
-    expect((await findProviderLogin(w.store, w.scope, "tavor"))?.reference.item).toBe(ITEM);
+    expect((await findProviderLogin(w.store, w.scope, "bank"))?.reference.item).toBe(ITEM);
   });
 
   it("keeps the checks that run only before the gate", async () => {
     const w = await world({ code: false });
-    await w.saveReference("tavor2");
+    await w.saveReference("bank2");
     await sealVaultValues(w.db, w.secretStore, [w.db.prisma, w.ctx.deps.prisma]);
     const refusal = async (actions: unknown[]) => (await prepare(w, { actions })).refusal;
-    expect(await refusal([...signIn(), ...signIn("tavor2")])).toEqual({
+    expect(await refusal([...signIn(), ...signIn("bank2")])).toEqual({
       error: "Fill one provider login per browser_act call.",
     });
-    expect(await refusal([{ kind: "fill_code", ref: "e1", secret: "tavor" }])).toEqual({
+    expect(await refusal([{ kind: "fill_code", ref: "e1", secret: "bank" }])).toEqual({
       error: NO_AUTHENTICATOR_KEY,
     });
   });
@@ -757,7 +757,7 @@ describe("the fill", () => {
       secretStore: w.secretStore,
       scope: w.scope,
       runId: "run-1",
-      name: "tavor",
+      name: "bank",
       field: "Password",
     };
     expect(await resolveLoginFill(input)).toEqual({ error: PROVIDER_FILL_FAILED });
@@ -988,7 +988,7 @@ describe("review fixes", () => {
     const w = await world();
     const result = await handlerWith(w, {
       actions: signIn(),
-      purchaseApproval: { steps: [2], site: "tavor.example.test", label: "Pay", amount: "$5" },
+      purchaseApproval: { steps: [2], site: "bank.example.test", label: "Pay", amount: "$5" },
     });
     expect(seen(result)).toContain("Sign in first");
     expect(w.provider.control.requests).toBe(0);
@@ -999,7 +999,7 @@ describe("review fixes", () => {
   it("keeps only catalog items that follow the rules", () => {
     const item = {
       id: ITEM,
-      title: "Tavor",
+      title: "Bank",
       urls: [SITE],
       revision: 1,
       fields: [
@@ -1048,7 +1048,7 @@ describe("a provider login's authenticator code", () => {
     installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
   });
 
-  const withCode = (name = "tavor") => [
+  const withCode = (name = "bank") => [
     ...signIn(name).slice(0, 2),
     { kind: "fill_code", ref: "e4", secret: name },
     { kind: "click", ref: "e3" },
@@ -1057,7 +1057,7 @@ describe("a provider login's authenticator code", () => {
   it("is listed for the bot as a saved key is, never with the key", async () => {
     const w = await world({ code: true });
     const [listed] = await listBotSecrets(w.db.prisma, w.secretStore, w.scope);
-    expect(listed).toMatchObject({ name: "tavor", source: "provider", authenticatorCode: true });
+    expect(listed).toMatchObject({ name: "bank", source: "provider", authenticatorCode: true });
     const plain = await world();
     const [other] = await listBotSecrets(plain.db.prisma, plain.secretStore, plain.scope);
     expect(other).not.toHaveProperty("authenticatorCode");
@@ -1099,7 +1099,7 @@ describe("a provider login's authenticator code", () => {
     async (behavior) => {
       const w = await world({ code: true });
       w.provider.control.behavior = behavior;
-      const { result } = await signInCall(w, [{ kind: "fill_code", ref: "e4", secret: "tavor" }]);
+      const { result } = await signInCall(w, [{ kind: "fill_code", ref: "e4", secret: "bank" }]);
       expect(seen(result)).toContain(PROVIDER_FILL_FAILED);
       expect(w.acts).toEqual([]);
       expect(seen(sink.events)).not.toContain(CODE);
@@ -1109,7 +1109,7 @@ describe("a provider login's authenticator code", () => {
   it("is stopped as a saved key is, without asking the provider", async () => {
     const w = await world({ code: true });
     for (const row of w.db.vaultRows()) row.codesStoppedAt = new Date();
-    const { result } = await signInCall(w, [{ kind: "fill_code", ref: "e4", secret: "tavor" }]);
+    const { result } = await signInCall(w, [{ kind: "fill_code", ref: "e4", secret: "bank" }]);
     expect(seen(result)).toContain("saved key may be wrong");
     expect(w.provider.control.requests).toBe(0);
   });
@@ -1121,7 +1121,7 @@ describe("a provider login's authenticator code", () => {
       secretStore: w.secretStore,
       scope: w.scope,
       runId: "run-1",
-      name: "tavor",
+      name: "bank",
       field: "Authenticator code ",
       code: true as const,
     };

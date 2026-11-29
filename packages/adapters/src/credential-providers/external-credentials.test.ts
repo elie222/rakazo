@@ -57,7 +57,8 @@ type Vectors = {
   }>;
 };
 
-// The provider's own test vectors, copied as they are: both sides must agree byte for byte.
+// Made with node:crypto alone from the protocol in docs/external-credentials.md: a provider and
+// this client must both agree with them byte for byte.
 const vectors = JSON.parse(
   readFileSync(new URL("./ecp1-vectors.json", import.meta.url), "utf8"),
 ) as Vectors;
@@ -136,9 +137,9 @@ describe("credential provider protocol vectors", () => {
 describe("credential provider allowlist", () => {
   it("binds origins to the people it names", () => {
     const value =
-      "http://127.0.0.1:18184@user_a+user_b, https://shared.example.test  http://bad.example/path";
+      "http://127.0.0.1:8080@user_a+user_b, https://shared.example.test  http://bad.example/path";
     expect(credentialProviderOriginsFor("user_a", value)).toEqual([
-      "http://127.0.0.1:18184",
+      "http://127.0.0.1:8080",
       "https://shared.example.test",
     ]);
     expect(credentialProviderOriginsFor("user_c", value)).toEqual(["https://shared.example.test"]);

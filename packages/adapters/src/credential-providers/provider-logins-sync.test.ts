@@ -13,8 +13,8 @@ import {
   refreshProviderLogins,
 } from "./provider-logins-sync.js";
 
-const SITE = "https://tavor.example.test";
-const ITEM = "bxatl15s3iofy90u07pklaqyun";
+const SITE = "https://bank.example.test";
+const ITEM = "item0000000000000000000001";
 const OTHER = "c".repeat(26);
 const scope = { userId: "user_a", spaceId: "space-1" };
 const fields = [
@@ -95,22 +95,22 @@ describe("provider logins mirrored from the provider's items", () => {
     await storeBotSecret({
       ...deps,
       scope,
-      destination: { name: "tavor", origin: SITE, auth: { type: "login" } },
+      destination: { name: "bank", origin: SITE, auth: { type: "login" } },
       plaintext: encodeLoginSecret({
         fields: [{ label: "Password", value: "typed", hidden: true }],
       }),
     });
     await mirrorProviderLogins(deps, scope, "conn-1", [
-      item(ITEM, "Tavor", [`${SITE}/login`, "https://www.tavor.example.test"]),
+      item(ITEM, "Bank", [`${SITE}/login`, "https://www.bank.example.test"]),
       item(OTHER, "Plain", ["http://plain.example.test"]),
     ]);
     const after = await logins();
     expect(after).toEqual([
-      { name: "tavor", origin: SITE, title: "tavor.example.test", reference: undefined },
+      { name: "bank", origin: SITE, title: "bank.example.test", reference: undefined },
       {
-        name: "tavor-2",
+        name: "bank-2",
         origin: SITE,
-        title: "Tavor",
+        title: "Bank",
         reference: {
           v: 1,
           connection: "conn-1",
@@ -124,7 +124,7 @@ describe("provider logins mirrored from the provider's items", () => {
 
   it("change nothing when the items did not change", async () => {
     const { db, deps } = setup();
-    const items = [item(ITEM, "Tavor", [SITE])];
+    const items = [item(ITEM, "Bank", [SITE])];
     await mirrorProviderLogins(deps, scope, "conn-1", items);
     const saved = db.vaultRows().map((row) => ({ ...row }));
     await mirrorProviderLogins(deps, scope, "conn-1", items);
@@ -133,7 +133,7 @@ describe("provider logins mirrored from the provider's items", () => {
 
   it("tell the person's open vaults to read again only when a login changed", async () => {
     const { deps, publishSpaceChange } = setup();
-    const items = [item(ITEM, "Tavor", [SITE])];
+    const items = [item(ITEM, "Bank", [SITE])];
     await mirrorProviderLogins(deps, scope, "conn-1", items);
     expect(publishSpaceChange.mock.calls).toEqual([[`vault:${scope.userId}`, "vault"]]);
     await mirrorProviderLogins(deps, scope, "conn-1", items);
@@ -150,16 +150,16 @@ describe("provider logins mirrored from the provider's items", () => {
         item: ITEM,
         fields: [{ label: "password", hidden: true }],
       },
-      "My Tavor",
+      "My Bank",
     );
     await mirrorProviderLogins(deps, scope, "conn-1", [
-      { ...item(ITEM, "Tavor", [SITE]), code: true },
+      { ...item(ITEM, "Bank", [SITE]), code: true },
     ]);
     expect(await logins()).toEqual([
       {
         name: "mine",
         origin: SITE,
-        title: "My Tavor",
+        title: "My Bank",
         reference: {
           v: 1,
           connection: "conn-1",
@@ -173,7 +173,7 @@ describe("provider logins mirrored from the provider's items", () => {
 
   it("go with their item, while a login a person saved stays", async () => {
     const { deps, logins, saveProviderLogin } = setup();
-    await mirrorProviderLogins(deps, scope, "conn-1", [item(ITEM, "Tavor", [SITE])]);
+    await mirrorProviderLogins(deps, scope, "conn-1", [item(ITEM, "Bank", [SITE])]);
     const mine = {
       v: 1 as const,
       connection: "conn-1",
@@ -187,9 +187,9 @@ describe("provider logins mirrored from the provider's items", () => {
 
   it("leave another connection's logins alone", async () => {
     const { deps, logins } = setup();
-    await mirrorProviderLogins(deps, scope, "conn-1", [item(ITEM, "Tavor", [SITE])]);
+    await mirrorProviderLogins(deps, scope, "conn-1", [item(ITEM, "Bank", [SITE])]);
     await mirrorProviderLogins(deps, scope, "conn-2", []);
-    expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
+    expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
   });
 });
 
@@ -197,10 +197,10 @@ describe("refreshing provider logins before a list", () => {
   it("asks the provider when its list is stale, and keeps the saved list when it fails", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { deps, logins } = setup();
-    const { provider } = await connected(deps, [item(ITEM, "Tavor", [SITE])]);
+    const { provider } = await connected(deps, [item(ITEM, "Bank", [SITE])]);
     await refreshProviderLogins(deps, scope);
     expect(provider.control.requests).toBe(1);
-    expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
+    expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
     // Current: not asked again.
     await refreshProviderLogins(deps, scope);
     expect(provider.control.requests).toBe(1);
@@ -208,7 +208,7 @@ describe("refreshing provider logins before a list", () => {
     provider.control.behavior = "unavailable";
     await refreshProviderLogins(deps, scope);
     expect(provider.control.requests).toBe(2);
-    expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
+    expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
     // A provider that just failed is not asked on every read, by any process.
     vi.resetModules();
     const another = await import("./provider-logins-sync.js");
@@ -220,12 +220,12 @@ describe("refreshing provider logins before a list", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { deps, logins } = setup();
     const { id, provider } = await connected(deps, []);
-    await mirrorProviderLogins(deps, scope, id, [item(ITEM, "Tavor", [SITE])]);
+    await mirrorProviderLogins(deps, scope, id, [item(ITEM, "Bank", [SITE])]);
     provider.control.behavior = "unavailable";
     await refreshProviderLogins(deps, scope);
     await refreshProviderLogins(deps, scope);
     expect(provider.control.requests).toBe(1);
-    expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
+    expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
   });
 
   it("tells the person's open vaults to read again once the provider's list is saved", async () => {
@@ -238,20 +238,20 @@ describe("refreshing provider logins before a list", () => {
 
   it("asks once for reads at the same time", async () => {
     const { deps, logins } = setup();
-    const { provider } = await connected(deps, [item(ITEM, "Tavor", [SITE])]);
+    const { provider } = await connected(deps, [item(ITEM, "Bank", [SITE])]);
     await Promise.all([refreshProviderLogins(deps, scope), refreshProviderLogins(deps, scope)]);
     expect(provider.control.requests).toBe(1);
-    expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
+    expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
   });
 
   it("doesn't ask a provider for a bot that is not a login bot, but mirrors its saved list", async () => {
     const { deps, logins } = setup();
     const { id, provider } = await connected(deps, []);
-    await saveCatalog(deps, scope, id, [item(ITEM, "Tavor", [SITE])]);
+    await saveCatalog(deps, scope, id, [item(ITEM, "Bank", [SITE])]);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + PROVIDER_CATALOG_FRESH_MS);
     await refreshProviderLogins(deps, scope, { botId: "bot-1" });
     expect(provider.control.requests).toBe(0);
-    expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
+    expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
   });
 });

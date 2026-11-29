@@ -275,10 +275,10 @@ vi.mock("../../components/vault/vault-item-editor", () => ({
 
 const stamp = "2026-01-01T00:00:00.000Z";
 const credential = (change: Partial<Credential>): Credential => ({
-  name: "tavor",
-  origin: "https://tavor.example.test",
+  name: "bank",
+  origin: "https://bank.example.test",
   auth: { type: "login" },
-  title: "Tavor",
+  title: "Bank",
   note: "",
   createdAt: stamp,
   updatedAt: stamp,
@@ -296,12 +296,12 @@ const fields = [
 ];
 const status = {
   available: true,
-  origins: ["http://gateway.example.test:18184"],
+  origins: ["http://gateway.example.test:8080"],
   connections: [
     {
       id: "conn-a",
       label: "Keyring",
-      origin: "http://gateway.example.test:18184",
+      origin: "http://gateway.example.test:8080",
       paired: true,
       allowed: true,
       createdAt: stamp,
@@ -311,10 +311,10 @@ const status = {
   ],
 };
 const providerLogin = {
-  name: "tavor",
-  title: "Tavor",
+  name: "bank",
+  title: "Bank",
   note: "",
-  site: "https://tavor.example.test",
+  site: "https://bank.example.test",
   connectionId: "conn-a",
   itemId: "a".repeat(26),
   fields,
@@ -376,15 +376,15 @@ it("says which provider a login fills from in the list", async () => {
     { scope: "account" },
     expect.anything(),
   );
-  expect(rows()).toContain("Tavor: tavor.example.test [Keyring]");
+  expect(rows()).toContain("Bank: bank.example.test [Keyring]");
   expect(rows()).toContain("github.com: octo@example.com");
 });
 
 it("opens a provider login in its own sheet, and a typed login in the usual one", async () => {
   await render();
-  await act(async () => row("Tavor").click());
-  expect(dialog("Provider login tavor")).not.toBeNull();
-  expect(dialog("Detail tavor")).toBeNull();
+  await act(async () => row("Bank").click());
+  expect(dialog("Provider login bank")).not.toBeNull();
+  expect(dialog("Detail bank")).toBeNull();
   expect(state.rpc).not.toHaveBeenCalledWith("vault/reveal", expect.anything());
   await act(async () => row("github.com").click());
   expect(dialog("Detail github")).not.toBeNull();
@@ -392,8 +392,8 @@ it("opens a provider login in its own sheet, and a typed login in the usual one"
 
 it("edits a provider login from its row menu in its own sheet, never revealing it", async () => {
   await render();
-  await act(async () => button("Edit", menu("Tavor"))!.click());
-  expect(dialog("Provider login tavor")).not.toBeNull();
+  await act(async () => button("Edit", menu("Bank"))!.click());
+  expect(dialog("Provider login bank")).not.toBeNull();
   expect(container.querySelector('dialog[aria-label^="Edit login"]')).toBeNull();
   expect(state.rpc).not.toHaveBeenCalledWith("vault/reveal", expect.anything());
 });
@@ -465,9 +465,9 @@ it("shows nothing of providers where the deployment names none", async () => {
   });
   await render();
   expect(state.rpc).not.toHaveBeenCalledWith("credentialProviders/logins", expect.anything());
-  expect(rows()).toEqual(["Tavor: tavor.example.test", "github.com: octo@example.com"]);
-  await act(async () => row("Tavor").click());
-  expect(dialog("Detail tavor")).not.toBeNull();
+  expect(rows()).toEqual(["Bank: bank.example.test", "github.com: octo@example.com"]);
+  await act(async () => row("Bank").click());
+  expect(dialog("Detail bank")).not.toBeNull();
   expect([...menu("New item").querySelectorAll("button")].map((node) => node.textContent)).toEqual([
     "Login",
     "Card",
@@ -491,15 +491,15 @@ it("opens no login while provider logins are still being read", async () => {
     throw new Error(`Unexpected RPC: ${proc}`);
   });
   await render();
-  await act(async () => row("Tavor").click());
+  await act(async () => row("Bank").click());
   await act(async () => row("github.com").click());
   expect(container.querySelector("dialog")).toBeNull();
   expect(state.rpc).not.toHaveBeenCalledWith("vault/reveal", expect.anything());
   await act(async () => answer.resolve([providerLogin]));
   await act(flush);
-  await act(async () => row("Tavor").click());
+  await act(async () => row("Bank").click());
   await render();
-  expect(dialog("Provider login tavor")).not.toBeNull();
+  expect(dialog("Provider login bank")).not.toBeNull();
 });
 
 it("says when provider logins can't be read, opens no login, and reads them again", async () => {
@@ -527,7 +527,7 @@ it("says when provider logins can't be read, opens no login, and reads them agai
   )!;
   await act(async () => retry.onPress!());
   await render();
-  await act(async () => row("Tavor").click());
+  await act(async () => row("Bank").click());
   await render();
-  expect(dialog("Provider login tavor")).not.toBeNull();
+  expect(dialog("Provider login bank")).not.toBeNull();
 });

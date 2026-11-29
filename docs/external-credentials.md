@@ -18,7 +18,7 @@ commas or spaces; each is an origin (`http://` or `https://`, no path), optional
 people with `@userId+userId`:
 
 ```
-RAKAZO_CREDENTIAL_PROVIDER_ORIGINS=http://host.docker.internal:18184@user-id-1
+RAKAZO_CREDENTIAL_PROVIDER_ORIGINS=http://host.docker.internal:8080@user-id-1
 ```
 
 Unset or empty hides the feature. People see it only when an entry names them (or names no one).
@@ -155,7 +155,8 @@ waits at most 10 seconds.
 
 - `GET /v1/catalog`: payload
   `{"items":[{"id","title","urls","fields":[{"label","hidden"}],"revision","code"?}]}`, with
-  `code: true` when the provider makes the item's authenticator codes. At most 500 items.
+  `code: true` when the provider makes the item's authenticator codes. At most 500 items. An item
+  id is opaque to the client: 1 to 128 letters, digits, `_` or `-`, in the provider's own form.
 - `POST /v1/fill` with `{"requestId","userId","botId","runId","itemId","origin"}`: payload
   `{"fields":[{"label","value","hidden"}],"itemId","origin","requestId"}`. The client types nothing
   unless the item, site and request match and the labels and hidden flags are exactly the saved

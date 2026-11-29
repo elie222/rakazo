@@ -64,8 +64,8 @@ vi.mock("../../lib/copy-text", () => ({
 
 import { CredentialProvidersSection } from "./CredentialProvidersSection";
 
-const ORIGIN = "http://gateway.example.test:18184";
-const OTHER = "http://gateway-2.example.test:18184";
+const ORIGIN = "http://gateway.example.test:8080";
+const OTHER = "http://gateway-2.example.test:8080";
 const PAIRING = "ecp1.conn-b.user-1.FAKE-PAIRING-KEY-SENTINEL";
 const connection = (change: Partial<CredentialProviderConnection> = {}) => ({
   id: "conn-a",

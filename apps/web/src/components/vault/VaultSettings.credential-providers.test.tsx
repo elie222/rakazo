@@ -60,8 +60,8 @@ vi.mock("@lingui/react/macro", () => {
 import { VaultSettings } from "./VaultSettings";
 
 const stamp = "2026-09-01T00:00:00.000Z";
-const ORIGIN = "http://gateway.example.test:18184";
-const TAVOR_ITEM = "a".repeat(26);
+const ORIGIN = "http://gateway.example.test:8080";
+const BANK_ITEM = "a".repeat(26);
 const HTTP_ONLY_ITEM = "b".repeat(26);
 const fields = [
   { label: "username", hidden: false },
@@ -81,9 +81,9 @@ const status = (): CredentialProvidersStatus => ({
       syncedAt: stamp,
       items: [
         {
-          id: TAVOR_ITEM,
-          title: "Tavor",
-          urls: ["https://tavor.example.test/login", "http://tavor.example.test"],
+          id: BANK_ITEM,
+          title: "Bank",
+          urls: ["https://bank.example.test/login", "http://bank.example.test"],
           fields,
           revision: 1,
         },
@@ -99,21 +99,21 @@ const status = (): CredentialProvidersStatus => ({
   ],
 });
 const login = (change: Partial<ProviderLogin> = {}): ProviderLogin => ({
-  name: "tavor",
-  title: "Tavor",
+  name: "bank",
+  title: "Bank",
   note: "",
-  site: "https://tavor.example.test",
+  site: "https://bank.example.test",
   connectionId: "conn-a",
-  itemId: TAVOR_ITEM,
+  itemId: BANK_ITEM,
   fields,
   updatedAt: stamp,
   ...change,
 });
 const rows: BotSecretMetadata[] = [
   {
-    name: "tavor",
-    title: "Tavor",
-    origin: "https://tavor.example.test",
+    name: "bank",
+    title: "Bank",
+    origin: "https://bank.example.test",
     auth: { type: "login" },
     note: "",
     createdAt: stamp,
@@ -241,14 +241,14 @@ describe("VaultSettings with a credential provider", () => {
 
   it("says which provider a login fills from in the list", async () => {
     await render();
-    expect(rowNamed("tavor").textContent).toContain("Login from Keyring");
+    expect(rowNamed("bank").textContent).toContain("Login from Keyring");
     expect(rowNamed("github").textContent).not.toContain("Login from");
     expect(credentialProviders.logins).toHaveBeenCalledWith({ scope: "account" });
   });
 
   it("opens a provider login on its own page, with no Show and no values", async () => {
     await render();
-    await click(rowNamed("tavor"));
+    await click(rowNamed("bank"));
     expect(find("vault-item-detail")).toBeNull();
     expect(find("vault-provider-login")?.textContent).toContain("Login from Keyring");
     expect(find("vault-item-show")).toBeNull();
@@ -277,7 +277,7 @@ describe("VaultSettings with a credential provider", () => {
     const answer = deferred<ProviderLogin[]>();
     credentialProviders.logins.mockReturnValueOnce(answer.promise);
     await render();
-    await click(rowNamed("tavor"));
+    await click(rowNamed("bank"));
     expect(find("vault-item-detail")).toBeNull();
     expect(find("vault-item-show")).toBeNull();
     expect(find("vault-provider-pending")?.textContent).toContain("Loading…");
@@ -307,28 +307,28 @@ describe("VaultSettings with a credential provider", () => {
   });
 
   it("renames a provider login without touching what it fills", async () => {
-    credentialProviders.saveLogin.mockResolvedValueOnce(login({ title: "Tavor work" }));
+    credentialProviders.saveLogin.mockResolvedValueOnce(login({ title: "Bank work" }));
     await render();
-    await click(rowNamed("tavor"));
+    await click(rowNamed("bank"));
     await click("vault-item-edit");
-    await type(field("Name") as HTMLInputElement, "Tavor work");
+    await type(field("Name") as HTMLInputElement, "Bank work");
     const reads = vault.list.mock.calls.length;
     await click("vault-provider-login-save");
     expect(credentialProviders.saveLogin).toHaveBeenCalledWith({
       scope: "account",
-      name: "tavor",
-      title: "Tavor work",
+      name: "bank",
+      title: "Bank work",
       note: "",
     });
     expect(vault.put).not.toHaveBeenCalled();
     expect(vault.list.mock.calls.length).toBeGreaterThan(reads);
-    expect(find("vault-provider-login")?.textContent).toContain("Tavor work");
+    expect(find("vault-provider-login")?.textContent).toContain("Bank work");
   });
 
   it("shows why a provider login was not saved", async () => {
     credentialProviders.saveLogin.mockRejectedValueOnce(new Error("Pick one of the item's sites."));
     await render();
-    await click(rowNamed("tavor"));
+    await click(rowNamed("bank"));
     await click("vault-item-edit");
     await click("vault-provider-login-save");
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
@@ -338,15 +338,15 @@ describe("VaultSettings with a credential provider", () => {
 
   it("removes a provider login like any other item", async () => {
     await render();
-    await click(rowNamed("tavor"));
+    await click(rowNamed("bank"));
     await click("vault-item-remove");
     await click("vault-item-remove-confirm");
-    expect(vault.remove).toHaveBeenCalledWith({ scope: "account", name: "tavor" });
+    expect(vault.remove).toHaveBeenCalledWith({ scope: "account", name: "bank" });
     expect(find("vault-provider-login")).toBeNull();
   });
 
   it("adds a login from one of a provider's items and its HTTPS site", async () => {
-    credentialProviders.saveLogin.mockResolvedValueOnce(login({ name: "tavor-2" }));
+    credentialProviders.saveLogin.mockResolvedValueOnce(login({ name: "bank-2" }));
     await render();
     await click("vault-new");
     const item = find("vault-new-provider-login");
@@ -354,9 +354,9 @@ describe("VaultSettings with a credential provider", () => {
     await click(item!);
     expect(find("vault-provider-login-new")?.textContent).toContain("Login from Keyring");
     // An item with no HTTPS site can't be offered.
-    expect(await optionsOf(field("Item"))).toEqual(["Tavor"]);
+    expect(await optionsOf(field("Item"))).toEqual(["Bank"]);
     // One site, so the dropdown shows it and is disabled.
-    expect(field("Site").textContent).toContain("https://tavor.example.test");
+    expect(field("Site").textContent).toContain("https://bank.example.test");
     await click(button("Add a note"));
     await type(field("When to use") as HTMLInputElement, "Work account");
     const reads = vault.list.mock.calls.length;
@@ -364,10 +364,10 @@ describe("VaultSettings with a credential provider", () => {
     expect(credentialProviders.saveLogin).toHaveBeenCalledWith({
       scope: "account",
       connectionId: "conn-a",
-      itemId: TAVOR_ITEM,
-      site: "https://tavor.example.test",
+      itemId: BANK_ITEM,
+      site: "https://bank.example.test",
       // An empty name saves the item's title, which the field shows.
-      title: "Tavor",
+      title: "Bank",
       note: "Work account",
     });
     expect(vault.list.mock.calls.length).toBeGreaterThan(reads);

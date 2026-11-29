@@ -9,7 +9,7 @@ import {
 const reference = {
   v: 1 as const,
   connection: "conn1",
-  item: "bxatl15s3iofy90u07pklaqyun",
+  item: "item0000000000000000000001",
   fields: [
     { label: "Username", hidden: false },
     { label: "Password", hidden: true },
@@ -35,8 +35,12 @@ describe("a saved login that refers to a credential provider", () => {
 
   it("parses only well-formed references", () => {
     expect(parseExternalLoginReference(encodeExternalLoginReference(reference))).toEqual(reference);
+    // Item ids are opaque, in the provider's own form.
+    const guid = { ...reference, item: "3F2504E0-4F89-11D3-9A0C-0305E82C3301" };
+    expect(parseExternalLoginReference(encodeExternalLoginReference(guid))).toEqual(guid);
     for (const bad of [
-      { ...reference, item: "short" },
+      { ...reference, item: "with\nnewline" },
+      { ...reference, item: "x".repeat(129) },
       { ...reference, connection: "has.dot" },
       { ...reference, fields: [] },
       {

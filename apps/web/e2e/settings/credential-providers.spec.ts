@@ -8,7 +8,7 @@ import {
 } from "../helpers/helpers";
 
 // This server names no credential provider, so the settings reads answer as one that does.
-const ORIGIN = "http://gateway.example.test:18184";
+const ORIGIN = "http://gateway.example.test:8080";
 const syncedAt = new Date(Date.now() - 5 * 60_000).toISOString();
 const status = {
   available: true,
@@ -25,8 +25,8 @@ const status = {
       items: [
         {
           id: "a".repeat(26),
-          title: "Tavor",
-          urls: ["https://tavor.example.test/login", "https://app.tavor.example.test"],
+          title: "Bank",
+          urls: ["https://bank.example.test/login", "https://app.bank.example.test"],
           fields: [
             { label: "Username", hidden: false },
             { label: "Password", hidden: true },
@@ -60,7 +60,7 @@ test("shows a connected credential provider in the vault and offers a login from
   await page.getByTestId("vault-new-provider-login").click();
   const form = vault.getByTestId("vault-provider-login-new");
   await expect(form).toBeVisible();
-  await expect(form.getByTestId("vault-provider-item")).toContainText("Tavor");
-  await expect(form.getByTestId("vault-provider-site")).toContainText("https://tavor.example.test");
+  await expect(form.getByTestId("vault-provider-item")).toContainText("Bank");
+  await expect(form.getByTestId("vault-provider-site")).toContainText("https://bank.example.test");
   await captureScreenshot(page, testInfo, "vault-provider-login-new");
 });
