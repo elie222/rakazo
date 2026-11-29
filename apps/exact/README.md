@@ -1,7 +1,8 @@
-# Rakazo on Exact
+# Rakazo on Exact (alpha)
 
-A Rakazo client written with [Exact](https://github.com/expo/exact): one source that builds a
-native iOS app, a native macOS app and a web app. It talks to the same API as the other clients.
+An alpha Rakazo client built with [Exact](https://github.com/expo/exact), a Rust-based framework.
+One source builds a native iOS app, a native macOS app and a web app. It talks to the same API as
+the other clients.
 
 This is a first version. It covers the core: sign in to a server, the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message, stopping a run, creating a
@@ -56,19 +57,49 @@ Exact reads a package's types only from `.d.ts` files, and those packages export
 To share more of core, export it from one of those entries, or add an entry to
 `tools/sync-shared.mjs`, `tools/shared.tsconfig.json` and `tsconfig.json`.
 
-## Run it
+## Run the macOS alpha
 
-Exact has no packaged release yet. It runs from a checkout of its repository, with Bun 1.4.2 and
-Rust. Clone it, run `bun scripts/exact.mjs setup` there once, then point this app at it:
+Use an Apple silicon Mac with Xcode, Rust and Bun 1.4.2. See the
+[Exact prerequisites](https://github.com/expo/exact/blob/1d0eb53700fa3e540574761bd2b278408d02f3e6/README.md#quick-start)
+for the SDKs and toolchain. The local demo API also needs Docker and Rakazo's Node and pnpm
+toolchain.
+
+Set up Exact once. Use the tested revision below, since Exact is still changing quickly.
 
 ```sh
-export EXACT=/path/to/exact
+git clone https://github.com/expo/exact.git
+cd exact
+git checkout 1d0eb53700fa3e540574761bd2b278408d02f3e6
+bun scripts/exact.mjs setup
+```
+
+From the Rakazo repository root, start the demo API and leave it running:
+
+```sh
+pnpm install
+pnpm db:generate
+apps/exact/tools/dev-backend.sh --connectors
+```
+
+In a second terminal, from the Rakazo repository root:
+
+```sh
+cd apps/exact
+export EXACT=/absolute/path/to/exact
 bun run shared
-tools/dev-backend.sh            # a throwaway API on port 3140 with scripted bots and a demo account
-                                # (--connectors adds offline app connectors for Connect apps)
-echo RAKAZO_API_URL=http://127.0.0.1:3140 > .env.local
+printf '%s\n' 'RAKAZO_API_URL=http://127.0.0.1:3140' > .env.local
+EXACT_IDENTITY=- bun exact.mjs mac --run
+```
+
+In the app, choose **Sign in with demo account**. The demo uses scripted bot replies and offline app
+connectors, so you can try chat and Connect apps without a model key or third-party account.
+
+## Run the other hosts
+
+From `apps/exact`, with the same Exact checkout and demo API:
+
+```sh
 bun exact.mjs ios --run         # the iOS Simulator
-bun exact.mjs mac --run         # macOS. EXACT_IDENTITY=- signs ad hoc
 bun exact.mjs web --port 8765   # the web. The dev backend trusts this port
 bun exact.mjs test web          # or test macos, test ios
 bun run build && bun run start  # the web app built once, then served as a static host would

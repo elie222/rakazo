@@ -32,6 +32,11 @@ whether notes are sent and whether to keep a diary; under `never`, skip all of t
 
 ## This app
 
+This is the Rust-based Exact alpha for macOS, iOS and web. Keep alpha setup in this folder and use
+the shared Rakazo API. Use the Exact revision documented in `README.md` for verification. When
+updating that revision, verify the three supported hosts before changing the documented pin.
+Only distribute a build or submit feedback to Exact when the user asks.
+
 Read `README.md` for the layout and its rules, and follow them: screens in `src/<feature>/`, their
 shapes beside them, their data in `logic/<feature>/`, shared controls in `src/ui/`, and
 `app.contract` as the navigation shell. Reuse `@rakazo/contracts` types and the `@rakazo/core`
