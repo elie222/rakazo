@@ -9,8 +9,8 @@ import { dateLocaleForUi } from "../../lib/i18n/i18n";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
 /**
- * Bot settings → Make this a login bot: the only kind of bot a credential provider fills on
- * while its strict fills are on. Shown only where the deployment names a provider for this person.
+ * Bot settings → Make this a login bot: the only kind of bot a credential provider fills on.
+ * Shown only where the deployment names a provider for this person.
  */
 export function LoginBotGroup({ botId }: { botId: string }) {
   const { t } = useLingui();

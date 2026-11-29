@@ -14,7 +14,6 @@ import {
   Input,
   OptionSelect,
   SectionHeading,
-  Switch,
 } from "@rakazo/ui-web";
 import { Check, Copy, MoreHorizontal, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -87,13 +86,6 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
       }
     });
 
-  const setStrict = (connection: CredentialProviderConnection, strict: boolean) =>
-    void act(async () => {
-      const change = () =>
-        rpc.credentialProviders.setStrict({ connectionId: connection.id, strict });
-      await cache.connection(await (strict ? change() : withIdentityConfirmation(change)));
-    });
-
   async function disconnect(connection: CredentialProviderConnection) {
     const done = await act(async () => {
       await rpc.credentialProviders.disconnect({ connectionId: connection.id });
@@ -150,7 +142,6 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
           onPair={() => pair(connection)}
           onPairingDone={() => setPairing(null)}
           onRefresh={() => refreshItems(connection)}
-          onStrict={(strict) => setStrict(connection, strict)}
           onDisconnect={() => {
             setError(null);
             setDisconnecting(connection);
@@ -252,7 +243,6 @@ function ConnectionCard({
   onPair,
   onPairingDone,
   onRefresh,
-  onStrict,
   onDisconnect,
 }: {
   connection: CredentialProviderConnection;
@@ -261,11 +251,9 @@ function ConnectionCard({
   onPair: () => void;
   onPairingDone: () => void;
   onRefresh: () => void;
-  onStrict: (strict: boolean) => void;
   onDisconnect: () => void;
 }) {
   const { t } = useLingui();
-  const ids = useId();
   const synced = connection.syncedAt ? formatRelativeTime(connection.syncedAt) : null;
   const state = !connection.allowed
     ? t`Not available here`
@@ -342,19 +330,6 @@ function ConnectionCard({
         </DropdownMenu>
       </div>
       {pairing ? <PairingString text={pairing} onDone={onPairingDone} /> : null}
-      <div className="flex min-h-11 items-center justify-between gap-3 border-t border-border px-3.5 py-2">
-        <label htmlFor={`${ids}-strict`} className="text-body text-foreground">
-          <Trans>Only fill on login bots</Trans>
-        </label>
-        <Switch
-          id={`${ids}-strict`}
-          data-testid="credential-provider-strict"
-          size="sm"
-          checked={connection.strict}
-          disabled={busy}
-          onCheckedChange={onStrict}
-        />
-      </div>
     </div>
   );
 }

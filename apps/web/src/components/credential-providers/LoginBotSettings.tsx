@@ -7,8 +7,8 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { useCredentialProviders, useLoginBot, useProviderCache } from "./queries";
 
 /**
- * Bot settings → Make this a login bot: the only kind of bot a credential provider fills on
- * while its strict fills are on. Shown only where the deployment names a provider for this person.
+ * Bot settings → Make this a login bot: the only kind of bot a credential provider fills on.
+ * Shown only where the deployment names a provider for this person.
  */
 export function LoginBotSettings({ botId }: { botId: string }) {
   const { t, i18n } = useLingui();

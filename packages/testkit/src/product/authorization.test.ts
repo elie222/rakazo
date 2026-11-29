@@ -730,7 +730,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["credentialProviders/connect"],
       ["credentialProviders/createPairing"],
       ["credentialProviders/sync"],
-      ["credentialProviders/setStrict"],
       ["credentialProviders/disconnect"],
       ["credentialProviders/logins"],
       ["credentialProviders/saveLogin"],

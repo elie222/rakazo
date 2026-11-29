@@ -84,7 +84,6 @@ async function connected(deps: ReturnType<typeof setup>["deps"], catalog: Provid
     label: "Home",
     origin: provider.origin,
     createdAt: new Date().toISOString(),
-    strict: true,
     key: key.toString("base64url"),
   });
   return { id, provider };
@@ -245,7 +244,7 @@ describe("refreshing provider logins before a list", () => {
     expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
   });
 
-  it("doesn't ask a strict provider for a bot that is not a login bot, but mirrors its saved list", async () => {
+  it("doesn't ask a provider for a bot that is not a login bot, but mirrors its saved list", async () => {
     const { deps, logins } = setup();
     const { id, provider } = await connected(deps, []);
     await saveCatalog(deps, scope, id, [item(ITEM, "Tavor", [SITE])]);

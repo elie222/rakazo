@@ -53,14 +53,6 @@ export function isExternalLoginValue(value: unknown): boolean {
   return typeof value === "object" && value !== null && "external" in value;
 }
 
-/** References saved before the per-login "fill without asking" switch was removed still carry it. */
-function withoutRetiredFields(external: unknown): unknown {
-  if (typeof external !== "object" || external === null || !("fillWithoutAsking" in external))
-    return external;
-  const { fillWithoutAsking: _retired, ...rest } = external;
-  return rest;
-}
-
 /** The reference a stored login value holds, or undefined for any other value. */
 export function parseExternalLoginReference(plaintext: string): ExternalLoginReference | undefined {
   let parsed: unknown;
@@ -70,9 +62,7 @@ export function parseExternalLoginReference(plaintext: string): ExternalLoginRef
     return undefined;
   }
   if (!isExternalLoginValue(parsed)) return undefined;
-  const reference = ExternalLoginReference.safeParse(
-    withoutRetiredFields((parsed as { external: unknown }).external),
-  );
+  const reference = ExternalLoginReference.safeParse((parsed as { external: unknown }).external);
   return reference.success ? reference.data : undefined;
 }
 
@@ -96,8 +86,6 @@ export const CredentialProviderConnection = z.object({
   id: ProviderConnectionId,
   label: z.string(),
   origin: z.string(),
-  /** Fills need a strict login bot (see `loginBot`). */
-  strict: z.boolean(),
   /** A pairing string was made; the provider may still not have it. */
   paired: z.boolean(),
   /** The deployment still names this provider for this person; fills fail closed otherwise. */
@@ -158,9 +146,8 @@ const connectionInput = z.object({ connectionId: ProviderConnectionId }).strict(
 const ok = z.object({ ok: z.literal(true) });
 
 /**
- * Credential provider settings. `createPairing` and turning `strict` off need a recent identity
- * confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED), and tell the account about the
- * change.
+ * Credential provider settings. `createPairing` needs a recent identity confirmation on this
+ * session (IDENTITY_CONFIRMATION_REQUIRED) and tells the account about the change.
  */
 export const credentialProvidersContract = {
   status: oc.output(CredentialProvidersStatus),
@@ -173,9 +160,6 @@ export const credentialProvidersContract = {
   createPairing: oc.input(connectionInput).output(z.object({ pairing: z.string() })),
   /** Reads the provider's items again. */
   sync: oc.input(connectionInput).output(CredentialProviderConnection),
-  setStrict: oc
-    .input(z.object({ connectionId: ProviderConnectionId, strict: z.boolean() }).strict())
-    .output(CredentialProviderConnection),
   /** Forgets the connection and its items; its logins stop filling. */
   disconnect: oc.input(connectionInput).output(ok),
   logins: oc.input(settingsScopeInput.optional()).output(z.array(ProviderLogin)),

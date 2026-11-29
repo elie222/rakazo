@@ -55,7 +55,6 @@ function connectionView(
     id: connection.id,
     label: connection.label,
     origin: connection.origin,
-    strict: connection.strict,
     paired: Boolean(connectionKey(connection)),
     allowed: allowed.includes(connection.origin),
     createdAt: connection.createdAt,
@@ -182,7 +181,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           label: input.label,
           origin,
           createdAt: new Date().toISOString(),
-          strict: true,
         };
         try {
           await createConnection(store, actorScope(actor), connection, CREDENTIAL_PROVIDER_LIMIT);
@@ -261,29 +259,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         }
         await mirrorProviderLogins(store, vaultScope(actor), connection.id, items);
         return view(actor, connection);
-      }),
-      setStrict: authed.credentialProviders.setStrict.handler(async ({ context, input }) => {
-        const { actor } = context;
-        available(actor);
-        const connection = await ownConnection(actor, input.connectionId);
-        if (connection.strict === input.strict) return view(actor, connection);
-        if (!input.strict) await requireIdentityConfirmation(deps.auth, context);
-        const updated = { ...connection, strict: input.strict };
-        await saveConnection(store, actorScope(actor), updated);
-        const event: SecurityEventInput = {
-          type: "approval.policy.changed",
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          metadata: {
-            procedure: "credentialProviders.setStrict",
-            kind: "credential_provider",
-            connectionId: connection.id,
-            strict: input.strict,
-          },
-        };
-        if (input.strict) await recordSecurityEvent(event);
-        else await announce(actor, event, "Strict fills were turned off for a credential provider");
-        return view(actor, updated);
       }),
       disconnect: authed.credentialProviders.disconnect.handler(async ({ context, input }) => {
         const { actor } = context;

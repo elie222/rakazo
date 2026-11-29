@@ -74,7 +74,6 @@ const status = (): CredentialProvidersStatus => ({
       id: "conn-a",
       label: "Keyring",
       origin: ORIGIN,
-      strict: true,
       paired: true,
       allowed: true,
       createdAt: stamp,

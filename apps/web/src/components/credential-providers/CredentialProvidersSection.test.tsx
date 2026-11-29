@@ -13,7 +13,6 @@ const credentialProviders = vi.hoisted(() => ({
   connect: vi.fn(),
   createPairing: vi.fn(),
   sync: vi.fn(),
-  setStrict: vi.fn(),
   disconnect: vi.fn(),
 }));
 const writeText = vi.hoisted(() => vi.fn(async (_text: string) => undefined));
@@ -71,7 +70,6 @@ const connection = (change: Partial<CredentialProviderConnection> = {}) => ({
   id: "conn-a",
   label: "Keyring",
   origin: ORIGIN,
-  strict: true,
   paired: true,
   allowed: true,
   createdAt: "2026-09-01T00:00:00.000Z",
@@ -148,7 +146,7 @@ beforeEach(() => {
     ],
   };
   credentialProviders.status.mockReset().mockImplementation(async () => current);
-  for (const name of ["connect", "createPairing", "sync", "setStrict", "disconnect"] as const)
+  for (const name of ["connect", "createPairing", "sync", "disconnect"] as const)
     credentialProviders[name].mockReset();
   writeText.mockClear();
   container = document.createElement("div");
@@ -300,27 +298,6 @@ describe("CredentialProvidersSection", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
       "The provider didn't answer. Check that it is running and paired.",
     );
-  });
-
-  it("asks the person to confirm it's them only to turn strict fills off", async () => {
-    credentialProviders.setStrict
-      .mockRejectedValueOnce(confirmationRequired())
-      .mockResolvedValueOnce(connection({ strict: false }))
-      .mockResolvedValueOnce(connection({ strict: true }));
-    await render();
-    const strict = () => find("credential-provider-strict", card("conn-a"))!;
-    expect(strict().getAttribute("aria-checked")).toBe("true");
-    await click(strict());
-    await click("identity-confirm");
-    expect(credentialProviders.setStrict).toHaveBeenLastCalledWith({
-      connectionId: "conn-a",
-      strict: false,
-    });
-    expect(strict().getAttribute("aria-checked")).toBe("false");
-    await click(strict());
-    expect(find("identity-dialog")).toBeNull();
-    expect(credentialProviders.setStrict).toHaveBeenCalledTimes(3);
-    expect(strict().getAttribute("aria-checked")).toBe("true");
   });
 
   it("disconnects after a confirmation that mentions the provider's unpair command", async () => {

@@ -21,12 +21,7 @@ import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native
 import { httpsSites, neverAnswered, syncedText } from "../../lib/vault/credential-providers";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
-import {
-  SettingsGroup,
-  SettingsInputRow,
-  SettingsRow,
-  SettingsSwitch,
-} from "../settings/settings-group";
+import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
 import { useIdentityConfirmation } from "./confirm-identity";
 
@@ -161,12 +156,6 @@ export function ConnectionSheet({
       }
     });
 
-  const setStrict = (strict: boolean) =>
-    void act(async () => {
-      const change = () => rpc("credentialProviders/setStrict", { connectionId, strict });
-      onChange(await (strict ? change() : withIdentityConfirmation(change)));
-    });
-
   const disconnect = () =>
     Alert.alert(
       t`Disconnect ${ph({ name: connection.label })}?`,
@@ -240,14 +229,6 @@ export function ConnectionSheet({
           )}
         </SettingsGroup>
       ) : null}
-      <SettingsGroup>
-        <SettingsSwitch
-          label={t`Only fill on login bots`}
-          value={connection.strict}
-          disabled={busy}
-          onChange={setStrict}
-        />
-      </SettingsGroup>
       <SettingsGroup>
         <SettingsRow
           key="disconnect"

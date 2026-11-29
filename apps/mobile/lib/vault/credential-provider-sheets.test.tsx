@@ -151,25 +151,6 @@ vi.mock("../../components/settings/settings-group", () => ({
       { role: "row", onClick: onPress },
       [title, value, detail].filter(Boolean).join(": "),
     ),
-  SettingsSwitch: ({
-    label,
-    detail,
-    value,
-    onChange,
-  }: {
-    label: string;
-    detail?: string;
-    value: boolean;
-    onChange: (value: boolean) => void;
-  }) =>
-    createElement("button", {
-      type: "button",
-      role: "switch",
-      "aria-label": label,
-      "data-detail": detail,
-      "aria-checked": value,
-      onClick: () => onChange(!value),
-    }),
   SettingsInputRow: ({
     accessibilityLabel,
     value,
@@ -196,7 +177,6 @@ const connection = (change: Partial<CredentialProviderConnection> = {}) => ({
   id: "conn-a",
   label: "Keyring",
   origin: "http://gateway.example.test:18184",
-  strict: true,
   paired: true,
   allowed: true,
   createdAt: stamp,
@@ -371,26 +351,6 @@ describe("ConnectionSheet", () => {
     expect(container.textContent).toContain(
       "The provider didn't answer. Check that it is running and paired.",
     );
-  });
-
-  it("asks the person to confirm it's them only to turn strict fills off", async () => {
-    state.rpc
-      .mockRejectedValueOnce(confirmationRequired())
-      .mockResolvedValueOnce(connection({ strict: false }));
-    const { node, props } = sheet();
-    await render(node);
-    await press(control("Only fill on login bots"));
-    expect(state.confirmIdentity).toHaveBeenCalledTimes(1);
-    expect(state.rpc).toHaveBeenLastCalledWith("credentialProviders/setStrict", {
-      connectionId: "conn-a",
-      strict: false,
-    });
-    expect(props.onChange).toHaveBeenCalledWith(connection({ strict: false }));
-
-    state.rpc.mockResolvedValueOnce(connection({ strict: true }));
-    await render(sheet({ strict: false }).node);
-    await press(control("Only fill on login bots"));
-    expect(state.confirmIdentity).toHaveBeenCalledTimes(1);
   });
 
   it("disconnects after an alert that mentions the provider's unpair command", async () => {

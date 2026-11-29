@@ -308,7 +308,6 @@ const status = {
       id: "conn-a",
       label: "Keyring",
       origin: "http://gateway.example.test:18184",
-      strict: true,
       paired: true,
       allowed: true,
       createdAt: stamp,

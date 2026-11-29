@@ -35,7 +35,7 @@ import { parseProviderCatalog, strictLoginBotAttested } from "./external-login-u
 /**
  * Keeps provider logins in step with what each paired provider offers, so a new item can fill
  * without anyone saving it here first: the provider's own policy decides what may be used, and
- * every fill still needs a strict login bot and a person's approval. Reads bring the vault up to
+ * every fill still needs a strict login bot. Reads bring the vault up to
  * date: the provider is asked again only when its saved list is stale, since each answer costs it
  * a full read of its database, and never on a timer.
  */
@@ -131,8 +131,8 @@ async function readCatalog(
 /**
  * Before the vault `scope` reads is listed: each paired provider's list is read again when stale
  * (waiting at most PROVIDER_CATALOG_WAIT_MS), then mirrored into that vault. A provider that fails
- * or is late leaves the saved list in use. For a bot's own list (`botId`), a provider that fills
- * only on strict login bots is asked only when this bot is one.
+ * or is late leaves the saved list in use. For a bot's own list (`botId`), a provider is asked
+ * only when this bot is a strict login bot, the only kind its logins fill on.
  */
 export async function refreshProviderLogins(
   deps: ProviderSyncDeps,
@@ -142,7 +142,7 @@ export async function refreshProviderLogins(
   const origins = credentialProviderOriginsFor(scope.userId);
   if (!origins.length) return;
   const owner = { userId: scope.userId, spaceId: scope.spaceId, vault: scope.vault };
-  // Read once, and only when a strict provider is stale.
+  // Read once, and only when a provider is stale.
   let loginBot: Promise<boolean> | undefined;
   const isLoginBot = (botId: string) => {
     loginBot ??= strictLoginBotAttested(deps, { ...owner, botId });
@@ -153,8 +153,7 @@ export async function refreshProviderLogins(
     let catalog = await loadCatalog(deps, scope.userId, connection.id);
     // Asked again once the last try, answered or not, is old enough.
     const stale = !catalog || Date.now() - Date.parse(catalog.triedAt) >= PROVIDER_CATALOG_FRESH_MS;
-    const asks =
-      stale && (!options.botId || !connection.strict || (await isLoginBot(options.botId)));
+    const asks = stale && (!options.botId || (await isLoginBot(options.botId)));
     if (asks) {
       const read = fetchProviderCatalog(deps, owner, connection);
       const deadline = deadlineSignal(PROVIDER_CATALOG_WAIT_MS);
@@ -188,9 +187,9 @@ type MirroredLogin = { name: string; origin: string; reference: ExternalLoginRef
 
 /**
  * Makes the vault hold a login for every item: a new one for an item no login points at (named
- * from its title, filling at its first HTTPS site, asking each time, marked `auto`), and each
+ * from its title, filling at its first HTTPS site, marked `auto`), and each
  * login's fields and code as the provider lists them. A login the app made goes with its item;
- * one a person made keeps its name, site, note and switch, and stays when the item goes, where
+ * one a person made keeps its name, site and note, and stays when the item goes, where
  * its fills fail closed. One mirror per vault at a time, so two never add the same item twice.
  */
 export async function mirrorProviderLogins(

@@ -27,11 +27,6 @@ describe("a saved login that refers to a credential provider", () => {
     expect(parseExternalLoginReference(JSON.stringify({ external: { v: 2 } }))).toBeUndefined();
   });
 
-  it("still parses a reference saved with the retired fill-without-asking switch, ignoring it", () => {
-    const saved = JSON.stringify({ external: { ...reference, fillWithoutAsking: true } });
-    expect(parseExternalLoginReference(saved)).toEqual(reference);
-  });
-
   it("can't be saved as a typed login", () => {
     expect(() =>
       encodeLoginSecret(decodeLoginSecret(encodeExternalLoginReference(reference))),

@@ -104,9 +104,13 @@ afterEach(async () => {
 });
 
 type WorldOptions = {
-  /** The connection asks for strict login bots. */
-  strict?: boolean;
+  /** The bot is a strict login bot (the default). */
   attested?: boolean;
+  /** Outside content already entered the run (upstream's taint flag). */
+  tainted?: boolean;
+  /** Tool calls recorded for the run, as agent.tool.called events. */
+  calledTools?: string[];
+  outsideMessage?: boolean;
   trigger?: string;
   ownerStartedRun?: boolean;
   /** Tools this run offers. */
@@ -140,7 +144,6 @@ async function world(options: WorldOptions = {}) {
     origin: provider.origin,
     key: KEY.toString("base64url"),
     createdAt: "2026-11-01T00:00:00.000Z",
-    strict: options.strict ?? false,
   });
   const reference = (item = ITEM): ExternalLoginReference => ({
     v: 1,
@@ -175,7 +178,7 @@ async function world(options: WorldOptions = {}) {
       runningSince: RUNNING_SINCE,
     },
   };
-  if (options.attested)
+  if (options.attested ?? true)
     await saveAttestation(store, scope, {
       botId: BOT,
       computerId: "comp-1",
@@ -205,6 +208,9 @@ async function world(options: WorldOptions = {}) {
         ...db.prisma,
         taughtSkill: { findFirst: async () => null },
         computer: { findUnique: async () => null },
+        event: {
+          findMany: async () => (options.calledTools ?? []).map((name) => ({ payload: { name } })),
+        },
       },
       secretStore,
       events: { append: vi.fn(async () => undefined) },
@@ -247,12 +253,12 @@ async function world(options: WorldOptions = {}) {
       loadApprovalModel: async () => null,
       loadTrustedSites: async () => new Set<string>(),
       loadTrustedConnectors: async () => new Set<string>(),
-      receivedOutsideMessage: async () => false,
+      receivedOutsideMessage: async () => options.outsideMessage ?? false,
     },
     providers: { browser },
     secrets,
     state: {
-      tainted: false,
+      tainted: options.tainted ?? false,
       earlierAttempt: Promise.resolve(false),
       walletHosts: new Set<string>(),
       screen: {
@@ -554,12 +560,33 @@ describe("a browser_act call that fills a provider login", () => {
       await refused(w);
     });
 
-    it("refuses a bot that is not a strict login bot when the connection asks for one", async () => {
-      await refused(await world({ strict: true }), /strict login bot/);
-      const offered = await world({ strict: true, attested: true, offered: ["shell"] });
-      await refused(offered, /strict login bot/);
-      const ok = await world({ strict: true, attested: true });
-      expect((await prepare(ok, { actions: signIn() })).refusal).toBeUndefined();
+    it("refuses a bot that is not a strict login bot, or a run that offers code tools", async () => {
+      await refused(await world({ attested: false }), /strict login bot/);
+      await refused(await world({ offered: ["shell"] }), /strict login bot/);
+    });
+
+    it("refuses once content from outside the site's own pages entered the run", async () => {
+      const fills = async (options: WorldOptions) =>
+        (await prepare(await world(options), { actions: signIn() })).refusal === undefined;
+      // Clean, or only the site's own pages and the bot's own state were read.
+      expect(await fills({})).toBe(true);
+      expect(
+        await fills({
+          tainted: true,
+          calledTools: ["browser_navigate", "browser_snapshot", "list_secrets"],
+        }),
+      ).toBe(true);
+      // A connector or MCP read, a fetched page, email or a message from someone else.
+      for (const name of ["mcp__chats__read_chat", "web_fetch", "read_email"])
+        expect(await fills({ tainted: true, calledTools: ["browser_navigate", name] }), name).toBe(
+          false,
+        );
+      expect(
+        await fills({ tainted: true, calledTools: ["browser_snapshot"], outsideMessage: true }),
+      ).toBe(false);
+      // Tainted with no record of what was read.
+      expect(await fills({ tainted: true })).toBe(false);
+      await refused(await world({ tainted: true }), /outside content/);
     });
 
     it("lets a routine run fill, which counts as owner-started", async () => {
@@ -657,7 +684,6 @@ describe("the fill", () => {
         label: "Home vault",
         origin: unpaired.provider.origin,
         createdAt: "2026-11-01T00:00:00.000Z",
-        strict: false,
         revokedAt: "2026-11-06T00:00:00.000Z",
       });
     expect(seen((await signInCall(unpaired, signIn(), revoke)).result)).toContain(
@@ -682,18 +708,29 @@ describe("the fill", () => {
   });
 
   it("checks again at the fill that the bot is still a strict login bot", async () => {
-    const w = await world({ strict: true, attested: true });
+    const w = await world();
     const shellRan = () => {
       w.db.state.codeEffects = 1;
     };
     expect(seen((await signInCall(w, signIn(), shellRan)).result)).toContain("strict login bot");
     expect(w.provider.control.requests).toBe(0);
   });
+
+  it("checks again at the fill that no outside content entered the run", async () => {
+    const w = await world();
+    // A parallel call brought outside content in after the call was gated.
+    const fetched = () => {
+      w.ctx.state.tainted = true;
+      w.ctx.deps.prisma.event.findMany = async () => [{ payload: { name: "web_fetch" } }];
+    };
+    expect(seen((await signInCall(w, signIn(), fetched)).result)).toContain("outside content");
+    expect(w.provider.control.requests).toBe(0);
+  });
 });
 
 describe("strict login bots", () => {
   async function attested(change: (w: World) => void) {
-    const w = await world({ attested: true });
+    const w = await world();
     change(w);
     return strictLoginBotAttested(w.store as never, { botId: BOT, userId: USER, spaceId: SPACE });
   }
@@ -759,7 +796,7 @@ describe("strict login bots", () => {
       },
     ])
       expect(await attested(change)).toBe(false);
-    const never = await world();
+    const never = await world({ attested: false });
     expect(
       await strictLoginBotAttested(never.store as never, {
         botId: BOT,

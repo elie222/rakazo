@@ -94,15 +94,9 @@ describe("credential provider settings", () => {
       label: "Home vault",
       origin: `${origin}/`,
     });
-    expect(connection).toMatchObject({ origin, strict: true, paired: false, allowed: true });
+    expect(connection).toMatchObject({ origin, paired: false, allowed: true });
     await expect(
       unconfirmed.client.credentialProviders.createPairing({ connectionId: connection.id }),
-    ).rejects.toMatchObject({ code: IDENTITY_CONFIRMATION_REQUIRED });
-    await expect(
-      unconfirmed.client.credentialProviders.setStrict({
-        connectionId: connection.id,
-        strict: false,
-      }),
     ).rejects.toMatchObject({ code: IDENTITY_CONFIRMATION_REQUIRED });
     await unconfirmed.client.credentialProviders.connect({ label: "Second", origin });
     await expect(

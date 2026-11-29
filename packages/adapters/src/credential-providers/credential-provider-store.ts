@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ProviderCatalogItem } from "@rakazo/contracts";
 import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
@@ -29,7 +29,6 @@ const StoredConnection = z.object({
   /** The master key, base64url; absent until a pairing string is made. */
   key: z.string().optional(),
   createdAt: z.string(),
-  strict: z.boolean(),
   revokedAt: z.string().optional(),
 });
 export type StoredConnection = z.infer<typeof StoredConnection> & { id: string };

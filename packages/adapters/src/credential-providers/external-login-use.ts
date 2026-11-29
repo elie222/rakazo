@@ -6,12 +6,14 @@ import {
   ProviderCatalogItem as ProviderCatalogItemSchema,
   parseExternalLoginReference,
 } from "@rakazo/contracts";
+import { toolResultTaintsRun } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { recordSecurityEvent, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { detectPurchase } from "../payments/purchase-gate.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
+import { isRunTainted } from "../runs/assembly/run-context.js";
 import { isSubagentToolExecution } from "../runs/lifecycle/run-effects.js";
 import { auditToolCall } from "../runs/tools/run-tool-audit.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
@@ -40,8 +42,8 @@ import {
 /**
  * When a saved login whose values live with an external credential provider may fill, and the
  * fill itself. Every check runs before the call is gated and again at the fill: the person's own
- * connection, a run the person started, a Space nobody else uses, the bot itself rather than a
- * helper, and a strict login bot when the connection asks for one.
+ * connection, a run the person started that has read nothing from outside the site's own pages,
+ * a Space nobody else uses, the bot itself rather than a helper, and a strict login bot.
  */
 
 /**
@@ -166,6 +168,8 @@ const SIGN_IN_AND_BUY =
   "This call signs in and would also complete a purchase, so nothing was done. Sign in first; buy in a separate browser_act call.";
 const STRICT_REQUIRED =
   "This login fills only on a strict login bot, and this bot is not one now (its tools, computer or settings changed since it was made one, or it never was). Ask the user to sign in with request_takeover, or to make this bot a login bot again in its settings.";
+const OUTSIDE_CONTENT =
+  "Provider logins don't fill once a run has read outside content, such as a fetched page, an email or a connector result. Ask the user to sign in with request_takeover, or to send the request again in a new run.";
 
 export function toolsHash(disabledBuiltinTools: readonly string[]): string {
   return createHash("sha256")
@@ -289,6 +293,30 @@ function fillEvent(
   });
 }
 
+/** The page tools a sign-in itself needs; what they read is the site being signed in to. */
+const SIGN_IN_PAGE_TOOLS = new Set(["browser_navigate", "browser_snapshot", "browser_act"]);
+
+/**
+ * Whether content from outside the page tools entered this run: a message someone else sent, or a
+ * result of any tool that brings in outside text (connector and MCP reads such as chat history,
+ * web pages fetched or searched, email, files, the screen, other bots). Reading pages with the
+ * page tools does not count, since every sign-in reads the site it signs in to. A run whose
+ * calls were not recorded is treated as having read outside content.
+ */
+export async function outsideContentEnteredRun(ctx: RunContext): Promise<boolean> {
+  if (!(await isRunTainted(ctx))) return false;
+  if (await ctx.trust.receivedOutsideMessage()) return true;
+  const calls = await ctx.deps.prisma.event.findMany({
+    where: { runId: ctx.runId, type: "agent.tool.called" },
+    select: { payload: true },
+  });
+  if (calls.length === 0) return true;
+  return calls.some(({ payload }) => {
+    const name = (payload as { name?: unknown } | null)?.name;
+    return typeof name !== "string" || (toolResultTaintsRun(name) && !SIGN_IN_PAGE_TOOLS.has(name));
+  });
+}
+
 function storeDeps(ctx: RunContext): ProviderStoreDeps {
   return { prisma: ctx.deps.prisma, secretStore: ctx.deps.secretStore };
 }
@@ -322,13 +350,15 @@ async function providerFillRefusal(
       "shared_space",
       "Provider logins don't fill in a Space shared with other people. Ask the user to sign in with request_takeover.",
     );
+  if (await outsideContentEnteredRun(ctx)) return refuse("outside_content", OUTSIDE_CONTENT);
+  // The run's own offer is fixed when it starts, before any later settings change.
+  if (ctx.tools.builtins.some((tool) => CODE_CAPABLE.has(tool.name)))
+    return refuse("not_strict", STRICT_REQUIRED);
   const strict = await strictLoginBotAttested(
     { prisma: ctx.deps.prisma, secretStore: ctx.deps.secretStore },
     { botId: ctx.bot.id, userId: run.userId, spaceId: run.spaceId },
   );
-  // The run's own offer is fixed when it starts, before any later settings change.
-  const runOffersCode = ctx.tools.builtins.some((tool) => CODE_CAPABLE.has(tool.name));
-  if (connection.strict && (!strict || runOffersCode)) return refuse("not_strict", STRICT_REQUIRED);
+  if (!strict) return refuse("not_strict", STRICT_REQUIRED);
   return undefined;
 }
 
@@ -555,8 +585,7 @@ function loadProviderLogin(
 
 /**
  * The provider code for one tool call, which the page tool hands to the saved-login code fill.
- * The provider makes the code from the key it keeps; the checks are those of a fill, and an asked
- * login's approval must name the code.
+ * The provider makes the code from the key it keeps; the checks are those of a fill.
  */
 export function providerCodeFor(ctx: RunContext, call: ToolCall): ProviderCode {
   return ({ origin, reference }) =>
