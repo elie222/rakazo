@@ -1749,6 +1749,7 @@ describe("computer provisioning", () => {
         kind: "e2b" as const,
         providerRef: "new-provider-1",
         fresh: true,
+        ownConnection: true,
       };
       const updateMany = vi.fn().mockResolvedValue({ count: 1 });
       const prisma = transactional({
@@ -1808,6 +1809,8 @@ describe("computer provisioning", () => {
             state: unsafeStop ? "quarantined" : "error",
             providerRef: "new-provider-1",
             kind: "e2b",
+            // Routing reads where the kept machine was made from this row.
+            ownConnection: true,
             restorePending: true,
           },
         });

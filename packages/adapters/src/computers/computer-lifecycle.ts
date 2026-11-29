@@ -740,6 +740,7 @@ export async function provisionComputer(
               ? {
                   providerRef: kept.providerRef,
                   kind: kept.kind,
+                  ownConnection: kept.ownConnection === true,
                   restorePending: replaces(kept),
                 }
               : {}),
