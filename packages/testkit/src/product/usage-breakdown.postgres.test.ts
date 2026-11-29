@@ -460,6 +460,48 @@ describeBreakdown("usage.breakdown", () => {
     );
   });
 
+  it("keeps a month's known totals when one of its days had only unpriced media", async () => {
+    vi.setSystemTime(new Date("2026-05-15T12:00:00.000Z"));
+    const cookie = await signup(app, `usage-media-month-${stamp}@rakazo.test`, "Monthly");
+    const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Monthly",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const row = (operationKind: string, createdAt: string, measured: boolean) => ({
+      spaceId: thread.spaceId,
+      userId: thread.userId,
+      botId: bot.id,
+      provider: "p",
+      model: operationKind === "image" ? "lab/draw" : "lab/chat",
+      operationKind,
+      billing: "api_key",
+      costUsd: measured ? 1 : null,
+      inputTokens: measured ? 500 : null,
+      outputTokens: measured ? 500 : null,
+      totalTokens: measured ? 1000 : null,
+      createdAt: new Date(createdAt),
+    });
+    await prisma.usageRecord.createMany({
+      data: [
+        // An early call makes the history long enough to be drawn by month.
+        row("answer", "2026-01-05T12:00:00.000Z", true),
+        row("answer", "2026-05-10T12:00:00.000Z", true),
+        row("image", "2026-05-11T12:00:00.000Z", false),
+      ],
+    });
+    const all = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "all" });
+    expect(all.overTimeUnit).toBe("month");
+    expect(all.overTime.find((point) => point.date === "2026-05-01")).toMatchObject({
+      modelCalls: 2,
+      totalTokens: 1000,
+      costUsd: 1,
+    });
+  });
+
   it.each([
     ["Pacific/Kiritimati", 14],
     ["Asia/Calcutta", 5.5],
