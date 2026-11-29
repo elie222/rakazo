@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { Button, cn } from "@rakazo/ui-web";
+import { Button } from "@rakazo/ui-web";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -24,8 +24,9 @@ export function SettingsPageHeader({
   onBack: () => void;
 }) {
   const { t } = useLingui();
+  const titleLayout = wrapTitle ? "wrap-anywhere max-sm:text-body" : "truncate";
   return (
-    <div className={cn("flex items-center gap-3", wrapTitle && "max-sm:gap-1.5")}>
+    <div className={`flex items-center gap-3 ${wrapTitle ? "max-sm:gap-1.5" : ""}`}>
       <Button
         type="button"
         variant="ghost"
@@ -43,10 +44,7 @@ export function SettingsPageHeader({
       <div className="min-w-0">
         <h3
           data-testid="settings-page-title"
-          className={cn(
-            "text-body-lg font-medium text-foreground",
-            wrapTitle ? "wrap-anywhere max-sm:text-body" : "truncate",
-          )}
+          className={`text-body-lg font-medium text-foreground ${titleLayout}`}
         >
           {title}
         </h3>
