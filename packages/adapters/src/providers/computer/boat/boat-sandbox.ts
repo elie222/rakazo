@@ -87,7 +87,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
 } from "../../../storage/workspace-save-policy.js";
-import type { BoatSandboxSdk } from "./boat-client.js";
+import type { BoatKey, BoatSandboxSdk } from "./boat-client.js";
 import {
   BOAT_GONE_CHECK_TIMEOUT_MS,
   boatSandboxGone,
@@ -236,7 +236,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   private readonly machines: UnreferencedMachineRecords | undefined;
 
   constructor(
-    config: { apiKey: string; apiUrl?: string; unreferencedMachines?: UnreferencedMachineRecords },
+    config: { apiKey: BoatKey; apiUrl?: string; unreferencedMachines?: UnreferencedMachineRecords },
     api?: BoatSandboxSdk,
   ) {
     super();

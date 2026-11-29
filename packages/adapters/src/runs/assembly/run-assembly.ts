@@ -8,7 +8,6 @@ import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { mayOpenModelStream, requeueComputerRun } from "../lifecycle/run-lifecycle.js";
 import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
 import {
-  loadComputerInstructions,
   prepareRunComputer,
   resolveRunCapabilities,
   selectRunTools,
@@ -18,6 +17,7 @@ import { buildTurnPrompt, createRunContext } from "./run-assembly-context.js";
 import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 import type { ConnectedRun } from "./run-assembly-records.js";
 import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-records.js";
+import { loadComputerInstructions } from "./run-computer-instructions.js";
 import { loadModelFallbacks } from "./run-model-fallbacks.js";
 
 /** Undefined when setup ended the run or handed it back, so there is no turn to run. */

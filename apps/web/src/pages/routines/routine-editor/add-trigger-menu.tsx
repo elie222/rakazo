@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CronFreq, CronPreset } from "@rakazo/core";
-import { cronFromPreset, defaultCronPreset } from "@rakazo/core";
+import { CRON_FREQS, cronFromPreset, defaultCronPreset } from "@rakazo/core";
 import {
   Button,
   DropdownMenu,
@@ -15,16 +15,6 @@ import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus } from "lucide-
 import { cronFreqLabel } from "../../../lib/routines/cron";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 import { emptyWatchDraft } from "../../../lib/routines/routine-draft";
-
-const SCHEDULE_PRESETS: CronFreq[] = [
-  "Every hour",
-  "Every day",
-  "Weekdays",
-  "Every week",
-  "Every month",
-  "Interval",
-  "Advanced",
-];
 
 /** The menu that adds a schedule, message, change, email, Git, or webhook trigger. */
 export function AddTriggerMenu({
@@ -88,7 +78,7 @@ export function AddTriggerMenu({
             <Trans>On a schedule</Trans>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="min-w-[170px]">
-            {SCHEDULE_PRESETS.map((freq) => (
+            {CRON_FREQS.map((freq) => (
               <DropdownMenuItem key={freq} onClick={() => addSchedule(freq)}>
                 {freq === "Advanced" ? t`Advanced...` : cronFreqLabel(freq)}
               </DropdownMenuItem>

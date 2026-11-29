@@ -3,7 +3,12 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { DesktopSetup } from "@rakazo/contracts";
-import { parseStoredSetup, SETUP_FILE_NAME, serializeSetup } from "./setup-config.js";
+import {
+  parseStoredSetup,
+  resolveStartupTarget,
+  SETUP_FILE_NAME,
+  serializeSetup,
+} from "./setup-config.js";
 
 const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const O_NONBLOCK = constants.O_NONBLOCK ?? 0;
@@ -18,6 +23,27 @@ export async function readSetup(userDataDir: string): Promise<DesktopSetup | nul
   const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
   if (raw === null) return null;
   return parseStoredSetup(raw);
+}
+
+/** The startup target for what is saved here, readable or not. */
+export async function savedStartupTarget(
+  userDataDir: string,
+  input: Omit<Parameters<typeof resolveStartupTarget>[0], "hasSetupFile">,
+) {
+  return resolveStartupTarget({ ...input, hasSetupFile: await hasSavedSetup(userDataDir) });
+}
+
+/**
+ * Whether something is saved where the setup goes, readable or not. Only nothing there means a
+ * first launch; any other failure to look counts as saved, so it is not mistaken for one.
+ */
+async function hasSavedSetup(userDataDir: string): Promise<boolean> {
+  try {
+    await lstat(setupFilePath(userDataDir));
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 /** Reads a bounded regular file without accepting a final symlink. */

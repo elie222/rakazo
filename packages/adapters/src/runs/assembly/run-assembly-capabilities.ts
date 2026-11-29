@@ -18,7 +18,7 @@ import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
-import { diskNoteInstruction, recordComputerDisk } from "../../computers/computer-disk.js";
+import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { scheduleComputerSleep } from "../../computers/computer-idle.js";
 import {
   provisionComputer,
@@ -28,7 +28,6 @@ import {
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
 import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
-import { teamWorkspaceInstruction } from "../../computers/screens/computer-support.prompt.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
@@ -45,6 +44,7 @@ import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
+import { ROUTINE_MCP_EVENT_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import { filterStrategicInitiativeTools } from "../../routines/strategic-initiative.js";
 import {
   createEarlierFileQueue,
@@ -94,15 +94,7 @@ import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-s
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
 import { lazyRunComputer } from "./run-computer.js";
-import {
-  BOT_DIRECTORY_LIMIT,
-  COMPUTER_USE_INSTRUCTION,
-  dockerComputerToolInstruction,
-  hostComputerInstruction,
-  ownerComputerRoutineInstruction,
-  PRIVATE_WORKSPACE_INSTRUCTION,
-  persistentComputerInstruction,
-} from "./run-instructions.prompt.js";
+import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
 
@@ -850,10 +842,14 @@ export async function selectRunTools(
   // Outbound destinations this run may reach without asking. See outboundSiteGate and
   // connectorReadRequiresApproval; approvals from earlier attempts are read back from effects.
   const searchResultUrls = new Set<string>();
+  // The task keeps the event note from when the run fired, even if the routine changes later.
+  const hasMcpEventInput =
+    run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
   const initiallyTainted =
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
     !ownerStartedRun ||
+    hasMcpEventInput ||
     Boolean(turnCheckpoint) ||
     Boolean(checkpointLoadError) ||
     historyReplaysOutsideContent(history);
@@ -921,79 +917,3 @@ export async function selectRunTools(
 }
 
 export type SelectedRunTools = Awaited<ReturnType<typeof selectRunTools>>;
-
-export async function loadComputerInstructions(
-  hold: RunHold,
-  parts: {
-    records: RunRecords;
-    connected: ConnectedRun;
-    computer: PreparedRunComputer;
-    capabilities: RunCapabilities;
-    tools: SelectedRunTools;
-  },
-) {
-  const { deps } = hold;
-  const { heldForTakeover } = hold.takeover;
-  const { bot } = parts.records;
-  const { context } = parts.connected;
-  const { computerKind, computerMode, graphical, storedComputer } = parts.computer;
-  const { disabledBuiltinTools, graphicalToolsAllowed } = parts.capabilities;
-  const { tools } = parts.tools;
-  const offeredToolNames = new Set(tools.map((tool) => tool.name));
-  // A routine with its owner's computer has none of the bot's own (see selectBuiltinToolsForRun's
-  // ownPromptOnly), so it is told nothing about that sandbox: neither its guidance, nor its host
-  // and home, nor its disk.
-  if (parts.records.ownerComputerRoutine) {
-    return {
-      hostEnvironment: undefined,
-      computerInstruction: ownerComputerRoutineInstruction(offeredToolNames),
-      workspaceInstruction: "",
-    };
-  }
-  const baseComputerInstruction = persistentComputerInstruction({
-    heldForTakeover,
-    graphicalToolsAllowed,
-    graphical,
-    disabled: disabledBuiltinTools,
-  });
-  const dockerToolInstruction = dockerComputerToolInstruction(
-    computerKind,
-    disabledBuiltinTools,
-    offeredToolNames,
-  );
-  const hostEnvironment = sandboxKindCapabilities(computerKind).nativeShell
-    ? await deps.sandbox
-        .environment?.(
-          {
-            id: storedComputer.providerRef ?? storedComputer.id,
-            botId: storedComputer.homeKey,
-            kind: computerKind,
-            providerRef: storedComputer.providerRef ?? "",
-          },
-          {
-            ...context,
-            signal: AbortSignal.any([context.signal, AbortSignal.timeout(2000)]),
-          },
-        )
-        .catch(() => undefined)
-    : undefined;
-  const hostInstruction = hostEnvironment
-    ? hostComputerInstruction(computerKind, hostEnvironment)
-    : undefined;
-  const computerInstruction = [
-    COMPUTER_USE_INSTRUCTION,
-    hostInstruction
-      ? `${baseComputerInstruction} ${hostInstruction}`
-      : dockerToolInstruction
-        ? `${baseComputerInstruction} ${dockerToolInstruction}`
-        : baseComputerInstruction,
-    diskNoteInstruction(storedComputer),
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const workspaceInstruction =
-    computerMode === "team" ? teamWorkspaceInstruction(bot.id) : PRIVATE_WORKSPACE_INSTRUCTION;
-  return { hostEnvironment, computerInstruction, workspaceInstruction };
-}
-
-export type ComputerInstructions = Awaited<ReturnType<typeof loadComputerInstructions>>;

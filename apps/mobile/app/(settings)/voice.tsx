@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   VoiceCatalogEntry,
   VoiceCredential,
+  VoiceDraftField,
   VoiceInfo,
   VoiceModelInfo,
   VoiceStatus,
@@ -11,6 +12,7 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
   voiceConnectionForm,
 } from "@rakazo/contracts";
@@ -51,16 +53,6 @@ import { speakText } from "../../lib/voice/voice";
 import { createVoiceStyles } from "../../lib/voice/voice-settings-styles";
 
 const DEVICE_CHOICE = "device";
-
-const CONNECTION_FIELDS = [
-  "speechModel",
-  "baseUrl",
-  "ttsModel",
-  "sttModel",
-  "sttBaseUrl",
-  "transcriptionVocabulary",
-] as const;
-type VoiceField = "voiceId" | (typeof CONNECTION_FIELDS)[number];
 
 /** A Space's override is read from that Space even when another one is selected. */
 const targetSpace = (target: SettingsTarget) =>
@@ -157,7 +149,7 @@ export default function VoiceSettings() {
   };
   // Fields typed into since the last load; an opening refresh keeps them only while their
   // provider stays selected.
-  const edited = useRef(new Set<VoiceField>());
+  const edited = useRef(new Set<VoiceDraftField>());
   // The provider chosen last, ahead of the render that shows it, so a field still showing the
   // previous provider cannot type into the next one.
   const selectedProvider = useRef(provider);
@@ -209,7 +201,7 @@ export default function VoiceSettings() {
       selectedProvider.current = selected;
       setProvider(selected);
       const cred = nextCredentials.find((entry) => entry.provider === selected);
-      const fields: [VoiceField, (value: string) => void, string | undefined][] = [
+      const fields: [VoiceDraftField, (value: string) => void, string | undefined][] = [
         ["voiceId", setVoiceId, cred?.voiceId],
         ["speechModel", setSpeechModel, cred?.speechModel],
         ["baseUrl", setBaseUrl, cred?.endpoint],
@@ -229,7 +221,7 @@ export default function VoiceSettings() {
     [target],
   );
 
-  const edit = (field: VoiceField, set: (value: string) => void) => (value: string) => {
+  const edit = (field: VoiceDraftField, set: (value: string) => void) => (value: string) => {
     if (provider !== selectedProvider.current) return;
     edited.current.add(field);
     set(value);
@@ -502,18 +494,7 @@ export default function VoiceSettings() {
       // A key typed while the connect ran was not saved; keep it for the next try.
       setApiKey((current) => (current === sentApiKey ? "" : current));
       setSttApiKey((current) => (current === sentSttApiKey ? "" : current));
-      // The connect saved the values it carried, which the server may have normalized or
-      // filled in; fields typed meanwhile keep theirs.
-      for (const field of CONNECTION_FIELDS) {
-        if (connection.current[field] === sent[field]) edited.current.delete(field);
-      }
-      // A key typed meanwhile stays pinned to the address it was typed for.
-      if (connection.current.apiKey !== sent.apiKey) edited.current.add("baseUrl");
-      if (connection.current.sttApiKey !== sent.sttApiKey) edited.current.add("sttBaseUrl");
-      if (connection.current.transcriptionVocabulary !== sent.transcriptionVocabulary) {
-        edited.current.add("baseUrl");
-        edited.current.add("sttBaseUrl");
-      }
+      edited.current = remainingVoiceDraftEdits(edited.current, sent, connection.current);
       await load(selected.id, { keepForm: true }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );

@@ -90,10 +90,14 @@ export function CreditChoice({
   status,
   client,
   dismissible = false,
+  initialTier = "standard",
+  initialInterval = "year",
 }: {
   status: BillingStatus;
   client: RpcClient;
   dismissible?: boolean;
+  initialTier?: ByokTier;
+  initialInterval?: ByokInterval;
 }) {
   const { t, i18n } = useLingui();
   const features = [
@@ -103,9 +107,10 @@ export function CreditChoice({
   ];
   const trialDays = status.trialDays;
   const [amount, setAmount] = useState<CreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
-  const [chosenInterval, setByokInterval] = useState<ByokInterval>("year");
+  const [chosenInterval, setByokInterval] = useState(initialInterval);
   const tiers = status.byokTiers ?? [];
-  const [tier, setTier] = useState<ByokTier>("standard");
+  const [chosenTier, setTier] = useState(initialTier);
+  const tier = tiers.some((candidate) => candidate.tier === chosenTier) ? chosenTier : "standard";
   const offer = tiers.find((candidate) => candidate.tier === tier);
   const monthlyCents = offer?.monthlyPriceCents ?? status.byokPriceCents;
   const annualCents = offer ? offer.annualPriceCents : status.byokAnnualPriceCents;
