@@ -254,16 +254,17 @@ export async function resolveMcpApprovalCards<T>(
   input: McpApprovalResolution,
   effect?: (tx: Prisma.TransactionClient, decision: McpApprovalDecision) => Promise<T>,
 ): Promise<T | undefined> {
+  const settingsApproval =
+    input.status === "connected" && input.threadId === undefined && input.messageId === undefined;
   const threads = await threadsForDecision(deps, actor, input);
   const committed = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       async (tx) => {
-        const selectable =
-          input.threadId === undefined
-            ? (block: ApprovalBlock) => block.status !== "connected"
-            : isOpen;
+        const selectable = settingsApproval
+          ? (block: ApprovalBlock) => block.status !== "connected"
+          : isOpen;
         const clicked =
-          input.threadId !== undefined && input.messageId !== undefined
+          input.messageId !== undefined
             ? await clickedCard(tx, actor, threads, { ...input, messageId: input.messageId })
             : undefined;
         // A repeat on an answered card changes nothing, even if other copies are still open.
@@ -277,18 +278,15 @@ export async function resolveMcpApprovalCards<T>(
                 othersOpenCards: false,
               }
             : await rewriteCards(tx, actor, threads, input, selectable, {
-                leaveOthersCards: input.threadId !== undefined,
+                leaveOthersCards: !settingsApproval,
               });
         const dismissalWon =
-          input.threadId !== undefined &&
-          painted.flipped === 0 &&
-          !painted.connected &&
-          painted.dismissed;
+          !settingsApproval && painted.flipped === 0 && !painted.connected && painted.dismissed;
         // The open card here is another member's: answering it is theirs, so nothing is saved
         // and the card stays open rather than looking answered to this member. An answered
         // card of their own makes this a repeat, which still succeeds.
         if (
-          input.threadId !== undefined &&
+          !settingsApproval &&
           painted.othersOpenCards &&
           painted.flipped === 0 &&
           !painted.dismissed &&
