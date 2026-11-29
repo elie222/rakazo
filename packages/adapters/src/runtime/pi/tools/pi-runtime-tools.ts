@@ -279,11 +279,13 @@ export function describeToolActivity(
           .filter((action): action is string => typeof action === "string"),
       ),
     ];
-    const suffix = actions.length > 1 ? ` (${actions.join(", ")})` : "";
-    if (actions[0] === "create" && actions.length === 1) {
-      return `Creating skill: ${detail(name ?? "skill")}`;
+    // One name describes the batch only when it holds one action on one skill.
+    if (operations.length > 1) {
+      const kinds = actions.length ? ` (${actions.join(", ")})` : "";
+      return `Updating skills: ${operations.length} operations${kinds}`;
     }
-    return `Updating skill: ${detail(name ?? "skill")}${suffix}`;
+    if (actions[0] === "create") return `Creating skill: ${detail(name ?? "skill")}`;
+    return `Updating skill: ${detail(name ?? "skill")}`;
   }
   const mcp = toolName.match(/^mcp__(.+?)__(.+)$/);
   if (mcp) return `Using ${mcp[1]}: ${mcp[2]}`;

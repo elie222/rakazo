@@ -2,7 +2,11 @@ import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES, UpdateAgentSkillInput } from "@
 import { availableInSpace, Prisma } from "@rakazo/db";
 
 export type SkillFileOwner = { spaceId: string; userId: string };
-export type SkillFileRow = { id: string; files?: Prisma.JsonValue };
+export type SkillFileRow = {
+  id: string;
+  files?: Prisma.JsonValue;
+  organizationId?: string | null;
+};
 
 /** The text files stored beside a skill's SKILL.md, keyed by relative path. */
 export function skillFiles(value: unknown): Record<string, string> {
@@ -105,6 +109,8 @@ export async function updateSkillFiles(
       id: row.id,
       ...availableInSpace(owner),
       source: "user",
+      // The same personal-only scope the caller checked, re-read at the write.
+      organizationId: null,
       files: { equals: row.files ?? Prisma.AnyNull },
     },
     data: { files },

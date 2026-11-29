@@ -21,7 +21,7 @@ import {
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import {
   ambiguousReplacement,
@@ -552,66 +552,59 @@ async function skillUpdateInTransaction(
     }
   }
 
-  try {
-    // Re-scope mutate to owner + user source so a stale id cannot cross tenants.
-    const changed = await (async (tx: Prisma.TransactionClient) => {
-      // Held before the read, so a change to where the skill is available can't slip in between.
-      if (renamed) await lockOwner(tx, owner.userId, "names:skill");
-      const row = await tx.agentSkill.findFirst({
-        where: { id: existing.id, ...availableInSpace(owner) },
-        select: { spaceId: true, allSpaces: true, availableIn: AVAILABILITY_SELECT },
-      });
-      if (!row) return null;
-      const availability = spaceAvailability(row);
-      if (nextName.toLowerCase() !== existing.name.toLowerCase()) {
-        await assertNameFreeWhereAvailable(tx, "skill", owner, nextName, availability, existing.id);
-      }
-      const updated = await tx.agentSkill.updateMany({
-        where: {
-          id: existing.id,
-          ...availableInSpace(owner),
-          source: "user",
-          // A concurrent document edit is a conflict, not a last write wins.
-          content: existing.content,
-          // A rename that lost a race must not leave routines pointing at a stale name.
-          name: existing.name,
-        },
-        data: {
-          name: nextName,
-          description: nextDescription,
-          content: nextContent,
-        },
-      });
-      if (updated.count !== 1) return null;
-      if (!renamed) return [];
-      // The owner's routines in the other spaces the skill is available in sit outside this run's
-      // space, so read them by owner as the settings screen does.
-      return runAsSystemInTransaction(
-        tx,
-        "owner's routines in the spaces a renamed skill is available in",
-        () =>
-          renameSkillInRoutines(
-            tx,
-            {
-              userId: owner.userId,
-              spaceIds: availability.allSpaces ? null : availability.spaceIds,
-            },
-            existing.id,
-            existing.name,
-            nextName,
-          ),
-      );
-    })(prisma);
-    if (!changed)
-      return { error: "Could not update skill. It may have changed; read it and try again." };
-    for (const spaceId of changed) changedSpaces?.add(spaceId);
-    return { ok: true, id: existing.id, name: nextName, description: nextDescription };
-  } catch (error) {
-    // A rename conflict must roll the transaction back, not be reported as a soft failure.
-    if (error instanceof ClientError) throw error;
-    getLogger().error("Skill update failed", error);
-    return { error: "Could not update skill." };
-  }
+  // Re-scope mutate to owner + user source so a stale id cannot cross tenants.
+  const changed = await (async (tx: Prisma.TransactionClient) => {
+    // Held before the read, so a change to where the skill is available can't slip in between.
+    if (renamed) await lockOwner(tx, owner.userId, "names:skill");
+    const row = await tx.agentSkill.findFirst({
+      where: { id: existing.id, ...availableInSpace(owner) },
+      select: { spaceId: true, allSpaces: true, availableIn: AVAILABILITY_SELECT },
+    });
+    if (!row) return null;
+    const availability = spaceAvailability(row);
+    if (nextName.toLowerCase() !== existing.name.toLowerCase()) {
+      await assertNameFreeWhereAvailable(tx, "skill", owner, nextName, availability, existing.id);
+    }
+    const updated = await tx.agentSkill.updateMany({
+      where: {
+        id: existing.id,
+        ...availableInSpace(owner),
+        source: "user",
+        // A concurrent document edit is a conflict, not a last write wins.
+        content: existing.content,
+        // A rename that lost a race must not leave routines pointing at a stale name.
+        name: existing.name,
+      },
+      data: {
+        name: nextName,
+        description: nextDescription,
+        content: nextContent,
+      },
+    });
+    if (updated.count !== 1) return null;
+    if (!renamed) return [];
+    // The owner's routines in the other spaces the skill is available in sit outside this run's
+    // space, so read them by owner as the settings screen does.
+    return runAsSystemInTransaction(
+      tx,
+      "owner's routines in the spaces a renamed skill is available in",
+      () =>
+        renameSkillInRoutines(
+          tx,
+          {
+            userId: owner.userId,
+            spaceIds: availability.allSpaces ? null : availability.spaceIds,
+          },
+          existing.id,
+          existing.name,
+          nextName,
+        ),
+    );
+  })(prisma);
+  if (!changed)
+    return { error: "Could not update skill. It may have changed; read it and try again." };
+  for (const spaceId of changed) changedSpaces?.add(spaceId);
+  return { ok: true, id: existing.id, name: nextName, description: nextDescription };
 }
 
 export async function skillUpdateFromTool(
@@ -701,8 +694,26 @@ async function findOwnedSkillRow(
     },
   });
   if (row) return row;
-  const rows = await prisma.agentSkill.findMany(visibleSkillQuery(owner));
-  return matchSkill(rows, input);
+  // A loose name match still narrows the read to names first; only the row it names loads text.
+  const rows = await prisma.agentSkill.findMany({
+    ...visibleSkillQuery(owner),
+    select: { id: true, name: true },
+  });
+  const match = matchSkill(rows, input);
+  if (!match) return undefined;
+  const found = await prisma.agentSkill.findFirst({
+    where: { id: match.id, ...personalOrOrganizationItemIn(owner) },
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      content: true,
+      files: true,
+      source: true,
+      organizationId: true,
+    },
+  });
+  return found ?? undefined;
 }
 
 function optionalText(value: unknown): string | undefined {

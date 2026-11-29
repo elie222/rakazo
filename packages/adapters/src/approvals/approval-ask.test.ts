@@ -63,6 +63,21 @@ describe("buildApprovalAskBlock", () => {
     });
   });
 
+  it("keeps every action of a full skill batch on the card", () => {
+    const operations = Array.from({ length: 25 }, (_, index) => ({
+      action: "create",
+      name: `Skill ${index + 1} ${"n".repeat(60)}`,
+      content: `---\nname: Skill ${index + 1}\n---\n${"x".repeat(500)}`,
+    }));
+
+    const block = buildApprovalAskBlock("effect", "skill_manage", { operations }, []);
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    for (let index = 1; index <= 25; index++) {
+      expect(detail).toContain(`Skill ${index} `);
+    }
+  });
+
   it("shows an editable draft only when the full outgoing message fits on the card", () => {
     const args = { channel: "#general", text: "Review the report" };
     const entry = { action: "send", arguments: args };

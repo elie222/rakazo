@@ -25,6 +25,11 @@ import {
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
+/**
+ * A skill batch names every action before any long text, so this width keeps 25 of them plus the
+ * review reason inside the detail the card shows.
+ */
+const SKILL_OPERATION_LINE_LIMIT = 120;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -366,7 +371,9 @@ function formatApprovalDetail(
           : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
             ? " (replace all matches)"
             : "";
-      lines.push(`${readableToolName(action)} ${name}${file}${scope}`);
+      lines.push(
+        truncate(`${readableToolName(action)} ${name}${file}${scope}`, SKILL_OPERATION_LINE_LIMIT),
+      );
       if (typeof op.content === "string" && op.content.trim()) {
         later.push(`Content for ${name}:\n${redactSecrets(op.content, secrets)}`);
       }

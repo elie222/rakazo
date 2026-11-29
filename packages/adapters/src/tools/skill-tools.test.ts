@@ -2,6 +2,7 @@ import { buildSkillMd, formatSkillsCatalogInstruction, parseSkillMd } from "@rak
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
+import { updateSkillFiles } from "./skill-file-operations.js";
 import {
   listAgentSkillRecords,
   skillCreateFromTool,
@@ -457,6 +458,42 @@ describe("skill tools", () => {
         },
       ]),
     ).toMatchObject({ error: expect.stringContaining("malformed") });
+  });
+
+  it("refuses a file write when the skill stopped being personal", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    // A concurrent change moved the skill into an organization after it was read.
+    prisma._store[0]!.organizationId = "org-1";
+    expect(
+      await updateSkillFiles(
+        prisma as never,
+        owner,
+        { id: "skill-1", files: { "references/rates.md": "rate" } },
+        { "references/rates.md": "new rate" },
+      ),
+    ).toMatchObject({ error: expect.stringContaining("changed") });
+  });
+
+  it("surfaces an unexpected failure instead of reporting a rejected save", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    vi.mocked(prisma.agentSkill.updateMany).mockRejectedValueOnce(new Error("database is down"));
+    await expect(
+      skillManageFromTool(prisma as never, owner, [
+        { action: "patch", name: "Invoices", old_string: "body", new_string: "changed" },
+      ]),
+    ).rejects.toThrow("database is down");
   });
 
   it("treats null optional fields as absent", async () => {
