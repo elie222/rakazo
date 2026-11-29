@@ -20,3 +20,17 @@ test("server admins can open the admin tools from one page", async ({ page }, te
     await captureScreenshot(page, testInfo, `admin-home-${theme}`);
   }
 });
+
+test("an admin can retry a failed access check", async ({ page }) => {
+  await signup(page, `admin-retry-${Date.now()}@rakazo.test`, "password12", "Demo Admin");
+  await completeOnboarding(page);
+  let online = false;
+  await page.route("**/rpc/me", (route) => (online ? makeAdmin(route, "me") : route.abort()));
+  await page.goto("/admin");
+  const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
+  await expect(retry).toBeEnabled();
+  await expect(page).toHaveURL(/\/admin$/);
+  online = true;
+  await retry.click();
+  await expect(page.getByRole("link", { name: "Free access" })).toBeVisible();
+});
