@@ -23,14 +23,17 @@ export async function createBotInSpace(
   const { spaceId: targetSpaceId, ...createInput } = input;
   const otherSpace = Boolean(targetSpaceId && targetSpaceId !== deps.spaceId);
   const client = otherSpace ? rpcForSpace(targetSpaceId!) : deps.client;
+  // Read the destination roster before adding the bot, so "first" is not already false.
+  const targetBots = otherSpace
+    ? await bestEffort(
+        "read the target space before creating a bot",
+        client.spaces.list().then((navigation) => navigation.current.bots),
+      )
+    : undefined;
   const bot = await client.bots.create({ ...createInput, notifyOnFinish: true });
   deps.closeDialog();
   if (otherSpace) {
-    const target = await bestEffort(
-      "read the target space before its focus prompt",
-      client.spaces.list().then((navigation) => navigation.current.bots),
-    );
-    const bots = target ?? deps.spaces.find((space) => space.id === targetSpaceId)?.bots ?? [];
+    const bots = targetBots ?? deps.spaces.find((space) => space.id === targetSpaceId)?.bots ?? [];
     rememberFocusPrompt(
       bot.id,
       bots.every((entry) => entry.status === "archived"),
