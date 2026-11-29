@@ -52,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render() {
+async function render(draft = block) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -60,7 +60,7 @@ async function render() {
   await act(async () => {
     root.render(
       <SkillDraftCard
-        block={block}
+        block={draft}
         onRefresh={vi.fn().mockResolvedValue(undefined)}
         onAddRoutine={vi.fn()}
       />,
@@ -110,14 +110,26 @@ it("summarizes the skill with its first five steps and no form", async () => {
   await view.cleanup();
 });
 
+it("shows the skill name once when the goal and usage repeat it", async () => {
+  const view = await render({
+    ...block,
+    goal: block.name,
+    playbook: { ...block.playbook, whenToUse: block.name },
+  });
+
+  expect(view.container.textContent?.split(block.name)).toHaveLength(2);
+  await view.cleanup();
+});
+
 it("opens every field for editing behind Edit", async () => {
   const view = await render();
   const edit = buttonNamed(view.container, "Edit");
+  expect(edit.getAttribute("aria-expanded")).toBe("false");
 
   await click(edit);
 
   expect(edit.textContent).toBe("Done");
-  expect(edit.hasAttribute("aria-expanded")).toBe(false);
+  expect(edit.getAttribute("aria-expanded")).toBe("true");
   const labels = [...view.container.querySelectorAll("label")].map((label) => label.textContent);
   expect(labels).toEqual([
     "Name",
