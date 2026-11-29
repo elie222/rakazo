@@ -1,0 +1,183 @@
+use Reply from "../shapes.contract"
+use RoutineTimezone, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval from "./shapes.contract"
+use FieldLabel, TextField from "../ui/fields.contract"
+use PrimaryButton, SmallButton from "../ui/buttons.contract"
+
+component NewRoutine
+  props
+    entry: Entry
+    botId: string
+    deviceZone: string
+    changed: action
+    back: action
+  view
+    column navigationKey=`${entry.id}` navigationScroll="routine-form" position="absolute" inset=0
+      background-color="background"
+      header
+        button id="back" press=back aria-label="Back"
+          image "symbol:back"
+        text "Routine" role="heading" aria-level=2
+      RoutineForm(place="route", botId=botId, deviceZone=deviceZone, changed=changed, back=back)
+
+fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): RoutineInterval = match first(options.intervals.filter(i => i.unit == unit and i.from == amount)) { case some(i) => i, case none => RoutineInterval(unit=unit, from=amount, amount=amount, amounts=[amount]) }
+
+fn presetCronOf(options: RoutineScheduleOptions, s: RoutineScheduleDraft): string = match first(options.presetCrons.filter(p => p.freq == s.freq and (p.time == "" or p.time == s.time) && (p.unit == "" or (p.unit == s.unit and p.amount == s.amount)))) { case some(p) => p.cron, case none => "" }
+
+// One schedule, as the web's schedule card draws it: how often, then its interval, time or expression.
+component RoutineSchedule
+  props
+    schedule: RoutineScheduleDraft
+    busy: bool
+    remove: action
+    frequency: action
+    time: action
+    amount: action
+    unit: action
+    cron: action
+  view
+    column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId=`routine-schedule-${schedule.id}`
+      row align-items="center" gap=8
+        image "symbol:timer" color="muted-foreground" aria-hidden="true"
+        text "On a schedule" flex=1
+        button press=remove disabled=busy appearance="none" background-color="transparent" color="muted-foreground"
+          aria-label="Remove schedule" testId=`routine-remove-schedule-${schedule.id}`
+          image "symbol:close"
+      row align-items="center" gap=8 flex-wrap="wrap"
+        select value=schedule.freq change=frequency disabled=busy aria-label="How often" testId=`routine-frequency-${schedule.id}`
+          for f in schedule.frequencies key=f.value
+            option f.label value=f.value
+        if schedule.freq == "Interval"
+          text "every" color="muted-foreground"
+          select value=schedule.amount change=amount disabled=busy aria-label="Interval amount" testId=`routine-amount-${schedule.id}`
+            for choice in schedule.amounts key=choice
+              option choice value=choice
+          select value=schedule.unit change=unit disabled=busy aria-label="Interval unit" testId=`routine-unit-${schedule.id}`
+            option "minutes" value="minutes"
+            option "hours" value="hours"
+            option "days" value="days"
+        if schedule.timed
+          text "at" color="muted-foreground"
+          select value=schedule.time change=time disabled=busy aria-label="Time of day" testId=`routine-time-${schedule.id}`
+            for choice in schedule.times key=choice
+              option choice value=choice
+        if schedule.freq == "Advanced"
+          input type="text" value=schedule.cron input=cron disabled=busy placeholder="*/3 * * * *" aria-label="Cron expression"
+            testId=`routine-cron-${schedule.id}` min-height="control.default" min-width=120 flex=1 border="1px solid input" border-radius="radius.control"
+            padding="0 8px" font-family="monospace"
+
+// The web's routine editor for a new routine: Active, Name, Instruction, its schedules, Save.
+component RoutineForm
+  props
+    // Where this form is drawn ("panel" or "route"): a window can hold both, so each names its own menu.
+    place: string
+    botId: string
+    // Where a routine runs when the account names no timezone.
+    deviceZone: string
+    changed: action
+    back: action
+  state name = ""
+  state prompt = ""
+  state active = true
+  state schedules: RoutineScheduleDraft[] = []
+  state nextSchedule = 0
+  state endsOn = ""
+  resource zone = routineTimezone(deviceZone) as shape RoutineTimezone else empty()
+  resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
+  resource repeats = routineScheduleRepeats(schedules) as shape bool else empty()
+  mutation saved as shape Reply then afterSave
+  derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive busy = pending(saved)
+  derive canSave = not busy and schedules.length > 0 and zone.timezone != ""
+  action retryZone
+    refresh zone
+  action editName(value: string)
+    name = value
+  action editPrompt(value: string)
+    prompt = value
+  action toggleActive(checked: bool)
+    active = checked
+  action addSchedule(freq: string, timed: bool, cron: string)
+    schedules = schedules.concat([RoutineScheduleDraft(id=nextSchedule, freq=freq, timed=timed, time=options.defaultTime,
+      amount=options.defaultAmount, unit=options.defaultUnit, cron=(freq == "Advanced" ? cron : ""),
+      frequencies=options.frequencies, times=options.times, amounts=intervalFor(options, options.defaultUnit, options.defaultAmount).amounts)])
+    nextSchedule = nextSchedule + 1
+  action removeSchedule(id: number)
+    schedules = schedules.filter(s => s.id != id)
+  action editFrequency(id: number, value: string)
+    let timed = options.frequencies.filter(f => f.value == value && f.timed).length > 0
+    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, freq=value, timed=timed, cron=(value == "Advanced" ? presetCronOf(options, s) : s.cron)) : s)
+  action editTime(id: number, value: string)
+    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, time=value) : s)
+  action editAmount(id: number, value: string)
+    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, amount=value) : s)
+  action editUnit(id: number, value: string)
+    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, unit=value, amounts=intervalFor(options, value, s.amount).amounts, amount=intervalFor(options, value, s.amount).amount) : s)
+  action editCron(id: number, value: string)
+    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, cron=value) : s)
+  action editEnd(value: string)
+    endsOn = value
+  action clearEnd
+    endsOn = ""
+  action save
+    if canSave
+      send saved = createRoutine(botId, name, prompt, active, schedules, endsOn, zone.timezone)
+  action afterSave
+    if saveError == ""
+      changed()
+      back()
+  view
+    column flex=1 min-height=0 min-width=0 testId="new-routine-screen"
+      scroll id="routine-form" flex=1 min-height=0
+        column padding="8px 16px 20px" gap=20
+          row align-items="center" gap=10
+            input type="checkbox" role="switch" checked=active change=toggleActive disabled=busy aria-label="Active" testId="routine-active"
+            text "Active"
+          column
+            FieldLabel(label="Name")
+            TextField(value=name, label="Name", placeholder="Name this routine", kind="text", align="start", limit=options.nameLimit,
+              focus=false, disabled=busy, edit=editName, submit=save, testId="routine-name")
+          column
+            FieldLabel(label="Instruction")
+            textarea value=prompt input=editPrompt disabled=busy rows=4 aria-label="Instruction" placeholder="What should this routine do each time it runs?"
+              padding="10px 14px" border="1px solid input" border-radius="radius.card" background-color="transparent"
+              color="foreground" testId="routine-instructions"
+          column gap=8
+            row align-items="center" gap=8
+              text "When to run" color="muted-foreground" testId="routine-when"
+              text zone.timezone color="muted-foreground" font="-exact-footnote" min-width=0
+            for s in schedules key=s.id
+              RoutineSchedule(schedule=s, busy=busy, remove=removeSchedule(s.id),
+                frequency=editFrequency(s.id), time=editTime(s.id), amount=editAmount(s.id), unit=editUnit(s.id),
+                cron=editCron(s.id))
+            if repeats
+              column
+                FieldLabel(label="Ends")
+                row align-items="center" gap=8
+                  input type="date" value=endsOn min=zone.today change=editEnd disabled=busy aria-label="Ends" testId="routine-ends"
+                    min-height="control.default" border="1px solid input" border-radius="radius.control" padding="0 8px" background-color="transparent"
+                    color="foreground"
+                  if endsOn != ""
+                    button press=clearEnd disabled=busy appearance="none" background-color="transparent" color="muted-foreground"
+                      aria-label="Remove end date" testId="routine-clear-end"
+                      image "symbol:close"
+            // The web's Add trigger menu, with the schedule presets under "On a schedule".
+            button popovertarget=`routine-trigger-menu-${place}` disabled=(busy or options.frequencies.length == 0) appearance="none"
+              align-self="flex-start" min-height="control.default" padding="0 10px" border-radius="radius.control" display="flex" align-items="center" gap=6
+              background-color="transparent" border="1px solid border" color="foreground" testId="routine-add-trigger"
+              :hover
+                background-color = "accent"
+              image "symbol:add" font="-exact-subheadline"
+              text "Add trigger" font="-exact-subheadline" font-weight=500
+            column id=`routine-trigger-menu-${place}` popover="auto" role="menu" aria-label="On a schedule"
+              for f, i in options.frequencies key=f.value
+                button press=addSchedule(f.value, f.timed, options.defaultCron) popovertarget=`routine-trigger-menu-${place}`
+                  popovertargetaction="hide" testId=`routine-add-${i}`
+                  text (f.value == "Advanced" ? "Advanced..." : f.label)
+          PrimaryButton(label=(busy ? "Saving…" : "Save"), enabled=canSave, press=save, testId="routine-save")
+          if zone.error != ""
+            row align-items="center" gap=8
+              text zone.error color="destructive" role="alert" flex=1 testId="routine-error"
+              SmallButton(label="Try again", height=26, inset=9, font="-exact-subheadline", fill="transparent",
+                busy=pending(zone), press=retryZone, testId="routine-retry-zone")
+          else if saveError != "" and not busy
+            text saveError color="destructive" role="alert" testId="routine-error"

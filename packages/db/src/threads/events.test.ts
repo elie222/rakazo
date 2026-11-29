@@ -4216,6 +4216,7 @@ describe("sendUserMessage", () => {
     let committed = false;
     const analytics = {
       capture: vi.fn(() => expect(committed).toBe(true)),
+      setPersonProperties: vi.fn(),
       flush: async () => undefined,
     };
     const fanout = new TestFanout();
@@ -4336,7 +4337,11 @@ describe("sendUserMessage", () => {
       prunedMessageNonce: { findUnique: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn().mockRejectedValue(failure),
     } as unknown as PrismaClient;
-    const analytics = { capture: vi.fn(), flush: async () => undefined };
+    const analytics = {
+      capture: vi.fn(),
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    };
     await expect(
       sendUserMessage(
         prisma,
@@ -5580,7 +5585,11 @@ describe("appendEvent", () => {
       run: { findUnique: vi.fn().mockResolvedValue(run) },
       $queryRaw: vi.fn().mockResolvedValue([inserted(4)]),
     } as unknown as PrismaClient;
-    const analytics = { capture: vi.fn(), flush: async () => undefined };
+    const analytics = {
+      capture: vi.fn(),
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    };
     const input = {
       spaceId: "workspace-1",
       threadId: "thread-1",

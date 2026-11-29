@@ -99,6 +99,9 @@ jobs:
         arch: [amd64, arm64]
         tag: ${{ fromJSON(needs.image-tags.outputs.tags) }}
     steps:
+      - id: repo
+        # Image names must be lowercase; a repository's owner or name may not be.
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
@@ -110,7 +113,7 @@ jobs:
       - uses: ./.github/actions/setup-trivy
       - name: Scan published image
         env:
-          IMAGE_REF: ghcr.io/${{ github.repository }}/${{ matrix.image }}:${{ matrix.tag }}
+          IMAGE_REF: ${{ steps.repo.outputs.image }}/${{ matrix.image }}:${{ matrix.tag }}
           IMAGE_PLATFORM: linux/${{ matrix.arch }}
         run: |
           trivy image --image-src remote --platform "$IMAGE_PLATFORM" --scanners vuln --format json --output image-vulnerabilities.json "$IMAGE_REF"

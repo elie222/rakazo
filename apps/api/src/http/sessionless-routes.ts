@@ -62,6 +62,9 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
     "public: the apps this domain's passkeys work in, from configuration",
   "GET /.well-known/assetlinks.json":
     "public: the apps this domain's passkeys work in, from configuration",
+  "GET /.well-known/oauth-authorization-server": "public: MCP sign-in server metadata",
+  "GET /.well-known/oauth-protected-resource": "public: MCP resource metadata",
+  "GET /.well-known/oauth-protected-resource/api/mcp": "public: MCP resource metadata",
   "GET /api/monitoring/config": "public: where clients send error reports, from configuration",
   "POST /api/monitoring/tunnel": "public: forwards an error report to the configured project only",
   "POST /api/monitoring/native/:surface/api/0/envelope/":

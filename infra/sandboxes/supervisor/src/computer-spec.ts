@@ -773,6 +773,21 @@ export function computerNetworkNameFor(botId: string) {
   return `rakazo-computer-${sanitizeIdentifier(botId).slice(0, 32)}-${hash}`;
 }
 
+/**
+ * The network a container is on. Docker names it in HostConfig.NetworkMode. Podman's compatible
+ * API says "bridge" there for a named network, so a bridge mode the container has not joined is
+ * read as the one network it has.
+ */
+export function containerNetworkName(info: {
+  HostConfig: { NetworkMode?: string };
+  NetworkSettings?: { Networks?: Record<string, unknown> };
+}): string | undefined {
+  const mode = info.HostConfig.NetworkMode;
+  const joined = Object.keys(info.NetworkSettings?.Networks ?? {});
+  if (mode !== "bridge" || joined.includes(mode)) return mode;
+  return joined.length === 1 ? joined[0] : mode;
+}
+
 /** Current and prior network names, for delete cleanup. */
 export function computerNetworkNamesForCleanup(botId: string) {
   const safe = sanitizeIdentifier(botId);

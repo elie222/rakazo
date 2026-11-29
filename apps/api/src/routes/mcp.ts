@@ -26,6 +26,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
+  checkMcpSignInCard,
   queueMcpConnectedRun,
   resolveMcpApprovalCards,
   revertConnectedMcpApprovals,
@@ -63,7 +64,7 @@ export function mcpRoutes(ctx: RouterContext) {
   /** Gives the bot the server, closing any card that asked for it. */
   async function approveMcpAssignment(
     actor: Actor,
-    input: { botId: string; serverId: string; threadId?: string },
+    input: { botId: string; serverId: string; threadId?: string; messageId?: string },
   ) {
     const row = await resolveMcpApprovalCards(
       onboardingDeps,
@@ -73,6 +74,7 @@ export function mcpRoutes(ctx: RouterContext) {
         serverId: input.serverId,
         status: "connected",
         threadId: input.threadId,
+        messageId: input.messageId,
       },
       async (tx, decision) => {
         if (!decision.assign) throw new IsolationError();
@@ -87,18 +89,16 @@ export function mcpRoutes(ctx: RouterContext) {
           }),
         ]);
         if (!bot || !server) throw new IsolationError();
-        const assignment = await tx.botMcpServer.upsert({
-          where: { botId_serverId: { botId: bot.id, serverId: server.id } },
-          create: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            botId: bot.id,
-            serverId: server.id,
-            allowAllTools: true,
-            allowedTools: [],
-          },
-          update: {},
+        const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
+        // compat-shim(after v0.16.0): use a member-scoped upsert once the old bot-wide
+        // unique index is gone. Until then a conflicting assignment must leave the card open.
+        await tx.botMcpServer.createMany({
+          data: { ...owner, spaceId: actor.spaceId },
+          skipDuplicates: true,
         });
+        const assignment = await tx.botMcpServer.findFirst({ where: owner });
+        if (!assignment)
+          throw new ClientError("CONFLICT", "This assignment could not be saved. Try again later.");
         const runId =
           input.threadId && decision.resolved
             ? await queueMcpConnectedRun(tx, actor, {
@@ -726,6 +726,7 @@ export function mcpRoutes(ctx: RouterContext) {
             serverId: input.serverId,
             status: "dismissed",
             threadId: input.threadId,
+            messageId: input.messageId,
           });
           return { ok: true as const };
         }),
@@ -804,9 +805,14 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
       },
       oauth: {
-        begin: authed.mcp.oauth.begin.handler(({ context, input }) =>
-          beginMcpOAuth(context.actor, input),
-        ),
+        begin: authed.mcp.oauth.begin.handler(async ({ context, input: { card, ...input } }) => {
+          if (card)
+            await checkMcpSignInCard(onboardingDeps, context.actor, {
+              ...card,
+              serverId: input.serverId,
+            });
+          return beginMcpOAuth(context.actor, input);
+        }),
         complete: authed.mcp.oauth.complete.handler(async ({ context, input }) => {
           const { serverId, revision, botId } = await mcpOAuth.complete({
             ...input,
