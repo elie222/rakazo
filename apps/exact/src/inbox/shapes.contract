@@ -17,4 +17,5 @@ shape Signals
   seq: number
   ended: bool
   status: number
+  computerUpdates: number
   integrations: number

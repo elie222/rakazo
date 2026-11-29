@@ -1,6 +1,7 @@
 import type { AuthCapabilities } from "@rakazo/contracts";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
+  ApiError,
   auth,
   isUnauthorized,
   KEPT,
@@ -45,6 +46,11 @@ async function forgetSession(store: Store, storage: Storage): Promise<void> {
   forgetInbox();
   forgetThreads();
   await forgetPictures(storage);
+}
+
+function reportAuthFailure(message: string, error: unknown): void {
+  rethrowBake(error);
+  console.warn(message, error instanceof ApiError ? error.status : "Unexpected error");
 }
 
 type SignInBody = { token?: string | null };
@@ -100,7 +106,8 @@ export const sessionSources: Pick<
         { base, token: null },
       );
       return { demo: body.demoAccount != null };
-    } catch {
+    } catch (error) {
+      if (!(error instanceof Refusal)) reportAuthFailure("Sign-in options unavailable.", error);
       return { demo: false };
     }
   },
@@ -130,8 +137,8 @@ export const sessionSources: Pick<
     reply(async () => {
       try {
         await auth(store, "sign-out", { method: "POST", body: {} });
-      } catch {
-        // Signing out on this device does not wait for a server that cannot be reached.
+      } catch (error) {
+        reportAuthFailure("Server sign-out failed.", error);
       }
       await forgetSession(store, storage);
     }),

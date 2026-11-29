@@ -186,7 +186,7 @@ component App
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
                   if pickedChat.kind == "bot" and roomForPanel
-                    RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq, time=time)
+                    RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time)
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             openBot=openBotSettings(e.params.id))
