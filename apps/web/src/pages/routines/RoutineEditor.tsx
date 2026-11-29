@@ -279,6 +279,7 @@ export function RoutineEditor({
 
             {draft.watch ? (
               <WatchTriggerCard
+                botId={bot.id}
                 watch={draft.watch}
                 state={editing?.watch ? editing.watchState : null}
                 onChange={(watch) => onChange({ ...draft, watch })}

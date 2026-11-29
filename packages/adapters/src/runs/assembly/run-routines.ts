@@ -194,6 +194,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   if (!bot?.thread) return;
   const targetThreadId = await routineGroupThreadId(deps.prisma, routine, bot.id);
   const thread = targetThreadId ? { id: targetThreadId } : bot.thread;
+  const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.
   const watchTick =
     routine.watch == null
@@ -221,6 +222,20 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   });
   const claimed = await deps.prisma.$transaction(async (tx) => {
     if (!(await spaceTakesWork(tx, routine.spaceId))) return null;
+    if (
+      watchTick?.run &&
+      watchTick.state.mcp &&
+      mcpEvent &&
+      !(await deps.mcpEvents?.stillAuthorized(
+        tx,
+        routine,
+        mcpEvent.serverId,
+        watchTick.state.mcp.revision,
+      ))
+    ) {
+      // Let the scheduled check re-read the new connection or report lost access.
+      return null;
+    }
     // The owner is part of the claim: a routine taken over mid-check runs as no one stale.
     const updated = await tx.routine.updateMany({
       where: {

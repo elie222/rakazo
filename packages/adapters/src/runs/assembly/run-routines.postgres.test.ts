@@ -13,6 +13,8 @@ import {
   sendUserMessage,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { McpEventClient } from "../../mcp/events/event-client.js";
+import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { routineGroupThreadId } from "../../routines/routine-thread.js";
 import { createRunExecutor } from "../executor/executor.js";
@@ -131,6 +133,103 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     const task = await system.task.findUniqueOrThrow({ where: { id: run.taskId } });
     expect(task.prompt).toContain("CORRECTED");
     expect(run).toMatchObject({ modelProvider: "prov-b", modelId: "model-B", modelPinned: true });
+  });
+
+  it("commits an MCP event cursor with its routine run and ignores replayed events", async () => {
+    const { spaceId, userId } = identity;
+    const server = await system.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Build events",
+        slug: "build-events",
+        endpoint: "https://events.example.test/mcp",
+        transport: "streamable_http",
+        allBots: true,
+      },
+    });
+    const name = "build.completed";
+    const watch = { kind: "mcp", mcpEvent: { serverId: server.id, name, arguments: {} } };
+    const routine = await system.routine.create({
+      data: {
+        ...identity,
+        name: "Build report",
+        prompt: "Summarize the build",
+        crons: [],
+        active: true,
+        watch,
+      },
+    });
+    const cursors: unknown[] = [];
+    const mcpEvents = new McpEventClient(
+      system,
+      {} as never,
+      new McpOAuthBroker(system, {} as never),
+      {
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+        fetch: async (_url, init) => {
+          const { method, params } = JSON.parse(Buffer.from(init?.body as ArrayBuffer).toString());
+          const response = (result: unknown) => Response.json({ jsonrpc: "2.0", id: 1, result });
+          if (method === "server/discover") {
+            return response({
+              capabilities: { extensions: { "io.modelcontextprotocol/events": {} } },
+            });
+          }
+          if (method === "events/list") {
+            return response({
+              resultType: "complete",
+              events: [{ name, inputSchema: { type: "object" }, delivery: ["poll"] }],
+            });
+          }
+          expect(method).toBe("events/poll");
+          cursors.push(params.cursor);
+          return response({
+            resultType: "complete",
+            cursor: `cursor-${cursors.length}`,
+            hasMore: false,
+            events:
+              params.cursor === null
+                ? []
+                : [
+                    {
+                      eventId: "same-event",
+                      name,
+                      timestamp: "2026-11-29T09:00:00Z",
+                      data: { result: "passed" },
+                    },
+                  ],
+          });
+        },
+      },
+    );
+    const executor = createRunExecutor({
+      prisma: system,
+      mcpEvents,
+      jobs: { enqueue: async () => undefined, cancel: async () => undefined },
+      events: {
+        append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
+        notify: async () => undefined,
+      },
+    } as unknown as Parameters<typeof createRunExecutor>[0]);
+    const tick = async (index: number) => {
+      const due = new Date(Date.now() - (5 - index) * 60_000);
+      await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: due } });
+      await executor.wakeRoutine(routine.id, due.toISOString());
+    };
+    await tick(1);
+    expect(await system.run.count({ where: { routineId: routine.id } })).toBe(0);
+    await tick(2);
+    await tick(3);
+    const runs = await system.run.findMany({
+      where: { routineId: routine.id },
+      include: { task: true },
+    });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.task.prompt).toContain("passed");
+    expect(cursors).toEqual([null, "cursor-1", "cursor-2"]);
+    expect(await system.routine.findUniqueOrThrow({ where: { id: routine.id } })).toMatchObject({
+      watchState: { outcome: "unchanged", mcp: { cursor: "cursor-3" } },
+    });
   });
 
   it("deletes only a spent routine and keeps its run history", async () => {

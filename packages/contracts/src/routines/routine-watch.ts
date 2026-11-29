@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { Id } from "../ids.js";
 
 /**
  * A routine that starts "when something changes". A checker, not a model,
@@ -21,10 +22,25 @@ import * as z from "zod";
  * time or a snippet does not count as a change, and the note can say which
  * items are new, updated or gone.
  */
-export const ROUTINE_WATCH_KINDS = ["files", "command", "tool", "http"] as const;
+export const ROUTINE_WATCH_KINDS = ["files", "command", "tool", "http", "mcp"] as const;
 export const ROUTINE_WATCH_DEFAULT_MINUTES = 15;
 /** Keep unattended checks from hammering computers or connected services. */
 export const ROUTINE_WATCH_MIN_MINUTES = 5;
+
+export const McpRoutineEventSchema = z.object({
+  serverId: Id,
+  name: z.string().min(1).max(256),
+  arguments: z.record(z.string(), z.json()).default({}),
+});
+export type McpRoutineEvent = z.infer<typeof McpRoutineEventSchema>;
+
+export const McpRoutineEventTypeSchema = z.object({
+  name: McpRoutineEventSchema.shape.name,
+  title: z.string().max(256).optional(),
+  argumentNames: z.array(z.string()),
+  requiredArguments: z.array(z.string()),
+  acceptsArguments: z.boolean(),
+});
 
 export const RoutineWatchSchema = z
   .object({
@@ -34,6 +50,7 @@ export const RoutineWatchSchema = z
     tool: z.string().trim().min(1).max(200).optional(),
     url: z.string().trim().min(1).max(2000).optional(),
     args: z.record(z.string(), z.unknown()).optional(),
+    mcpEvent: McpRoutineEventSchema.optional(),
     track: z.array(z.string().trim().min(1).max(100)).min(1).max(5).optional(),
     everyMinutes: z
       .number()
@@ -45,6 +62,9 @@ export const RoutineWatchSchema = z
     loud: z.boolean().default(false),
   })
   .superRefine((value, ctx) => {
+    if (value.kind === "mcp" && !value.mcpEvent) {
+      ctx.addIssue({ code: "custom", message: "Pick an MCP event", path: ["mcpEvent"] });
+    }
     if (value.kind === "files" && !value.paths?.length) {
       ctx.addIssue({ code: "custom", message: "Add a file or folder to watch", path: ["paths"] });
     }
@@ -83,7 +103,7 @@ export type RoutineWatchInput = z.input<typeof RoutineWatchSchema>;
 export const ROUTINE_WATCH_OUTCOMES = ["baseline", "unchanged", "changed", "failed"] as const;
 
 /** What the last check saw. Written by the checker, never by clients. */
-export const RoutineWatchStateSchema = z.object({
+const RoutineWatchStateBase = z.object({
   checkedAt: z.string(),
   outcome: z.enum(ROUTINE_WATCH_OUTCOMES),
   /** A failed check that is being tried again; absent after success or a permanent pause. */
@@ -97,4 +117,16 @@ export const RoutineWatchStateSchema = z.object({
   /** What changed, or why the check failed, in a sentence or a short list. */
   detail: z.string().nullable(),
 });
+// The cursor and event ids are internal protocol state and are omitted from routine views.
+export const RoutineWatchStateSchema = RoutineWatchStateBase;
+export const StoredRoutineWatchStateSchema = RoutineWatchStateBase.extend({
+  mcp: z
+    .object({
+      revision: z.number().int(),
+      cursor: z.string().max(8192).nullable(),
+      seen: z.array(z.string()).max(256),
+    })
+    .optional(),
+});
 export type RoutineWatchState = z.infer<typeof RoutineWatchStateSchema>;
+export type StoredRoutineWatchState = z.infer<typeof StoredRoutineWatchStateSchema>;

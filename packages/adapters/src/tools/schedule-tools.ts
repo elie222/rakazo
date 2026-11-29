@@ -47,6 +47,7 @@ import {
 import {
   firstWatchCheck,
   parseRoutineWatch,
+  parseRoutineWatchState,
   validateRoutineWatch,
   watchWithInterval,
 } from "../routines/routine-watch.js";
@@ -1024,7 +1025,7 @@ export async function listSchedulesFromTool(
       nextRunAt: row.nextRunAt?.toISOString() ?? null,
       oneShot: isOneShotRoutineCrons(row.crons),
       ...describeRoutineTiming(row),
-      ...(row.watch ? { watch: row.watch, lastCheck: row.watchState ?? null } : {}),
+      ...(row.watch ? { watch: row.watch, lastCheck: parseRoutineWatchState(row.watchState) } : {}),
       ...(hasRoutineEvents(row) ? { on: routineEventsView(row) } : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),

@@ -11,7 +11,7 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { RoutineWatch, RoutineWatchState } from "@rakazo/contracts";
+import type { RoutineWatch, RoutineWatchState, StoredRoutineWatchState } from "@rakazo/contracts";
 import {
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
@@ -30,8 +30,10 @@ import {
   appendEventInTransaction,
   connectionIn,
   createThreadMessageInTransaction,
+  JsonColumnMismatchError,
   listApprovalRules,
   parseComputerMode,
+  reportJsonColumnOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
@@ -43,6 +45,7 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { connectedContext, selectRunConnections } from "../integrations/connection-context.js";
+import { isMcpEventRetryable, McpEventRequestError } from "../mcp/events/event-client.js";
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
@@ -54,7 +57,13 @@ import { recordVaultItemUse } from "../secrets/vault/vault-activity.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
-import { ROUTINE_WATCH_NOTE_START, routineWatchNote } from "./routine-watch.prompt.js";
+import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
+import { mcpWatchOutcome, storedMcpWatchState } from "./routine-mcp-watch.js";
+import {
+  ROUTINE_WATCH_NOTE_START,
+  routineMcpEventNote,
+  routineWatchNote,
+} from "./routine-watch.prompt.js";
 import { resolveWatchArgs } from "./routine-watch-args.js";
 
 /**
@@ -83,6 +92,7 @@ export type RoutineWatchDeps = {
   events: ThreadEvents;
   dataDir?: string;
   connector?: ConnectorProvider;
+  mcpEvents?: RoutineMcpEvents;
   /** The shell tool's desktop-protection guard: why a command is refused on a graphical computer. */
   commandRefusal?: (command: string) => string | undefined;
   /** Decrypts Vault credentials. Absent, a command watch runs without them. */
@@ -115,9 +125,12 @@ export class RoutineWatchRetry extends Error {}
 export class RoutineWatchToolFailure extends RoutineWatchError {}
 
 export type RoutineWatchOutcome = {
-  state: RoutineWatchState;
+  state: StoredRoutineWatchState;
   /** True when the routine should run now. */
   changed: boolean;
+  batch?: RoutineMcpEventBatch;
+  hasMore?: boolean;
+  delayMs?: number;
 };
 
 export function parseRoutineWatch(value: unknown): RoutineWatch | null {
@@ -158,6 +171,7 @@ export function nextRoutineWatchAt(watch: Pick<RoutineWatch, "everyMinutes">, fr
 
 /** What a watch looks at, in a few words, for messages and the routine list. */
 export function describeRoutineWatch(watch: RoutineWatch): string {
+  if (watch.kind === "mcp") return "MCP event";
   if (watch.kind === "files") return (watch.paths ?? []).join(", ");
   if (watch.kind === "command") return `\`${watch.command ?? ""}\``;
   // A status URL can contain an access token, so do not copy it into messages.
@@ -172,6 +186,24 @@ export async function checkRoutineWatch(
 ): Promise<RoutineWatchOutcome> {
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
+  if (watch.kind === "mcp") {
+    if (!deps.mcpEvents || !watch.mcpEvent) {
+      throw new RoutineWatchError("MCP events are unavailable.");
+    }
+    const previous = storedMcpWatchState(routine);
+    try {
+      return mcpWatchOutcome(
+        await deps.mcpEvents.poll(routine, watch.mcpEvent, previous?.mcp),
+        previous,
+        now,
+      );
+    } catch (error) {
+      if (isMcpEventRetryable(error))
+        throw new RoutineWatchRetry("Could not check for MCP events.");
+      if (error instanceof McpEventRequestError) throw new RoutineWatchError(error.message);
+      throw error;
+    }
+  }
   const previous = parseRoutineWatchState(routine.watchState);
   const reading =
     watch.kind === "http"
@@ -876,7 +908,7 @@ type TickRoutine = RoutineWatchTarget & {
 
 export type RoutineWatchTick =
   | { run: false }
-  | { run: true; state: RoutineWatchState; nextRunAt: Date; note: string };
+  | { run: true; state: StoredRoutineWatchState; nextRunAt: Date; note: string };
 
 /**
  * The owner's part of a routine run's task prompt, as saved when it fired: the routine's
@@ -906,6 +938,17 @@ export async function tickRoutineWatch(
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
     outcome = await checkRoutineWatch(deps, routine, now);
   } catch (error) {
+    const corruptState = watch?.kind === "mcp" && error instanceof JsonColumnMismatchError;
+    if (
+      watch?.kind === "mcp" &&
+      !(error instanceof RoutineWatchError) &&
+      !(error instanceof RoutineWatchRetry) &&
+      !corruptState
+    )
+      throw error;
+    if (corruptState) reportJsonColumnOnce("MCP event cursor state is invalid", error.row);
+    const mcp =
+      watch?.kind === "mcp" && !corruptState ? storedMcpWatchState(routine)?.mcp : undefined;
     const oneMoreCheck = error instanceof RoutineWatchToolFailure && previous?.retrying !== true;
     // Defer a key outage instead of pausing the routine.
     if (
@@ -916,7 +959,7 @@ export async function tickRoutineWatch(
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
       // These wait a full interval and record the failure, so the next check can tell.
-      const recorded = watch && (watch.kind === "http" || oneMoreCheck);
+      const recorded = watch && (watch.kind === "http" || watch.kind === "mcp" || oneMoreCheck);
       const retryAt = recorded
         ? nextRoutineWatchAt(watch, now)
         : new Date(now.getTime() + RETRY_AFTER_MS);
@@ -931,9 +974,10 @@ export async function tickRoutineWatch(
                   outcome: "failed",
                   retrying: true,
                   fingerprint: previous?.fingerprint ?? null,
+                  ...(mcp ? { mcp } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
                   detail: error.message,
-                } satisfies RoutineWatchState,
+                } satisfies StoredRoutineWatchState,
               }
             : {}),
         },
@@ -951,19 +995,28 @@ export async function tickRoutineWatch(
       }
       return { run: false };
     }
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = corruptState
+      ? "The saved MCP event cursor is invalid."
+      : error instanceof Error
+        ? error.message
+        : String(error);
     const paused = await deps.prisma.routine.updateMany({
       where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
       data: {
         active: false,
         nextRunAt: null,
-        watchState: {
-          checkedAt: now.toISOString(),
-          outcome: "failed",
-          fingerprint: previous?.fingerprint ?? null,
-          ...(previous?.entries ? { entries: previous.entries } : {}),
-          detail: reason,
-        } satisfies RoutineWatchState,
+        ...(!corruptState
+          ? {
+              watchState: {
+                checkedAt: now.toISOString(),
+                outcome: "failed",
+                fingerprint: previous?.fingerprint ?? null,
+                ...(mcp ? { mcp } : {}),
+                ...(previous?.entries ? { entries: previous.entries } : {}),
+                detail: reason,
+              } satisfies StoredRoutineWatchState,
+            }
+          : {}),
       },
     });
     if (paused.count === 1) {
@@ -977,16 +1030,19 @@ export async function tickRoutineWatch(
     }
     return { run: false };
   }
-  const nextRunAt = nextRoutineWatchAt(
-    watch,
-    new Date(Math.max(now.getTime(), scheduledAt.getTime())),
-  );
+  // A backlog continues promptly. Between batches, heed a server's slower polling recommendation.
+  const base = Math.max(now.getTime(), scheduledAt.getTime());
+  const interval = watch.everyMinutes * 60_000;
+  const delay = outcome.hasMore ? 5_000 : Math.max(interval, outcome.delayMs ?? 0);
+  const nextRunAt = new Date(base + delay);
   if (outcome.changed) {
     return {
       run: true,
       state: outcome.state,
       nextRunAt,
-      note: routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
+      note: outcome.batch
+        ? routineMcpEventNote(outcome.batch)
+        : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };

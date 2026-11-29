@@ -33,13 +33,16 @@ import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
 import { useCopyText } from "../../../lib/copy-text";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
+import { McpEventFields } from "./mcp-event-fields";
 
 export function WatchTriggerCard({
+  botId,
   watch,
   state,
   onChange,
   onRemove,
 }: {
+  botId: string;
   watch: RoutineWatchDraft;
   state: Routine["watchState"];
   onChange: (watch: RoutineWatchDraft) => void;
@@ -76,12 +79,19 @@ export function WatchTriggerCard({
         <OptionSelect<RoutineWatchDraft["kind"]>
           aria-label={t`What to watch`}
           value={watch.kind}
-          onValueChange={(kind) => onChange({ ...watch, kind })}
+          onValueChange={(kind) =>
+            onChange({
+              ...watch,
+              kind,
+              ...(kind === "mcp" || watch.kind === "mcp" ? { args: "{}" } : {}),
+            })
+          }
           options={[
             { value: "files", label: t`Files or folders on the computer` },
             { value: "http", label: t`An HTTPS endpoint` },
             { value: "command", label: t`A command's output` },
             { value: "tool", label: t`An integration tool` },
+            { value: "mcp", label: t`An MCP event` },
           ]}
         />
         {watch.kind === "files" ? (
@@ -130,6 +140,9 @@ export function WatchTriggerCard({
             />
           </>
         ) : null}
+        {watch.kind === "mcp" ? (
+          <McpEventFields botId={botId} watch={watch} onChange={onChange} />
+        ) : null}
         <label
           htmlFor={`${id}-every`}
           className="flex items-center gap-2 text-body text-muted-foreground"
@@ -160,7 +173,7 @@ export function WatchTriggerCard({
           />
           <Trans>minutes</Trans>
         </label>
-        {watch.kind !== "files" ? (
+        {watch.kind !== "files" && watch.kind !== "mcp" ? (
           <label
             htmlFor={`${id}-track`}
             className="block space-y-1.5 text-body text-muted-foreground"
@@ -177,22 +190,24 @@ export function WatchTriggerCard({
             />
           </label>
         ) : null}
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor={`${id}-loud`}
-            className="flex items-center gap-2 text-body text-muted-foreground"
-          >
-            <Switch
-              id={`${id}-loud`}
-              checked={watch.loud}
-              onCheckedChange={(loud) => onChange({ ...watch, loud })}
-            />
-            <Trans>Report unchanged checks</Trans>
-          </label>
-          <InfoTooltip label={t`Report unchanged checks`}>
-            {t`Post a chat message when a check finds no changes. The routine won't run.`}
-          </InfoTooltip>
-        </div>
+        {watch.kind !== "mcp" ? (
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor={`${id}-loud`}
+              className="flex items-center gap-2 text-body text-muted-foreground"
+            >
+              <Switch
+                id={`${id}-loud`}
+                checked={watch.loud}
+                onCheckedChange={(loud) => onChange({ ...watch, loud })}
+              />
+              <Trans>Report unchanged checks</Trans>
+            </label>
+            <InfoTooltip label={t`Report unchanged checks`}>
+              {t`Post a chat message when a check finds no changes. The routine won't run.`}
+            </InfoTooltip>
+          </div>
+        ) : null}
         {status ? (
           <p
             data-testid="routine-watch-status"
