@@ -22,6 +22,7 @@ import {
   startCall,
 } from "../calls/call-session";
 import { loadCallGreetingEnabled } from "../calls/call-sounds";
+import { onCallRequest, showCall } from "../calls/header-call";
 import {
   loadCallCallerName,
   probeProviderTranscribe,
@@ -315,9 +316,19 @@ export function useThreadVoiceCall({
   // A read-only chat leaves the request waiting until it is restored.
   useEffect(() => {
     if (!botId || readOnly) return;
-    const unsubscribe = onShortcutVoiceChat(() => {
+    const unsubscribeShortcut = onShortcutVoiceChat(() => {
       if (takeShortcutVoiceChat(botId)) void startVoiceCallRef.current();
     });
+    // During a call with this bot, Call brings it back instead of hanging up to dial again; in
+    // another bot's chat it calls that bot, as the composer button did.
+    const unsubscribeHeader = onCallRequest(botId, () => {
+      if (getCallSnapshot()?.botId === botId) showCall();
+      else void startVoiceCallRef.current();
+    });
+    const unsubscribe = () => {
+      unsubscribeShortcut();
+      unsubscribeHeader();
+    };
     const session = currentSessionGeneration();
     if (takeRingOnArrival(botId, session)) {
       void startVoiceCall(true, session);
