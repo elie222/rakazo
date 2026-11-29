@@ -122,6 +122,10 @@ describe("web SSRF policy", () => {
 
   it.each([
     ["text/html", '<meta charset="tis-620">'],
+    [
+      "text/html",
+      '<meta http-equiv="refresh" content="60; url=/a?charset=gbk"><meta charset="tis-620">',
+    ],
     ["text/html", '<meta http-equiv="Content-Type" content="text/html; charset=windows-874">'],
     ["text/html; charset=windows-874", '<meta charset="utf-8">'],
     ["text/html; charset=not-an-encoding", '<meta charset="tis-620">'],

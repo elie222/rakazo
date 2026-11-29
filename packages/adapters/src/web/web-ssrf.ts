@@ -123,7 +123,7 @@ export function decodeWebText(body: Uint8Array, contentType: string | null): str
   }
   const decoder =
     decoderFor(type?.params.get("charset")) ??
-    (type && HTML_TYPES.has(type.essence) ? decoderFor(metaCharset(body)) : undefined) ??
+    (type?.essence === "text/html" ? decoderFor(metaCharset(body)) : undefined) ??
     new TextDecoder();
   return decoder.decode(body);
 }
@@ -138,14 +138,13 @@ function decoderFor(label: string | null | undefined) {
   }
 }
 
-const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
-
 /** The charset named in a meta tag within the first 1024 bytes, where browsers look for it. */
 function metaCharset(body: Uint8Array): string | undefined {
   // A UTF-8 byte order mark outranks the tag.
   if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) return undefined;
   const head = Buffer.from(body.subarray(0, 1024)).toString("latin1");
-  const label = /<meta\s[^>]*?charset\s*=\s*["']?\s*([\w:.-]+)/i.exec(head)?.[1];
+  // The attribute, or the parameter of a content type: never one inside an address.
+  const label = /<meta\s(?:[^>]*?[\s;"'])?charset\s*=\s*["']?\s*([\w:.-]+)/i.exec(head)?.[1];
   // A tag readable as single bytes cannot be in a UTF-16 page.
   return label && !/^utf-?16/i.test(label) ? label : undefined;
 }
