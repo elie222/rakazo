@@ -234,7 +234,8 @@ describe("the point-in-time recovery sidecar", () => {
   });
 
   // The helper compares versions with dpkg, which macOS and other non-Debian systems lack.
-  it.skipIf(spawnSync("dpkg", ["--version"]).status !== 0)(
+  // CI never skips, so a runner without it fails instead of losing the check.
+  it.skipIf(!process.env.CI && spawnSync("dpkg", ["--version"]).status !== 0)(
     "runs the apt security helper smoke, including the copy equality check",
     () => {
       execFileSync("bash", [path.join(composeDir, "apt-security.smoke.sh")], { stdio: "inherit" });
