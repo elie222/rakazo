@@ -1,11 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BillingStatus, Me } from "@rakazo/contracts";
-import { ByokIntervalSchema, ByokTierSchema } from "@rakazo/contracts";
 import { Dialog, DialogContent } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { createContext, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
+import { readPlanSelection } from "../../lib/billing/plan-selection";
 import { loadBillingStatus } from "../../lib/billing/referral";
 import { peekInitialBootstrap } from "../../lib/bootstrap";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
@@ -70,11 +70,7 @@ export function SubscriptionGate({
   // `?plans` links straight to the plan choice and can carry the tier and billing period.
   const [searchParams, setSearchParams] = useSearchParams();
   const plansOpen = searchParams.has("plans");
-  const initialTier = ByokTierSchema.safeParse(searchParams.get("plans")).data;
-  const initialInterval = plansOpen
-    ? ByokIntervalSchema.safeParse(searchParams.get("interval")).data
-    : undefined;
-  const selection = { initialTier, initialInterval };
+  const selection = readPlanSelection(searchParams);
   const setPlansOpen = (open: boolean) =>
     setSearchParams((params) => {
       if (open) {
