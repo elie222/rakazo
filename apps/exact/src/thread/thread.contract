@@ -86,6 +86,11 @@ component ThreadPane
   // A reply goes out only while its chip shows what it answers.
   derive replyShown = replyingId != "" and replying.label != ""
   mutation reacted as shape Reply refreshes thread
+  // Whether the transcript sits at its very top, and its first message when an earlier page was asked for.
+  state atTop = false
+  state anchorId = ""
+  // The chat the last earlier page was asked for in, so its refusal shows only there until it moves on.
+  state olderChat = ""
   // The picture open full size, and the file being brought onto this device to save or share.
   state viewing = ""
   state viewingName = ""
@@ -102,6 +107,7 @@ component ThreadPane
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive retryError = match retried { case some(r) => r.error, case none => "" }
   derive reactError = match reacted { case some(r) => r.error, case none => "" }
+  derive olderError = olderChat != chatKey ? "" : match older { case some(r) => r.error, case none => "" }
   derive fileError = fetchingChat != chatKey ? "" : match fetchedFile { case some(r) => r.error, case none => "" }
   derive shares = page.platform == "ios"
 
@@ -166,8 +172,15 @@ component ThreadPane
     attachedPaths = attachedPaths.filter(p => p != path)
   action toEnd
     scrollIntoView("transcript", thread.lastId, block="end")
+  // WORKAROUND (LLP 1168.000 D2), as Exact's chat pattern: the list's own start edge does not fire
+  // on every host, so the scroll offset asks too, and a page that lands while the reader sits at the
+  // very top puts the message they were reading back there.
+  // A day's stamp and a bot's name above its messages give way when an earlier page lands above them.
+  derive firstId = match thread.rows.filter(r => r.kind != "day" and r.kind != "author").at(0) { case some(r) => r.id, case none => "" }
   action earlier
     if showingThread and thread.hasOlder and not pending(older)
+      anchorId = firstId
+      olderChat = chatKey
       send older = loadOlder(kind, id)
   action hoverMessage(messageId: string, on: bool)
     if on and messageId != hoveredId
@@ -197,6 +210,28 @@ component ThreadPane
   action cancelReply
     replyId = ""
     focus("composer")
+  // After a refusal only the button asks again.
+  action reachedTop
+    if olderError == ""
+      earlier()
+  action moved(x: number, y: number, e: ScrollEvent)
+    if (y <= 1) != atTop
+      atTop = y <= 1
+    if y < e.clientHeight and olderError == ""
+      earlier()
+  task switched when id != "" key=chatKey
+    change(resetPaging)
+  action resetPaging
+    atTop = false
+    anchorId = ""
+    olderChat = ""
+  task landing when anchorId != "" key=firstId
+    after(1, landed)
+  action landed
+    if firstId != anchorId
+      if atTop
+        scrollIntoView("transcript", anchorId, block="start")
+      anchorId = ""
   action viewPicture(src: string, name: string, artifactId: string)
     viewing = src
     viewingName = name
@@ -240,8 +275,17 @@ component ThreadPane
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
       // Under a floating title the first message starts below the window's title row.
       list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1 inert=holdingPrevious
-        min-height=0 testId="transcript"
+        min-height=0 reachstart=reachedTop scroll=moved testId="transcript"
         padding=(floatingTitle ? "calc(env(titlebar-area-height, 52px) + 6px) 0 12px" : "8px 0 12px")
+        if showingThread and thread.hasOlder
+          row justify-content="center" padding="6px 0"
+            button press=earlier disabled=pending(older) appearance="none" display="flex" align-items="center" gap=8
+              padding="6px 12px" background-color="transparent" color="muted-foreground" testId="load-earlier"
+              if pending(older)
+                progress aria-label="Loading…"
+              text "Load earlier messages" font="-exact-footnote"
+          if olderError != "" and not pending(older)
+            Refusal(message=olderError, testId="older-error")
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
