@@ -26,10 +26,13 @@ import {
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
 /**
- * A skill batch names every action before any long text, so this width keeps 25 of them plus the
- * review reason inside the detail the card shows.
+ * A skill batch names every action before any long text, so these widths keep 25 of them plus the
+ * review reason inside the detail the card shows. Each part is cut on its own: a long name cannot
+ * push the file a call edits, or its replace-all or category scope, off the card.
  */
-const SKILL_OPERATION_LINE_LIMIT = 120;
+const SKILL_NAME_REF_LIMIT = 32;
+const SKILL_FILE_REF_LIMIT = 36;
+const SKILL_CATEGORY_REF_LIMIT = 24;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -359,12 +362,18 @@ function formatApprovalDetail(
       if (!operation || typeof operation !== "object") continue;
       const op = operation as Record<string, unknown>;
       const action = typeof op.action === "string" ? op.action : "unknown";
-      const name = redactSecrets(typeof op.name === "string" ? op.name : "unnamed skill", secrets);
-      const file =
-        typeof op.file_path === "string" && op.file_path
-          ? ` ${redactSecrets(op.file_path, secrets)}`
+      const name = truncate(
+        redactSecrets(typeof op.name === "string" ? op.name : "unnamed skill", secrets),
+        SKILL_NAME_REF_LIMIT,
+      );
+      const filePath = typeof op.file_path === "string" ? op.file_path.trim() : "";
+      const file = filePath
+        ? ` ${shortRef(redactSecrets(filePath, secrets), SKILL_FILE_REF_LIMIT)}`
+        : "";
+      const category =
+        typeof op.category === "string"
+          ? truncate(op.category.trim(), SKILL_CATEGORY_REF_LIMIT)
           : "";
-      const category = typeof op.category === "string" ? op.category.trim() : "";
       const scope =
         action === "create" && category
           ? ` (category: ${redactSecrets(category, secrets)})`
@@ -372,12 +381,7 @@ function formatApprovalDetail(
             ? " (replace all matches)"
             : "";
       // A break in a stored name would read as another action line, so the line stays one line.
-      lines.push(
-        truncate(
-          `${readableToolName(action)} ${name}${file}${scope}`.replace(/[\r\n]+/g, " "),
-          SKILL_OPERATION_LINE_LIMIT,
-        ),
-      );
+      lines.push(`${readableToolName(action)} ${name}${file}${scope}`.replace(/[\r\n]+/g, " "));
       if (typeof op.content === "string" && op.content.trim()) {
         later.push(`Content for ${name}:\n${redactSecrets(op.content, secrets)}`);
       }
@@ -550,6 +554,13 @@ function pickScopeLabel(args: Record<string, unknown>): string | undefined {
     if (value != null && value !== "") return String(value);
   }
   return undefined;
+}
+
+/** Keeps both ends of a long path, so the folder it sits in and the file it names stay readable. */
+function shortRef(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = Math.ceil((max - 1) * 0.6);
+  return `${text.slice(0, head)}\u2026${text.slice(text.length - (max - 1 - head))}`;
 }
 
 export function truncate(value: string, maxLength: number): string {

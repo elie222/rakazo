@@ -279,6 +279,7 @@ export const taskTools: ToolHandlers = {
         deps.prisma,
         { spaceId: run.spaceId, userId: run.userId },
         call.args.category ? String(call.args.category) : undefined,
+        Number(call.args.offset ?? 0),
       ),
     );
   },

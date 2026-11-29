@@ -44,7 +44,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_read",
     description:
-      "Load a skill (a reusable how-to recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately. When the result lists files, read one by calling again with its path in file.",
+      "Load a skill (a reusable how-to recipe) by exact name. Call it when a catalog skill matches the request and follow it. To read one of its files, call again with file.",
     inputSchema: {
       type: "object",
       properties: {
@@ -59,7 +59,7 @@ export const fleetTools: ConnectorTool[] = [
   },
   {
     name: "skills_list",
-    description: "List skill names, descriptions and categories. Use skill_read to load one.",
+    description: "List skill names, descriptions and categories.",
     inputSchema: {
       type: "object",
       properties: {
@@ -67,13 +67,17 @@ export const fleetTools: ConnectorTool[] = [
           type: "string",
           description: "Exact category, case-insensitive.",
         },
+        offset: {
+          type: "number",
+          description: "Skip this many; the hint names the next.",
+        },
       },
     },
   },
   {
     name: "skill_manage",
     description:
-      "Edit user-created skills in one ordered batch. Any failed action rolls back the batch. Put account names, channels and inboxes in routines.",
+      "Edit user-created skills in one ordered batch. A failed action rolls back the batch. Account details belong in routines.",
     inputSchema: {
       type: "object",
       properties: {

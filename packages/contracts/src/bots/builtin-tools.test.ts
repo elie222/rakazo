@@ -10,8 +10,13 @@ describe("merged built-in tool names", () => {
     expect(disabledBuiltinToolSet(["skill_manage", "shell"])).toEqual(
       new Set(["skill_manage", "shell"]),
     );
-    expect(disabledBuiltinToolSet(["skill_create", "skill_update"])).toEqual(new Set());
-    expect(DisabledBuiltinToolsSchema.safeParse(["skill_create"]).success).toBe(false);
+    // A bot that turned the retired writes off keeps them off across the merge.
+    expect(disabledBuiltinToolSet(["skill_create", "skill_update"])).toEqual(
+      new Set(["skill_manage"]),
+    );
+    expect(DisabledBuiltinToolsSchema.parse(["skill_create", "skill_manage"])).toEqual([
+      "skill_manage",
+    ]);
     expect(DisabledBuiltinToolsSchema.safeParse(["toString"]).success).toBe(false);
     expect(
       DisabledBuiltinToolsSchema.parse([...BUILTIN_TOOL_NAMES, ...BUILTIN_TOOL_NAMES]),

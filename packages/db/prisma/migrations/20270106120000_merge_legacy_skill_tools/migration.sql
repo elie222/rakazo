@@ -1,3 +1,8 @@
+-- deferred
+-- The previous release does not know skill_manage: saving its settings rejects the name, and its
+-- reader drops it, which would turn skill writes back on. The new code reads the retired names as
+-- skill_manage already, so this rewrite waits one deploy, once nothing running knows only the old
+-- names.
 -- The separate skill create, update and delete tools are now skill_manage and skill_delete.
 -- Rewrite saved settings once, so runtime code no longer needs to accept retired tool names.
 UPDATE "bots"

@@ -237,6 +237,7 @@ export async function skillsListFromTool(
   prisma: Prisma.TransactionClient,
   owner: SkillOwner,
   category?: string,
+  offset?: number,
 ) {
   const records = await listAgentSkillRecords(prisma, owner);
   const wanted = String(category ?? "")
@@ -247,7 +248,9 @@ export async function skillsListFromTool(
     .sort(
       (a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name),
     );
-  const shown = matched.slice(0, MAX_SKILL_CATALOG_ENTRIES);
+  const start = Number.isFinite(offset) ? Math.max(0, Math.trunc(offset!)) : 0;
+  const shown = matched.slice(start, start + MAX_SKILL_CATALOG_ENTRIES);
+  const next = start + shown.length;
   return {
     skills: shown.map(({ name, description, category: skillCategoryValue, source, readOnly }) => ({
       name,
@@ -256,8 +259,10 @@ export async function skillsListFromTool(
       source,
       readOnly,
     })),
-    ...(matched.length > shown.length
-      ? { hint: `Showing ${shown.length} of ${matched.length} skills. Filter by category.` }
+    ...(next < matched.length
+      ? {
+          hint: `Showing ${start + 1}-${next} of ${matched.length} skills. Call skills_list again with offset ${next} for more.`,
+        }
       : {}),
   };
 }
@@ -673,7 +678,11 @@ type SkillManageOperation =
   | { action: "write_file"; name: string; file_path: string; file_content: string }
   | { action: "remove_file"; name: string; file_path: string };
 
-class SkillManageError extends Error {}
+class SkillManageError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+  }
+}
 
 async function findOwnedSkillRow(
   prisma: Prisma.TransactionClient,
@@ -974,9 +983,7 @@ export async function skillManageFromTool(
     }
     return result;
   } catch (error) {
-    if (error instanceof SkillManageError || error instanceof ClientError) {
-      return { error: error.message };
-    }
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
 }

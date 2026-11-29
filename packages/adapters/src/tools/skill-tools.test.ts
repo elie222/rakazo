@@ -925,7 +925,12 @@ describe("skill tools", () => {
 
     const listed = await skillsListFromTool(prisma as never, owner);
     expect(listed.skills).toHaveLength(50);
-    expect(listed.hint).toContain("Filter by category");
+    expect(listed.hint).toContain("offset 50");
+
+    const rest = await skillsListFromTool(prisma as never, owner, undefined, 50);
+    expect(rest.skills.length).toBeGreaterThan(0);
+    expect(rest.skills.map(({ name }) => name)).toContain("Skill 51");
+    expect(rest.hint).toBeUndefined();
   });
 
   it("refuses a skill name that would read as another line", async () => {

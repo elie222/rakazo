@@ -124,30 +124,53 @@ export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 
 const builtinToolNameSet: ReadonlySet<string> = new Set(BUILTIN_TOOL_NAMES);
 
+/**
+ * Names an earlier release saved for tools that are now one. They still arrive in stored settings
+ * and in archives written before the merge, so they are read as the tool that replaced them.
+ */
+const RETIRED_TOOL_ALIASES: Readonly<Record<string, string>> = {
+  skill_create: "skill_manage",
+  skill_update: "skill_manage",
+};
+
+function canonicalBuiltinToolName(name: string): string {
+  return RETIRED_TOOL_ALIASES[name] ?? name;
+}
+
 export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
 }
 
 export function disabledBuiltinToolSet(names: readonly string[] | undefined): Set<string> {
   return new Set(
-    (names ?? []).map((name) => name.trim()).filter((name) => isBuiltinToolName(name)),
+    (names ?? [])
+      .map((name) => canonicalBuiltinToolName(name.trim()))
+      .filter((name) => isBuiltinToolName(name)),
   );
 }
 
-export const DisabledBuiltinToolsSchema = z
-  .array(z.string().trim().min(1).max(64))
-  .superRefine((names, ctx) => {
-    names.forEach((name, index) => {
-      if (!isBuiltinToolName(name)) {
-        ctx.addIssue({
-          code: "custom",
-          message: `Unknown built-in tool: ${name}`,
-          path: [index],
-        });
-      }
-    });
-  })
-  .transform((names) => [...new Set(names)])
-  .refine((names) => names.length <= BUILTIN_TOOL_NAMES.length, {
-    message: "Too many disabled built-in tools.",
-  });
+export const DisabledBuiltinToolsSchema = z.preprocess(
+  (value) =>
+    Array.isArray(value)
+      ? value.map((name) =>
+          typeof name === "string" ? canonicalBuiltinToolName(name.trim()) : name,
+        )
+      : value,
+  z
+    .array(z.string().trim().min(1).max(64))
+    .superRefine((names, ctx) => {
+      names.forEach((name, index) => {
+        if (!isBuiltinToolName(name)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Unknown built-in tool: ${name}`,
+            path: [index],
+          });
+        }
+      });
+    })
+    .transform((names) => [...new Set(names)])
+    .refine((names) => names.length <= BUILTIN_TOOL_NAMES.length, {
+      message: "Too many disabled built-in tools.",
+    }),
+);

@@ -63,6 +63,32 @@ describe("buildApprovalAskBlock", () => {
     });
   });
 
+  it("keeps a patch's file and scope when its name is long", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          {
+            action: "patch",
+            name: `Quarterly invoice reconciliation ${"x".repeat(50)}`,
+            file_path: `references/${"y".repeat(90)}/rates.md`,
+            old_string: "a",
+            new_string: "b",
+            replace_all: true,
+          },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    const [line] = detail.split("\n");
+    expect(line).toContain("(replace all matches)");
+    expect(line).toContain("rates.md");
+    expect(line?.length).toBeLessThanOrEqual(120);
+  });
+
   it("keeps a stored name on one action line", () => {
     const block = buildApprovalAskBlock(
       "effect",
