@@ -301,12 +301,13 @@ export function threadView(
     const next = messageRows(message, messageAt, reading);
     if (next.length === 0) continue;
     const last = next.at(-1);
-    // The message's reply line and actions sit on its first bubble, or on its first attachment
-    // when it has no words.
+    // The message's reply line and actions sit on its first bubble, else its first attachment,
+    // else the first card it draws (a table alone, say).
     const actionable =
       next.find((row) => row.kind === "mine" || row.kind === "bot") ??
-      next.find((row) => row.kind === "image" || row.kind === "file");
-    const replyRow = actionable ?? next.find((row) => row.kind !== "note") ?? next[0];
+      next.find((row) => row.kind === "image" || row.kind === "file") ??
+      next.find((row) => row.kind !== "note");
+    const replyRow = actionable ?? next[0];
     if (replyRow)
       replyRow.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
     if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
