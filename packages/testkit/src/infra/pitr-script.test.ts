@@ -144,4 +144,23 @@ describe("point-in-time recovery script", () => {
       expect.arrayContaining(["build", "--build-arg", "POSTGRES_IMAGE=postgres:18"]),
     );
   });
+
+  it("decodes escaped quotes and backslashes in double-quoted secrets while keeping single quotes literal", () => {
+    const pitr = fixture(
+      [
+        'PITR_BUCKET="example-bucket"',
+        String.raw`PITR_SECRET_ACCESS_KEY="abc\"123\\" # escaped quote and trailing backslash`,
+        String.raw`PITR_ACCESS_KEY_ID='raw\"key\' # single quotes stay literal`,
+        "",
+      ].join("\n"),
+    );
+
+    const result = pitr.run("restore", "latest", "rakazo_postgres");
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(pitr.runEnv()).toMatchObject({
+      PITR_SECRET_ACCESS_KEY: 'abc"123\\',
+      PITR_ACCESS_KEY_ID: 'raw\\"key\\',
+    });
+  });
 });
