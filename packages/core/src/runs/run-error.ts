@@ -583,9 +583,9 @@ export function normalizeRunError(
   } else if (
     // The provider SDKs report a refused or unresolvable host as a bare "Connection error.".
     /^connection error\.?$/i.test(message.trim()) ||
-    /ECONNREFUSED|connection refused|ENOTFOUND|getaddrinfo|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN/i.test(
-      signals,
-    )
+    UNREACHABLE_MODEL_SERVER.test(signals) ||
+    // A gateway's own answer can quote its upstream's connect timeout; that gateway was reached.
+    (status === undefined && CONNECT_TIMEOUT.test(signals))
   ) {
     summary = translate("{provider} couldn't be reached. Check that it's running.", { provider });
   } else if (
@@ -626,6 +626,16 @@ export function normalizeRunError(
     ...(status !== undefined ? { status } : {}),
     providerMessage: message,
   };
+}
+
+const UNREACHABLE_MODEL_SERVER =
+  /ECONNREFUSED|connection refused|ENOTFOUND|getaddrinfo|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN/i;
+// undici's code when the server never accepted the connection, so it was not slow to answer.
+const CONNECT_TIMEOUT = /\bUND_ERR_CONNECT_TIMEOUT\b/;
+
+/** The error names a transport code for a connection the model server never accepted. */
+export function isUnreachableModelServerError(message: string): boolean {
+  return UNREACHABLE_MODEL_SERVER.test(message) || CONNECT_TIMEOUT.test(message);
 }
 
 function parseJson(text: string): unknown {
