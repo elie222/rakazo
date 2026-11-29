@@ -221,7 +221,7 @@ describe("registerSystemSpeechIpc", () => {
   }
 
   it("registers the recognizer channels only on macOS", () => {
-    registerSystemSpeechIpc(() => null);
+    withPlatform("linux", () => registerSystemSpeechIpc(() => null));
     expect(mocks.invoke.size).toBe(0);
 
     withPlatform("darwin", () => registerSystemSpeechIpc(() => null));
