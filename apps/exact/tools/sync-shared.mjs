@@ -5,7 +5,7 @@
 //   live-thread.js    the live-thread reducers of `@rakazo/core`, bundled, with live-thread.d.ts
 //   avatar-art.js     the still bot avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
 //   app-catalog.js    the app catalog's ordering, state and naming of `@rakazo/core`, with app-catalog.d.ts
-//   thread-cards.js   how `@rakazo/core` reads questions, tool work and failed runs, with thread-cards.d.ts
+//   thread-cards.js   how `@rakazo/core` reads questions, tool work, failed runs and message actions, with thread-cards.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.

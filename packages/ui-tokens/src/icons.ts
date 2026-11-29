@@ -19,6 +19,8 @@ export const iconRoles = {
   photo: { lucide: "image", sf: "photo", exact: "photo" },
   /** No SF Symbol draws this plug, so every client draws Lucide's. */
   plug: { lucide: "plug" },
+  react: { lucide: "smile", sf: "face.smiling", exact: "emoji" },
+  reply: { lucide: "reply", sf: "arrowshape.turn.up.left", exact: "reply" },
   routine: { lucide: "clock", sf: "clock.arrow.circlepath", exact: "timer" },
   search: { lucide: "search", sf: "magnifyingglass", exact: "search" },
   send: { lucide: "arrow-up", sf: "arrow.up", exact: "send" },

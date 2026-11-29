@@ -242,8 +242,9 @@ export const areas = [
         name: "Copy, reply, react and read aloud on a message",
         web: ["pages/shell/chat/message-hover-actions.tsx"],
         mobile: ["thread"],
-        exact: [],
-        status: "missing",
+        exact: ["src/thread/message.contract"],
+        status: "partial",
+        gap: "No read aloud.",
       },
       {
         id: "chat-model",

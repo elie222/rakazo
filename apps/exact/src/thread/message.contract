@@ -15,21 +15,38 @@ component Message
     busy: bool
     answer: action
     toggle: action
+    // Whether the pointer is over this message, which shows its actions beside it, and whether this
+    // host has a pointer, whose bubbles leave room for them.
+    hovered: bool
+    pointer: bool
+    hoverMessage: action
+    aimMessage: action
+    replyTo: action
   view
     column padding="2px 20px" align-items="center"
       // A wide window keeps the transcript a readable column, the composer's width.
       column width="100%" max-width="60rem"
+        if row.reply != ""
+          row align-self=(row.kind == "mine" or row.mine ? "flex-end" : "flex-start") align-items="center" gap=4
+            max-width="80%" margin="4px 4px 0" color="muted-foreground"
+            image "symbol:reply" font="-exact-caption2" aria-hidden="true"
+            text row.reply font="-exact-caption1" line-clamp=1 min-width=0 testId=`reply-${row.id}`
         if row.kind == "day"
           text `${formatDay(row.at, time.epochAtZero, time.utcOffset, "section")} ${formatTime(row.at, time.utcOffset, "short")}`
             align-self="center" margin="12px 0 6px" font="-exact-subheadline" color="muted-foreground"
             testId=`${row.id}`
         else if row.kind == "mine"
-          // Your messages wear the bot's colour, as its avatar does. The inset is the text's margin:
-          // padding on a box that shrinks to its text is taken out of the text's width on iOS.
-          column align-self="flex-end" margin="3px 0" border-radius="radius.bubble" max-width="80%"
-            background-color=(bubble == "" ? "chat-user" : bubble)
-            text row.text margin="8px 14px" white-space="pre-wrap" overflow-wrap="break-word"
-              color="chat-user-foreground" user-select="text" testId=`message-${row.id}`
+          // The actions sit on the bubble's inner side, in the room its width leaves.
+          row justify-content="flex-end" align-items="center" gap=6 hover=hoverMessage(row.messageId)
+            if hovered
+              MessageActions(row=row, aimMessage=aimMessage, replyTo=replyTo)
+            // Your messages wear the bot's colour, as its avatar does. The inset is the text's margin:
+            // padding on a box that shrinks to its text is taken out of the text's width on iOS.
+            column margin="3px 0" border-radius="radius.bubble" max-width=(pointer ? "min(80%, calc(100% - 96px))" : "80%") min-width=0
+              background-color=(bubble == "" ? "chat-user" : bubble)
+              contextmenu=aimMessage(row.messageId, row.copy) contextPopover=(row.messageId == "" ? "" : "message-menu")
+              text row.text margin="8px 14px" white-space="pre-wrap" overflow-wrap="break-word"
+                color="chat-user-foreground" user-select="text" testId=`message-${row.id}`
         else if row.kind == "note"
           text row.text align-self="center" margin="4px 0" font="-exact-footnote" color="muted-foreground"
             text-align="center" testId=`message-${row.id}`
@@ -55,7 +72,46 @@ component Message
             if row.text != ""
               text row.text font="-exact-subheadline" color="muted-foreground"
         else if row.kind == "bot"
-          column align-self="flex-start" margin="3px 0" border-radius="radius.bubble" max-width="85%" background-color="card"
-            text row.text markup="markdown" margin="8px 14px" overflow-wrap="break-word" color="card-foreground"
-              user-select="text"
-              testId=`message-${row.id}`
+          row align-items="center" gap=6 hover=hoverMessage(row.messageId)
+            column margin="3px 0" border-radius="radius.bubble" max-width=(pointer ? "min(85%, calc(100% - 96px))" : "85%") min-width=0
+              background-color="card"
+              contextmenu=aimMessage(row.messageId, row.copy) contextPopover=(row.messageId == "" ? "" : "message-menu")
+              text row.text markup="markdown" margin="8px 14px" overflow-wrap="break-word" color="card-foreground"
+                user-select="text"
+                testId=`message-${row.id}`
+            if hovered
+              MessageActions(row=row, aimMessage=aimMessage, replyTo=replyTo)
+        if row.reactions.length > 0
+          row align-self=(row.kind == "mine" or row.mine ? "flex-end" : "flex-start") gap=4 flex-wrap="wrap"
+            margin="2px 0 4px" testId=`reactions-${row.id}`
+            for r in row.reactions key=r
+              box border-radius="radius.full" border="1px solid border" background-color="muted"
+                text r margin="2px 8px" font="-exact-footnote"
+
+// What a message offers beside it while the pointer is over it: react, reply, and more.
+component MessageActions
+  props
+    row: Row
+    aimMessage: action
+    replyTo: action
+  view
+    row align-items="center" gap=2 flex-shrink=0 color="muted-foreground" role="group" aria-label="Message actions"
+      testId=`actions-${row.id}`
+      button press=aimMessage(row.messageId, row.copy) popovertarget="reaction-menu" appearance="none"
+        width="control.sm" height="control.sm" border-radius="radius.full" display="flex" align-items="center" justify-content="center"
+        background-color="transparent" aria-label="React" testId=`react-${row.id}`
+        :hover
+          color = "foreground"
+        image "symbol:emoji" font="-exact-subheadline"
+      button press=replyTo(row.messageId) appearance="none" width="control.sm" height="control.sm" border-radius="radius.full" display="flex"
+        align-items="center" justify-content="center" background-color="transparent" aria-label="Reply"
+        testId=`reply-to-${row.id}`
+        :hover
+          color = "foreground"
+        image "symbol:reply" font="-exact-subheadline"
+      button press=aimMessage(row.messageId, row.copy) popovertarget="message-menu" appearance="none"
+        width="control.sm" height="control.sm" border-radius="radius.full" display="flex" align-items="center" justify-content="center"
+        background-color="transparent" aria-label="More" testId=`more-${row.id}`
+        :hover
+          color = "foreground"
+        image "symbol:more" font="-exact-subheadline"

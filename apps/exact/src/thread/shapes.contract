@@ -31,6 +31,8 @@ shape RowLine
 // "table" or "author", which names the bot the rows under it are from, in a group.
 // `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
 // An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
+// A message's first bubble names it in `messageId` (copied as `copy`) when it can be copied, replied
+// to and reacted to; `reply` is the line over a reply, and `reactions` the counts under a message's last row.
 shape Row
   id: string
   kind: string
@@ -46,6 +48,10 @@ shape Row
   src: string
   avatar: BotAvatar
   table: RowLine[]
+  messageId: string
+  copy: string
+  reply: string
+  reactions: string[]
 
 // How many pictures this launch has brought onto the device.
 shape Kept
@@ -60,3 +66,7 @@ shape Thread
   retryRunId: string
   hasOlder: bool
   lastId: string
+
+// Who and what a reply in the composer answers: "" when it names no message here.
+shape ReplyTarget
+  label: string

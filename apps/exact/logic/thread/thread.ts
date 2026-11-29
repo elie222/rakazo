@@ -1,3 +1,4 @@
+import type { MessageReaction } from "@rakazo/contracts";
 import type { ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
   applyThreadSendReceipt,
@@ -7,12 +8,19 @@ import {
   reduceThreadSnapshot,
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
+import { MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
 import { keepPictures, upload } from "./attachments.ts";
-import { blankRow, missingPictures, rowBlock, threadView } from "./thread-rows.ts";
+import {
+  blankRow,
+  missingPictures,
+  replyTargetLabel,
+  rowBlock,
+  threadView,
+} from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store.ts";
 
@@ -74,6 +82,8 @@ export const threadSources: Pick<
   | "threadLive"
   | "composerIdentity"
   | "sendMessage"
+  | "replyTarget"
+  | "reactToMessage"
   | "loadOlder"
   | "markRead"
   | "stopRun"
@@ -84,11 +94,15 @@ export const threadSources: Pick<
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
-  thread: async ([kind, id, utcOffset], store) => {
+  thread: async ([kind, id, utcOffset, botName], store) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
-    return threadView(thread, utcOffset, viewer());
+    return threadView(thread, utcOffset, viewer(), botName);
   },
+
+  replyTarget: ([kind, id, messageId, botName]) => ({
+    label: messageId ? replyTargetLabel(openThread(kind, id), messageId, botName, viewer()) : "",
+  }),
 
   // The first ask reads the snapshot, which gives the stream its cursor; the view then asks
   // again to open the stream, which replays what followed and stays open.
@@ -152,7 +166,7 @@ export const threadSources: Pick<
   },
 
   // The files are saved first, each as an artifact of the chat, and the message names them.
-  sendMessage: ([kind, id, text, paths, names, types, clientNonce], store, storage) =>
+  sendMessage: ([kind, id, text, paths, names, types, clientNonce, replyTo], store, storage) =>
     reply(async () => {
       const thread = openThread(kind, id);
       const artifactIds: string[] = [];
@@ -164,6 +178,7 @@ export const threadSources: Pick<
         ...threadTarget(kind, id),
         text,
         ...(artifactIds.length > 0 ? { artifactIds } : {}),
+        ...(replyTo ? { replyToMessageId: replyTo } : {}),
         clientNonce,
       });
       thread.snapshot = applyThreadSendReceipt(
@@ -183,6 +198,23 @@ export const threadSources: Pick<
       if (before == null) return;
       const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
       thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+      thread.seq += 1;
+    }),
+
+  // An emoji is a reply to the message, which every client shows as a count under it.
+  reactToMessage: ([kind, id, messageId, reaction], store) =>
+    reply(async () => {
+      const thread = openThread(kind, id);
+      if (!(MESSAGE_REACTIONS as readonly string[]).includes(reaction))
+        throw new Refusal("That reaction is not available.");
+      await rpc(store, "threads/react", {
+        ...threadTarget(kind, id),
+        messageId,
+        reaction: reaction as MessageReaction,
+        clientNonce: `${messageId}:${reaction}:${Date.now().toString(36)}`,
+      });
+      // The reaction arrives as an event; without the stream it has to be read.
+      thread.stale = true;
       thread.seq += 1;
     }),
 

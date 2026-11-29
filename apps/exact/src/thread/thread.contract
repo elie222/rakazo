@@ -1,7 +1,7 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Reply, Time, Chat, Page from "../shapes.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity from "./shapes.contract"
+use Thread, Live, Kept, ComposerIdentity, ReplyTarget from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton from "../ui/buttons.contract"
 use Message from "./message.contract"
@@ -49,7 +49,7 @@ component ThreadPane
   // those kept moves so the transcript reads again and shows them.
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
-  resource thread = thread(kind, id, time.utcOffset) with live.seq + pictures.count as shape Thread else empty()
+  resource thread = thread(kind, id, time.utcOffset, chat.name) with live.seq + pictures.count as shape Thread else empty()
   derive showingThread = current(thread) and thread.loaded
   // Reopening a chat read before, the stream outlives a failed read: only the transcript reports it.
   derive loadFailed = failed(live) and not pending(live) or failed(thread) and not pending(thread)
@@ -70,9 +70,18 @@ component ThreadPane
   mutation retried as shape Reply refreshes thread
   // The tool summaries the reader opened.
   state openSteps = []
+  // The message under the pointer, the one a menu was opened on (with its text to copy), and the one
+  // the next message replies to.
+  state hoveredId = ""
+  state aimedId = ""
+  state aimedCopy = ""
+  state replyId = ""
+  resource replying = replyTarget(kind, id, replyId, chat.name) with live.seq as shape ReplyTarget else empty()
+  mutation reacted as shape Reply refreshes thread
   derive sendError = match sent { case some(r) => r.error, case none => "" }
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive retryError = match retried { case some(r) => r.error, case none => "" }
+  derive reactError = match reacted { case some(r) => r.error, case none => "" }
 
   // What the title and bubbles draw, so a renamed or recoloured chat is remembered as it now looks.
   derive chatLook = [chat.id, chat.name, chat.bubble, chat.initial, chat.more, chat.avatar.path, chat.avatar.color,
@@ -105,13 +114,14 @@ component ThreadPane
     draftRevision = draftRevision + 1
   action post
     if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`)
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, replyId)
   action afterSend
     if sendError == ""
       draft = ""
       attachedPaths = []
       attachedNames = []
       attachedTypes = []
+      replyId = ""
       changeDraft()
       toEnd()
     focus("composer")
@@ -134,6 +144,27 @@ component ThreadPane
   action earlier
     if showingThread and thread.hasOlder and not pending(older)
       send older = loadOlder(kind, id)
+  action hoverMessage(messageId: string, on: bool)
+    if on and messageId != hoveredId
+      hoveredId = messageId
+    else if not on and messageId == hoveredId
+      hoveredId = ""
+  action aimMessage(messageId: string, copy: string)
+    aimedId = messageId
+    aimedCopy = copy
+  action replyTo(messageId: string)
+    replyId = messageId
+    focus("composer")
+  action replyAimed
+    replyTo(aimedId)
+  action copyAimed
+    copyText(aimedCopy)
+  action react(emoji: string)
+    if aimedId != "" and not pending(reacted)
+      send reacted = reactToMessage(kind, id, aimedId, emoji)
+  action cancelReply
+    replyId = ""
+    focus("composer")
   action stop
     send stopped = stopRun(kind, id)
   action answer(rowId: string, optionId: string)
@@ -153,7 +184,22 @@ component ThreadPane
         padding=(floatingTitle ? "calc(env(titlebar-area-height, 52px) + 6px) 0 12px" : "8px 0 12px")
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
-            answer=answer, toggle=toggleSteps)
+            answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and r.messageId == hoveredId),
+            pointer=(page.platform != "ios"),
+            hoverMessage=hoverMessage, aimMessage=aimMessage, replyTo=replyTo)
+      // One menu for every message: a right click or long press on a bubble, or its More button.
+      column id="message-menu" popover="auto" role="menu"
+        button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"
+          text "Reply"
+        button popovertarget="reaction-menu" testId="menu-react"
+          text "React"
+        button press=copyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-copy"
+          text "Copy"
+      column id="reaction-menu" popover="auto" role="menu"
+        for e, i in ["👍", "👎", "❤️", "😂", "🎉", "😮"] key=e
+          button press=react(e) popovertarget="reaction-menu" popovertargetaction="hide" aria-label=e
+            testId=`reaction-${i}`
+            text e
       if loadFailed and not showingThread
         column position="absolute" inset=0 align-items="center" justify-content="center"
           EmptyState(symbol="symbol:alert", title="Can’t load chat", message="")
@@ -196,10 +242,20 @@ component ThreadPane
         Refusal(message=retryError, testId="retry-error")
       if sendError != ""
         Refusal(message=sendError, testId="send-error")
+      if reactError != "" and not pending(reacted)
+        Refusal(message=reactError, testId="react-error")
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px") inert=holdingPrevious
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
           backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") testId="composer-bar"
+          if replyId != "" and replying.label != ""
+            row align-items="center" gap=8 padding="10px 12px 0" color="muted-foreground" testId="reply-chip"
+              image "symbol:reply" font="-exact-footnote" aria-hidden="true"
+              text replying.label font="-exact-footnote" line-clamp=1 flex=1 min-width=0 testId="reply-label"
+              button press=cancelReply appearance="none" width=22 height=22 border-radius="radius.full" flex-shrink=0
+                display="flex" align-items="center" justify-content="center" background-color="transparent"
+                color="muted-foreground" aria-label="Cancel reply" testId="cancel-reply"
+                image "symbol:close" font="-exact-caption2"
           if attachedPaths.length > 0
             row gap=6 flex-wrap="wrap" padding="10px 12px 0"
               for p, i in attachedPaths key=p

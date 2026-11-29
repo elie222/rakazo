@@ -49,7 +49,7 @@ settings: name, instructions, archive and delete.
 
 The app shares server address validation and types from `@rakazo/contracts` and four entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
-files and failed runs, `avatar-art` draws bot avatars and chat colours, and `app-catalog` orders
+files and failed runs and what a message offers (copy, reply, reactions), `avatar-art` draws bot avatars and chat colours, and `app-catalog` orders
 the app catalog and tells what is connected.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.

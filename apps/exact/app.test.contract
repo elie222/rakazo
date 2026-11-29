@@ -92,6 +92,49 @@ test "a chat can be retried after its first load fails"
   expect text "message-m1" == "Is the report done?"
   expect tree missing "retry-chat"
 
+test "reacting from a message's menu shows the reaction under it"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m2" contextmenu
+  tap "menu-copy"
+  answer fetch "https://rakazo.test/rpc/threads/react" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:02:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:03:00.000Z", "blocks": [{"kind": "text", "text": "👍"}], "replyToMessageId": "m2"}]}}
+  tap "message-m2" contextmenu
+  tap "menu-react"
+  tap "reaction-0"
+  clock data
+  expect tree has "reactions-m2"
+  expect tree missing "message-m3"
+
+test "a reply quotes its message over the composer and is sent as a reply" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m2" hover
+  tap "reply-to-m2"
+  expect text "reply-label" == "Research: The report is ready."
+  tap "cancel-reply"
+  expect tree missing "reply-chip"
+  tap "message-m2" contextmenu
+  tap "menu-reply"
+  expect text "reply-label" == "Research: The report is ready."
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json": {"taskId": "k1", "runId": "r1", "seq": 3}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:02:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:03:00.000Z", "blocks": [{"kind": "text", "text": "Thanks"}], "replyToMessageId": "m2", "replyPreview": {"role": "bot", "text": "The report is ready."}}]}}
+  type "composer" "Thanks"
+  tap "send"
+  clock data
+  expect tree missing "reply-chip"
+  expect text "reply-m3" == "Research: The report is ready."
+
 test "a refused send keeps the draft and attachment" on web
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
