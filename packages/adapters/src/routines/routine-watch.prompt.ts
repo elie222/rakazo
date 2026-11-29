@@ -59,7 +59,9 @@ export function redactMcpEventNote(taskPrompt: string, secrets: readonly string[
     if (event === null || typeof event !== "object" || !("payload" in event)) continue;
     const { payload } = event;
     if (typeof payload !== "string") continue;
-    const inDocument = redactJsonText(payload, (text) => redactSecretsInJsonEscapes(text, secrets));
+    const inDocument = redactEventPayload(payload, (text) =>
+      redactSecretsInJsonEscapes(text, secrets),
+    );
     const safe =
       redactSecretsInJsonEscapes(inDocument, secrets) === inDocument
         ? inDocument
@@ -70,4 +72,27 @@ export function redactMcpEventNote(taskPrompt: string, secrets: readonly string[
   }
   // Left as saved when it held none, so the note reaches the model as written.
   return found ? before + note.slice(0, arrayAt) + JSON.stringify(events) : taskPrompt;
+}
+
+/** Whether `text` parses as JSON to a value that carries no quotes: a number, a boolean or null. */
+function isBareJsonScalar(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "number" || typeof value === "boolean" || value === null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `payload` with its values hidden, as the JSON it is. A bare scalar is written without the
+ * quotes that would carry the marker, so it is redacted as the JSON string its text can be
+ * instead: the marker lands quoted there, and the payload still reads as JSON. A scalar nothing
+ * hides stays as written.
+ */
+function redactEventPayload(payload: string, redact: (text: string) => string): string {
+  if (!isBareJsonScalar(payload)) return redactJsonText(payload, redact);
+  const quoted = JSON.stringify(payload);
+  const inQuoted = redactJsonText(quoted, redact);
+  return inQuoted === quoted ? redactJsonText(payload, redact) : inQuoted;
 }

@@ -44,6 +44,29 @@ it("leaves the text around a value as it was written", () => {
   );
 });
 
+it("keeps a JSON string's closing quote when a value ends on the backslash of an escape", () => {
+  // Each value's last backslash is the first half of a `\\` the JSON string closes after. The
+  // marker takes the escape whole and leaves the quote, so the JSON still reads as JSON.
+  expect(redactSecretsInJsonEscapes(JSON.stringify({ msg: "abc\\" }), ["abc\\"])).toBe(
+    '{"msg":"[redacted]"}',
+  );
+  expect(redactSecretsInJsonEscapes(JSON.stringify({ msg: "end\\\\" }), ["end\\\\"])).toBe(
+    '{"msg":"[redacted]"}',
+  );
+  expect(redactSecretsInJsonEscapes(JSON.stringify({ m: 'a"b\\' }), ['a"b\\'])).toBe(
+    '{"m":"[redacted]"}',
+  );
+});
+
+it("keeps both layers parseable when a value ending on a backslash sits twice-encoded", () => {
+  const field = JSON.stringify(JSON.stringify({ msg: "abc\\" }));
+  const out = redactSecretsInJsonEscapes(field, ["abc\\"]);
+  const quoted = JSON.parse(out);
+  expect(typeof quoted).toBe("string");
+  expect(JSON.parse(quoted as string)).toEqual({ msg: "[redacted]" });
+  expect(out).not.toContain("abc");
+});
+
 it("stays linear on a long text of escapes", () => {
   const escapes = '\\"a\\'.repeat(150_000);
   expectLinearTime(() => {

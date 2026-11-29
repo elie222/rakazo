@@ -83,30 +83,52 @@ function joinedRanges(first: readonly Range[], second: readonly Range[]): Range[
 }
 
 /**
+ * The escape tokens a forward scan of `text` finds: at each backslash no earlier token covers,
+ * the escape it starts. A token's other half starts no escape of its own, and a cut escape that
+ * names no character starts no token, as `readEscapes` reads nothing there either.
+ */
+function escapeTokens(text: string): Range[] {
+  const tokens: Range[] = [];
+  for (let at = text.indexOf("\\"); at !== -1; ) {
+    const unit = escapeAt(text, at);
+    if (unit) {
+      tokens.push([at, unit.end]);
+      at = text.indexOf("\\", unit.end);
+    } else {
+      at = text.indexOf("\\", at + 1);
+    }
+  }
+  return tokens;
+}
+
+/** The token in `tokens` that `at` sits in, or nothing. Tokens are sorted and sit apart. */
+function escapeTokenAt(tokens: readonly Range[], at: number): Range | undefined {
+  let low = 0;
+  let high = tokens.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const [from, to] = tokens[middle]!;
+    if (at < from) high = middle;
+    else if (at >= to) low = middle + 1;
+    else return tokens[middle];
+  }
+  return undefined;
+}
+
+/**
  * The stretches with each border moved off the middle of a JSON escape, so an escape stays
  * whole: a value matched as written may end on the backslash of the escape that writes the
- * character after it, and the marker written there would leave half an escape behind. What the
- * marker covers, it covers whole.
+ * character after it, and the marker written there would leave half an escape behind. Each
+ * border moves within the escape's own token, so a JSON string's closing quote, which no
+ * escape covers, stays outside. What the marker covers, it covers whole.
  */
-function escapeWholeRanges(text: string, ranges: readonly Range[]): Range[] {
+function escapeWholeRanges(ranges: readonly Range[], tokens: readonly Range[]): Range[] {
   return joinedRanges(
-    ranges.map((range): Range => {
-      let [start, end] = range;
-      // A border inside an escape its stretch splits moves to the escape's end, so the escape
-      // stays whole. Each step extends the stretch, so this ends.
-      for (let at = end - 1; at >= start && text[at] === "\\"; at = end - 1) {
-        const unit = escapeAt(text, at);
-        if (!unit || unit.end <= end) break;
-        end = unit.end;
-      }
-      // An escape is at most six characters, so a border inside one sits within that far back.
-      for (let at = start - 1, stop = Math.max(-1, start - 7); at > stop; at -= 1) {
-        if (text[at] !== "\\") continue;
-        const unit = escapeAt(text, at);
-        if (!unit || unit.end <= start) break;
-        start = at;
-        break;
-      }
+    ranges.map(([start, end]): Range => {
+      const endToken = escapeTokenAt(tokens, end);
+      if (endToken && endToken[0] < end) end = endToken[1];
+      const startToken = escapeTokenAt(tokens, start);
+      if (startToken && startToken[0] < start) start = startToken[0];
       return [start, end];
     }),
     [],
@@ -116,16 +138,15 @@ function escapeWholeRanges(text: string, ranges: readonly Range[]): Range[] {
 /**
  * Where the values sit in `text`: as written, and in what its JSON escapes read as, `layers`
  * deep. What a deeper reading hides is the same text, so its stretches come back to where they
- * are written. A stretch matched as written never splits an escape, so the marker keeps the
- * text's own JSON readable.
+ * are written, each border on the character it reads from. A stretch a deeper reading found
+ * never splits an escape of this text; only a stretch matched as written can. The caller
+ * widens the stretches once, against this text's own tokens, before anything is hidden.
  */
 function hiddenRanges(text: string, secrets: readonly string[], layers: number): Range[] {
-  const written = escapeWholeRanges(text, redactedRanges(text, secrets));
-  if (layers === 0) return written;
   const escaped = readEscapes(text);
-  if (!escaped) return written;
+  if (layers === 0 || !escaped) return redactedRanges(text, secrets);
   return joinedRanges(
-    written,
+    redactedRanges(text, secrets),
     hiddenRanges(escaped.read, secrets, layers - 1).map(([start, end]) => [
       escaped.starts[start]!,
       escaped.starts[end]!,
@@ -139,9 +160,14 @@ function hiddenRanges(text: string, secrets: readonly string[], layers: number):
  * in any spelling a serializer writes (`\n`, `\u00e9`, a surrogate pair, `\/`), and text that
  * quotes that field keeps it behind them once more. So the text is read through its escapes
  * before the values are matched, and a multi-line value is found whole there: matched only as
- * written, it would be found one line at a time, and its short first line would stay. Only the
- * characters of a value give way to the marker, so the text around it reads as it was written.
+ * written, it would be found one line at a time, and its short first line would stay. The
+ * stretches widen on this text's own tokens, so the marker covers each escape whole and never
+ * takes a JSON string's closing quote with it. Only the characters of a value give way to the
+ * marker, so the text around it reads as it was written.
  */
 export function redactSecretsInJsonEscapes(text: string, secrets: readonly string[]): string {
-  return hideRanges(text, hiddenRanges(text, secrets, MAX_ESCAPE_LAYERS));
+  return hideRanges(
+    text,
+    escapeWholeRanges(hiddenRanges(text, secrets, MAX_ESCAPE_LAYERS), escapeTokens(text)),
+  );
 }

@@ -164,6 +164,80 @@ it("keeps a payload parseable when a value learned later is written onto an esca
   expect(redacted).not.toContain(prefix);
 });
 
+it("keeps a bare scalar payload parseable when the run learns the value it holds", () => {
+  // A payload that is only a number takes the marker bare, which stops it reading as JSON.
+  // Such a payload is redacted as the JSON string its text can be, so the marker lands quoted.
+  const saved = `Summarize the build.${routineMcpEventNote({
+    events: [
+      { eventId: "one", timestamp: now.toISOString(), data: "123456" },
+      { eventId: "two", timestamp: now.toISOString(), data: " -12.5 " },
+    ],
+    gap: false,
+  })}`;
+  const redacted = redactMcpEventNote(saved, ["123456", "-12.5"]);
+
+  const kept = JSON.parse(redacted.slice(redacted.lastIndexOf("\n") + 1)) as Array<{
+    payload: string;
+  }>;
+  expect(kept.map((event) => event.payload)).toEqual(['"[redacted]"', '" [redacted] "']);
+  for (const payload of kept.map((event) => event.payload)) {
+    expect(JSON.parse(payload)).toContain("[redacted]");
+  }
+  expect(redacted).not.toContain("123456");
+  expect(redacted).not.toContain("-12.5");
+});
+
+it("keeps a quoted string payload's marker quoted once when the run learns its value", () => {
+  const saved = `Summarize the build.${routineMcpEventNote({
+    events: [{ eventId: "one", timestamp: now.toISOString(), data: '"123456"' }],
+    gap: false,
+  })}`;
+  const redacted = redactMcpEventNote(saved, ["123456"]);
+
+  const kept = JSON.parse(redacted.slice(redacted.lastIndexOf("\n") + 1)) as Array<{
+    payload: string;
+  }>;
+  expect(kept[0]?.payload).toBe('"[redacted]"');
+  expect(JSON.parse(kept[0]!.payload)).toBe("[redacted]");
+  expect(redacted).not.toContain("123456");
+});
+
+it("keeps a payload parseable when a learned value ends on a backslash inside a JSON string", () => {
+  // Each value's last backslash is the first half of a `\\` the field's JSON string closes
+  // after. The marker takes the escape whole and leaves the closing quote, so both the payload
+  // and the field's JSON still read as JSON, and nothing of the value stays behind.
+  const backslashed = "tok_abc\\";
+  const doubled = "end\\\\";
+  const events = [
+    {
+      eventId: "one",
+      timestamp: now.toISOString(),
+      data: JSON.stringify({ msg: backslashed }),
+    },
+    {
+      eventId: "two",
+      timestamp: now.toISOString(),
+      data: JSON.stringify({ msg: doubled }),
+    },
+  ];
+  const saved = `Summarize the build.${routineMcpEventNote({ events, gap: false })}`;
+  const redacted = redactMcpEventNote(saved, [backslashed, doubled]);
+
+  const kept = JSON.parse(redacted.slice(redacted.lastIndexOf("\n") + 1)) as Array<{
+    payload: string;
+  }>;
+  expect(kept.map((event) => event.payload)).toEqual([
+    '{"msg":"[redacted]"}',
+    '{"msg":"[redacted]"}',
+  ]);
+  for (const payload of kept.map((event) => event.payload)) {
+    expect(JSON.parse(payload)).toEqual({ msg: "[redacted]" });
+    expect(payload).not.toContain("\\");
+  }
+  expect(redacted).not.toContain("tok_abc");
+  expect(redacted).not.toContain("end\\\\");
+});
+
 it("finds the note after words that quote its first line, and leaves such words alone", () => {
   // A routine's prompt can quote an earlier run's, note and all.
   const quoted = `Check the builds${ROUTINE_MCP_EVENT_NOTE_START}the deploy`;

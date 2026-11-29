@@ -307,6 +307,29 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(routineMcpEventNote(batch)).not.toContain("AAAAlong");
   });
 
+  it("hides a value ending on a backslash inside a field's JSON text, keeping its closing quote", async () => {
+    // The value's last backslash is the first half of a `\\` the field's JSON string closes
+    // after. The marker takes the escape whole and leaves the quote, so the field still reads
+    // as JSON.
+    const key = "tok_abc\\";
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { config: JSON.stringify({ msg: key }) } }],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => [key]);
+
+    expect(poll.events[0]?.data).toBe(JSON.stringify({ config: '{"msg":"[redacted]"}' }));
+    const config = JSON.parse(poll.events[0]!.data) as { config: string };
+    expect(JSON.parse(config.config)).toEqual({ msg: "[redacted]" });
+    expect(config.config).not.toContain("\\");
+  });
+
   it("rethrows a key-manager outage behind the poll as itself, not an MCP server failure", async () => {
     const timeout = Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
     const reset = Object.assign(new Error("connection reset"), { code: "ECONNRESET" });
