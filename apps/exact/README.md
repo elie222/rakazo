@@ -136,6 +136,6 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 ## Not here yet
 
 Voice and calls, meetings, pages, push notifications, passkeys and single sign-on, billing,
-translations, Android and Windows. In a transcript: cards that take a secret or a login, opening or
-saving a file, and the richer cards (charts, apps, helpers) are not drawn. A file to send is at most
+translations, Android and Windows. In a transcript: cards that take a secret or a login, and the
+richer cards (charts, apps, helpers) are not drawn. A file to send is at most
 2.9 MB, since it travels inside one request and a native request holds 4 MiB.

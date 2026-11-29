@@ -1,9 +1,9 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Reply, Time, Chat, Page from "../shapes.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity from "./shapes.contract"
+use Thread, Live, Kept, ComposerIdentity, KeptFile from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
-use RoundAction, SmallButton from "../ui/buttons.contract"
+use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
 
 // The chat as a route of its own, under the platform's navigation bar (a phone).
@@ -70,9 +70,23 @@ component ThreadPane
   mutation retried as shape Reply refreshes thread
   // The tool summaries the reader opened.
   state openSteps = []
+  // The picture open full size, and the file being brought onto this device to save or share.
+  state viewing = ""
+  state viewingName = ""
+  state viewingFile = ""
+  state fetchingFile = ""
+  // The file the last finished fetch was for, so a refusal shows beside what asked for it.
+  state fetchedId = ""
+  state fetchingName = ""
+  // The chat a file was asked for in, so the window's pane hands over none after it moves on.
+  state fetchingChat = ""
+  derive chatKey = `${kind}:${id}`
+  mutation fetchedFile as shape KeptFile then handOver
   derive sendError = match sent { case some(r) => r.error, case none => "" }
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive retryError = match retried { case some(r) => r.error, case none => "" }
+  derive fileError = fetchingChat != chatKey ? "" : match fetchedFile { case some(r) => r.error, case none => "" }
+  derive shares = page.platform == "ios"
 
   // What the title and bubbles draw, so a renamed or recoloured chat is remembered as it now looks.
   derive chatLook = [chat.id, chat.name, chat.bubble, chat.initial, chat.more, chat.avatar.path, chat.avatar.color,
@@ -134,6 +148,34 @@ component ThreadPane
   action earlier
     if showingThread and thread.hasOlder and not pending(older)
       send older = loadOlder(kind, id)
+  action viewPicture(src: string, name: string, artifactId: string)
+    viewing = src
+    viewingName = name
+    viewingFile = artifactId
+    showModal("picture-viewer")
+  action closePicture
+    close("picture-viewer")
+  action openFile(artifactId: string, name: string)
+    if not pending(fetchedFile)
+      fetchingFile = artifactId
+      fetchingName = name
+      fetchingChat = chatKey
+      send fetchedFile = keptFile(kind, id, artifactId, name)
+  action handOver
+    let path = match fetchedFile { case some(r) => r.path, case none => "" }
+    fetchedId = fetchingFile
+    fetchingFile = ""
+    if path != "" and fetchingChat == chatKey
+      keep(path, fetchingName)
+  // Fetched as a file is, so it is handed over under its own name.
+  action keepPicture
+    openFile(viewingFile, viewingName)
+  // Saved where the person chooses, or on a phone handed to the share sheet.
+  action keep(path: string, name: string)
+    if shares
+      share(title=name, files=[path])
+    else
+      saveFile("file-save", path, name)
   action stop
     send stopped = stopRun(kind, id)
   action answer(rowId: string, optionId: string)
@@ -153,7 +195,27 @@ component ThreadPane
         padding=(floatingTitle ? "calc(env(titlebar-area-height, 52px) + 6px) 0 12px" : "8px 0 12px")
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
-            answer=answer, toggle=toggleSteps)
+            answer=answer, toggle=toggleSteps, viewPicture=viewPicture, openFile=openFile, shares=shares,
+            filesBusy=pending(fetchedFile), fetchingFile=fetchingFile)
+      input id="file-save" display="none"
+      dialog id="picture-viewer" aria-label=viewingName padding=0 border="1px solid border" border-radius="radius.sheet"
+        background-color="popover" color="popover-foreground" max-width="90vw" max-height="90vh" box-sizing="border-box"
+        testId="picture-viewer"
+        column gap=8 padding=12 min-width=0
+          row align-items="center" gap=8
+            text viewingName font-weight=500 line-clamp=1 flex=1 min-width=0
+            // The viewer covers the pane, so its own fetch shows its progress and refusal here.
+            if pending(fetchedFile) and fetchingFile == viewingFile
+              progress aria-label="Loading" testId="keep-picture-progress"
+            else
+              IconButton(symbol=(shares ? "symbol:share" : "symbol:download"), label=(shares ? "Share" : "Download"),
+                fill="transparent", press=keepPicture, testId="keep-picture")
+            IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closePicture, testId="close-picture")
+          if fileError != "" and not pending(fetchedFile) and fetchedId == viewingFile
+            Refusal(message=fileError, testId="picture-file-error")
+          if viewing != ""
+            image viewing alt=viewingName max-width="100%" max-height="80vh" object-fit="contain" align-self="center"
+              border-radius="radius.card" testId="picture-full"
       if loadFailed and not showingThread
         column position="absolute" inset=0 align-items="center" justify-content="center"
           EmptyState(symbol="symbol:alert", title="Can’t load chat", message="")
@@ -196,6 +258,8 @@ component ThreadPane
         Refusal(message=retryError, testId="retry-error")
       if sendError != ""
         Refusal(message=sendError, testId="send-error")
+      if fileError != "" and not pending(fetchedFile)
+        Refusal(message=fileError, testId="file-error")
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px") inert=holdingPrevious
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
