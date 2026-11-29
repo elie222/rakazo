@@ -25,6 +25,7 @@ import { PdfPreview } from "../components/media/pdf-preview";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { VideoPreview } from "../components/media/video-preview";
 import { NativeSymbol } from "../components/native/native-symbol";
+import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
@@ -340,10 +341,15 @@ function ArtifactDetail({
     />
   ) : (
     <View style={styles.centered}>
-      {loadError ? (
+      {unavailable ? (
         <Text style={styles.errorText}>
           {errorText(loadError, t`Could not load this artifact.`)}
         </Text>
+      ) : loadError ? (
+        <LoadFailure
+          message={errorText(loadError, t`Could not load this artifact.`)}
+          onRetry={() => void contentQuery.refetch()}
+        />
       ) : (
         <ActivityIndicator color={native.secondaryLabel} />
       )}

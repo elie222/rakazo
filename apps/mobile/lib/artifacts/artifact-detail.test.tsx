@@ -329,6 +329,35 @@ it("does not load the artifact the route left", async () => {
   expect(state.options.title).toBe("b");
 });
 
+it("loads the artifact again from Retry after its content fails", async () => {
+  state.getArtifact.mockRejectedValueOnce(new Error("Offline"));
+  await act(async () => root.render(createElement(ArtifactDetail)));
+  const retry = await vi.waitFor(async () => {
+    await act(async () => flush());
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Retry"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  await act(async () => retry.click());
+  await vi.waitFor(async () => {
+    await act(async () => flush());
+    expect(state.options.title).toBe("a");
+  });
+  expect(container.querySelector('button[aria-label="Retry"]')).toBeNull();
+});
+
+it("offers no retry for an artifact that is gone", async () => {
+  state.listVersions.mockRejectedValue(
+    Object.assign(new Error("Artifact not found"), { status: 404, code: "NOT_FOUND" }),
+  );
+  await act(async () => root.render(createElement(ArtifactDetail)));
+  await vi.waitFor(async () => {
+    await act(async () => flush());
+    expect(container.textContent).toContain("Artifact not found");
+  });
+  expect(container.querySelector('button[aria-label="Retry"]')).toBeNull();
+});
+
 it("keeps the preview after a failed focus refresh without re-downloading it", async () => {
   await render();
   state.focused = false;
