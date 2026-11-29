@@ -1135,6 +1135,15 @@ describe("scheduleCreateError", () => {
   const named = { name: "Inbox check", prompt: "Summarize what changed" };
   const watch = { kind: "command", command: "ls inbox", everyMinutes: 15 };
 
+  it("rejects creating an MCP event watch through the chat tool", async () => {
+    await expect(
+      check({
+        ...named,
+        watch: { kind: "mcp", mcpEvent: { serverId: "server-1", name: "build.completed" } },
+      }),
+    ).resolves.toMatch(/expected one of.*"files".*"command".*"tool".*"http"/);
+  });
+
   it("names the timing a watch was sent with and where its interval goes", async () => {
     await expect(check({ ...named, every: 15, watch })).resolves.toBe(
       "A watch takes no schedule: it checks every watch.everyMinutes minutes (5 to 1440). Call again without every.",

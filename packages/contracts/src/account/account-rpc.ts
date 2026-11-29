@@ -20,6 +20,13 @@ import {
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 
 export const accountRpc = {
+  mcpConsent: oc
+    .input(z.object({ accept: z.boolean(), query: z.string().min(1).max(32_768) }))
+    .output(z.object({ url: z.string() })),
+  mcpClients: {
+    list: oc.output(z.array(z.object({ id: Id, label: z.string().nullable() }))),
+    disconnect: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
   /** Keys that let scripts and other agents use the account's bots through the public API. */
   apiKeys: {
     list: oc.output(z.array(ApiKeySchema)),
@@ -114,7 +121,7 @@ export const accountRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** Dismiss the unanswered focus card without choosing an option. */
     dismissFocus: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
-    /** Flip an app_connect card to connected after authorization completes. */
+    /** Resolve an app connection card and carry on with work that was waiting for the app. */
     appConnected: oc
       .input(
         z.object({
@@ -122,6 +129,7 @@ export const accountRpc = {
           threadId: Id.optional(),
           /** The card's own message, so it is found however far back it is. */
           messageId: Id.optional(),
+          organizationConnectionId: Id.optional(),
           provider: z.string(),
           /** Omitted for the server's default connector. */
           connectorId: z.string().optional(),

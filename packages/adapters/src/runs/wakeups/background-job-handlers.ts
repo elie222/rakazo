@@ -168,6 +168,11 @@ export function createBackgroundJobHandlers(deps: {
     "page.revise": async ({ requestId }, _execution, attempt) => {
       await deps.pageRevisionWork?.(requestId, attempt);
     },
+    "page.app-unused": async ({ appId }) => {
+      await runAsSystem("remove an unused page app", () =>
+        deps.prisma.pageApp.deleteMany({ where: { id: appId, lastUsedAt: null } }),
+      );
+    },
     "run.continue": asOwner(run, async (payload, execution, { spaceId }) => {
       try {
         if (execution)
@@ -208,6 +213,21 @@ export function createBackgroundJobHandlers(deps: {
         );
       },
     ),
+    "connection.hosted-sign-in-cleanup": async (payload) => {
+      const connectors = deps.connectors;
+      if (!connectors) throw new Error("connection cleanup has no connector registry");
+      await runAsSystem("remove a cancelled hosted sign-in", () =>
+        retryConnectionCleanup({ prisma: deps.prisma, connectors, jobs: deps.jobs }, payload),
+      );
+    },
+    "connection.organization-cleanup": async (payload) => {
+      const connectors = deps.connectors;
+      if (!connectors) throw new Error("connection cleanup has no connector registry");
+      // The admin or Space that started this authorization can be gone by the time it is retried.
+      await runAsSystem("remove an unused organization authorization", () =>
+        retryConnectionCleanup({ prisma: deps.prisma, connectors, jobs: deps.jobs }, payload),
+      );
+    },
     // The machine belongs to no Space: nothing stores it.
     "computer.machine-cleanup": async (machine, _execution, attempt) => {
       await retryMachineCleanup(deps, machine, attempt);

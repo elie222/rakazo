@@ -3,6 +3,37 @@ import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { normalizeOpenAiCompatibleBaseUrl } from "./openai-compatible-ui.js";
 import type { VoiceCatalogEntry, VoiceCredential } from "./voice.js";
 
+const CONNECTION_FIELDS = [
+  "speechModel",
+  "baseUrl",
+  "ttsModel",
+  "sttModel",
+  "sttBaseUrl",
+  "transcriptionVocabulary",
+] as const;
+
+export type VoiceDraftField = "voiceId" | (typeof CONNECTION_FIELDS)[number];
+type VoiceConnectionDraft = Record<
+  (typeof CONNECTION_FIELDS)[number] | "apiKey" | "sttApiKey",
+  string | undefined
+>;
+
+export function remainingVoiceDraftEdits(
+  edited: ReadonlySet<VoiceDraftField>,
+  sent: VoiceConnectionDraft,
+  current: VoiceConnectionDraft,
+): Set<VoiceDraftField> {
+  const remaining = new Set(edited);
+  for (const field of CONNECTION_FIELDS) {
+    if (current[field] === sent[field]) remaining.delete(field);
+  }
+  // Keep new keys and vocabulary with the endpoints they were entered for.
+  const vocabularyChanged = current.transcriptionVocabulary !== sent.transcriptionVocabulary;
+  if (vocabularyChanged || current.apiKey !== sent.apiKey) remaining.add("baseUrl");
+  if (vocabularyChanged || current.sttApiKey !== sent.sttApiKey) remaining.add("sttBaseUrl");
+  return remaining;
+}
+
 /** Offers a Models connection or sign-in and omits the connection that already serves voice. */
 export function voiceConnectionForm(input: {
   entry: Pick<VoiceCatalogEntry, "id" | "keyless" | "modelConnections" | "modelSignIn"> | undefined;

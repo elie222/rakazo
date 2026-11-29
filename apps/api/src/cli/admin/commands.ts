@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { accessGrantCommand } from "./access-grant.js";
 import { accountDeleteCommand } from "./account-delete.js";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
+import { billingAnalyticsBackfillCommand } from "./billing-analytics-backfill.js";
 import { billingCancelCommand, billingRefundCommand } from "./billing-commands.js";
 import { botWebhookKeyCommand } from "./bot-webhook-key.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
@@ -9,6 +10,7 @@ import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-comma
 export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   accessGrantCommand,
   accountDeleteCommand,
+  billingAnalyticsBackfillCommand,
   billingCancelCommand,
   billingRefundCommand,
   botWebhookKeyCommand,

@@ -30,7 +30,12 @@ import {
 } from "@rakazo/contracts";
 import { ClientError, readBoundedResponseBytes } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { mcpServerIn, runAsSystem, serverSecretIn, serverSecretOwner } from "@rakazo/db";
+import {
+  personalOrOrganizationItemIn,
+  runAsSystem,
+  serverSecretIn,
+  serverSecretOwner,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeConnectorError } from "../integrations/connector-safety.js";
 import { isUnreachableHost } from "../integrations/connector-source.js";
@@ -95,8 +100,9 @@ export function oauthMaterialSecrets(material: OAuthMaterial): string[] {
     add(client.client_secret);
   }
   for (const [key, value] of Object.entries(material.headers ?? {})) {
-    // Cookie / X-Session / Authorization always carry auth material, including short values.
-    if (isAuthHeaderKey(key) || isConfiguredSecret(key, value)) add(value);
+    // Custom key headers can carry credentials even when their values are short.
+    if (isAuthHeaderKey(key) || /(?:^|[-_])key$/i.test(key) || isConfiguredSecret(key, value))
+      add(value.trim());
   }
   for (const [key, value] of Object.entries(material.env ?? {})) {
     if (isConfiguredSecret(key, value)) add(value);
@@ -705,10 +711,29 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
    * expiry, so the SDK's 401-driven refresh does not run. Renew from the stored
    * expiry before returning a token that has lapsed.
    */
-  async tokens(): Promise<OAuthTokens | undefined> {
+  async tokens({
+    allowStale = true,
+  }: {
+    allowStale?: boolean;
+  } = {}): Promise<OAuthTokens | undefined> {
     if (this.options.refresh && accessTokenExpired(this.material.oauth)) {
       // Transient setup or transport failures must not discard a usable token.
-      await this.renew().catch(() => undefined);
+      const refresh = this.renew();
+      if (allowStale) {
+        await bestEffort(
+          "renew MCP access token",
+          refresh.catch((error: unknown) => {
+            if (error instanceof Error && error.name === "AbortError") throw error;
+            const reason =
+              error instanceof OAuthError
+                ? error.errorCode
+                : error instanceof Error
+                  ? error.name
+                  : "UnknownError";
+            throw new Error(`MCP token renewal failed (${reason})`);
+          }),
+        );
+      } else await refresh;
     }
     return this.material.oauth?.tokens;
   }
@@ -1328,7 +1353,7 @@ export class McpOAuthBroker {
     const server = await this.prisma.mcpServer.findFirst({
       where: {
         id: input.serverId,
-        ...mcpServerIn(input),
+        ...personalOrOrganizationItemIn(input),
         enabled: true,
       },
     });
@@ -1497,7 +1522,7 @@ export class McpOAuthBroker {
       const server = await this.prisma.mcpServer.findFirst({
         where: {
           id: session.serverId,
-          ...mcpServerIn(input),
+          ...personalOrOrganizationItemIn(input),
           enabled: true,
         },
       });
@@ -1554,7 +1579,7 @@ export class McpOAuthBroker {
     // The exchange sends the client secret: check it against the binding stored now, not
     // the one this flow started with, in case an overlapping flow bound the client first.
     const current = await this.prisma.mcpServer.findFirst({
-      where: { id: pending.serverId, ...mcpServerIn(input) },
+      where: { id: pending.serverId, ...personalOrOrganizationItemIn(input) },
       select: { id: true, endpoint: true, secretId: true },
     });
     if (current) {
@@ -1653,7 +1678,7 @@ export class McpOAuthBroker {
       where: { serverId: input.serverId, spaceId: input.spaceId, userId: input.userId },
     });
     const server = await this.prisma.mcpServer.findFirst({
-      where: { id: input.serverId, ...mcpServerIn(input) },
+      where: { id: input.serverId, ...personalOrOrganizationItemIn(input) },
     });
     if (!server) return undefined;
     // With no stored credential the generation is still raised, so a first authorization
@@ -1967,7 +1992,7 @@ export class McpOAuthBroker {
     expectedEndpoint?: string | null,
   ): Promise<MaterialSnapshot> {
     const server = await tx.mcpServer.findFirst({
-      where: { id: serverId, ...mcpServerIn(context) },
+      where: { id: serverId, ...personalOrOrganizationItemIn(context) },
       select: { endpoint: true, secretId: true },
     });
     if (!server) throw new McpCredentialRefusedError("MCP server is unavailable");
@@ -2007,7 +2032,7 @@ export class McpOAuthBroker {
     incrementRevision = false,
   ): Promise<false | { revision: number }> {
     const server = await tx.mcpServer.findFirst({
-      where: { id: serverId, ...mcpServerIn(context) },
+      where: { id: serverId, ...personalOrOrganizationItemIn(context) },
       select: {
         endpoint: true,
         secretId: true,
