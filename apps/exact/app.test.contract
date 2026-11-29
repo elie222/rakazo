@@ -329,6 +329,7 @@ test "a picture opens full size, and a file is brought onto the device to save"
   expect tree has "picture-full"
   tap "close-picture"
   clock settle
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json": {"id": "a2", "botId": "b1", "groupId": null, "runId": null, "name": "notes.txt", "description": null, "mimeType": "text/plain", "size": 5, "version": 1, "createdAt": "2026-01-01T09:00:00.000Z", "contentBase64": "bm90ZXM="}}
   tap "file-m1#2"
   clock data
   expect tree missing "file-error"
@@ -376,6 +377,7 @@ test "a file kept on the device is handed over only while the server still gives
   clock data
   tap "chat-b1"
   clock data
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json": {"id": "a2", "botId": "b1", "groupId": null, "runId": null, "name": "notes.txt", "description": null, "mimeType": "text/plain", "size": 5, "version": 1, "createdAt": "2026-01-01T09:00:00.000Z", "contentBase64": "bm90ZXM="}}
   tap "file-m1#2"
   clock data
   expect tree missing "file-error"
