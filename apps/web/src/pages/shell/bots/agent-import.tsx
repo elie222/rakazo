@@ -1,4 +1,4 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import {
   BOT_COLOR_LIST,
@@ -18,15 +18,10 @@ import { Button, CopyTextFallback, Spinner, Textarea, useCopyText } from "@rakaz
 import { ArrowLeft, Check, Copy, MessagesSquare, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useId, useMemo, useState } from "react";
-import {
-  grokBotErrorText,
-  rakazoExportErrorText,
-  rakazoImportErrorText,
-} from "../../../lib/bots/agent-import-errors";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { AgentImportPlanReview } from "./agent-import-plan";
-import { GrokBotPicker } from "./grok-bot-picker";
+import { BotExportPicker } from "./bot-export-picker";
 import { useAgentImportSource } from "./use-agent-import-source";
 
 /**
@@ -247,9 +242,9 @@ export function AgentImportForm({
     pickGrokFiles,
     rakazoBots,
     pickRakazoFiles,
-    grokBatch,
-    setGrokBatch,
-    grokKeys,
+    exportBatch,
+    setExportBatch,
+    exportKeys,
     cancelRead,
     stopReading,
     modelUsable,
@@ -302,7 +297,8 @@ export function AgentImportForm({
       });
       // A bot reviewed from a list of Rakazo exports goes back to it while others are left.
       const left = rakazoBots.some(
-        (row) => row.id !== reviewed && row.refusal === undefined && !grokBatch.created.has(row.id),
+        (row) =>
+          row.id !== reviewed && row.refusal === undefined && !exportBatch.created.has(row.id),
       );
       if (
         origin === "rakazo" &&
@@ -310,7 +306,7 @@ export function AgentImportForm({
         left &&
         rakazoBots.some((row) => row.id === reviewed)
       ) {
-        setGrokBatch((current) => {
+        setExportBatch((current) => {
           // Created now, so whatever kept it out of the batch no longer holds.
           const reasons = new Map(current.reasons);
           reasons.delete(reviewed);
@@ -408,9 +404,6 @@ export function AgentImportForm({
     if (origin === "rakazo")
       return (
         <section data-testid="agent-import-rakazo">
-          <p className="text-body text-foreground">
-            <Trans>Choose one or more bot exports.</Trans>
-          </p>
           <input
             ref={setRakazoInput}
             type="file"
@@ -423,25 +416,23 @@ export function AgentImportForm({
               event.target.value = "";
             }}
           />
-          <div className="mt-3 flex items-center gap-2">
-            <Button disabled={busy || creating} onClick={() => rakazoInput?.click()}>
-              <Trans>Choose files</Trans>
+          <div className="flex items-center gap-2">
+            <Button
+              variant={rakazoBots.length ? "outline" : "default"}
+              disabled={busy || creating}
+              onClick={() => rakazoInput?.click()}
+            >
+              <Trans>Choose bot exports</Trans>
             </Button>
             {busy ? <Reading /> : null}
           </div>
           {rakazoBots.length > 0 ? (
-            <GrokBotPicker
+            <BotExportPicker
               bots={rakazoBots}
               path={RAKAZO_BOT_EXPORT_PATH}
-              notExport={rakazoExportErrorText("not_export")}
-              importLabel={(count) => (
-                <Plural value={count} one="Import # bot" other="Import # bots" />
-              )}
-              errorText={rakazoImportErrorText}
-              stayOpen
-              batch={grokBatch}
-              setBatch={setGrokBatch}
-              keys={grokKeys}
+              batch={exportBatch}
+              setBatch={setExportBatch}
+              keys={exportKeys}
               busy={busy}
               onReview={(bot) => {
                 setReviewed(bot.id);
@@ -493,13 +484,12 @@ export function AgentImportForm({
         onCancelRead={stopReading}
       >
         {grokBots.length > 1 ? (
-          <GrokBotPicker
+          <BotExportPicker
             bots={grokRows}
             path={GROK_BOT_EXPORT_PATH}
-            notExport={grokBotErrorText("not_export")}
-            batch={grokBatch}
-            setBatch={setGrokBatch}
-            keys={grokKeys}
+            batch={exportBatch}
+            setBatch={setExportBatch}
+            keys={exportKeys}
             busy={busy}
             onReview={(bot) => void previewExport(bot, GROK_BOT_EXPORT_PATH)}
             onCreatingChange={setCreating}

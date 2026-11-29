@@ -1,31 +1,32 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { Bot } from "@rakazo/contracts";
+import type { Bot, GROK_BOT_EXPORT_PATH } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_MAX_BATCH,
   AGENT_IMPORT_MAX_TOTAL_LENGTH,
   GROK_BOT_EXPORT_MAX_LENGTH,
+  RAKAZO_BOT_EXPORT_PATH,
 } from "@rakazo/contracts";
 import { AGENT_IMPORT_NOT_FOUND, newClientId } from "@rakazo/core";
 import { Button, Checkbox, Label } from "@rakazo/ui-web";
 import { Check, ChevronRight } from "lucide-react";
-import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { useMemo } from "react";
-import { agentImportErrorText, grokBotErrorText } from "../../../lib/bots/agent-import-errors";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import {
+  agentImportErrorText,
+  grokBotErrorText,
+  rakazoExportErrorText,
+  rakazoImportErrorText,
+} from "../../../lib/bots/agent-import-errors";
 import { useSave } from "../../../lib/query/query";
-import type { ExportedBot, GrokBatch } from "./use-agent-import-source";
+import type { ExportBatch, ExportedBot } from "./use-agent-import-source";
 
 /**
  * Every Bot in an export starts ticked and imports in one go with what a review ticks by
  * default; a Bot opened on its own gets the full review. When some are refused, the list
  * stays with the imported ones done and why each other one was not.
  */
-export function GrokBotPicker({
+export function BotExportPicker({
   bots,
   path,
-  notExport,
-  importLabel,
-  errorText = agentImportErrorText,
-  stayOpen = false,
   batch,
   setBatch,
   keys,
@@ -36,19 +37,9 @@ export function GrokBotPicker({
   onError,
 }: {
   bots: readonly ExportedBot[];
-  path: string;
-  /** What a single import of this kind says when the file is not an export. */
-  notExport: string;
-  /** The import button's words for this many, when not Grok Bot's. */
-  importLabel?: (count: number) => ReactNode;
-  errorText?: (error: unknown) => string | undefined;
-  /**
-   * Kept open after an import until every Bot that can be imported is, or Done; Import waits
-   * while the ticked ones are more than one request carries.
-   */
-  stayOpen?: boolean;
-  batch: GrokBatch;
-  setBatch: Dispatch<SetStateAction<GrokBatch>>;
+  path: typeof GROK_BOT_EXPORT_PATH | typeof RAKAZO_BOT_EXPORT_PATH;
+  batch: ExportBatch;
+  setBatch: Dispatch<SetStateAction<ExportBatch>>;
   /** One import key per Bot, so a retried import returns the bot it made. */
   keys: RefObject<Map<string, string>>;
   busy: boolean;
@@ -59,14 +50,16 @@ export function GrokBotPicker({
   onError: (err: unknown) => void;
 }) {
   const { t } = useLingui();
-  const rows = useMemo(() => bots.map((bot) => ({ bot, id: bot.id })), [bots]);
-  const contentOf = new Map(rows.map(({ id, bot }) => [id, bot.content]));
-  // The same localized words a single import shows for this refusal.
-  const refusalText = (result: { error: string; data?: Record<string, unknown> }) =>
-    result.error === AGENT_IMPORT_NOT_FOUND ? notExport : (errorText(result) ?? result.error);
-  const importable = rows.filter(({ bot }) => bot.refusal === undefined);
+  const rakazo = path === RAKAZO_BOT_EXPORT_PATH;
+  const importable = bots.filter((bot) => bot.refusal === undefined);
   const picked = importable.filter(({ id }) => !batch.unpicked.has(id) && !batch.created.has(id));
-  const first = rows.map(({ id }) => batch.created.get(id)).find(Boolean);
+  const first = bots.map(({ id }) => batch.created.get(id)).find(Boolean);
+  function refusalText(result: { error: string; data?: Record<string, unknown> }): string {
+    if (result.error === AGENT_IMPORT_NOT_FOUND) {
+      return (rakazo ? rakazoExportErrorText : grokBotErrorText)("not_export");
+    }
+    return (rakazo ? rakazoImportErrorText : agentImportErrorText)(result) ?? result.error;
+  }
   const keyFor = (id: string) => {
     const known = keys.current.get(id);
     if (known) return known;
@@ -75,12 +68,12 @@ export function GrokBotPicker({
     return key;
   };
   const importBots = useSave({
-    save: (sent: string[], client) =>
+    save: (sent: ExportedBot[], client) =>
       sent.length
         ? client.bots.importMany({
-            agents: sent.map((id) => ({
+            agents: sent.map(({ id, content }) => ({
               importKey: keyFor(id),
-              files: [{ path, content: contentOf.get(id)! }],
+              files: [{ path, content }],
             })),
           })
         : Promise.resolve([]),
@@ -90,22 +83,22 @@ export function GrokBotPicker({
       // Bots of this export not in this request keep why they were refused before.
       const reasons = new Map(
         [...batch.reasons].filter(
-          ([id]) => rows.some((row) => row.id === id) && !picked.some((row) => row.id === id),
+          ([id]) => bots.some((bot) => bot.id === id) && !picked.some((row) => row.id === id),
         ),
       );
-      for (const { id, bot } of picked) {
-        if (bot.content.length > GROK_BOT_EXPORT_MAX_LENGTH)
+      for (const { id, content } of picked) {
+        if (content.length > GROK_BOT_EXPORT_MAX_LENGTH)
           reasons.set(id, grokBotErrorText("too_large"));
       }
       results.forEach((result, index) => {
-        const id = sent[index]!;
+        const { id } = sent[index]!;
         if ("bot" in result) created.set(id, result.bot);
         else reasons.set(id, refusalText(result));
       });
       setBatch((current) => ({ ...current, created, reasons }));
-      const made = rows.map(({ id }) => created.get(id)).find(Boolean);
+      const made = bots.map(({ id }) => created.get(id)).find(Boolean);
       const left = importable.some(({ id }) => !created.has(id));
-      if (reasons.size === 0 && !(stayOpen && left) && made) onImported(made);
+      if (reasons.size === 0 && !(rakazo && left) && made) onImported(made);
     },
     onFailed: (err) => {
       onCreatingChange(false);
@@ -113,23 +106,24 @@ export function GrokBotPicker({
     },
   });
   const importing = importBots.pending;
-  const sendable = picked.filter(({ bot }) => bot.content.length <= GROK_BOT_EXPORT_MAX_LENGTH);
+  const sendable = picked.filter(({ content }) => content.length <= GROK_BOT_EXPORT_MAX_LENGTH);
   const tooMuch =
-    stayOpen &&
+    rakazo &&
     (sendable.length > AGENT_IMPORT_MAX_BATCH ||
-      sendable.reduce((sum, { bot }) => sum + bot.content.length, 0) >
+      sendable.reduce((sum, { content }) => sum + content.length, 0) >
         AGENT_IMPORT_MAX_TOTAL_LENGTH);
 
   function importPicked() {
     if (importing || tooMuch) return;
     onCreatingChange(true);
-    importBots.run(sendable.map(({ id }) => id));
+    importBots.run(sendable);
   }
 
   return (
     <section data-testid="agent-import-grok-bots" className="mt-5">
       <ul className="divide-y divide-border/60">
-        {rows.map(({ bot, id }, index) => {
+        {bots.map((bot, index) => {
+          const { id } = bot;
           const done = batch.created.has(id);
           const reason = bot.refusal ?? batch.reasons.get(id);
           return (
@@ -186,12 +180,17 @@ export function GrokBotPicker({
         </p>
       ) : null}
       {importable.length === 0 ? null : (
-        <div className="mt-4 flex justify-end">
-          {picked.length === 0 && first ? (
-            <Button onClick={() => onImported(first)}>
+        <div className="mt-4 flex justify-end gap-2">
+          {first && (rakazo || picked.length === 0) ? (
+            <Button
+              variant={picked.length ? "outline" : "default"}
+              disabled={busy || importing}
+              onClick={() => onImported(first)}
+            >
               <Trans>Done</Trans>
             </Button>
-          ) : (
+          ) : null}
+          {picked.length > 0 || !first ? (
             <Button
               data-testid="agent-import-grok-import"
               disabled={busy || importing || picked.length === 0 || tooMuch}
@@ -199,13 +198,13 @@ export function GrokBotPicker({
             >
               {importing ? (
                 <Trans>Importing…</Trans>
-              ) : importLabel ? (
-                importLabel(picked.length)
+              ) : rakazo ? (
+                <Plural value={picked.length} one="Import # bot" other="Import # bots" />
               ) : (
                 <Plural value={picked.length} one="Import # Bot" other="Import # Bots" />
               )}
             </Button>
-          )}
+          ) : null}
         </div>
       )}
     </section>

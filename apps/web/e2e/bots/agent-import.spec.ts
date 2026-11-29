@@ -671,12 +671,7 @@ test("imports bots from their Rakazo exports", async ({ page, browser }, testInf
   const preview = panel.getByTestId("agent-import-preview");
   await expect(preview.getByRole("textbox", { name: "Name" })).toHaveValue("Juniper");
   const skipped = preview.getByTestId("agent-import-skipped");
-  for (const text of [
-    "Workspace files",
-    "Chat history",
-    "Skills, model, routine end dates and event triggers",
-  ])
-    await expect(skipped).toContainText(text);
+  for (const text of ["Workspace files", "Chat history"]) await expect(skipped).toContainText(text);
   await expandRow(preview, "agent-import-memory");
   await expandRow(preview, "agent-import-routines");
   const watering = preview.getByRole("checkbox", { name: "Morning watering" });
@@ -749,7 +744,6 @@ test("imports bots from their Rakazo exports", async ({ page, browser }, testInf
   );
   await expect(batch).toContainText("Its instructions are longer than a bot can have.");
   await captureScreenshot(page, testInfo, "agent-import-rakazo-refused");
-  await batch.getByRole("checkbox", { name: "Heron" }).uncheck();
   await batch.getByRole("button", { name: "Done" }).click();
   await expect(page.getByPlaceholder("Message Otter")).toBeVisible();
   const names = (await rpc<Bot[]>(page, "bots/list", {})).map((bot) => bot.name);

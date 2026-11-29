@@ -30,6 +30,7 @@ import {
   openAgentImportArchive,
   parseGrokBotExport,
   readRakazoBotExport,
+  textHash,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import { readAgentDocument } from "../../../lib/bots/agent-document";
@@ -45,12 +46,16 @@ import { errorText } from "../../../lib/query/user-error";
 export type AgentImportSource = ReturnType<typeof useAgentImportSource>;
 
 /** Listed Bots, by id: unticked, imported, and why one was not. */
-export type GrokBatch = {
+export type ExportBatch = {
   unpicked: ReadonlySet<string>;
   created: ReadonlyMap<string, Bot>;
   reasons: ReadonlyMap<string, string>;
 };
-const EMPTY_GROK_BATCH: GrokBatch = { unpicked: new Set(), created: new Map(), reasons: new Map() };
+const EMPTY_EXPORT_BATCH: ExportBatch = {
+  unpicked: new Set(),
+  created: new Map(),
+  reasons: new Map(),
+};
 
 /**
  * A Bot of an export, as its import sends it, known by `id` across reads; or, with `refusal`,
@@ -89,19 +94,8 @@ async function grokExportBots(file: File): Promise<GrokBot[]> {
   return bots;
 }
 
-/** cyrb53: a 53-bit string hash, so another export's text practically never shares a key. */
-function textHash(text: string): number {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    h1 = Math.imul(h1 ^ code, 2654435761);
-    h2 = Math.imul(h2 ^ code, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
-}
+// Keep each synchronous JSON parse bounded, including the workspace and history it drops.
+const RAKAZO_EXPORT_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
  * Reads a folder, backup, or agent document on this device, previews what it would import, and
@@ -134,8 +128,8 @@ export function useAgentImportSource() {
   const [rakazoBots, setRakazoBots] = useState<ExportedBot[]>([]);
   // Kept by each listed Bot's id, so a Bot read again after a review keeps its import key and
   // shows as imported.
-  const [grokBatch, setGrokBatch] = useState<GrokBatch>(EMPTY_GROK_BATCH);
-  const grokKeys = useRef(new Map<string, string>());
+  const [exportBatch, setExportBatch] = useState<ExportBatch>(EMPTY_EXPORT_BATCH);
+  const exportKeys = useRef(new Map<string, string>());
   // Bumped by every new read, so a slower earlier one never lands over it.
   const latestRead = useRef(0);
   const [error, setError] = useState<string | null>(null);
@@ -383,21 +377,20 @@ export function useAgentImportSource() {
       return;
     }
     // The key a batch used or will use for this Bot, so it can never be created twice.
-    let key = grokKeys.current.get(id);
+    let key = exportKeys.current.get(id);
     if (!key) {
       key = newClientId();
-      grokKeys.current.set(id, key);
+      exportKeys.current.set(id, key);
     }
     await previewOne(read, { path, content }, key);
   }
 
   /** One chosen file as a bot, or, when it cannot come over, as a row saying why. */
   async function readRakazoFile(file: File, alone: boolean): Promise<ExportedBot> {
-    const { archiveBytes } = AGENT_IMPORT_ARCHIVE_LIMITS;
     // A file never read is only told apart by what the browser says about it.
     let id = [file.name, file.size, file.lastModified].join("\n");
     try {
-      if (file.size > archiveBytes) throw new GrokBotExportError("too_large");
+      if (file.size > RAKAZO_EXPORT_MAX_BYTES) throw new GrokBotExportError("too_large");
       const text = await file.text();
       // Known by its name and whole text, so choosing it again keeps its import key.
       id = `${file.name}\n${textHash(text)}`;
@@ -406,7 +399,7 @@ export function useAgentImportSource() {
       if (content.length > GROK_BOT_EXPORT_MAX_LENGTH) {
         throw new GrokBotExportError("too_large");
       }
-      return { id, name: exported.bot.name, content };
+      return { id, name: exported.bot.name.trim() || file.name, content };
     } catch (err) {
       // One file that cannot come over is listed with why; the others still import.
       const tooLarge = err instanceof GrokBotExportError && err.code === "too_large";
@@ -436,7 +429,7 @@ export function useAgentImportSource() {
       return;
     }
     // A file too large on its own is listed as refused, so only the others count.
-    const readable = chosen.filter((file) => file.size <= archiveBytes);
+    const readable = chosen.filter((file) => file.size <= RAKAZO_EXPORT_MAX_BYTES);
     if (readable.reduce((sum, file) => sum + file.size, 0) > archiveBytes) {
       setError(t`These files are too large to import.`);
       setBusy(false);
@@ -583,9 +576,9 @@ export function useAgentImportSource() {
     pickGrokFiles,
     rakazoBots,
     pickRakazoFiles,
-    grokBatch,
-    setGrokBatch,
-    grokKeys,
+    exportBatch,
+    setExportBatch,
+    exportKeys,
     cancelRead,
     stopReading,
     modelUsable,

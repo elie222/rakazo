@@ -65,7 +65,7 @@ Bot's computer and sign-ins stay in Grok Bot.
 A bot's **Export** saves its setup as a file, for instance to bring it over from another Rakazo
 server or account:
 
-1. Pick **Rakazo** and choose **Choose files** for one or more export files.
+1. Pick **Rakazo** and choose **Choose bot exports** for one or more export files (up to 16 MiB each).
 2. One export opens its review. Several are listed, all ticked, as for Grok Bot: choose
    **Import**, or open one with its arrow to review it first. A chosen file that holds no export
    is listed with why, and the others still import. The list stays open until every bot in it

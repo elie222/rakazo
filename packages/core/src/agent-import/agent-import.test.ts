@@ -1261,7 +1261,6 @@ describe("a Rakazo bot's export", () => {
     expect(parsed.skipped).toEqual([
       { path: "files", reason: "not_copied" },
       { path: "history", reason: "not_copied" },
-      { path: "settings", reason: "not_copied" },
     ]);
   });
 
@@ -1274,6 +1273,17 @@ describe("a Rakazo bot's export", () => {
       },
     ]);
     expect(parsed.memory.map((item) => item.path)).toEqual(["Plans.MD"]);
+  });
+
+  it("keeps empty user-created memory documents", () => {
+    const memory = [{ path: "notes.md", content: " \n" }];
+    const parsed = plan([
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify({ ...exported, memory }))),
+      },
+    ]);
+    expect(parsed.memory.map(({ path, content }) => ({ path, content }))).toEqual(memory);
   });
 
   it("lists a memory document whose path an earlier one already used", () => {

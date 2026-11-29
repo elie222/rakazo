@@ -6,6 +6,7 @@ import {
   BOT_NAME_MAX_LENGTH,
   isAgentImportPath,
   isEmptyBotMemory,
+  MEMORY_INDEX_PATH,
   RakazoBotImportSchema,
 } from "@rakazo/contracts";
 import { isRecord } from "../primitives/records.js";
@@ -87,7 +88,7 @@ export function parseRakazoBot(exported: RakazoBotImport): AgentImportParse {
   const paths = new Set<string>();
   for (const document of exported.memory) {
     const { path, content } = document;
-    if (isEmptyBotMemory(document)) continue;
+    if (path === MEMORY_INDEX_PATH && content.trim() && isEmptyBotMemory(document)) continue;
     // The bot's own documents are whole, at any size its export holds; a repeated path is reported.
     if (
       paths.has(path) ||
@@ -146,8 +147,7 @@ export function parseRakazoBot(exported: RakazoBotImport): AgentImportParse {
     skipped: [
       ...skipped,
       ...leftovers.skipped,
-      // An export never holds skills, the model or a routine's end date and trigger.
-      ...[...exported.leftOut, "settings"].map((path) => ({ path, reason: "not_copied" as const })),
+      ...exported.leftOut.map((path) => ({ path, reason: "not_copied" as const })),
     ],
   };
 }

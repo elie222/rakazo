@@ -142,13 +142,7 @@ export function AgentImportPlanReview({
       not_copied: "",
     })[reason];
   const skippedLabel = ({ path, reason }: { path: string; reason: AgentImportSkipReason }) =>
-    reason !== "not_copied"
-      ? path
-      : path === "files"
-        ? t`Workspace files`
-        : path === "history"
-          ? t`Chat history`
-          : t`Skills, model, routine end dates and event triggers`;
+    reason !== "not_copied" ? path : path === "files" ? t`Workspace files` : t`Chat history`;
   const warningText = (warning: AgentImportWarning) =>
     warning === "runs_code"
       ? t`Contains code to run`

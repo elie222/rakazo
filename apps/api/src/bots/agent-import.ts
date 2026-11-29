@@ -424,8 +424,8 @@ export async function createImportedBots<PreparedKey>(
       const request = { files, includeSecrets: false, skillFiles: {} };
       const built = await buildPlan(services as AgentImportServices, actor, request);
       const { plan } = built;
-      if (!AgentImportCreateInput.shape.name.safeParse(plan.suggestedName).success)
-        throw refused("BAD_REQUEST", "name_required", "This bot has no name.");
+      const name = AgentImportCreateInput.shape.name.safeParse(plan.suggestedName);
+      if (!name.success) throw refused("BAD_REQUEST", "name_required", "This bot has no name.");
       const written = await writeImportedBot(
         services,
         actor,
@@ -433,7 +433,7 @@ export async function createImportedBots<PreparedKey>(
           importKey,
           // The suggested name changes once this bot takes it, so a retry is known by its files.
           digest: requestDigest({ files }),
-          name: plan.suggestedName,
+          name: name.data,
           description: plan.suggestedDescription.trim().slice(0, BOT_DESCRIPTION_MAX_LENGTH),
           computerMode: "team",
           selection: agentImportSelection(plan, {
