@@ -84,6 +84,22 @@ describe("ChatModelPicker", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
+  it("jumps from the connection rail to that connection's models", () => {
+    const connection = (name: string) =>
+      choices(6)
+        .slice(1)
+        .map((choice) => ({ ...choice, key: `${name}:${choice.key}`, providerLabel: name }));
+    render([...connection("Personal"), ...connection("Work")], "");
+    act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
+    const work = document.querySelector<HTMLButtonElement>(
+      '[aria-label="Connections"] button[aria-label="Work"]',
+    )!;
+    act(() => work.click());
+    const active = document.querySelector("[cmdk-item][data-selected=true]")!;
+    expect(active.closest<HTMLElement>("[cmdk-group]")!.dataset.connection).toBe("Work");
+    expect(work.getAttribute("aria-current")).toBe("true");
+  });
+
   it("lists a short list in the popover without a search box", () => {
     render(choices(9), "");
     expect(container.querySelector("select")).toBeNull();

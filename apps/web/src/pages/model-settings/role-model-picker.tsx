@@ -3,7 +3,6 @@ import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { canonicalPiProviderId } from "@rakazo/contracts";
 import { modelCatalogSearchText, newestModelsFirst, providerMark } from "@rakazo/core";
 import {
-  Button,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -17,9 +16,8 @@ import {
   PopoverTrigger,
 } from "@rakazo/ui-web";
 import type { ReactElement } from "react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { IconTooltip } from "../../components/IconTooltip";
-import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ConnectionRail } from "../../components/models/ConnectionRail";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 
 /** `baseUrl` presets an OpenAI-compatible server, such as a hosted preset. */
@@ -134,28 +132,12 @@ export function RoleModelPicker({
         option.creditOfferingId === current.creditOfferingId,
     );
   const currentValue = currentOption ? optionValue(currentOption) : undefined;
-  // With more than one connection, a rail of their marks jumps the list to each one.
-  const connections =
-    groups.length > 1
-      ? groups.map(([name, entries]) => ({
-          name,
-          first: optionValue(entries[0]!),
-          values: entries.map(optionValue),
-          mark: providerMark({ provider: entries[0]!.provider, name }),
-        }))
-      : [];
+  const connections = groups.map(([name, entries]) => ({
+    name,
+    values: entries.map(optionValue),
+    mark: providerMark({ provider: entries[0]!.provider, name }),
+  }));
   const listRef = useRef<HTMLDivElement>(null);
-  const [jump, setJump] = useState<{ name: string } | null>(null);
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (!jump || !list) return;
-    const group = [...list.querySelectorAll<HTMLElement>("[cmdk-group]")].find(
-      (element) => element.dataset.connection === jump.name,
-    );
-    if (group) {
-      list.scrollTop += group.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    }
-  }, [jump]);
   // The model in use is active when opened, else the first row, so Enter always picks something;
   // searching moves it to the first match.
   const [activeValue, setActiveValue] = useState("");
@@ -196,7 +178,7 @@ export function RoleModelPicker({
         align="start"
         sideOffset={6}
         initialFocus={showSearch ? searchRef : undefined}
-        className={`${connections.length ? "w-[min(404px,var(--available-width))]" : "w-[min(360px,var(--available-width))]"} gap-0 overflow-hidden p-0 motion-reduce:animate-none`}
+        className={`${connections.length > 1 ? "w-[min(404px,var(--available-width))]" : "w-[min(360px,var(--available-width))]"} gap-0 overflow-hidden p-0 motion-reduce:animate-none`}
       >
         <Command
           tabIndex={showSearch ? undefined : 0}
@@ -236,38 +218,16 @@ export function RoleModelPicker({
             />
           ) : null}
           <div className="flex min-h-0">
-            {connections.length ? (
-              <nav
-                aria-label={t`Connections`}
-                className="rk-scroll flex max-h-80 shrink-0 flex-col gap-1 overflow-y-auto border-e border-border p-1.5"
-              >
-                {connections.map((connection) => (
-                  <IconTooltip key={connection.name} label={connection.name} side="left">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={connection.name}
-                      aria-current={connection.values.includes(activeValue) || undefined}
-                      className="shrink-0 aria-[current=true]:bg-accent"
-                      onClick={() => {
-                        setActiveValue(connection.first);
-                        setJump({ name: connection.name });
-                        searchRef.current?.focus();
-                      }}
-                    >
-                      {connection.mark ? (
-                        <ModelMarkIcon mark={connection.mark} className="size-4 text-foreground" />
-                      ) : (
-                        <span aria-hidden="true" className="text-label text-muted-foreground">
-                          {connection.name.slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
-                    </Button>
-                  </IconTooltip>
-                ))}
-              </nav>
-            ) : null}
+            <ConnectionRail
+              connections={connections}
+              active={activeValue}
+              listRef={listRef}
+              className="max-h-80"
+              onJump={(value) => {
+                setActiveValue(value);
+                searchRef.current?.focus();
+              }}
+            />
             <CommandList
               ref={listRef}
               label={t`Model options`}
