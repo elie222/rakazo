@@ -124,6 +124,7 @@ describe("web SSRF policy", () => {
     ["text/html", '<meta charset="tis-620">'],
     ["text/html", '<meta http-equiv="Content-Type" content="text/html; charset=windows-874">'],
     ["text/html; charset=windows-874", '<meta charset="utf-8">'],
+    ["text/html; charset=not-an-encoding", '<meta charset="tis-620">'],
   ])("decodes a %s page by %s", async (contentType, meta) => {
     // TIS-620 bytes for ราคา. A charset in the header wins over the one in the page.
     const thai = Buffer.from([0xc3, 0xd2, 0xa4, 0xd2]);

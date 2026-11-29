@@ -115,17 +115,27 @@ export async function fetchSafeWebText(
  * meta tag, else UTF-8.
  */
 export function decodeWebText(body: Uint8Array, contentType: string | null): string {
-  let decoder = new TextDecoder();
+  let type: MIMEType | undefined;
   try {
-    const type = contentType ? new MIMEType(contentType) : undefined;
-    const charset =
-      type?.params.get("charset") ??
-      (type && HTML_TYPES.has(type.essence) ? metaCharset(body) : undefined);
-    if (charset) decoder = new TextDecoder(charset);
+    type = contentType ? new MIMEType(contentType) : undefined;
   } catch {
-    // Preserve UTF-8 decoding for malformed media types or unsupported charset labels.
+    // A malformed media type names nothing.
   }
+  const decoder =
+    decoderFor(type?.params.get("charset")) ??
+    (type && HTML_TYPES.has(type.essence) ? decoderFor(metaCharset(body)) : undefined) ??
+    new TextDecoder();
   return decoder.decode(body);
+}
+
+/** A decoder for a declared label, or undefined when there is none or it is unknown. */
+function decoderFor(label: string | null | undefined) {
+  if (!label) return undefined;
+  try {
+    return new TextDecoder(label);
+  } catch {
+    return undefined;
+  }
 }
 
 const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
