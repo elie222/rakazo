@@ -34,7 +34,13 @@ const StoredConnection = z.object({
 });
 export type StoredConnection = z.infer<typeof StoredConnection> & { id: string };
 
-const StoredCatalog = z.object({ syncedAt: z.string(), items: z.array(CatalogItemSchema) });
+const StoredCatalog = z.object({
+  /** When the provider last answered; null until it first does. */
+  syncedAt: z.string().nullable(),
+  /** When the provider was last asked, answered or not. */
+  triedAt: z.string(),
+  items: z.array(CatalogItemSchema),
+});
 export type StoredCatalog = z.infer<typeof StoredCatalog>;
 
 const StoredAttestation = z.object({
@@ -214,9 +220,24 @@ export async function saveCatalog(
   connectionId: string,
   items: ProviderCatalogItem[],
 ): Promise<StoredCatalog> {
-  const catalog = { syncedAt: new Date().toISOString(), items };
+  const now = new Date().toISOString();
+  const catalog = { syncedAt: now, triedAt: now, items };
   await writeRow(deps, scope, catalogKind(connectionId), catalog);
   return catalog;
+}
+
+/** Notes that the provider was asked and did not answer, keeping what it last listed. */
+export async function saveCatalogFailure(
+  deps: ProviderStoreDeps,
+  scope: { userId: string; spaceId: string },
+  connectionId: string,
+): Promise<void> {
+  const saved = await loadCatalog(deps, scope.userId, connectionId);
+  await writeRow(deps, scope, catalogKind(connectionId), {
+    syncedAt: saved?.syncedAt ?? null,
+    triedAt: new Date().toISOString(),
+    items: saved?.items ?? [],
+  });
 }
 
 export function loadAttestation(

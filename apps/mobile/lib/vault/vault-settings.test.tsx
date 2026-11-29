@@ -71,6 +71,7 @@ vi.mock("../api/api", () => ({
   captureApiRequestContext: async (spaceId: string) => ({ headers: { space: spaceId } }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => {} }));
 vi.mock("expo-router", () => {
   // The same object on every render, as the app's navigation is.
   const navigation = { setOptions: (options: unknown) => state.setOptions(options) };
@@ -78,6 +79,7 @@ vi.mock("expo-router", () => {
     // Focus effects run while `state.focused` holds and clean up once a render clears it.
     useFocusEffect: (effect: () => undefined | (() => void)) =>
       useEffect(() => (state.focused ? effect() : undefined), [effect, state.focused]),
+    useIsFocused: () => state.focused,
     useLocalSearchParams: () => ({ spaceId: state.spaceId }),
     useNavigation: () => navigation,
   };

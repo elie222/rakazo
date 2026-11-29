@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import type { StoredConnection } from "@rakazo/adapters";
+import type { StoredCatalog, StoredConnection } from "@rakazo/adapters";
 import {
   CODE_CAPABLE_TOOLS,
   ComputerBusyError,
@@ -49,7 +49,7 @@ import { computerContext } from "./shared.js";
 function connectionView(
   connection: StoredConnection,
   allowed: string[],
-  catalog: { syncedAt: string; items: ProviderCatalogItem[] } | undefined,
+  catalog: StoredCatalog | undefined,
 ): CredentialProviderConnection {
   return {
     id: connection.id,
@@ -76,7 +76,7 @@ function itemSite(urls: string[], site: string): string | undefined {
 
 export function credentialProviderRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
-  const store = { prisma: deps.prisma, secretStore: deps.secrets };
+  const store = { prisma: deps.prisma, secretStore: deps.secrets, events: deps.events };
   // Reads that show provider logins mirror each provider's items first (see refreshProviderLogins).
   const refreshed = (scope: Parameters<typeof refreshProviderLogins>[1]) =>
     bestEffort("refresh provider logins", refreshProviderLogins(store, scope));

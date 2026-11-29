@@ -76,10 +76,19 @@ vi.mock("../api/api", () => ({
   selectedSpaceId: () => "space-selected",
   captureApiRequestContext: async (spaceId: string) => ({ headers: { space: spaceId } }),
 }));
+// What a signal for each kind runs while the screen is focused.
+const spaceChanges = vi.hoisted(() => new Map<string, () => unknown>());
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, onChange: () => unknown, enabled: boolean) => {
+    if (enabled) spaceChanges.set(kind, onChange);
+    else spaceChanges.delete(kind);
+  },
+}));
 vi.mock("expo-router", () => ({
   // Focus effects run while `state.focused` holds and clean up once a render clears it.
   useFocusEffect: (effect: () => undefined | (() => void)) =>
     useEffect(() => (state.focused ? effect() : undefined), [effect, state.focused]),
+  useIsFocused: () => state.focused,
   useLocalSearchParams: () => ({ spaceId: state.spaceId }),
   useNavigation: () => ({ setOptions: state.setOptions }),
 }));
@@ -391,6 +400,13 @@ it("edits a provider login from its row menu in its own sheet, never revealing i
   expect(dialog("Provider login tavor")).not.toBeNull();
   expect(container.querySelector('dialog[aria-label^="Edit login"]')).toBeNull();
   expect(state.rpc).not.toHaveBeenCalledWith("vault/reveal", expect.anything());
+});
+
+it("reads provider logins again when the vault changes elsewhere", async () => {
+  await render();
+  state.rpc.mockClear();
+  await act(async () => spaceChanges.get("vault")?.());
+  expect(state.rpc).toHaveBeenCalledWith("credentialProviders/logins", { scope: "account" });
 });
 
 it("offers a login from each paired provider in New", async () => {

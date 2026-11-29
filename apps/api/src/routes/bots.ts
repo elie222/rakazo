@@ -851,7 +851,10 @@ export function botsRoutes(ctx: RouterContext) {
         // The providers' items are mirrored as logins before the vault is shown.
         await bestEffort(
           "refresh provider logins",
-          refreshProviderLogins({ prisma: deps.prisma, secretStore: deps.secrets }, scope),
+          refreshProviderLogins(
+            { prisma: deps.prisma, secretStore: deps.secrets, events: deps.events },
+            scope,
+          ),
         );
         const rows = await listVaultItems(deps.prisma, deps.secrets, scope);
         return rows.map(botSecretMetadataDto);

@@ -81,6 +81,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("connections/list");
             void refreshRpcQueries("connections/tools");
           }
+          if (kind === "vault") void refreshRpcQueries("vault/list");
           if (kind === "deploymentModel") {
             void refreshRpcQueries("me");
             void refreshRpcQueries("models/role");

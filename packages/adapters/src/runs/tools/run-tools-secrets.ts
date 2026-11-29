@@ -59,7 +59,7 @@ export const secretTools: ToolHandlers = {
     await bestEffort(
       "refresh provider logins",
       refreshProviderLogins(
-        { prisma: deps.prisma, secretStore: deps.secretStore },
+        { prisma: deps.prisma, secretStore: deps.secretStore, events: deps.events },
         { userId: run.userId, spaceId: run.spaceId },
         { botId: ctx.bot.id },
       ),

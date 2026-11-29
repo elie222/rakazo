@@ -3,8 +3,8 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
 import { encodeExternalLoginReference, parseExternalLoginReference } from "@rakazo/contracts";
 import { deadlineSignal, mapConcurrent, retry, withAbort } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { LeaseHeldError, recordSecurityEvent, withLease } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { LeaseHeldError, recordSecurityEvent, vaultChangesScope, withLease } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { BotSecretScope } from "../secrets/vault/vault-access.js";
 import {
@@ -23,6 +23,7 @@ import {
   listConnections,
   loadCatalog,
   saveCatalog,
+  saveCatalogFailure,
 } from "./credential-provider-store.js";
 import {
   CredentialProviderError,
@@ -46,12 +47,18 @@ export const PROVIDER_CATALOG_WAIT_MS = 3_000;
 const LEASE_TTL_MS = 30_000;
 const LEASE_TRIES = { attempts: 10, delayMs: 300 };
 
-export type ProviderSyncDeps = { prisma: PrismaClient; secretStore: SecretStore };
+export type ProviderSyncDeps = {
+  prisma: PrismaClient;
+  secretStore: SecretStore;
+  events?: Pick<ThreadEvents, "publishSpaceChange">;
+};
 
 /** Reads this process has under way, which another caller joins instead of asking again. */
 const reading = new Map<string, Promise<StoredCatalog>>();
-/** When a read last failed, so a provider that is down is not asked on every read. */
-const failedAt = new Map<string, number>();
+
+/** Tells the person's open vault and provider screens to read again. */
+const vaultChanged = (deps: ProviderSyncDeps, userId: string) =>
+  deps.events?.publishSpaceChange?.(vaultChangesScope(userId), "vault");
 
 const isLeaseHeld = (error: unknown) => error instanceof LeaseHeldError;
 
@@ -76,25 +83,18 @@ export function fetchProviderCatalog(
       ),
     { ...LEASE_TRIES, retryable: isLeaseHeld },
   )
-    .then(
-      (catalog) => {
-        failedAt.delete(id);
-        return catalog;
-      },
-      (error: unknown) => {
-        failedAt.set(id, Date.now());
-        getLogger().warn("credential provider catalog failed", {
-          connectionId: connection.id,
-          reason:
-            error instanceof CredentialProviderError
-              ? error.reason
-              : isLeaseHeld(error)
-                ? "busy"
-                : "invalid",
-        });
-        throw error;
-      },
-    )
+    .catch((error: unknown) => {
+      getLogger().warn("credential provider catalog failed", {
+        connectionId: connection.id,
+        reason:
+          error instanceof CredentialProviderError
+            ? error.reason
+            : isLeaseHeld(error)
+              ? "busy"
+              : "invalid",
+      });
+      throw error;
+    })
     .finally(() => reading.delete(id));
   reading.set(id, read);
   return read;
@@ -108,14 +108,24 @@ async function readCatalog(
 ): Promise<StoredCatalog> {
   // Another process read it while this one waited for the lease.
   const saved = await loadCatalog(deps, scope.userId, connection.id);
-  if (saved && Date.parse(saved.syncedAt) >= started) return saved;
+  if (saved?.syncedAt && Date.parse(saved.syncedAt) >= started) return saved;
   const key = connectionKey(connection);
   if (!key) throw new CredentialProviderError("not_allowed");
-  const opened = await callCredentialProvider(
-    { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
-    { method: "GET", path: "/v1/catalog", payload: { kind: "catalog", itemId: "", origin: "" } },
-  );
-  return saveCatalog(deps, scope, connection.id, parseProviderCatalog(opened));
+  let items: ProviderCatalogItem[];
+  try {
+    const opened = await callCredentialProvider(
+      { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
+      { method: "GET", path: "/v1/catalog", payload: { kind: "catalog", itemId: "", origin: "" } },
+    );
+    items = parseProviderCatalog(opened);
+  } catch (error) {
+    // Saved for every process, so a provider that is down is not asked again on each read.
+    await bestEffort("save failed provider read", saveCatalogFailure(deps, scope, connection.id));
+    throw error;
+  }
+  const catalog = await saveCatalog(deps, scope, connection.id, items);
+  await vaultChanged(deps, scope.userId);
+  return catalog;
 }
 
 /**
@@ -141,10 +151,8 @@ export async function refreshProviderLogins(
   for (const connection of await listConnections(deps, scope.userId)) {
     if (!connectionKey(connection) || !origins.includes(connection.origin)) continue;
     let catalog = await loadCatalog(deps, scope.userId, connection.id);
-    const now = Date.now();
-    const stale =
-      (!catalog || now - Date.parse(catalog.syncedAt) >= PROVIDER_CATALOG_FRESH_MS) &&
-      now - (failedAt.get(`${scope.userId}:${connection.id}`) ?? 0) >= PROVIDER_CATALOG_FRESH_MS;
+    // Asked again once the last try, answered or not, is old enough.
+    const stale = !catalog || Date.now() - Date.parse(catalog.triedAt) >= PROVIDER_CATALOG_FRESH_MS;
     const asks =
       stale && (!options.botId || !connection.strict || (await isLoginBot(options.botId)));
     if (asks) {
@@ -162,7 +170,7 @@ export async function refreshProviderLogins(
           );
       }
     }
-    if (catalog) await mirrorProviderLogins(deps, owner, connection.id, catalog.items);
+    if (catalog?.syncedAt) await mirrorProviderLogins(deps, owner, connection.id, catalog.items);
   }
 }
 
@@ -197,7 +205,7 @@ export async function mirrorProviderLogins(
     vault: scope.vault,
   };
   const vault = await vaultFields(deps.prisma, owner);
-  await retry(
+  const changed = await retry(
     () =>
       withLease(
         deps.prisma,
@@ -207,21 +215,25 @@ export async function mirrorProviderLogins(
       ),
     { ...LEASE_TRIES, retryable: isLeaseHeld },
   );
+  if (changed) await vaultChanged(deps, scope.userId);
 }
 
+/** Whether any login was added, changed or removed. */
 async function mirror(
   deps: ProviderSyncDeps,
   scope: BotSecretScope,
   connectionId: string,
   items: readonly ProviderCatalogItem[],
-): Promise<void> {
+): Promise<boolean> {
   const offered = new Map(items.map((item) => [item.id, item]));
   const covered = new Set<string>();
+  let changed = false;
   const event = (
     type: "credential.created" | "credential.changed" | "credential.deleted",
     name: string,
-  ) =>
-    recordSecurityEvent({
+  ) => {
+    changed = true;
+    return recordSecurityEvent({
       type,
       userId: scope.userId,
       spaceId: scope.spaceId,
@@ -232,6 +244,7 @@ async function mirror(
         name,
       },
     });
+  };
   for (const login of await providerLoginsIn(deps, scope, connectionId)) {
     const item = offered.get(login.reference.item);
     const auto = login.reference.auto === true;
@@ -269,6 +282,7 @@ async function mirror(
     if (await save(deps, scope, name, site, reference, true, title))
       await event("credential.created", name);
   }
+  return changed;
 }
 
 /** Saves one login; a refusal (a full vault, a name taken meanwhile) skips it until next time. */

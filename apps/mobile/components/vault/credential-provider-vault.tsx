@@ -7,10 +7,11 @@ import type {
   ProviderLogin,
 } from "@rakazo/contracts";
 import { CREDENTIAL_PROVIDER_LIMIT } from "@rakazo/contracts";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useIsFocused } from "expo-router";
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { rpc as apiRpc } from "../../lib/api/api";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { syncedText } from "../../lib/vault/credential-providers";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
@@ -89,6 +90,7 @@ export function useCredentialProviderVault({
       load();
     }, [load]),
   );
+  useSpaceChanges("vault", load, useIsFocused());
 
   const label = useCallback(
     (connectionId: string) =>

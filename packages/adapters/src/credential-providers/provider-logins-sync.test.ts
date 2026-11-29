@@ -38,7 +38,12 @@ afterEach(async () => {
 
 function setup() {
   const db = providerDatabase();
-  const deps = { prisma: db.prisma, secretStore: new EncryptedSecretStore("test-only-key") };
+  const publishSpaceChange = vi.fn(async (_scope: string, _kind: string) => {});
+  const deps = {
+    prisma: db.prisma,
+    secretStore: new EncryptedSecretStore("test-only-key"),
+    events: { publishSpaceChange },
+  };
   const logins = async () =>
     Promise.all(
       (await listVaultItems(deps.prisma, deps.secretStore, scope)).map(async (row) => ({
@@ -57,7 +62,7 @@ function setup() {
       title,
       credentialProvider: true,
     });
-  return { db, deps, logins, saveProviderLogin };
+  return { db, deps, logins, saveProviderLogin, publishSpaceChange };
 }
 
 /** A paired connection to a provider that lists `catalog`, named for this person. */
@@ -125,6 +130,15 @@ describe("provider logins mirrored from the provider's items", () => {
     const saved = db.vaultRows().map((row) => ({ ...row }));
     await mirrorProviderLogins(deps, scope, "conn-1", items);
     expect(db.vaultRows()).toEqual(saved);
+  });
+
+  it("tell the person's open vaults to read again only when a login changed", async () => {
+    const { deps, publishSpaceChange } = setup();
+    const items = [item(ITEM, "Tavor", [SITE])];
+    await mirrorProviderLogins(deps, scope, "conn-1", items);
+    expect(publishSpaceChange.mock.calls).toEqual([[`vault:${scope.userId}`, "vault"]]);
+    await mirrorProviderLogins(deps, scope, "conn-1", items);
+    expect(publishSpaceChange).toHaveBeenCalledTimes(1);
   });
 
   it("follow the provider's fields and code on a login a person saved, keeping the rest", async () => {
@@ -196,9 +210,31 @@ describe("refreshing provider logins before a list", () => {
     await refreshProviderLogins(deps, scope);
     expect(provider.control.requests).toBe(2);
     expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
-    // A provider that just failed is not asked on every read.
-    await refreshProviderLogins(deps, scope);
+    // A provider that just failed is not asked on every read, by any process.
+    vi.resetModules();
+    const another = await import("./provider-logins-sync.js");
+    await another.refreshProviderLogins(deps, scope);
     expect(provider.control.requests).toBe(2);
+  });
+
+  it("keeps the logins of a provider that has not answered since it was paired", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { deps, logins } = setup();
+    const { id, provider } = await connected(deps, []);
+    await mirrorProviderLogins(deps, scope, id, [item(ITEM, "Tavor", [SITE])]);
+    provider.control.behavior = "unavailable";
+    await refreshProviderLogins(deps, scope);
+    await refreshProviderLogins(deps, scope);
+    expect(provider.control.requests).toBe(1);
+    expect((await logins()).map((login) => login.name)).toEqual(["tavor"]);
+  });
+
+  it("tells the person's open vaults to read again once the provider's list is saved", async () => {
+    const { deps, publishSpaceChange } = setup();
+    const { provider } = await connected(deps, []);
+    await refreshProviderLogins(deps, scope);
+    expect(provider.control.requests).toBe(1);
+    expect(publishSpaceChange.mock.calls).toEqual([[`vault:${scope.userId}`, "vault"]]);
   });
 
   it("asks once for reads at the same time", async () => {
