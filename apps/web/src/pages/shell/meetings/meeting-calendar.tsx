@@ -24,8 +24,10 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
+  Field,
+  FieldGroup,
+  FieldLabel,
   Input,
-  Label,
   SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -303,7 +305,6 @@ function CalendarAccountForm({
   const [password, setPassword] = useState("");
   return (
     <form
-      className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending || !serverUrl.trim() || !username.trim() || !password) return;
@@ -313,57 +314,60 @@ function CalendarAccountForm({
     >
       <p className="text-body text-muted-foreground">
         <Trans>
-          Connect a CalDAV calendar, such as iCloud, with an app password made for Rakazo. Rakazo
-          reads your upcoming meetings, and you choose which ones your bot joins.
+          Connect a CalDAV calendar with an app password made for Rakazo. Rakazo reads your upcoming
+          meetings, and you choose which ones your bot joins.
         </Trans>
       </p>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-server`}>
-          <Trans>Server address</Trans>
-        </Label>
-        <Input
-          id={`${id}-server`}
-          type="url"
-          inputMode="url"
-          autoComplete="url"
-          placeholder="https://caldav.icloud.com"
-          value={serverUrl}
-          onChange={(event) => setServerUrl(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-username`}>
-          <Trans>Username</Trans>
-        </Label>
-        <Input
-          id={`${id}-username`}
-          autoComplete="username"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-password`}>
-          <Trans>App password</Trans>
-        </Label>
-        <Input
-          id={`${id}-password`}
-          type="password"
-          autoComplete="new-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </div>
-      <Button
-        type="submit"
-        className="self-start"
-        size="sm"
-        disabled={pending || !serverUrl.trim() || !username.trim() || !password}
-      >
-        <Trans>Connect calendar</Trans>
-      </Button>
+      <FieldGroup className="mt-3">
+        <Field>
+          <FieldLabel htmlFor={`${id}-server`}>
+            <Trans>Server address</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-server`}
+            type="url"
+            inputMode="url"
+            autoComplete="url"
+            placeholder="https://caldav.example.com"
+            value={serverUrl}
+            onChange={(event) => setServerUrl(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-username`}>
+            <Trans>Username</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-username`}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`${id}-password`}>
+            <Trans>App password</Trans>
+          </FieldLabel>
+          <Input
+            id={`${id}-password`}
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </Field>
+        <Field orientation="horizontal">
+          <Button
+            type="submit"
+            size="sm"
+            disabled={pending || !serverUrl.trim() || !username.trim() || !password}
+          >
+            <Trans>Connect calendar</Trans>
+          </Button>
+        </Field>
+      </FieldGroup>
     </form>
   );
 }

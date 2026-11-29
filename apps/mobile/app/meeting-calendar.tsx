@@ -241,11 +241,11 @@ function CalendarAccountForm({
     <>
       <SettingsGroup
         label={t`CalDAV calendar`}
-        footer={t`Connect a CalDAV calendar, such as iCloud, with an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins.`}
+        footer={t`Connect a CalDAV calendar with an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins.`}
       >
         <SettingsInputRow
           accessibilityLabel={t`Server address`}
-          placeholder="https://caldav.icloud.com"
+          placeholder="https://caldav.example.com"
           keyboardType="url"
           textContentType="URL"
           autoCorrect={false}
