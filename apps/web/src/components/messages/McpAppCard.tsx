@@ -119,7 +119,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
     const created = createMcpAppHost({
       input: latest.current.toolArguments,
       result: latest.current.toolResult,
-      hostContext: contextRef.current,
+      hostContext: () => contextRef.current,
       csp,
       send: (message) =>
         frame.current?.contentWindow?.postMessage({ type: "rakazo-app:host", message }, "*"),
