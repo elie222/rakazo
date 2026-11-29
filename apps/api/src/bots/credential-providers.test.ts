@@ -120,8 +120,6 @@ describe("credential provider settings", () => {
       created.id,
     );
     expect(stored?.key).toBe(pairing.split(".")[3]);
-    expect(confirmed.email.send).toHaveBeenCalledOnce();
-    expect(JSON.stringify(confirmed.email.send.mock.calls)).not.toContain(stored?.key);
     await confirmed.client.credentialProviders.disconnect({ connectionId: created.id });
     expect((await confirmed.client.credentialProviders.status()).connections).toEqual([]);
   });
@@ -231,5 +229,41 @@ describe("credential provider settings", () => {
     // Reveal shows no values and no provider ids.
     const revealed = await client.vault.reveal({ name: login.name });
     expect(revealed).toEqual({ fields: [] });
+
+    // A login the person renamed is theirs: it stays when its item goes. One the app made from a
+    // new item goes when the provider is disconnected.
+    await client.credentialProviders.saveLogin({ name: mirrored!.name, title: "My bank" });
+    catalog.splice(0, 1, { ...catalog[0]!, id: "item0000000000000000000002", title: "Shop" });
+    await client.credentialProviders.sync({ connectionId: connection.id });
+    const titles = async () => (await client.credentialProviders.logins()).map((it) => it.title);
+    expect(await titles()).toEqual(["My bank", login.title, "Shop"]);
+    await client.credentialProviders.disconnect({ connectionId: connection.id });
+    expect(await titles()).toEqual(["My bank", login.title]);
+  });
+
+  it("lists provider logins past a login saved before today's site rules", async () => {
+    const listed = "http://127.0.0.1:8080";
+    const { client, db, secrets } = setup({ origins: `${listed}@user_a` });
+    const { ciphertext } = await secrets.put(
+      JSON.stringify({ fields: [{ label: "Password", value: "old", hidden: true }] }),
+      {
+        operationId: "1",
+        traceId: "1",
+        userId: "user_a",
+        spaceId: "space-1",
+        signal: new AbortController().signal,
+      },
+      { recordId: "legacy-1" },
+    );
+    db.vaultRows().push({
+      id: "legacy-1",
+      userId: "user_a",
+      spaceId: null,
+      name: "legacy",
+      origin: "http://legacy.example.test",
+      auth: { type: "login" },
+      ciphertext,
+    });
+    expect(await client.credentialProviders.logins()).toEqual([]);
   });
 });

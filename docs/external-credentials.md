@@ -32,18 +32,18 @@ the worker, which holds the pairing keys.
 - **Credential providers → Connect**: a label and one of the allowed origins. At most two.
 - **Pair**: makes a new 32-byte key and shows the pairing string once
   (`ecp1.<connectionId>.<userId>.<key>`), for the provider's pair command. It needs a recent
-  identity confirmation, is recorded as a security event and emailed to the account.
+  identity confirmation.
 - **Refresh items** reads the provider's catalog now: titles, sites, field labels and whether it
   makes the item's codes, never values. An item whose field labels differ only in case is left
   out. The catalog is also read on its own (see below).
-- **Disconnect** forgets the connection and its catalog. Run the provider's unpair command too.
+- **Disconnect** forgets the connection and its catalog, and removes the logins made from its
+  catalog from the person's vaults. Run the provider's unpair command too.
 - **Vault → New → Login from _provider_**: one catalog item and one of its HTTPS sites, for a
   login under a name of the person's choosing or at another of the item's sites. Its fields are
   the item's; visible ones are marked as seen by the bot.
 - **Bot settings → Make this a login bot** (see below).
 
-These changes are recorded as security events and, where noted, emailed to the account: an app
-notification needs a bot and a chat to come from, so account changes are not pushed.
+These changes are recorded as security events.
 
 ## Logins from the provider's catalog
 
@@ -57,9 +57,15 @@ bot's own list asks a provider only when the bot is a strict login bot, the only
 fill on. The catalog is never read on a timer.
 
 An item no login points at gets one named from its title, filling at its first HTTPS site. It goes
-when its item goes. A login the person saved keeps its name, site and note, and stays when its item
-goes, where its fills fail closed. Every login's fields and code follow the catalog. A change sends
-the person's open vault screens a content-free signal, and they read the vault again.
+when its item or its connection goes. A login the person saved, or renamed or noted since, keeps its
+name, site and note, and stays when its item goes, where its fills fail closed. Every login's
+fields and code follow the catalog. A change sends the person's open vault screens a content-free
+signal, and they read the vault again.
+
+A vault is mirrored only when a catalog was saved again or a connection added or removed since that
+vault was last mirrored; a read that finds it in step opens none of its logins. What each vault was
+last mirrored from is kept as one more encrypted account-level row beside the catalogs (see
+Storage), so it needs no column of its own.
 
 ## When a provider login fills
 
@@ -170,8 +176,9 @@ Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`.
 ## Storage
 
 No table of its own: connections (`credential-provider:<id>`, with the key), catalogs (the items
-the provider last listed, when it last answered and when it was last tried) and strict login bot
-records are encrypted account-level rows in `secrets`. A provider login is a `vault_credentials`
-login whose encrypted value is `{"external":{...}}`: the connection, the item id, the field labels,
-whether the provider makes its codes, and whether it was made from the catalog. Reveal shows no
-fields for it, and the vault editor cannot replace it with typed values.
+the provider last listed, when it last answered and when it was last tried), strict login bot
+records and what each vault was last mirrored from are encrypted account-level rows in `secrets`.
+A provider login is a `vault_credentials` login whose encrypted value is `{"external":{...}}`: the
+connection, the item id, the field labels, whether the provider makes its codes, and whether it was
+made from the catalog. Reveal shows no fields for it, and the vault editor cannot replace it with
+typed values.

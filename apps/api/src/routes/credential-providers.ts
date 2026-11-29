@@ -12,6 +12,7 @@ import {
   deleteProviderRows,
   fetchProviderCatalog,
   findProviderLogin,
+  forgetConnectionLogins,
   listConnections,
   listVaultItems,
   loadAttestation,
@@ -35,9 +36,8 @@ import type {
   SettingsScope,
 } from "@rakazo/contracts";
 import { CREDENTIAL_PROVIDER_LIMIT, encodeExternalLoginReference } from "@rakazo/contracts";
-import type { SecurityEventInput } from "@rakazo/db";
 import { recordSecurityEvent } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
@@ -100,27 +100,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
       credentialProviderOriginsFor(actor.userId),
       await loadCatalog(store, actor.userId, connection.id),
     );
-  }
-
-  /** A change that loosens how provider logins fill: recorded, and the account is told. */
-  async function announce(actor: Actor, event: SecurityEventInput, subject: string) {
-    await recordSecurityEvent(event);
-    if (!deps.email) return;
-    try {
-      const user = await deps.prisma.user.findUniqueOrThrow({
-        where: { id: actor.userId },
-        select: { email: true },
-      });
-      await deps.email.send({
-        to: user.email,
-        subject,
-        text: `${subject}\n\nIf this wasn't you, disconnect the credential provider in Settings and unpair it on the provider.`,
-      });
-    } catch (error) {
-      getLogger().warn("credential provider notice not sent", {
-        errorName: error instanceof Error ? error.name : typeof error,
-      });
-    }
   }
 
   const providerLogin = (scope: ReturnType<typeof vaultScope>, name: string) =>
@@ -199,20 +178,16 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           });
           // The provider has no new key yet: what it listed under the old one is not shown as synced.
           await deleteProviderRows(store, actor.userId, [catalogKind(connection.id)]);
-          await announce(
-            actor,
-            {
-              type: "credential.changed",
-              userId: actor.userId,
-              spaceId: actor.spaceId,
-              metadata: {
-                procedure: "credentialProviders.createPairing",
-                kind: "credential_provider",
-                connectionId: connection.id,
-              },
+          await recordSecurityEvent({
+            type: "credential.changed",
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            metadata: {
+              procedure: "credentialProviders.createPairing",
+              kind: "credential_provider",
+              connectionId: connection.id,
             },
-            "A credential provider was paired with your account",
-          );
+          });
           // Returned once and never stored in a readable form or logged.
           return {
             pairing: providerPairingString({
@@ -230,8 +205,8 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const key = connectionKey(connection);
         if (!key || !origins.includes(connection.origin))
           throw new ORPCError("BAD_REQUEST", { message: "Pair this provider first." });
-        const { items } = await fetchProviderCatalog(store, actorScope(actor), connection);
-        await mirrorProviderLogins(store, vaultScope(actor), connection.id, items);
+        await fetchProviderCatalog(store, actorScope(actor), connection);
+        await mirrorProviderLogins(store, vaultScope(actor));
         return view(actor, connection);
       }),
       disconnect: authed.credentialProviders.disconnect.handler(async ({ context, input }) => {
@@ -241,6 +216,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           connectionKind(input.connectionId),
           catalogKind(input.connectionId),
         ]);
+        await forgetConnectionLogins(store, actorScope(actor), input.connectionId);
         await recordSecurityEvent({
           type: "credential.deleted",
           userId: actor.userId,
@@ -278,6 +254,14 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         if (existing) {
           reference = existing.reference;
           site = existing.row.origin;
+          // A login the person renamed or noted is theirs: it stays when its item goes.
+          if (
+            (input.title !== undefined && input.title !== existing.row.title) ||
+            (input.note !== undefined && input.note !== existing.row.note)
+          ) {
+            const { auto: _auto, ...mine } = reference;
+            reference = mine;
+          }
           // Whether the provider makes its codes follows the last sync, as each save reads it.
           const item = (await loadCatalog(store, actor.userId, reference.connection))?.items.find(
             (entry) => entry.id === reference.item,

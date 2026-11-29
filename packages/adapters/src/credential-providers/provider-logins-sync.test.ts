@@ -4,10 +4,18 @@ import { encodeExternalLoginReference, encodeLoginSecret } from "@rakazo/contrac
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listVaultItems, storeBotSecret } from "../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { saveCatalog, saveConnection } from "./credential-provider-store.js";
+import {
+  catalogKind,
+  connectionKind,
+  deleteProviderRows,
+  loadConnection,
+  saveCatalog,
+  saveConnection,
+} from "./credential-provider-store.js";
 import { findProviderLogin } from "./external-login-use.js";
 import { fakeCredentialProvider, providerDatabase } from "./external-login-use.test-support.js";
 import {
+  forgetConnectionLogins,
   mirrorProviderLogins,
   PROVIDER_CATALOG_FRESH_MS,
   refreshProviderLogins,
@@ -89,8 +97,37 @@ async function connected(deps: ReturnType<typeof setup>["deps"], catalog: Provid
   return { id, provider };
 }
 
+const GATEWAY = "http://gateway.example.test:8080";
+
+/** A paired connection whose saved list is `items`, without asking any provider. */
+async function listed(deps: ReturnType<typeof setup>["deps"], items: ProviderCatalogItem[]) {
+  const id = `c${randomBytes(9).toString("base64url")}`;
+  vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${GATEWAY}@${scope.userId}`);
+  await saveConnection(deps, scope, {
+    id,
+    v: 1,
+    label: "Home",
+    origin: GATEWAY,
+    createdAt: new Date().toISOString(),
+    key: randomBytes(32).toString("base64url"),
+  });
+  await relist(deps, id, items);
+  return id;
+}
+
+/** Saves the provider's list again, as a later read does. */
+async function relist(
+  deps: ReturnType<typeof setup>["deps"],
+  id: string,
+  items: ProviderCatalogItem[],
+) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 1000);
+  await saveCatalog(deps, scope, id, items);
+}
+
 describe("provider logins mirrored from the provider's items", () => {
-  it("are made for each item with an HTTPS site, ask first, and never take an item's name", async () => {
+  it("are made for each item with an HTTPS site, and never take an item's name", async () => {
     const { deps, logins } = setup();
     await storeBotSecret({
       ...deps,
@@ -100,24 +137,18 @@ describe("provider logins mirrored from the provider's items", () => {
         fields: [{ label: "Password", value: "typed", hidden: true }],
       }),
     });
-    await mirrorProviderLogins(deps, scope, "conn-1", [
+    const id = await listed(deps, [
       item(ITEM, "Bank", [`${SITE}/login`, "https://www.bank.example.test"]),
       item(OTHER, "Plain", ["http://plain.example.test"]),
     ]);
-    const after = await logins();
-    expect(after).toEqual([
+    await mirrorProviderLogins(deps, scope);
+    expect(await logins()).toEqual([
       { name: "bank", origin: SITE, title: "bank.example.test", reference: undefined },
       {
         name: "bank-2",
         origin: SITE,
         title: "Bank",
-        reference: {
-          v: 1,
-          connection: "conn-1",
-          item: ITEM,
-          fields,
-          auto: true,
-        },
+        reference: { v: 1, connection: id, item: ITEM, fields, auto: true },
       },
     ]);
   });
@@ -125,71 +156,112 @@ describe("provider logins mirrored from the provider's items", () => {
   it("change nothing when the items did not change", async () => {
     const { db, deps } = setup();
     const items = [item(ITEM, "Bank", [SITE])];
-    await mirrorProviderLogins(deps, scope, "conn-1", items);
+    const id = await listed(deps, items);
+    await mirrorProviderLogins(deps, scope);
     const saved = db.vaultRows().map((row) => ({ ...row }));
-    await mirrorProviderLogins(deps, scope, "conn-1", items);
+    await relist(deps, id, items);
+    await mirrorProviderLogins(deps, scope);
     expect(db.vaultRows()).toEqual(saved);
+  });
+
+  it("read no login of a vault already in step with every list", async () => {
+    const { db, deps } = setup();
+    await listed(deps, [item(ITEM, "Bank", [SITE])]);
+    await mirrorProviderLogins(deps, scope);
+    const load = vi.spyOn(deps.secretStore, "load");
+    await mirrorProviderLogins(deps, scope);
+    const vaultIds = new Set(db.vaultRows().map((row) => row.id));
+    expect(load.mock.calls.filter(([, id]) => vaultIds.has(String(id)))).toEqual([]);
   });
 
   it("tell the person's open vaults to read again only when a login changed", async () => {
     const { deps, publishSpaceChange } = setup();
     const items = [item(ITEM, "Bank", [SITE])];
-    await mirrorProviderLogins(deps, scope, "conn-1", items);
+    const id = await listed(deps, items);
+    await mirrorProviderLogins(deps, scope);
     expect(publishSpaceChange.mock.calls).toEqual([[`vault:${scope.userId}`, "vault"]]);
-    await mirrorProviderLogins(deps, scope, "conn-1", items);
+    await relist(deps, id, items);
+    await mirrorProviderLogins(deps, scope);
     expect(publishSpaceChange).toHaveBeenCalledTimes(1);
   });
 
   it("follow the provider's fields and code on a login a person saved, keeping the rest", async () => {
     const { deps, logins, saveProviderLogin } = setup();
+    const id = await listed(deps, [{ ...item(ITEM, "Bank", [SITE]), code: true }]);
     await saveProviderLogin(
       "mine",
-      {
-        v: 1,
-        connection: "conn-1",
-        item: ITEM,
-        fields: [{ label: "password", hidden: true }],
-      },
+      { v: 1, connection: id, item: ITEM, fields: [{ label: "password", hidden: true }] },
       "My Bank",
     );
-    await mirrorProviderLogins(deps, scope, "conn-1", [
-      { ...item(ITEM, "Bank", [SITE]), code: true },
-    ]);
+    await mirrorProviderLogins(deps, scope);
     expect(await logins()).toEqual([
       {
         name: "mine",
         origin: SITE,
         title: "My Bank",
-        reference: {
-          v: 1,
-          connection: "conn-1",
-          item: ITEM,
-          fields,
-          code: true,
-        },
+        reference: { v: 1, connection: id, item: ITEM, fields, code: true },
       },
     ]);
   });
 
   it("go with their item, while a login a person saved stays", async () => {
     const { deps, logins, saveProviderLogin } = setup();
-    await mirrorProviderLogins(deps, scope, "conn-1", [item(ITEM, "Bank", [SITE])]);
-    const mine = {
-      v: 1 as const,
-      connection: "conn-1",
-      item: OTHER,
-      fields,
-    };
-    await saveProviderLogin("mine", mine, "Mine");
-    await mirrorProviderLogins(deps, scope, "conn-1", []);
+    const id = await listed(deps, [item(ITEM, "Bank", [SITE])]);
+    await mirrorProviderLogins(deps, scope);
+    await saveProviderLogin("mine", { v: 1, connection: id, item: OTHER, fields }, "Mine");
+    await relist(deps, id, []);
+    await mirrorProviderLogins(deps, scope);
     expect((await logins()).map((login) => login.name)).toEqual(["mine"]);
   });
 
-  it("leave another connection's logins alone", async () => {
+  it("go with their connection, and stay while it is only unpaired", async () => {
     const { deps, logins } = setup();
-    await mirrorProviderLogins(deps, scope, "conn-1", [item(ITEM, "Bank", [SITE])]);
-    await mirrorProviderLogins(deps, scope, "conn-2", []);
+    const id = await listed(deps, [item(ITEM, "Bank", [SITE])]);
+    await mirrorProviderLogins(deps, scope);
+    const connection = (await loadConnection(deps, scope.userId, id))!;
+    await saveConnection(deps, scope, { ...connection, revokedAt: new Date().toISOString() });
+    await mirrorProviderLogins(deps, scope);
     expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
+    await deleteProviderRows(deps, scope.userId, [connectionKind(id), catalogKind(id)]);
+    await mirrorProviderLogins(deps, scope);
+    expect(await logins()).toEqual([]);
+  });
+
+  it("remove only the login they read, not one saved under its name meanwhile", async () => {
+    const { db, deps } = setup();
+    const id = await listed(deps, [item(ITEM, "Bank", [SITE])]);
+    await mirrorProviderLogins(deps, scope);
+    await relist(deps, id, []);
+    const table = deps.prisma.vaultCredential as unknown as {
+      findMany: (args: unknown) => Promise<unknown>;
+    };
+    const read = table.findMany;
+    table.findMany = async (args) => {
+      table.findMany = read;
+      const rows = await read(args);
+      // The person replaced the login while the mirror was reading the vault.
+      db.vaultRows()[0]!.ciphertext = "saved-meanwhile";
+      return rows;
+    };
+    await mirrorProviderLogins(deps, scope);
+    expect(db.vaultRows().map((row) => row.ciphertext)).toEqual(["saved-meanwhile"]);
+  });
+
+  it("are removed from the vault on disconnect, so a new connection makes no copies", async () => {
+    const { deps, logins, saveProviderLogin } = setup();
+    const items = [item(ITEM, "Bank", [SITE])];
+    const first = await listed(deps, items);
+    await mirrorProviderLogins(deps, scope);
+    await saveProviderLogin("mine", { v: 1, connection: first, item: ITEM, fields }, "Mine");
+    await deleteProviderRows(deps, scope.userId, [connectionKind(first), catalogKind(first)]);
+    await forgetConnectionLogins(deps, scope, first);
+    expect((await logins()).map((login) => login.name)).toEqual(["mine"]);
+    const second = await listed(deps, items);
+    await mirrorProviderLogins(deps, scope);
+    expect((await logins()).map((login) => [login.name, login.reference?.connection])).toEqual([
+      ["bank", second],
+      ["mine", first],
+    ]);
   });
 });
 
@@ -220,7 +292,10 @@ describe("refreshing provider logins before a list", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { deps, logins } = setup();
     const { id, provider } = await connected(deps, []);
-    await mirrorProviderLogins(deps, scope, id, [item(ITEM, "Bank", [SITE])]);
+    await saveCatalog(deps, scope, id, [item(ITEM, "Bank", [SITE])]);
+    await mirrorProviderLogins(deps, scope);
+    // Paired again: what it listed under the old key is gone until it answers.
+    await deleteProviderRows(deps, scope.userId, [catalogKind(id)]);
     provider.control.behavior = "unavailable";
     await refreshProviderLogins(deps, scope);
     await refreshProviderLogins(deps, scope);

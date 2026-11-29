@@ -8,13 +8,14 @@ import { LeaseHeldError, recordSecurityEvent, vaultChangesScope, withLease } fro
 import { bestEffort, getLogger, warnExpectedFailure } from "@rakazo/logging";
 import type { BotSecretScope } from "../secrets/vault/vault-access.js";
 import {
+  lockVault,
   SecretAlreadySavedError,
   VAULT_UNLOCK_CONCURRENCY,
   VaultItemRefusedError,
   vaultFields,
   vaultRow,
 } from "../secrets/vault/vault-access.js";
-import { forgetBotSecret, newVaultItemName } from "../secrets/vault/vault-items.js";
+import { newVaultItemName } from "../secrets/vault/vault-items.js";
 import { storeBotSecret } from "../secrets/vault/vault-save.js";
 import { openVaultValue } from "../secrets/vault/vault-values.js";
 import type { StoredCatalog, StoredConnection } from "./credential-provider-store.js";
@@ -22,8 +23,10 @@ import {
   connectionKey,
   listConnections,
   loadCatalog,
+  loadMirrorMark,
   saveCatalog,
   saveCatalogFailure,
+  saveMirrorMark,
 } from "./credential-provider-store.js";
 import {
   CredentialProviderError,
@@ -133,9 +136,10 @@ async function readCatalog(
 
 /**
  * Before the vault `scope` reads is listed: each paired provider's list is read again when stale
- * (waiting at most PROVIDER_CATALOG_WAIT_MS), then mirrored into that vault. A provider that fails
- * or is late leaves the saved list in use. For a bot's own list (`botId`), a provider is asked
- * only when this bot is a strict login bot, the only kind its logins fill on.
+ * (all at once, waiting at most PROVIDER_CATALOG_WAIT_MS), then the vault is mirrored if what it
+ * mirrors changed. A provider that fails or is late leaves the saved list in use. For a bot's own
+ * list (`botId`), a provider is asked only when this bot is a strict login bot, the only kind its
+ * logins fill on.
  */
 export async function refreshProviderLogins(
   deps: ProviderSyncDeps,
@@ -151,29 +155,109 @@ export async function refreshProviderLogins(
     loginBot ??= strictLoginBotAttested(deps, { ...owner, botId });
     return loginBot;
   };
-  for (const connection of await listConnections(deps, scope.userId)) {
-    if (!connectionKey(connection) || !origins.includes(connection.origin)) continue;
-    let catalog = await loadCatalog(deps, scope.userId, connection.id);
-    // Asked again once the last try, answered or not, is old enough.
-    const stale = !catalog || Date.now() - Date.parse(catalog.triedAt) >= PROVIDER_CATALOG_FRESH_MS;
-    const asks = stale && (!options.botId || (await isLoginBot(options.botId)));
-    if (asks) {
-      const read = fetchProviderCatalog(deps, owner, connection);
-      const deadline = deadlineSignal(PROVIDER_CATALOG_WAIT_MS);
-      try {
-        catalog = await withAbort(read, deadline);
-      } catch (error) {
-        // A failed read was logged and the saved list stands. A late one mirrors once it is done.
-        if (!deadline.aborted) getLogger().info("credential provider list kept", { error });
-        else
-          void bestEffort(
-            "mirror late provider list",
-            read.then((late) => mirrorProviderLogins(deps, owner, connection.id, late.items)),
-          );
+  const connections = await listConnections(deps, scope.userId);
+  const catalogs = new Map<string, StoredCatalog>();
+  await Promise.all(
+    connections.filter(mirrored(origins)).map(async (connection) => {
+      let catalog = await loadCatalog(deps, scope.userId, connection.id);
+      // Asked again once the last try, answered or not, is old enough.
+      const stale =
+        !catalog || Date.now() - Date.parse(catalog.triedAt) >= PROVIDER_CATALOG_FRESH_MS;
+      if (stale && (!options.botId || (await isLoginBot(options.botId)))) {
+        const read = fetchProviderCatalog(deps, owner, connection);
+        const deadline = deadlineSignal(PROVIDER_CATALOG_WAIT_MS);
+        try {
+          catalog = await withAbort(read, deadline);
+        } catch (error) {
+          // A failed read was logged and the saved list stands. A late one mirrors once it is done.
+          if (!deadline.aborted) getLogger().info("credential provider list kept", { error });
+          else
+            void bestEffort(
+              "mirror late provider list",
+              read.then(() => mirrorProviderLogins(deps, owner)),
+            );
+        }
       }
-    }
-    if (catalog?.syncedAt) await mirrorProviderLogins(deps, owner, connection.id, catalog.items);
+      if (catalog) catalogs.set(connection.id, catalog);
+    }),
+  );
+  await mirrorVault(deps, owner, origins, connections, catalogs);
+}
+
+/** The connections whose saved lists are mirrored: paired, and allowed for the person now. */
+const mirrored = (origins: readonly string[]) => (connection: StoredConnection) =>
+  Boolean(connectionKey(connection)) && origins.includes(connection.origin);
+
+/**
+ * Brings the vault `scope` reads up to date with every saved provider list. Reads only the saved
+ * lists: refreshProviderLogins is what asks the providers.
+ */
+export async function mirrorProviderLogins(
+  deps: ProviderSyncDeps,
+  scope: { userId: string; spaceId: string; vault?: BotSecretScope["vault"] },
+): Promise<void> {
+  const origins = credentialProviderOriginsFor(scope.userId);
+  const connections = await listConnections(deps, scope.userId);
+  const catalogs = new Map<string, StoredCatalog>();
+  for (const connection of connections.filter(mirrored(origins))) {
+    const catalog = await loadCatalog(deps, scope.userId, connection.id);
+    if (catalog) catalogs.set(connection.id, catalog);
   }
+  await mirrorVault(deps, scope, origins, connections, catalogs);
+}
+
+/**
+ * Mirrors the vault only when what it mirrors changed since it was last mirrored: a connection
+ * added or removed, or a list saved again. The mark that says so is kept per vault with the other
+ * provider state (see loadMirrorMark), so a vault read in step decrypts none of its logins. One
+ * mirror per vault at a time, so two never add the same item twice.
+ */
+async function mirrorVault(
+  deps: ProviderSyncDeps,
+  scope: { userId: string; spaceId: string; vault?: BotSecretScope["vault"] },
+  origins: readonly string[],
+  connections: StoredConnection[],
+  catalogs: Map<string, StoredCatalog>,
+): Promise<void> {
+  const lists = new Map<string, readonly ProviderCatalogItem[]>();
+  for (const connection of connections.filter(mirrored(origins))) {
+    const catalog = catalogs.get(connection.id);
+    if (catalog?.syncedAt) lists.set(connection.id, catalog.items);
+  }
+  const mark = JSON.stringify(
+    connections
+      .map((connection) => [
+        connection.id,
+        lists.has(connection.id) ? catalogs.get(connection.id)?.syncedAt : null,
+      ])
+      .sort(),
+  );
+  const owner: BotSecretScope = {
+    userId: scope.userId,
+    spaceId: scope.spaceId,
+    vault: scope.vault,
+  };
+  const vault = await vaultFields(deps.prisma, owner);
+  const marked = await loadMirrorMark(deps, vault.userId, vault.spaceId);
+  if (marked === mark || (marked === undefined && !connections.length)) return;
+  const changed = await retry(
+    () =>
+      withLease(
+        deps.prisma,
+        `credential-provider-mirror:${vault.userId}:${vault.spaceId ?? "account"}`,
+        { ttlMs: LEASE_TTL_MS },
+        async () => {
+          // Another mirror may have brought it up to date while this one waited.
+          if ((await loadMirrorMark(deps, vault.userId, vault.spaceId)) === mark) return false;
+          const known = new Set(connections.map((connection) => connection.id));
+          const result = await mirror(deps, owner, known, lists);
+          await saveMirrorMark(deps, owner, vault.spaceId, mark);
+          return result;
+        },
+      ),
+    { ...LEASE_TRIES, retryable: isLeaseHeld },
+  );
+  if (changed) await vaultChanged(deps, scope.userId);
 }
 
 /** An HTTPS item's sites, as origins, in the item's order. */
@@ -186,52 +270,35 @@ export function itemHttpsSites(urls: readonly string[]): string[] {
   return [...new Set(sites)];
 }
 
-type MirroredLogin = { name: string; origin: string; reference: ExternalLoginReference };
+type ProviderLoginRow = {
+  id: string;
+  ciphertext: string;
+  name: string;
+  origin: string;
+  reference: ExternalLoginReference;
+};
 
 /**
- * Makes the vault hold a login for every item: a new one for an item no login points at (named
- * from its title, filling at its first HTTPS site, marked `auto`), and each
- * login's fields and code as the provider lists them. A login the app made goes with its item;
- * one a person made keeps its name, site and note, and stays when the item goes, where
- * its fills fail closed. One mirror per vault at a time, so two never add the same item twice.
+ * Makes the vault hold a login for every item of every list in `lists`: a new one for an item no
+ * login points at (named from its title, filling at its first HTTPS site, marked `auto`), and each
+ * login's fields and code as the provider lists them. A login the app made goes with its item, or
+ * with its connection once that is gone; one a person made keeps its name, site and note, and stays
+ * when the item goes, where its fills fail closed. Logins of a connection that is still there but
+ * not mirrored now (unpaired, or no longer allowed) are left as they are. Returns whether any
+ * login was added, changed or removed.
  */
-export async function mirrorProviderLogins(
-  deps: ProviderSyncDeps,
-  scope: { userId: string; spaceId: string; vault?: BotSecretScope["vault"] },
-  connectionId: string,
-  items: readonly ProviderCatalogItem[],
-): Promise<void> {
-  const owner: BotSecretScope = {
-    userId: scope.userId,
-    spaceId: scope.spaceId,
-    vault: scope.vault,
-  };
-  const vault = await vaultFields(deps.prisma, owner);
-  const changed = await retry(
-    () =>
-      withLease(
-        deps.prisma,
-        `credential-provider-mirror:${vault.userId}:${vault.spaceId ?? "account"}`,
-        { ttlMs: LEASE_TTL_MS },
-        () => mirror(deps, owner, connectionId, items),
-      ),
-    { ...LEASE_TRIES, retryable: isLeaseHeld },
-  );
-  if (changed) await vaultChanged(deps, scope.userId);
-}
-
-/** Whether any login was added, changed or removed. */
 async function mirror(
   deps: ProviderSyncDeps,
   scope: BotSecretScope,
-  connectionId: string,
-  items: readonly ProviderCatalogItem[],
+  known: ReadonlySet<string>,
+  lists: ReadonlyMap<string, readonly ProviderCatalogItem[]>,
 ): Promise<boolean> {
-  const offered = new Map(items.map((item) => [item.id, item]));
   const covered = new Set<string>();
+  const itemKey = (connection: string, item: string) => `${connection}\n${item}`;
   let changed = false;
   const event = (
     type: "credential.created" | "credential.changed" | "credential.deleted",
+    connectionId: string,
     name: string,
   ) => {
     changed = true;
@@ -247,17 +314,21 @@ async function mirror(
       },
     });
   };
-  for (const login of await providerLoginsIn(deps, scope, connectionId)) {
-    const item = offered.get(login.reference.item);
+  for (const login of await providerLoginsIn(deps, scope)) {
+    const { connection } = login.reference;
+    const items = lists.get(connection);
+    if (!items && known.has(connection)) continue;
+    const item = items?.find((entry) => entry.id === login.reference.item);
     const auto = login.reference.auto === true;
-    // A login the app made goes with its item, or when the item no longer lists its site.
+    // A login the app made goes with its item or connection, or when the item no longer lists
+    // its site.
     if (auto && (!item || !itemHttpsSites(item.urls).includes(login.origin))) {
-      if ((await forgetBotSecret(deps.prisma, scope, login.name)).removed)
-        await event("credential.deleted", login.name);
+      if (await forgetMirroredLogin(deps.prisma, scope, login))
+        await event("credential.deleted", connection, login.name);
       continue;
     }
     if (!item) continue;
-    covered.add(item.id);
+    covered.add(itemKey(connection, item.id));
     const { code: _code, ...rest } = login.reference;
     const wanted: ExternalLoginReference = {
       ...rest,
@@ -266,25 +337,64 @@ async function mirror(
     };
     if (isDeepStrictEqual(wanted, login.reference)) continue;
     if (await save(deps, scope, login.name, login.origin, wanted, false))
-      await event("credential.changed", login.name);
+      await event("credential.changed", connection, login.name);
   }
-  for (const item of items) {
-    const site = itemHttpsSites(item.urls)[0];
-    if (covered.has(item.id) || !site) continue;
-    const title = item.title.trim().slice(0, 120) || new URL(site).host.replace(/^www\./, "");
-    const name = await newVaultItemName(deps.prisma, scope, title, "login");
-    const reference: ExternalLoginReference = {
-      v: 1,
-      connection: connectionId,
-      item: item.id,
-      fields: item.fields,
-      ...(item.code && { code: true }),
-      auto: true,
-    };
-    if (await save(deps, scope, name, site, reference, true, title))
-      await event("credential.created", name);
-  }
+  for (const [connectionId, items] of lists)
+    for (const item of items) {
+      const site = itemHttpsSites(item.urls)[0];
+      if (covered.has(itemKey(connectionId, item.id)) || !site) continue;
+      const title = item.title.trim().slice(0, 120) || new URL(site).host.replace(/^www\./, "");
+      const name = await newVaultItemName(deps.prisma, scope, title, "login");
+      const reference: ExternalLoginReference = {
+        v: 1,
+        connection: connectionId,
+        item: item.id,
+        fields: item.fields,
+        ...(item.code && { code: true }),
+        auto: true,
+      };
+      if (await save(deps, scope, name, site, reference, true, title))
+        await event("credential.created", connectionId, name);
+    }
   return changed;
+}
+
+/**
+ * Removes a login the mirror read, only while it is still the row read: a login saved under the
+ * same name meanwhile is not the one the mirror meant to remove.
+ */
+async function forgetMirroredLogin(
+  prisma: PrismaClient,
+  scope: BotSecretScope,
+  login: { id: string; ciphertext: string },
+): Promise<boolean> {
+  const { count } = await prisma.$transaction(async (tx) => {
+    await lockVault(tx, scope);
+    return tx.vaultCredential.deleteMany({
+      where: { id: login.id, ciphertext: login.ciphertext, userId: scope.userId },
+    });
+  });
+  return count > 0;
+}
+
+/**
+ * Removes the logins the app made from a connection's items, in every vault of the person, once
+ * the connection is disconnected. Logins the person saved stay, where their fills fail closed.
+ */
+export async function forgetConnectionLogins(
+  deps: ProviderSyncDeps,
+  scope: { userId: string; spaceId: string },
+  connectionId: string,
+): Promise<void> {
+  const rows = await deps.prisma.vaultCredential.findMany({
+    where: { userId: scope.userId },
+    select: { ...vaultRow, name: true, origin: true, auth: true },
+  });
+  let removed = false;
+  for (const login of await providerLogins(deps, rows))
+    if (login.reference.connection === connectionId && login.reference.auto)
+      removed = (await forgetMirroredLogin(deps.prisma, scope, login)) || removed;
+  if (removed) await vaultChanged(deps, scope.userId);
 }
 
 /** Saves one login; a refusal (a full vault, a name taken meanwhile) skips it until next time. */
@@ -317,16 +427,30 @@ async function save(
   }
 }
 
-/** The vault's logins that point at this connection's items, as saved. */
+/** The vault's provider logins, as saved. */
 async function providerLoginsIn(
   deps: ProviderSyncDeps,
   scope: BotSecretScope,
-  connectionId: string,
-): Promise<MirroredLogin[]> {
+): Promise<ProviderLoginRow[]> {
   const rows = await deps.prisma.vaultCredential.findMany({
     where: await vaultFields(deps.prisma, scope),
     select: { ...vaultRow, name: true, origin: true, auth: true },
   });
+  return providerLogins(deps, rows);
+}
+
+async function providerLogins(
+  deps: ProviderSyncDeps,
+  rows: Array<{
+    id: string;
+    userId: string;
+    spaceId: string | null;
+    ciphertext: string;
+    name: string;
+    origin: string;
+    auth: unknown;
+  }>,
+): Promise<ProviderLoginRow[]> {
   const logins = rows.filter((row) => (row.auth as { type?: unknown } | null)?.type === "login");
   const read = await mapConcurrent(logins, VAULT_UNLOCK_CONCURRENCY, async (row) => {
     let plaintext: string;
@@ -341,8 +465,8 @@ async function providerLoginsIn(
       return [];
     }
     const reference = parseExternalLoginReference(plaintext);
-    return reference?.connection === connectionId
-      ? [{ name: row.name, origin: row.origin, reference }]
+    return reference
+      ? [{ id: row.id, ciphertext: row.ciphertext, name: row.name, origin: row.origin, reference }]
       : [];
   });
   return read.flat();
