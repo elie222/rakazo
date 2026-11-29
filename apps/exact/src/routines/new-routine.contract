@@ -1,5 +1,7 @@
 use Reply from "../shapes.contract"
 use RoutineTimezone, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval from "./shapes.contract"
+use FieldLabel, TextField from "../ui/fields.contract"
+use PrimaryButton, SmallButton from "../ui/buttons.contract"
 
 component NewRoutine
   props
@@ -81,11 +83,13 @@ component RoutineForm
   state endsOn = ""
   resource zone = routineTimezone(deviceZone) as shape RoutineTimezone else empty()
   resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
+  resource repeats = routineScheduleRepeats(schedules) as shape bool else empty()
   mutation saved as shape Reply then afterSave
   derive saveError = match saved { case some(r) => r.error, case none => "" }
-  derive formError = zone.error != "" ? zone.error : saveError
   derive busy = pending(saved)
   derive canSave = not busy and schedules.length > 0 and zone.timezone != ""
+  action retryZone
+    refresh zone
   action editName(value: string)
     name = value
   action editPrompt(value: string)
@@ -128,15 +132,14 @@ component RoutineForm
           row align-items="center" gap=10
             input type="checkbox" role="switch" checked=active change=toggleActive disabled=busy aria-label="Active" testId="routine-active"
             text "Active"
-          column gap=8
-            text "Name" color="muted-foreground"
-            input type="text" value=name input=editName disabled=busy maxlength=options.nameLimit aria-label="Name" placeholder="Name this routine"
-              min-height="control.lg" border="1px solid input" border-radius="radius.control" padding="0 10px" background-color="transparent"
-              color="foreground" testId="routine-name"
-          column gap=8
-            text "Instruction" color="muted-foreground"
+          column
+            FieldLabel(label="Name")
+            TextField(value=name, label="Name", placeholder="Name this routine", kind="text", align="start", limit=options.nameLimit,
+              focus=false, disabled=busy, edit=editName, submit=save, testId="routine-name")
+          column
+            FieldLabel(label="Instruction")
             textarea value=prompt input=editPrompt disabled=busy rows=4 aria-label="Instruction" placeholder="What should this routine do each time it runs?"
-              padding="8px 10px" border="1px solid input" border-radius="radius.control" background-color="transparent"
+              padding="10px 14px" border="1px solid input" border-radius="radius.card" background-color="transparent"
               color="foreground" testId="routine-instructions"
           column gap=8
             row align-items="center" gap=8
@@ -146,9 +149,9 @@ component RoutineForm
               RoutineSchedule(schedule=s, busy=busy, remove=removeSchedule(s.id),
                 frequency=editFrequency(s.id), time=editTime(s.id), amount=editAmount(s.id), unit=editUnit(s.id),
                 cron=editCron(s.id))
-            if schedules.length > 0
-              column gap=8
-                text "Ends" color="muted-foreground"
+            if repeats
+              column
+                FieldLabel(label="Ends")
                 row align-items="center" gap=8
                   input type="date" value=endsOn min=zone.today change=editEnd disabled=busy aria-label="Ends" testId="routine-ends"
                     min-height="control.default" border="1px solid input" border-radius="radius.control" padding="0 8px" background-color="transparent"
@@ -170,9 +173,11 @@ component RoutineForm
                 button press=addSchedule(f.value, f.timed, options.defaultCron) popovertarget=`routine-trigger-menu-${place}`
                   popovertargetaction="hide" testId=`routine-add-${i}`
                   text (f.value == "Advanced" ? "Advanced..." : f.label)
-          button press=save disabled=(not canSave) appearance="none" min-height="control.lg" padding="0 14px" border-radius="radius.control"
-            align-self="flex-start" background-color="primary" color="primary-foreground"
-            opacity=(canSave ? 1 : 0.4) testId="routine-save"
-            text (busy ? "Saving…" : "Save") font-weight=500
-          if formError != "" and not busy
-            text formError color="destructive" role="alert" testId="routine-error"
+          PrimaryButton(label=(busy ? "Saving…" : "Save"), enabled=canSave, press=save, testId="routine-save")
+          if zone.error != ""
+            row align-items="center" gap=8
+              text zone.error color="destructive" role="alert" flex=1 testId="routine-error"
+              SmallButton(label="Try again", height=26, inset=9, font="-exact-subheadline", fill="transparent",
+                busy=pending(zone), press=retryZone, testId="routine-retry-zone")
+          else if saveError != "" and not busy
+            text saveError color="destructive" role="alert" testId="routine-error"

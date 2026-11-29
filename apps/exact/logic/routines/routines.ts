@@ -73,9 +73,20 @@ function intervals() {
   );
 }
 
+function draftCrons(schedules: ScheduleDraft[]): string[] {
+  return schedules.flatMap((schedule) => {
+    const input = preset(schedule);
+    return input ? [cronFromPreset(input)] : [];
+  });
+}
+
 export const routineSources: Pick<
   Sources,
-  "routines" | "routineTimezone" | "routineScheduleOptions" | "createRoutine"
+  | "routines"
+  | "routineTimezone"
+  | "routineScheduleOptions"
+  | "routineScheduleRepeats"
+  | "createRoutine"
 > = {
   routines: async ([botId], store) => {
     const routines = await rpc(store, "routines/list", { botId });
@@ -117,15 +128,15 @@ export const routineSources: Pick<
     };
   },
 
+  // Whether the drafted schedules repeat, so an end date applies (a sole @once does not).
+  routineScheduleRepeats: ([schedules]) => routineRepeats(draftCrons(schedules), false),
+
   createRoutine: ([botId, name, prompt, active, schedules, endsOn, timezone], store) =>
     reply(async () => {
       if (schedules.some((schedule) => schedule.freq === "Advanced" && !schedule.cron.trim())) {
         throw new Refusal("Enter a cron expression.");
       }
-      const crons = schedules.flatMap((schedule) => {
-        const input = preset(schedule);
-        return input ? [cronFromPreset(input)] : [];
-      });
+      const crons = draftCrons(schedules);
       await rpc(store, "routines/create", {
         botId,
         name: name.trim() || ROUTINE_DEFAULT_NAME,

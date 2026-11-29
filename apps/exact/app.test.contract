@@ -631,7 +631,39 @@ test "a routine is not saved on the device's clock when the account cannot be re
   tap "panel-routine-new"
   clock settle
   clock data
+  type "routine-name" "Morning digest"
   tap "routine-add-trigger"
   tap "routine-add-1"
   expect text "routine-error" == "The account is unavailable."
   expect disabled "routine-save"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  tap "routine-retry-zone"
+  clock data
+  expect tree missing "routine-error"
+  expect enabled "routine-save"
+  expect text "routine-name" == "Morning digest"
+  expect tree has "routine-schedule-0"
+
+test "a one-time routine offers no end date" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "panel-routine-new"
+  clock settle
+  clock data
+  tap "routine-add-trigger"
+  tap "routine-add-6"
+  clock data
+  expect tree has "routine-ends"
+  type "routine-cron-0" "@once"
+  clock data
+  expect tree missing "routine-ends"
+  type "routine-cron-0" "0 9 * * *"
+  clock data
+  expect tree has "routine-ends"
