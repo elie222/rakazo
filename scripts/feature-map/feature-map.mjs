@@ -159,8 +159,7 @@ export const areas = [
         web: ["/app/:botId"],
         mobile: ["thread"],
         exact: ["route:chat"],
-        status: "missing",
-        gap: "The data source exists, but nothing in the transcript asks for it.",
+        status: "done",
       },
       {
         id: "markdown",
