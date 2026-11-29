@@ -185,6 +185,10 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   ])
     await expect(settings.getByRole("switch", { name, exact: true })).toHaveCount(0);
   await expect(settings.getByLabel("Disable a tool")).toHaveCount(0);
+  const backups = settings.getByRole("switch", { name: "Allow backup models" });
+  await expect(backups).toBeChecked();
+  await backups.click();
+  await expect(backups).not.toBeChecked();
   await captureScreenshot(page, testInfo, "bot-settings-sections-advanced");
   await rpc(page, "scratchpad/create", {
     botId: deletedBotPath.split("/").at(-1),
@@ -192,6 +196,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   });
   await page.getByRole("button", { name: "Close panel" }).click();
   await openBotSettings(page);
+  await expect(backups).not.toBeChecked();
   await expect(openWork.getByText("First fixture task", { exact: true })).toBeVisible();
   await openWork.getByRole("button", { name: "Add open work" }).click();
   await openWork.getByRole("textbox", { name: "New open-work item" }).fill("Second fixture task");

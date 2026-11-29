@@ -1,0 +1,1 @@
+ALTER TABLE "bots" ADD COLUMN "allowBackupModels" BOOLEAN NOT NULL DEFAULT true;

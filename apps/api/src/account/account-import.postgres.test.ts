@@ -56,6 +56,7 @@ function sourceRecords(): AccountExportRecord[] {
       teamChatAmbientEnabled: false,
       teamChatRules: "",
       crossSpaceCommunication: false,
+      allowBackupModels: false,
       dailyCheckIns: false,
       fleetManagement: false,
       replyMode: "messages",
@@ -85,6 +86,7 @@ function sourceRecords(): AccountExportRecord[] {
       teamChatAmbientEnabled: false,
       teamChatRules: "",
       crossSpaceCommunication: false,
+      allowBackupModels: false,
       dailyCheckIns: false,
       fleetManagement: true,
       replyMode: "chat",
@@ -457,6 +459,7 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(child.pinned).toBe(true);
     expect(child.fleetManagement).toBe(false);
     expect(child.replyMode).toBe("messages");
+    expect(child.allowBackupModels).toBe(false);
     expect(child.dailyCheckIns).toBe(false);
     expect(parent.dailyCheckIns).toBe(false);
     expect(child.disabledBuiltinTools).toEqual(["browser"]);

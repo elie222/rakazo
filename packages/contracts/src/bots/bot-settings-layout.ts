@@ -5,6 +5,7 @@ export const BOT_SETTINGS_SECTIONS = {
   advanced: [
     "model",
     "thinking",
+    "allowBackupModels",
     "computer",
     "memoryScope",
     "readAloud",

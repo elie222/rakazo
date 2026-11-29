@@ -71,10 +71,16 @@ async function runTurn({
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
+  allowBackupModels = true,
+  botOverride,
+  primarySecret = plaintexts["secret-primary"]!,
 }: {
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
+  allowBackupModels?: boolean;
+  botOverride?: typeof PRIMARY;
+  primarySecret?: string;
 }) {
   if (creditPrimary)
     vi.stubEnv(
@@ -190,8 +196,9 @@ async function runTurn({
           name: "Assistant",
           title: "Assistant",
           description: "Test assistant",
-          modelProvider: null,
-          modelId: null,
+          allowBackupModels,
+          modelProvider: botOverride?.provider ?? null,
+          modelId: botOverride?.modelId ?? null,
           thinkingLevel: null,
           computerId: "computer-1",
           computerSwitching: false,
@@ -307,7 +314,9 @@ async function runTurn({
     prisma,
     billingEnabled: creditPrimary,
     secretStore: {
-      load: vi.fn(async (_ciphertext: string, secretId: string) => plaintexts[secretId]),
+      load: vi.fn(async (_ciphertext: string, secretId: string) =>
+        secretId === "secret-primary" ? primarySecret : plaintexts[secretId],
+      ),
       put: vi.fn(async () => ({ ciphertext: "sealed-marker" })),
       delete: vi.fn(async () => undefined),
     },
@@ -364,6 +373,35 @@ describe("a main model that cannot start runs on the member's backup", () => {
       false,
     );
   });
+  it("stops before using another model when the bot override has no connection", async () => {
+    const { runtimeRun, finalizeRun } = await runTurn({
+      primaryConnected: true,
+      botOverride: { provider: "missing-provider", modelId: "missing-model" },
+      allowBackupModels: false,
+    });
+    expect(runtimeRun).not.toHaveBeenCalled();
+    expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+  });
+
+  it("offers no mid-turn backups when the bot follows its main model with backups off", async () => {
+    const { request } = await runTurn({
+      primaryConnected: true,
+      allowBackupModels: false,
+      primarySecret: serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "fake-access",
+          refresh: "fake-refresh",
+          expires: Number.MAX_SAFE_INTEGER,
+          accountId: "fixture-account",
+        },
+      }),
+    });
+    expect(request?.model).toMatchObject({ provider: PRIMARY.provider, id: PRIMARY.modelId });
+    expect(request?.fallbackModels).toEqual([]);
+  });
+
   it("starts on the backup when the main model has no connection", async () => {
     const { request, run, finalizeRun } = await runTurn({ primaryConnected: false });
 

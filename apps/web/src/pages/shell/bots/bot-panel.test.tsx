@@ -318,7 +318,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  ).toEqual(["Model", "Allow backup models", "Notifications", "Own computer"]);
 });
 
 describe("BotSettings model choices", () => {

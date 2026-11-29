@@ -9,6 +9,7 @@ import { queryClient, rpcQuery, useSave } from "../query/query";
 type BotSettingKey =
   | "name"
   | "notifyOnFinish"
+  | "allowBackupModels"
   | "dailyCheckIns"
   | "crossSpaceCommunication"
   | "fleetManagement";

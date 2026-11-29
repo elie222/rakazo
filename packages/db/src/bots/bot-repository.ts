@@ -101,6 +101,7 @@ function mapBot(
     teamChatAmbientEnabled?: boolean;
     teamChatRules?: string;
     crossSpaceCommunication?: boolean;
+    allowBackupModels?: boolean;
     dailyCheckIns?: boolean;
     fleetManagement?: boolean;
     replyMode?: string;
@@ -149,6 +150,7 @@ function mapBot(
     teamChatAmbientEnabled: bot.teamChatAmbientEnabled ?? false,
     teamChatRules: bot.teamChatRules ?? "",
     crossSpaceCommunication: bot.crossSpaceCommunication ?? true,
+    allowBackupModels: bot.allowBackupModels ?? true,
     dailyCheckIns: bot.dailyCheckIns ?? true,
     fleetManagement: bot.fleetManagement ?? true,
     replyMode: bot.replyMode === "messages" ? "messages" : "chat",
@@ -456,6 +458,7 @@ export function createRepos(
         description: string;
         instructions: string;
         notifyOnFinish: boolean;
+        allowBackupModels?: boolean;
         dailyCheckIns?: boolean;
         fleetManagement?: boolean;
         replyMode?: string;
@@ -569,6 +572,7 @@ export function createRepos(
               description: input.description,
               instructions: input.instructions,
               notifyOnFinish: input.notifyOnFinish,
+              allowBackupModels: input.allowBackupModels,
               dailyCheckIns: input.dailyCheckIns,
               fleetManagement: input.fleetManagement,
               replyMode: input.replyMode,

@@ -732,7 +732,12 @@ export async function resolveRunModel(
   const override = scope.botId
     ? await deps.prisma.bot.findFirst({
         where: { id: scope.botId, spaceId: scope.spaceId },
-        select: { modelProvider: true, modelId: true, thinkingLevel: true },
+        select: {
+          modelProvider: true,
+          modelId: true,
+          thinkingLevel: true,
+          allowBackupModels: true,
+        },
       })
     : null;
   const hasOverride = Boolean(override?.modelProvider && override.modelId);
@@ -753,6 +758,7 @@ export async function resolveRunModel(
   ]);
   const selected = selectConfiguredModel({
     override,
+    allowBackupModels: override?.allowBackupModels,
     overrideCredential,
     main,
     hostedProvider: (await modelCreditBillingEnabled(deps))
@@ -768,6 +774,7 @@ export async function resolveRunModel(
   });
   const { credential, thinkingLevel } = selected;
   let { provider, id } = selected;
+  if (selected.unavailable) throw new Error(PINNED_PROVIDER_NOT_CONNECTED);
   if (!provider || !id) {
     const runtimeFallback = runtimeFallbackModel(deps.runtime);
     provider ??= runtimeFallback?.provider;

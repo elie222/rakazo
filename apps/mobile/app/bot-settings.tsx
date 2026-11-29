@@ -133,6 +133,9 @@ function BotSettings() {
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (failure) =>
     setError(errorText(failure)),
   );
+  const backups = useBotSetting(botId, "allowBackupModels", bot?.allowBackupModels ?? true, {
+    onFailed: saveFailed,
+  });
   const dailyCheckIns = useBotSetting(botId, "dailyCheckIns", bot?.dailyCheckIns ?? true, {
     onFailed: saveFailed,
   });
@@ -149,6 +152,7 @@ function BotSettings() {
   const settingsSaving =
     nameSetting.pending ||
     notify.pending ||
+    backups.pending ||
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending;
@@ -582,6 +586,12 @@ function BotSettings() {
                   value={thinkingLevel || defaultThinkingLevel}
                 />
               ) : null}
+              <SettingsSwitch
+                label={t`Allow backup models`}
+                value={backups.value}
+                disabled={!bot || saving.pending}
+                onChange={backups.set}
+              />
             </SettingsGroup>
             <SettingsGroup>
               <SettingsSwitch

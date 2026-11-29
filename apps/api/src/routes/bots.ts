@@ -396,6 +396,7 @@ export function botsRoutes(ctx: RouterContext) {
           description: source.description,
           instructions: source.instructions,
           notifyOnFinish: source.notifyOnFinish,
+          allowBackupModels: source.allowBackupModels,
           dailyCheckIns: source.dailyCheckIns,
           color: source.color,
           avatarSet: resolveBotAvatarSet(source.avatarSet),
@@ -473,6 +474,7 @@ export function botsRoutes(ctx: RouterContext) {
           emitBotUpdated:
             botProfileLabelsChanged(input) ||
             input.expectedSettings !== undefined ||
+            input.allowBackupModels !== undefined ||
             input.dailyCheckIns !== undefined ||
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
@@ -500,6 +502,9 @@ export function botsRoutes(ctx: RouterContext) {
             ...(input.teamChatRules !== undefined ? { teamChatRules: input.teamChatRules } : {}),
             ...(input.crossSpaceCommunication !== undefined
               ? { crossSpaceCommunication: input.crossSpaceCommunication }
+              : {}),
+            ...(input.allowBackupModels !== undefined
+              ? { allowBackupModels: input.allowBackupModels }
               : {}),
             ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
             ...(input.fleetManagement !== undefined

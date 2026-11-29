@@ -921,6 +921,7 @@ class AccountImporter implements ArchiveSink {
             teamChatAmbientEnabled: record.teamChatAmbientEnabled,
             teamChatRules: record.teamChatRules,
             crossSpaceCommunication: record.crossSpaceCommunication,
+            allowBackupModels: record.allowBackupModels,
             dailyCheckIns: record.dailyCheckIns,
             replyMode: record.replyMode,
             createdAt: new Date(record.createdAt),

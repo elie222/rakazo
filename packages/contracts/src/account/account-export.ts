@@ -84,6 +84,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     teamChatAmbientEnabled: z.boolean(),
     teamChatRules: z.string(),
     crossSpaceCommunication: z.boolean(),
+    allowBackupModels: z.boolean().default(true),
     dailyCheckIns: z.boolean().default(true),
     fleetManagement: z.boolean(),
     replyMode: ReplyModeSchema.default("chat"),

@@ -15,6 +15,7 @@ const SETTINGS: Partial<Record<Field, AnalyticsBotSetting>> = {
   autoSpeak: "auto_speak",
   modelProvider: "model",
   modelId: "model",
+  allowBackupModels: "model",
   thinkingLevel: "thinking",
   teamChatAmbientEnabled: "team_chat",
   teamChatRules: "team_chat",

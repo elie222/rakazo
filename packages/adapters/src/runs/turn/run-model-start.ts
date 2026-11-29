@@ -30,13 +30,13 @@ export function runModelBackups(
   defaults: DeploymentModelDefaults,
   scripted: boolean,
   registerSecrets: (values: string[]) => void,
-  organizationPrimary = false,
+  disableBackups = false,
 ) {
   let backupChoices: Promise<ModelRoleChoice[]> | undefined;
-  // A shared model selection uses organization funding for the entire run.
+  // Strict bots and organization-funded turns cannot switch to a personal backup.
   const load = () =>
     (backupChoices ??=
-      scripted || organizationPrimary
+      scripted || disableBackups
         ? Promise.resolve([])
         : effectiveModelRole(deps.prisma, run, "main", defaults)
             .then((role) => withoutDeclinedModels(deps, run, role.backups))

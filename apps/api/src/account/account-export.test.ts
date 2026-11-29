@@ -66,6 +66,7 @@ const botRecord = (id: string): Extract<AccountExportRecord, { type: "bot" }> =>
   teamChatAmbientEnabled: false,
   teamChatRules: "",
   crossSpaceCommunication: false,
+  allowBackupModels: false,
   dailyCheckIns: false,
   fleetManagement: true,
   replyMode: "chat",

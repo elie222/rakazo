@@ -196,6 +196,7 @@ export async function resolveMemberMainModel(
 export function selectConfiguredModel(input: {
   /** The bot's or the run's own model; null follows the main model. */
   override: ModelChoice | null;
+  allowBackupModels?: boolean;
   hostedProvider?: string;
   overrideCredential: ModelCredential;
   main: MemberMainModel | null;
@@ -224,6 +225,18 @@ export function selectConfiguredModel(input: {
     main !== null &&
     (Boolean(main.credentialId || main.creditOfferingId || main.organizationConnectionId) ||
       runnable(main.provider, main.credential, main.modelId));
+  // With backups off, a missing connection for an explicit choice must stop the reply.
+  const primaryUnavailable =
+    input.allowBackupModels === false && (hasOverride ? !useOverride : main !== null && !useMain);
+  if (primaryUnavailable)
+    return {
+      unavailable: true,
+      provider: null,
+      id: null,
+      credential: null,
+      thinkingLevel: null,
+      connectionId: undefined,
+    };
   const fallback = deploymentModelRole("main", input.defaults).primary;
   const selected = useOverride
     ? {
