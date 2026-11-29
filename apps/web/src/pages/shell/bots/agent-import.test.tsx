@@ -712,7 +712,7 @@ describe("choosing a Rakazo bot's export", () => {
 
   it("lists two files with the same export as two bots, each with its own key", async () => {
     await open("Rakazo");
-    await choose(exportFile("juniper-export.json"), exportFile("juniper-export (1).json"));
+    await choose(exportFile("juniper-export.json"), exportFile("juniper-export.json"));
     expect(
       container!.querySelectorAll('[data-testid="agent-import-grok-bots"] [role="checkbox"]'),
     ).toHaveLength(2);

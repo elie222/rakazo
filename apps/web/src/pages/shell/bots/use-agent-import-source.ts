@@ -439,11 +439,14 @@ export function useAgentImportSource() {
     try {
       // One file at a time, so parsing a large export never blocks the page for all of them.
       const bots: ExportedBot[] = [];
+      const occurrences = new Map<string, number>();
       for (const file of chosen) {
-        bots.push(await readRakazoFile(file, chosen.length === 1));
+        const bot = await readRakazoFile(file, chosen.length === 1);
         if (read !== latestRead.current) return;
+        const occurrence = occurrences.get(bot.id) ?? 0;
+        occurrences.set(bot.id, occurrence + 1);
+        bots.push({ ...bot, id: JSON.stringify([bot.id, occurrence]) });
       }
-      if (read !== latestRead.current) return;
       const [only] = bots;
       if (only && bots.length === 1 && only.refusal === undefined)
         await previewExport(only, RAKAZO_BOT_EXPORT_PATH, read);
