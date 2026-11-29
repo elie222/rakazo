@@ -363,11 +363,10 @@ export function mountPeripheralRoutes(
       peripheralModel(deps, actor, accountId, apiKey, connection.model.baseUrl, modelId);
 
     const nonce = peripheralNonce(key, turnId, callId);
-    const botSavedModelId = current?.kind === "bot" ? (current.bot.modelId ?? undefined) : undefined;
+    const botSavedModelId =
+      current?.kind === "bot" ? (current.bot.modelId ?? undefined) : undefined;
     const model =
-      current?.kind === "group"
-        ? null
-        : await personalModel(botSavedModelId ?? chatModel);
+      current?.kind === "group" ? null : await personalModel(botSavedModelId ?? chatModel);
     if (!targetBotId && !targetGroupId && existing && !existing.modelId && model) {
       await ensureVoiceBot(deps.prisma, actor, model);
     }
@@ -381,10 +380,7 @@ export function mountPeripheralRoutes(
 
     let receipt: Awaited<ReturnType<typeof sendThreadMessage>>;
     if (target.kind === "bot") {
-      if (
-        !model ||
-        (target.bot.modelProvider && target.bot.modelProvider !== model.modelProvider)
-      )
+      if (!model || (target.bot.modelProvider && target.bot.modelProvider !== model.modelProvider))
         return c.json({ error: "model_connection_required" }, 403);
       await assertTeachingSendAllowed(deps.prisma, actor.spaceId, target.botId);
       await ensurePodToolApprovals(deps.prisma, actor);

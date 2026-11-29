@@ -5,9 +5,9 @@ import type { Actor } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError, MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import { botsCanRunWithoutDefaultModel } from "../execution-model.js";
 import type { RouterDeps } from "../router.js";
 import { modelSetup } from "../routes/shared.js";
-import { botsCanRunWithoutDefaultModel } from "../execution-model.js";
 import { isStopMessage } from "./thread-stop.js";
 import { takeoverReleaser } from "./thread-takeover.js";
 import {
