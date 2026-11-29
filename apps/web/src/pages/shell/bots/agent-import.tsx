@@ -12,7 +12,7 @@ import { Button, CopyTextFallback, Spinner, Textarea, useCopyText } from "@rakaz
 import { ArrowLeft, Check, Copy, MessagesSquare, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useId, useState } from "react";
-import { rpc } from "../../../lib/query/rpc";
+import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { AgentImportPlanReview } from "./agent-import-plan";
 import { GrokBotPicker } from "./grok-bot-picker";
@@ -205,6 +205,7 @@ export function AgentImportForm({
   const ids = useId();
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [folderInput, setFolderInput] = useState<HTMLInputElement | null>(null);
+  const rpc = useSpaceRpc();
   const source = useAgentImportSource();
   const {
     files,
