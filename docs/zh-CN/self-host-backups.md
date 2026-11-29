@@ -91,7 +91,7 @@ sudo systemctl start rakazo-backup.service
 
 请在部署目录中运行。部署目录会以单独一行追加到 `/etc/rakazo/backup.env`，不会替换已有设置。
 最后一条命令立即执行首次备份，配置错误会马上出现在 `journalctl -u rakazo-backup.service` 中。
-下面的恢复步骤同样适用，只需换成你自己的 Compose 文件和卷名。在按[加密与异地备份](#加密与异地备份)
+[恢复](#演练与恢复生产快照)一节说明了此安装需要改动的地方。在按[加密与异地备份](#加密与异地备份)
 设置接收者之前，首次备份是明文的；演练只读取加密快照。演练脚本不包含在此安装中。在保存身份文件的机器上
 获取脚本，并对复制过去的加密快照运行：
 
@@ -175,6 +175,10 @@ bash infra/compose/backup-drill.sh ./<stamp> rakazo-backup.key
 
 以下命令应在存放身份文件的机器上、同一个 Bash 会话中执行。先替换快照目录和卷名。
 `VOLUME` 必须是 API 当前挂载到 `/data` 的数据卷；使用自定义 Compose 项目名时，卷名通常也会不同。
+
+对于[已发布镜像安装](#已发布镜像安装)，在其部署目录中执行相同步骤（代替 `/srv/rakazo`），并使用
+`COMPOSE="sudo docker compose --env-file .env -f docker-compose.images.yml"`（每叠加一个 overlay 就再加一个 `-f`）和 `VOLUME=rakazo_appdata`。
+该栈的 `supervisor` 也会写入数据卷，因此凡是步骤中写 `api worker web` 的地方，都改为停止和启动 `api worker web supervisor`。
 
 ```bash
 set -euo pipefail

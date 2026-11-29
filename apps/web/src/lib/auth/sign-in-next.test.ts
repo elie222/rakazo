@@ -50,3 +50,9 @@ it("returns to a bot's chat", () => {
   expect(signInNext("/app/bot_1-A")).toBe("/app/bot_1-A");
   expect(signInNext("/app/bot/../../admin")).toBeNull();
 });
+
+it("carries a pricing plan through sign-in or new-account onboarding", () => {
+  const link = "/app?plans=pro&interval=month";
+  expect(signInNext(link)).toBe(link);
+  expect(newAccountDestination(link)).toBe("/onboarding?plans=pro&interval=month");
+});

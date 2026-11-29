@@ -3,6 +3,7 @@ import type {
   SettingsScope,
   VoiceCatalogEntry,
   VoiceCredential,
+  VoiceDraftField,
   VoiceInfo,
   VoiceModelInfo,
   VoiceStatus,
@@ -12,6 +13,7 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
   voiceConnectionForm,
 } from "@rakazo/contracts";
@@ -100,7 +102,7 @@ export function VoiceSettingsOverlay({
   // The provider being edited, read by loads that finish after the user picked another one.
   const providerRef = useRef(provider);
   // Fields the user changed since the form was last filled; a background refresh keeps them.
-  const edited = useRef(new Set<EditableField>());
+  const edited = useRef(new Set<VoiceDraftField>());
   // Each list remembers its provider, so one provider's voices never show under another.
   const [voiceList, setVoiceList] = useState<{ provider: string; voices: VoiceInfo[] }>({
     provider: cached?.provider ?? "",
@@ -199,7 +201,7 @@ export function VoiceSettingsOverlay({
     const request = ++voicesRequest.current;
     const cred = nextCredentials.find((entry) => entry.provider === nextProvider);
     const activeVoice = cred?.voiceId ?? "";
-    const keep = (field: EditableField) => keepForm && edited.current.has(field);
+    const keep = (field: VoiceDraftField) => keepForm && edited.current.has(field);
     if (!keepForm) {
       edited.current.clear();
       providerRef.current = nextProvider;
@@ -382,18 +384,7 @@ export function VoiceSettingsOverlay({
       // The connect saved the voice the server kept for these values, and the
       // disabled field cannot hold a newer edit, so the voice follows the saved one.
       edited.current.delete("voiceId");
-      // The connect saved the values it carried, which the server may have normalized or
-      // filled in; fields typed meanwhile keep theirs.
-      for (const field of CONNECTION_FIELDS) {
-        if (connection.current[field] === sent[field]) edited.current.delete(field);
-      }
-      // A key typed meanwhile stays pinned to the address it was typed for.
-      if (connection.current.apiKey !== sent.apiKey) edited.current.add("baseUrl");
-      if (connection.current.sttApiKey !== sent.sttApiKey) edited.current.add("sttBaseUrl");
-      if (connection.current.transcriptionVocabulary !== sent.transcriptionVocabulary) {
-        edited.current.add("baseUrl");
-        edited.current.add("sttBaseUrl");
-      }
+      edited.current = remainingVoiceDraftEdits(edited.current, sent, connection.current);
       setNotice(t`Connected ${selected.name}.`);
       // The saved connection (the server may have picked another voice for a new address) shows
       // at once in untouched fields, so a failed read after it cannot leave stale values to send.
@@ -984,14 +975,3 @@ function selectedProvider(
 
 const NO_VOICES: VoiceInfo[] = [];
 const NO_MODELS: VoiceModelInfo[] = [];
-
-const CONNECTION_FIELDS = [
-  "speechModel",
-  "baseUrl",
-  "ttsModel",
-  "sttModel",
-  "sttBaseUrl",
-  "transcriptionVocabulary",
-] as const;
-
-type EditableField = "voiceId" | (typeof CONNECTION_FIELDS)[number];

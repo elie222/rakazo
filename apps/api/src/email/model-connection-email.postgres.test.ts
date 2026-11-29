@@ -65,7 +65,7 @@ dbTests("model connection email", () => {
       prisma,
       email,
       jobs,
-      analytics: { capture, flush: async () => {} },
+      analytics: { capture, setPersonProperties: vi.fn(), flush: async () => {} },
     });
   });
 
