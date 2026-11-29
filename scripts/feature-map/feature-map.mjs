@@ -228,6 +228,15 @@ export const areas = [
         status: "done",
       },
       {
+        id: "inline-video",
+        name: "Play MP4 attachments in the transcript",
+        web: ["pages/shell/chat/message-view.tsx", "components/messages/ArtifactFileCard.tsx"],
+        mobile: ["thread"],
+        exact: ["src/thread/attachments.contract"],
+        status: "partial",
+        gap: "Exact saves or shares the file because its UI has no video player.",
+      },
+      {
         id: "rich-cards",
         name: "Rich cards: charts, apps, helpers, pages",
         web: ["pages/shell/chat/message-cards.tsx"],
