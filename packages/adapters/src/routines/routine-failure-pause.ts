@@ -125,3 +125,35 @@ export async function pauseRoutineAfterRepeatedFailures(
     text: `I paused the **${paused.name}** routine because its last ${ROUTINE_FAILURE_PAUSE_AFTER} runs failed: ${summary}\n\nReply here and I'll help fix it.`,
   });
 }
+
+/**
+ * Why each routine that paused itself is still off: when it paused, and its last run's failure
+ * in the words its chat was told. One resumed since, or whose last run finished, has none.
+ */
+export async function routineFailurePauses(
+  prisma: PrismaClient,
+  routines: { id: string; userId: string; active: boolean; failurePausedAt: Date | null }[],
+): Promise<Map<string, { at: string; lastError: string }>> {
+  const pauses = new Map<string, { at: string; lastError: string }>();
+  await Promise.all(
+    routines.map(async ({ id, userId, active, failurePausedAt }) => {
+      if (active || !failurePausedAt) return;
+      const last = await prisma.run.findFirst({
+        where: {
+          routineId: id,
+          userId,
+          trigger: "routine",
+          status: { in: ["completed", "failed"] },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { status: true, error: true },
+      });
+      if (last?.status !== "failed" || !last.error) return;
+      pauses.set(id, {
+        at: failurePausedAt.toISOString(),
+        lastError: normalizeRunError(last.error).summary,
+      });
+    }),
+  );
+  return pauses;
+}
