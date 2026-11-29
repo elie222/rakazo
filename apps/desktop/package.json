@@ -163,12 +163,7 @@
           "audio-playback",
           "audio-record",
           "password-manager-service",
-          {
-            "browser-sandbox": {
-              "interface": "browser-support",
-              "allow-sandbox": true
-            }
-          }
+          "browser-support"
         ]
       }
     },
