@@ -45,7 +45,7 @@ component ThreadPane
   // Pictures are files on this device: the ones a chat still lacks are fetched, and the count of
   // those kept moves so the transcript reads again and shows them.
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
-  resource pictures = keptPictures(kind, id, missing) as shape Kept else empty()
+  resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
   resource thread = thread(kind, id, time.utcOffset, pictures.count) with live.seq as shape Thread else empty()
   // The files picked for the next message, as parallel lists: where each copy is, its name, its type.
   state attachedPaths = []

@@ -38,6 +38,16 @@ test "signing in opens the chats of the current Space"
   expect tree has "chat-b2"
   expect tree missing "sign-in"
 
+test "native iPhone search filters the chat list" on ios
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "search" "Standup"
+  expect tree has "chat-b2"
+  expect tree missing "chat-b1"
+
 test "a chat shows its messages, and a sent message with its reply"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -279,6 +289,24 @@ test "a message shows its picture and its file"
   expect tree has "picture-m1#1"
   expect tree missing "picture-pending-m1#1"
   expect text "file-name-m1#2" == "notes.txt"
+
+test "a picture is retried after a temporary download failure" on web, macos
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Here they are."}, {"kind": "image", "artifactId": "a1", "mimeType": "image/png", "name": "chart.png"}, {"kind": "file", "artifactId": "a2", "mimeType": "text/plain", "name": "notes.txt", "size": 2048}]}]}}
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 503 {"json": {"message": "Unavailable"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "picture-pending-m1#1"
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json": {"id": "a1", "botId": "b1", "groupId": null, "runId": null, "name": "chart.png", "description": null, "mimeType": "image/png", "size": 68, "version": 1, "createdAt": "2026-01-01T09:00:00.000Z", "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}
+  tap "chat-b2"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "picture-m1#1"
 
 test "a picked file is attached, can be removed, and is sent with the message" on web
   type "server" "rakazo.test"

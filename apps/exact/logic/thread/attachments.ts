@@ -19,14 +19,14 @@ const EXTENSION: Record<string, string> = {
   "image/svg+xml": "svg",
 };
 
-/** Pictures this launch has on disk, by artifact; "" for one that could not be read. */
+/** Pictures this launch has on disk, by artifact. */
 const kept = new Map<string, string>();
 const writes = new Set<Promise<void>>();
 let cacheGeneration = 0;
 
-/** Where an artifact's picture is, "" when it is not here; `known` says whether it was tried. */
-export function pictureAt(artifactId: string): { src: string; known: boolean } {
-  return { src: kept.get(artifactId) ?? "", known: kept.has(artifactId) };
+/** Where an artifact's picture is, or "" until it has been downloaded. */
+export function pictureAt(artifactId: string): string {
+  return kept.get(artifactId) ?? "";
 }
 
 function toBytes(base64: string): Uint8Array {
@@ -72,8 +72,7 @@ async function keepPicture(
     if (generation === cacheGeneration) kept.set(artifactId, path);
   } catch (error) {
     rethrowBake(error);
-    // One picture that cannot be read leaves the others showing, and is not asked for again.
-    if (generation === cacheGeneration) kept.set(artifactId, "");
+    // Leave the placeholder visible and retry on the next thread refresh.
   }
 }
 
@@ -91,7 +90,9 @@ export async function keepPictures(
   artifactIds: string[],
 ): Promise<{ count: number }> {
   await Promise.all(
-    artifactIds.map((artifactId) => keepPicture(store, storage, kind, id, artifactId)),
+    [...new Set(artifactIds)].map((artifactId) =>
+      keepPicture(store, storage, kind, id, artifactId),
+    ),
   );
   return { count: kept.size };
 }

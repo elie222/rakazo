@@ -16,18 +16,28 @@ PORT=${1:-3140}
 PG_PORT=${2:-54340}
 CONTAINER=${3:-rakazo-exact-dev-postgres}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-DATA_DIR=$(mktemp -d)
+DATA_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rakazo-exact.XXXXXXXXXX")
 
+CONTAINER_ID=
+API_PID=
+DEMO_PID=
 cleanup() {
-  docker rm -f "$CONTAINER" > /dev/null 2>&1 || true
+  trap '' INT TERM
+  if [ -n "$DEMO_PID" ]; then kill -TERM -- "-$DEMO_PID" 2>/dev/null || true; fi
+  if [ -n "$API_PID" ]; then kill -TERM -- "-$API_PID" 2>/dev/null || true; fi
+  if [ -n "$DEMO_PID" ]; then wait "$DEMO_PID" 2>/dev/null || true; fi
+  if [ -n "$API_PID" ]; then wait "$API_PID" 2>/dev/null || true; fi
   rm -rf "$DATA_DIR"
+  if [ -n "$CONTAINER_ID" ]; then docker rm -f "$CONTAINER_ID" >/dev/null; fi
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-docker rm -f "$CONTAINER" > /dev/null 2>&1 || true
-docker run -d --name "$CONTAINER" -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=rakazo_exact_dev \
-  -p "127.0.0.1:$PG_PORT:5432" postgres:17 > /dev/null
-until docker exec "$CONTAINER" pg_isready -U postgres -d rakazo_exact_dev > /dev/null 2>&1; do sleep 0.5; done
+CONTAINER_ID=$(docker create --name "$CONTAINER" -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=rakazo_exact_dev \
+  -p "127.0.0.1:$PG_PORT:5432" postgres:17)
+docker start "$CONTAINER_ID" > /dev/null
+until docker exec "$CONTAINER_ID" pg_isready -U postgres -d rakazo_exact_dev > /dev/null 2>&1; do sleep 0.5; done
 
 export NODE_ENV=development
 export DATABASE_URL="postgres://postgres:dev@127.0.0.1:$PG_PORT/rakazo_exact_dev"
@@ -43,6 +53,8 @@ export LOG_LEVEL=warn
 
 cd "$ROOT"
 pnpm db:migrate
+# Give each job a process group so shutdown also reaches the processes it launches.
+set -m
 # The demo account the sign-in screen offers is created once the API answers.
 (
   until curl -sf "http://127.0.0.1:$PORT/health" > /dev/null; do sleep 0.5; done
@@ -50,8 +62,12 @@ pnpm db:migrate
     -d "{\"email\":\"$DEMO_ACCOUNT_EMAIL\",\"password\":\"$DEMO_ACCOUNT_PASSWORD\",\"name\":\"Demo\"}" > /dev/null
   echo "[dev-backend] http://127.0.0.1:$PORT is ready. Sign in with the demo account."
 ) &
+DEMO_PID=$!
 if [ -n "$CONNECTORS" ]; then
   export ENCRYPTION_KEY=dev-encryption-key-dev-encryption-key
-  exec pnpm exec tsx packages/testkit/src/cli/emulated-connectors-api.ts
+  pnpm exec tsx packages/testkit/src/cli/emulated-connectors-api.ts &
+else
+  pnpm --filter @rakazo/api exec tsx src/index.ts &
 fi
-exec pnpm --filter @rakazo/api exec tsx src/index.ts
+API_PID=$!
+wait "$API_PID"

@@ -130,7 +130,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         rows.push({
           ...blankRow(id, "image", at),
           text: block.name,
-          src: pictureAt(block.artifactId).src,
+          src: pictureAt(block.artifactId),
           mine: message.role === "user",
         });
         break;
@@ -168,7 +168,7 @@ export function missingPictures(thread: OpenThread): string[] {
     (message) => message.blocks as MessageBlock[],
   );
   return blocks.flatMap((block) =>
-    block.kind === "image" && !pictureAt(block.artifactId).known ? [block.artifactId] : [],
+    block.kind === "image" && !pictureAt(block.artifactId) ? [block.artifactId] : [],
   );
 }
 
