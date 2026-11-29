@@ -160,6 +160,7 @@
         "plugs": [
           "home",
           "network",
+          "network-bind",
           "audio-playback",
           "audio-record",
           "password-manager-service",
