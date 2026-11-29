@@ -11,14 +11,15 @@ chats hold besides text: questions and approvals with their choices, the tools a
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
 group, and Markdown tables. Settings (account, appearance, Space, server) open in the
 Mac's Settings window, a sheet on a phone and a dialog on the web, and a chat's title opens its bot's
-settings: name, instructions, archive and delete.
+settings: name, instructions, archive and delete. A bot's routines are listed beside its chat, and a
+new one is written in the same editor as the web's: its name, instruction and schedules.
 
 ## Layout
 
 | Path                | What lives there                                                                                                                                                                                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `app.contract`      | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                        |
-| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `apps`, `bots`, `settings`.                                                                                                                                                                                                                |
+| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `settings`.                                                                                                                                                                                                    |
 | `src/ui/`           | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
 | `app.ts`            | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                           |
 | `logic/<feature>/`  | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                         |
@@ -47,10 +48,11 @@ settings: name, instructions, archive and delete.
 
 ## Shared code
 
-The app shares server address validation and types from `@rakazo/contracts` and four entries of
+The app shares server address validation and types from `@rakazo/contracts` and five entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
-files and failed runs, `avatar-art` draws bot avatars and chat colours, and `app-catalog` orders
-the app catalog and tells what is connected.
+files and failed runs, `avatar-art` draws bot avatars and chat colours, `app-catalog` orders
+the app catalog and tells what is connected, and `routine-presets` holds the routine schedule
+presets the web's editor offers.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.
@@ -134,6 +136,6 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 ## Not here yet
 
 Voice and calls, meetings, pages, push notifications, passkeys and single sign-on, billing,
-translations, Android and Windows. In a transcript: cards that take a secret or a login, opening or
-saving a file, and the richer cards (charts, apps, helpers) are not drawn. A file to send is at most
+translations, Android and Windows. In a transcript: cards that take a secret or a login, and the
+richer cards (charts, apps, helpers) are not drawn. A file to send is at most
 2.9 MB, since it travels inside one request and a native request holds 4 MiB.

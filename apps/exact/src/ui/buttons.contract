@@ -47,16 +47,18 @@ component SecondaryButton
         background-color = "accent"
       text label font-weight=500
 
-// A round symbol button for a pane's own header, where the platform draws no bar.
+// A round symbol button for a pane's own header, where the platform draws no bar. `fill` is its
+// surface.
 component IconButton
   props
     symbol: string
     label: string
+    fill: string
     press: action
     testId: string
   view
     button press=press appearance="none" width="control.sm" height="control.sm" border-radius="radius.full" flex-shrink=0 display="flex"
-      align-items="center" justify-content="center" background-color="sidebar-accent" color="foreground"
+      align-items="center" justify-content="center" background-color=fill color="foreground"
       box-shadow="0 0 0 1px border" aria-label=label testId=testId
       :active
         opacity = 0.6

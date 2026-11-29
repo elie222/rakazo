@@ -11,13 +11,14 @@ component TextField
     align: string
     limit: number
     focus: bool
+    disabled: bool
     edit: action
     submit: action
     testId: string
   view
     FieldFrame()
       input type=kind value=value input=edit submit=submit placeholder=placeholder aria-label=label
-        autofocus=focus maxlength=limit autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
+        autofocus=focus disabled=disabled maxlength=limit autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
         outline="none" text-align=align background-color="transparent" color="foreground" testId=testId
 
 // The outline a field's input sits in, for a field that needs an input of its own.

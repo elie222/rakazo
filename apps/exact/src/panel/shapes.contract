@@ -6,10 +6,3 @@ shape Computer
   label: string
   running: bool
   screen: string
-
-// `next` is when it runs next, 0 when nothing is scheduled.
-shape Routine
-  id: string
-  name: string
-  active: bool
-  next: number

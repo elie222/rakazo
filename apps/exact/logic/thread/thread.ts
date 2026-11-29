@@ -11,7 +11,7 @@ import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
-import { keepPictures, upload } from "./attachments.ts";
+import { keepFile, keepPictures, upload } from "./attachments.ts";
 import { blankRow, missingPictures, rowBlock, threadView } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store.ts";
@@ -81,6 +81,7 @@ export const threadSources: Pick<
   | "retryRun"
   | "missingPictures"
   | "keptPictures"
+  | "keptFile"
 > = {
   // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
   // patch the cached snapshot in place.
@@ -145,6 +146,14 @@ export const threadSources: Pick<
 
   keptPictures: ([kind, id, artifactIds], store, storage) =>
     keepPictures(store, storage, kind, id, artifactIds),
+
+  keptFile: async ([kind, id, artifactId, name], store, storage) => {
+    let path = "";
+    const answer = await reply(async () => {
+      path = await keepFile(store, storage, kind, id, artifactId, name);
+    });
+    return { ...answer, path };
+  },
 
   composerIdentity: () => {
     composers += 1;

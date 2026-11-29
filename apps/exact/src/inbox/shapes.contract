@@ -19,3 +19,4 @@ shape Signals
   status: number
   computerUpdates: number
   integrations: number
+  routines: number
