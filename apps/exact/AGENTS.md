@@ -65,7 +65,8 @@ Contract rules that cost time:
 - Two resources must not read each other: the web build throws at run time. Break the cycle in the data module.
 - An action prop is `name: action`. An action cannot share a name with a function (`back`, `open`, `push`).
 - A grouped list (`appearance="auto"`) holds `section`s; a custom list is `appearance="none"`. A virtualized list takes no margin.
-- Symbols are roles (`symbol:add`, `symbol:search`, `symbol:person`). `contract vocab symbol` lists them.
+- Icons come from `iconRoles` in `packages/ui-tokens/src/icons.ts`: a role Exact has a symbol for names it (`symbol:add`), and one it lacks is a component `bun run tokens` writes into `src/ui/icons.contract` from the web's Lucide icon (`PlugIcon`). Add a role there before using a new icon. Forma's `icons` block does not fit Lucide: it tints only filled template SVGs, and Lucide's are strokes.
+- Sizes are tokens too: `border-radius="radius.card"`, `min-height="control.xl"`, `min-height="row.default"`, and `radius.full` for a pill or circle. `pnpm checks` fails on a literal radius, control height, colour or symbol a token covers.
 - Colours are tokens from `app.forma`, or platform roles. A literal colour is warned.
 - A `:hover` or `:active` row takes a literal value, not a computed one.
 - Padding on a box that shrinks to its text mis-measures on iOS at non-default text sizes. Put the inset on the text as `margin`.
