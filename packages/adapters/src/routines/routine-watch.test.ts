@@ -558,20 +558,59 @@ describe("tickRoutineWatch", () => {
     expect(tick.nextRunAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
   });
 
-  it("pauses the routine and has the bot say why when the check fails", async () => {
-    const { deps, routine, updateMany, messages } = setup({ error: "401 unauthorized" });
-    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
-    expect(tick).toEqual({ run: false });
-    expect(updateMany).toHaveBeenCalledWith(
+  it("checks a failed tool once more, then pauses the routine and has the bot say why", async () => {
+    const { deps, routine: base, updateMany, messages } = setup({ error: "401 unauthorized" });
+    const lastReading = { fingerprint: "last-known", entries: { "task-1": "open" } };
+    const routine = { ...base, watchState: { ...base.watchState, ...lastReading } };
+    const before = Date.now();
+    expect(await tickRoutineWatch(deps, routine, target, scheduledAt)).toEqual({ run: false });
+    const retrying = {
+      checkedAt: expect.any(String),
+      outcome: "failed",
+      retrying: true,
+      ...lastReading,
+      detail: "brain_changed failed: 401 unauthorized",
+    };
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+      data: { nextRunAt: expect.any(Date), watchState: retrying },
+    });
+    const retry = (updateMany.mock.calls[0] as unknown as [{ data: { nextRunAt: Date } }])[0].data
+      .nextRunAt;
+    expect(retry.getTime()).toBeGreaterThanOrEqual(before + 15 * 60_000);
+    expect(deps.jobs.enqueue).toHaveBeenCalledWith(expect.objectContaining({ availableAt: retry }));
+    expect(deps.jobs.cancel).not.toHaveBeenCalled();
+    expect(messages).toHaveLength(0);
+
+    const failedAgain = {
+      ...routine,
+      watchState: { ...routine.watchState, outcome: "failed", retrying: true },
+    };
+    expect(await tickRoutineWatch(deps, failedAgain, target, retry)).toEqual({ run: false });
+    expect(updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ active: false, nextRunAt: null }),
       }),
     );
     expect(deps.jobs.cancel).toHaveBeenCalled();
-    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueue).toHaveBeenCalledOnce();
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({ role: "bot" });
     expect(JSON.stringify(messages[0]?.blocks)).toContain("401 unauthorized");
+  });
+
+  it("pauses at once when the tool is one a check may not call", async () => {
+    const { deps, routine, updateMany } = setup({ data: "ok" });
+    vi.mocked(deps.connector!.discoverTools).mockResolvedValue([
+      { name: "brain_changed", readOnly: false, description: "Save a change", inputSchema: {} },
+    ]);
+    expect(await tickRoutineWatch(deps, routine, target, scheduledAt)).toEqual({ run: false });
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ active: false, nextRunAt: null }),
+      }),
+    );
+    expect(deps.connector!.execute).not.toHaveBeenCalled();
   });
 });
 

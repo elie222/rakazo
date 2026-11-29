@@ -1,0 +1,37 @@
+{
+  "host": {
+    "web": {},
+    "ios": {
+      "minimumOS": "17.0",
+      "deviceFamily": ["iphone", "ipad"]
+    },
+    "macos": {
+      "minimumOS": "14.0",
+      "window": {
+        "width": 1180,
+        "height": 780,
+        "minWidth": 760,
+        "minHeight": 520
+      }
+    }
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "ios": "0",
+      "macos": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Rakazo",
+  "short_name": "Rakazo",
+  "id": "com.rakazo.exact",
+  "start_url": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay"],
+  "app": {
+    "id": "com.rakazo.exact",
+    "name": "Rakazo"
+  },
+  "env": ["RAKAZO_API_URL"]
+}
