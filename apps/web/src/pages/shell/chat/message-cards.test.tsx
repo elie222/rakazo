@@ -98,6 +98,9 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
     );
     await act(async () => host.querySelector("button")?.click());
     await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(calls.oauthBegin).toHaveBeenCalledWith(
+      expect.objectContaining({ card: { botId: "bot", threadId: "thread", messageId: "message" } }),
+    );
     expect(calls.approve).not.toHaveBeenCalled();
     await act(async () =>
       channels[0]?.onmessage?.({

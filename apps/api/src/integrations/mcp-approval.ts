@@ -61,7 +61,7 @@ function isOpen(block: ApprovalBlock): boolean {
 async function threadsForDecision(
   deps: McpApprovalDeps,
   actor: Actor,
-  input: McpApprovalResolution,
+  input: Pick<McpApprovalResolution, "serverId" | "botId" | "threadId">,
 ): Promise<ApprovalThread[]> {
   // Threads are shared by the space, but a card is about a server the member can use:
   // their own or their organization's.
@@ -100,14 +100,6 @@ async function threadsForDecision(
 
 type ApprovalThread = { id: string; botId: string | null };
 
-type CardMessage = {
-  id: string;
-  threadId: string;
-  botId: string | null;
-  runId: string | null;
-  blocks: Prisma.JsonValue;
-};
-
 async function threadsForBot(
   db: Prisma.TransactionClient | PrismaClient,
   actor: Actor,
@@ -128,7 +120,7 @@ async function rewriteCards(
   threads: ApprovalThread[],
   input: { botId?: string; serverId: string; status: ApprovalBlock["status"] },
   selectable: (block: ApprovalBlock) => boolean,
-  options: { leaveOthersCards?: boolean; include?: CardMessage } = {},
+  options: { leaveOthersCards?: boolean } = {},
 ): Promise<{
   seqs: ThreadSeq[];
   flipped: number;
@@ -143,14 +135,10 @@ async function rewriteCards(
   let connected = false;
   for (const thread of threads) {
     const messages = await tx.message.findMany({
-      where: { threadId: thread.id },
+      where: { threadId: thread.id, blocks: { array_contains: [{ kind: "mcp_approval" }] } },
       select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
       orderBy: { createdAt: "desc" },
-      take: 100,
     });
-    const { include } = options;
-    if (include?.threadId === thread.id && !messages.some((message) => message.id === include.id))
-      messages.push(include);
     const someoneElses = options.leaveOthersCards
       ? await askedBySomeoneElse(tx, actor, thread.id, messages)
       : () => false;
@@ -223,8 +211,8 @@ async function clickedCard(
   tx: Prisma.TransactionClient,
   actor: Actor,
   threads: ApprovalThread[],
-  input: McpApprovalResolution & { messageId: string },
-): Promise<{ message: CardMessage; open: boolean; status: ApprovalBlock["status"] }> {
+  input: { botId: string; serverId: string; messageId: string },
+): Promise<{ open: boolean; status: ApprovalBlock["status"] }> {
   const message = await tx.message.findFirst({
     where: { id: input.messageId, threadId: { in: threads.map((thread) => thread.id) } },
     select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
@@ -239,7 +227,16 @@ async function clickedCard(
     throw new IsolationError();
   const someoneElses = await askedBySomeoneElse(tx, actor, message.threadId, [message]);
   if (someoneElses(message.runId)) throw new McpCardOfAnotherMemberError();
-  return { message, open: isOpen(card), status: card.status };
+  return { open: isOpen(card), status: card.status };
+}
+
+export async function checkMcpSignInCard(
+  deps: McpApprovalDeps,
+  actor: Actor,
+  input: { serverId: string; botId: string; threadId: string; messageId: string },
+): Promise<void> {
+  const threads = await threadsForDecision(deps, actor, input);
+  await clickedCard(deps.prisma, actor, threads, input);
 }
 
 /** Flip every open mcp_approval card for this server. The read, the writes,
@@ -281,7 +278,6 @@ export async function resolveMcpApprovalCards<T>(
               }
             : await rewriteCards(tx, actor, threads, input, selectable, {
                 leaveOthersCards: input.threadId !== undefined,
-                include: clicked?.message,
               });
         const dismissalWon =
           input.threadId !== undefined &&

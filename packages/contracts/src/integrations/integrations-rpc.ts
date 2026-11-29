@@ -214,6 +214,7 @@ export const integrationsRpc = {
         .input(
           z.object({
             serverId: Id,
+            card: z.object({ botId: Id, threadId: Id, messageId: Id }).optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,

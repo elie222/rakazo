@@ -91,7 +91,9 @@ describe("resolveMcpApprovalCards", () => {
       select: { id: true, botId: true },
     });
     expect(tx.message.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { threadId: "group-thread" } }),
+      expect.objectContaining({
+        where: { threadId: "group-thread", blocks: { array_contains: [{ kind: "mcp_approval" }] } },
+      }),
     );
     expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },

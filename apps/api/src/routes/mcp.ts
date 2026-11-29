@@ -26,6 +26,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
+  checkMcpSignInCard,
   queueMcpConnectedRun,
   resolveMcpApprovalCards,
   revertConnectedMcpApprovals,
@@ -806,9 +807,14 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
       },
       oauth: {
-        begin: authed.mcp.oauth.begin.handler(({ context, input }) =>
-          beginMcpOAuth(context.actor, input),
-        ),
+        begin: authed.mcp.oauth.begin.handler(async ({ context, input: { card, ...input } }) => {
+          if (card)
+            await checkMcpSignInCard(onboardingDeps, context.actor, {
+              ...card,
+              serverId: input.serverId,
+            });
+          return beginMcpOAuth(context.actor, input);
+        }),
         complete: authed.mcp.oauth.complete.handler(async ({ context, input }) => {
           const { serverId, revision, botId } = await mcpOAuth.complete({
             ...input,

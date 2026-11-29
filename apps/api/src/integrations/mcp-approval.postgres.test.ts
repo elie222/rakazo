@@ -170,8 +170,18 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
       });
     });
 
-  it("refuses another member's card, leaving it open with no run started", async () => {
+  it("refuses a legacy decision on another member's card after 100 newer messages", async () => {
     const { botId, serverId, threadId, cardRunId, cardId } = await reconnectCard();
+    await runAsSystem("mcp approval fixture", () =>
+      prisma.message.createMany({
+        data: Array.from({ length: 100 }, (_, index) => ({
+          threadId,
+          seq: index + 1000,
+          role: "user",
+          blocks: [{ kind: "text", text: "Later message" }],
+        })),
+      }),
+    );
     const other = member(otherId);
     const jobs = { enqueue: vi.fn(async () => undefined) };
 
@@ -218,6 +228,23 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     expect(runs).toEqual([]);
     expect(jobs.enqueue).not.toHaveBeenCalled();
     expect(await statuses([chat.cardId, own.id])).toEqual(["pending", "pending"]);
+  });
+
+  it("refuses sign-in on another member's card before opening OAuth", async () => {
+    const chat = await reconnectCard();
+    const card = await cardFrom(chat, otherId, "pending");
+    const admin = member(askerId);
+    await expect(
+      runAsTenant(admin, () =>
+        client(admin, { enqueue: vi.fn() }).mcp.oauth.begin({
+          serverId: chat.serverId,
+          card: { botId: chat.botId, threadId: chat.threadId, messageId: card.id },
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: "Only the person who asked can answer this card.",
+    });
   });
 
   it("connects every member's card when the server is approved from Settings", async () => {
