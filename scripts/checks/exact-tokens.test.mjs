@@ -3,6 +3,7 @@
 // icons. A screen that writes one of those values by hand drifts from the other clients unseen,
 // so this fails on it without needing a screenshot.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -30,13 +31,18 @@ const symbolRoles = new Set(
   [...tokenSource("icons.ts").matchAll(/\bexact: "([^"]+)"/g)].map(([, role]) => role),
 );
 
-/** Values a token covers that a screen still writes on purpose, by file and the text written. */
-const ALLOWED = new Map([
+/** Values a token covers that one element writes on purpose: its file, and a snippet only it has. */
+const ALLOWED = [
   // The app icon's corners belong to its artwork, not to a surface.
-  ["src/auth/sign-in.contract", ["border-radius=18"]],
+  [
+    "src/auth/sign-in.contract",
+    'image "assets/logo.png" alt="" width=72 height=72 border-radius=18',
+  ],
   // A member's avatar, sized as the avatar, not as a control.
-  ["src/settings/settings.contract", ["height=36"]],
-]);
+  ["src/settings/settings.contract", 'box width=36 height=36 border-radius="radius.full"'],
+  // The Settings window's own title row, as tall as the window's title bar rather than a list row.
+  ["src/settings/settings.contract", 'row height=52 flex-shrink=0 padding="0 32px"'],
+];
 
 const ELEMENTS = new Set(["box", "button", "column", "input", "link", "row", "select", "textarea"]);
 
@@ -71,24 +77,25 @@ function contractFiles() {
 /** Each hand-written token value or unknown icon in `text`, as `line: problem`. */
 function findDrift(file, text) {
   const radii = byValue("radius");
-  const heights = byValue("control");
-  const allowed = ALLOWED.get(file) ?? [];
+  const heights = new Map([...byValue("row"), ...byValue("control")]);
+  const allowed = ALLOWED.filter(([at]) => at === file).map(([, snippet]) => snippet);
   const problems = [];
   let element = "";
   text.split("\n").forEach((line, index) => {
     const at = `${file}:${index + 1}`;
+    if (allowed.some((snippet) => line.includes(snippet))) return;
     const code = line.replace(/^\s*\/\/.*$/, "");
     const first = code.trim().split(/\s/)[0] ?? "";
     if (first && !first.includes("=") && !first.startsWith(":")) element = first;
-    for (const [written, px] of code.matchAll(/(?<![\w-])border-radius=(\d+)(?![\w.])/g)) {
-      if (radii.has(px) && !allowed.includes(written)) {
+    for (const [, px] of code.matchAll(/(?<![\w-])border-radius=(\d+)(?![\w.])/g)) {
+      if (radii.has(px)) {
         problems.push(`${at}: write border-radius="${radii.get(px)}", not ${px}`);
       }
     }
     if (ELEMENTS.has(element)) {
-      for (const [written, , px] of code.matchAll(/(?<![\w-])(min-)?height=(\d+)(?=\s|$)/g)) {
-        if (heights.has(px) && !allowed.includes(written)) {
-          problems.push(`${at}: write a control height token ("${heights.get(px)}"), not ${px}`);
+      for (const [, , px] of code.matchAll(/(?<![\w-])(min-)?height=(\d+)(?=\s|$)/g)) {
+        if (heights.has(px)) {
+          problems.push(`${at}: write the height token "${heights.get(px)}", not ${px}`);
         }
       }
     }
@@ -113,16 +120,11 @@ test("Exact screens use the shared radius, control height, colour and icon token
   assert.deepEqual(problems, [], `Use the tokens in apps/exact/app.forma:\n${problems.join("\n")}`);
 });
 
-test("app.forma holds the current sizes from @rakazo/ui-tokens", () => {
-  const forma = readFileSync(path.join(exact, "app.forma"), "utf8");
-  for (const [prefix, values] of Object.entries(LENGTHS)) {
-    for (const [name, px] of Object.entries(values)) {
-      assert.ok(
-        forma.includes(`\n  ${prefix}.${name}: length = ${px}px\n`),
-        `${prefix}.${name} is not ${px}px in apps/exact/app.forma: run \`bun run tokens\` in apps/exact`,
-      );
-    }
-  }
+test("app.forma and the drawn icons hold the current @rakazo/ui-tokens", () => {
+  const run = spawnSync(process.execPath, [path.join(exact, "tools/sync-tokens.mjs"), "--check"], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
 });
 
 test("a hand-written radius, height, colour or icon is caught", () => {
@@ -133,6 +135,7 @@ test("a hand-written radius, height, colour or icon is caught", () => {
     '      image "symbol:sf/paperclip"',
     "  rect height=24",
     '  SmallButton(height=28, label="Wake")',
+    "  row min-height=40",
   ].join("\n");
   assert.deepEqual(
     findDrift("src/example.contract", screen).map((problem) => problem.split(": ")[0]),
@@ -142,6 +145,18 @@ test("a hand-written radius, height, colour or icon is caught", () => {
       "src/example.contract:2",
       "src/example.contract:3",
       "src/example.contract:4",
+      "src/example.contract:7",
     ],
+  );
+});
+
+test("an allowed literal is allowed only on its own element", () => {
+  const screen = [
+    '            image "assets/logo.png" alt="" width=72 height=72 border-radius=18 align-self="center"',
+    "          column border-radius=18",
+  ].join("\n");
+  assert.deepEqual(
+    findDrift("src/auth/sign-in.contract", screen).map((problem) => problem.split(": ")[0]),
+    ["src/auth/sign-in.contract:2"],
   );
 });
