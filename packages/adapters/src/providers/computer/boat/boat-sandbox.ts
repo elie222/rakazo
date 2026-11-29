@@ -94,7 +94,7 @@ import {
   createBoatClient,
   nextPoll,
 } from "./boat-client.js";
-import { BOAT_MACHINE_TYPES, boatComputerSize } from "./boat-computer.js";
+import { BOAT_MACHINE_TYPES, boatComputer, boatComputerSize } from "./boat-computer.js";
 import {
   BoatApiError,
   boatResumeInProgress,
@@ -158,6 +158,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
 
   private readonly client: BoatSandboxSdk;
   protected readonly desktops = new LinuxDesktop({
+    browserVmMemory: boatComputer.capabilities.browserVmMemory,
     environment: async () => ({
       homeDir: "/home/user",
       workspaceDir: BOAT_WORKSPACE,
