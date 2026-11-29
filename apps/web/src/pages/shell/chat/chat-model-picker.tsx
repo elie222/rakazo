@@ -91,10 +91,7 @@ export function ChatModelPicker({
   const sections = useMemo(
     () =>
       collapseOlderModels(
-        groupModelChoices(
-          visible.map((choice) => (choice.key === defaultKey ? asDefault(choice) : choice)),
-          "",
-        ),
+        groupModelChoices(defaultFirst(visible, defaultKey), ""),
         value,
         expanded,
       ),
@@ -208,7 +205,9 @@ export function ChatModelPicker({
                     <CommandItem
                       key={choice.key}
                       aria-label={
-                        choice.key === defaultKey ? t`${choice.label}, Space default` : choice.label
+                        choice.key === defaultKey
+                          ? t`${choice.title ?? choice.label}, Space default`
+                          : choice.label
                       }
                       value={choice.key}
                       data-checked={choice.key === value}
@@ -271,6 +270,13 @@ export function ChatModelPicker({
       ) : null}
     </Popover>
   );
+}
+
+/** The choices with the Space default's moved ahead of the rest, ahead of a disconnected pinned model too. */
+function defaultFirst(choices: readonly ChatModelChoice[], defaultKey: string | undefined) {
+  const index = defaultKey ? choices.findIndex((choice) => choice.key === defaultKey) : -1;
+  if (index < 0) return choices;
+  return [asDefault(choices[index]!), ...choices.filter((_, other) => other !== index)];
 }
 
 /**

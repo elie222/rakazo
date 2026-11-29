@@ -92,6 +92,8 @@ describe("ChatModelPicker", () => {
           ? { ...choice, providerLabel: "OpenRouter (Work)" }
           : choice,
       );
+    // A bot pinned to a model whose connection is gone has it listed first, with no connection.
+    list.unshift({ key: "gone::vendor/old-model", label: "Old model" });
     act(() =>
       root.render(
         <ChatModelPicker
@@ -105,6 +107,8 @@ describe("ChatModelPicker", () => {
     );
     act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
     expect(options()[0]?.textContent).toBe("Model 2 (Work)Space default");
+    expect(options()[0]?.getAttribute("aria-label")).toBe("Model 2 (Work), Space default");
+    expect(options()[1]?.textContent).toBe("Old model");
     expect(options()[0]?.closest("[cmdk-group]")?.querySelector("[cmdk-group-heading]")).toBeNull();
     expect(options().filter((option) => option.textContent?.startsWith("Model 2"))).toHaveLength(1);
   });
