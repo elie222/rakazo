@@ -5,7 +5,6 @@ import type { SavedServer } from "./saved-servers";
 export const SERVER_ACTION_PREFIX = "server:";
 export const ADD_SERVER = "add-server";
 
-/** The current server first, then the other saved servers in their saved order. */
 export function serverMenuEntries(
   current: string,
   saved: readonly SavedServer[],
@@ -18,15 +17,10 @@ export function serverMenuEntries(
   ];
 }
 
-/**
- * Whether the inbox title names the server: once the app points at a self-hosted server or knows
- * more than one. Someone on the default server alone keeps the organization title.
- */
 export function showsServerTitle(current: string, entries: readonly SavedServer[]): boolean {
-  return usesCustomApiBase(current) || entries.length > 1;
+  return usesCustomApiBase(current) || entries.some((entry) => entry.apiBase !== current);
 }
 
-/** The servers, the current one checked, then the organization rows when there are any, then Add server. */
 export function serverMenuActions(
   current: string,
   entries: readonly SavedServer[],

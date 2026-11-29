@@ -23,7 +23,7 @@ export const areas = [
         id: "server-address",
         name: "Choose the server",
         web: [],
-        mobile: ["server"],
+        mobile: ["server", "index"],
         exact: ["src/auth/sign-in.contract", "pane:server"],
         status: "done",
       },
