@@ -80,7 +80,9 @@ export function connectorCatalogSource(
         })) as { tools: CatalogSearchHit[] } | undefined;
         return (result?.tools ?? []).map((hit) => connectorHit(hit, connectorId));
       }),
-    find: (ids) => fromEach((connectorId) => Promise.all(ids.map((id) => load(connectorId, id)))),
+    find: async (ids) => ({
+      hits: await fromEach((connectorId) => Promise.all(ids.map((id) => load(connectorId, id)))),
+    }),
   };
 }
 

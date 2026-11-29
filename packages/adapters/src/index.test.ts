@@ -1,5 +1,9 @@
 import { createCipheriv, createHash } from "node:crypto";
-import { BUILTIN_TOOL_NAMES, FLEET_TOOL_NAMES } from "@rakazo/contracts";
+import {
+  BUILTIN_TOOL_NAMES,
+  DisabledBuiltinToolsSchema,
+  FLEET_TOOL_NAMES,
+} from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   offersAgentConnectionTools,
@@ -253,6 +257,21 @@ describe("builtin tools", () => {
     expect(
       offersAgentConnectionTools({ ...linked, crossSpaceCommunication: false, trigger: "user" }),
     ).toBe(false);
+  });
+
+  it("preserves paid-service opt-outs recorded under the old search tool", () => {
+    const disabledBuiltinTools = ["service_search"];
+    const tools = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+      paidServicesEnabled: true,
+      disabledBuiltinTools,
+    });
+    expect(tools.map((tool) => tool.name)).not.toContain("service_call");
+    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual(["service_call"]);
   });
 
   it("exposes the tools the executor actually applies", async () => {

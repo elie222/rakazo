@@ -32,9 +32,10 @@ export function paidServiceSource(
           ),
         ),
       );
-      if (ids.length && services.every((service) => service === undefined))
-        throw new Error("Paid-service lookups failed");
-      return services.flatMap((service) => (service ? [serviceHit(service)] : []));
+      return {
+        hits: services.flatMap((service) => (service ? [serviceHit(service)] : [])),
+        incomplete: services.includes(undefined),
+      };
     },
   };
 }

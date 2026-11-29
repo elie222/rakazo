@@ -122,6 +122,7 @@ export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);
 export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 
 const builtinToolNameSet: ReadonlySet<string> = new Set(BUILTIN_TOOL_NAMES);
+const RETIRED_SERVICE_SEARCH = "service_search";
 
 export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
@@ -132,13 +133,12 @@ export function disabledBuiltinToolSet(names: readonly string[] | undefined): Se
   if (!names) return disabled;
   for (const raw of names) {
     const name = raw.trim();
-    if (isBuiltinToolName(name)) disabled.add(name);
+    // Keep the old paid discovery opt-out through the remaining paid tool's setting.
+    if (name === RETIRED_SERVICE_SEARCH) disabled.add("service_call");
+    else if (isBuiltinToolName(name)) disabled.add(name);
   }
   return disabled;
 }
-
-// Older clients can still save a disabled-tools list that includes the retired search tool.
-const RETIRED_SERVICE_SEARCH = "service_search";
 
 export const DisabledBuiltinToolsSchema = z
   .array(z.string().trim().min(1).max(64))

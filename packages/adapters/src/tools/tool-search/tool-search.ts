@@ -2,13 +2,18 @@ import type { ToolSearchHit, ToolSearchRequest, ToolSearchResult } from "@rakazo
 import { bestEffort } from "@rakazo/logging";
 import { catalogEntryScore } from "../lazy-tool-catalog.js";
 
+interface SourceResult {
+  hits: ToolSearchHit[];
+  incomplete?: boolean;
+}
+
 /** Where find_tool looks beyond the tools a run lists: connected tools, apps, paid services. */
 export interface ToolSearchSource {
   readonly label: string;
   /** Hits for the query, best first. */
   search(query: string, limit: number): Promise<ToolSearchHit[]>;
   /** The hits with these exact ids. */
-  find(ids: readonly string[]): Promise<ToolSearchHit[]>;
+  find(ids: readonly string[]): Promise<SourceResult>;
 }
 
 export const FIND_TOOL_LIMIT = 5;
@@ -21,14 +26,18 @@ export async function searchToolSources(
   const found = await Promise.all(
     sources.map(async (source) => ({
       label: source.label,
-      hits: await bestEffort(
+      result: await bestEffort<SourceResult>(
         `find_tool ${source.label}`,
-        "ids" in request ? source.find(request.ids) : source.search(request.query, request.limit),
+        "ids" in request
+          ? source.find(request.ids)
+          : source.search(request.query, request.limit).then((hits) => ({ hits })),
       ),
     })),
   );
-  const hits = found.flatMap((result) => result.hits ?? []);
-  const unavailableSources = found.filter((result) => !result.hits).map((result) => result.label);
+  const hits = found.flatMap(({ result }) => result?.hits ?? []);
+  const unavailableSources = found
+    .filter(({ result }) => !result || result.incomplete)
+    .map(({ label }) => label);
   return {
     hits:
       "ids" in request || request.source === "paid_services"

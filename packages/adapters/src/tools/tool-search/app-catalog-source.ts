@@ -67,11 +67,10 @@ export function appCatalogSource(
     async find(ids) {
       const wanted = new Set(ids.map((id) => id.toLowerCase()));
       // Matched before deduplicating, so a slug only one catalog uses is still found.
-      return dedupe(
-        (await catalog()).filter(
-          (entry) => wanted.has(entry.slug.toLowerCase()) || wanted.has(entry.name.toLowerCase()),
-        ),
-      ).map(appHit);
+      const matches = (await catalog()).filter(
+        (entry) => wanted.has(entry.slug.toLowerCase()) || wanted.has(entry.name.toLowerCase()),
+      );
+      return { hits: dedupe(matches).map(appHit) };
     },
   };
 }
