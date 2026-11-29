@@ -508,12 +508,16 @@ describe("normalizeRunError", () => {
       for (const garbled of [
         "Unhandled stop reason: MALFORMED_RESPONSE",
         "Provider returned an empty response",
+        "Provider finish_reason: error",
       ]) {
         expect(normalizeRunError(garbled).retryMayHelp).toBe(true);
       }
       for (const sameAgain of [
         "The model refused to complete the request",
         "Provider stopped with: SAFETY",
+        "Provider stopped with: sensitive",
+        "Provider finish_reason: content_filter",
+        "Output data may contain inappropriate content.",
         '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
         MODEL_OUTPUT_LIMIT_ERROR,
         MODEL_OUTPUT_CUT_ERROR,
