@@ -131,6 +131,8 @@ export function serializeSetup(setup: DesktopSetup): string {
 export function resolveStartupTarget(input: {
   envUrl?: string;
   saved?: DesktopSetup | null;
+  /** A setup file exists, whether or not it could be read into `saved`. */
+  hasSetupFile?: boolean;
   forceSetup?: boolean;
 }): StartupTarget {
   if (input.forceSetup === true) return { kind: "setup" };
@@ -143,6 +145,8 @@ export function resolveStartupTarget(input: {
     if (saved !== null) return { kind: "app", url: saved.serverUrl, source: "saved" };
     return { kind: "setup" };
   }
+  // An earlier choice that cannot be read must be made again, never replaced by Cloud.
+  if (input.hasSetupFile === true) return { kind: "setup" };
   return { kind: "app", url: RAKAZO_CLOUD_URL, source: "cloud" };
 }
 
