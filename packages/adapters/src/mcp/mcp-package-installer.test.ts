@@ -305,43 +305,33 @@ describe("ensureMcpPackage", () => {
     await rename(ready, join(aside, key));
     // Another live process (same host, this pid) is installing.
     const lock = join(root, `${key}.lock`);
+    const ownerPath = join(lock, "owner");
+    const owner = JSON.stringify({
+      token: "other",
+      pid: process.pid,
+      host: hostname(),
+      expiresAt: Date.now() + 60_000,
+    });
     await mkdir(lock);
-    await writeFile(
-      join(lock, "owner"),
-      JSON.stringify({
-        token: "other",
-        pid: process.pid,
-        host: hostname(),
-        expiresAt: Date.now() + 60_000,
-      }),
-    );
+    await writeFile(ownerPath, owner);
 
     const originalReadFile = (await vi.importActual<typeof fs>("node:fs/promises")).readFile;
-    const originalSetTimeout = globalThis.setTimeout;
-    const waiterPolling = deferred();
-    let ownerInspected = false;
+    const ownerReadAgain = deferred();
+    let ownerReads = 0;
     const readFileSpy = vi.spyOn(fs, "readFile").mockImplementation(async (...args) => {
       const result = await originalReadFile(...args);
-      if (args[0] === join(lock, "owner")) ownerInspected = true;
+      if (args[0] === ownerPath && result === owner && ++ownerReads === 2) {
+        ownerReadAgain.resolve();
+      }
       return result;
     });
-    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
-      callback: (...args: unknown[]) => void,
-      ms?: number,
-      ...args: unknown[]
-    ) => {
-      if (ownerInspected && typeof ms === "number" && ms >= 100) {
-        waiterPolling.resolve();
-      }
-      return originalSetTimeout(callback, ms, ...args);
-    }) as typeof setTimeout);
     const waiting = ensureMcpPackage("server@4.0.0", options());
     try {
       const outcome = await Promise.race([
-        waiterPolling.promise.then(() => "polled" as const),
-        waiting.then(() => "finished" as const),
+        ownerReadAgain.promise.then(() => "retried"),
+        waiting.then(() => "installed"),
       ]);
-      expect(outcome).toBe("polled");
+      expect(outcome).toBe("retried");
       expect(existsSync(lock)).toBe(true);
       // It publishes and releases the lock; the waiter picks the result up.
       await rename(join(aside, key), ready);
@@ -351,7 +341,6 @@ describe("ensureMcpPackage", () => {
       expect(await runs()).toHaveLength(1);
     } finally {
       readFileSpy.mockRestore();
-      setTimeoutSpy.mockRestore();
     }
   });
 
