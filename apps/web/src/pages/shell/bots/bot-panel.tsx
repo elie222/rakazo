@@ -200,8 +200,15 @@ export function BotSettings({
     autoSpeak: setAutoSpeak,
     voiceId: setVoiceId,
   };
-  /** Records a field's next value in the synchronous draft and the rendering state. */
+  /** Records a field's next value; restating the held value is not an edit. */
   function writeDraft<K extends DraftField>(field: K, value: BotFieldValues[K]) {
+    if (draftRef.current[field].value === value) return;
+    nextRevRef.current += 1;
+    draftRef.current[field] = { value, rev: nextRevRef.current } as BotDraft[K];
+    draftSetters[field](value);
+  }
+  /** Records a deliberate pick of the draft's own value, still counting as an edit. */
+  function writeChosenDraft<K extends DraftField>(field: K, value: BotFieldValues[K]) {
     nextRevRef.current += 1;
     draftRef.current[field] = { value, rev: nextRevRef.current } as BotDraft[K];
     draftSetters[field](value);
@@ -548,6 +555,7 @@ export function BotSettings({
         if (sentRev === undefined || draftRef.current[field].rev > sentRev) return;
         writeConfirmedDraft(field, baselineRef.current[field]);
       };
+      if (patchOverrides?.name !== undefined) rollback("name");
       if (patchOverrides?.color !== undefined) rollback("color");
       if (patchOverrides?.avatarSet !== undefined) rollback("avatarSet");
       if (patchOverrides?.notifyOnFinish !== undefined) rollback("notifyOnFinish");
@@ -621,20 +629,22 @@ export function BotSettings({
   }
 
   // The model, thinking level, computer and voice save as soon as one of them
-  // changes. Scheduling reads unconfirmed edit revisions, not values: an edit
-  // put back while its save runs is still unsettled; only writeConfirmedDraft
-  // clears a revision, and one a queued save carries never queues again.
+  // changes, and a level picked before the metadata lands waits for it.
+  // Scheduling reads unconfirmed edit revisions, not values: an edit put back
+  // while its save runs is still unsettled; only writeConfirmedDraft clears a
+  // revision, and one a queued save carries never queues again.
   useEffect(() => {
     const draft = draftRef.current;
     const confirmed = confirmedRevRef.current;
     const scheduled = scheduledRevRef.current;
+    const ready = (field: DraftField) => field !== "thinkingLevel" || modelMetaReady;
     const needsSave = (field: DraftField) =>
-      draft[field].rev > confirmed[field] && draft[field].rev > scheduled[field];
+      ready(field) && draft[field].rev > confirmed[field] && draft[field].rev > scheduled[field];
     if (!advancedFields.some(needsSave)) return;
     for (const field of advancedFields)
-      scheduled[field] = Math.max(scheduled[field], draft[field].rev);
+      if (ready(field)) scheduled[field] = Math.max(scheduled[field], draft[field].rev);
     void enqueueSave();
-  }, [modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]);
+  }, [modelKey, thinkingLevel, computerMode, autoSpeak, voiceId, modelMetaReady]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
   const routineCount = routines?.routines.length ?? 0;
@@ -806,10 +816,12 @@ export function BotSettings({
                 choices={modelChoices}
                 value={shownKey}
                 onModelChange={(key) => {
+                  // Re-picking the shown model is not an edit. A new model
+                  // starts without a stored level, and the reset stays an
+                  // edit even when none was stored, so a copy cannot refill it.
+                  if (draftRef.current.modelKey.value === savedModelKey(key)) return;
                   writeDraft("modelKey", savedModelKey(key));
-                  // A new model starts without a stored level, so the old
-                  // model's override cannot follow it onto the pick.
-                  writeDraft("thinkingLevel", "");
+                  writeChosenDraft("thinkingLevel", "");
                 }}
                 thinkingOptions={thinkingOptions}
                 thinkingLevel={(thinkingLevel || defaultThinkingLevel) as ThinkingLevel}

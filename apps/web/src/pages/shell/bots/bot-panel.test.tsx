@@ -558,7 +558,8 @@ describe("BotSettings model autosave", () => {
     ]);
     // The Space-default read never lands, so the save runs while the panel
     // still waits for the model metadata.
-    vi.mocked(rpc.me).mockReturnValueOnce(new Promise(() => undefined));
+    const me = deferred<never>();
+    vi.mocked(rpc.me).mockReturnValueOnce(me.promise);
     await render("Billing", {
       modelProvider: "openai-compatible",
       modelId: "beta",
@@ -576,6 +577,33 @@ describe("BotSettings model autosave", () => {
       modelId: "alpha",
       thinkingLevel: null,
     });
+  });
+
+  it("saves a thinking level picked before the metadata once it arrives", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      {
+        id: "cred-compatible",
+        provider: "openai-compatible",
+        label: "Local server",
+        hasKey: true,
+        isDefault: true,
+        modelId: "alpha",
+        enabledModelIds: ["alpha", "beta"],
+        apiProtocol: "anthropic-messages",
+        modelSettings: { beta: { reasoning: true } },
+      },
+    ]);
+    // The Space-default read is still running when the level is picked.
+    const me = deferred<never>();
+    vi.mocked(rpc.me).mockReturnValueOnce(me.promise);
+    await render("Billing", { modelProvider: "openai-compatible", modelId: "beta" });
+    await act(() => flush());
+    await selectThinking("High");
+    // The pick waits for the metadata instead of being scheduled unsent.
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => me.resolve(null as never));
+    await act(flush);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ thinkingLevel: "high" });
   });
 
   it("saves Own computer at once and puts back a refused change", async () => {
@@ -986,9 +1014,8 @@ describe("BotSettings cached data", () => {
     queryClient.setQueryData(spaceQueries(null, null).voice.voices.queryKey({ input: {} }), [
       { id: "cached-voice", label: "Cached voice" },
     ]);
-    vi.mocked(rpc.voice.voices)
-      .mockClear()
-      .mockReturnValueOnce(new Promise(() => undefined));
+    const voicesLoad = deferred<never>();
+    vi.mocked(rpc.voice.voices).mockClear().mockReturnValueOnce(voicesLoad.promise);
     await render("Billing", { autoSpeak: true });
     const voices = await openOptions(
       container.querySelector<HTMLElement>('[role="combobox"][id$="-voice"]')!,
@@ -1414,6 +1441,38 @@ describe("BotSettings cached data", () => {
     expect(shownName()).toBe("Atlas");
   });
 
+  it("puts a refused rename back and lets later copies follow the name", async () => {
+    await render("Billing", { ...chatted });
+    onSave.mockRejectedValueOnce(new Error("offline"));
+    await renameInline("Atlas");
+    // The refused name does not stay on screen: the server still holds Ada.
+    expect(shownName()).toBe("Ada");
+    // The rolled-back name counts as confirmed again, so a copy saved
+    // elsewhere is adopted instead of blocked by the failed edit.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      name: "Grace",
+    });
+    expect(shownName()).toBe("Grace");
+    await saveProfile();
+    // The refused rename is not resent behind an unrelated save.
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
+  });
+
+  it("keeps a rename queued behind a refused one instead of rolling it back", async () => {
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted });
+    await renameInline("Atlas");
+    await renameInline("Grace");
+    await act(async () => gate.reject(new Error("offline")));
+    await act(flush);
+    // The refused Atlas save must not put its own name over the queued Grace edit.
+    expect(shownName()).toBe("Grace");
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Grace" }));
+  });
+
   it("keeps a beaten model save from pulling an outside thinking level onto the next pick", async () => {
     vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
       {
@@ -1612,5 +1671,39 @@ describe("BotSettings cached data", () => {
     expect(modelSaves).toHaveLength(2);
     expect(modelSaves.at(-1)?.[0]).toMatchObject({ modelId: "gamma", thinkingLevel: null });
     expect(onSave.mock.calls.some(([patch]) => patch.thinkingLevel === "high")).toBe(false);
+  });
+
+  it("keeps a re-picked model from holding the panel off a newer copy", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      {
+        id: "cred-compatible",
+        provider: "openai-compatible",
+        label: "Local server",
+        hasKey: true,
+        isDefault: true,
+        modelId: "alpha",
+        enabledModelIds: ["alpha", "beta"],
+        apiProtocol: "anthropic-messages",
+        modelSettings: { beta: { reasoning: true } },
+      },
+    ]);
+    await render("Billing", { ...chatted, modelProvider: "openai-compatible", modelId: "beta" });
+    await act(() => flush());
+    // Re-picking the model the panel already shows must not count as an edit.
+    const shown = (await openModelPicker()).find((option) => option.dataset.checked === "true");
+    expect(shown?.dataset.value).toBe("openai-compatible::beta");
+    await act(async () => shown!.click());
+    // A copy saved elsewhere switches the model, and the panel follows it.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      modelProvider: "openai-compatible",
+      modelId: "alpha",
+    });
+    const adopted = (await openModelPicker()).find((option) => option.dataset.checked === "true");
+    expect(adopted?.dataset.value).toBe("openai-compatible::alpha");
+    await saveProfile();
+    // The adopted model stays off the wire.
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
   });
 });
