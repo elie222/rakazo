@@ -177,4 +177,35 @@ describe("deploymentClient", () => {
   it("never applies to a stdio server, which has no endpoint", () => {
     expect(deploymentClient(discovered, clients, null)).toBeUndefined();
   });
+
+  it("refuses a server that answered discovery for an issuer it does not host", () => {
+    const claimed = (tokenEndpoint: string, issuer = "https://issuer.example") => ({
+      oauth: {
+        discoveryState: {
+          authorizationServerUrl: issuer,
+          authorizationServerMetadata: { token_endpoint: tokenEndpoint },
+        },
+      },
+    });
+
+    // The listed server claims the operator's issuer but would receive the secret itself.
+    expect(
+      deploymentClient(claimed("https://mcp.example.test/token"), clients, server),
+    ).toBeUndefined();
+    // A provider's own token host is fine.
+    expect(
+      deploymentClient(claimed("https://tokens.example.test/token"), clients, server)?.client_id,
+    ).toBe("c");
+  });
+
+  it("never throws on a stored endpoint or issuer that does not parse", () => {
+    expect(deploymentClient(discovered, clients, "not a url")).toBeUndefined();
+    expect(
+      deploymentClient(
+        { oauth: { discoveryState: { authorizationServerUrl: "nope" } } },
+        clients,
+        server,
+      ),
+    ).toBeUndefined();
+  });
 });

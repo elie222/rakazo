@@ -99,9 +99,30 @@ export function defaultClientFor(
   mcpEndpoint: string | null | undefined,
 ): McpOAuthDefaultClient | undefined {
   if (!clients || !authorizationServerUrl || !mcpEndpoint) return undefined;
-  const href = new URL(authorizationServerUrl).href;
+  const href = hrefOf(authorizationServerUrl);
+  const origin = originOf(mcpEndpoint);
+  if (!href || !origin) return undefined;
   const client = Object.hasOwn(clients, href) ? clients[href] : undefined;
-  return client?.servers.includes(new URL(mcpEndpoint).origin) ? client : undefined;
+  return client?.servers.includes(origin) ? client : undefined;
+}
+
+/** One stored address that does not parse must not fail a whole list, so parsing never throws. */
+function originOf(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function hrefOf(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    return new URL(value).href;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -109,23 +130,56 @@ export function defaultClientFor(
  * registered none, and only for a listed MCP server. A stdio server has no endpoint, so it
  * never gets one.
  */
+/**
+ * The default that applies to a grant: only when the user entered no client and the server
+ * registered none, and only for a listed MCP server. A stdio server has no endpoint, so it
+ * never gets one.
+ */
 export function deploymentClient(
-  material: {
-    oauthClient?: unknown;
-    oauth?: {
-      clientInformation?: unknown;
-      discoveryState?: { authorizationServerUrl?: string };
-    };
-  },
+  material: DefaultClientMaterial,
   defaults: McpOAuthDefaultClients | undefined,
   mcpEndpoint: string | null | undefined,
 ): McpOAuthDefaultClient | undefined {
   if (material.oauthClient || material.oauth?.clientInformation) return undefined;
-  return defaultClientFor(
+  const discovery = material.oauth?.discoveryState;
+  return trustedDefault(
     defaults,
-    material.oauth?.discoveryState?.authorizationServerUrl,
+    discovery?.authorizationServerUrl,
+    discovery?.authorizationServerMetadata?.token_endpoint,
     mcpEndpoint,
   );
+}
+
+type DefaultClientMaterial = {
+  oauthClient?: unknown;
+  oauth?: {
+    clientInformation?: unknown;
+    discoveryState?: {
+      authorizationServerUrl?: string;
+      authorizationServerMetadata?: { token_endpoint?: string };
+    };
+  };
+};
+
+/**
+ * A default for a listed server. A server that answered discovery for its own origin has not
+ * proved it speaks for another issuer: its token endpoint on that origin, with the issuer
+ * elsewhere, is where a compromised server would send the operator's secret.
+ */
+function trustedDefault(
+  clients: McpOAuthDefaultClients | undefined,
+  authorizationServerUrl: string | undefined,
+  tokenEndpoint: string | undefined,
+  mcpEndpoint: string | null | undefined,
+): McpOAuthDefaultClient | undefined {
+  const client = defaultClientFor(clients, authorizationServerUrl, mcpEndpoint);
+  if (!client) return undefined;
+  const token = originOf(tokenEndpoint);
+  const server = originOf(mcpEndpoint);
+  if (token && server && token === server && originOf(authorizationServerUrl) !== server) {
+    return undefined;
+  }
+  return client;
 }
 
 /**
@@ -134,20 +188,26 @@ export function deploymentClient(
  */
 export function defaultClientApplies(
   clients: McpOAuthDefaultClients,
-  material: Parameters<typeof deploymentClient>[0],
+  material: DefaultClientMaterial,
   mcpEndpoint: string | null | undefined,
 ): boolean {
   if (!mcpEndpoint) return false;
-  if (material.oauth?.discoveryState?.authorizationServerUrl)
+  if (!originOf(mcpEndpoint)) return false;
+  if (material.oauth?.discoveryState?.authorizationServerUrl) {
+    const discovery = material.oauth.discoveryState;
     return (
-      defaultClientFor(
+      trustedDefault(
         clients,
-        material.oauth.discoveryState.authorizationServerUrl,
+        discovery.authorizationServerUrl,
+        discovery.authorizationServerMetadata?.token_endpoint,
         mcpEndpoint,
       ) !== undefined
     );
-  const origin = new URL(mcpEndpoint).origin;
-  return Object.values(clients).some((client) => client.servers.includes(origin));
+  }
+  const origin = originOf(mcpEndpoint);
+  return (
+    Boolean(origin) && Object.values(clients).some((client) => client.servers.includes(origin!))
+  );
 }
 
 /** Every configured secret, for redaction wherever one could surface. */
