@@ -4,6 +4,7 @@ import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import {
   BOT_MCP_CONSENT_PATH,
+  COMPUTER_SIGN_IN_CALLBACK_PATH,
   mobileMcpOAuthReturnUrl,
   PAGE_WEB_APP_SPACE_PARAM,
 } from "@rakazo/contracts";
@@ -60,6 +61,7 @@ import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
 import { SlackInstallCallbackPage } from "./pages/integrations/SlackInstallCallback";
 import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
+import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
 const PageAppPage = lazyComponent(() =>
@@ -327,6 +329,19 @@ function SessionApp() {
                   // A sign-in the mobile app started goes back to the app, signed in here or not.
                   user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
                     <McpOAuthCallbackPage />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      replace
+                    />
+                  )
+                }
+              />
+              <Route
+                path={COMPUTER_SIGN_IN_CALLBACK_PATH}
+                element={
+                  user ? (
+                    <ComputerSignInCallbackPage />
                   ) : (
                     <Navigate
                       to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
