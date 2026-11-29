@@ -164,7 +164,10 @@
           "audio-record",
           "password-manager-service",
           "browser-support"
-        ]
+        ],
+        "environment": {
+          "RAKAZO_DISABLE_AUTO_UPDATE": "1"
+        }
       }
     },
     "publish": [

@@ -61,10 +61,6 @@ describe("updaterSupport", () => {
     expect(updaterSupport({ ...packaged, disabled: true }).supported).toBe(false);
   });
 
-  it("leaves a store install's updates to the store", () => {
-    expect(updaterSupport({ ...packaged, storeManaged: true }).supported).toBe(false);
-  });
-
   it("starts unsupported builds in a state that explains itself", () => {
     const state = initialUpdateState({ packaged: false, version: "0.1.0" });
     expect(state).toMatchObject({ phase: "unsupported", currentVersion: "0.1.0" });
