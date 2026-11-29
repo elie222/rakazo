@@ -32,7 +32,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
 vi.mock("../ai/primitives", () => ({ SuccessPop: () => null }));
 const { deployment, account, me } = vi.hoisted(() => ({
   deployment: { get: vi.fn(), update: vi.fn() },
-  account: { get: vi.fn(), update: vi.fn() },
+  account: { get: vi.fn(), update: vi.fn(), signIn: { begin: vi.fn() } },
   me: vi.fn(),
 }));
 // Like the real client, every property read returns a new object.
@@ -58,7 +58,7 @@ const saved = {
     {
       id: "personal-desktop",
       displayName: "Personal desktop",
-      capabilities: { perAccount: true },
+      capabilities: { perAccount: true, signIn: false },
       fields: [
         { key: "desktop", label: "Desktop", kind: "text", required: true },
         { key: "url", label: "Gateway", kind: "url", required: true },
@@ -68,6 +68,7 @@ const saved = {
   ],
   values: { desktop: "example-desktop", url: "https://gateway.example.com/mcp" },
   savedSecrets: { token: true },
+  signedIn: null,
 };
 
 let host: HTMLDivElement;
@@ -132,6 +133,38 @@ it("sends an account back to the deployment default", async () => {
   await act(async () => host.querySelector("form")?.requestSubmit());
   expect(account.update).toHaveBeenCalledWith({ provider: "default", values: {} });
   expect(onProviderChange).not.toHaveBeenCalled();
+});
+
+it("connects an account by signing in to a provider that offers it, instead of taking keys", async () => {
+  const signIn = {
+    id: "cloud",
+    displayName: "Cloud",
+    capabilities: { perAccount: true, signIn: true },
+    fields: [{ key: "apiKey", label: "API key", kind: "secret", required: true }],
+  };
+  account.get.mockResolvedValue({
+    ...saved,
+    provider: "cloud",
+    values: {},
+    savedSecrets: {},
+    signedIn: "expired",
+    providers: [...saved.providers, signIn],
+  });
+  account.signIn.begin.mockResolvedValue({ url: "https://sign-in.example.com/authorize" });
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  try {
+    await act(async () => root.render(settings({ scope: "account" })));
+    expect(host.querySelector("input:not([aria-hidden])")).toBeNull();
+    const button = [...host.querySelectorAll("button")].find(
+      (node) => node.textContent === "Sign in to Cloud again",
+    );
+    await act(async () => button?.click());
+    expect(account.signIn.begin).toHaveBeenCalledWith({ provider: "cloud" });
+    expect(assign).toHaveBeenCalledWith("https://sign-in.example.com/authorize");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 /** Types into the field labelled `label` the way a person pasting would. */

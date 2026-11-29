@@ -1,0 +1,22 @@
+// The chat list as the data module answers it.
+use Chat from "../shapes.contract"
+
+shape SpaceRow
+  id: string
+  name: string
+
+shape Inbox
+  spaceId: string
+  spaceName: string
+  spaces: SpaceRow[]
+  chats: Chat[]
+
+// The app's one signal stream. `seq` moves when the chat list may have changed; each other count
+// moves when the server says that part of the Space changed.
+shape Signals
+  seq: number
+  ended: bool
+  status: number
+  computerUpdates: number
+  integrations: number
+  routines: number
