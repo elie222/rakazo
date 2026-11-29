@@ -1,5 +1,6 @@
 import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES, UpdateAgentSkillInput } from "@rakazo/contracts";
-import { availableInSpace, Prisma } from "@rakazo/db";
+import { availableInSpace, JsonColumnMismatchError, Prisma, readJsonColumn } from "@rakazo/db";
+import { z } from "zod";
 
 export type SkillFileOwner = { spaceId: string; userId: string };
 export type SkillFileRow = {
@@ -7,6 +8,8 @@ export type SkillFileRow = {
   files?: Prisma.JsonValue;
   organizationId?: string | null;
 };
+
+const SkillFilesSchema = z.record(z.string(), z.string());
 
 /** The text files stored beside a skill's SKILL.md, keyed by relative path. */
 export function skillFiles(value: unknown): Record<string, string> {
@@ -18,18 +21,27 @@ export function skillFiles(value: unknown): Record<string, string> {
   );
 }
 
+/** The stored files a write starts from; a shape this code cannot edit is refused, not guessed. */
 export function skillFilesForWrite(
   value: unknown,
+  id: string,
 ): { files: Record<string, string> } | { error: string } {
   if (value === null || value === undefined) return { files: {} };
-  if (typeof value !== "object" || Array.isArray(value)) {
-    return { error: "This skill's files are malformed. Repair them before editing." };
+  try {
+    return {
+      files: readJsonColumn(
+        SkillFilesSchema,
+        value,
+        { table: "AgentSkill", column: "files", id },
+        "reject",
+      ),
+    };
+  } catch (error) {
+    if (error instanceof JsonColumnMismatchError) {
+      return { error: "This skill's files are malformed. Repair them before editing." };
+    }
+    throw error;
   }
-  const entries = Object.entries(value);
-  if (entries.some(([, text]) => typeof text !== "string")) {
-    return { error: "This skill's files are malformed. Repair them before editing." };
-  }
-  return { files: Object.fromEntries(entries) as Record<string, string> };
 }
 
 export function validateSkillFile(

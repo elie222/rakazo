@@ -371,8 +371,12 @@ function formatApprovalDetail(
           : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
             ? " (replace all matches)"
             : "";
+      // A break in a stored name would read as another action line, so the line stays one line.
       lines.push(
-        truncate(`${readableToolName(action)} ${name}${file}${scope}`, SKILL_OPERATION_LINE_LIMIT),
+        truncate(
+          `${readableToolName(action)} ${name}${file}${scope}`.replace(/[\r\n]+/g, " "),
+          SKILL_OPERATION_LINE_LIMIT,
+        ),
       );
       if (typeof op.content === "string" && op.content.trim()) {
         later.push(`Content for ${name}:\n${redactSecrets(op.content, secrets)}`);

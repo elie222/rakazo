@@ -907,6 +907,59 @@ describe("skill tools", () => {
     expect(catalog).toContain("skill_read");
   });
 
+  it("bounds a long skill list and says how to narrow it", async () => {
+    prisma = makePrisma(
+      Array.from({ length: 51 }, (_, index) => {
+        const name = `Skill ${String(index + 1).padStart(2, "0")}`;
+        return {
+          id: `listed-${index + 1}`,
+          spaceId: owner.spaceId,
+          userId: owner.userId,
+          name,
+          description: "listed",
+          content: buildSkillMd({ name, description: "listed", body: "x" }),
+          source: "user",
+        };
+      }),
+    );
+
+    const listed = await skillsListFromTool(prisma as never, owner);
+    expect(listed.skills).toHaveLength(50);
+    expect(listed.hint).toContain("Filter by category");
+  });
+
+  it("refuses a skill name that would read as another line", async () => {
+    const created = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Bad\nName",
+        content: "---\nname: |-\n  Bad\n  Name\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(created).toMatchObject({ error: expect.stringContaining("one line") });
+  });
+
+  it("refuses a category on an operation that cannot apply it", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Invoices",
+        content: "---\nname: Invoices\ndescription: d\n---\n\nbody",
+      },
+    ]);
+    expect(
+      await skillManageFromTool(prisma as never, owner, [
+        {
+          action: "patch",
+          name: "Invoices",
+          category: "Finance",
+          old_string: "body",
+          new_string: "new body",
+        },
+      ]),
+    ).toMatchObject({ error: expect.stringContaining("category applies to create") });
+  });
+
   it("advertises the personal recipe when a shared name overlaps", async () => {
     prisma = makePrisma([
       { ...owner, id: "personal", name: "Daily review", source: "user" },

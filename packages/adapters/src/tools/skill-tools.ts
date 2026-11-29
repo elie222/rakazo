@@ -5,6 +5,7 @@ import {
   ClientError,
   findSkillByName,
   isSkillReadOnly,
+  MAX_SKILL_CATALOG_ENTRIES,
   mergeBuiltinSkills,
   parseSkillMd,
   renameRoutineSkillMentions,
@@ -113,6 +114,8 @@ function rejectInvalidCategory(frontmatter: Record<string, unknown>): string | u
 function rejectInvalidSkillFields(name: string, description: string): string | undefined {
   if (!name) return "Skill name is required.";
   if (!description) return "Skill description is required.";
+  // The name is one line on every card and catalog entry, so a break in it would forge another.
+  if (/[\r\n]/.test(name)) return "Skill name must be one line.";
   if (name.length > MAX_SKILL_NAME_CHARS) {
     return `Skill name must be at most ${MAX_SKILL_NAME_CHARS} characters.`;
   }
@@ -239,20 +242,23 @@ export async function skillsListFromTool(
   const wanted = String(category ?? "")
     .trim()
     .toLowerCase();
+  const matched = records
+    .filter((skill) => !wanted || (skill.category ?? "").trim().toLowerCase() === wanted)
+    .sort(
+      (a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name),
+    );
+  const shown = matched.slice(0, MAX_SKILL_CATALOG_ENTRIES);
   return {
-    skills: records
-      .filter((skill) => !wanted || (skill.category ?? "").trim().toLowerCase() === wanted)
-      .sort(
-        (a, b) =>
-          (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name),
-      )
-      .map(({ name, description, category: skillCategoryValue, source, readOnly }) => ({
-        name,
-        description,
-        ...(skillCategoryValue ? { category: skillCategoryValue } : {}),
-        source,
-        readOnly,
-      })),
+    skills: shown.map(({ name, description, category: skillCategoryValue, source, readOnly }) => ({
+      name,
+      description,
+      ...(skillCategoryValue ? { category: skillCategoryValue } : {}),
+      source,
+      readOnly,
+    })),
+    ...(matched.length > shown.length
+      ? { hint: `Showing ${shown.length} of ${matched.length} skills. Filter by category.` }
+      : {}),
   };
 }
 
@@ -448,6 +454,9 @@ export async function skillCreateFromTool(
 
   const oversized = rejectOversizedContent(content);
   if (oversized) return { error: oversized };
+  // A name read from SKILL.md frontmatter is checked like one passed as an argument.
+  const invalidFields = rejectInvalidSkillFields(name, description);
+  if (invalidFields) return { error: invalidFields };
 
   const existing = await findPersonalSkillName(prisma, owner, name);
   if (existing) return { error: `A skill named "${existing.name}" already exists.` };
@@ -732,6 +741,10 @@ function parseSkillOperation(raw: unknown): SkillManageOperation | { error: stri
   const action = optionalText(record.action) ?? "";
   const name = (optionalText(record.name) ?? "").trim();
   if (!name) return { error: "Every operation needs a skill name." };
+  // Only a create takes a category; a patch would otherwise accept one and ignore it.
+  if (action !== "create" && record.category != null) {
+    return { error: "category applies to create; change it in SKILL.md instead." };
+  }
   switch (action) {
     case "create": {
       if (record.content != null && typeof record.content !== "string") {
@@ -863,7 +876,7 @@ async function applySkillOperation(
         toRecord(row),
       );
     }
-    const parsed = skillFilesForWrite(row.files);
+    const parsed = skillFilesForWrite(row.files, row.id);
     if ("error" in parsed) return parsed;
     const files = parsed.files;
     if (!Object.hasOwn(files, target)) return { error: `No file "${target}" in this skill.` };
@@ -891,7 +904,7 @@ async function applySkillOperation(
   }
 
   if (operation.action === "write_file") {
-    const parsed = skillFilesForWrite(row.files);
+    const parsed = skillFilesForWrite(row.files, row.id);
     if ("error" in parsed) return parsed;
     const existing = parsed.files;
     const validated = validateSkillFile(
@@ -909,7 +922,7 @@ async function applySkillOperation(
     return { ok: true, name: row.name, file: validated.file.path };
   }
 
-  const parsed = skillFilesForWrite(row.files);
+  const parsed = skillFilesForWrite(row.files, row.id);
   if ("error" in parsed) return parsed;
   const files = parsed.files;
   if (!Object.hasOwn(files, operation.file_path)) {

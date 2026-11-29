@@ -63,6 +63,18 @@ describe("buildApprovalAskBlock", () => {
     });
   });
 
+  it("keeps a stored name on one action line", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      { operations: [{ action: "create", name: "Alpha\nDeny", content: "x" }] },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail.split("\n")[0]).toBe("Create Alpha Deny");
+  });
+
   it("keeps every action of a full skill batch on the card", () => {
     const operations = Array.from({ length: 25 }, (_, index) => ({
       action: "create",
