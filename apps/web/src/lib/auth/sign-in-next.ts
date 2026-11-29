@@ -1,3 +1,4 @@
+import { BOT_MCP_CONSENT_PATH } from "@rakazo/contracts";
 import { isBotChatRouteId } from "@rakazo/core";
 
 export const MCP_OAUTH_CALLBACK_PATH = "/mcp/oauth/callback";
@@ -34,6 +35,7 @@ export function signInNext(next: string | null): string | null {
     // The agent-import email opens the import.
     next === "/app?import" ||
     isPlansDestination(next) ||
+    next.startsWith(`${BOT_MCP_CONSENT_PATH}?`) ||
     next.startsWith(`${MCP_OAUTH_CALLBACK_PATH}?`) ||
     next.startsWith(`${SLACK_INSTALL_CALLBACK_PATH}?`) ||
     INVITE_PATH.test(next) ||
@@ -48,7 +50,7 @@ export function signInNext(next: string | null): string | null {
 
 /** Where a new account starts, carrying a selected plan into onboarding. */
 export function newAccountDestination(next: string | null): string {
-  if (next && INVITE_PATH.test(next)) return next;
+  if (next && (INVITE_PATH.test(next) || next.startsWith(`${BOT_MCP_CONSENT_PATH}?`))) return next;
   return next && isPlansDestination(next)
     ? `/onboarding${next.slice("/app".length)}`
     : "/onboarding";

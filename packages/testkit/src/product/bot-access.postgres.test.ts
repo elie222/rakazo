@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -54,7 +55,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
         headers: { "content-type": "application/json", cookie, origin },
         body: JSON.stringify({ password }),
       });
-    return { call, createBot, confirm };
+    return { call, createBot, confirm, cookie };
   }
 
   const api = (route: string, init: RequestInit = {}, bearer = key.key) =>
@@ -70,6 +71,21 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     api("/chat/completions", {
       method: "POST",
       body: JSON.stringify({ model, stream, messages: [{ role: "user", content }] }),
+    });
+  const mcp = (bearer?: string) =>
+    handles.app.request("/api/mcp", {
+      method: "POST",
+      headers: {
+        ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_bots", arguments: {} },
+      }),
     });
 
   beforeAll(async () => {
@@ -143,26 +159,107 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
   });
 
   it("serves the MCP tools with the key", async () => {
-    const response = await handles.app.request("/api/mcp", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${key.key}`,
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "list_bots", arguments: {} },
-      }),
-    });
+    const response = await mcp(key.key);
     expect(response.status).toBe(200);
     expect(JSON.stringify(await response.json())).toContain(botId);
+  });
+
+  it("authorizes an MCP client with PKCE and restricts its token to MCP", async () => {
+    const unauthorized = await mcp();
+    expect(unauthorized.status).toBe(401);
+    const metadataUrl = unauthorized.headers
+      .get("www-authenticate")
+      ?.match(/resource_metadata="([^"]+)"/)?.[1];
+    expect(metadataUrl).toBe(`${origin}/.well-known/oauth-protected-resource/api/mcp`);
+    const resourceMetadata = await handles.app.request(metadataUrl!);
+    const resource = `${origin}/api/mcp`;
+    expect(await resourceMetadata.json()).toMatchObject({
+      authorization_servers: [origin],
+      resource,
+    });
+    const discovery = await handles.app.request(`${origin}/.well-known/oauth-authorization-server`);
+    const endpoints = (await discovery.json()) as {
+      registration_endpoint: string;
+      authorization_endpoint: string;
+      token_endpoint: string;
+    };
+    const redirectUri = "https://client.example.test/callback";
+    const registration = await handles.app.request(endpoints.registration_endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: "none" }),
+    });
+    expect(registration.status).toBe(201);
+    const { client_id: clientId } = (await registration.json()) as { client_id: string };
+    const verifier = "v".repeat(43);
+    const request = new URL(endpoints.authorization_endpoint);
+    request.search = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+      resource,
+      scope: "mcp:use",
+      state: "test-state",
+    }).toString();
+    const authorize = await handles.app.request(request, { headers: { accept: "text/html" } });
+    expect(authorize.status).toBe(302);
+    const consent = new URL(authorize.headers.get("location")!);
+    expect(consent.pathname).toBe("/mcp/connect");
+    const approved = await handles.app.request(`${origin}/api/auth/oauth2/consent`, {
+      method: "POST",
+      headers: {
+        origin,
+        cookie: owner.cookie,
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ accept: true, oauth_query: consent.search.slice(1) }),
+    });
+    expect(approved.status).toBe(200);
+    const callback = new URL(((await approved.json()) as { url: string }).url);
+    expect(callback.origin + callback.pathname).toBe(redirectUri);
+    expect(callback.searchParams.get("state")).toBe("test-state");
+    const code = callback.searchParams.get("code");
+    expect(code).toBeTruthy();
+    const exchange = await handles.app.request(endpoints.token_endpoint, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId,
+        grant_type: "authorization_code",
+        redirect_uri: redirectUri,
+        code: code!,
+        code_verifier: verifier,
+        resource,
+      }),
+    });
+    expect(exchange.status).toBe(200);
+    const { access_token: token } = (await exchange.json()) as { access_token: string };
+    const list = await mcp(token);
+    expect(list.status).toBe(200);
+    const result = (await list.json()) as {
+      result: { structuredContent: { bots: Array<{ id: string }> } };
+    };
+    expect(result.result.structuredContent.bots.map(({ id }) => id)).toEqual([botId]);
+    expect((await api("/models", {}, token)).status).toBe(401);
   });
 
   it("refuses a revoked key", async () => {
     expect((await owner.call("apiKeys/revoke", { id: key.id })).status).toBe(200);
     expect((await api("/models")).status).toBe(401);
+  });
+
+  it("refuses backchannel logout callbacks in MCP client registration", async () => {
+    const response = await handles.app.request(`${origin}/api/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        redirect_uris: ["https://client.example.test/callback"],
+        token_endpoint_auth_method: "none",
+        backchannel_logout_uri: "https://client.example.test/logout",
+      }),
+    });
+    expect(response.status).toBe(400);
   });
 });

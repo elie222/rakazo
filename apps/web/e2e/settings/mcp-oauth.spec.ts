@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { McpServer } from "@rakazo/contracts";
@@ -10,6 +11,52 @@ import {
   openIntegrationsAdd,
   signup,
 } from "../helpers/helpers";
+
+test("shows the account and permissions before an MCP client gets access", async ({
+  page,
+}, testInfo) => {
+  const email = `mcp-consent-${Date.now()}@example.test`;
+  const password = "password12";
+  const issuer = new URL(testInfo.project.use.baseURL!).origin;
+  const redirectUri = "https://client.example.test/callback";
+  await page.route(`${redirectUri}**`, (route) => route.fulfill({ body: "Returned to client" }));
+  const registration = await page.request.post("/api/auth/oauth2/register", {
+    data: { redirect_uris: [redirectUri], token_endpoint_auth_method: "none" },
+  });
+  expect(registration.status()).toBe(201);
+  const { client_id: clientId } = (await registration.json()) as { client_id: string };
+  const request = new URL("/api/auth/oauth2/authorize", issuer);
+  request.search = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: createHash("sha256").update("v".repeat(43)).digest("base64url"),
+    code_challenge_method: "S256",
+    scope: "mcp:use",
+    resource: `${issuer}/api/mcp`,
+    state: "test-state",
+  }).toString();
+  const authorization = await page.request.get(request.href, {
+    headers: { accept: "text/html" },
+    maxRedirects: 0,
+  });
+  expect(authorization.status()).toBe(302);
+  const consent = authorization.headers().location!;
+
+  await signup(page, email, password, "MCP Tester");
+  await page.goto(consent);
+  await expect(page.getByRole("heading", { name: "Connect an MCP client" })).toBeVisible();
+  await expect(page.getByText("client.example.test", { exact: false })).toBeVisible();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "mcp-client-consent");
+  await page.getByRole("button", { name: "Deny" }).click();
+  await page.waitForURL(
+    (url) =>
+      url.origin === "https://client.example.test" &&
+      url.searchParams.get("error") === "access_denied" &&
+      url.searchParams.get("state") === "test-state",
+  );
+});
 
 test("connects an MCP server through the OAuth popup callback", async ({ page }, testInfo) => {
   const stamp = Date.now();
