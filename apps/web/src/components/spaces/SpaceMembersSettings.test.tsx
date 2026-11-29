@@ -95,7 +95,6 @@ const member = {
 };
 const space = { id: "space-shared", name: "Home" };
 const otherSpace = { id: "space-other", name: "Work" };
-/** What the server answers once an email invitation is on its way. */
 const invitation = {
   url: "https://rakazo.example/invite/token-6",
   expiresAt: new Date().toISOString(),
@@ -104,7 +103,6 @@ const invitation = {
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
-/** Lives as long as one signed-in session, so a Space reopened keeps what its requests left in flight. */
 let client: QueryClient;
 let userId: string | null = null;
 
@@ -156,17 +154,12 @@ async function renderWith(members: SpaceMembers, onLeft = vi.fn()) {
   return onLeft;
 }
 
-/**
- * Closes the Space's settings, as going back to the list of Spaces does, then opens a Space again,
- * for whoever is signed in, through the client the session reads through.
- */
 async function reopen(shown = space, session = client) {
   await act(async () => root.render(null));
   await act(async () => root.render(settings(shown, session)));
   await vi.waitFor(() => expect(host.querySelector('ul[aria-label="Members"]')).not.toBeNull());
 }
 
-/** Sends an email invitation and holds its request open; the test says when it ends. */
 async function sendEmailInvitation() {
   const sending = deferred<typeof invitation>();
   rpc.spaces.invites.create.mockReturnValue(sending.promise);
@@ -250,26 +243,10 @@ it("cancels open invite links only when there are some", async () => {
 
 it("holds Cancel open invites while an email invitation is still sending", async () => {
   await renderWith({ spaceName: "Home", members: [owner], canManage: true, openInvites: 1 });
-  const sending = deferred<{ url: string; expiresAt: string; emailed: boolean }>();
-  rpc.spaces.invites.create.mockReturnValue(sending.promise);
-  await act(async () => buttonNamed("Invite by email")?.click());
-  await type("dee@example.test");
-  await act(async () => buttonNamed("Invite")?.click());
-  expect(rpc.spaces.invites.create).toHaveBeenCalledWith({
-    spaceId: space.id,
-    email: "dee@example.test",
-  });
-
-  // Cancelling now would delete the invite before its email arrives.
+  const sending = await sendEmailInvitation();
   expect(buttonNamed("Cancel open invites")?.disabled).toBe(true);
 
-  await act(async () =>
-    sending.resolve({
-      url: "https://rakazo.example/invite/token-5",
-      expiresAt: new Date().toISOString(),
-      emailed: true,
-    }),
-  );
+  await act(async () => sending.resolve(invitation));
   await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("Invitation sent"));
   expect(buttonNamed("Cancel open invites")?.disabled).toBe(false);
 });

@@ -62,7 +62,6 @@ export function SpaceMembersSettings({
   const shownSpace = useRef(space.id);
   shownSpace.current = space.id;
 
-  /** Outlives this screen: a request still on its way holds the Space's controls when it is opened again. */
   const requests = useSpaceInviteRequests(space.id);
   const linking = useSave({
     save: (ask: { spaceId: string }, client) =>
@@ -104,8 +103,8 @@ export function SpaceMembersSettings({
       else await copyLink(sent.url);
     },
   });
-  // Each also covers a request an earlier screen left in flight, until it settles. The actions
-  // that send one check them too, in case they fire while their control is held.
+  // Local saves stay pending through the refresh. The shared counts also cover requests
+  // that started before this screen mounted.
   const cancelRunning = cancelling.pending || requests.cancelling > 0;
   const inviteCreating = linking.pending || emailing.pending || requests.creating > 0;
   /** The error line shows one failure: starting an action forgets the earlier ones. */
@@ -196,7 +195,6 @@ export function SpaceMembersSettings({
             </DropdownMenuItem>
           ))}
           {addable.length ? <DropdownMenuSeparator /> : null}
-          {/* While a cancel is running, anything created now could be deleted by it. */}
           <DropdownMenuItem
             disabled={cancelRunning}
             onClick={() => {
@@ -224,8 +222,6 @@ export function SpaceMembersSettings({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-44">
             <DropdownMenuItem
-              // A link or email still being created would outlive the cancel or reach
-              // its recipient dead, and a cancel already running leaves nothing to run.
               disabled={inviteCreating || cancelRunning}
               onClick={cancelOpenInvites}
             >
