@@ -54,8 +54,8 @@ component AppsScreen
   derive failure = match started { case some(r) => r.error, case none => "" }
   derive removeFailure = match removed { case some(r) => r.error, case none => "" }
 
-  // A sign-in open in the browser is asked about every two seconds for a minute and a half, as
-  // the other clients do. The server's own signal re-reads the list if it finishes later.
+  // The active browser sign-in has a short completion window. This asks the server to finish
+  // the third-party exchange; catalog reads still follow the server signal.
   task waitForSignIn when waiting != "" and connectingSpace == spaceId and not pending(checked) key=checks
     after(2000, check)
 

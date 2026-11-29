@@ -27,6 +27,14 @@ test "a refused sign-in says why and stays on the form"
   expect text "sign-in-error" == "Invalid email or password"
   expect tree has "sign-in"
 
+test "a LAN server needs an HTTPS address"
+  type "server" "192.168.1.40:3140"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect text "sign-in-error" == "Use HTTPS for a server outside this device."
+
 test "signing in opens the chats of the current Space"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -67,6 +75,22 @@ test "a chat shows its messages, and a sent message with its reply"
   expect text "message-m3" == "Send it to the team"
   expect tree has "message-m4"
   expect tree missing "send-error"
+
+test "a chat can be retried after its first load fails"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 503 {"json": {"message": "Unavailable"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "retry-chat"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+  tap "retry-chat"
+  clock data
+  expect text "message-m1" == "Is the report done?"
+  expect tree missing "retry-chat"
 
 test "a refused send keeps the draft and attachment" on web
   type "server" "rakazo.test"

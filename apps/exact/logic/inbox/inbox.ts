@@ -1,8 +1,8 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
 import { chatUserBubbleColors } from "@rakazo/core/avatar-art";
 import { isRunWorking } from "@rakazo/core/thread-cards";
-import type { Result, Sources } from "../../app.contract.d.ts";
-import { KEPT, reply, rpc, rpcStream } from "../api/client.ts";
+import type { Result, Sources, Store } from "../../app.contract.d.ts";
+import { isUnauthorized, KEPT, reply, rpc, rpcStream } from "../api/client.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
 import { initial } from "../common/initial.ts";
 
@@ -107,10 +107,26 @@ function chats(space: Space): Chat[] {
     .map((entry) => entry.chat);
 }
 
+async function readNavigation(store: Store): Promise<SpaceNavigation> {
+  const space = store.get(KEPT.space);
+  const token = store.get(KEPT.token);
+  try {
+    return await rpc(store, "spaces/list", {}, { space, token });
+  } catch (error) {
+    if (!space || !isUnauthorized(error)) throw error;
+    // The API answers 401 both for a revoked session and for a Space we can no longer enter.
+    // Only a successful unscoped read allows us to change the selection.
+    const navigation = await rpc(store, "spaces/list", {}, { space: null, token });
+    if (store.get(KEPT.space) === space && store.get(KEPT.token) === token)
+      store.forget(KEPT.space);
+    return navigation;
+  }
+}
+
 export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace"> = {
   inbox: async ([signedIn], store) => {
     if (!signedIn) return { spaceId: "", spaceName: "", spaces: [], chats: [] };
-    const navigation = await rpc(store, "spaces/list", {});
+    const navigation = await readNavigation(store);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     return {
       spaceId: navigation.current.id,
@@ -127,8 +143,9 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
   // counts are the only content: each screen re-reads through its own request.
   inboxSignals: ([signedIn, _attempt], store) => {
     let ended = false;
+    let status = 0;
     let opening = true;
-    if (!signedIn) return { ...signals, ended };
+    if (!signedIn) return { ...signals, ended, status };
     return rpcStream(store, "notifications/subscribe", undefined, {
       onEvent: (event) => {
         if (event.type === "roster") {
@@ -140,10 +157,11 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         } else if (isSpaceChange(event.type))
           signals = { ...signals, [event.type]: signals[event.type] + 1 };
       },
-      onEnd: () => {
+      onEnd: (end) => {
+        status ||= end.status;
         ended = true;
       },
-      value: () => ({ ...signals, ended }),
+      value: () => ({ ...signals, ended, status }),
     });
   },
 

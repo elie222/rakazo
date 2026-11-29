@@ -90,9 +90,9 @@ export const sessionSources: Pick<
   },
 
   signInOptions: async ([server], store) => {
-    const base = normalizeServer(server);
-    if (!base) return { demo: false };
     try {
+      const base = normalizeServer(server);
+      if (!base) return { demo: false };
       const { body } = await auth<AuthCapabilities>(
         store,
         "capabilities",
@@ -115,6 +115,7 @@ export const sessionSources: Pick<
   signInDemo: ([server], store, storage) =>
     reply(async () => {
       const base = normalizeServer(server);
+      if (!base) throw new Refusal("Enter your server’s address.");
       const { body } = await auth<AuthCapabilities>(
         store,
         "capabilities",

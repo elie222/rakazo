@@ -18,7 +18,7 @@ import { openThread, rememberViewer, threadTarget, viewer } from "./thread-store
 
 type Thread = Result<"thread">;
 
-let sends = 0;
+let composers = 0;
 
 /** `Live.status` once the snapshot is read and the stream can open. */
 const READY_TO_OPEN = -1;
@@ -72,6 +72,7 @@ export const threadSources: Pick<
   Sources,
   | "thread"
   | "threadLive"
+  | "composerIdentity"
   | "sendMessage"
   | "loadOlder"
   | "markRead"
@@ -145,12 +146,15 @@ export const threadSources: Pick<
   keptPictures: ([kind, id, artifactIds], store, storage) =>
     keepPictures(store, storage, kind, id, artifactIds),
 
+  composerIdentity: () => {
+    composers += 1;
+    return { id: `${Date.now().toString(36)}-${composers}-${Math.random().toString(36).slice(2)}` };
+  },
+
   // The files are saved first, each as an artifact of the chat, and the message names them.
-  sendMessage: ([kind, id, text, paths, names, types], store, storage) =>
+  sendMessage: ([kind, id, text, paths, names, types, clientNonce], store, storage) =>
     reply(async () => {
       const thread = openThread(kind, id);
-      sends += 1;
-      const clientNonce = `${Date.now().toString(36)}-${sends}-${Math.random().toString(36).slice(2)}`;
       const artifactIds: string[] = [];
       for (const [at, path] of paths.entries()) {
         const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };

@@ -74,9 +74,13 @@ component App
     send signedOut = signOut()
   action afterSignOut
     sessionEpoch = sessionEpoch + 1
+  task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
+    change(returnedToSignIn)
+  action returnedToSignIn
+    picked = ""
     if settingsWindow
       close()
-    else
+    else if top(nav).name != "inbox"
       nav = go(nav, "/")
   action chooseScheme(s: string)
     scheme = s
@@ -98,7 +102,12 @@ component App
 
   // The stream ended: ask for it again, which re-reads the list when it opens.
   task reconnect when session.signedIn and signals.ended and not pending(signals) key=attempt
-    after(2000, again)
+    after(2000, reopenSignals)
+  action reopenSignals
+    if signals.status == 401
+      refresh session
+      refresh inbox
+    again()
   action again
     attempt = attempt + 1
 
@@ -180,7 +189,7 @@ component App
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             openBot=openBotSettings(e.params.id))
-        if e.name == "newBot"
+        if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, back=goBack)
         if e.name == "settings" and session.signedIn

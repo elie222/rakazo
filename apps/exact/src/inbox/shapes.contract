@@ -16,4 +16,5 @@ shape Inbox
 shape Signals
   seq: number
   ended: bool
+  status: number
   integrations: number

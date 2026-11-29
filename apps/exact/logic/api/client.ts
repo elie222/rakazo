@@ -1,5 +1,5 @@
 import type { RpcInput, RpcOutput, RpcPath } from "@rakazo/contracts";
-import { normalizeServerUrl } from "@rakazo/contracts/network-host";
+import { isLoopbackAddress, normalizeServerUrl } from "@rakazo/contracts/network-host";
 import type { Store } from "../../app.contract.d.ts";
 
 /** Names kept in the platform's secret store; each needs a `secret.keep` grant. */
@@ -29,9 +29,15 @@ export function serverBase(store: Store): string {
   return store.get(KEPT.server) ?? DEFAULT_SERVER;
 }
 
-/** An origin with no path, or "" when the text is not an http(s) address. */
+/** Require an origin the app's network grants can reach. */
 export function normalizeServer(text: string): string {
-  return normalizeServerUrl(text) ?? "";
+  const base = normalizeServerUrl(text);
+  if (!base) return "";
+  const { protocol, hostname } = new URL(base);
+  if (protocol === "http:" && hostname !== "localhost" && !isLoopbackAddress(hostname)) {
+    throw new Refusal("Use HTTPS for a server outside this device.");
+  }
+  return base;
 }
 
 export function isUnauthorized(error: unknown): boolean {
@@ -170,18 +176,23 @@ export function rpcStream<Path extends RpcPath, Value>(
     headers: { ...requestHeaders(store, {}), accept: "text/event-stream" },
     body: JSON.stringify({ json: input ?? {} }),
     exactStream: (event) => {
-      if (event.type === "error") {
-        handlers.onEnd({ status: Number(event.status ?? 0), message: String(event.message ?? "") });
-      } else if (typeof event.data === "string" && event.data) {
-        let frame: { json?: Record<string, unknown> } | null = null;
+      let json: Record<string, unknown> | undefined;
+      if (typeof event.data === "string" && event.data) {
         try {
-          frame = JSON.parse(event.data) as { json?: Record<string, unknown> };
+          json = (JSON.parse(event.data) as { json?: Record<string, unknown> })?.json;
         } catch {
           // A frame that is not JSON carries nothing to apply.
         }
-        const json = frame?.json;
-        if (json && typeof json.type === "string" && json.type !== "heartbeat")
-          handlers.onEvent(json);
+      }
+      if (event.type === "error") {
+        // A refused HTTP request supplies its status on the event; an oRPC error after the stream
+        // opens carries it inside the payload instead.
+        handlers.onEnd({
+          status: Number(event.status || json?.status || 0),
+          message: String(event.message ?? json?.message ?? ""),
+        });
+      } else if (json && typeof json.type === "string" && json.type !== "heartbeat") {
+        handlers.onEvent(json);
       }
       return handlers.value();
     },

@@ -8,6 +8,9 @@ shape Live
   connected: bool
   status: number
 
+shape ComposerIdentity
+  id: string
+
 // One choice of a question or approval. `letter` is "" for an approval's plain buttons.
 shape RowOption
   id: string
