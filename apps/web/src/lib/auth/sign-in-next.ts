@@ -1,3 +1,4 @@
+import { BOT_MCP_CONSENT_PATH, COMPUTER_SIGN_IN_CALLBACK_PATH } from "@rakazo/contracts";
 import { isBotChatRouteId } from "@rakazo/core";
 
 export const MCP_OAUTH_CALLBACK_PATH = "/mcp/oauth/callback";
@@ -21,6 +22,10 @@ function isPlansDestination(next: string) {
   return next.startsWith("/app?") && new URLSearchParams(next.slice("/app?".length)).has("plans");
 }
 
+function isMcpConsentDestination(next: string) {
+  return next.startsWith(`${BOT_MCP_CONSENT_PATH}?`);
+}
+
 /** The page sign-in or sign-up may return to; anything else is ignored, so `next` can't redirect off the app. */
 export function signInNext(next: string | null): string | null {
   if (!next) return null;
@@ -34,8 +39,10 @@ export function signInNext(next: string | null): string | null {
     // The agent-import email opens the import.
     next === "/app?import" ||
     isPlansDestination(next) ||
+    isMcpConsentDestination(next) ||
     next.startsWith(`${MCP_OAUTH_CALLBACK_PATH}?`) ||
     next.startsWith(`${SLACK_INSTALL_CALLBACK_PATH}?`) ||
+    next.startsWith(`${COMPUTER_SIGN_IN_CALLBACK_PATH}?`) ||
     INVITE_PATH.test(next) ||
     (next.startsWith(BOT_CHAT_PREFIX) && isBotChatRouteId(next.slice(BOT_CHAT_PREFIX.length))) ||
     PAGE_REVIEW_PATH.test(next) ||
@@ -48,7 +55,7 @@ export function signInNext(next: string | null): string | null {
 
 /** Where a new account starts, carrying a selected plan into onboarding. */
 export function newAccountDestination(next: string | null): string {
-  if (next && INVITE_PATH.test(next)) return next;
+  if (next && (INVITE_PATH.test(next) || isMcpConsentDestination(next))) return next;
   return next && isPlansDestination(next)
     ? `/onboarding${next.slice("/app".length)}`
     : "/onboarding";

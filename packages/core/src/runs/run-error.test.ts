@@ -150,6 +150,11 @@ describe("normalizeRunError", () => {
       "Your model provider took too long to respond. Try again.",
     ],
     [
+      // The gateway answered; only its own upstream never took the connection.
+      '504: {"error":{"message":"Upstream connection failed (UND_ERR_CONNECT_TIMEOUT)"}}',
+      "Your model provider took too long to respond. Try again.",
+    ],
+    [
       '403: {"message":"This model requires you to upgrade to a paid plan"}',
       "Your model provider denied access to this model.",
     ],
@@ -298,6 +303,8 @@ describe("normalizeRunError", () => {
       "connect ENETUNREACH 10.0.0.5:8000",
       "getaddrinfo EAI_AGAIN vllm",
       "Connection refused",
+      // The server never accepted the connection, so it was not slow to answer.
+      "Request timed out.: Connect Timeout Error (attempted address: 192.168.1.20:8000, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)",
     ])("says an unreachable provider %s should be checked", (details) => {
       expect(classify(details)).toEqual({
         summary: "Your model provider couldn't be reached. Check that it's running.",

@@ -56,7 +56,6 @@ export const BUILTIN_TOOL_NAMES = [
   "delete_shared_memory",
   "web_search",
   "web_fetch",
-  "service_search",
   "service_call",
   "cloud_agent_launch",
   "cloud_agent_status",
@@ -123,6 +122,7 @@ export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);
 export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 
 const builtinToolNameSet: ReadonlySet<string> = new Set(BUILTIN_TOOL_NAMES);
+const RETIRED_SERVICE_SEARCH = "service_search";
 
 /**
  * Names an earlier release saved for tools that are now one. They still arrive in stored settings
@@ -147,11 +147,15 @@ export function isBuiltinToolName(name: string): name is BuiltinToolName {
 }
 
 export function disabledBuiltinToolSet(names: readonly string[] | undefined): Set<string> {
-  return new Set(
-    (names ?? [])
-      .map((name) => canonicalBuiltinToolName(name.trim()))
-      .filter((name) => isBuiltinToolName(name)),
-  );
+  const disabled = new Set<string>();
+  if (!names) return disabled;
+  for (const raw of names) {
+    const name = canonicalBuiltinToolName(raw.trim());
+    // Keep the old paid discovery opt-out through the remaining paid tool's setting.
+    if (name === RETIRED_SERVICE_SEARCH) disabled.add("service_call");
+    else if (isBuiltinToolName(name)) disabled.add(name);
+  }
+  return disabled;
 }
 
 export const DisabledBuiltinToolsSchema = z.preprocess(
@@ -163,9 +167,10 @@ export const DisabledBuiltinToolsSchema = z.preprocess(
       : value,
   z
     .array(z.string().trim().min(1).max(64))
+    .max(BUILTIN_TOOL_NAMES.length + 1)
     .superRefine((names, ctx) => {
       names.forEach((name, index) => {
-        if (!isBuiltinToolName(name)) {
+        if (name !== RETIRED_SERVICE_SEARCH && !isBuiltinToolName(name)) {
           ctx.addIssue({
             code: "custom",
             message: `Unknown built-in tool: ${name}`,
@@ -174,8 +179,5 @@ export const DisabledBuiltinToolsSchema = z.preprocess(
         }
       });
     })
-    .transform((names) => [...new Set(names)])
-    .refine((names) => names.length <= BUILTIN_TOOL_NAMES.length, {
-      message: "Too many disabled built-in tools.",
-    }),
+    .transform((names) => [...disabledBuiltinToolSet(names)]),
 );

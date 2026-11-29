@@ -18,8 +18,11 @@ describe("merged built-in tool names", () => {
       "skill_manage",
     ]);
     expect(DisabledBuiltinToolsSchema.safeParse(["toString"]).success).toBe(false);
-    expect(
-      DisabledBuiltinToolsSchema.parse([...BUILTIN_TOOL_NAMES, ...BUILTIN_TOOL_NAMES]),
-    ).toHaveLength(BUILTIN_TOOL_NAMES.length);
+    expect(DisabledBuiltinToolsSchema.parse(["skill_manage", "skill_manage"])).toEqual([
+      "skill_manage",
+    ]);
+    expect(DisabledBuiltinToolsSchema.parse([...BUILTIN_TOOL_NAMES])).toHaveLength(
+      BUILTIN_TOOL_NAMES.length,
+    );
   });
 });
