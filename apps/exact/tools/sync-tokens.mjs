@@ -87,6 +87,19 @@ ${lengths("row", rowHeight).join("\n")}
 ${lengths("radius", radius).join("\n")}
 `,
 );
+// The manifest's launch-screen and web background is the page colour: light at the top level,
+// dark under `color_scheme_dark`. Only those two values are rewritten, so the file keeps its form.
+const manifestText = readFileSync(resolve(app, "app.json"), "utf8");
+const dark = manifestText.indexOf('"color_scheme_dark"');
+const background = /("background_color":\s*")#[0-9a-fA-F]{6}(")/;
+const lightPart = manifestText
+  .slice(0, dark)
+  .replace(background, `$1${lightTokens.background.toLowerCase()}$2`);
+const darkPart = manifestText
+  .slice(dark)
+  .replace(background, `$1${darkTokens.background.toLowerCase()}$2`);
+generate("app.json", lightPart + darkPart);
+
 if (stale.length) {
   console.error(
     `${stale.join(" and ")} differ from @rakazo/ui-tokens: run \`bun run tokens\` in apps/exact`,
