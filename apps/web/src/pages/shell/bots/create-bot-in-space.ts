@@ -1,7 +1,9 @@
 import type { Bot, Space } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { rpcForSpace } from "../../../lib/query/rpc";
 import type { CreateBotDialogInput } from "./create-bot-dialog";
+import { rememberFocusPrompt } from "./pending-focus-prompt";
 
 /** Creates a bot in the chosen space, then opens it without mixing two spaces' state. */
 export async function createBotInSpace(
@@ -24,12 +26,15 @@ export async function createBotInSpace(
   const bot = await client.bots.create({ ...createInput, notifyOnFinish: true });
   deps.closeDialog();
   if (otherSpace) {
-    const first = (deps.spaces.find((space) => space.id === targetSpaceId)?.bots.length ?? 0) === 0;
-    await deps.startFocusPrompt(bot.id, first, rpcForSpace(targetSpaceId!));
+    const bots = deps.spaces.find((space) => space.id === targetSpaceId)?.bots ?? [];
+    rememberFocusPrompt(
+      bot.id,
+      bots.every((entry) => entry.status === "archived"),
+    );
     deps.openSpaceChat(targetSpaceId!, `/app/${bot.id}`);
     return;
   }
   deps.openCreatedBot(bot);
   await deps.startFocusPrompt(bot.id, deps.firstBot);
-  await deps.refreshBots();
+  await bestEffort("refresh bots after creating one", deps.refreshBots());
 }

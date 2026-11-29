@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet, Space } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import {
+  chooseSpaceId,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
@@ -62,11 +63,7 @@ export function CreateBotDialog({
   );
   useEffect(() => {
     if (spaces.length === 0) return;
-    setSpaceId((current) =>
-      spaces.some((space) => space.id === current)
-        ? current
-        : (spaces.find((space) => space.id === currentSpaceId)?.id ?? spaces[0]!.id),
-    );
+    setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
   }, [spaces, currentSpaceId]);
   const [look, setLook] = useState(newBotLook);
   const identity = newBotPreviewIdentity(avatarSet, look);

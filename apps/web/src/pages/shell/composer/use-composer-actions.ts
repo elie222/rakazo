@@ -50,6 +50,7 @@ import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
+import { clearFocusPrompt, peekFocusPrompt } from "../bots/pending-focus-prompt";
 import type { PendingAttachment } from "../chat/chat-shared";
 import type { useShellNavigation } from "../use-shell-navigation";
 
@@ -268,6 +269,13 @@ export function useComposerActions({
     if (focusPromptBotIdRef.current && focusPromptBotIdRef.current !== activeId) {
       cancelFocusPrompt();
     }
+  }, [activeId]);
+
+  useEffect(() => {
+    const pending = peekFocusPrompt();
+    if (!pending || pending.botId !== activeId) return;
+    clearFocusPrompt();
+    void startFocusPrompt(pending.botId, pending.immediate);
   }, [activeId]);
 
   useEffect(() => () => cancelFocusPrompt(), []);

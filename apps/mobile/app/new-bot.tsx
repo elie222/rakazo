@@ -3,6 +3,7 @@ import type { BotAvatarSet } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   botLookState,
+  chooseSpaceId,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
@@ -46,12 +47,7 @@ export default function NewBot() {
   useEffect(() => {
     const available = spacesRead.data?.spaces ?? [];
     if (available.length === 0) return;
-    setSpaceId((current) =>
-      available.some((space) => space.id === current)
-        ? current
-        : (available.find((space) => space.id === spacesRead.data?.current.id)?.id ??
-          available[0]!.id),
-    );
+    setSpaceId((current) => chooseSpaceId(current, available, spacesRead.data?.current.id));
   }, [spacesRead.data]);
   const [name, setName] = useState("");
   const [look, setLook] = useState(newBotLook);
