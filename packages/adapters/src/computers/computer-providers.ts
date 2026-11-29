@@ -23,12 +23,12 @@ import type { ComputerProviderDefinition } from "./computer-provider-descriptor.
 export const computerProviders = {
   none: noneComputer,
   docker: dockerComputer,
+  boat: boatComputer,
   wuying: wuyingComputer,
   e2b: e2bComputer,
   novita: novitaComputer,
   daytona: daytonaComputer,
   createos: createosComputer,
-  boat: boatComputer,
   boxd: boxdComputer,
   instabox: instaboxComputer,
   railway: railwayComputer,
