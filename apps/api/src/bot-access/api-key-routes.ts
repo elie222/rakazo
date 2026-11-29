@@ -1,3 +1,4 @@
+import { answerMcpConsent } from "@rakazo/auth/mcp-oauth";
 import type { ApiKey } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
@@ -28,6 +29,11 @@ function apiKeyDto(row: {
 export function apiKeysRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
   return {
+    mcpConsent: authed.mcpConsent.handler(async ({ context, input }) => {
+      if (!context.browserSessionCookie)
+        throw new ClientError("UNAUTHORIZED", "MCP consent requires a browser sign-in");
+      return answerMcpConsent(deps.auth, context.browserSessionCookie, input);
+    }),
     apiKeys: {
       list: authed.apiKeys.list.handler(async ({ context }) => {
         const rows = await deps.prisma.apiKey.findMany({

@@ -159,6 +159,9 @@ CREATE UNIQUE INDEX "oauthClient_clientId_key" ON "oauthClient"("clientId");
 -- CreateIndex
 CREATE INDEX "oauthClient_userId_idx" ON "oauthClient"("userId");
 
+-- Index the registration age used to prune abandoned anonymous clients.
+CREATE INDEX "oauthClient_createdAt_idx" ON "oauthClient"("createdAt");
+
 -- CreateIndex
 CREATE UNIQUE INDEX "oauthResource_identifier_key" ON "oauthResource"("identifier");
 

@@ -364,6 +364,7 @@ model OauthClient {
   metadata Json?
 
   @@index([userId])
+  @@index([createdAt])
   @@map("oauthClient")
 }
 

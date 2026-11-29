@@ -3,10 +3,12 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
 import { BOT_MCP_CONSENT_PATH, BOT_MCP_PATH } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { BetterAuthPlugin } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import {
   createDpopReplayStore,
   requestToResourceInput,
@@ -69,7 +71,10 @@ export function mcpOAuthConfig(webOrigin: string, authOrigin: string) {
 
 type McpOAuthConfig = NonNullable<ReturnType<typeof mcpOAuthConfig>>;
 
-export function mcpOAuthPlugins({ resource, issuer, consentPage }: McpOAuthConfig) {
+export function mcpOAuthPlugins(
+  { resource, issuer, consentPage }: McpOAuthConfig,
+  prisma: PrismaClient,
+) {
   return [
     mcpProtocolOnly,
     jwt({ jwt: { issuer }, disableSettingJwtHeader: true }),
@@ -84,10 +89,36 @@ export function mcpOAuthPlugins({ resource, issuer, consentPage }: McpOAuthConfi
       refreshTokenReuseInterval: 0,
       allowDynamicClientRegistration: true,
       allowUnauthenticatedClientRegistration: true,
+      rateLimit: { register: { window: 15 * 60, max: 15 } },
       clientRegistrationDefaultApplicationType: "infer",
       storeTokens: "hashed",
     }),
     cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+    {
+      id: "mcp-client-retention",
+      hooks: {
+        after: [
+          {
+            matcher: ({ path }) => path === "/oauth2/register",
+            handler: createAuthMiddleware(async ({ context }) => {
+              if (isAPIError(context.returned)) return;
+              await bestEffort(
+                "prune abandoned MCP client registrations",
+                prisma.oauthClient.deleteMany({
+                  where: {
+                    createdAt: { lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+                    userId: null,
+                    clientDiscoveryId: null,
+                    oauthConsents: { none: {} },
+                  },
+                  limit: 100,
+                }),
+              );
+            }),
+          },
+        ],
+      },
+    } satisfies BetterAuthPlugin,
   ] as const;
 }
 
@@ -126,9 +157,10 @@ export function mcpOAuthAccess(
     if (!userId || typeof clientId !== "string" || typeof sessionId !== "string" || !exp) {
       throw denied();
     }
+    // Expiry is checked as the request starts. An open tool call keeps checking the grant and
+    // session so a normal token refresh cannot turn a completed send into a request to retry it.
     const readActiveUser = () =>
       runAsSystem("verify MCP authorization", async () => {
-        if (Date.now() >= exp * 1000) return null;
         const session = await prisma.session.findFirst({
           where: {
             id: sessionId,
@@ -163,9 +195,29 @@ export function mcpOAuthAccess(
   return {
     authenticate: (request: Request) =>
       runAsSystem("authenticate MCP request", () => verify(request)),
-    challenge: (request: Request, error: unknown = denied()) =>
+    challenge: (request: Request, error: unknown) =>
       createResourceServerChallenge(error, resource, { challengeScopes: [MCP_SCOPE], request }),
   };
 }
 
 export type McpOAuthAccess = ReturnType<typeof mcpOAuthAccess>;
+
+export async function answerMcpConsent(
+  auth: Auth,
+  cookie: string,
+  input: { accept: boolean; query: string },
+) {
+  if (!auth.api.oauth2Consent) throw new ClientError("NOT_FOUND", "MCP sign-in is unavailable");
+  try {
+    return await runAsSystem("answer MCP OAuth consent", () =>
+      auth.api.oauth2Consent({
+        body: { accept: input.accept, oauth_query: input.query },
+        headers: new Headers({ cookie, accept: "application/json" }),
+      }),
+    );
+  } catch (error) {
+    if (isAPIError(error) && error.statusCode >= 400 && error.statusCode < 500)
+      throw new ClientError("BAD_REQUEST", "Could not continue MCP authorization");
+    throw error;
+  }
+}

@@ -106,8 +106,8 @@ export function mountMcpRoute(app: Hono, access: BotAccess, oauth?: McpOAuthAcce
     try {
       caller = useOAuth ? await oauth.authenticate(c.req.raw) : await access.authenticate(headers);
     } catch (error) {
-      const challenge = oauth?.challenge(c.req.raw, useOAuth ? error : undefined);
-      if (useOAuth && challenge) {
+      const challenge = useOAuth ? oauth.challenge(c.req.raw, error) : undefined;
+      if (challenge) {
         return c.json(
           { jsonrpc: "2.0", error: { code: -32001, message: challenge.message }, id: null },
           challenge.statusCode as 401 | 403,
@@ -116,14 +116,11 @@ export function mountMcpRoute(app: Hono, access: BotAccess, oauth?: McpOAuthAcce
       }
       const failure = publicApiFailure(error);
       if (!failure) throw error;
-      const wwwAuthenticate = new Headers(challenge?.headers).get("www-authenticate");
       return c.json(
         { jsonrpc: "2.0", error: { code: -32001, message: failure.message }, id: null },
         failure.status as 401,
         {
-          ...(failure.status === 401
-            ? { "www-authenticate": wwwAuthenticate ?? 'Bearer realm="rakazo"' }
-            : {}),
+          ...(failure.status === 401 ? { "www-authenticate": 'Bearer realm="rakazo"' } : {}),
           ...(failure.retryAfterSeconds
             ? { "retry-after": String(failure.retryAfterSeconds) }
             : {}),

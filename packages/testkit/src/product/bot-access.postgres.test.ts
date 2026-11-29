@@ -55,7 +55,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
         headers: { "content-type": "application/json", cookie, origin },
         body: JSON.stringify({ password }),
       });
-    return { call, createBot, confirm, cookie };
+    return { call, createBot, confirm };
   }
 
   const api = (route: string, init: RequestInit = {}, bearer = key.key) =>
@@ -164,6 +164,12 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     expect(JSON.stringify(await response.json())).toContain(botId);
   });
 
+  it("keeps the API key challenge when an explicit MCP key is invalid", async () => {
+    const response = await mcp("rkz_invalid_fixture_key");
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="rakazo"');
+  });
+
   it("authorizes an MCP client with PKCE and restricts its token to MCP", async () => {
     const unauthorized = await mcp();
     expect(unauthorized.status).toBe(401);
@@ -207,18 +213,12 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     expect(authorize.status).toBe(302);
     const consent = new URL(authorize.headers.get("location")!);
     expect(consent.pathname).toBe("/mcp/connect");
-    const approved = await handles.app.request(`${origin}/api/auth/oauth2/consent`, {
-      method: "POST",
-      headers: {
-        origin,
-        cookie: owner.cookie,
-        accept: "application/json",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ accept: true, oauth_query: consent.search.slice(1) }),
+    const approved = await owner.call("mcpConsent", {
+      accept: true,
+      query: consent.search.slice(1),
     });
     expect(approved.status).toBe(200);
-    const callback = new URL(((await approved.json()) as { url: string }).url);
+    const callback = new URL((approved.body as { url: string }).url);
     expect(callback.origin + callback.pathname).toBe(redirectUri);
     expect(callback.searchParams.get("state")).toBe("test-state");
     const code = callback.searchParams.get("code");
@@ -261,5 +261,26 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
       }),
     });
     expect(response.status).toBe(400);
+  });
+
+  it("prunes abandoned anonymous client registrations when a new client registers", async () => {
+    const abandoned = await handles.prisma.oauthClient.create({
+      data: {
+        id: "abandoned-mcp-client",
+        clientId: "abandoned-mcp-client-id",
+        createdAt: new Date(0),
+        redirectUris: ["https://client.example.test/callback"],
+      },
+    });
+    const response = await handles.app.request(`${origin}/api/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        redirect_uris: ["https://client.example.test/callback"],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+    expect(response.status).toBe(201);
+    expect(await handles.prisma.oauthClient.findUnique({ where: { id: abandoned.id } })).toBeNull();
   });
 });
