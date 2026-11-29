@@ -26,7 +26,7 @@ component Message
         else if row.kind == "mine"
           // Your messages wear the bot's colour, as its avatar does. The inset is the text's margin:
           // padding on a box that shrinks to its text is taken out of the text's width on iOS.
-          column align-self="flex-end" margin="3px 0" border-radius=18 max-width="80%"
+          column align-self="flex-end" margin="3px 0" border-radius="radius.bubble" max-width="80%"
             background-color=(bubble == "" ? "chat-user" : bubble)
             text row.text margin="8px 14px" white-space="pre-wrap" overflow-wrap="break-word"
               color="chat-user-foreground" user-select="text" testId=`message-${row.id}`
@@ -49,13 +49,13 @@ component Message
         else if row.kind == "file"
           FileRow(row=row)
         else if row.kind == "working"
-          row gap=8 align-items="center" align-self="flex-start" margin="3px 0" padding="8px 14px" border-radius=18
+          row gap=8 align-items="center" align-self="flex-start" margin="3px 0" padding="8px 14px" border-radius="radius.bubble"
             background-color="card" testId="working"
             progress aria-label="Working"
             if row.text != ""
               text row.text font="-exact-subheadline" color="muted-foreground"
         else if row.kind == "bot"
-          column align-self="flex-start" margin="3px 0" border-radius=18 max-width="85%" background-color="card"
+          column align-self="flex-start" margin="3px 0" border-radius="radius.bubble" max-width="85%" background-color="card"
             text row.text markup="markdown" margin="8px 14px" overflow-wrap="break-word" color="card-foreground"
               user-select="text"
               testId=`message-${row.id}`

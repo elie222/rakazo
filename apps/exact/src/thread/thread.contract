@@ -156,10 +156,10 @@ component ThreadPane
           aria-hidden="true"
         row position="absolute" top=0 left=0 right=0 height="env(titlebar-area-height, 52px)" align-items="center"
           justify-content="center" pointer-events="none" z-index=1
-          row border-radius=17 backgroundMaterial="glass" pointer-events="auto" box-shadow="0 0 0 1px border"
+          row border-radius="radius.full" backgroundMaterial="glass" pointer-events="auto" box-shadow="0 0 0 1px border"
             if kind == "bot"
               link href=path("botSettings", id) display="flex" align-items="center" gap=7 padding="5px 14px 5px 7px"
-                border-radius=17 text-decoration="none" color="foreground" aria-label=`${chat.name} settings`
+                border-radius="radius.full" text-decoration="none" color="foreground" aria-label=`${chat.name} settings`
                 testId="open-bot-settings"
                 ChatAvatar(chat=chat, size=24)
                 text chat.name font-weight=500 testId="thread-title"
@@ -182,24 +182,24 @@ component ThreadPane
         Refusal(message=sendError, testId="send-error")
       column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px")
         // One rounded field of glass over the chat, which a window outlines with a hairline.
-        column width="100%" box-sizing="border-box" max-width="60rem" border-radius=22
+        column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
           backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") testId="composer-bar"
           if attachedPaths.length > 0
             row gap=6 flex-wrap="wrap" padding="10px 12px 0"
               for p, i in attachedPaths key=p
-                row align-items="center" gap=6 padding="4px 4px 4px 10px" border-radius=10 max-width="100%"
+                row align-items="center" gap=6 padding="4px 4px 4px 10px" border-radius="radius.inset" max-width="100%"
                   background-color="secondary" testId=`attached-${i}`
                   image "symbol:document" font="-exact-caption1" color="muted-foreground" aria-hidden="true"
                   text (match attachedNames.at(i) { case some(n) => n, case none => "" }) font="-exact-footnote"
                     font-weight=500 line-clamp=1 min-width=0 testId=`attached-name-${i}`
-                  button press=detach(p) disabled=pending(sent) appearance="none" width=22 height=22 border-radius=11 flex-shrink=0
+                  button press=detach(p) disabled=pending(sent) appearance="none" width=22 height=22 border-radius="radius.full" flex-shrink=0
                     display="flex" align-items="center" justify-content="center" background-color="transparent"
                     color="muted-foreground" aria-label="Remove" testId=`detach-${i}`
                     image "symbol:close" font="-exact-caption2"
           row align-items="flex-end" padding="0 6px"
             column padding="6px 0"
               button press=attach disabled=(pending(sent) or attachedPaths.length >= 4) appearance="none" width=30 height=30
-                border-radius=15 flex-shrink=0 display="flex" align-items="center" justify-content="center"
+                border-radius="radius.full" flex-shrink=0 display="flex" align-items="center" justify-content="center"
                 background-color="transparent" border="1px solid border" color="foreground"
                 opacity=(attachedPaths.length >= 4 ? 0.4 : 1) retainFocus=true aria-label="Attach"
                 testId="attach-button"

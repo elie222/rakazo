@@ -1,6 +1,7 @@
 // The way in to the app catalog from the chat list, with the apps already connected.
 use Apps from "./shapes.contract"
 use AppMarkStack from "./app-icon.contract"
+use PlugIcon from "../ui/icons.contract"
 
 component AppsEntry
   props
@@ -16,7 +17,7 @@ component AppsEntry
   view
     if compact
       row flex-shrink=0 justify-content="flex-end" padding="8px 16px"
-        button press=open appearance="none" min-width=44 height=44 border-radius=22 padding="0 12px"
+        button press=open appearance="none" min-width="control.touch" height="control.touch" border-radius="radius.full" padding="0 12px"
           display="flex" align-items="center" justify-content="center" backgroundMaterial="glass"
           box-shadow="0 0 0 1px border" color="foreground" aria-label="Connect apps" testId="connect-apps"
           if marks.length == 0
@@ -26,7 +27,7 @@ component AppsEntry
               AppMarkStack(marks=marks, size=26)
     else
       row flex-shrink=0 padding="0 12px 0 8px"
-        button press=open appearance="none" flex=1 min-width=0 min-height="2.75rem" border-radius="1.375rem" padding="0 12px"
+        button press=open appearance="none" flex=1 min-width=0 min-height="2.75rem" border-radius="radius.full" padding="0 12px"
           display="flex" align-items="center" gap=8 background-color="sidebar-accent" box-shadow="0 0 0 1px border"
           color="foreground" testId="connect-apps"
           :active
@@ -36,12 +37,3 @@ component AppsEntry
             font-weight=500
           AppMarkStack(marks=marks, size=20)
 
-// The plug the other clients mark this entry with; the platform's symbols have none.
-component PlugIcon
-  props
-    size: number
-    ink: string
-  view
-    svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
-      path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" fill="none" stroke=ink
-        stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
