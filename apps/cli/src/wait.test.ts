@@ -1,0 +1,31 @@
+import type { PublicTask } from "@rakazo/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { waitFor } from "./wait.js";
+
+const working = { id: "task_1", status: "working", updated_at: "1" } as PublicTask;
+const completed = { ...working, status: "completed", updated_at: "2" } as PublicTask;
+
+/** A server that refuses the first `drops` connections. */
+function restarting(drops: number) {
+  let calls = 0;
+  return {
+    async *followTask() {
+      calls += 1;
+      if (calls <= drops) throw new TypeError("fetch failed");
+      yield completed;
+    },
+  };
+}
+
+describe("waitFor", () => {
+  it("waits longer after each refused connection and follows the task to its end", async () => {
+    const delay = vi.fn(async () => {});
+    await expect(waitFor(restarting(5), working, delay)).resolves.toBe(completed);
+    expect(delay.mock.calls).toEqual([[1_000], [2_000], [4_000], [8_000], [16_000]]);
+  });
+
+  it("gives up when the server stays unreachable", async () => {
+    const delay = vi.fn(async () => {});
+    await expect(waitFor(restarting(6), working, delay)).rejects.toThrow("Lost the connection");
+  });
+});

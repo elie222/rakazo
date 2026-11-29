@@ -291,10 +291,11 @@ export async function generateMediaFromTool(options: {
                   role: video ? "video" : "image",
                   provider: provider.id,
                   model: options.source.model,
-                  // A response that says nothing of cost is counted at the model's saved price.
                   costMicros:
                     output.output.costMicros ??
-                    provider.prices[video ? "videoMicros" : "imageMicros"],
+                    (provider.pricesListed?.[video ? "video" : "image"]
+                      ? provider.prices[video ? "videoMicros" : "imageMicros"]
+                      : undefined),
                   estimated: output.output.costMicros === undefined,
                 },
               }

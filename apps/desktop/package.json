@@ -39,6 +39,14 @@
   },
   "build": {
     "appId": "dev.rakazo.desktop",
+    "protocols": [
+      {
+        "name": "Rakazo",
+        "schemes": [
+          "rakazo"
+        ]
+      }
+    ],
     "directories": {
       "output": "out",
       "buildResources": "assets"
@@ -51,6 +59,10 @@
       {
         "from": "../web/dist",
         "to": "web"
+      },
+      {
+        "from": "assets/app-icons",
+        "to": "app-icons"
       },
       {
         "from": "../../infra/compose/docker-compose.images.yml",
