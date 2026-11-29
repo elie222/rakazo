@@ -9,6 +9,7 @@ import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { humanizeToolName } from "../messages/events.js";
+import { HTTP_LINK, productLinks } from "./show-products-links.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
   "computer_observe",
@@ -413,8 +414,6 @@ export function lastingWriteKind(input: {
   return undefined;
 }
 
-/** What open_path opens as a page rather than a workspace file, as its handler decides. */
-const HTTP_LINK = /^https?:\/\//i;
 /** Page actions that put text or files the bot chose into the page. */
 const PAGE_TYPING_KINDS = new Set(["fill", "type", "upload"]);
 
@@ -426,24 +425,13 @@ function actionsOf(args: Record<string, unknown>): Record<string, unknown>[] {
     : [];
 }
 
-/** The http(s) addresses a show_products call writes into its photos and links. */
-function productLinks(args: Record<string, unknown>): string[] {
-  const items = Array.isArray(args.items) ? args.items : [];
-  return items
-    .flatMap((item: Record<string, unknown> | null) => [
-      item?.href,
-      ...(Array.isArray(item?.images) ? item.images : []),
-    ])
-    .filter((link): link is string => typeof link === "string" && HTTP_LINK.test(link.trim()));
-}
-
 /**
  * Whether a call on the bot's own computer could send something off it, and so goes to the approval
  * model in Auto once outside text entered the run (see isRunTainted): a shell command, which can
  * reach anything; a page opened, or typed or uploaded into, on a site the run was not given
  * (`pageSiteGiven`, see outboundSiteGate); desktop typing or key presses (which can paste), or an
- * app opened with a URI, or products shown with photo or store addresses. Page clicks, pointer moves, scrolling and opening a file or app send
- * nothing the bot chose. Like every taint check it only informs the review; Ask and Never ask treat
+ * app opened with a URI, or products shown with photo or store addresses. Page clicks, pointer
+ * moves, scrolling and opening a file or app send nothing the bot chose. Like every taint check it only informs the review; Ask and Never ask treat
  * the call as they treat any other. The predicates are only checked for calls that could send
  * something.
  */
