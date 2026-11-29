@@ -6,6 +6,7 @@ import { privateFolder } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { antigravityToolRoutingRule } from "./antigravity.prompt.js";
 import {
+  acquireAntigravityProfile,
   antigravityProfileArgs,
   antigravityProfileEnv,
   ensureAntigravityProfileDir,
@@ -81,9 +82,11 @@ export const antigravityAgent: AcpAgentDescriptor = {
       // explicitly provides `DATA_DIR` (e.g. in tests).
       const profileRootEnv = env.DATA_DIR !== undefined ? env : process.env;
       const home = await ensureAntigravityProfileDir(profileId, profileRootEnv);
+      const release = acquireAntigravityProfile(profileId, profileRootEnv);
       return {
         args: antigravityProfileArgs(home),
         env: antigravityProfileEnv(home, env),
+        release,
       };
     }
     const home = botHome();

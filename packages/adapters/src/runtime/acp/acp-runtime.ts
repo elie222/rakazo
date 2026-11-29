@@ -201,6 +201,7 @@ async function runAcpTurn(
   const toolBudget = toolCallBudgetFor(request.runId, 0);
   let connection: AcpConnection | undefined;
   let closeToolServer: (() => Promise<void>) | undefined;
+  let releaseLaunch: (() => void | Promise<void>) | undefined;
   let sessionId: string | undefined;
   let cancelled = false;
   /** The prompt the CLI is still answering, if the turn ends before it does. */
@@ -375,6 +376,7 @@ async function runAcpTurn(
       env: cliEnv(process.env),
       ...(profileId ? { profileId } : {}),
     });
+    releaseLaunch = launch.release;
     signal.throwIfAborted();
     const agent = startAcpAgent(
       descriptor.command,
@@ -688,6 +690,12 @@ async function runAcpTurn(
       connection.stop();
     }
     await closeToolServer?.();
+    if (releaseLaunch) {
+      await bestEffort(
+        "Release the agent CLI's launch resources",
+        Promise.resolve(releaseLaunch()),
+      );
+    }
     // Only once the CLI is gone may the chat's next turn continue its session.
     if (ownsChatSession) releaseSession(key);
     await bestEffort(

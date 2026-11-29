@@ -87,6 +87,9 @@ export function antigravityProfileEnv(
   return isolated;
 }
 
+const activeProfiles = new Map<string, number>();
+const pendingProfileRemovals = new Map<string, NodeJS.ProcessEnv>();
+
 export async function ensureAntigravityProfileDir(
   profileId: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -94,9 +97,39 @@ export async function ensureAntigravityProfileDir(
   const root = antigravityProfilesRoot(env);
   await mkdir(root, { recursive: true, mode: 0o700 });
   const dir = antigravityProfileDir(profileId, env);
+  pendingProfileRemovals.delete(dir);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await mkdir(join(dir, "config"), { recursive: true, mode: 0o700 });
   return dir;
+}
+
+/**
+ * Holds an active lease on an Antigravity profile directory while a CLI process is running so a
+ * concurrent reconnect or disconnect defers deleting the folder until the process exits.
+ */
+export function acquireAntigravityProfile(
+  profileId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): () => Promise<void> {
+  if (!isAntigravityProfileId(profileId)) return async () => {};
+  const dir = antigravityProfileDir(profileId, env);
+  activeProfiles.set(dir, (activeProfiles.get(dir) ?? 0) + 1);
+  let released = false;
+  return async () => {
+    if (released) return;
+    released = true;
+    const remaining = (activeProfiles.get(dir) ?? 1) - 1;
+    if (remaining > 0) {
+      activeProfiles.set(dir, remaining);
+      return;
+    }
+    activeProfiles.delete(dir);
+    const deferredEnv = pendingProfileRemovals.get(dir);
+    if (deferredEnv) {
+      pendingProfileRemovals.delete(dir);
+      await removeAntigravityProfileDir(profileId, deferredEnv);
+    }
+  };
 }
 
 export async function removeAntigravityProfileDir(
@@ -104,7 +137,13 @@ export async function removeAntigravityProfileDir(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   if (!isAntigravityProfileId(profileId)) return;
-  await rm(antigravityProfileDir(profileId, env), { recursive: true, force: true });
+  const dir = antigravityProfileDir(profileId, env);
+  if ((activeProfiles.get(dir) ?? 0) > 0) {
+    pendingProfileRemovals.set(dir, env);
+    return;
+  }
+  pendingProfileRemovals.delete(dir);
+  await rm(dir, { recursive: true, force: true });
 }
 
 export interface AntigravityCatalogModel {

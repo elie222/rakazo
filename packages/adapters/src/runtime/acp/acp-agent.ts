@@ -32,7 +32,12 @@ export interface AcpAgentDescriptor {
     toolServer: string;
     env: Record<string, string>;
     profileId?: string;
-  }): Promise<{ args: string[]; env: Record<string, string> }>;
+  }): Promise<{
+    args: string[];
+    env: Record<string, string>;
+    /** Called after the CLI process has stopped so deferred profile cleanup can run safely. */
+    release?: () => void | Promise<void>;
+  }>;
   /**
    * The `_meta` every session request carries, for a CLI that takes its settings (its own tools
    * off, Rakazo's instructions as its system prompt) per session instead of at launch.

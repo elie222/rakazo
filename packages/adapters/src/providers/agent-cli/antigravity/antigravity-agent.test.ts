@@ -157,9 +157,14 @@ describe("antigravityAgent", () => {
     expect(scrubbedLaunch.env.GEMINI_HOME).toBe(dirB);
     expect(scrubbedLaunch.env.DATA_DIR).toBeUndefined();
 
+    // Deleting a profile while a turn is active must defer removal until the CLI turn releases it.
     await removeAntigravityProfileDir(profileA, env);
+    expect(existsSync(dirA)).toBe(true);
+    await launchA.release?.();
     expect(existsSync(dirA)).toBe(false);
     expect(existsSync(dirB)).toBe(true);
+    await launchB.release?.();
+    await scrubbedLaunch.release?.();
   });
 
   it("rejects non-UUID profile identifiers to prevent path traversal", () => {
