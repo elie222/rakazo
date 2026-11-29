@@ -209,7 +209,12 @@ export function homeStructuredData(input: HomeStructuredDataInput) {
         postalCode: "19713",
         addressCountry: "US",
       },
-      sameAs: [GITHUB_URL, X_URL, DISCORD_URL, "https://www.getinboxzero.com/"],
+      sameAs: [GITHUB_URL, X_URL, DISCORD_URL],
+      parentOrganization: {
+        "@type": "Organization",
+        name: LEGAL_NAME,
+        url: "https://www.getinboxzero.com/",
+      },
     },
     {
       "@type": "WebSite",
