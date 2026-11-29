@@ -361,6 +361,36 @@ describe("serenity SSRF fetch path", () => {
     }
   });
 
+  it("delivers a large private-hostname reply to the caller", async () => {
+    // Larger than undici buffers, so the body is still arriving when the headers are returned.
+    const reply = "x".repeat(1_000_000);
+    const server = createServer((_request, response) => {
+      response.writeHead(200).end(reply);
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const address = server.address();
+    if (address == null || typeof address === "string") {
+      throw new Error("Missing test server address");
+    }
+    const safeFetch = createSerenityPrivateLanFetch(undefined, async () => [
+      { address: "127.0.0.1", family: 4 as const },
+    ]);
+    try {
+      const response = await safeFetch(`http://serenity.example.test:${address.port}/mcp`, {
+        signal: AbortSignal.timeout(2_000),
+      });
+      await expect(response.text()).resolves.toHaveLength(reply.length);
+    } finally {
+      await safeFetch.close();
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+  });
+
   it("releases a large private-hostname rate-limit response before closing its dispatcher", async () => {
     const server = createServer((_request, response) => {
       response.writeHead(429, { "retry-after": "30" });
