@@ -6,7 +6,7 @@ import { relabelVaultItem, resolveLoginFill, storeBotSecret } from "../../secret
 import { fakeDatabase } from "../../secrets/bot-secrets.test-support.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { LOGIN_CODE_FIELD, vaultLoginUseOf } from "../../secrets/vault/vault-card-use.js";
-import { instructionRedactionSecrets } from "../assembly/run-context.js";
+import { instructionDisplaySecrets } from "../assembly/run-context.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval, prepareToolRequest } from "./run-tool-request.js";
 import { taskTools } from "./run-tools-tasks.js";
@@ -111,7 +111,7 @@ describe("prepareToolRequest: instructions credential check", () => {
       "update_bot",
       { ...prepared.args, botId: "bot-1" },
       ctx.secrets,
-      { instructionSecrets: instructionRedactionSecrets(ctx as never) },
+      { instructionSecrets: instructionDisplaySecrets(ctx as never) },
     );
     expect(block).toMatchObject({
       instructionUpdate: { after: "Include a release note in the reply." },
@@ -187,7 +187,7 @@ describe("prepareToolRequest: instructions credential check", () => {
     expect(prepared.fleetSummary?.lines.join("\n")).toContain("release");
     const block = buildApprovalAskBlock("effect-1", prepared.name, prepared.args, ctx.secrets, {
       summary: prepared.fleetSummary,
-      instructionSecrets: instructionRedactionSecrets(ctx as never),
+      instructionSecrets: instructionDisplaySecrets(ctx as never),
     });
     expect(block.kind === "ask" ? block.detail : "").toContain("release");
   });

@@ -255,10 +255,34 @@ it("keeps short command values in instruction text but not in other card fields"
       botId: "[redacted]",
       before: "release old [redacted]",
       after: "release new [redacted]",
-      reason: "release reason",
+      reason: "[redacted] reason",
     },
   });
   expect(block.kind === "ask" ? block.detail : "").toContain("release");
+});
+
+it("redacts long command values in prior instructions as well as command values in reasons", () => {
+  const longCommandValue = "long-command-value-for-release";
+  const block = buildApprovalAskBlock(
+    "effect-1",
+    "update_bot",
+    {
+      botId: "bot-1",
+      previousInstructions: `old ${longCommandValue}`,
+      instructions: "Include a release note",
+      reason: `reason ${longCommandValue}`,
+    },
+    [longCommandValue],
+    { instructionSecrets: [longCommandValue] },
+  );
+
+  expect(block).toMatchObject({
+    instructionUpdate: {
+      before: "old [redacted]",
+      after: "Include a release note",
+      reason: "reason [redacted]",
+    },
+  });
 });
 
 describe("bot management approval cards", () => {

@@ -56,7 +56,7 @@ import { CATALOG_LOAD, CATALOG_SEARCH } from "../../tools/lazy-tool-catalog.js";
 import { watchFromTool } from "../../tools/schedule-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
-  instructionRedactionSecrets,
+  instructionDisplaySecrets,
   isRunTainted,
   nextMutatingEffectOccurrence,
   pauseForApproval,
@@ -811,7 +811,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
         {
           ...card,
           ...(name === "set_child_instructions" || name === "update_bot"
-            ? { instructionSecrets: instructionRedactionSecrets(ctx) }
+            ? { instructionSecrets: instructionDisplaySecrets(ctx) }
             : {}),
         },
       ),

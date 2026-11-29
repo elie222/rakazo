@@ -427,7 +427,7 @@ function refreshRunRedactor(ctx: RunContext) {
 /** Register secrets before a run context exists, preserving their source classification. */
 export function addRunSecretValues(ctx: RunSecretState, values: string[]) {
   for (const value of values) {
-    // Older tests and external callers may still provide only the run's secrets array.
+    // Some legacy run-like fixtures predate these source-classification sets.
     ctx.commandVariableRedactions?.delete(value);
     ctx.shortCommandVariableRedactions?.delete(value);
   }
@@ -482,6 +482,13 @@ export function instructionRedactionSecrets(
   ctx: Pick<RunSecretState, "secrets" | "commandVariableRedactions">,
 ): string[] {
   return ctx.secrets.filter((value) => !ctx.commandVariableRedactions.has(value));
+}
+
+/** Redactions for instruction display, retaining long command values while allowing short words. */
+export function instructionDisplaySecrets(
+  ctx: Pick<RunSecretState, "secrets" | "shortCommandVariableRedactions">,
+): string[] {
+  return ctx.secrets.filter((value) => !ctx.shortCommandVariableRedactions.has(value));
 }
 
 /** What kind of saved credential an instruction change would expose, without returning the value. */

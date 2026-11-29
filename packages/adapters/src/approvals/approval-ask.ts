@@ -67,7 +67,7 @@ export type ApprovalCardOptions = {
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
-  /** Instruction text keeps short command values while other card fields use the full set. */
+  /** Instruction text keeps short command values while still redacting longer saved values. */
   instructionSecrets?: string[];
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
@@ -183,7 +183,7 @@ export function buildApprovalAskBlock(
   if (toolName === "update_bot" && typeof args.previousInstructions === "string") {
     const before = redactSecrets(String(args.previousInstructions ?? ""), instructionSecrets);
     const after = redactSecrets(String(args.instructions ?? ""), instructionSecrets);
-    const reason = redactSecrets(String(args.reason), instructionSecrets);
+    const reason = redactSecrets(String(args.reason), secrets);
     return {
       kind: "ask",
       approvalEffectId: effectId,
