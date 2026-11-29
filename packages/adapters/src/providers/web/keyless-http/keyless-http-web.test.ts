@@ -424,6 +424,18 @@ describe("keyless HTTP image fetch", () => {
         "https://example.test/photo.avif is an image in a format that cannot be read (image/avif).",
     });
   });
+
+  it("says a PDF cannot be read instead of returning its bytes as text", async () => {
+    const result = await webFetchFromTool(
+      serving(new TextEncoder().encode("%PDF-1.7\n1 0 obj\n<< >>\nstream\n"), "application/pdf"),
+      ctx,
+      { url: "https://example.test/report.pdf" },
+      true,
+    );
+    expect(result).toEqual({
+      error: "https://example.test/report.pdf is a PDF, which cannot be read as text.",
+    });
+  });
 });
 
 describe("web tool apply with fake provider", () => {

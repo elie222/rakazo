@@ -8,7 +8,7 @@ import {
   TICKET_STATUSES,
   TICKET_TITLE_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { abortableDelay, isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
+import { abortableDelay, isRetryableError, reconnectDelayMs } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
   Button,
@@ -34,6 +34,7 @@ import { IconTooltip } from "../../components/IconTooltip";
 import { WindowChrome } from "../../components/WindowChrome";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { streamOpenRetryMs } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -89,6 +90,7 @@ export function BoardPage() {
       }
     }
     const stopped = new AbortController();
+    let openFailures = 0;
     void (async () => {
       while (active) {
         const controller = new AbortController();
@@ -117,10 +119,10 @@ export function BoardPage() {
           controller.abort();
         }
         if (!active || !isRetryableError(failure)) return;
-        await abortableDelay(
-          opened ? reconnectDelayMs(failure) : retryDelayMs(failure, 1_000),
-          stopped.signal,
-        );
+        // Opens back off while they keep failing; an open stream starts the count over.
+        const wait = opened ? reconnectDelayMs(failure) : streamOpenRetryMs(failure, openFailures);
+        openFailures = opened ? 0 : openFailures + 1;
+        await abortableDelay(wait, stopped.signal);
       }
     })();
     return () => {
@@ -280,6 +282,7 @@ function TicketDialog({
   const commentsQuery = useQuery(commentsOptions);
   const comments = commentsQuery.data ?? [];
   const [body, setBody] = useState("");
+  const unsavedInput = textChanged || body.trim() !== "";
   const saving = useSave({
     save: async (_input, rpc) => {
       if (ticket)
@@ -313,8 +316,9 @@ function TicketDialog({
         // A first read still in flight was sent before the post, so it is not waited for.
         await queryClient.cancelQueries({ queryKey: commentsOptions.queryKey, exact: true });
       }
-      // Listed now, so the box empties before the list is read again.
-      setBody("");
+      // Listed now, so the box empties before the list is read again, unless a newer
+      // draft was typed while the post was in flight.
+      setBody((current) => (current === text ? "" : current));
     },
     stale: [commentsOptions.queryKey],
   });
@@ -337,6 +341,7 @@ function TicketDialog({
   return (
     <Dialog
       open
+      disablePointerDismissal={unsavedInput}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
