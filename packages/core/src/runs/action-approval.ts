@@ -9,6 +9,7 @@ import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { humanizeToolName } from "../messages/events.js";
+import { isSkillWriteTool } from "../skills/skill-nudge.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
   "computer_observe",
@@ -353,7 +354,6 @@ export function connectorReadRequiresApproval(input: {
 }
 
 const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
-const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**
  * A memory or skill save is checked by the approval model in Auto once outside text entered the
@@ -366,7 +366,7 @@ export async function savedContextWriteNeedsReview(
   actionTainted: () => Promise<boolean>,
 ): Promise<boolean> {
   return (
-    (MEMORY_WRITE_TOOLS.has(toolName) || SKILL_WRITE_TOOLS.has(toolName)) && (await actionTainted())
+    (MEMORY_WRITE_TOOLS.has(toolName) || isSkillWriteTool(toolName)) && (await actionTainted())
   );
 }
 

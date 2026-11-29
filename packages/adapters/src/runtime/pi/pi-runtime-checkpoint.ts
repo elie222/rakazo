@@ -46,6 +46,7 @@ export function buildTurnCheckpoint(input: {
   tools: readonly AgentTool[];
   pendingToolCallId: string;
   toolCallCount: number;
+  skillNudge?: { toolCallsSinceSkill: number; nudgesSent: number };
   computerMode?: ComputerModeCheckpoint;
   mainModelConfig: AgentRunModel;
   provider: string;
@@ -95,6 +96,7 @@ export function buildTurnCheckpoint(input: {
     systemPrompt: input.systemPrompt,
     pendingToolCallId: input.pendingToolCallId,
     ...(toolCallCount > 0 && { toolCallCount }),
+    ...(input.skillNudge && { skillNudge: input.skillNudge }),
     executionMode: sequential ? ("sequential" as const) : ("parallel" as const),
     messages: messages as Message[],
     historyMessageIds: [...input.representedHistoryIds],
