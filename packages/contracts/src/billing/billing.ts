@@ -25,6 +25,8 @@ export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 300;
 export const CREDITS_SANDBOX_ALLOWANCE_PERCENT = 20;
 /** The share of a plan's monthly price an organization may spend on included speech. */
 export const SPEECH_ALLOWANCE_PERCENT = 20;
+/** What a paid plan may spend each month on hosted image and video generation, in cents. */
+export const MEDIA_ALLOWANCE_CENTS = 100;
 
 /** Computer hours an allowance in cents buys. */
 export function sandboxAllowanceHours(
@@ -132,6 +134,8 @@ export const BILLING_CANCELLATION_REASONS = [
 ] as const;
 export type BillingCancellationReason = (typeof BILLING_CANCELLATION_REASONS)[number];
 
+export const SELF_HOST_URL = "https://rakazo.com/docs/self-host";
+
 export const BillingStatusSchema = z.object({
   funding: z.enum(["byok", "credits"]).nullable().optional(),
   balanceUsd: z.number().optional(),
@@ -162,6 +166,8 @@ export const BillingStatusSchema = z.object({
     .optional(),
   /** End of an unpaid own-key organization's free period. */
   byokFreeUntil: z.string().nullable().optional(),
+  /** The organization's free period has run out and it has never subscribed. */
+  freePeriodEnded: z.literal(true).optional(),
   access: z.boolean(),
   /** Only organization owners start checkout or open the billing portal. */
   canManage: z.boolean(),
@@ -196,6 +202,13 @@ export const BillingStatusSchema = z.object({
   standardComputerHours: z.literal(true).optional(),
   /** Next allowance renewal, distinct from a yearly subscription payment. */
   computerHoursResetAt: z.string().nullable().optional(),
+  /**
+   * This period's balance for hosted image and video generation, apart from computer hours;
+   * absent where hosted media is not metered or the plan includes none.
+   */
+  media: z
+    .object({ leftCents: z.number().int().nonnegative(), limitCents: z.number().int().positive() })
+    .optional(),
   /** Present once the organization has subscribed: its invite link and free months earned. */
   referral: z
     .object({ url: z.string().url(), rewards: z.number().int().nonnegative() })
@@ -226,6 +239,22 @@ export function paymentOverdue(status: BillingStatus): boolean {
 /** A trial set to cancel, which gets no computer hours until it is renewed. */
 export function isCancelledTrial(status: BillingStatus): boolean {
   return status.state === "trialing" && status.cancelAtPeriodEnd;
+}
+
+/**
+ * Whether an owner can keep a cancelled own-key trial by picking the plan it continues on. Other
+ * cancelled trials are renewed in the billing portal.
+ */
+export function byokTrialRenewalOffered(status: BillingStatus): boolean {
+  return Boolean(
+    status.canManage &&
+      isCancelledTrial(status) &&
+      status.funding === "byok" &&
+      !status.byokFreeUntil &&
+      !status.monthlyAmountCents &&
+      status.byokPriceCents &&
+      status.byokTiers?.length,
+  );
 }
 
 /** Why computers ran out of hours: a trial's smaller allowance, a cancelled trial, or the plan's. */

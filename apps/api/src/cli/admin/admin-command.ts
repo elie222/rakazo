@@ -1,16 +1,19 @@
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { RealtimeFanout, SecretStore } from "@rakazo/adapter-kit";
 import type { Pool, PrismaClient } from "@rakazo/db";
 import type { AppEnv } from "../../env.js";
 
 export type AdminContext = AdminDbContext & {
   env: AppEnv;
   pool: Pool;
+  realtime?: RealtimeFanout;
 };
 
 export type AdminDbContext = {
   prisma: PrismaClient;
   secrets: SecretStore;
   apiUrl: string;
+  /** The public origin webhooks reach, when an ingress provider publishes one. */
+  inboundOrigin?: string;
   signal: AbortSignal;
 };
 

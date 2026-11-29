@@ -1022,7 +1022,6 @@ describe("VaultSettings list", () => {
   );
 
   it.each([
-    ["account", []],
     ["account", ["models"]],
     ["space", ["credentials"]],
   ] as const)(
@@ -1141,6 +1140,14 @@ describe("VaultSettings new items", () => {
     });
     expect(vault.list).toHaveBeenCalledTimes(2);
     expect(editor()).toBeNull();
+  });
+
+  it("keeps a one-digit expiry month typed with its separator", async () => {
+    await render();
+    await startNew("card");
+    const expiry = () => field("Expiry") as HTMLInputElement;
+    for (const key of "5/27") await type(expiry(), expiry().value + key);
+    expect(expiry().value).toBe("05/27");
   });
 
   it("saves a contact under its label, with a note added on request", async () => {

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { ClientCapabilities, ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 import { ElicitRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
@@ -302,9 +303,16 @@ type InFlightCall = {
 };
 
 /**
+ * The owner of the call whose response stream a question arrives on. A server asks while it
+ * answers a call, so the handler runs inside that call's async context.
+ */
+const askingOwner = new AsyncLocalStorage<string>();
+
+/**
  * Routes a server's `elicitation/create` to the tool call it belongs to. The protocol does not
  * say which request a server's question is about, so it goes to the calls in flight on this
- * client when they all belong to one run; with none, or calls from several runs, it is
+ * client when they all belong to one run, or to the run whose call it arrived on when several
+ * share the client. With none, or calls from several runs and an unknown origin, it is
  * declined rather than shown to someone it may not concern.
  */
 export class McpElicitationRouter {
@@ -327,7 +335,12 @@ export class McpElicitationRouter {
   }
 
   private async answer(params: FormParams, signal: AbortSignal): Promise<ElicitResult> {
-    const calls = [...this.calls];
+    let calls = [...this.calls];
+    if (new Set(calls.map((call) => call.owner)).size > 1) {
+      const origin = askingOwner.getStore();
+      const own = calls.filter((call) => call.owner === origin);
+      if (own.length > 0) calls = own;
+    }
     const owners = new Set(calls.map((call) => call.owner));
     const asker = calls.find((call) => call.ask);
     // Each automatic decline says why, so a gateway's failed approval can be traced to its rule.
@@ -396,20 +409,23 @@ export async function callMcpToolAsking(
     : timedOut.signal;
   // Ends however the call does (a result, an error, a timeout), closing any question it left open.
   const ended = new AbortController();
+  const owner = options.asker?.owner ?? "";
   const untrack = router.track({
-    owner: options.asker?.owner ?? "",
+    owner,
     source: options.asker?.source ?? "",
     ask: options.asker?.ask,
     clock,
     signal: AbortSignal.any([signal, ended.signal]),
   });
   try {
-    return await client.callTool({ name, arguments: args }, undefined, {
-      signal,
-      timeout: NO_SDK_TIMEOUT_MS,
-      // A progress handler is what asks the server for progress reports at all.
-      onprogress: () => clock.progress(),
-    });
+    return await askingOwner.run(owner, () =>
+      client.callTool({ name, arguments: args }, undefined, {
+        signal,
+        timeout: NO_SDK_TIMEOUT_MS,
+        // A progress handler is what asks the server for progress reports at all.
+        onprogress: () => clock.progress(),
+      }),
+    );
   } finally {
     clock.end();
     ended.abort();
