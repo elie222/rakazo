@@ -13,7 +13,7 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
@@ -561,17 +561,31 @@ export async function resolveRunCapabilities(
     deps.userDevices &&
     !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
   ) {
-    const device = await deps.userDevices.connected(userComputerOwnerId).catch(() => null);
-    const computers = await deps.userDevices.list(userComputerOwnerId);
+    const connectedPromise = deps.userDevices.connected(userComputerOwnerId).catch(() => null);
+    const computersPromise = parts.records.ownerComputerRoutine
+      ? bestEffort("list owner computers", deps.userDevices.list(userComputerOwnerId))
+      : undefined;
+    const device = await connectedPromise;
+    const computers = computersPromise
+      ? await computersPromise
+      : device
+        ? await bestEffort("list owner computers", deps.userDevices.list(userComputerOwnerId))
+        : undefined;
     if (device) {
       userComputer = "connected";
       userComputerShell = !device.screenOnly;
-      userComputerScreen = [device, ...computers.filter((computer) => computer.connected)].some(
-        userComputerHasScreen,
-      );
+      userComputerScreen = [
+        device,
+        ...(computers ?? []).filter((computer) => computer.connected),
+      ].some(userComputerHasScreen);
     } else userComputer = "offline";
     // Connected or not: a call can wait for a computer that is only offline (see goneUserComputerTools).
-    userComputerPaired = pairedUserComputers(computers);
+    // A list that cannot be read says no computer is gone, so an approved call waits for the computer.
+    if (parts.records.ownerComputerRoutine) {
+      userComputerPaired = computers
+        ? pairedUserComputers(computers)
+        : { shell: true, screen: true };
+    }
   }
   // A routine with its owner's computer starts none of the bot's own, so whether a model works a
   // screen follows the owner's paired device, not the kind the bot's own was last saved with.

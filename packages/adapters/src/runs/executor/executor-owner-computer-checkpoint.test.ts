@@ -182,17 +182,21 @@ function fixture({
     disabledTools: [] as string[],
     /** Whether the owner still lets bots use the desktop app's own computer. */
     thisComputerAllowed: Boolean(thisComputer),
+    /** Whether the owner's computers can be listed. */
+    listUnavailable: false,
   };
   const deviceRequests: HostComputerRequest[] = [];
   const gateway = {
     connected: vi.fn(async () => world.online),
-    list: async () =>
-      world.paired.map((computer) => ({
+    list: async () => {
+      if (world.listUnavailable) throw new Error("The database does not answer.");
+      return world.paired.map((computer) => ({
         deviceId: computer.deviceId,
         name: computer.name,
         platform: computer.platform,
         connected: computer.deviceId === world.online?.deviceId,
-      })),
+      }));
+    },
     pairedSince: vi.fn(async () => new Date(0)),
     async *request<T>(_userId: string, request: HostComputerRequest) {
       deviceRequests.push(request);
@@ -845,6 +849,44 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
     expect(f.deviceRequests).toEqual([]);
 
     // The Mac is back. The action the owner approved runs once, and the turn goes on.
+    f.world.online = mac;
+    script([[]]);
+    await f.run();
+    expect(f.deviceRequests).toEqual([
+      {
+        method: "screenAct",
+        app: "Finder",
+        actions: action.actions,
+        botId: "bot-1",
+        runId: f.turns[0]!.runId,
+      },
+    ]);
+    expect(effect.status).toBe("completed");
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.finalizeRun).toHaveBeenLastCalledWith(completed);
+  });
+
+  it("keeps an approved screen action waiting while the Mac is offline and the owner's computers cannot be listed", async () => {
+    // The owner chose no model for computer use, so their main model works the screen itself.
+    const f = fixture({ computerModel: false });
+    script([[act]]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    const effect = f.effects.find((entry) => entry.kind === "user_computer_act")!;
+    effect.status = "approved";
+
+    // The Mac goes offline, and the owner's computers cannot be listed. Which of them is paired is
+    // not known, so no tool is taken for gone: the run waits, and the approval stands with it.
+    Object.assign(f.world, { online: null, listUnavailable: true });
+    script([[]]);
+    await expect(f.run()).rejects.toMatchObject({
+      cause: { name: "PausedTurnToolsUnavailableError" },
+    });
+    expect(fake.stream).toHaveBeenCalledTimes(1);
+    expect(effect.status).toBe("approved");
+    expect(f.deviceRequests).toEqual([]);
+
+    // The Mac is back. The action the owner approved runs once, though the list still cannot be read.
     f.world.online = mac;
     script([[]]);
     await f.run();

@@ -1441,6 +1441,63 @@ describe("a saved turn that resumes without a tool it called", () => {
     }
   });
 
+  it("answers the call it waits on through the use_tool kept for the replay, when the listed use_tool cannot run the tool it names", async () => {
+    const executeTool = vi.fn(async () => denied);
+    const action = { app: "Finder", actions: [{ kind: "click", element: 1 }] };
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect(request) {
+            // Another deferred tool keeps use_tool listed, and no list names the screen tool.
+            expect(toolNames(request).sort()).toEqual(["ask_user", "find_tool", "use_tool"]);
+            expect(results(request)).toEqual([
+              ["window", expect.stringContaining(DENIED_ACTION_ERROR)],
+            ]);
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    try {
+      const events = await collect(
+        new PiAgentRuntime().run({
+          ...resumed(
+            "fixture-replay-listed-use-tool",
+            model.model,
+            savedTurn(model.model, [
+              {
+                id: "window",
+                name: "use_tool",
+                arguments: { name: "user_computer_act", arguments: action },
+              },
+            ]),
+            ["user_computer_act"],
+            executeTool,
+          ),
+          // The run offers another deferred tool, and no screen tool.
+          tools: builtinAgentTools.filter((tool) =>
+            ["ask_user", "task_catalog"].includes(tool.name),
+          ),
+        }),
+      );
+      // The run answers that one call from its record, through the tool kept for the replay alone.
+      expect(executeTool).toHaveBeenCalledExactlyOnceWith(
+        "user_computer_act",
+        action,
+        JSON.stringify(["pi-tool", "main", "window"]),
+        undefined,
+        expect.any(Object),
+      );
+      expect(events.filter((event) => event.type === "tool")).toEqual([
+        expect.objectContaining({ name: "user_computer_act" }),
+      ]);
+      expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+      model.assertComplete();
+    } finally {
+      await model.close();
+    }
+  });
+
   it("answers a later screen action as not run, though the replay of the first keeps use_tool for it", async () => {
     const previousLimit = process.env.MAX_TOOL_CALLS_PER_TURN;
     // One tool call is left: the first action counted before the turn was saved.

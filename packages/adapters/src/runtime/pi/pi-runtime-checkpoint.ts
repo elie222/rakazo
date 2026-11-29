@@ -141,9 +141,10 @@ export function unstartedCallResult(call: ToolCall): Message {
 /**
  * The tool that replays a call of a saved turn. A tool kept for the replay (see
  * AgentRunRequest.replayTools) runs the call the saved turn waits on alone. A later call of a
- * sequential batch never started, so it runs only what the model can call now. A use_tool call to
- * a tool use_tool cannot run is answered as not run (see unstartedCallResult), not sent to the
- * run and refused there.
+ * sequential batch never started, so it runs only what the model can call now. When the use_tool
+ * the model is listed cannot run the tool a call names, the call the turn waits on takes the
+ * use_tool kept for the replay, and a later call is answered as not run (see
+ * unstartedCallResult), never sent to the run and refused there.
  */
 export function replayTool(
   call: ToolCall,
@@ -152,8 +153,11 @@ export function replayTool(
   replayTools: readonly AgentTool[],
 ): AgentTool | undefined {
   const offered = tools.find((candidate) => candidate.name === call.name);
-  if (offered && !pending && call.name === USE_TOOL && !useToolRuns(offered, callTarget(call)))
-    return undefined;
+  if (offered && call.name === USE_TOOL && !useToolRuns(offered, callTarget(call))) {
+    if (!pending) return undefined;
+    const replay = replayTools.find((candidate) => candidate.name === call.name);
+    return replay && useToolRuns(replay, callTarget(call)) ? replay : offered;
+  }
   return (
     offered ?? (pending ? replayTools.find((candidate) => candidate.name === call.name) : undefined)
   );

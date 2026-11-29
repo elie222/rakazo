@@ -1,5 +1,6 @@
 // Tool names and the app label the approval card shows. Kept free of Node imports: the web
 // approval-card fixture loads approval-ask.ts in the browser.
+export const USER_COMPUTER_LIST_TOOL = "user_computer_list";
 export const USER_COMPUTER_SHELL_TOOL = "user_computer_shell";
 export const USER_COMPUTER_OBSERVE_TOOL = "user_computer_observe";
 export const USER_COMPUTER_ACT_TOOL = "user_computer_act";
@@ -14,7 +15,7 @@ export const USER_COMPUTER_TOOLS: ReadonlySet<string> = new Set([
 ]);
 /** Every tool on the owner's computer: their list of computers, its shell and its screen. */
 export const ALL_USER_COMPUTER_TOOLS: ReadonlySet<string> = new Set([
-  "user_computer_list",
+  USER_COMPUTER_LIST_TOOL,
   ...USER_COMPUTER_TOOLS,
 ]);
 

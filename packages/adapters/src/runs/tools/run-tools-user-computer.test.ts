@@ -205,6 +205,12 @@ describe("goneUserComputerTools", () => {
     expect(gone([], { shell: false, screen: false })).toEqual(all);
   });
 
+  it("names only the shell while the only computer paired has a screen and runs no commands", () => {
+    // The desktop app's own computer is the only one paired, and it is offline: the list of the
+    // computers comes back with its screen, as the attempt offers it with either.
+    expect(gone([], { shell: false, screen: true })).toEqual(new Set(["user_computer_shell"]));
+  });
+
   it("names a tool the bot's settings turn off, whatever computer is paired", () => {
     expect(
       gone(["user_computer_list", "user_computer_shell"], both, ["user_computer_act"]),

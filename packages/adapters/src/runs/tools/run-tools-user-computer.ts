@@ -10,6 +10,7 @@ import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
 import {
   ALL_USER_COMPUTER_TOOLS,
   USER_COMPUTER_ACT_TOOL,
+  USER_COMPUTER_LIST_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
   USER_COMPUTER_SCREEN_TOOLS,
   USER_COMPUTER_SHELL_TOOL,
@@ -84,9 +85,11 @@ export function goneUserComputerTools(options: {
 }): ReadonlySet<string> {
   const { paired } = options;
   // Whether a paired computer could offer the tool once it is back. The screen tools need a
-  // screen. The shell, and the list of the computers it can reach, need commands.
+  // screen and the shell needs commands. The list needs either, as the attempt offers it with a
+  // computer that runs commands or one that has a screen.
   const comesBack = (name: string): boolean => {
     if (!paired || options.disabled.has(name)) return false;
+    if (name === USER_COMPUTER_LIST_TOOL) return paired.shell || paired.screen;
     return USER_COMPUTER_SCREEN_TOOLS.has(name) ? paired.screen : paired.shell;
   };
   const offered = new Set(options.offered);
