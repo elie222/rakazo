@@ -7,6 +7,7 @@ import type { createLocalComputerChoice } from "../this-computer/local-settings.
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
 import { remoteServerOrigin } from "./app-window.js";
+import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
 
 let menuUpdateCheck: Promise<void> | null = null;
 /** Works before sign-in, unlike the settings section, and answers with native alerts. */
@@ -101,6 +102,20 @@ function updateMenuLabel(phase: DesktopUpdateState["phase"] | undefined) {
   if (phase === "ready") return t("Restart to Update…");
   return t("Check for Updates…");
 }
+/**
+ * Asks the app window to open one of its screens, first bringing it back when closing it only hid
+ * it, as on macOS. While setup is open the window stays where it is.
+ */
+function sendToAppWindow(channel: "desktop.settings.open" | "desktop.computer.configure") {
+  const win = desktop.mainWindow;
+  if (win === null || win.isDestroyed()) return;
+  if (secondInstanceWindow(desktop.setupWindow, win) === win) {
+    // The timer would destroy a window left hidden.
+    clearTimeout(desktop.warmWindowTimer);
+    revealSecondInstanceWindow(win);
+  }
+  win.webContents.send(channel);
+}
 type MenuActions = {
   revokeLocalComputerAccess: ReturnType<typeof createLocalComputerChoice>["revoke"];
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
@@ -115,7 +130,7 @@ export function applicationMenuInstaller({
     const computerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Computer Access…"),
       visible: desktop.currentSetup?.mode === "new",
-      click: () => desktop.mainWindow?.webContents.send("desktop.computer.configure"),
+      click: () => sendToAppWindow("desktop.computer.configure"),
     };
     const revokeComputerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Revoke Local Computer Access"),
@@ -127,7 +142,7 @@ export function applicationMenuInstaller({
     const openSettings: Electron.MenuItemConstructorOptions = {
       label: t("Settings…"),
       accelerator: "CmdOrCtrl+,",
-      click: () => desktop.mainWindow?.webContents.send("desktop.settings.open"),
+      click: () => sendToAppWindow("desktop.settings.open"),
     };
     const updatePhase = desktop.desktopUpdater?.state().phase;
     const checkForUpdates: Electron.MenuItemConstructorOptions = {
