@@ -23,7 +23,7 @@ import {
   rakazoExportErrorText,
   rakazoImportErrorText,
 } from "../../../lib/bots/agent-import-errors";
-import { rpc } from "../../../lib/query/rpc";
+import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { AgentImportPlanReview } from "./agent-import-plan";
 import { GrokBotPicker } from "./grok-bot-picker";
@@ -219,6 +219,7 @@ export function AgentImportForm({
   const ids = useId();
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [folderInput, setFolderInput] = useState<HTMLInputElement | null>(null);
+  const rpc = useSpaceRpc();
   const source = useAgentImportSource();
   const {
     files,

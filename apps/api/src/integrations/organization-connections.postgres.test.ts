@@ -240,6 +240,22 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
     vi.mocked(connector.revoke).mockClear();
   });
 
+  it("keeps a failed shared app's name when it is connected again", async () => {
+    const calendar = { ...request, provider: "calendar", displayName: "Team calendar" };
+    vi.mocked(connector.begin).mockRejectedValueOnce(new Error("provider unavailable"));
+    await expect(client("owner").beginForOrganization(calendar)).rejects.toThrow();
+    const { connectionId } = await client("owner").beginForOrganization(calendar);
+    const where = { organizationId: team, provider: "calendar" };
+    const rows = await runAsSystem("read the retried connection", () =>
+      prisma.connection.findMany({ where }),
+    );
+    // Later cases count the organization's connections.
+    await runAsSystem("remove the retried connection", () =>
+      prisma.connection.deleteMany({ where }),
+    );
+    expect(rows).toMatchObject([{ id: connectionId, displayName: "Team calendar" }]);
+  });
+
   it("retires a duplicate row for the exact account ref without revoking it", async () => {
     const admin = client("admin", second);
     const { connectionId } = await admin.beginForOrganization({ ...request, provider: "MAIL" });

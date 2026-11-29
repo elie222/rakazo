@@ -20,6 +20,7 @@ import type {
   FaviconResolver,
   IntegrationProviderSettings,
   McpConnector,
+  McpEventClient,
   McpOAuthBroker,
   MeetingCalendarService,
   MeetingService,
@@ -134,6 +135,7 @@ export interface RouterDeps {
   mcpOAuth?: McpOAuthBroker;
   /** Probes MCP server health; without it servers are never probed from here. */
   mcp?: Pick<McpConnector, "probe">;
+  mcpEvents?: Pick<McpEventClient, "servers" | "types" | "validate">;
   connectors: ConnectorRegistry;
   remoteConnectors?: RemoteConnectorDependencies;
   pluginRepoFetcher?: PluginRepoFetcher;

@@ -39,7 +39,7 @@ import {
   rakazoExportErrorText,
   rakazoImportErrorText,
 } from "../../../lib/bots/agent-import-errors";
-import { rpc } from "../../../lib/query/rpc";
+import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { errorText } from "../../../lib/query/user-error";
 
 export type AgentImportSource = ReturnType<typeof useAgentImportSource>;
@@ -109,6 +109,7 @@ function textHash(text: string): number {
  */
 export function useAgentImportSource() {
   const { t } = useLingui();
+  const rpc = useSpaceRpc();
   const [files, setFiles] = useState<AgentImportFile[]>([]);
   const [source, setSource] = useState<AgentImportReader | null>(null);
   const [sourceFiles, setSourceFiles] = useState<{ path: string; home: string; content: string }[]>(
