@@ -976,18 +976,18 @@ app.on("quit", (_event, exitCode) => {
 });
 app.on("before-quit", (event) => {
   desktop.quitting = true;
-  // A ready update, or a stack stop a switch left behind, settles before the app quits; it stays hidden meanwhile.
-  const waiting = desktop.desktopUpdater?.installBeforeQuit() ?? leftBehindStopSettled();
+  // A ready update, a stack stop a switch left behind, or the server processes this app
+  // runs itself settles before the app quits; it stays hidden meanwhile.
+  const waiting =
+    desktop.desktopUpdater?.installBeforeQuit() ??
+    leftBehindStopSettled() ??
+    (desktop.localStack instanceof NativeStackController
+      ? desktop.localStack.stopBeforeQuit()
+      : null);
   if (waiting) {
     event.preventDefault();
     for (const window of BrowserWindow.getAllWindows()) window.hide();
     void waiting.then(() => app.quit());
-    return;
-  }
-  // Server processes this app runs itself stop with it; quit again once they have.
-  if (desktop.localStack instanceof NativeStackController && desktop.localStack.hasProcesses()) {
-    event.preventDefault();
-    void desktop.localStack.stop().finally(() => app.quit());
     return;
   }
   clearTimeout(desktop.warmWindowTimer);

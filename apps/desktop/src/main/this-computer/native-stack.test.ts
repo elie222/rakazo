@@ -737,28 +737,74 @@ describe("NativeStackController", () => {
     const watch = watchKills({ stubborn: [4212] });
     try {
       await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+      expect(watch.kills.filter((kill) => kill.pid === 4212).map((kill) => kill.signal)).toEqual([
+        "SIGINT",
+        "SIGKILL",
+      ]);
+      expect(runtimeStops).toBe(2);
+      expect(controller.managedStackRunning()).toBe(true);
+      // The identity the orphan check proved is on record, so the retry still has the CLI.
+      await expect(
+        readFile(path.join(stackDir, "run", DATABASE_RUNTIME_FILE), "utf8"),
+      ).resolves.toBe(JSON.stringify({ cli, container: DATABASE_CONTAINER, pid: 4212 }));
+      await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([
+        DATABASE_RUNTIME_FILE,
+        "postgres.pid",
+      ]);
+
+      // The retry still asks its kill questions about the fake pid, so the watch stays over it.
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
     } finally {
       watch.restore();
     }
-    expect(watch.kills.filter((kill) => kill.pid === 4212).map((kill) => kill.signal)).toEqual([
-      "SIGINT",
-      "SIGKILL",
-    ]);
-    expect(runtimeStops).toBe(2);
-    expect(controller.managedStackRunning()).toBe(true);
-    // The identity the orphan check proved is on record, so the retry still has the CLI.
-    await expect(readFile(path.join(stackDir, "run", DATABASE_RUNTIME_FILE), "utf8")).resolves.toBe(
-      JSON.stringify({ cli, container: DATABASE_CONTAINER, pid: 4212 }),
-    );
-    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([
-      DATABASE_RUNTIME_FILE,
-      "postgres.pid",
-    ]);
-
-    await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
     expect(runtimeStops).toBe(3);
     expect(controller.managedStackRunning()).toBe(false);
     await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+  });
+
+  it("stops at most once for a quit, and leaves the rest to the next launch", async () => {
+    const { deps, byName } = harness();
+    const gate = deferred();
+    let slept = 0;
+    const controller = new NativeStackController({
+      ...deps,
+      // The web process takes every signal and stays up anyway, the way a process
+      // stuck past its stop does.
+      spawn: (command, args, options) => {
+        const child = deps.spawn!(command, args, options) as unknown as FakeChild;
+        if (args.some((arg) => arg.endsWith("apps/web/dist-server/index.js"))) {
+          child.kill = (signal: NodeJS.Signals = "SIGTERM") => {
+            child.signals.push(signal);
+            return true;
+          };
+        }
+        return child as unknown as ChildProcess;
+      },
+      // The first grace wait of the stop holds until the test lets it run out.
+      sleep: async () => {
+        slept += 1;
+        if (slept === 1) await gate.promise;
+      },
+    });
+    expect(controller.stopBeforeQuit()).toBeNull();
+
+    expect((await controller.start()).phase).toBe("ready");
+    const watch = watchKills({ refused: [byName("apps/web/dist-server/index.js")[0]!.pid!] });
+    try {
+      const first = controller.stopBeforeQuit();
+      expect(first).not.toBeNull();
+      // A quit event repeated while the stop is under way joins it instead of restarting it.
+      expect(controller.stopBeforeQuit()).toBe(first);
+      gate.resolve();
+      await first;
+      // The web process stayed up past the stop, so the stack is still this app's to stop.
+      expect(controller.hasProcesses()).toBe(true);
+      await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual(["web.pid"]);
+      // The quit finishes instead of starting another stop against the same stuck process.
+      expect(controller.stopBeforeQuit()).toBeNull();
+    } finally {
+      watch.restore();
+    }
   });
 
   it("sends no signal to a database pid another installation now holds", async () => {

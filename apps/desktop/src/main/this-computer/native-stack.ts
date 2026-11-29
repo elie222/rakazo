@@ -462,6 +462,8 @@ export class NativeStackController extends StackLifecycle {
   private nextVersion: string | null = null;
   private prefetch: { done: Promise<void>; abort: AbortController } | null = null;
   private pruning: Promise<void> = Promise.resolve();
+  /** The one stop attempt this quit may make: in flight, "done", or null before one starts. */
+  private quitStop: Promise<void> | "done" | null = null;
 
   constructor(private readonly deps: NativeStackDeps) {
     super(deps.imageTag, deps.localWebUrl, deps.onState);
@@ -470,6 +472,26 @@ export class NativeStackController extends StackLifecycle {
   /** True while any server process of this app is running, so quitting must stop them first. */
   hasProcesses(): boolean {
     return this.services.some((service) => service.alive);
+  }
+
+  /**
+   * The stop a quit waits on, or null when nothing is left to try. At most one stop attempt
+   * is made per quit: a process that stays up past its stop keeps the stack running and
+   * would otherwise have every quit event start another stop against it, looping forever.
+   * The pid files and the database record a failed stop keeps stay on disk, so the next
+   * launch's orphan check still reaches whatever remained. A repeated quit event while the
+   * stop is still under way joins it instead of cutting it short, and a start after an
+   * aborted quit clears the attempt so a later quit can stop again.
+   */
+  stopBeforeQuit(): Promise<void> | null {
+    if (this.quitStop === "done") return null;
+    if (this.quitStop !== null) return this.quitStop;
+    if (!this.hasProcesses()) return null;
+    const done = bestEffort("stop local stack before quitting", this.stop()).then(() => {
+      if (this.quitStop === done) this.quitStop = "done";
+    });
+    this.quitStop = done;
+    return done;
   }
 
   /** True while a stack this app manages may have processes running: ones whose start ran
@@ -617,6 +639,8 @@ export class NativeStackController extends StackLifecycle {
   }
 
   protected async attempt(signal: AbortSignal) {
+    // A start after an aborted quit owes the next quit its own stop attempt.
+    this.quitStop = null;
     this.push({ type: "check-start" });
     await this.stopServices();
     for (const sub of ["runtime", "logs", "run", "data"]) {
