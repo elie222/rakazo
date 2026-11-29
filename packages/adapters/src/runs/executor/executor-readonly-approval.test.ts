@@ -4562,7 +4562,7 @@ describe("user_computer_shell", () => {
       expect(f.instructions()).toContain(line);
       expect(f.instructions()).not.toContain(offlineLine);
     }
-    expect(gateway.connected).toHaveBeenCalledWith("user-1");
+    expect(gateway.connected).toHaveBeenCalledWith("user-1", undefined);
   });
 
   it("tells the bot how to connect the owner's computer when none is paired", async () => {
@@ -5251,7 +5251,7 @@ describe("user_computer_shell", () => {
       status: "completed",
       request: { command: "hostname" },
     });
-    gateway.connected.mockResolvedValueOnce(device).mockResolvedValue(null);
+    gateway.connected.mockResolvedValue(null);
     f.setCalls([call("ls")]);
     await f.run();
     expect(f.results).toEqual([

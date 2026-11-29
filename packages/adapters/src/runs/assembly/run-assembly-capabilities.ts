@@ -566,6 +566,7 @@ export async function resolveRunCapabilities(
   let userComputer: UserComputerState;
   let userComputerShell = false;
   let userComputerScreen = false;
+  let userComputerConnected: boolean | undefined;
   if (
     userComputerOwnerId &&
     deps.userDevices &&
@@ -581,7 +582,10 @@ export async function resolveRunCapabilities(
     if (computers?.length) {
       userComputerShell = computers.some((computer) => !computer.screenOnly);
       userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
-      if (userComputerShell || userComputerScreen) userComputer = "paired";
+      if (userComputerShell || userComputerScreen) {
+        userComputer = "paired";
+        userComputerConnected = computers.some((computer) => computer.connected);
+      }
     } else if (computers) userComputer = "unpaired";
   }
   const cloudAgent = await cloudAgentPromise;
@@ -627,6 +631,7 @@ export async function resolveRunCapabilities(
     userComputer,
     userComputerShell,
     userComputerScreen,
+    userComputerConnected,
     cloudAgent,
     cloudAgentCleanupEnabled,
   };

@@ -301,7 +301,7 @@ export async function buildTurnPrompt(
     callEndRun,
     disabledBuiltinTools,
     ownerStartedRun,
-    userComputer,
+    userComputerConnected,
     userComputerOwnerId,
     voiceCall,
   } = parts.capabilities;
@@ -404,14 +404,6 @@ export async function buildTurnPrompt(
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
   }
-  // Unknown when the lookup fails: each computer call checks again and says what it finds.
-  const userComputerConnected =
-    userComputer === "paired" && userComputerOwnerId && deps.userDevices
-      ? await bestEffort(
-          "check whether the user's computer is connected",
-          deps.userDevices.connected(userComputerOwnerId),
-        )
-      : undefined;
   // Other members' account names are text the owner of a routine with their computer never approved.
   const sharedSpaceNote =
     people && !ownerComputerRoutine
@@ -436,7 +428,7 @@ export async function buildTurnPrompt(
     // Per-turn for the same reason: a desktop connecting must not change the cacheable prefix.
     userComputerConnected === undefined
       ? undefined
-      : `<user_computer>\n${userComputerTurnInstruction(Boolean(userComputerConnected))}\n</user_computer>`,
+      : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
   ]
