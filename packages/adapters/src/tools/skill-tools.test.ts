@@ -515,6 +515,33 @@ describe("skill tools", () => {
     ).toMatchObject({ error: expect.stringContaining("Category") });
   });
 
+  it("patches the body of a skill with an unchanged legacy category", async () => {
+    await skillCreateFromTool(prisma as never, owner, {
+      name: "Invoices",
+      description: "Track invoices",
+      body: "Collect receipts.",
+    });
+    const row = prisma._store[0]!;
+    row.content = String(row.content).replace(
+      "description: Track invoices",
+      "description: Track invoices\ncategory: [finance]",
+    );
+    const result = await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "patch",
+        name: "Invoices",
+        old_string: "Collect receipts.",
+        new_string: "File receipts.",
+      },
+    ]);
+
+    expect(result).toMatchObject({ ok: true });
+    expect(parseSkillMd(String(prisma._store[0]?.content))).toMatchObject({
+      body: "File receipts.",
+      frontmatter: { category: ["finance"] },
+    });
+  });
+
   it("rejects a new file outside the skill's supporting folders", async () => {
     await skillManageFromTool(prisma as never, owner, [
       {

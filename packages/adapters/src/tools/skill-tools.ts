@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
@@ -404,7 +405,8 @@ export async function skillCreateFromTool(
   },
 ): Promise<Record<string, unknown>> {
   const category = String(input.category ?? "").trim();
-  if (category.length > 80) return { error: "Category must be at most 80 characters." };
+  const invalidCategory = rejectInvalidCategory({ category });
+  if (invalidCategory) return { error: invalidCategory };
   let name = "";
   let description = "";
   let content = "";
@@ -416,8 +418,8 @@ export async function skillCreateFromTool(
       return { error: `SKILL.md name "${parsed.name}" does not match "${requested}".` };
     }
     if (!category) {
-      const invalidCategory = rejectInvalidCategory(parsed.frontmatter);
-      if (invalidCategory) return { error: invalidCategory };
+      const invalidFrontmatterCategory = rejectInvalidCategory(parsed.frontmatter);
+      if (invalidFrontmatterCategory) return { error: invalidFrontmatterCategory };
     }
     name = parsed.name;
     description = parsed.description;
@@ -507,7 +509,15 @@ async function skillUpdateInTransaction(
     const parsed = parseSkillMd(input.content);
     if ("error" in parsed) return { error: parsed.error };
     const invalidCategory = rejectInvalidCategory(parsed.frontmatter);
-    if (invalidCategory) return { error: invalidCategory };
+    if (invalidCategory) {
+      const prior = parseSkillMd(existing.content);
+      if (
+        "error" in prior ||
+        !isDeepStrictEqual(prior.frontmatter.category, parsed.frontmatter.category)
+      ) {
+        return { error: invalidCategory };
+      }
+    }
     nextName = parsed.name;
     nextDescription = parsed.description;
     nextContent = buildSkillMd(parsed);

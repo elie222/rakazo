@@ -59,14 +59,13 @@ export const fleetTools: ConnectorTool[] = [
   },
   {
     name: "skills_list",
-    description:
-      "List available skills as name, description and category. Use skill_read(name) to load a matching skill in full. Builtin and plugin skills are included and read-only.",
+    description: "List skill names, descriptions and categories. Use skill_read to load one.",
     inputSchema: {
       type: "object",
       properties: {
         category: {
           type: "string",
-          description: "Optional category filter, matched exactly and case-insensitively.",
+          description: "Exact category, case-insensitive.",
         },
       },
     },
@@ -74,7 +73,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_manage",
     description:
-      "Create or maintain user-created skills. Use one create per new skill, then patch or write_file to refine it. Builtin, plugin and organization skills are read-only. Do not include account names, channels, or inboxes in a skill; those belong in a routine.",
+      "Edit user-created skills in one ordered batch. Any failed action rolls back the batch. Put account names, channels and inboxes in routines.",
     inputSchema: {
       type: "object",
       properties: {
@@ -82,7 +81,7 @@ export const fleetTools: ConnectorTool[] = [
           type: "array",
           minItems: 1,
           description:
-            "Ordered actions. create takes content (full SKILL.md) and optional category. patch takes content, or old_string and new_string with optional file_path and replace_all. write_file takes file_path and file_content. remove_file takes file_path. The batch is rolled back if one action fails.",
+            "create: content, optional category. patch: content or old_string and new_string. write_file: file_path and file_content. remove_file: file_path.",
           items: {
             type: "object",
             properties: {
@@ -90,24 +89,24 @@ export const fleetTools: ConnectorTool[] = [
                 type: "string",
                 enum: ["create", "patch", "write_file", "remove_file"],
               },
-              name: { type: "string", description: "Skill name; exact for actions after create." },
+              name: { type: "string", description: "Exact skill name." },
               content: {
                 type: "string",
-                description: "Full SKILL.md for create or a patch rewrite.",
+                description: "Full SKILL.md.",
               },
               category: {
                 type: "string",
-                description: "create only: category stored in the SKILL.md frontmatter.",
+                description: "Overrides the category in SKILL.md.",
               },
-              old_string: { type: "string", description: "patch: exact text to replace." },
-              new_string: { type: "string", description: "patch: replacement text." },
-              replace_all: { type: "boolean", description: "patch: replace every occurrence." },
+              old_string: { type: "string", description: "Exact text to replace." },
+              new_string: { type: "string", description: "Replacement text." },
+              replace_all: { type: "boolean", description: "Replace every match." },
               file_path: {
                 type: "string",
                 description:
-                  "patch, write_file or remove_file: path under references/, templates/, scripts/ or assets/. Defaults to SKILL.md for patch.",
+                  "Under references/, templates/, scripts/ or assets/. Patch defaults to SKILL.md.",
               },
-              file_content: { type: "string", description: "write_file: full text of the file." },
+              file_content: { type: "string", description: "Full text of the file." },
             },
             required: ["action", "name"],
             additionalProperties: false,
@@ -119,8 +118,7 @@ export const fleetTools: ConnectorTool[] = [
   },
   {
     name: "skill_delete",
-    description:
-      "Delete a user-created skill by exact name. Builtin, plugin and organization skills cannot be deleted. This asks the owner first.",
+    description: "Ask the owner to approve deleting a user-created skill.",
     inputSchema: {
       type: "object",
       properties: {

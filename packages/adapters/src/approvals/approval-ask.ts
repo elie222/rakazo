@@ -359,7 +359,14 @@ function formatApprovalDetail(
         typeof op.file_path === "string" && op.file_path
           ? ` ${redactSecrets(op.file_path, secrets)}`
           : "";
-      lines.push(`${readableToolName(action)} ${name}${file}`);
+      const category = typeof op.category === "string" ? op.category.trim() : "";
+      const scope =
+        action === "create" && category
+          ? ` (category: ${redactSecrets(category, secrets)})`
+          : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
+            ? " (replace all matches)"
+            : "";
+      lines.push(`${readableToolName(action)} ${name}${file}${scope}`);
       if (typeof op.content === "string" && op.content.trim()) {
         later.push(`Content for ${name}:\n${redactSecrets(op.content, secrets)}`);
       }

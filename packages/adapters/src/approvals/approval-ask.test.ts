@@ -36,6 +36,31 @@ describe("buildApprovalAskBlock", () => {
     expect(JSON.stringify(block)).not.toContain("token-secret");
   });
 
+  it("puts skill category overrides and replacement scope before batch content", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "create", name: "Invoices", category: "Finance", content: "x".repeat(4000) },
+          {
+            action: "patch",
+            name: "Invoices",
+            old_string: "Draft",
+            new_string: "Final",
+            replace_all: true,
+          },
+        ],
+      },
+      [],
+    );
+
+    expect(block.detail?.split("\n").slice(0, 2)).toEqual([
+      "Create Invoices (category: Finance)",
+      "Patch Invoices (replace all matches)",
+    ]);
+  });
+
   it("shows an editable draft only when the full outgoing message fits on the card", () => {
     const args = { channel: "#general", text: "Review the report" };
     const entry = { action: "send", arguments: args };

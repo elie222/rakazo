@@ -80,7 +80,7 @@ describe("built-in tool bridge", () => {
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
     // stretch is one routine; find_tool also finds apps and paid services; the skill tools carry
     // the create, patch, file and delete shapes.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_700);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_053);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
     );
