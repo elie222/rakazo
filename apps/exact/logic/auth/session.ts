@@ -99,8 +99,12 @@ export const sessionSources: Pick<
       return { changed: me.name !== kept.name || me.email !== kept.email };
     } catch (error) {
       rethrowBake(error);
+      if (!isUnauthorized(error)) {
+        reportAuthFailure("Could not check the saved session.", error);
+        return { changed: false };
+      }
       // A refusal of a session that has since been replaced says nothing about the new one.
-      if (!isUnauthorized(error) || store.get(KEPT.token) !== token) return { changed: false };
+      if (store.get(KEPT.token) !== token) return { changed: false };
       await forgetSession(store, storage);
       return { changed: true };
     }
