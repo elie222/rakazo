@@ -50,7 +50,7 @@ import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { loadBotMessageContext } from "./bot-messages.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
-import { splitOutboundBody } from "./messaging-platforms.js";
+import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
@@ -1086,13 +1086,15 @@ export class MessagingDelivery {
     await this.recordReplies(
       lane,
       messages.map(({ message, text }) => ({
-        parts: splitOutboundBody(outbound, `${fromLabel}: ${text}`).map((part, index) => ({
-          idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
-          kind: "group",
-          threadId: channel.threadId,
-          body: part,
-          sourceMessageId: message.id,
-        })),
+        parts: splitOutboundBody(outbound, attributedReply(outbound, fromLabel, text)).map(
+          (part, index) => ({
+            idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
+            kind: "group",
+            threadId: channel.threadId,
+            body: part,
+            sourceMessageId: message.id,
+          }),
+        ),
         files: [],
       })),
     );
