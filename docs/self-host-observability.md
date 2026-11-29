@@ -81,7 +81,7 @@ On Boat computers, `computer.page_browser_health` records available and total gu
 in bytes alongside the open tab count for the browser on the tool's display. Successful
 `browser_navigate`, `browser_snapshot`, and `browser_act` calls report at most once per browser
 per minute per process. A `computer.page_browser_failed` event includes the same measurements if
-the helper returned them. A failed tab lookup can leave the tab count absent. Older helpers
+the helper returned them. A call that could not finish counting tabs reports memory alone. Older helpers
 report failures without these measurements until the computer prepares the new helper.
 
 Use `sandbox.provider_ref` to find the VM in the provider dashboard and `sandbox.id` to find

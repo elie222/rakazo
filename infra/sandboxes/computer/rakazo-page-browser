@@ -2739,7 +2739,6 @@ def run(argv: list[str]) -> int:
                     browser.deadline = None
                 # Only once it knows the tabs the call began with: without them, every tab would look new.
                 tabs = started
-                tab_count = len(tabs.start)
         target, address = front_tab(port)
         if args.get("downloads") is not None:
             client = CdpClient(discover_ws_url(port))
