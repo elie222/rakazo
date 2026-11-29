@@ -374,6 +374,20 @@ function takeLiveMessage(messages: LiveMessage[], liveId: string): LiveMessage[]
   return remaining;
 }
 
+/** Every block is a feedback receipt (core message-text); such a message does not end the turn. */
+function isFeedbackReceiptBlocks(blocks: Record<string, Object>[]): boolean {
+  if (blocks.length === 0) {
+    return false;
+  }
+  for (const block of blocks) {
+    if (blockKind(block) !== 'feedback_receipt') {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The live message this id removes, so a mid-turn receipt can put it back. */
 function previousLiveMessage(messages: LiveMessage[], liveId: string): LiveMessage | null {
   for (const message of messages) {
     if (message.id === liveId) {
@@ -709,7 +723,9 @@ export function reduceThreadSnapshot(prev: ThreadSnapshot | null, event: ThreadE
         replacedSubagentIds.add(block['agentId'] as string);
       }
     }
-    const remaining = takeLiveMessage(base.messages, progressMessageId(event));
+    const liveId = progressMessageId(event);
+    const live = previousLiveMessage(base.messages, liveId);
+    const remaining = takeLiveMessage(base.messages, liveId);
     // A live subagent placeholder gives way to the saved card; the saved card itself stays put.
     const without = remaining.filter((message: LiveMessage): boolean =>
       message.id === id || !replacedSubagent(message, replacedSubagentIds));
@@ -726,7 +742,12 @@ export function reduceThreadSnapshot(prev: ThreadSnapshot | null, event: ThreadE
       : base.activeRuns;
     const run = answeredHelper && base.run !== null && base.run.id === requestRunId
       ? (activeRuns.length > 0 ? activeRuns[0] : null) : base.run;
-    return withSnapshot(base, cursor, upsertMessageById(without, next), run, activeRuns, base.members);
+    const messages = upsertMessageById(without, next);
+    // A receipt is posted mid-turn. The streamed reply keeps growing below it.
+    if (live !== null && isFeedbackReceiptBlocks(blocks)) {
+      messages.push(live);
+    }
+    return withSnapshot(base, cursor, messages, run, activeRuns, base.members);
   }
   // A type this reducer does not know leaves the snapshot whole — the reference returns prev
   // unchanged (the stream's own replay cursor advances regardless; that lives in the stream).

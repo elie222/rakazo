@@ -280,6 +280,14 @@ export function blockView(block: Record<string, Object>): BlockView {
     view.attachment = attachment;
     return view;
   }
+  if (kind === 'feedback_receipt') {
+    const view = emptyView(kind, TIER_FULL);
+    view.text = str(block, 'description');
+    // k carries the report kind (bug | feedback) for the renderer's title; v the receipt id.
+    const receipt: BlockLine = { k: str(block, 'reportKind'), v: str(block, 'reportId') };
+    view.lines.push(receipt);
+    return view;
+  }
   // Everything else — chart, app, page, mcp_approval, import_setup, skill_draft, cloud_agent,
   // tool_question, call_request, child_bot, connect, app_connect, delivery, and any UNKNOWN kind.
   return emptyView(kind || 'unknown', TIER_PLACEHOLDER);

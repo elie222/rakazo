@@ -381,5 +381,54 @@ export default function threadReducerTest() {
         }
       }
     });
+
+    // Upstream #6958: the receipt posts mid-turn, so the streamed reply must survive it.
+    it('feedback_receipt_keeps_the_runs_streaming_reply', 0, () => {
+      const T0 = '2026-11-21T12:00:00.000Z';
+      let current = snapshotOf(JSON.parse(`{"threadId":"thread-1","botId":"bot-1","cursor":0,`
+        + `"olderCursor":null,"messages":[],"run":null,"activeRuns":[]}`));
+      const progress = (seq: number, delta: string): ThreadEvent => {
+        const event: ThreadEvent = { type: 'thread.progress', seq: seq, createdAt: T0 };
+        event.runId = 'run-1';
+        const payload: Record<string, Object> = {};
+        payload['delta'] = delta;
+        event.payload = payload;
+        return event;
+      };
+      current = reduceThreadSnapshot(current!, progress(1, 'Working…'));
+      expect(current!.messages.length).assertEqual(1);
+      const receipt: ThreadEvent = {
+        type: 'thread.message.created', seq: 2, createdAt: T0,
+      };
+      receipt.runId = 'run-1';
+      receipt.id = 'evt-2';
+      const payload: Record<string, Object> = {};
+      payload['messageId'] = 'msg-r';
+      payload['seq'] = 8;
+      payload['role'] = 'bot';
+      const receiptBlock: Record<string, Object> = {};
+      receiptBlock['kind'] = 'feedback_receipt';
+      receiptBlock['reportId'] = 'rep-1';
+      receiptBlock['reportKind'] = 'bug';
+      receiptBlock['description'] = 'Broken';
+      const receiptBlocks: Object[] = [receiptBlock];
+      payload['blocks'] = receiptBlocks;
+      receipt.payload = payload;
+      current = reduceThreadSnapshot(current!, receipt);
+      // The receipt message is saved and the live reply stays in the transcript.
+      expect(current!.messages.length).assertEqual(2);
+      expect(current!.messages[0].id).assertEqual('msg-r');
+      expect(current!.messages[1].id).assertEqual('progress:run-1');
+      expect(current!.messages[1].blocks.length).assertEqual(1);
+      const streamed = current!.messages[1].blocks[0];
+      expect(streamed['kind']).assertEqual('progress');
+      expect(streamed['text']).assertEqual('Working…');
+      // Streaming continues below the receipt after it.
+      current = reduceThreadSnapshot(current!, progress(3, ' done.'));
+      expect(current!.messages.length).assertEqual(2);
+      expect(current!.messages[1].id).assertEqual('progress:run-1');
+      const grown = current!.messages[1].blocks[0];
+      expect(grown['text']).assertEqual('Working… done.');
+    });
   });
 }

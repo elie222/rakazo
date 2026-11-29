@@ -199,6 +199,30 @@ function progressScenarios(): ReduceScenario[] {
         payload: { messageId: "msg-1", blocks: [{ kind: "text", text: "edited answer" }] },
       }),
     ]),
+    reduceScenario("a feedback receipt posts above the run's growing reply", baseSnapshot(), [
+      event({ type: "thread.progress", seq: 1, runId: "run-1", payload: { delta: "Working…" } }),
+      event({
+        type: "thread.message.created",
+        seq: 2,
+        runId: "run-1",
+        id: "evt-2",
+        payload: {
+          messageId: "msg-r",
+          seq: 8,
+          role: "bot",
+          blocks: [
+            {
+              kind: "feedback_receipt",
+              reportId: "rep-1",
+              reportKind: "bug",
+              description: "Broken",
+            },
+          ],
+        },
+      }),
+      // The receipt stays and the reply keeps streaming below it; the run has not ended.
+      event({ type: "thread.progress", seq: 3, runId: "run-1", payload: { delta: " done." } }),
+    ]),
     reduceScenario("user echo keeps author and its own seq", baseSnapshot(), [
       event({
         type: "thread.message.created",
@@ -277,7 +301,7 @@ function receiptScenario(
   // itself is covered by the receipt that carries no createdAt against a fixed clock in the
   // port's own unit test. Every fixture receipt carries createdAt so the comparison is exact.
   const pinned = receipt.createdAt === undefined ? { ...receipt, createdAt: T2 } : receipt;
-  const expected = applyThreadSendReceipt(initial, pinned, new Set(terminalRunIds), T2);
+  const expected = applyThreadSendReceipt(initial, pinned, new Set(terminalRunIds));
   return {
     name,
     initial: snapshotOf(initial),

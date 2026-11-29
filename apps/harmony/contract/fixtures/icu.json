@@ -326,6 +326,42 @@
     },
     {
       "locale": "en",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "Import 0 Bots"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "Import 1 Bot"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "Import 2 Bots"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "Import 5 Bots"
+    },
+    {
+      "locale": "en",
       "msgid": "{0, plural, one {Show all # picture} other {Show all # pictures}}",
       "message": "{0, plural, one {Show all # picture} other {Show all # pictures}}",
       "values": {
@@ -1016,6 +1052,15 @@
         "0": 3
       },
       "expected": "3 tools"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "Import 3 Bots"
     },
     {
       "locale": "en",
@@ -1955,6 +2000,26 @@
         "name": "Ada"
       },
       "expected": "Ada stopped"
+    },
+    {
+      "locale": "en",
+      "msgid": "{name}, {price} / month",
+      "message": "{name}, {price} / month",
+      "values": {
+        "name": "Ada",
+        "price": "value"
+      },
+      "expected": "Ada, value / month"
+    },
+    {
+      "locale": "en",
+      "msgid": "{name}, {price} / year",
+      "message": "{name}, {price} / year",
+      "values": {
+        "name": "Ada",
+        "price": "value"
+      },
+      "expected": "Ada, value / year"
     },
     {
       "locale": "en",
@@ -3243,24 +3308,6 @@
     },
     {
       "locale": "en",
-      "msgid": "Default ({defaultLabel})",
-      "message": "Default ({defaultLabel})",
-      "values": {
-        "defaultLabel": "value"
-      },
-      "expected": "Default (value)"
-    },
-    {
-      "locale": "en",
-      "msgid": "Default ({level})",
-      "message": "Default ({level})",
-      "values": {
-        "level": "value"
-      },
-      "expected": "Default (value)"
-    },
-    {
-      "locale": "en",
       "msgid": "Delete \"{0}\"?",
       "message": "Delete \"{0}\"?",
       "values": {
@@ -3626,6 +3673,15 @@
     },
     {
       "locale": "en",
+      "msgid": "Finish signing in to {0} in the browser. If the connection stays pending, select Reconnect.",
+      "message": "Finish signing in to {0} in the browser. If the connection stays pending, select Reconnect.",
+      "values": {
+        "0": 3
+      },
+      "expected": "Finish signing in to 3 in the browser. If the connection stays pending, select Reconnect."
+    },
+    {
+      "locale": "en",
       "msgid": "Free plan ends {day}",
       "message": "Free plan ends {day}",
       "values": {
@@ -3733,6 +3789,15 @@
         "duration": "value"
       },
       "expected": "Hide transcript: value, value"
+    },
+    {
+      "locale": "en",
+      "msgid": "Install {0}?",
+      "message": "Install {0}?",
+      "values": {
+        "0": 3
+      },
+      "expected": "Install 3?"
     },
     {
       "locale": "en",
@@ -4321,6 +4386,15 @@
     },
     {
       "locale": "en",
+      "msgid": "Receipt {0}",
+      "message": "Receipt {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "Receipt 3"
+    },
+    {
+      "locale": "en",
       "msgid": "Recording: {0}",
       "message": "Recording: {0}",
       "values": {
@@ -4363,6 +4437,15 @@
         "0": 3
       },
       "expected": "Remove 3"
+    },
+    {
+      "locale": "en",
+      "msgid": "Remove {0} for everyone in the organization?",
+      "message": "Remove {0} for everyone in the organization?",
+      "values": {
+        "0": 3
+      },
+      "expected": "Remove 3 for everyone in the organization?"
     },
     {
       "locale": "en",
@@ -4484,6 +4567,15 @@
     },
     {
       "locale": "en",
+      "msgid": "Renew for {price}",
+      "message": "Renew for {price}",
+      "values": {
+        "price": "value"
+      },
+      "expected": "Renew for value"
+    },
+    {
+      "locale": "en",
       "msgid": "Renews {day}",
       "message": "Renews {day}",
       "values": {
@@ -4589,6 +4681,15 @@
         "0": 3
       },
       "expected": "Return to call with 3"
+    },
+    {
+      "locale": "en",
+      "msgid": "Review {0}",
+      "message": "Review {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "Review 3"
     },
     {
       "locale": "en",
@@ -5130,6 +5231,15 @@
     },
     {
       "locale": "en",
+      "msgid": "This model's image limit is {limit}. Send fewer images or choose another model.",
+      "message": "This model's image limit is {limit}. Send fewer images or choose another model.",
+      "values": {
+        "limit": "value"
+      },
+      "expected": "This model's image limit is value. Send fewer images or choose another model."
+    },
+    {
+      "locale": "en",
       "msgid": "To {0}",
       "message": "To {0}",
       "values": {
@@ -5301,6 +5411,15 @@
         "label": "value"
       },
       "expected": "Use account settings for value"
+    },
+    {
+      "locale": "en",
+      "msgid": "Used {0}",
+      "message": "Used {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "Used 3"
     },
     {
       "locale": "en",
@@ -5999,6 +6118,42 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "导入 0 个 Bot"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "导入 1 个 Bot"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "导入 2 个 Bot"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "导入 5 个 Bot"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "{0, plural, one {Show all # picture} other {Show all # pictures}}",
       "message": "{0, plural, other {显示全部 # 张图片}}",
       "values": {
@@ -6689,6 +6844,15 @@
         "0": 3
       },
       "expected": "3 个工具"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "导入 3 个 Bot"
     },
     {
       "locale": "zh-CN",
@@ -7628,6 +7792,26 @@
         "name": "Ada"
       },
       "expected": "Ada 已停止"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{name}, {price} / month",
+      "message": "{name}，每月 {price}",
+      "values": {
+        "name": "Ada",
+        "price": "value"
+      },
+      "expected": "Ada，每月 value"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{name}, {price} / year",
+      "message": "{name}，每年 {price}",
+      "values": {
+        "name": "Ada",
+        "price": "value"
+      },
+      "expected": "Ada，每年 value"
     },
     {
       "locale": "zh-CN",
@@ -8916,24 +9100,6 @@
     },
     {
       "locale": "zh-CN",
-      "msgid": "Default ({defaultLabel})",
-      "message": "默认（{defaultLabel}）",
-      "values": {
-        "defaultLabel": "value"
-      },
-      "expected": "默认（value）"
-    },
-    {
-      "locale": "zh-CN",
-      "msgid": "Default ({level})",
-      "message": "默认（{level}）",
-      "values": {
-        "level": "value"
-      },
-      "expected": "默认（value）"
-    },
-    {
-      "locale": "zh-CN",
       "msgid": "Delete \"{0}\"?",
       "message": "删除“{0}”？",
       "values": {
@@ -9299,6 +9465,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "Finish signing in to {0} in the browser. If the connection stays pending, select Reconnect.",
+      "message": "在浏览器中完成 {0} 的登录。如果连接一直处于待处理状态，请选择“重新连接”。",
+      "values": {
+        "0": 3
+      },
+      "expected": "在浏览器中完成 3 的登录。如果连接一直处于待处理状态，请选择“重新连接”。"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "Free plan ends {day}",
       "message": "免费方案将于 {day} 结束",
       "values": {
@@ -9406,6 +9581,15 @@
         "duration": "value"
       },
       "expected": "隐藏文字记录：value，value"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Install {0}?",
+      "message": "安装 {0}？",
+      "values": {
+        "0": 3
+      },
+      "expected": "安装 3？"
     },
     {
       "locale": "zh-CN",
@@ -9994,6 +10178,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "Receipt {0}",
+      "message": "回执 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "回执 3"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "Recording: {0}",
       "message": "录制中：{0}",
       "values": {
@@ -10036,6 +10229,15 @@
         "0": 3
       },
       "expected": "移除 3"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Remove {0} for everyone in the organization?",
+      "message": "为组织中的所有人移除 {0}？",
+      "values": {
+        "0": 3
+      },
+      "expected": "为组织中的所有人移除 3？"
     },
     {
       "locale": "zh-CN",
@@ -10157,6 +10359,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "Renew for {price}",
+      "message": "以 {price} 续订",
+      "values": {
+        "price": "value"
+      },
+      "expected": "以 value 续订"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "Renews {day}",
       "message": "将于 {day} 续订",
       "values": {
@@ -10262,6 +10473,15 @@
         "0": 3
       },
       "expected": "返回与 3 的通话"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Review {0}",
+      "message": "审阅 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "审阅 3"
     },
     {
       "locale": "zh-CN",
@@ -10803,6 +11023,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "This model's image limit is {limit}. Send fewer images or choose another model.",
+      "message": "此模型的图片上限为 {limit} 张。请减少图片数量或选择其他模型。",
+      "values": {
+        "limit": "value"
+      },
+      "expected": "此模型的图片上限为 value 张。请减少图片数量或选择其他模型。"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "To {0}",
       "message": "到 {0}",
       "values": {
@@ -10974,6 +11203,15 @@
         "label": "value"
       },
       "expected": "对 value 使用账户设置"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Used {0}",
+      "message": "{0}使用过",
+      "values": {
+        "0": 3
+      },
+      "expected": "3使用过"
     },
     {
       "locale": "zh-CN",
@@ -11672,6 +11910,42 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "匯入 0 個機器人"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "匯入 1 個機器人"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "匯入 2 個機器人"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "匯入 5 個機器人"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "{0, plural, one {Show all # picture} other {Show all # pictures}}",
       "message": "{0, plural, other {顯示全部 # 張圖片}}",
       "values": {
@@ -12362,6 +12636,15 @@
         "0": 3
       },
       "expected": "3 個工具"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # Bot} other {Import # Bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "匯入 3 個機器人"
     },
     {
       "locale": "zh-TW",
@@ -13301,6 +13584,26 @@
         "name": "Ada"
       },
       "expected": "Ada 已停止"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{name}, {price} / month",
+      "message": "{name}，每月 {price}",
+      "values": {
+        "name": "Ada",
+        "price": "value"
+      },
+      "expected": "Ada，每月 value"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{name}, {price} / year",
+      "message": "{name}，每年 {price}",
+      "values": {
+        "name": "Ada",
+        "price": "value"
+      },
+      "expected": "Ada，每年 value"
     },
     {
       "locale": "zh-TW",
@@ -14589,24 +14892,6 @@
     },
     {
       "locale": "zh-TW",
-      "msgid": "Default ({defaultLabel})",
-      "message": "預設（{defaultLabel}）",
-      "values": {
-        "defaultLabel": "value"
-      },
-      "expected": "預設（value）"
-    },
-    {
-      "locale": "zh-TW",
-      "msgid": "Default ({level})",
-      "message": "預設（{level}）",
-      "values": {
-        "level": "value"
-      },
-      "expected": "預設（value）"
-    },
-    {
-      "locale": "zh-TW",
       "msgid": "Delete \"{0}\"?",
       "message": "刪除「{0}」？",
       "values": {
@@ -14972,6 +15257,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "Finish signing in to {0} in the browser. If the connection stays pending, select Reconnect.",
+      "message": "在瀏覽器中完成 {0} 的登入。如果連線一直處於待處理狀態，請選擇「重新連線」。",
+      "values": {
+        "0": 3
+      },
+      "expected": "在瀏覽器中完成 3 的登入。如果連線一直處於待處理狀態，請選擇「重新連線」。"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "Free plan ends {day}",
       "message": "免費方案將於 {day} 結束",
       "values": {
@@ -15079,6 +15373,15 @@
         "duration": "value"
       },
       "expected": "隱藏文字紀錄：value，value"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Install {0}?",
+      "message": "要安裝 {0} 嗎？",
+      "values": {
+        "0": 3
+      },
+      "expected": "要安裝 3 嗎？"
     },
     {
       "locale": "zh-TW",
@@ -15667,6 +15970,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "Receipt {0}",
+      "message": "回條 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "回條 3"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "Recording: {0}",
       "message": "錄製中：{0}",
       "values": {
@@ -15709,6 +16021,15 @@
         "0": 3
       },
       "expected": "移除 3"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Remove {0} for everyone in the organization?",
+      "message": "要為組織中的所有人移除 {0} 嗎？",
+      "values": {
+        "0": 3
+      },
+      "expected": "要為組織中的所有人移除 3 嗎？"
     },
     {
       "locale": "zh-TW",
@@ -15830,6 +16151,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "Renew for {price}",
+      "message": "以 {price} 續訂",
+      "values": {
+        "price": "value"
+      },
+      "expected": "以 value 續訂"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "Renews {day}",
       "message": "於 {day} 續訂",
       "values": {
@@ -15935,6 +16265,15 @@
         "0": 3
       },
       "expected": "返回與 3 的通話"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Review {0}",
+      "message": "審閱 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "審閱 3"
     },
     {
       "locale": "zh-TW",
@@ -16476,6 +16815,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "This model's image limit is {limit}. Send fewer images or choose another model.",
+      "message": "此模型的圖片上限為 {limit} 張。請減少圖片數量或選擇其他模型。",
+      "values": {
+        "limit": "value"
+      },
+      "expected": "此模型的圖片上限為 value 張。請減少圖片數量或選擇其他模型。"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "To {0}",
       "message": "截至 {0}",
       "values": {
@@ -16647,6 +16995,15 @@
         "label": "value"
       },
       "expected": "對 value 使用帳號設定"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Used {0}",
+      "message": "{0}使用過",
+      "values": {
+        "0": 3
+      },
+      "expected": "3使用過"
     },
     {
       "locale": "zh-TW",
