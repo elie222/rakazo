@@ -132,6 +132,12 @@ node dist/cli/admin.js billing refund person@example.test EXAMPLE-0001 --confirm
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js
 ```
 
-จาก checkout ให้ใช้ `-f infra/compose/docker-compose.yml` (หรือไฟล์ production) แทน รายงานแสดง revision ฟีเจอร์ที่เปิดอยู่ สถานะ migration MCP server ของแต่ละ bot พร้อมสถานะ และการรันล่าสุด ไม่พิมพ์ secret ค่าการตั้งค่า ชื่อ ที่อยู่ path หรือเนื้อหาข้อความ เซิร์ฟเวอร์ bot และการรันจะแสดงเป็น hash สั้น ๆ เท่านั้น
+จาก checkout ให้รันคำสั่งนี้จาก root ของ repository แทน ถ้าเป็นการ deploy แบบ production ให้ใช้ `infra/compose/docker-compose.prod.yml`:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
+```
+
+รายงานแสดง revision ฟีเจอร์ที่เปิดอยู่ สถานะ migration MCP server ของแต่ละ bot พร้อมสถานะ และการรันล่าสุด ไม่พิมพ์ secret ค่าการตั้งค่า ชื่อ ที่อยู่ path หรือเนื้อหาข้อความ เซิร์ฟเวอร์ bot และการรันจะแสดงเป็น hash สั้น ๆ เท่านั้น
 
 เมื่อผู้ใช้ขอให้ bot รายงานบั๊กหรือส่งความคิดเห็น รายงานจะถูกบันทึกบนเซิร์ฟเวอร์ของคุณในตาราง `feedback_reports` พร้อมแชท bot และการรันที่มา ไม่มีอะไรถูกส่งไปยังโปรเจกต์ Rakazo
