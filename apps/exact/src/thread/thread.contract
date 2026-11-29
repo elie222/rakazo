@@ -70,13 +70,21 @@ component ThreadPane
   mutation retried as shape Reply refreshes thread
   // The tool summaries the reader opened.
   state openSteps = []
-  // The message under the pointer, the one a menu was opened on (with its text to copy), and the one
-  // the next message replies to.
+  // The message under the pointer, the one holding keyboard focus, the one a menu was opened on (with
+  // its text to copy), and the one the next message replies to, in the chat it was chosen in.
   state hoveredId = ""
+  state focusedId = ""
   state aimedId = ""
   state aimedCopy = ""
+  state aimedReactable = false
   state replyId = ""
-  resource replying = replyTarget(kind, id, replyId, chat.name) with live.seq as shape ReplyTarget else empty()
+  state replyChat = ""
+  // The reply the message on its way was sent as, so a reply chosen meanwhile stays.
+  state sentReplyId = ""
+  derive replyingId = replyChat == chatKey ? replyId : ""
+  resource replying = replyTarget(kind, id, replyingId, chat.name) with live.seq as shape ReplyTarget else empty()
+  // A reply goes out only while its chip shows what it answers.
+  derive replyShown = replyingId != "" and replying.label != ""
   mutation reacted as shape Reply refreshes thread
   // The picture open full size, and the file being brought onto this device to save or share.
   state viewing = ""
@@ -128,14 +136,17 @@ component ThreadPane
     draftRevision = draftRevision + 1
   action post
     if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, replyId)
+      let target = replyShown ? replyingId : ""
+      sentReplyId = target
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target)
   action afterSend
     if sendError == ""
       draft = ""
       attachedPaths = []
       attachedNames = []
       attachedTypes = []
-      replyId = ""
+      if replyId == sentReplyId
+        replyId = ""
       changeDraft()
       toEnd()
     focus("composer")
@@ -163,18 +174,25 @@ component ThreadPane
       hoveredId = messageId
     else if not on and messageId == hoveredId
       hoveredId = ""
-  action aimMessage(messageId: string, copy: string)
+  action focusMessage(messageId: string, on: bool)
+    if on and messageId != focusedId
+      focusedId = messageId
+    else if not on and messageId == focusedId
+      focusedId = ""
+  action aimMessage(messageId: string, copy: string, reactable: bool)
     aimedId = messageId
     aimedCopy = copy
+    aimedReactable = reactable
   action replyTo(messageId: string)
     replyId = messageId
+    replyChat = chatKey
     focus("composer")
   action replyAimed
     replyTo(aimedId)
   action copyAimed
     copyText(aimedCopy)
   action react(emoji: string)
-    if aimedId != "" and not pending(reacted)
+    if aimedId != "" and aimedReactable and not pending(reacted)
       send reacted = reactToMessage(kind, id, aimedId, emoji)
   action cancelReply
     replyId = ""
@@ -226,18 +244,20 @@ component ThreadPane
         padding=(floatingTitle ? "calc(env(titlebar-area-height, 52px) + 6px) 0 12px" : "8px 0 12px")
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
-            answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and r.messageId == hoveredId),
+            answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios"),
-            hoverMessage=hoverMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
+            hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
             openFile=openFile, shares=shares, filesBusy=pending(fetchedFile), fetchingFile=fetchingFile)
       // One menu for every message: a right click or long press on a bubble, or its More button.
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"
           text "Reply"
-        button popovertarget="reaction-menu" testId="menu-react"
-          text "React"
-        button press=copyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-copy"
-          text "Copy"
+        if aimedReactable
+          button popovertarget="reaction-menu" testId="menu-react"
+            text "React"
+        if aimedCopy != ""
+          button press=copyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-copy"
+            text "Copy"
       column id="reaction-menu" popover="auto" role="menu"
         for e, i in ["👍", "👎", "❤️", "😂", "🎉", "😮"] key=e
           button press=react(e) popovertarget="reaction-menu" popovertargetaction="hide" aria-label=e
@@ -312,7 +332,7 @@ component ThreadPane
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
           backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") testId="composer-bar"
-          if replyId != "" and replying.label != ""
+          if replyShown
             row align-items="center" gap=8 padding="10px 12px 0" color="muted-foreground" testId="reply-chip"
               image "symbol:reply" font="-exact-footnote" aria-hidden="true"
               text replying.label font="-exact-footnote" line-clamp=1 flex=1 min-width=0 testId="reply-label"

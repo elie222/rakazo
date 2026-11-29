@@ -32,8 +32,8 @@ shape RowLine
 // `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
 // `artifactId` is the file an image or file row shows.
 // An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
-// A message's first bubble names it in `messageId` (copied as `copy`) when it can be copied, replied
-// to and reacted to; `reply` is the line over a reply, and `reactions` the counts under a message's last row.
+// A message's first bubble (its first file when it has no words) names it in `messageId`, copied as
+// `copy`, when it can be copied and replied to, and `reactable` when it can be reacted to; `reply` is the line over a reply, and `reactions` the counts under a message's last row.
 shape Row
   id: string
   kind: string
@@ -50,6 +50,7 @@ shape Row
   avatar: BotAvatar
   table: RowLine[]
   messageId: string
+  reactable: bool
   copy: string
   reply: string
   reactions: string[]

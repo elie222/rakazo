@@ -135,6 +135,37 @@ test "a reply quotes its message over the composer and is sent as a reply" on we
   expect tree missing "reply-chip"
   expect text "reply-m3" == "Research: The report is ready."
 
+test "every kind of message offers its actions, and a reply stays in its own chat" on web, macos
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 5, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "meta", "text": "Read 3 sources"}, {"kind": "text", "text": "The report is ready."}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "channel_message", "provider": "chat", "channelId": "ch1", "fromAddress": "lin@example.test", "fromLabel": "Lin", "text": "Ship it"}]}, {"id": "m4", "threadId": "t1", "seq": 4, "role": "user", "createdAt": "2026-01-01T09:02:00.000Z", "blocks": [{"kind": "file", "artifactId": "a1", "mimeType": "application/pdf", "name": "notes.pdf", "size": 2048}]}, {"id": "m5", "threadId": "t1", "seq": 5, "role": "user", "createdAt": "2026-01-01T09:03:00.000Z", "blocks": [{"kind": "text", "text": "Make the chart bigger"}], "replyToMessageId": "m2", "replyPreview": {"role": "bot", "page": true, "text": "Chart"}}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  // A message sent from a page answers the page's card only to find its way there.
+  expect tree missing "reply-m5"
+  tap "message-m2#1:1" contextmenu
+  tap "menu-reply"
+  expect text "reply-label" == "Research: The report is ready."
+  tap "cancel-reply"
+  tap "message-m3" contextmenu
+  expect tree missing "menu-react"
+  tap "menu-reply"
+  expect text "reply-label" == "Lin: Ship it"
+  tap "file-m4#0" hover
+  expect tree has "reply-to-m4#0"
+  // A keyboard reaches a message's actions, which stay in place as focus moves between them.
+  type "react-m1" key "Tab"
+  clock settle
+  type "more-m1" key "Enter"
+  clock settle
+  expect tree has "menu-reply"
+  tap "chat-b2"
+  clock data
+  expect tree missing "reply-chip"
+
 test "a refused send keeps the draft and attachment" on web
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"

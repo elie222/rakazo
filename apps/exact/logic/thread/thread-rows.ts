@@ -5,8 +5,10 @@ import {
   answerableAskMessageIds,
   canReactToThreadMessage,
   canRetryRun,
+  channelMessageSender,
   copyableMessageText,
   formatFileSize,
+  isPageOriginReply,
   isRunWorking,
   normalizeRunError,
   previewMessageText,
@@ -46,6 +48,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     avatar: NO_AVATAR,
     table: [],
     messageId: "",
+    reactable: false,
     copy: "",
     reply: "",
     reactions: [],
@@ -201,15 +204,16 @@ const LABELS = { photo: "Photo", attachment: "Attachment", message: "Message" };
 
 type Members = ReadonlyMap<string, { name: string }>;
 
-/** Who wrote a message, as a reply to it names them. */
+/** Who wrote a message, as a reply to it names them: a relayed channel message names its sender. */
 function authorName(
-  message: Pick<LiveThreadMessage, "role" | "botId" | "author">,
+  message: Pick<LiveThreadMessage, "role" | "botId" | "author"> & { blocks?: unknown[] },
   members: Members,
   botName: string,
   viewerId: string,
 ): string {
   if (message.role !== "user") return members.get(message.botId ?? "")?.name ?? botName;
-  return message.author && message.author.id !== viewerId ? message.author.name : "You";
+  if (message.author && message.author.id !== viewerId) return message.author.name;
+  return channelMessageSender((message.blocks ?? []) as MessageBlock[]) ?? "You";
 }
 
 /** The line over a reply: who it answers and what they said. */
@@ -221,6 +225,7 @@ function replyLine(
   viewerId: string,
 ): string {
   if (!message.replyToMessageId && message.replyQuote == null) return "";
+  if (isPageOriginReply(message)) return "";
   const preview = message.replyPreview;
   if (preview === null || !message.replyToMessageId) return "Original message unavailable";
   const parent = messages.find((entry) => entry.id === message.replyToMessageId);
@@ -236,7 +241,12 @@ function replyLine(
   );
   const author = preview
     ? authorName(
-        { role: preview.role, botId: preview.botId, author: preview.author },
+        {
+          role: preview.role,
+          botId: preview.botId,
+          author: preview.author,
+          blocks: parent?.blocks,
+        },
         members,
         botName,
         viewerId,
@@ -293,12 +303,14 @@ export function threadView(
     const [first] = next;
     const last = next.at(-1);
     if (first) first.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
-    const bubble = next.find(
-      (row) => row.id === message.id && (row.kind === "mine" || row.kind === "bot"),
-    );
-    if (bubble && canReactToThreadMessage(message)) {
-      bubble.messageId = message.id;
-      bubble.copy = copyableMessageText({ blocks: message.blocks as MessageBlock[] });
+    // The message's actions sit on its first bubble, or on its first attachment when it has no words.
+    const actionable =
+      next.find((row) => row.kind === "mine" || row.kind === "bot") ??
+      next.find((row) => row.kind === "image" || row.kind === "file");
+    if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
+      actionable.messageId = message.id;
+      actionable.reactable = canReactToThreadMessage(message);
+      actionable.copy = copyableMessageText({ blocks: message.blocks as MessageBlock[] });
     }
     const counts = reactions.get(message.id);
     if (last && counts)

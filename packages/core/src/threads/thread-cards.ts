@@ -10,6 +10,7 @@ export { separateAskAnswers } from "../asks/ask-replies.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
   channelMessageSender,
+  isPageOriginReply,
   previewMessageText,
   replyAttachment,
   replyLabel,
