@@ -1,8 +1,11 @@
+import { reconnectDelayMs, retryDelayMs } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearSpaceSelection,
   createSpaceRpc,
   leaveUnavailableSpace,
+  onRpcResponse,
   rpc,
   rpcForSpace,
   SPACE_SELECTED_EVENT,
@@ -33,6 +36,109 @@ describe("signed-out responses", () => {
     );
     await expect(rpc.me()).rejects.toMatchObject({ status: 500 });
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("retry-after", () => {
+  const tooMany = {
+    json: { defined: false, code: "TOO_MANY_REQUESTS", status: 429, message: "Too Many Requests" },
+  };
+
+  function errorFrom(promise: Promise<unknown>): Promise<unknown> {
+    return promise.catch((error: unknown) => error);
+  }
+
+  it("waits the seconds a 429's Retry-After asks for", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(tooMany, { status: 429, headers: { "retry-after": "30" } })),
+    );
+
+    const error = await errorFrom(rpc.me());
+
+    expect(error).toMatchObject({ status: 429 });
+    expect((error as { retryAfterMs?: unknown }).retryAfterMs).toBe(30_000);
+    expect(retryDelayMs(error, 1_000)).toBe(30_000);
+    expect(reconnectDelayMs(error)).toBeGreaterThanOrEqual(30_000);
+    expect(reconnectDelayMs(error)).toBeLessThanOrEqual(35_000);
+  });
+
+  it("parses an HTTP-date Retry-After from a non-JSON 503", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("<html>Service Unavailable</html>", {
+            status: 503,
+            headers: { "retry-after": new Date(Date.now() + 45_000).toUTCString() },
+          }),
+      ),
+    );
+
+    const error = await errorFrom(rpc.me());
+
+    expect(error).toMatchObject({ status: 503 });
+    expect((error as { retryAfterMs?: unknown }).retryAfterMs).toBeGreaterThan(40_000);
+    expect((error as { retryAfterMs?: unknown }).retryAfterMs).toBeLessThanOrEqual(45_000);
+  });
+
+  it("keeps concurrent calls' Retry-After apart", async () => {
+    const meReply = deferred<Response>();
+    const summaryReply = deferred<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) =>
+        request.url.includes("me") ? meReply.promise : summaryReply.promise,
+      ),
+    );
+
+    const me = errorFrom(rpc.me());
+    const summary = errorFrom(rpc.usage.summary());
+    meReply.resolve(Response.json(tooMany, { status: 429, headers: { "retry-after": "5" } }));
+    summaryReply.resolve(Response.json(tooMany, { status: 429, headers: { "retry-after": "60" } }));
+    const [meError, summaryError] = await Promise.all([me, summary]);
+
+    expect((meError as { retryAfterMs?: unknown }).retryAfterMs).toBe(5_000);
+    expect((summaryError as { retryAfterMs?: unknown }).retryAfterMs).toBe(60_000);
+  });
+
+  it("keeps a listener's error as thrown, without this call's Retry-After", async () => {
+    const thrown = new Error("listener boom");
+    const unsubscribe = onRpcResponse(() => {
+      throw thrown;
+    });
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json(tooMany, { status: 429, headers: { "retry-after": "30" } }),
+        ),
+      );
+
+      const error = await errorFrom(rpc.me());
+
+      expect(error).toBe(thrown);
+      expect(error).not.toHaveProperty("retryAfterMs");
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("leaves retryAfterMs unset without a usable Retry-After", async () => {
+    const fetch = vi.fn(async () => Response.json(tooMany, { status: 429 }));
+    vi.stubGlobal("fetch", fetch);
+
+    const error = await errorFrom(rpc.me());
+
+    expect(error).toMatchObject({ status: 429 });
+    expect(error).not.toHaveProperty("retryAfterMs");
+    expect(retryDelayMs(error, 1_000)).toBeLessThanOrEqual(1_000);
+
+    fetch.mockImplementation(async () =>
+      Response.json(tooMany, { status: 429, headers: { "retry-after": "soon" } }),
+    );
+    const invalid = await errorFrom(rpc.me());
+    expect(invalid).not.toHaveProperty("retryAfterMs");
   });
 });
 

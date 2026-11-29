@@ -46,6 +46,56 @@ describe("retry policy", () => {
     expect(parseRetryAfter(null, now)).toBeUndefined();
   });
 
+  it("accepts all three RFC 9110 HTTP-date formats", () => {
+    const now = Date.parse("2026-10-22T10:00:00Z");
+    expect(parseRetryAfter("Thursday, 22-Oct-26 10:00:05 GMT", now)).toBe(5_000);
+    expect(parseRetryAfter("Thu Oct 22 10:00:05 2026", now)).toBe(5_000);
+    expect(parseRetryAfter("Fri Oct  2 10:00:05 2026", now)).toBe(0); // single-digit day, elapsed
+    expect(parseRetryAfter("Thu, 29 Feb 2024 10:00:05 GMT", now)).toBe(0);
+  });
+
+  it("resolves an RFC 850 two-digit year to the candidate within 50 years", () => {
+    const now = Date.UTC(2026, 10, 29);
+    // 2070 is 44 years ahead, inside the window, and far enough out that only the cap stands.
+    expect(parseRetryAfter("Wednesday, 01-Jan-70 00:00:00 GMT", now)).toBe(MAX_RETRY_AFTER_MS);
+    // 2077 is more than 50 years ahead, so the digits stand for 1977, already past.
+    expect(parseRetryAfter("Saturday, 01-Jan-77 00:00:00 GMT", now)).toBe(0);
+    // Far behind instead, the candidate a century later stands (2095 + "10" -> 2110).
+    expect(parseRetryAfter("Saturday, 01-Nov-10 00:00:00 GMT", Date.UTC(2095, 10, 29))).toBe(
+      MAX_RETRY_AFTER_MS,
+    );
+  });
+
+  it("resolves an RFC 850 year against the exact 50-year cutoff instant", () => {
+    const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+    // One second inside the window: 2076 stands (2076-11-29 is a Sunday).
+    expect(parseRetryAfter("Sunday, 29-Nov-76 11:59:59 GMT", now)).toBe(MAX_RETRY_AFTER_MS);
+    // Exactly 50 years out is not more than 50 years, so 2076 still stands.
+    expect(parseRetryAfter("Sunday, 29-Nov-76 12:00:00 GMT", now)).toBe(MAX_RETRY_AFTER_MS);
+    // One second beyond the window, so the digits stand for 1976, already past.
+    expect(parseRetryAfter("Monday, 29-Nov-76 12:00:01 GMT", now)).toBe(0);
+  });
+
+  it("treats a leap second at the end of the day as the next minute", () => {
+    const now = Date.parse("2026-10-22T23:59:00Z");
+    expect(parseRetryAfter("Thu, 22 Oct 2026 23:59:60 GMT", now)).toBe(60_000);
+  });
+
+  it("rejects values that are not delta-seconds or a real HTTP-date", () => {
+    const now = Date.parse("2026-10-22T10:00:00Z");
+    expect(parseRetryAfter("2039-01-01", now)).toBeUndefined();
+    expect(parseRetryAfter("Thu, 32 Oct 2026 10:00:05 GMT", now)).toBeUndefined();
+    expect(parseRetryAfter("Sun, 29 Feb 2026 10:00:05 GMT", now)).toBeUndefined();
+    expect(parseRetryAfter("thu, 22 Oct 2026 10:00:05 GMT", now)).toBeUndefined();
+    expect(parseRetryAfter("Thu, 22 Oct 2026 10:00:05 UTC", now)).toBeUndefined();
+    // A weekday the date does not fall on, in any of the three shapes.
+    expect(parseRetryAfter("Wed, 22 Oct 2026 10:00:05 GMT", now)).toBeUndefined();
+    expect(parseRetryAfter("Wednesday, 22-Oct-26 10:00:06 GMT", now)).toBeUndefined();
+    expect(parseRetryAfter("Thu Oct  2 10:00:05 2026", now)).toBeUndefined();
+    // A leap second anywhere but 23:59 does not exist.
+    expect(parseRetryAfter("Thu, 22 Oct 2026 10:00:60 GMT", now)).toBeUndefined();
+  });
+
   it("waits at least the caller's backoff and at most the cap when the server asks", () => {
     const random = () => 0;
     expect(retryDelayMs({ status: 429, retryAfterMs: 10_000 }, 250, random)).toBe(10_000);

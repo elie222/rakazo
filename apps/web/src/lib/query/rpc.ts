@@ -3,7 +3,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { AppContract, ProductEvent } from "@rakazo/contracts";
 import { CLIENT_BUILD_HEADER, formatClientBuild } from "@rakazo/contracts";
-import { displayIdentityEvent, displayIdentityResult } from "@rakazo/core";
+import { displayIdentityEvent, displayIdentityResult, parseRetryAfter } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { clientCorrelationHeaders, responseCorrelation } from "@rakazo/logging/monitoring";
 import { authClient } from "../auth/auth";
@@ -18,6 +18,8 @@ type RpcClientContext = {
   spaceId?: string | null;
   /** Finish the call even if the page is closing. */
   keepalive?: boolean;
+  /** Internal: parks this call's parsed Retry-After between the transport and the error path. */
+  retryAfter?: { value: number | undefined };
 };
 
 export function selectedSpaceId(): string | null {
@@ -82,6 +84,29 @@ export function onRpcResponse(listener: (response: Response) => void): () => voi
 const link = new RPCLink<RpcClientContext>({
   url: () =>
     typeof window === "undefined" ? "http://127.0.0.1:5173/rpc" : `${window.location.origin}/rpc`,
+  interceptors: [
+    async ({ next, ...options }) => {
+      // The transport reads the response's Retry-After into this holder, so when the decode of
+      // that same response throws, the error can carry what the server asked the retry to wait.
+      // It rides this call's copied context, so concurrent calls cannot see each other's value.
+      const retryAfter: { value: number | undefined } = { value: undefined };
+      try {
+        return await next({ ...options, context: { ...options.context, retryAfter } });
+      } catch (error) {
+        // An error with its own retryAfterMs, or one too frozen to take a property, keeps the
+        // shape it was thrown with.
+        if (
+          retryAfter.value !== undefined &&
+          typeof error === "object" &&
+          error !== null &&
+          !("retryAfterMs" in error) &&
+          Object.isExtensible(error)
+        )
+          Object.defineProperty(error, "retryAfterMs", { value: retryAfter.value });
+        throw error;
+      }
+    },
+  ],
   fetch: async (input, init, options) => {
     const request = new Request(input, init);
     const spaceId =
@@ -108,7 +133,14 @@ const link = new RPCLink<RpcClientContext>({
     recheckSessionOnUnauthorized(response.status);
     if (response.status === 401 && spaceId && spaceId === selectedSpaceId())
       void leaveUnavailableSpace(spaceId);
+    // Listeners run first: one that throws must keep its own error, so this call's Retry-After
+    // is parked only after every listener has seen the response.
     for (const listener of responseListeners) listener(response);
+    const holder = options.context.retryAfter;
+    if (holder) {
+      const asked = parseRetryAfter(response.headers.get("retry-after"));
+      if (asked !== undefined) holder.value = asked;
+    }
     return response;
   },
 });
