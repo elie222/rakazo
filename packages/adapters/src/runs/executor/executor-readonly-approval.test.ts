@@ -5127,11 +5127,8 @@ describe("user_computer_shell", () => {
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
   });
 
-  it("does not resume a paused call while its paired computer is offline", async () => {
-    const { gateway, requests } = devices(true, true);
-    const f = fixture({ ...ownRun, userDevices: gateway });
-    f.setCalls([call("ls")]);
-    f.pauseWithTurnCheckpoint("call-1", {
+  function savedObserveTurn(): Omit<TurnCheckpoint, "provider" | "model"> {
+    return {
       version: 1,
       systemPrompt: "You are Assistant.",
       pendingToolCallId: "call-1",
@@ -5150,7 +5147,14 @@ describe("user_computer_shell", () => {
           stopReason: "toolUse",
         },
       ] as never,
-    });
+    };
+  }
+
+  it("does not resume a paused call while its paired computer is offline", async () => {
+    const { gateway, requests } = devices(true, true);
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("ls")]);
+    f.pauseWithTurnCheckpoint("call-1", savedObserveTurn());
     await f.run();
     expect(f.turnCheckpoints).toHaveLength(1);
     f.effects[0]!.status = "approved";
@@ -5167,26 +5171,7 @@ describe("user_computer_shell", () => {
     const { gateway, requests } = devices(true, true);
     const f = fixture({ ...ownRun, userDevices: gateway });
     f.setCalls([call("ls")]);
-    f.pauseWithTurnCheckpoint("call-1", {
-      version: 1,
-      systemPrompt: "You are Assistant.",
-      pendingToolCallId: "call-1",
-      messages: [
-        { role: "user", content: "List my files", timestamp: new Date(0) },
-        {
-          role: "assistant",
-          content: [
-            {
-              type: "toolCall",
-              id: "call-1",
-              name: "use_tool",
-              arguments: { name: "user_computer_observe", arguments: { app: "Finder" } },
-            },
-          ],
-          stopReason: "toolUse",
-        },
-      ] as never,
-    });
+    f.pauseWithTurnCheckpoint("call-1", savedObserveTurn());
     await f.run();
     expect(f.turnCheckpoints).toHaveLength(1);
     f.effects[0]!.status = "approved";
@@ -5206,26 +5191,7 @@ describe("user_computer_shell", () => {
     const { gateway, requests } = devices(true, true);
     const f = fixture({ ...ownRun, userDevices: gateway });
     f.setCalls([call("ls")]);
-    f.pauseWithTurnCheckpoint("call-1", {
-      version: 1,
-      systemPrompt: "You are Assistant.",
-      pendingToolCallId: "call-1",
-      messages: [
-        { role: "user", content: "List my files", timestamp: new Date(0) },
-        {
-          role: "assistant",
-          content: [
-            {
-              type: "toolCall",
-              id: "call-1",
-              name: "use_tool",
-              arguments: { name: "user_computer_observe", arguments: { app: "Finder" } },
-            },
-          ],
-          stopReason: "toolUse",
-        },
-      ] as never,
-    });
+    f.pauseWithTurnCheckpoint("call-1", savedObserveTurn());
     await f.run();
     expect(f.turnCheckpoints).toHaveLength(1);
     f.effects[0]!.status = "approved";
