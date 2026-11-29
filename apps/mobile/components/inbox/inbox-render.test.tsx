@@ -821,9 +821,11 @@ it("sends every request of a bot's creation through the caller's save", async ()
     sent.push(proc);
     return ui.rpc(proc, input);
   };
-  ui.rpc
-    .mockReset()
-    .mockImplementation(async (method: string) => (method === "bots/create" ? bot : []));
+  ui.rpc.mockReset().mockImplementation(async (method: string) => {
+    if (method === "bots/create") return bot;
+    if (method === "onboarding/start") return { ok: true, firstBot: true };
+    return [];
+  });
   ui.searchInboxSession.mockReset().mockReturnValue({ generation: 7, apiBase: "http://api.test" });
   ui.addToSearchInbox.mockReset();
   await createInboxBot({
