@@ -65,6 +65,7 @@ it.skipIf(!testDatabase)(
         secret: env.BETTER_AUTH_SECRET,
         baseURL: env.BETTER_AUTH_URL,
         webOrigin: env.BETTER_AUTH_URL,
+        apiUrl: env.BETTER_AUTH_URL,
         signupsEnabled: "false",
         signupAllowlist: "",
       });

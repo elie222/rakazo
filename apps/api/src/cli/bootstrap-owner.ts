@@ -31,6 +31,7 @@ async function bootstrap() {
       secret: required("BETTER_AUTH_SECRET"),
       baseURL,
       webOrigin: baseURL,
+      apiUrl: baseURL,
       signupsEnabled: "false",
       signupAllowlist: "",
     });

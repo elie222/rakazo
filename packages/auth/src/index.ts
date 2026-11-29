@@ -112,6 +112,8 @@ export interface AuthEnv {
   secret: string;
   baseURL: string;
   webOrigin: string;
+  /** The API's own origin: a native client may name it as its server, and its callback must match. */
+  apiUrl: string;
   signupsEnabled: string | undefined;
   signupAllowlist: string | undefined;
   /** When set, only a request it accepts may create an account, whatever the signup policy. */
@@ -265,11 +267,27 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     input: false,
     returned: false,
   } as const;
+  // Local development may serve the same install under extra origins (a tunnel domain),
+  // where the callback must follow the request's host, not the fixed one.
+  const devDynamicBaseURL =
+    process.env.NODE_ENV === "development" && env.extraOrigins?.length
+      ? {
+          allowedHosts: [
+            new URL(env.baseURL).host,
+            new URL(env.webOrigin).host,
+            // A native client may name the API's own address as its server, so its callback
+            // carries that host too (the dynamic baseURL resolves from the request's host).
+            new URL(env.apiUrl).host,
+            ...env.extraOrigins.map((origin) => new URL(origin).host),
+          ],
+          fallback: env.baseURL,
+        }
+      : env.baseURL;
   const auth = betterAuth({
     appName: "BotONE",
     logger: env.logger,
     secret: env.secret,
-    baseURL: env.baseURL,
+    baseURL: devDynamicBaseURL,
     trustedOrigins: (request) => [
       ...buildTrustedOrigins({
         origins: [env.webOrigin, env.baseURL],
@@ -295,7 +313,11 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       },
     },
     rateLimit: authRateLimitOptions(),
-    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
+    advanced: {
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+      // Dynamic baseURL resolves from x-forwarded-host behind the dev proxy.
+      trustedProxyHeaders: devDynamicBaseURL !== env.baseURL,
+    },
     socialProviders: {
       ...(google
         ? {

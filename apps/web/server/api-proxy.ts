@@ -56,10 +56,14 @@ export function apiProxy(
     configure: (proxy) => {
       proxy.on("proxyReq", (proxyReq, req) => {
         proxyReq.setHeader("x-forwarded-for", appendForwardedFor(req));
+        // changeOrigin rewrites Host; carry the browser's Host so the API can resolve the
+        // request's own origin (the auth library's dynamic baseURL).
+        if (req.headers.host) proxyReq.setHeader("x-forwarded-host", req.headers.host);
       });
       if (upgrades) {
         proxy.on("proxyReqWs", (proxyReq, req) => {
           proxyReq.setHeader("x-forwarded-for", appendForwardedFor(req));
+          if (req.headers.host) proxyReq.setHeader("x-forwarded-host", req.headers.host);
         });
       }
     },
