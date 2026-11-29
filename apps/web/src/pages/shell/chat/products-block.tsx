@@ -8,7 +8,7 @@ import {
   useLinkPrompt,
 } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
-import { productStoreName } from "@rakazo/core";
+import { productLinkHref, productStoreName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
@@ -172,7 +172,7 @@ function ProductCard({ item, loads }: { item: ProductItem; loads: (src: string) 
       // The outline keeps white photos apart from a light page.
       className="relative flex w-56 shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-card outline outline-border -outline-offset-1"
     >
-      <ProductLink href={item.href} className="flex flex-1 flex-col">
+      <ProductLink href={productLinkHref(item.href)} className="flex flex-1 flex-col">
         {photos.length > 0 ? (
           <div
             ref={track}

@@ -498,7 +498,7 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "show_products",
-      "When someone is choosing products to buy, show them with show_products instead of a table or page, and say in your reply which one you would pick and why.",
+      "Use show_products to present a set of items the person can compare or buy, with their photos, prices and links.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,

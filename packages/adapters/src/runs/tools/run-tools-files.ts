@@ -1,6 +1,6 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, ProductsInputSchema } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
 import {
   cloudAgentHttpsUrl,
   containsSecret,
@@ -194,6 +194,7 @@ function percentDecodings(value: string): string[] {
   return forms;
 }
 
+const MAX_PRODUCT_URL_LENGTH = 2_048;
 const INVISIBLE_TEXT = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 
 /** Workspace files, attachments, plots and generated media. */
@@ -262,7 +263,8 @@ export const fileTools: ToolHandlers = {
       // Normalization and percent-decoding can expose a secret that wasn't present verbatim in the
       // supplied URL.
       const parts = [url.href, url.host, url.pathname, url.search, url.hash];
-      return parts.flatMap(percentDecodings).every((part) => redact(part) === part)
+      return parts.flatMap(percentDecodings).every((part) => redact(part) === part) &&
+        url.href.length <= MAX_PRODUCT_URL_LENGTH
         ? url.href
         : undefined;
     };
@@ -280,16 +282,22 @@ export const fileTools: ToolHandlers = {
         reviews: safeNumber(reviews),
       }),
     );
-    // Drop any item left without a photo, and any whose clean fields still join into a secret in
-    // the line text readers show ("Title: price").
-    const checked = ProductsInputSchema.safeParse({
-      items: items.filter(
-        (item) =>
-          item.images.length > 0 &&
-          !containsSecret(productTextLines({ kind: "products", items: [item] }), secrets),
-      ),
+    // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),
+    // and any whose clean fields still join into a secret in the line text readers show.
+    const usable = items.flatMap((item) => {
+      const checked = ProductItemSchema.safeParse(item);
+      return checked.success &&
+        !containsSecret(productTextLines({ kind: "products", items: [checked.data] }), secrets)
+        ? [checked.data]
+        : [];
     });
-    if (!checked.success) return call.finish({ error: z.prettifyError(checked.error) });
+    const checked = ProductsInputSchema.safeParse({ items: usable });
+    if (!checked.success)
+      return call.finish({
+        error: usable.length
+          ? z.prettifyError(checked.error)
+          : "No product can be shown: each needs a title and a photo at an https address.",
+      });
     // Readers also join the items (one line each, or titles in a reply preview), which can form
     // a secret no single item holds.
     const block = { kind: "products" as const, ...checked.data };

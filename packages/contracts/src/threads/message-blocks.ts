@@ -49,7 +49,7 @@ const ChartBlock = z
     });
   });
 
-const ProductItemSchema = z.strictObject({
+export const ProductItemSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   href: z.string().max(2_048).optional(),
   images: z.array(z.string().max(2_048)).min(1).max(5),

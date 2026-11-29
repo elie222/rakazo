@@ -8,7 +8,7 @@ import {
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
 import type { ProductItem } from "@rakazo/contracts";
-import { productStoreName } from "@rakazo/core";
+import { productLinkHref, productStoreName } from "@rakazo/core";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -122,7 +122,7 @@ function ProductCard({
   const photo = item.images.find(loads);
   return (
     <ProductLink
-      href={item.href}
+      href={productLinkHref(item.href)}
       actionProps={actionProps}
       style={[styles.card, { width, backgroundColor: tokens.card, borderColor: tokens.border }]}
     >

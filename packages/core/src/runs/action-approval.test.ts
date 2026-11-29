@@ -1112,6 +1112,14 @@ describe("ownComputerActionNeedsReview", () => {
     }
   });
 
+  it("reviews show_products whose accepted address is spelled differently from its HTTPS form", async () => {
+    for (const spelled of ["https:/img.example.net/m.png", " HTTPS:img.example.net/m.png"]) {
+      const items = [{ title: "Mug", images: [spelled] }];
+      await expect(review("show_products", { items })).resolves.toBe(true);
+      await expect(review("show_products", { items }, no)).resolves.toBe(false);
+    }
+  });
+
   it("leaves show_products without an http address alone, without checking the run", async () => {
     let checked = false;
     const check = async () => {

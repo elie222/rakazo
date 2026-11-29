@@ -177,12 +177,32 @@ describe("show_products", () => {
     });
   });
 
+  it("keeps the good products when another is left unusable by cleaning", async () => {
+    const mug = { title: "Mug", images };
+    const longPath = `https://images.example.test/${"é".repeat(700)}`;
+    expect(
+      await show(
+        [
+          { title: "\u200b\u200b", images },
+          { title: "Kettle", images: [longPath] },
+          { title: "Priced", images, price: "x".repeat(80) },
+          mug,
+        ],
+        [],
+      ),
+    ).toEqual({ shown: 2 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: "Priced", images, price: "x".repeat(80) }, mug],
+    });
+  });
+
   it("refuses products when none is left with a safe photo", async () => {
     const result = await show([
       { title: "Kettle", images: ["http://shop.example.test/kettle.png"] },
       { title: "Mug", images: ["https://user@shop.example.test/mug.png"] },
     ]);
-    expect(result).toEqual({ error: expect.stringMatching(/Too small.*\n.*at items$/) });
+    expect(result).toEqual({ error: expect.stringContaining("No product can be shown") });
     expect(publishMessage).not.toHaveBeenCalled();
   });
 
@@ -366,11 +386,11 @@ describe("show_products", () => {
     });
     // Valid as supplied, but nothing is left of the title once readers drop directional controls.
     expect(await show([{ title: "\u202E", images }])).toEqual({
-      error: expect.stringContaining("items[0].title"),
+      error: expect.stringContaining("No product can be shown"),
     });
     // Nothing visible would render either.
     expect(await show([{ title: "\u200B\u200D\uFE0F", images }])).toEqual({
-      error: expect.stringContaining("items[0].title"),
+      error: expect.stringContaining("No product can be shown"),
     });
     expect(publishMessage).not.toHaveBeenCalled();
     // Joiners and variation selectors inside a visible title stay.

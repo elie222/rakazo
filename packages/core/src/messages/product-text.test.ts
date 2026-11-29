@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { productStoreName } from "./product-text.js";
+import { productLinkHref, productStoreName } from "./product-text.js";
 
 describe("productStoreName", () => {
   it("names the store as given, else the link's host without www", () => {
@@ -18,5 +18,26 @@ describe("productStoreName", () => {
     expect(productStoreName({})).toBeUndefined();
     expect(productStoreName({ href: "https://[bad" })).toBeUndefined();
     expect(productStoreName({ href: "not a link" })).toBeUndefined();
+  });
+});
+
+describe("productLinkHref", () => {
+  it("keeps a credential-free HTTPS link", () => {
+    expect(productLinkHref("https://shop.example.test/a?b=1")).toBe(
+      "https://shop.example.test/a?b=1",
+    );
+  });
+
+  it("drops any other destination, as a stored or imported card may hold one", () => {
+    for (const href of [
+      undefined,
+      "",
+      "javascript:alert(1)",
+      "http://shop.example.test/a",
+      "ftp://shop.example.test/a",
+      "https://user:pass@shop.example.test/a",
+      "not a link",
+    ])
+      expect(productLinkHref(href)).toBeUndefined();
   });
 });

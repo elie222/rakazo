@@ -1,5 +1,6 @@
 import type { ProductItem } from "@rakazo/contracts";
 import { ProductsBlock } from "@rakazo/contracts";
+import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { stripDirectionalControls } from "./text-safety.js";
 
 /**
@@ -34,3 +35,6 @@ export function productStoreName({ store, href }: Pick<ProductItem, "store" | "h
   if (store) return store;
   return href && URL.canParse(href) ? new URL(href).hostname.replace(/^www\./, "") : undefined;
 }
+
+/** The link a card may open: a credential-free HTTPS address, whatever a stored block holds. */
+export const productLinkHref = (href: string | undefined) => cloudAgentHttpsUrl(href);
