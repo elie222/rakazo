@@ -60,6 +60,8 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   const busy = change.pending;
   // Parked work waits behind Show more, so what is still open leads the list.
   const shown = shownOpenWork(items, showAll);
+  // Parked work is set aside behind Show more, so the folded count leaves it out too.
+  const openCount = items.filter((item) => item.status !== "parked").length;
   const input = change.input;
   const error = change.error
     ? input && "title" in input
@@ -96,7 +98,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
           className="-my-2 flex min-h-10 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Trans>Open work</Trans>
-          {folded && items.length ? <span className="tabular-nums">{items.length}</span> : null}
+          {folded && openCount ? <span className="tabular-nums">{openCount}</span> : null}
           <ChevronDown
             aria-hidden="true"
             className={`size-3.5 transition-transform ${folded ? "" : "rotate-180"}`}
