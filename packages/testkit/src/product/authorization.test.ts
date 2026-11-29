@@ -493,6 +493,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computerProvider/update", { provider: "default" }],
       ["computerProvider/account/get"],
       ["computerProvider/account/update", { provider: "default" }],
+      ["computerProvider/account/signIn/begin", { provider: "boat" }],
+      ["computerProvider/account/signIn/complete", { state: "fake-state", code: "fake-code" }],
       ["memory/list", {}],
       ["memory/budget", { botId: "missing-bot" }],
       ["memory/update", { documentId: "missing-memory", content: "Nope" }],
