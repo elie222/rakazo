@@ -176,7 +176,7 @@ export function ChatModelPicker({
               : sidePanel
                 ? "w-[min(40rem,calc(100vw-2rem))] flex-col sm:flex-row"
                 : connections.length > 1
-                  ? "w-[364px]"
+                  ? "w-[min(364px,calc(100vw-2rem))]"
                   : "w-80"
           } max-h-(--available-height) gap-0 overflow-hidden bg-popover p-0 opacity-100 animate-none! backdrop-filter-none`}
         >

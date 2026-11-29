@@ -42,6 +42,11 @@ export function ConnectionRail({
             aria-label={connection.name}
             aria-current={connection.values.includes(active) || undefined}
             className="shrink-0 aria-[current=true]:bg-accent"
+            // Keys on a mark are the mark's: the list around it would take Enter as picking its
+            // active model. Escape still reaches the popup, to close it.
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") event.stopPropagation();
+            }}
             onClick={() => {
               const list = listRef.current;
               const group = [...(list?.querySelectorAll<HTMLElement>("[cmdk-group]") ?? [])].find(

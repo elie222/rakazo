@@ -73,3 +73,31 @@ it("jumps the list to a connection picked from the rail", async () => {
   expect(rail("Claude (Work)").getAttribute("aria-current")).toBe("true");
   expect(rail("Claude (Personal)").hasAttribute("aria-current")).toBe(false);
 });
+
+it("leaves Enter on a rail mark to the mark instead of picking a model", async () => {
+  const onPick = vi.fn();
+  await act(async () =>
+    root.render(
+      <RoleModelPicker
+        trigger={<button type="button">Choose</button>}
+        label="Choose"
+        options={[...connection("Personal"), ...connection("Work")]}
+        providers={[]}
+        onPick={onPick}
+        onConnect={() => {}}
+      />,
+    ),
+  );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "Choose")!
+      .click(),
+  );
+  const mark = document.querySelector<HTMLButtonElement>(
+    '[aria-label="Connections"] button[aria-label="Claude (Work)"]',
+  )!;
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(async () => mark.dispatchEvent(enter));
+  expect(enter.defaultPrevented).toBe(false);
+  expect(onPick).not.toHaveBeenCalled();
+});
