@@ -172,6 +172,7 @@ function fixture({
     ...hooks,
     secret,
     baseURL,
+    apiUrl: baseURL,
     webOrigin,
     get signupsEnabled() {
       return String(policy.signupsEnabled);

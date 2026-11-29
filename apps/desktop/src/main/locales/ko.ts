@@ -240,7 +240,6 @@ export const KO_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "BotONE 재시동",
   "Not Now": "나중에",
   "Restart Rakazo to finish setup": "BotONE를 재시동하여 설정 완료",
-  "Restart Rakazo to finish setup": "BotONE를 재시동하여 설정 완료",
   // Page apps
   "Keep on Top": "항상 위에 표시",
   "Open in Rakazo": "BotONE에서 열기",

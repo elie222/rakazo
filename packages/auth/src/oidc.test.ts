@@ -121,6 +121,7 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
   auth = createAuth(prisma as never, {
     secret,
     baseURL: origin,
+    apiUrl: origin,
     webOrigin: origin,
     signupsEnabled: "true",
     signupAllowlist: undefined,

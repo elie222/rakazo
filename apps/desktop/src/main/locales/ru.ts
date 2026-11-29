@@ -245,7 +245,6 @@ export const RU_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Перезапустить BotONE",
   "Not Now": "Не сейчас",
   "Restart Rakazo to finish setup": "Перезапустите BotONE, чтобы завершить настройку",
-  "Restart Rakazo to finish setup": "Перезапустите BotONE, чтобы завершить настройку",
   // Page apps
   "Keep on Top": "Поверх всех окон",
   "Open in Rakazo": "Открыть в BotONE",

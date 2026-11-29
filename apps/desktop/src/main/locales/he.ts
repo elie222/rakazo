@@ -237,7 +237,6 @@ export const HE_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "הפעלה מחדש של BotONE",
   "Not Now": "לא עכשיו",
   "Restart Rakazo to finish setup": "הפעילו מחדש את BotONE כדי להשלים את ההגדרה",
-  "Restart Rakazo to finish setup": "הפעילו מחדש את BotONE כדי להשלים את ההגדרה",
   // Page apps
   "Keep on Top": "השאר למעלה",
   "Open in Rakazo": "פתח ב-BotONE",

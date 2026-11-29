@@ -236,7 +236,6 @@ export const HI_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "BotONE रीस्टार्ट करें",
   "Not Now": "अभी नहीं",
   "Restart Rakazo to finish setup": "सेटअप पूरा करने के लिए BotONE रीस्टार्ट करें",
-  "Restart Rakazo to finish setup": "सेटअप पूरा करने के लिए BotONE रीस्टार्ट करें",
   // Page apps
   "Keep on Top": "सबसे ऊपर रखें",
   "Open in Rakazo": "BotONE में खोलें",

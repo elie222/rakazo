@@ -239,7 +239,6 @@ export const TR_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "BotONE’yu yeniden başlat",
   "Not Now": "Şimdi değil",
   "Restart Rakazo to finish setup": "Kurulumu tamamlamak için BotONE’yu yeniden başlatın",
-  "Restart Rakazo to finish setup": "Kurulumu tamamlamak için BotONE’yu yeniden başlatın",
   // Page apps
   "Keep on Top": "Hep Üstte",
   "Open in Rakazo": "BotONE'da Aç",

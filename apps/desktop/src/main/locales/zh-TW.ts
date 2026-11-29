@@ -227,7 +227,6 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "重新啟動 BotONE",
   "Not Now": "稍後再說",
   "Restart Rakazo to finish setup": "重新啟動 BotONE 以完成設定",
-  "Restart Rakazo to finish setup": "重新啟動 BotONE 以完成設定",
   // Page apps
   "Keep on Top": "保持在最上層",
   "Open in Rakazo": "在 BotONE 中打開",

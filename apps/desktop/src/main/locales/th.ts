@@ -229,7 +229,6 @@ export const TH_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "เริ่ม BotONE ใหม่",
   "Not Now": "ไว้ก่อน",
   "Restart Rakazo to finish setup": "เริ่ม BotONE ใหม่เพื่อตั้งค่าให้เสร็จ",
-  "Restart Rakazo to finish setup": "เริ่ม BotONE ใหม่เพื่อตั้งค่าให้เสร็จ",
   // Page apps
   "Keep on Top": "อยู่ด้านบนเสมอ",
   "Open in Rakazo": "เปิดใน BotONE",

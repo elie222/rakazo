@@ -244,7 +244,6 @@ export const FR_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Redémarrer BotONE",
   "Not Now": "Pas maintenant",
   "Restart Rakazo to finish setup": "Redémarrez BotONE pour terminer la configuration",
-  "Restart Rakazo to finish setup": "Redémarrez BotONE pour terminer la configuration",
   // Page apps
   "Keep on Top": "Garder au premier plan",
   "Open in Rakazo": "Ouvrir dans BotONE",

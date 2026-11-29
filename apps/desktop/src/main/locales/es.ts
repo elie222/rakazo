@@ -259,7 +259,6 @@ export const ES_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Reiniciar BotONE",
   "Not Now": "Ahora no",
   "Restart Rakazo to finish setup": "Reinicia BotONE para finalizar la configuración",
-  "Restart Rakazo to finish setup": "Reinicia BotONE para finalizar la configuración",
   // Page apps
   "Keep on Top": "Mantener encima",
   "Open in Rakazo": "Abrir en BotONE",
