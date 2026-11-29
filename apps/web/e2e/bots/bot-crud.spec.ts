@@ -198,6 +198,15 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await openWork.getByRole("button", { name: "Add", exact: true }).click();
   const workRows = openWork.locator(".group");
   await expect(workRows).toHaveCount(2);
+  // Long open work can fold behind its heading, which keeps a count, so Settings stays in reach.
+  const openWorkToggle = openWork.getByRole("button", { name: /^Open work/ });
+  await openWorkToggle.click();
+  await expect(openWorkToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(openWorkToggle).toHaveText("Open work2");
+  await expect(workRows.first()).toBeHidden();
+  await captureScreenshot(page, testInfo, "open-work-folded");
+  await openWorkToggle.click();
+  await expect(workRows.first()).toBeVisible();
   await openWork.getByRole("button", { name: "Add open work" }).click();
   const workDraft = openWork.getByRole("textbox", { name: "New open-work item" });
   await workDraft.fill("Retained draft");

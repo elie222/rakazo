@@ -4,8 +4,9 @@ import { shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { Button, Checkbox, Input, SectionHeading } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Undo2, X } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Plus, Undo2, X } from "lucide-react";
+import { useId, useState } from "react";
+import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
 const NO_ITEMS: ScratchpadItem[] = [];
@@ -24,6 +25,9 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   const items = useQuery({ ...list, refetchOnMount: "always" }).data ?? NO_ITEMS;
   const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState(false);
+  // Long open work pushes Settings down the page, so it can be folded; the choice is kept on this device.
+  const folded = openWorkFoldedPreference.use();
+  const listId = useId();
   const [draft, setDraft] = useState("");
 
   function setItems(update: (current: ScratchpadItem[]) => ScratchpadItem[]) {
@@ -80,19 +84,41 @@ export function ScratchpadSection({ botId }: { botId: string }) {
 
   return (
     <div className="mt-6" data-testid="bot-scratchpad">
-      <SectionHeading variant="label" className="mb-2 flex items-center justify-between pe-1">
-        <Trans>Open work</Trans>
+      <SectionHeading
+        variant="label"
+        className={`flex items-center justify-between pe-1 ${folded ? "" : "mb-2"}`}
+      >
+        <button
+          type="button"
+          aria-expanded={!folded}
+          aria-controls={listId}
+          onClick={() => openWorkFoldedPreference.set(!folded)}
+          className="-my-2 flex min-h-10 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Trans>Open work</Trans>
+          {folded && items.length ? <span className="tabular-nums">{items.length}</span> : null}
+          <ChevronDown
+            aria-hidden="true"
+            className={`size-3.5 transition-transform ${folded ? "" : "rotate-180"}`}
+          />
+        </button>
         <Button
           variant="ghost"
           size="icon-xs"
           aria-label={t`Add open work`}
           title={t`Add open work`}
-          onClick={() => setAdding((value) => !value)}
+          onClick={() => {
+            // Adding into a folded section opens it, so the new field is never hidden.
+            if (folded) {
+              openWorkFoldedPreference.set(false);
+              setAdding(true);
+            } else setAdding((value) => !value);
+          }}
         >
           <Plus className="size-4" />
         </Button>
       </SectionHeading>
-      <div className="rounded-xl bg-muted/50 p-4">
+      <div id={listId} hidden={folded} className="rounded-xl bg-muted/50 p-4">
         {shown.map((item) => (
           <div
             key={item.id}
