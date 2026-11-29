@@ -71,12 +71,15 @@ Before the call is gated and again at the fill, all of these must hold:
    team chat, email, other bots, webhooks, helpers and group chats never fill.
 3. The Space is not shared with other people.
 4. The bot is a strict login bot now, and this run offers none of the tools a login bot has off.
-5. Nothing from outside the site's own pages has entered the run: no message from someone else and
-   no result of a tool that reads outside text (a connector or MCP read such as chat history, a
-   fetched or searched page, email, files, the screen, another bot). Pages read with the page
-   tools don't count, since every sign-in reads the site it signs in to. Once outside content
-   entered the run, its fills are refused and the bot is told to ask the user to sign in with
-   `request_takeover` or to send the request again in a new run.
+5. Nothing from outside the login's own sites has entered the run: no message from someone else,
+   no page the page tools read on another site, and no result of a tool that reads outside text
+   (a connector or MCP read such as chat history, a fetched or searched page, email, files, the
+   screen, another bot). Pages the page tools read on the login's site or one of its other sites
+   don't count, since every sign-in reads the site it signs in to. Which sites each page read
+   came from is kept with the run's paused turn, so an approved call that resumes later still
+   knows them; a page read whose sites are not known counts as outside content. Once outside
+   content entered the run, its fills are refused and the bot is told to ask the user to sign in
+   with `request_takeover` or to send the request again in a new run.
 
 A provider login asks for no approval of its own: the call is gated like any other `browser_act`
 call. A call fills one provider login, and a call that signs in and also completes a purchase or

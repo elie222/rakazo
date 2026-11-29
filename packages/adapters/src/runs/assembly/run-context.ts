@@ -254,6 +254,11 @@ export interface RunState {
   /** Where the page browser last said its page was, which picks a login's site to fill on. */
   pageUrl?: string;
   /**
+   * The origins each page tool call's results came from, by execution id, kept across attempts:
+   * a credential provider fill tells the login's own site from outside content by them.
+   */
+  pageOrigins?: Map<string, Set<string>>;
+  /**
    * A desktop action ran since the page browser last reported `pageUrl`, so the page may have
    * changed: Auto Review treats what a page action types as going to a site the run was not given.
    */
@@ -572,6 +577,8 @@ export async function saveTurnCheckpoint(
   const saved = JSON.parse(checkpoint);
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
+  if (ctx.state.pageOrigins)
+    saved.pageOrigins = [...ctx.state.pageOrigins].map(([id, origins]) => [id, [...origins]]);
   if (reply) saved.reply = reply;
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
   effects.storedTurnCheckpoint = true;
@@ -693,6 +700,10 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
+    if (saved.pageOrigins)
+      ctx.state.pageOrigins = new Map(
+        saved.pageOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
+      );
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);
     return turnCheckpoint;
   } catch (error) {

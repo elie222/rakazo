@@ -237,7 +237,7 @@ export async function resolveLoginFill(input: {
       if (row.codesStoppedAt) return { error: LOGIN_CODES_USED_UP };
       const code = await codeFromCredentialProvider(
         input,
-        origin,
+        { origin, sites },
         plaintext,
         oneTimeCodeRedactions,
       );
@@ -245,7 +245,7 @@ export async function resolveLoginFill(input: {
       if ("error" in code) return code;
       return { ...code, sites, used, login: { id: row.id, ciphertext: row.ciphertext } };
     }
-    const provided = await fillFromCredentialProvider(input, origin, plaintext, {
+    const provided = await fillFromCredentialProvider(input, { origin, sites }, plaintext, {
       findLoginField,
       loginFillRedactions,
       passwordRedactionForms,

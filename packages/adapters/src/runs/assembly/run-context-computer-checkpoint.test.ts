@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
+import type * as DbModule from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { loadRunTurnState, retireIntroTurnCheckpoint } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
@@ -9,8 +10,17 @@ import type { RunContext } from "./run-context.js";
 import {
   nextMutatingEffectOccurrence,
   restoreTurnCheckpointEffects,
+  saveTurnCheckpoint,
   seedIntroEffectOccurrences,
 } from "./run-context.js";
+
+const saved = vi.hoisted(() => ({ blob: "" }));
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof DbModule>()),
+  saveRunTurnCheckpoint: async (...args: unknown[]) => {
+    saved.blob = String(args[4]);
+  },
+}));
 
 function fixture(tools: ConnectorTool[] = []) {
   return {
@@ -172,4 +182,13 @@ it("reports a pinned turn whose pending tool is offline as unavailable, not inco
     ),
   ).toThrow(PausedTurnToolsUnavailableError);
   expect(restoreTurnCheckpointEffects(fixture(), checkpoint("desktop_run"), model)).toBeUndefined();
+});
+
+it("keeps the sites each page tool call read across a pause", async () => {
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.state.pageOrigins = new Map([["call-1", new Set(["https://site.example.test"])]]);
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+  const resumed = fixture([tool("browser_act")]);
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
+  expect(resumed.state.pageOrigins).toEqual(paused.state.pageOrigins);
 });

@@ -19,7 +19,10 @@ export type ProviderFillAnswer = { fields: LoginField[] } | { error: string };
 
 type ProviderLoginRequest = {
   name: string;
+  /** The site it fills on now, one of `sites`. */
   origin: string;
+  /** Every site the login fills on. */
+  sites: readonly string[];
   reference: ExternalLoginReference;
 };
 
@@ -49,7 +52,7 @@ export function isExternalLoginValueText(plaintext: string): boolean {
  */
 export async function fillFromCredentialProvider(
   input: { name: string; field: string; external?: ProviderFill },
-  origin: string,
+  at: { origin: string; sites: readonly string[] },
   plaintext: string,
   forms: {
     findLoginField: (fields: readonly LoginField[], name: string) => LoginField | undefined;
@@ -64,7 +67,7 @@ export async function fillFromCredentialProvider(
   if (!isExternalLoginValueText(plaintext)) return undefined;
   const reference = parseExternalLoginReference(plaintext);
   if (!reference || !input.external) return { error: PROVIDER_FILL_FAILED };
-  const loaded = await input.external({ name: input.name, origin, reference });
+  const loaded = await input.external({ name: input.name, ...at, reference });
   if ("error" in loaded) return loaded;
   const field = forms.findLoginField(loaded.fields, input.field);
   if (!field)
@@ -74,7 +77,7 @@ export async function fillFromCredentialProvider(
   return {
     text: field.value,
     hidden: field.hidden,
-    origin,
+    origin: at.origin,
     redactions: [
       ...new Set([
         ...forms.loginFillRedactions(loaded.fields),
@@ -93,7 +96,7 @@ export async function fillFromCredentialProvider(
  */
 export async function codeFromCredentialProvider(
   input: { name: string; externalCode?: ProviderCode },
-  origin: string,
+  at: { origin: string; sites: readonly string[] },
   plaintext: string,
   oneTimeCodeRedactions: (code: string) => string[],
 ): Promise<
@@ -105,12 +108,12 @@ export async function codeFromCredentialProvider(
   const reference = parseExternalLoginReference(plaintext);
   if (!reference || !input.externalCode) return { error: PROVIDER_FILL_FAILED };
   if (!reference.code) return { error: NO_AUTHENTICATOR_KEY };
-  const loaded = await input.externalCode({ name: input.name, origin, reference });
+  const loaded = await input.externalCode({ name: input.name, ...at, reference });
   if ("error" in loaded) return loaded;
   return {
     text: loaded.code,
     hidden: true,
-    origin,
+    origin: at.origin,
     redactions: oneTimeCodeRedactions(loaded.code),
     codeEnds: loaded.validUntil,
   };

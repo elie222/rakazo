@@ -115,6 +115,10 @@ type WorldOptions = {
   tainted?: boolean;
   /** Tool calls recorded for the run, as agent.tool.called events. */
   calledTools?: string[];
+  /** The origins those calls' page results came from (the login's own site by default). */
+  pageSites?: string[];
+  /** The login's other sites. */
+  alsoOn?: string[];
   outsideMessage?: boolean;
   trigger?: string;
   ownerStartedRun?: boolean;
@@ -166,6 +170,7 @@ async function world(options: WorldOptions = {}) {
       plaintext: encodeExternalLoginReference(reference(item)),
       title: "Tavor",
       credentialProvider: true,
+      alsoOn: options.alsoOn,
     });
   await saveReference("tavor");
   db.state.bot = {
@@ -214,7 +219,10 @@ async function world(options: WorldOptions = {}) {
         taughtSkill: { findFirst: async () => null },
         computer: { findUnique: async () => null },
         event: {
-          findMany: async () => (options.calledTools ?? []).map((name) => ({ payload: { name } })),
+          findMany: async () =>
+            (options.calledTools ?? []).map((name, index) => ({
+              payload: { name, executionId: `earlier-${index}` },
+            })),
         },
       },
       secretStore,
@@ -263,6 +271,12 @@ async function world(options: WorldOptions = {}) {
     providers: { browser },
     secrets,
     state: {
+      pageOrigins: new Map(
+        (options.calledTools ?? []).map((_name, index) => [
+          `earlier-${index}`,
+          new Set(options.pageSites ?? [SITE]),
+        ]),
+      ),
       tainted: options.tainted ?? false,
       earlierAttempt: Promise.resolve(false),
       walletHosts: new Set<string>(),
@@ -588,6 +602,55 @@ describe("a browser_act call that fills a provider login", () => {
       await refused(await world({ tainted: true }), /outside content/);
     });
 
+    it("refuses once the page tools read another site, even before the login's own", async () => {
+      const news = "https://news.example.test";
+      const read = (pageSites: string[], alsoOn?: string[]) =>
+        world({
+          tainted: true,
+          calledTools: ["browser_navigate", "browser_snapshot"],
+          pageSites,
+          alsoOn,
+        });
+      // The owner asked to summarise a post on a news site, then to sign in.
+      await refused(await read([news, SITE]), /outside content/);
+      // The login's other sites are its own.
+      const sameLogin = await read([news, SITE], [news]);
+      expect((await prepare(sameLogin, { actions: signIn() })).refusal).toBeUndefined();
+      // A page read whose sites are not known, such as one from before a restart.
+      const unknown = await read([SITE]);
+      unknown.ctx.state.pageOrigins.clear();
+      await refused(unknown, /outside content/);
+    });
+
+    it("tells the sites from what the page browser reported for each call", async () => {
+      const w = await world({ tainted: true });
+      const first = JSON.stringify(["pi-tool", "main", "call-0"]);
+      w.ctx.deps.prisma.event.findMany = async () => [
+        { payload: { name: "browser_navigate", executionId: first } },
+      ];
+      const navigate = (url: string) =>
+        pageBrowserTool(
+          w.ctx as never,
+          {
+            name: "browser_navigate",
+            args: { url },
+            executionId: first,
+            finish: async (value: unknown) => value,
+          } as never,
+        );
+      const browser = w.ctx.providers.browser as unknown as Record<string, unknown>;
+      browser.navigate = vi.fn(async (_computer: unknown, request: { url: string }) => ({
+        ok: true,
+        url: request.url,
+        title: "Page",
+        snapshot: "",
+      }));
+      await navigate(`${SITE}/login`);
+      expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
+      await navigate("https://news.example.test/post");
+      await refused(w, /outside content/);
+    });
+
     it("lets a routine run fill, which counts as owner-started", async () => {
       const w = await world({ trigger: "routine" });
       expect(w.ctx.source.ownerStartedRun).toBe(true);
@@ -776,16 +839,25 @@ describe("the fill", () => {
     expect(w.provider.control.requests).toBe(0);
   });
 
-  it("checks again at the fill that no outside content entered the run", async () => {
-    const w = await world();
-    // A parallel call brought outside content in after the call was gated.
-    const fetched = () => {
-      w.ctx.state.tainted = true;
-      w.ctx.deps.prisma.event.findMany = async () => [{ payload: { name: "web_fetch" } }];
-    };
-    expect(seen((await signInCall(w, signIn(), fetched)).result)).toContain("outside content");
-    expect(w.provider.control.requests).toBe(0);
-  });
+  it.each([
+    ["a fetched page", "web_fetch", SITE],
+    ["a page on another site", "browser_snapshot", "https://news.example.test"],
+  ])(
+    "checks again at the fill that no outside content entered the run: %s",
+    async (_kind, name, site) => {
+      const w = await world();
+      // A parallel call brought outside content in after the call was gated.
+      const read = () => {
+        w.ctx.state.tainted = true;
+        w.ctx.state.pageOrigins.set("parallel", new Set([site]));
+        w.ctx.deps.prisma.event.findMany = async () => [
+          { payload: { name, executionId: "parallel" } },
+        ];
+      };
+      expect(seen((await signInCall(w, signIn(), read)).result)).toContain("outside content");
+      expect(w.provider.control.requests).toBe(0);
+    },
+  );
 });
 
 describe("strict login bots", () => {

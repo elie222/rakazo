@@ -253,6 +253,9 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
   const raw = ctx.providers.browser;
+  const origins = new Set<string>();
+  ctx.state.pageOrigins ??= new Map();
+  ctx.state.pageOrigins.set(call.executionId, origins);
   const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean }>(result: T) => {
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.
@@ -260,6 +263,8 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     if (result.url) ctx.state.pageUrl = result.url;
     if (unsure) ctx.state.pageUrlUncertain = true;
     else if (result.url) ctx.state.pageUrlUncertain = false;
+    const page = ctx.state.pageUrl;
+    if (page && page !== "about:blank") origins.add(URL.canParse(page) ? new URL(page).origin : "");
     return result;
   };
   const pageUrlTrackingBrowser: BrowserProvider = {

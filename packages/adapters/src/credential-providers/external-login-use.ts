@@ -294,17 +294,23 @@ function fillEvent(
   });
 }
 
-/** The page tools a sign-in itself needs; what they read is the site being signed in to. */
+/** The page tools a sign-in itself needs; what they read counts only when it is from another site. */
 const SIGN_IN_PAGE_TOOLS = new Set(["browser_navigate", "browser_snapshot", "browser_act"]);
 
 /**
- * Whether content from outside the page tools entered this run: a message someone else sent, or a
- * result of any tool that brings in outside text (connector and MCP reads such as chat history,
- * web pages fetched or searched, email, files, the screen, other bots). Reading pages with the
- * page tools does not count, since every sign-in reads the site it signs in to. A run whose
- * calls were not recorded is treated as having read outside content.
+ * Whether content from outside the login's own sites entered this run: a message someone else
+ * sent, a page the page tools read on any other site, or a result of any other tool that brings
+ * in outside text (connector and MCP reads such as chat history, web pages fetched or searched,
+ * email, files, the screen, other bots). The call doing the fill is left out: nothing it reads
+ * reaches the model before the fill. A page read whose sites are not known (one still running
+ * beside this call, or one from a checkpoint that predates them) counts, and so does a run whose
+ * calls were not recorded.
  */
-export async function outsideContentEnteredRun(ctx: RunContext): Promise<boolean> {
+export async function outsideContentEnteredRun(
+  ctx: RunContext,
+  sites: readonly string[],
+  executionId: string,
+): Promise<boolean> {
   if (!(await isRunTainted(ctx))) return false;
   if (await ctx.trust.receivedOutsideMessage()) return true;
   const calls = await ctx.deps.prisma.event.findMany({
@@ -313,8 +319,14 @@ export async function outsideContentEnteredRun(ctx: RunContext): Promise<boolean
   });
   if (calls.length === 0) return true;
   return calls.some(({ payload }) => {
-    const name = (payload as { name?: unknown } | null)?.name;
-    return typeof name !== "string" || (toolResultTaintsRun(name) && !SIGN_IN_PAGE_TOOLS.has(name));
+    const call = (payload ?? {}) as { name?: unknown; executionId?: unknown };
+    if (typeof call.name !== "string") return true;
+    if (!toolResultTaintsRun(call.name)) return false;
+    if (!SIGN_IN_PAGE_TOOLS.has(call.name)) return true;
+    if (call.executionId === executionId) return false;
+    const origins =
+      typeof call.executionId === "string" ? ctx.state.pageOrigins?.get(call.executionId) : null;
+    return !origins || [...origins].some((origin) => !sites.includes(origin));
   });
 }
 
@@ -328,7 +340,7 @@ type Refusal = { error: string; result: string };
 async function providerFillRefusal(
   ctx: RunContext,
   reference: ExternalLoginReference,
-  executionId: string,
+  at: { executionId: string; sites: readonly string[] },
 ): Promise<Refusal | undefined> {
   const { run } = ctx;
   const connection = await loadConnection(storeDeps(ctx), run.userId, reference.connection);
@@ -339,7 +351,7 @@ async function providerFillRefusal(
     !credentialProviderOriginsFor(run.userId).includes(connection.origin)
   )
     return refuse("not_connected");
-  if (isSubagentToolExecution(executionId))
+  if (isSubagentToolExecution(at.executionId))
     return refuse("helper", "Helpers cannot fill provider logins. Fill it yourself.");
   if (!ownerProvenance(ctx))
     return refuse(
@@ -351,7 +363,8 @@ async function providerFillRefusal(
       "shared_space",
       "Provider logins don't fill in a Space shared with other people. Ask the user to sign in with request_takeover.",
     );
-  if (await outsideContentEnteredRun(ctx)) return refuse("outside_content", OUTSIDE_CONTENT);
+  if (await outsideContentEnteredRun(ctx, at.sites, at.executionId))
+    return refuse("outside_content", OUTSIDE_CONTENT);
   // The run's own offer is fixed when it starts, before any later settings change.
   if (ctx.tools.builtins.some((tool) => CODE_CAPABLE.has(tool.name)))
     return refuse("not_strict", STRICT_REQUIRED);
@@ -451,7 +464,10 @@ export async function externalLoginUseRefusal(
     (await detectPurchase(ctx, request.name, { ...args, purchaseApproval: undefined }))
   )
     return refuse("with_purchase", SIGN_IN_AND_BUY);
-  const refusal = await providerFillRefusal(ctx, reference, request.executionId);
+  const refusal = await providerFillRefusal(ctx, reference, {
+    executionId: request.executionId,
+    sites: [row.origin, ...(row.alsoOn ?? [])],
+  });
   return refusal && refuse(refusal.result, refusal.error);
 }
 
@@ -463,17 +479,19 @@ const perCall = new WeakMap<ToolCall, Map<string, Promise<ProviderFillAnswer>>>(
  * check of `externalLoginUseRefusal` runs again.
  */
 export function providerFillFor(ctx: RunContext, call: ToolCall): ProviderFill {
-  return ({ name, origin, reference }) => {
+  return ({ name, origin, sites, reference }) => {
     const memo = perCall.get(call) ?? new Map<string, Promise<ProviderFillAnswer>>();
     perCall.set(call, memo);
     let pending = memo.get(name);
     if (!pending) {
-      pending = loadProviderLogin({ ctx, call }, origin, reference).catch((error: unknown) => {
-        getLogger().warn("provider login could not be filled", {
-          errorName: error instanceof Error ? error.name : typeof error,
-        });
-        return { error: PROVIDER_FILL_FAILED };
-      });
+      pending = loadProviderLogin({ ctx, call, sites }, origin, reference).catch(
+        (error: unknown) => {
+          getLogger().warn("provider login could not be filled", {
+            errorName: error instanceof Error ? error.name : typeof error,
+          });
+          return { error: PROVIDER_FILL_FAILED };
+        },
+      );
       memo.set(name, pending);
     }
     return pending;
@@ -509,8 +527,10 @@ type ProviderAsk<T> = {
 };
 
 /** One provider request for a login in a tool call, after every check of externalLoginUseRefusal again. */
+type FillAt = { ctx: RunContext; call: ToolCall; sites: readonly string[] };
+
 async function askProvider<T>(
-  { ctx, call }: { ctx: RunContext; call: ToolCall },
+  { ctx, call, sites }: FillAt,
   origin: string,
   reference: ExternalLoginReference,
   ask: ProviderAsk<T>,
@@ -528,7 +548,10 @@ async function askProvider<T>(
     await event("with_purchase");
     return { error: SIGN_IN_AND_BUY };
   }
-  const refusal = await providerFillRefusal(ctx, reference, call.executionId);
+  const refusal = await providerFillRefusal(ctx, reference, {
+    executionId: call.executionId,
+    sites,
+  });
   if (refusal) {
     await event(refusal.result);
     return { error: refusal.error };
@@ -572,7 +595,7 @@ async function askProvider<T>(
 }
 
 function loadProviderLogin(
-  at: { ctx: RunContext; call: ToolCall },
+  at: FillAt,
   origin: string,
   reference: ExternalLoginReference,
 ): Promise<ProviderFillAnswer> {
@@ -600,8 +623,8 @@ function loadProviderLogin(
  * The provider makes the code from the key it keeps; the checks are those of a fill.
  */
 export function providerCodeFor(ctx: RunContext, call: ToolCall): ProviderCode {
-  return ({ origin, reference }) =>
-    askProvider({ ctx, call }, origin, reference, {
+  return ({ origin, sites, reference }) =>
+    askProvider({ ctx, call, sites }, origin, reference, {
       path: "/v1/code",
       kind: "code",
       schema: CodePayload,
