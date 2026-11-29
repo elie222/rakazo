@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./layout": "./src/layout.ts",
+    "./icons": "./src/icons.ts",
     "./css": "./src/tokens.css"
   },
   "scripts": {

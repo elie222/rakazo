@@ -262,7 +262,11 @@ export async function fetchLocalService(
   }
 }
 
-function releaseTransportWithBody(response: Response, close: () => Promise<void>): Response {
+/**
+ * Hands the caller a response whose body is still arriving, and runs `close` once that body is
+ * read to its end, fails or is cancelled. Closing the dispatcher first would wait on the body.
+ */
+export function releaseTransportWithBody(response: Response, close: () => Promise<void>): Response {
   let closed = false;
   const release = () => {
     if (closed) return;
