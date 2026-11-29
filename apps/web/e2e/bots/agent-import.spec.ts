@@ -8,6 +8,7 @@ import {
   captureScreenshot,
   clickAndWaitForRpc,
   completeOnboarding,
+  openIntegrationsAdd,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -366,6 +367,75 @@ test("imports an OpenClaw folder and another assistant's document as new bots", 
   expect(atlasMemory.map((doc) => doc.path).sort()).toEqual(["MEMORY.md", "about-me.md"]);
   const library = await rpc<{ name: string }[]>(page, "agentSkills/list", {});
   expect(library.map((item) => item.name)).toEqual(expect.arrayContaining(["trip-planner"]));
+});
+
+test("an import and its MCP server stay in their tab's Space when another tab switches Spaces", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `agent-import-space-${stamp}@rakazo.test`, "password12", "Import Space");
+  await completeOnboarding(page);
+
+  const home = await rpc<{ id: string }>(page, "spaces/create", { name: "Import Home" });
+  const other = await rpc<{ id: string }>(page, "spaces/create", { name: "Import Other" });
+  const inSpace = async <T>(spaceId: string, procedure: string, json: unknown) => {
+    const response = await page.request.post(`/rpc/${procedure}`, {
+      headers: { "x-rakazo-space-id": spaceId },
+      data: { json },
+    });
+    expect(response.ok()).toBe(true);
+    return ((await response.json()) as { json: T }).json;
+  };
+  const newBot = { description: "", notifyOnFinish: true, computerMode: "team" };
+  const scout = await inSpace<Bot>(home.id, "bots/create", { ...newBot, name: "Scout" });
+  const otherBot = await inSpace<Bot>(other.id, "bots/create", { ...newBot, name: "Other" });
+
+  await page.evaluate((id) => localStorage.setItem("rakazo:space-id", id), home.id);
+  await page.goto(`/app/${scout.id}`);
+  await expect(page.getByPlaceholder("Message Scout")).toBeVisible();
+  await page.getByTestId("create-menu-trigger").click();
+  await page.getByTestId("bot-create-picker").getByTestId("create-import-agent").click();
+  const panel = page.getByTestId("agent-import");
+  await origin(panel, "OpenClaw").click();
+  const folder = testInfo.outputPath("openclaw-mcp");
+  writeFolder(folder, {
+    "openclaw.json": '{ mcp: { servers: { docs: { url: "https://mcp.example.com/mcp" } } } }\n',
+    "workspace/SOUL.md": "Calm.\n",
+  });
+  await panel.getByTestId("agent-import-folder").setInputFiles(folder);
+  const preview = panel.getByTestId("agent-import-preview");
+  await preview.getByRole("textbox", { name: "Name" }).fill("Atlas");
+
+  const otherTab = await page.context().newPage();
+  await otherTab.addInitScript((id) => localStorage.setItem("rakazo:space-id", id), other.id);
+  await otherTab.goto(`/app/${otherBot.id}`);
+  await expect(otherTab.getByPlaceholder("Message Other")).toBeVisible();
+
+  await clickAndWaitForRpc(
+    page,
+    panel.getByRole("button", { name: "Create", exact: true }),
+    "bots/importCreate",
+  );
+  const names = async (spaceId: string) =>
+    (await inSpace<Bot[]>(spaceId, "bots/list", {})).map((bot) => bot.name);
+  expect(await names(home.id)).toContain("Atlas");
+  expect(await names(other.id)).not.toContain("Atlas");
+  await expect(page.getByPlaceholder("Message Atlas")).toBeVisible();
+
+  // The imported server's approval card and the MCP overlay act in this tab's Space too.
+  const card = page.getByTestId("mcp-approval-card");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(card.getByText("Connected")).toBeVisible();
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  await page.getByRole("button", { name: "Actions for docs" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await page.getByLabel("Server name").fill("Docs v2");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Actions for Docs v2" })).toBeVisible();
+  const servers = await inSpace<{ name: string }[]>(home.id, "mcp/servers/list", {});
+  expect(servers.map((server) => server.name)).toEqual(["Docs v2"]);
+  await otherTab.close();
 });
 
 /** What a Grok Bot writes back for the export prompt: fake data, in a chat reply. */

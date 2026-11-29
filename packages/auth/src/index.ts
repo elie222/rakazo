@@ -56,6 +56,7 @@ import { DEACTIVATED_AT_FIELD } from "./directory.js";
 import type { EmailLocaleOf } from "./email.js";
 import { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail } from "./email.js";
 import { hasRecentIdentityConfirmation, identityConfirmation } from "./identity-confirmation.js";
+import type { mcpOAuthPlugins } from "./mcp-oauth.js";
 import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty } from "./passkey.js";
@@ -105,6 +106,7 @@ export { publicSignInProviders, socialAuthFromFields } from "./social.js";
 export { welcomeEmail } from "./welcome-email.js";
 
 export interface AuthEnv {
+  mcpOAuthPlugins?: ReturnType<typeof mcpOAuthPlugins>;
   analytics?: ProductAnalytics;
   partnerProgram?: PartnerProgram;
   passwordAuth?: boolean;
@@ -295,6 +297,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     logger: env.logger,
     secret: env.secret,
     baseURL: env.baseURL,
+    disabledPaths: ["/token"],
     trustedOrigins: (request) => [
       ...buildTrustedOrigins({
         origins: [env.webOrigin, env.baseURL],
@@ -507,6 +510,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       },
     },
     plugins: [
+      ...(env.mcpOAuthPlugins ?? []),
       socialCallbackProtection(),
       signedBearer,
       expo(),
@@ -1187,7 +1191,9 @@ function loopbackTwinOrigins(origin: string): string[] {
  */
 export function isBlockedAuthPath(path: string): boolean {
   // API keys are managed through the app's procedures, which ask the person to confirm it's them.
-  return path.startsWith("/organization") || path.startsWith("/api-key");
+  return (
+    path.startsWith("/organization") || path.startsWith("/api-key") || path === "/oauth2/consent"
+  );
 }
 
 /** Set while the directory has turned the account off. */

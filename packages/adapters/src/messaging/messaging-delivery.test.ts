@@ -1760,6 +1760,18 @@ describe("deliverRun to a group", () => {
     );
   });
 
+  it.each(["```\nnpm test\n```\nAll passed.", "- one\n- two", "| a | b |\n| - | - |\n| 1 | 2 |"])(
+    "puts a Markdown reply that opens with a block under its sender's name: %j",
+    async (reply) => {
+      const t = setup();
+      linkProvider(t.world, TELEGRAM);
+      groupRun(t.world, [text("m-1", reply)]);
+      await t.delivery.deliverRun("run-1");
+
+      expect(bodies(t)).toEqual([`Alice's agent:\n\n${reply}`]);
+    },
+  );
+
   it("orders a run's messages strictly", async () => {
     const t = setup();
     groupRun(t.world, [text("m-1", "checking"), text("m-2", "here is the answer")]);
