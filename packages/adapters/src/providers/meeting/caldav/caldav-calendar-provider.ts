@@ -32,6 +32,8 @@ export type CalDavFetch = (input: URL, init: RequestInit) => Promise<Response>;
 export interface CalDavCalendarOptions {
   accounts: MeetingCalendarAccountStore;
   bots: ScheduledMeetingBots;
+  /** The meeting provider that runs the reserved participants, such as `recall`. */
+  participantProvider: string;
   /** A fetch that refuses private addresses unless the deployment allows them. */
   fetch: CalDavFetch;
   now?: () => Date;
@@ -77,8 +79,11 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
   readonly signIn = "password" as const;
   readonly refreshIntervalMs = 10 * 60_000;
   readonly schedulesPerSession = true;
+  readonly participantProvider: string;
 
-  constructor(private readonly options: CalDavCalendarOptions) {}
+  constructor(private readonly options: CalDavCalendarOptions) {
+    this.participantProvider = options.participantProvider;
+  }
 
   authorizationUrl(): string {
     throw new MeetingCalendarConnectUnavailable("CalDAV calendars connect with an app password.");

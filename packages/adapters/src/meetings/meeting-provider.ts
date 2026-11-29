@@ -39,6 +39,7 @@ export async function configuredMeetingProviders(
   const calendar = new CalDavCalendarProvider({
     accounts: calendarAccounts,
     bots: recall.scheduledBots,
+    participantProvider: recall.meeting.describe().id,
     fetch: (url, init) => safeFetch(url, init),
   });
   return { meeting: recall.meeting, calendar };

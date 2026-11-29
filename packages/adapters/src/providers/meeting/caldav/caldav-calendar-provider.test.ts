@@ -160,6 +160,7 @@ function setup(password?: string) {
   const provider = new CalDavCalendarProvider({
     accounts: { load: async (calendarId) => sealed.get(calendarId) ?? null },
     bots,
+    participantProvider: "recall",
     fetch: server.fetch,
     now: () => now,
   });

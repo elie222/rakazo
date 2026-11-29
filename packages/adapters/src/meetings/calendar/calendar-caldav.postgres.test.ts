@@ -97,6 +97,7 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
     const provider = new CalDavCalendarProvider({
       accounts,
       bots,
+      participantProvider: "recall",
       fetch: caldavServer(),
       now: () => now,
     });
@@ -188,6 +189,15 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
         expect.anything(),
       );
       expect((await listing(first)).events[0]).toMatchObject({ scheduled: true });
+      // The meeting provider's callbacks and work look sessions up by its own id.
+      expect(
+        await runAsSystem("read the reserved session", () =>
+          prisma.meetingSession.findUnique({
+            where: { id: sessionId! },
+            select: { provider: true },
+          }),
+        ),
+      ).toEqual({ provider: "recall" });
 
       // The other member still needs the participant.
       await runAsTenant(first, () => service.updateSelection(first, botId, firstEvent!.id, "skip"));

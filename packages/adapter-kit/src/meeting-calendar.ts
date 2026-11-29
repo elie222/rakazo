@@ -68,6 +68,11 @@ export interface MeetingCalendarProvider {
    * before the calendar is removed.
    */
   readonly schedulesPerSession?: boolean;
+  /**
+   * The meeting provider whose participants this calendar reserves, saved on each session so
+   * that provider's callbacks and work find it. Defaults to `id`.
+   */
+  readonly participantProvider?: string;
   authorizationUrl(input: { state: string; challenge: string; redirectUri: string }): string;
   connect(
     input: {

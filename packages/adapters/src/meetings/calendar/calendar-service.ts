@@ -19,7 +19,7 @@ import {
 } from "../meeting-service.js";
 import type { MeetingCalendarAccountVault } from "./calendar-accounts.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
-import { releaseSessionBooking } from "./calendar-release.js";
+import { releaseSessionBooking, scheduleBooking } from "./calendar-release.js";
 import {
   eligibleCalendarLink,
   matchCalendarRule,
@@ -470,13 +470,7 @@ export class MeetingCalendarService {
               }
               let externalId: string;
               try {
-                externalId = await provider.schedule(
-                  event.id,
-                  key,
-                  event.startsAt,
-                  request,
-                  lease.signal,
-                );
+                externalId = await scheduleBooking(prisma, provider, event, key, request, lease);
               } catch (error) {
                 if (!(error instanceof MeetingCalendarScheduleRejected)) throw error;
                 await this.cancelBooking(connectionId, booking, event, bot.id, lease).catch(
@@ -769,7 +763,7 @@ export class MeetingCalendarService {
                 spaceId: connection.spaceId,
                 userId: connection.userId,
                 botId,
-                provider: provider.id,
+                provider: provider.participantProvider ?? provider.id,
                 platform,
                 status: "scheduled",
                 shareTranscript,
