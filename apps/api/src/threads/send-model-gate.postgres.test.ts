@@ -10,6 +10,7 @@ import {
   createDb,
   createThreadEvents,
   createThreadMessage,
+  nativeDmProfileRevision,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
@@ -284,6 +285,44 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
       expect(await userMessages(prior.threadId)).toBe(2);
     },
   );
+
+  it("preserves the selected runtime on a partial bot profile update", async () => {
+    const connection = await system.userModelCredential.create({
+      data: {
+        userId: actor.userId,
+        provider: "anthropic",
+        label: "Named fixture key",
+        secretId: randomUUID(),
+      },
+    });
+    const binding = {
+      primaryRuntimePreference: "claude-agent",
+      primaryRuntimeRevision: 3,
+      modelProvider: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      modelCredentialId: connection.id,
+    };
+    const before = await system.bot.update({
+      where: { id: botId },
+      data: { ...binding, instructions: "Old instructions" },
+    });
+
+    // Exact uses this partial bots/update request for profile edits.
+    const reply = await call("bots/update", {
+      botId,
+      name: "Renamed",
+      instructions: "New instructions",
+      expectedInstructions: before.instructions,
+    });
+    expect(reply.status).toBe(200);
+    const updated = await system.bot.findUniqueOrThrow({ where: { id: botId } });
+    expect(updated).toMatchObject({
+      ...binding,
+      name: "Renamed",
+      instructions: "New instructions",
+    });
+    expect(nativeDmProfileRevision(updated)).not.toBe(nativeDmProfileRevision(before));
+  });
 
   it("limits runtime settings and account details to the bot owner", async () => {
     const readerId = randomUUID();
