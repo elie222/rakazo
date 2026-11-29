@@ -35,6 +35,7 @@ import {
   stopAllDesktopBrowsersCommand,
 } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
+import { sandboxKindCapabilities } from "../sandbox/sandbox-kind-capabilities.js";
 import {
   BrowserStillRunningError,
   BrowserStoppedReleaseError,
@@ -298,6 +299,10 @@ export class LinuxDesktop {
           // Uploads are confined to the bot's home, which is the workspace here.
           `HOME=${shellQuote(env.workspaceDir)}`,
           "RAKAZO_BROWSER_ARGS_STDIN=1",
+          ...(request.command !== "purchase_check" &&
+          sandboxKindCapabilities(computer.kind).browserVmMemory
+            ? ["RAKAZO_BROWSER_VM_MEMORY=1"]
+            : []),
           "/usr/local/bin/rakazo-page-browser",
           request.command,
         ].join(" "),
