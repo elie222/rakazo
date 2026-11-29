@@ -4,10 +4,12 @@ A deployment can let people fill website logins from a password manager they run
 without saving the passwords in Rakazo. A small gateway next to the password manager (the
 _provider_) answers signed requests over a private address. The vault keeps a _reference_ to one
 of the provider's items, and a fill fetches the item's fields for one `browser_act` call. Nothing
-of the value is stored, not even for the rest of the run.
+of the value is stored, not even for the rest of the run. A provider can also make the item's
+authenticator codes from a key it keeps, which never leaves it.
 
-The model uses the same `list_secrets` entry and `fill_secret` steps as for any saved login.
-`list_secrets` shows `source: "provider"` and the field labels.
+The model uses the same `list_secrets` entry and `fill_secret` and `fill_code` steps as for any
+saved login. `list_secrets` shows `source: "provider"`, the field labels and, when the provider
+makes the login's codes, `authenticatorCode: true`.
 
 ## Turning it on
 
@@ -31,17 +33,33 @@ the worker, which holds the pairing keys.
 - **Pair**: makes a new 32-byte key and shows the pairing string once
   (`ecp1.<connectionId>.<userId>.<key>`), for the provider's pair command. It needs a recent
   identity confirmation, is recorded as a security event and emailed to the account.
-- **Refresh items** reads the provider's catalog: titles, sites and field labels, never values.
-  An item whose field labels differ only in case is left out.
-- **Strict fills** (on by default) allows fills only on a strict login bot. Turning it off needs
-  a recent identity confirmation and is emailed to the account.
+- **Refresh items** reads the provider's catalog now: titles, sites, field labels and whether it
+  makes the item's codes, never values. An item whose field labels differ only in case is left
+  out. The catalog is also read on its own (see below).
 - **Disconnect** forgets the connection and its catalog. Run the provider's unpair command too.
-- **Vault → New login → From a credential provider**: one catalog item and one of its HTTPS
-  sites. Its fields are the item's; visible ones are marked as seen by the bot.
+- **Vault → New → Login from _provider_**: one catalog item and one of its HTTPS sites, for a
+  login under a name of the person's choosing or at another of the item's sites. Its fields are
+  the item's; visible ones are marked as seen by the bot.
 - **Bot settings → Make this a login bot** (see below).
 
 These changes are recorded as security events and, where noted, emailed to the account: an app
 notification needs a bot and a chat to come from, so account changes are not pushed.
+
+## Logins from the provider's catalog
+
+Every item a paired provider lists is a login in the vault without anyone saving it: the provider's
+own policy decides what may be used. When a vault is read (Settings → Vault, the provider
+settings, or a bot's `list_secrets`), each paired provider's catalog is read again if it was last
+tried 10 minutes ago or more, answered or not. The read waits at most 3 seconds; a later answer is
+applied when it arrives. When and whether a provider was last tried is kept with its saved catalog,
+so the API and the worker share it, and a provider that is down is not asked on every read. A
+bot's own list asks a provider only when the bot is a strict login bot, the only kind its logins
+fill on. The catalog is never read on a timer.
+
+An item no login points at gets one named from its title, filling at its first HTTPS site. It goes
+when its item goes. A login the person saved keeps its name, site and note, and stays when its item
+goes, where its fills fail closed. Every login's fields and code follow the catalog. A change sends
+the person's open vault screens a content-free signal, and they read the vault again.
 
 ## When a provider login fills
 
@@ -52,22 +70,33 @@ Before the call is gated and again at the fill, all of these must hold:
    follow-up, the end of their call, or one of their scheduled routines. Runs from channels,
    team chat, email, other bots, webhooks, helpers and group chats never fill.
 3. The Space is not shared with other people.
-4. With Strict fills on, the bot is a strict login bot now.
+4. The bot is a strict login bot now, and this run offers none of the tools a login bot has off.
+5. Nothing from outside the site's own pages has entered the run: no message from someone else and
+   no result of a tool that reads outside text (a connector or MCP read such as chat history, a
+   fetched or searched page, email, files, the screen, another bot). Pages read with the page
+   tools don't count, since every sign-in reads the site it signs in to. Once outside content
+   entered the run, its fills are refused and the bot is told to ask the user to sign in with
+   `request_takeover` or to send the request again in a new run.
 
 A provider login asks for no approval of its own: the call is gated like any other `browser_act`
 call. A call fills one provider login, and a call that signs in and also completes a purchase or
 types a saved card is refused.
 
+`fill_code` with a provider login asks the provider for the current code under the same checks. A
+login whose provider makes no codes is refused before the gate, a code past its `validUntil` is
+not typed, and codes stop after a site keeps asking for them, as with a saved key.
+
 Any failure types nothing: the call reports "This login could not be loaded from its provider" and
 the bot is told to ask the user to sign in themselves with `request_takeover`. The provider's
 fields must carry exactly the saved labels (case included) and hidden flags.
 
-Every fill is a `credential.revealed` security event with `kind: credential_provider_fill`, the
-run, bot, connection and site, and the result `provided`: the value was handed to the page
-browser, which types it only on the saved site's page. Every refusal, before the gate or at the fill,
-is a denied `browser_act` call in the audit log, with the stage, connection, site and a reason
-such as `credential_provider_not_owner_started`, `_shared_space`, `_not_strict`,
-`_not_connected`, `_with_purchase` or the provider's refusal. Never a value.
+Every fill is a `credential.revealed` security event with `kind: credential_provider_fill` (or
+`credential_provider_code`), the run, bot, connection and site, and the result `provided`: the
+value was handed to the page browser, which types it only on the saved site's page. Every refusal,
+before the gate or at the fill, is a denied `browser_act` call in the audit log, with the stage,
+connection, site and a reason such as `credential_provider_not_owner_started`, `_shared_space`,
+`_outside_content`, `_not_strict`, `_not_connected`, `_with_purchase`, `_no_code` or the
+provider's refusal. Never a value.
 
 ## Strict login bots
 
@@ -97,7 +126,7 @@ Stopping, sleeping and restarting the computer keep it a login bot, and so do Re
 an image update: each keeps or restores only the home saved since it was emptied, into which
 nothing that runs code has written.
 
-Strict mode does not change who can use the browser's signed-in session afterwards. The person's
+A login bot does not change who can use the browser's signed-in session afterwards. The person's
 own direct use of the computer (taking control of the screen, the Shell tab, uploading files) is
 not prevented and leaves no lasting record a fill could check; in a Space nobody else uses, that
 person is the login's owner.
@@ -116,22 +145,29 @@ A `200` answer is accepted only if
 `X-Ecp-Sig = hex(HMAC-SHA256(Kres, "res\n" NONCE "\n" STATUS "\n" hex(SHA-256(body))))` verifies,
 and its JSON echoes `v: 1`, the connection, the user, the nonce and `status: "ok"`. Its `payload` is
 `base64url(IV ‖ AES-256-GCM(Kenc, JSON) ‖ tag)` with a random 12-byte IV and
-`AAD = kind "\n" connectionId "\n" itemId "\n" origin "\n" nonce`. Everything else, every non-200
+`AAD = kind "\n" connectionId "\n" itemId "\n" origin "\n" nonce`, where `kind` is `catalog`
+(with an empty item and origin), `fill` or `code`. Everything else, every non-200
 included, is a failure. The client sends no redirect-following request, reads at most 64 KB and
 waits at most 10 seconds.
 
-- `GET /v1/catalog`: payload `{"items":[{"id","title","urls","fields":[{"label","hidden"}],"revision"}]}`.
+- `GET /v1/catalog`: payload
+  `{"items":[{"id","title","urls","fields":[{"label","hidden"}],"revision","code"?}]}`, with
+  `code: true` when the provider makes the item's authenticator codes. At most 500 items.
 - `POST /v1/fill` with `{"requestId","userId","botId","runId","itemId","origin"}`: payload
   `{"fields":[{"label","value","hidden"}],"itemId","origin","requestId"}`. The client types nothing
   unless the item, site and request match and the labels and hidden flags are exactly the saved
   login's.
+- `POST /v1/code` with the same body: payload `{"code","validUntil","itemId","origin","requestId"}`,
+  a 6 to 8 digit code and the Unix millisecond time it stops being valid. The client types nothing
+  unless the item, site and request match and the code is still valid.
 
 Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`.
 
 ## Storage
 
-No table of its own: connections (`credential-provider:<id>`, with the key), catalogs, strict login
-bot records are encrypted account-level rows in `secrets`. A provider login is a
-`vault_credentials` login whose encrypted value is `{"external":{...}}`: the connection, the item
-id and the field labels. Reveal shows no fields for it, and the vault editor cannot replace it
-with typed values.
+No table of its own: connections (`credential-provider:<id>`, with the key), catalogs (the items
+the provider last listed, when it last answered and when it was last tried) and strict login bot
+records are encrypted account-level rows in `secrets`. A provider login is a `vault_credentials`
+login whose encrypted value is `{"external":{...}}`: the connection, the item id, the field labels,
+whether the provider makes its codes, and whether it was made from the catalog. Reveal shows no
+fields for it, and the vault editor cannot replace it with typed values.
