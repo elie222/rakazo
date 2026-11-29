@@ -19,6 +19,11 @@ describe("modelMark", () => {
 });
 
 describe("providerMark", () => {
+  it("marks a connection saved under Azure's older id as Azure", () => {
+    expect(providerMark({ provider: "azure-openai-responses", name: "Work" })).toBe(
+      providerMark({ provider: "azure" }),
+    );
+  });
   it("names the service a connection runs on, then a compatible service by its name", () => {
     expect(providerMark({ provider: "anthropic", name: "Claude (Work)" })).toBe(
       modelMark({ provider: "anthropic" }),

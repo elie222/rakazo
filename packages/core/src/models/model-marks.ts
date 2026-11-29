@@ -1,3 +1,5 @@
+import { canonicalPiProviderId } from "@rakazo/contracts";
+
 /**
  * Model makers' and model providers' marks, drawn beside a model's or connection's name in the brand
  * color, or the text color for a mark that is black. Simple Icons artwork (CC0), except OpenAI's,
@@ -286,7 +288,10 @@ export function providerMark(connection: {
   provider: string;
   name?: string | null;
 }): ModelMark | undefined {
-  const names = [connection.provider, connection.name?.replace(/\s*\([^)]*\)\s*$/, "")];
+  const names = [
+    canonicalPiProviderId(connection.provider),
+    connection.name?.replace(/\s*\([^)]*\)\s*$/, ""),
+  ];
   for (const name of names) {
     const key = name ? fold(name) : "";
     const mark = PROVIDERS[key] ?? MAKERS[key];

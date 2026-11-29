@@ -101,3 +101,34 @@ it("leaves Enter on a rail mark to the mark instead of picking a model", async (
   expect(enter.defaultPrevented).toBe(false);
   expect(onPick).not.toHaveBeenCalled();
 });
+
+it("gives a credits group a letter, not the logo of one of its models' providers", async () => {
+  const credits = connection("Credits").map((option) => ({
+    ...option,
+    providerName: "Rakazo credits",
+    credentialId: undefined,
+    creditOfferingId: "offering",
+  }));
+  await act(async () =>
+    root.render(
+      <RoleModelPicker
+        trigger={<button type="button">Choose</button>}
+        label="Choose"
+        options={[...credits, ...connection("Personal")]}
+        providers={[]}
+        onPick={() => {}}
+        onConnect={() => {}}
+      />,
+    ),
+  );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "Choose")!
+      .click(),
+  );
+  const mark = (name: string) =>
+    document.querySelector(`[aria-label="Connections"] button[aria-label="${name}"]`)!;
+  expect(mark("Rakazo credits").querySelector("svg")).toBeNull();
+  expect(mark("Rakazo credits").textContent).toBe("R");
+  expect(mark("Claude (Personal)").querySelector("svg")).not.toBeNull();
+});

@@ -135,7 +135,15 @@ export function RoleModelPicker({
   const connections = groups.map(([name, entries]) => ({
     name,
     values: entries.map(optionValue),
-    mark: providerMark({ provider: entries[0]!.provider, name }),
+    // A group offering several providers' models, like credits, is no one provider's connection.
+    mark: providerMark({
+      provider:
+        entries.some((option) => option.creditOfferingId) ||
+        new Set(entries.map((option) => canonicalPiProviderId(option.provider))).size > 1
+          ? ""
+          : entries[0]!.provider,
+      name,
+    }),
   }));
   const listRef = useRef<HTMLDivElement>(null);
   // The model in use is active when opened, else the first row, so Enter always picks something;
