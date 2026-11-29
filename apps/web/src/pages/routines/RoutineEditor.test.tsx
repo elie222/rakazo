@@ -255,6 +255,8 @@ it("lets the owner clear arguments saved for an MCP event that stopped accepting
       mcpEvent: { serverId, name, arguments: { project: "example" } },
     },
   });
+  await act(async () => button("Edit").click());
+  await act(async () => button("Advanced").click());
   const args = host.querySelector<HTMLTextAreaElement>('textarea[id$="-args"]');
   expect(args?.value).toBe('{"project":"example"}');
   await act(async () => {

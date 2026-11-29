@@ -65,12 +65,22 @@ export const McpRoutineEventSchema = z.object({
 });
 export type McpRoutineEvent = z.infer<typeof McpRoutineEventSchema>;
 
+export const McpEventArgumentFieldSchema = z.object({
+  name: z.string().min(1).max(256),
+  title: z.string().max(256).optional(),
+  description: z.string().max(500).optional(),
+  type: z.enum(["string", "number", "integer", "boolean"]),
+  choices: z.array(z.string()).min(1).max(30).optional(),
+});
+export type McpEventArgumentField = z.infer<typeof McpEventArgumentFieldSchema>;
+
 export const McpRoutineEventTypeSchema = z.object({
   name: McpRoutineEventSchema.shape.name,
   title: z.string().max(256).optional(),
   argumentNames: z.array(z.string()),
   requiredArguments: z.array(z.string()),
   acceptsArguments: z.boolean(),
+  argumentFields: z.array(McpEventArgumentFieldSchema).optional(),
 });
 
 export const RoutineWatchSchema = z

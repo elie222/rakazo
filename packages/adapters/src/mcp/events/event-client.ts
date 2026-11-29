@@ -7,7 +7,11 @@ import {
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { McpRoutineEvent } from "@rakazo/contracts";
-import { ConnectionSetupError, isLocalhostOrLoopbackIp } from "@rakazo/contracts";
+import {
+  ConnectionSetupError,
+  isLocalhostOrLoopbackIp,
+  McpEventArgumentFieldSchema,
+} from "@rakazo/contracts";
 import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
@@ -100,6 +104,25 @@ function acceptsArguments(schema: EventType["inputSchema"], argumentNames: strin
   );
 }
 
+function argumentFields(properties: EventType["inputSchema"]["properties"]) {
+  return Object.entries(properties ?? {})
+    .slice(0, 20)
+    .flatMap(([name, schema]) => {
+      if (!schema || typeof schema !== "object" || Array.isArray(schema)) return [];
+      const { type, title, description, enum: choices } = schema as Record<string, unknown>;
+      // Keep complex choices in the JSON editor so a field never rewrites their values.
+      if (choices !== undefined && type !== "string") return [];
+      const field = McpEventArgumentFieldSchema.safeParse({
+        name,
+        type,
+        title,
+        description,
+        choices,
+      });
+      return field.success ? [field.data] : [];
+    });
+}
+
 export class McpEventClient {
   constructor(
     private readonly prisma: PrismaClient,
@@ -129,6 +152,7 @@ export class McpEventClient {
           title,
           argumentNames,
           requiredArguments: inputSchema.required ?? [],
+          argumentFields: argumentFields(inputSchema.properties),
           acceptsArguments:
             Boolean(inputSchema.required?.length) || acceptsArguments(inputSchema, argumentNames),
         };

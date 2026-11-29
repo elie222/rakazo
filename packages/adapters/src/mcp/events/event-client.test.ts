@@ -205,6 +205,35 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("describes simple event filters without flattening nested arguments", async () => {
+    const { client } = fixture([
+      discover(),
+      success({
+        resultType: "complete",
+        events: [
+          {
+            name: occurrence.name,
+            delivery: ["poll"],
+            inputSchema: {
+              ...inputSchema,
+              properties: {
+                project: { type: "string", title: "Project", enum: ["example", "sandbox"] },
+                ...inputSchema.properties,
+              },
+            },
+          },
+        ],
+      }),
+    ]);
+    await expect(client.types(scope, server.id)).resolves.toMatchObject([
+      {
+        argumentFields: [
+          { name: "project", type: "string", title: "Project", choices: ["example", "sandbox"] },
+        ],
+      },
+    ]);
+  });
+
   it("classifies a refused connection as a retryable MCP event error", async () => {
     const refused = Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
     const { client } = fixture([refused]);
@@ -281,6 +310,7 @@ describe("MCP Events over Streamable HTTP", () => {
         name: occurrence.name,
         argumentNames: ["location"],
         requiredArguments: [],
+        argumentFields: [],
         acceptsArguments: true,
       },
     ]);
