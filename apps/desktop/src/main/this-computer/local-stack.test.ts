@@ -1264,6 +1264,48 @@ describe("LocalStackController", () => {
     expect(evidenced.managedStackRunning()).toBe(true);
   });
 
+  it("asks a stack from before the challenge about its own configured address only", async () => {
+    const stackPath = path.join(root, "stack");
+    await mkdir(stackPath, { recursive: true });
+    const token = await ensureStackToken(stackPath, fakeHex);
+    await writeFile(path.join(stackPath, STACK_ENV_FILE), "RAKAZO_WEB_BIND=127.0.0.2\n");
+    const probed: { url: string; token: string | undefined }[] = [];
+    const probe = async (url: string, _signal: AbortSignal, supplied: string) => {
+      probed.push({ url, token: supplied });
+      return supplied === token ? "v1.2.3" : null;
+    };
+    // The container of this project is published on the one address its `.env` binds, so the
+    // listener there can only be the stack from before the challenge; its authenticated answer
+    // then decides what is reused.
+    const matching = controller({ proveIdentity: async () => [], probe }, (args) =>
+      args[7] === "port" ? { stdout: "127.0.0.2:5173\n" } : ok(args),
+    );
+    await expect(matching.matchesDesiredStack()).resolves.toBe(true);
+    expect(probed).toEqual([{ url: "http://127.0.0.1:5173", token }]);
+    expect(matching.managedStackRunning()).toBe(true);
+
+    // A wildcard publish covers the configured address; one published beside it covers
+    // nothing the origin names, so no token goes out and nothing is taken for running.
+    const wildcard = controller({ proveIdentity: async () => [], probe }, (args) =>
+      args[7] === "port" ? { stdout: "0.0.0.0:5173\n" } : ok(args),
+    );
+    await expect(wildcard.matchesDesiredStack()).resolves.toBe(true);
+    expect(probed).toEqual([
+      { url: "http://127.0.0.1:5173", token },
+      { url: "http://127.0.0.1:5173", token },
+    ]);
+
+    const elsewhere = controller({ proveIdentity: async () => [], probe }, (args) =>
+      args[7] === "port" ? { stdout: "127.0.0.1:5173\n" } : ok(args),
+    );
+    await expect(elsewhere.matchesDesiredStack()).resolves.toBe(false);
+    expect(probed).toEqual([
+      { url: "http://127.0.0.1:5173", token },
+      { url: "http://127.0.0.1:5173", token },
+    ]);
+    expect(elsewhere.managedStackRunning()).toBe(false);
+  });
+
   it("vouches for no listener behind a published port a remote daemon reports", async () => {
     const stackPath = path.join(root, "stack");
     await mkdir(stackPath, { recursive: true });

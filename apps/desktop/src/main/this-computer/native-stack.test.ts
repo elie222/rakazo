@@ -405,6 +405,48 @@ describe("NativeStackController", () => {
     await expect(controller.matchesDesiredStack()).resolves.toBe(false);
   });
 
+  it("makes the one stop of a quit reach a stack reclaimed from a crashed session", async () => {
+    const { deps } = harness({ probe: async () => "v0.9.9", run: psSeesStackProcess });
+    await leaveSurvivorPidFiles();
+    await writeFile(path.join(stackDir, STACK_TOKEN_FILE), `${"ab".repeat(32)}\n`, {
+      mode: 0o600,
+    });
+    const controller = new NativeStackController({ ...deps, sleep: async () => undefined });
+    // This session started nothing, so a quit before the reclaim has nothing to stop.
+    expect(controller.hasProcesses()).toBe(false);
+    expect(controller.stopBeforeQuit()).toBeNull();
+
+    const watch = watchKills();
+    try {
+      // The stack answers at its own origin behind its own running web process, so it is this
+      // app's again; taking it back is what gives the quit its one stop against it.
+      await expect(controller.servesAddress(deps.localWebUrl)).resolves.toBe(true);
+      expect(controller.managedStackRunning()).toBe(true);
+
+      const first = controller.stopBeforeQuit();
+      expect(first).not.toBeNull();
+      await first;
+      // The stop confirmed the reclaimed stack down, and a second quit event starts no
+      // further stop against what the first one settled.
+      expect(controller.managedStackRunning()).toBe(false);
+      expect(controller.stopBeforeQuit()).toBeNull();
+    } finally {
+      watch.restore();
+    }
+    // The processes of the crashed session were reached, the database last of all with its
+    // own signal, and the pid files went with them.
+    const firstSignal = new Map<number, string | number | undefined>();
+    for (const kill of watch.kills)
+      if (!firstSignal.has(kill.pid)) firstSignal.set(kill.pid, kill.signal);
+    expect(Object.fromEntries(firstSignal)).toEqual({
+      4210: "SIGTERM",
+      4211: "SIGTERM",
+      4213: "SIGTERM",
+      4212: "SIGINT",
+    });
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+  });
+
   it("owns nothing on its own origin where another installation's server answers", async () => {
     // The pid files name pids another program holds now, so no process of this stack stands
     // behind the answer, and the server there proves nothing by the challenge either.
@@ -802,6 +844,65 @@ describe("NativeStackController", () => {
       watch.restore();
     }
     expect(runtimeStops).toBe(3);
+    expect(controller.managedStackRunning()).toBe(false);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+  });
+
+  it("records a legacy orphan's VM identity before the first stop reaches its process", async () => {
+    // No record of the start exists: the CLI bundled inside this stack's own runtime directory
+    // is the only evidence that the orphaned attach process is this stack's.
+    const cli = path.join(stackDir, "runtime", "container-1.6.0", "bin", "container");
+    await mkdir(path.join(stackDir, "run"), { recursive: true, mode: 0o700 });
+    await writeFile(path.join(stackDir, "run", "postgres.pid"), "4212\n", { mode: 0o600 });
+    const { deps } = harness();
+    let runtimeStops = 0;
+    const stopBinaries: string[] = [];
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) => {
+        if (binary === "/bin/ps" && args.at(-1) === "4212")
+          return { code: 0, stdout: ` ${cli} start --attach ${DATABASE_CONTAINER}\n`, stderr: "" };
+        if (binary === cli && args[0] === "stop") {
+          runtimeStops += 1;
+          stopBinaries.push(binary);
+          return runtimeStops <= 1
+            ? { code: 1, stdout: "", stderr: "the database did not stop" }
+            : { code: 0, stdout: "", stderr: "" };
+        }
+        return deps.run(binary, args, options);
+      },
+      sleep: async () => undefined,
+    });
+    // The first stop's SIGINT is refused, so the stop stays open and the pid file remains.
+    let watch = watchKills({ refused: [4212] });
+    try {
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+    } finally {
+      watch.restore();
+    }
+    expect(controller.managedStackRunning()).toBe(true);
+    // The identity went on record before the stop was tried, so a stop that cannot settle
+    // the process has already left the CLI behind for the stop that retries.
+    await expect(readFile(path.join(stackDir, "run", DATABASE_RUNTIME_FILE), "utf8")).resolves.toBe(
+      JSON.stringify({ cli, container: DATABASE_CONTAINER, pid: 4212 }),
+    );
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([
+      DATABASE_RUNTIME_FILE,
+      "postgres.pid",
+    ]);
+
+    // The attach process leaves on its own before the next stop: the pid is gone, and the
+    // record alone names the VM, which the retry stops through the recorded CLI.
+    watch = watchKills();
+    try {
+      process.kill(4212, "SIGTERM");
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    } finally {
+      watch.restore();
+    }
+    expect(runtimeStops).toBe(2);
+    // Both stops asked the same runtime, with the exact CLI the record named.
+    expect(stopBinaries).toEqual([cli, cli]);
     expect(controller.managedStackRunning()).toBe(false);
     await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
   });

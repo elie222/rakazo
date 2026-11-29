@@ -226,7 +226,7 @@ export class NativeStackController extends StackLifecycle {
   stopBeforeQuit(): Promise<void> | null {
     if (this.quitStop === "done") return null;
     if (this.quitStop !== null) return this.quitStop;
-    if (!this.hasProcesses()) return null;
+    if (!this.managedStackRunning()) return null;
     const done = bestEffort("stop local stack before quitting", this.stop()).then(() => {
       if (this.quitStop === done) this.quitStop = "done";
     });
@@ -830,6 +830,11 @@ export class NativeStackController extends StackLifecycle {
         await rm(pidFile, { force: true });
         continue;
       }
+      // The attach process's exact CLI goes on record before any signal goes out: a stop the
+      // process stays through, or one it survives only to leave on its own afterwards, must
+      // still leave the VM stoppable, and the record is then the only thing that names the
+      // runtime to stop it through. Until the VM's stop is confirmed, the record stays.
+      if (database !== null) await recordDatabaseRuntime(recordFile, database.cli, pid);
       const outcome = await killAndWait({
         sleep: this.deps.sleep ?? defaultSleep,
         pid,
@@ -842,11 +847,8 @@ export class NativeStackController extends StackLifecycle {
       }
       // SIGINT handed to the database's own CLI stops the VM with the process; SIGKILL cannot
       // pass anything on, so the VM is then stopped through the very runtime that ran it,
-      // named by the exact record of the start. The identity goes on record before that stop
-      // is attempted, so a stop that cannot confirm it leaves the CLI behind for the stop
-      // that retries. Until the VM's stop is confirmed, the record stays.
+      // named by the record the signal went behind.
       if (database !== null) {
-        await recordDatabaseRuntime(recordFile, database.cli, pid);
         if (
           outcome === "forced" &&
           !(await stopDatabaseThroughRuntime({

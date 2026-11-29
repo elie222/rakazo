@@ -3,6 +3,7 @@ import { copyFile, lstat, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import type { DesktopLocalStackState } from "@rakazo/contracts";
+import { loopbackIpAddress } from "@rakazo/core/node/desktop-stack-identity";
 import { t } from "../i18n.js";
 import { normalizeServerUrl } from "../setup/setup-config.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
@@ -36,8 +37,8 @@ export const COMPOSE_WAIT_TIMEOUT_S = 300;
 /** The compose service whose published address is the stack's own origin, and its inner port. */
 const WEB_SERVICE = "web";
 const WEB_CONTAINER_PORT = "5173";
-/** Hosts a published port may name that cover the stack's own loopback address. */
-const HOSTS_COVERING_LOOPBACK = new Set(["127.0.0.1", "0.0.0.0", "::", "[::]"]);
+/** Hosts a published port may name that cover every address of the machine: the wildcards. */
+const WILDCARD_HOSTS = new Set(["0.0.0.0", "::", "[::]"]);
 
 export async function readStackWebUrl(dir: string, fallback: string): Promise<string> {
   const raw = await readPrivateFile(path.join(dir, STACK_WEB_URL_FILE), 128);
@@ -580,18 +581,14 @@ export class LocalStackController extends StackLifecycle {
       // proof came back, and then only behind this computer's own evidence that this app's web
       // container is published at the origin this app recorded: a replacement listener there
       // proves nothing and is sent nothing.
-      const proven = await stackImageAt(
-        this.deps,
-        url,
-        this.currentWebUrl,
-        await webBindAddress(this.deps.stackDir),
-      );
+      const bindAddress = await webBindAddress(this.deps.stackDir);
+      const proven = await stackImageAt(this.deps, url, this.currentWebUrl, bindAddress);
       if (proven !== null) return this.foundRunning(proven === this.deps.imageTag, stopGeneration);
       if (normalizeServerUrl(url) !== normalizeServerUrl(this.currentWebUrl)) return false;
       // A stop may have finished while the challenge was pending, so the evidence the token
       // travels behind is asked for again before it goes out.
       if (stopGeneration !== this.stopGeneration || this.stopInFlight()) return false;
-      if (!(await this.ownWebContainerPublished())) return false;
+      if (!(await this.ownWebContainerPublished(bindAddress))) return false;
       // The Compose question takes a daemon's answer, so the stop is asked about once more
       // before the token goes to the address it would vouch for.
       if (stopGeneration !== this.stopGeneration || this.stopInFlight()) return false;
@@ -610,12 +607,9 @@ export class LocalStackController extends StackLifecycle {
     // A successful stop during the question invalidates its answer.
     const stopGeneration = this.stopGeneration;
     if (this.stopInFlight()) return false;
-    const answered = await stackAnswersAt(
-      this.deps,
-      url,
-      this.currentWebUrl,
-      await webBindAddress(this.deps.stackDir),
-      () => this.ownWebContainerPublished(),
+    const bindAddress = await webBindAddress(this.deps.stackDir);
+    const answered = await stackAnswersAt(this.deps, url, this.currentWebUrl, bindAddress, () =>
+      this.ownWebContainerPublished(bindAddress),
     );
     return this.foundRunning(answered, stopGeneration);
   }
@@ -624,12 +618,13 @@ export class LocalStackController extends StackLifecycle {
    * Independent local evidence that this app's own stack is running at its own origin, asked
    * nothing over the network: Compose names the address the web container of this project is
    * published on, and a server from before the challenge, which proves nothing there, is then
-   * known to be the stack. Its origin names the one loopback address its `.env` publishes it on,
-   * so no other listener can hold that address while the container runs. A daemon another
-   * machine owns publishes the ports of that machine, which say nothing about loopback here,
-   * so only a daemon on this computer is evidence for an address on it.
+   * known to be the stack. The container is published on the one loopback address its `.env`
+   * binds, so the published host matches that address, and a wildcard publish covers every
+   * address of the machine. A daemon another machine owns publishes the ports of that machine,
+   * which say nothing about loopback here, so only a daemon on this computer is evidence for an
+   * address on it.
    */
-  private async ownWebContainerPublished(): Promise<boolean> {
+  private async ownWebContainerPublished(bindAddress: string | null): Promise<boolean> {
     if (!usesLocalDaemon(this.deps.env)) return false;
     const binary = resolveDockerBinary(this.deps.platform, this.deps.env, this.deps.exists);
     if (binary === null) return false;
@@ -643,7 +638,13 @@ export class LocalStackController extends StackLifecycle {
     const cut = line.lastIndexOf(":");
     if (cut === -1) return false;
     const wanted = new URL(this.currentWebUrl).port || "80";
-    return line.slice(cut + 1) === wanted && HOSTS_COVERING_LOOPBACK.has(line.slice(0, cut));
+    const host = line.slice(0, cut);
+    const address = loopbackIpAddress(host);
+    const bound = bindAddress === null ? null : loopbackIpAddress(bindAddress);
+    return (
+      line.slice(cut + 1) === wanted &&
+      (WILDCARD_HOSTS.has(host) || (address !== null && address === bound))
+    );
   }
 
   /**
