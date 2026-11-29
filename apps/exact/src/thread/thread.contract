@@ -106,7 +106,9 @@ component ThreadPane
   derive sendError = match sent { case some(r) => r.error, case none => "" }
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive retryError = match retried { case some(r) => r.error, case none => "" }
-  derive reactError = match reacted { case some(r) => r.error, case none => "" }
+  // The chat the last reaction was sent in, so its refusal shows only there.
+  state reactChat = ""
+  derive reactError = reactChat != chatKey ? "" : match reacted { case some(r) => r.error, case none => "" }
   derive olderError = olderChat != chatKey ? "" : match older { case some(r) => r.error, case none => "" }
   derive fileError = fetchingChat != chatKey ? "" : match fetchedFile { case some(r) => r.error, case none => "" }
   derive shares = page.platform == "ios"
@@ -206,6 +208,7 @@ component ThreadPane
     copyText(aimedCopy)
   action react(emoji: string)
     if aimedId != "" and aimedReactable and not pending(reacted)
+      reactChat = chatKey
       send reacted = reactToMessage(kind, id, aimedId, emoji)
   action cancelReply
     replyId = ""

@@ -243,8 +243,8 @@ function replyLine(
     ? authorName(
         {
           role: preview.role,
-          botId: preview.botId,
-          author: preview.author,
+          botId: preview.botId ?? parent?.botId,
+          author: preview.author ?? parent?.author,
           blocks: parent?.blocks,
         },
         members,
@@ -300,13 +300,15 @@ export function threadView(
     const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
     const next = messageRows(message, messageAt, reading);
     if (next.length === 0) continue;
-    const [first] = next;
     const last = next.at(-1);
-    if (first) first.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
-    // The message's actions sit on its first bubble, or on its first attachment when it has no words.
+    // The message's reply line and actions sit on its first bubble, or on its first attachment
+    // when it has no words.
     const actionable =
       next.find((row) => row.kind === "mine" || row.kind === "bot") ??
       next.find((row) => row.kind === "image" || row.kind === "file");
+    const replyRow = actionable ?? next.find((row) => row.kind !== "note") ?? next[0];
+    if (replyRow)
+      replyRow.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
     if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
       actionable.messageId = message.id;
       actionable.reactable = canReactToThreadMessage(message);

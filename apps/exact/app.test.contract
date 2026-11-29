@@ -111,6 +111,24 @@ test "reacting from a message's menu shows the reaction under it"
   expect tree has "reactions-m2"
   expect tree missing "message-m3"
 
+test "a refused reaction says why in its own chat only" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/react" with 403 {"json": {"message": "Reactions are turned off"}}
+  tap "message-m2" contextmenu
+  tap "menu-react"
+  tap "reaction-0"
+  clock data
+  expect text "react-error" == "Reactions are turned off"
+  tap "chat-b2"
+  clock data
+  expect tree missing "react-error"
+
 test "a reply quotes its message over the composer and is sent as a reply" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -136,7 +154,7 @@ test "a reply quotes its message over the composer and is sent as a reply" on we
   expect text "reply-m3" == "Research: The report is ready."
 
 test "every kind of message offers its actions, and a reply stays in its own chat" on web, macos
-  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 5, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "meta", "text": "Read 3 sources"}, {"kind": "text", "text": "The report is ready."}]}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "channel_message", "provider": "chat", "channelId": "ch1", "fromAddress": "lin@example.test", "fromLabel": "Lin", "text": "Ship it"}]}, {"id": "m4", "threadId": "t1", "seq": 4, "role": "user", "createdAt": "2026-01-01T09:02:00.000Z", "blocks": [{"kind": "file", "artifactId": "a1", "mimeType": "application/pdf", "name": "notes.pdf", "size": 2048}]}, {"id": "m5", "threadId": "t1", "seq": 5, "role": "user", "createdAt": "2026-01-01T09:03:00.000Z", "blocks": [{"kind": "text", "text": "Make the chart bigger"}], "replyToMessageId": "m2", "replyPreview": {"role": "bot", "page": true, "text": "Chart"}}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 5, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "author": {"id": "u2", "name": "Grace"}, "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "meta", "text": "Read 3 sources"}, {"kind": "text", "text": "The report is ready."}], "replyToMessageId": "m1", "replyPreview": {"role": "user", "text": "Is the report done?"}}, {"id": "m3", "threadId": "t1", "seq": 3, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "channel_message", "provider": "chat", "channelId": "ch1", "fromAddress": "lin@example.test", "fromLabel": "Lin", "text": "Ship it"}]}, {"id": "m4", "threadId": "t1", "seq": 4, "role": "user", "createdAt": "2026-01-01T09:02:00.000Z", "blocks": [{"kind": "file", "artifactId": "a1", "mimeType": "application/pdf", "name": "notes.pdf", "size": 2048}]}, {"id": "m5", "threadId": "t1", "seq": 5, "role": "user", "createdAt": "2026-01-01T09:03:00.000Z", "blocks": [{"kind": "text", "text": "Make the chart bigger"}], "replyToMessageId": "m2", "replyPreview": {"role": "bot", "page": true, "text": "Chart"}}]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -146,6 +164,9 @@ test "every kind of message offers its actions, and a reply stays in its own cha
   clock data
   // A message sent from a page answers the page's card only to find its way there.
   expect tree missing "reply-m5"
+  // A reply line sits over the bubble, past a note, and names the person a preview leaves out.
+  expect tree missing "reply-m2"
+  expect text "reply-m2#1:1" == "Grace: Is the report done?"
   tap "message-m2#1:1" contextmenu
   tap "menu-reply"
   expect text "reply-label" == "Research: The report is ready."
