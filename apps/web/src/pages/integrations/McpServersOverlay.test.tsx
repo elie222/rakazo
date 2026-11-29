@@ -662,6 +662,64 @@ it.each([
   }
 });
 
+it("waits for one bot access change before taking the next", async () => {
+  // Each change sends the whole list, so a second one built on the old list would undo the first.
+  mocks.list.mockReset().mockResolvedValue([server("docs")]);
+  mocks.agents.mockReturnValue(deferred().promise);
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", color: "#F97316" },
+    { id: "bot_2", name: "Grace", color: "#6366F1" },
+  ]);
+  access.all.mockResolvedValue(
+    ["bot_1", "bot_2"].map((botId) => ({
+      botId,
+      serverId: "docs",
+      allowAllTools: true,
+      allowedTools: [],
+    })),
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    const option = (name: string) =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-checked]")).find(
+        (item) => item.textContent === name,
+      );
+    await vi.waitFor(() => expect(option("Ada")?.getAttribute("aria-checked")).toBe("true"));
+    await act(async () => option("Ada")!.click());
+    await act(async () => option("Grace")!.click());
+    expect(mocks.agents.mock.calls).toEqual([[{ id: "docs", allBots: false, botIds: ["bot_2"] }]]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("says that a bot access change failed and takes another", async () => {
+  mocks.list.mockReset().mockResolvedValue([{ ...server("docs"), allBots: true }]);
+  mocks.agents.mockRejectedValue(new Error("offline"));
+  access.bots.mockResolvedValue([
+    { id: "bot_1", name: "Ada", color: "#F97316" },
+    { id: "bot_2", name: "Grace", color: "#6366F1" },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    const option = () =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-checked]")).find(
+        (item) => item.textContent === "Ada",
+      );
+    await vi.waitFor(() => expect(option()?.disabled).toBe(false));
+    await act(async () => option()!.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("offline"));
+    await act(async () => option()!.click());
+    expect(mocks.agents).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("narrows a server shared with every agent to the ones left selected", async () => {
   const shared = { ...server("docs"), allBots: true };
   mocks.list.mockReset().mockResolvedValue([shared]);

@@ -19,7 +19,7 @@ sudo --preserve-env=SSH_CONNECTION DEPLOY_USER=deploy bash infra/compose/harden-
 โฮสต์ production ยังใช้ `infra/compose/docker-daemon.json` เพื่อเปิด live restore, จำกัดขนาด log ของ container บนเครื่อง, ตั้ง no-new-privileges เป็นค่าเริ่มต้น และใช้เส้นทาง NAT ของ kernel แทน userland proxy ของ Docker
 
 1. ชี้ record `A`/`AAAA` เช่น `app.example.com` ไปที่ VM และอนุญาต TCP 80/443 กับ UDP 443 ขาเข้า ถ้าใช้ Cloudflare ให้เปิด proxy พร้อม TLS แบบ **Full (strict)** และคัดลอก `Caddyfile.cloudflare.example` ไปไว้ที่ path ที่ผู้ดูแลควบคุมนอก checkout สาธารณะ ตั้ง `CADDYFILE_PATH` เป็น absolute path นั้น ตัวอย่างจะทิ้ง request ของแอปที่ไม่ได้มาจาก [ช่วง IP ที่ Cloudflare เผยแพร่](https://www.cloudflare.com/ips/) ปรับช่วงเหล่านั้นให้ตรงทุกครั้งที่ Cloudflare ประกาศการเปลี่ยนแปลง Cloudflare Tunnel ใช้แทน listener เว็บสาธารณะได้
-2. clone repository บน VM แล้วสร้าง `.env` ที่ root ด้วยค่าสำหรับ production เท่านั้น อย่างน้อยต้องตั้ง `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, `SCREEN_PROXY_SECRET`, `OPENROUTER_API_KEY`, API key ของ sandbox provider ที่เลือก, `RAKAZO_HOST` และ origin สาธารณะทั้งสาม ตั้ง `RAKAZO_DEPLOY_DIR` เมื่อ checkout ไม่ได้อยู่ที่ค่าเริ่มต้นบน Linux คือ `/srv/rakazo` ใช้ค่าสุ่มที่ปลอดภัยใน URL สำหรับ credential ของฐานข้อมูล ถ้าเปิด profile `updater` ให้ตั้ง `RAKAZO_UPDATER_TOKEN` เฉพาะ (อย่างน้อย 32 ตัวอักษร) ที่ไม่ซ้ำกับ `BETTER_AUTH_SECRET`, `SANDBOX_SUPERVISOR_TOKEN` และ `SCREEN_PROXY_SECRET` ด้วย
+2. clone repository บน VM แล้วสร้าง `.env` ที่ root ด้วยค่าสำหรับ production เท่านั้น อย่างน้อยต้องตั้ง `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, `SCREEN_PROXY_SECRET`, `OPENROUTER_API_KEY`, API key ของ sandbox provider ที่เลือก, `RAKAZO_HOST` และ origin สาธารณะทั้งสาม ตั้ง `RAKAZO_DEPLOY_DIR` เมื่อ checkout ไม่ได้อยู่ที่ค่าเริ่มต้นบน Linux คือ `/srv/rakazo` ใช้ค่าสุ่มที่ปลอดภัยใน URL สำหรับ credential ของฐานข้อมูล ถ้าเปิด profile `updater` ให้ตั้ง `RAKAZO_UPDATER_TOKEN` เฉพาะ (อย่างน้อย 32 ตัวอักษร) ที่ไม่ซ้ำกับ `BETTER_AUTH_SECRET`, `SANDBOX_SUPERVISOR_TOKEN` และ `SCREEN_PROXY_SECRET` ด้วย
 3. จำกัดการสมัครด้วย allowlist ขณะที่บริการยังเป็นส่วนตัว:
 
 ```env
@@ -45,9 +45,11 @@ RAKAZO_IMAGE_TAG=local
 # RAKAZO_UPDATER_TOKEN=replace-with-32-plus-character-updater-token
 ```
 
-4. build image จาก checkout แล้วสตาร์ท stack จากนั้นตรวจ health endpoint สาธารณะ:
+4. pull image ของฐานข้อมูลและ proxy, build image ของแอปจาก checkout แล้วสตาร์ท stack จากนั้นตรวจ health endpoint สาธารณะ:
 
 ```bash
+docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
+  pull --ignore-buildable
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
   build --build-arg GIT_SHA="$(git rev-parse HEAD)"
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
@@ -55,7 +57,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
 curl --fail https://app.example.com/health
 ```
 
-**การ deploy ครั้งแรกให้ build อย่า pull** `RAKAZO_IMAGE_TAG` มาเป็น `local` ซึ่งเป็น tag ที่ไม่มี registry ใดให้บริการ คำสั่งด้านบนจึง build `api`, `worker` และ `web` จาก checkout ที่เพิ่ง clone คำสั่งแบบเลือกเปิดใน [Updater sidecar](./self-host-upgrading.md#updater-sidecar) จะ build `updater` เมื่อจำเป็น
+**การ deploy ครั้งแรกให้ build image ของแอป อย่า pull** `RAKAZO_IMAGE_TAG` มาเป็น `local` ซึ่งเป็น tag ที่ไม่มี registry ใดให้บริการ คำสั่งด้านบนจึง build `api`, `worker` และ `web` จาก checkout ที่เพิ่ง clone คำสั่งแบบเลือกเปิดใน [Updater sidecar](./self-host-upgrading.md#updater-sidecar) จะ build `updater` เมื่อจำเป็น ส่วน `pull --ignore-buildable` ดึงเฉพาะ Postgres และ Caddy ซึ่งไม่ได้ build
 
 `/health` สาธารณะรายงานเพียงว่ายังทำงานอยู่ รายละเอียด runtime, sandbox และ revision อยู่บนพอร์ต API ที่ `/internal/health` ซึ่ง edge ไม่ได้ route ไป:
 

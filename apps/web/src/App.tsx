@@ -3,6 +3,7 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import {
+  BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
   mobileMcpOAuthReturnUrl,
   PAGE_WEB_APP_SPACE_PARAM,
@@ -70,6 +71,9 @@ const PageReviewHost = lazyComponent(() =>
   import("./components/pages/PageReviewHost").then((module) => module.default),
 );
 const AuthPage = lazyComponent(() => import("./pages/auth/Auth").then((module) => module.AuthPage));
+const McpConsentPage = lazyComponent(() =>
+  import("./pages/auth/McpConsent").then((module) => module.default),
+);
 const PasswordResetPage = lazyComponent(() =>
   import("./pages/auth/Auth").then((module) => module.PasswordResetPage),
 );
@@ -307,6 +311,19 @@ function SessionApp() {
                 }
               />
               <Route
+                path={BOT_MCP_CONSENT_PATH}
+                element={
+                  user ? (
+                    <McpConsentPage email={user.email} />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      replace
+                    />
+                  )
+                }
+              />
+              <Route
                 path={MCP_OAUTH_CALLBACK_PATH}
                 element={
                   // A sign-in the mobile app started goes back to the app, signed in here or not.
@@ -412,7 +429,14 @@ function SessionApp() {
                       <Outlet />
                     </SubscriptionGate>
                   ) : (
-                    <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
+                    <Navigate
+                      to={
+                        pathname === "/app" && searchParams.has("plans")
+                          ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
+                          : `/sign-in?next=${encodeURIComponent(pathname)}`
+                      }
+                      replace
+                    />
                   )
                 }
               >

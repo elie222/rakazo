@@ -108,6 +108,12 @@ export class RoutineWatchError extends Error {}
 /** Thrown when a check cannot run yet for a passing reason; it is retried shortly, not paused. */
 export class RoutineWatchRetry extends Error {}
 
+/**
+ * Thrown when an integration could not be read. Nothing tells a passing outage from a fault the
+ * user has to fix, so the routine pauses only when its next check fails too.
+ */
+export class RoutineWatchToolFailure extends RoutineWatchError {}
+
 export type RoutineWatchOutcome = {
   state: RoutineWatchState;
   /** True when the routine should run now. */
@@ -747,7 +753,9 @@ async function readTool(
   try {
     tools = await connector.discoverTools(ctx);
   } catch (error) {
-    throw new RoutineWatchError(`Could not list the integration's tools: ${errorText(error)}`);
+    throw new RoutineWatchToolFailure(
+      `Could not list the integration's tools: ${errorText(error)}`,
+    );
   }
   // Discovery waits on every provider; the tool call gets its own full budget.
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
@@ -757,8 +765,9 @@ async function readTool(
   const resolved = tool
     ? { call: { ...call, route: tool.route }, tool }
     : await connector.resolveCall?.(call, ctx).catch(() => undefined);
+  // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
-    throw new RoutineWatchError(`No connected integration has a tool named ${toolName}.`);
+    throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
   const approval = connectorToolApprovalIdentity(resolved.tool.name, resolved.tool.route);
   const refusal = watchToolRefusal({
@@ -790,7 +799,7 @@ async function readTool(
     if (result.isError === true || result.error != null)
       failure = toolResultText(result.error ?? data);
   }
-  if (failure) throw new RoutineWatchError(`${toolName} failed: ${clip(failure)}`);
+  if (failure) throw new RoutineWatchToolFailure(`${toolName} failed: ${clip(failure)}`);
   if (watch.track) return readItems(data, watch.track);
   // The fingerprint covers the whole result; only the note the bot reads is unwrapped.
   return {
@@ -897,25 +906,32 @@ export async function tickRoutineWatch(
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
     outcome = await checkRoutineWatch(deps, routine, now);
   } catch (error) {
+    const oneMoreCheck = error instanceof RoutineWatchToolFailure && previous?.retrying !== true;
     // Defer a key outage instead of pausing the routine.
-    if (error instanceof RoutineWatchRetry || error instanceof VaultKeyUnavailableError) {
+    if (
+      oneMoreCheck ||
+      error instanceof RoutineWatchRetry ||
+      error instanceof VaultKeyUnavailableError
+    ) {
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
-      const retryAt =
-        watch?.kind === "http"
-          ? nextRoutineWatchAt(watch, now)
-          : new Date(now.getTime() + RETRY_AFTER_MS);
+      // These wait a full interval and record the failure, so the next check can tell.
+      const recorded = watch && (watch.kind === "http" || oneMoreCheck);
+      const retryAt = recorded
+        ? nextRoutineWatchAt(watch, now)
+        : new Date(now.getTime() + RETRY_AFTER_MS);
       const deferred = await deps.prisma.routine.updateMany({
         where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
         data: {
           nextRunAt: retryAt,
-          ...(watch?.kind === "http"
+          ...(recorded
             ? {
                 watchState: {
                   checkedAt: now.toISOString(),
                   outcome: "failed",
                   retrying: true,
                   fingerprint: previous?.fingerprint ?? null,
+                  ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
                   detail: error.message,
                 } satisfies RoutineWatchState,
               }
