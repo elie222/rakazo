@@ -4,6 +4,7 @@ import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
 import { fileSizeParts } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   CopyTextFallback,
@@ -15,14 +16,16 @@ import {
 } from "@rakazo/ui-web";
 import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
 import type { RefObject } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import {
   downloadArtifact,
   downloadArtifactBytes,
+  downloadArtifactUrl,
   fetchArtifactBytes,
 } from "../../lib/pages/artifact-open";
+import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
@@ -56,10 +59,11 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  async function startDownload() {
+  async function startDownload(src?: string) {
     setDownloadError(null);
     try {
-      await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
+      if (src) downloadArtifactUrl(props.name, src);
+      else await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
     } catch {
       setDownloadError(t`Could not download ${props.name}. Try again.`);
     }
@@ -355,7 +359,9 @@ function useArtifactPlayback({ target, artifactId, mimeType }: ArtifactFileCardP
   return { state, startPlayback, playbackFailed };
 }
 
-type PlayableArtifactProps = ArtifactFileCardProps & { onDownload: () => Promise<void> };
+type PlayableArtifactProps = ArtifactFileCardProps & {
+  onDownload: (src?: string) => Promise<void>;
+};
 
 function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();
@@ -365,7 +371,7 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   useEffect(() => {
     if (state.status !== "ready") return;
     const player = audio.current;
-    void player?.play().catch(() => {});
+    void bestEffort("Start attachment audio", player?.play());
     return () => player?.pause();
   }, [state]);
 
@@ -420,6 +426,20 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();
   const { name } = props;
   const { state, startPlayback, playbackFailed } = useArtifactPlayback(props);
+  const paused = useContext(AttachmentPlaybackPausedContext);
+  const video = useRef<HTMLVideoElement>(null);
+  const startedSrc = useRef<string>(null);
+  useEffect(() => {
+    const player = video.current;
+    if (!player || state.status !== "ready") return;
+    if (paused) {
+      player.pause();
+      return;
+    }
+    if (startedSrc.current === state.src) return;
+    startedSrc.current = state.src;
+    void bestEffort("Start attachment video", player.play());
+  }, [paused, state]);
 
   return (
     <>
@@ -427,10 +447,10 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         {state.status === "ready" ? (
           // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
           <video
+            ref={video}
             src={state.src}
             controls
             playsInline
-            autoPlay
             aria-label={name}
             onError={playbackFailed}
             className="absolute inset-0 h-full w-full object-contain"
@@ -456,7 +476,7 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
               size="icon"
               className={state.status === "ready" ? "bg-background hover:bg-card" : undefined}
               aria-label={t`Download ${name}`}
-              onClick={() => void onDownload()}
+              onClick={() => void onDownload(state.status === "ready" ? state.src : undefined)}
             >
               <Download />
             </Button>

@@ -32,6 +32,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
     { status: "idle" | "loading" | "error" } | { status: "ready"; uri: string }
   >({ status: "idle" });
   const loading = useRef(false);
+  const { accessibilityActions, onAccessibilityAction, ...touchProps } = pressableProps ?? {};
   async function play() {
     if (loading.current) return;
     loading.current = true;
@@ -49,7 +50,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   return (
     <View style={styles.attachment}>
       <Pressable
-        {...pressableProps}
+        {...touchProps}
         accessible={false}
         style={[styles.frame, { backgroundColor: tokens.secondary }]}
       >
@@ -76,7 +77,9 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
         )}
         <View style={styles.share}>
           <GlassIconButton
+            accessibilityActions={accessibilityActions}
             accessibilityLabel={t`Share ${name}`}
+            onAccessibilityAction={onAccessibilityAction}
             ios="square.and.arrow.up"
             android="share-social-outline"
             onPress={() =>

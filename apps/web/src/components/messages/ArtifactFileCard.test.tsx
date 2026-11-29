@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -421,6 +422,29 @@ it("keeps a video downloadable and offers to retry when its codec cannot play", 
   expect(container.querySelector('button[aria-label="Play clip.mp4"]')).not.toBeNull();
   expect(container.querySelector('button[aria-label="Download clip.mp4"]')).not.toBeNull();
   expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
+});
+
+it("pauses a video when the chat is covered and leaves it paused when uncovered", async () => {
+  const renderVideo = (covered: boolean) =>
+    root?.render(
+      <AttachmentPlaybackPausedContext value={covered}>
+        <ArtifactFileCard
+          target={{ botId: "bot-1" }}
+          artifactId="video-1"
+          name="clip.mp4"
+          mimeType="video/mp4"
+          size={3}
+        />
+      </AttachmentPlaybackPausedContext>,
+    );
+  await act(async () => renderVideo(false));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Play clip.mp4"]')!.click(),
+  );
+  await act(async () => renderVideo(true));
+  expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledTimes(1);
+  await act(async () => renderVideo(false));
+  expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
 });
 
 it.each(["metaKey", "ctrlKey"])(
