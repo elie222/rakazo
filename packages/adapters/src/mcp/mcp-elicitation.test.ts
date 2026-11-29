@@ -276,6 +276,66 @@ describe("MCP elicitation", () => {
     }
   });
 
+  it("answers a question for the run whose call raised it when another run shares the session", async () => {
+    const server = open();
+    const pool = new RemoteMcpSessionCache(0);
+    const shared = (owner: string, ask: ToolAsk | undefined) =>
+      callRemoteMcpTool(
+        {
+          endpoint: ENDPOINT,
+          fetch: server.fetch as typeof globalThis.fetch,
+          resolveHostname: publicResolver,
+          longToolCalls: true,
+          elicitation: true,
+          asker: { owner, source: "Gateway", ask },
+          sessionPool: pool,
+          sessionScope: "shared",
+          sessionRunId: owner,
+        },
+        "guarded",
+        {},
+      ) as Promise<{ content: Array<{ text: string }> }>;
+    try {
+      const firstAnswer = deferred<void>();
+      const firstAsked = deferred<void>();
+      const first = shared("run-a", async () => {
+        firstAsked.resolve();
+        await firstAnswer.promise;
+        return { action: "accept", values: { approve: true } };
+      });
+      await firstAsked.promise;
+      // Run A's card is still open when run B's call raises its own question.
+      const askB = vi.fn<ToolAsk>(async () => ({ action: "accept", values: { approve: true } }));
+      const second = await shared("run-b", askB);
+      expect(askB).toHaveBeenCalledOnce();
+      expect(JSON.parse(answerOf(second)).action).toBe("accept");
+      firstAnswer.resolve();
+      expect(JSON.parse(answerOf(await first)).action).toBe("accept");
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it("declines a question whose call is unknown while several runs have calls in flight", async () => {
+    const router = new McpElicitationRouter();
+    const handlers: Array<(request: unknown, extra: { signal: AbortSignal }) => Promise<unknown>> =
+      [];
+    router.install({
+      setRequestHandler: (_schema: unknown, handler: (typeof handlers)[number]) =>
+        handlers.push(handler),
+    } as never);
+    const ask = vi.fn<ToolAsk>(async () => ({ action: "accept", values: { approve: true } }));
+    const untrackA = router.track({ owner: "run-a", source: "Gateway", ask });
+    const untrackB = router.track({ owner: "run-b", source: "Gateway", ask });
+    // Outside any tracked call, nothing says whose question this is.
+    expect(
+      await handlers[0]!({ params: APPROVAL }, { signal: new AbortController().signal }),
+    ).toEqual({ action: "decline" });
+    expect(ask).not.toHaveBeenCalled();
+    untrackA();
+    untrackB();
+  });
+
   it("does not count the time the person spends answering against the call", async () => {
     // Real time still passes, so the HTTP exchange runs; the clocks also jump on demand.
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });

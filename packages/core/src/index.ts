@@ -6,7 +6,7 @@ export * from "./account/password-policy.js";
 export * from "./account/product-analytics.js";
 export * from "./account/signup-attribution.js";
 export * from "./account/signup-policy.js";
-export * from "./account/user-device-client.js";
+export * from "./account/space-availability.js";
 export * from "./agent-import/index.js";
 export * from "./agent-import/setup.js";
 export * from "./asks/answerable-ask.js";
@@ -24,6 +24,8 @@ export * from "./avatars/logo-avatar-motion.js";
 export * from "./avatars/logo-avatar-traits.js";
 export * from "./avatars/notification-avatar.js";
 export * from "./billing/spending.js";
+export * from "./billing/subscription.js";
+export * from "./bots/bot-chat-route.js";
 export * from "./bots/bot-look.js";
 export * from "./bots/bot-mentions.js";
 export * from "./bots/bot-messages.js";
@@ -36,6 +38,7 @@ export * from "./bots/display-name.js";
 export * from "./bots/identity-display.js";
 export { identitySource } from "./bots/identity-source.js";
 export * from "./bots/instruction-diff.js";
+export * from "./bots/open-work-list.js";
 export * from "./bots/room-settings.js";
 export * from "./calls/barge-in.js";
 export * from "./calls/call-nonce.js";
@@ -61,6 +64,7 @@ export * from "./computers/screen-reconnect.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
 export * from "./deployment/self-update.js";
+export * from "./devices/user-device-client.js";
 export * from "./integrations/app-connect.js";
 export * from "./integrations/cloud-agent.js";
 export * from "./integrations/connected-apps.js";
@@ -69,6 +73,7 @@ export * from "./integrations/featured-connectors.js";
 export * from "./integrations/integration-catalog.js";
 export * from "./integrations/mcp.js";
 export * from "./integrations/mcp-app.js";
+export * from "./integrations/mcp-server-update.js";
 export * from "./integrations/plugin-catalog.js";
 export * from "./integrations/vault.js";
 export * from "./locale/device-timezone.js";
@@ -118,12 +123,20 @@ export * from "./primitives/keyed-listeners.js";
 export * from "./primitives/list-search.js";
 export * from "./primitives/prompt-data.js";
 export * from "./primitives/query-refresh.js";
+export * from "./primitives/records.js";
 export * from "./primitives/refresh-coalescer.js";
 export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";
-export { validTimezoneOrUtc, wallClock, zonedDateTime } from "./primitives/time.js";
+export {
+  formatShortHistoryDate,
+  isEndOfZonedDay,
+  validTimezoneOrUtc,
+  wallClock,
+  zonedDateTime,
+  zonedEndDateTime,
+} from "./primitives/time.js";
 export * from "./primitives/user-error.js";
 export * from "./primitives/utf8.js";
 export * from "./routines/inbound-routine.js";

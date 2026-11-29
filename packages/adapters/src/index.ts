@@ -26,6 +26,9 @@ export * from "./browser/browser-provider-factory.js";
 export * from "./browser/browser-tools.js";
 export * from "./browser/fake-browser.js";
 export * from "./browser/page-browser-session.js";
+export type { ProtectedBrowserLauncher } from "./browser/protected-browser.js";
+export { ProtectedBrowserError } from "./browser/protected-browser.js";
+export { configuredProtectedBrowser } from "./browser/protected-browser-factory.js";
 export type { ApnsVoipConfig } from "./calls/apns-voip.js";
 export {
   apnsVoipConfig,
@@ -77,7 +80,12 @@ export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
 export * from "./email/inbound-email.js";
 export * from "./email/lifecycle-email.js";
+export * from "./ingress/ingress-factory.js";
 export * from "./integrations/connection-cleanup.js";
+export {
+  connectedContext,
+  loadOrganizationReconnectCheck,
+} from "./integrations/connection-context.js";
 export * from "./integrations/connector-catalog.js";
 export * from "./integrations/connector-registry.js";
 export * from "./integrations/graphql-connectors.js";
@@ -97,6 +105,8 @@ export * from "./mcp/mcp-transport.js";
 export * from "./mcp/remote-mcp.js";
 export * from "./media/media-generation-factory.js";
 export * from "./media/media-generation-provider.js";
+export * from "./media/media-model-choices.js";
+export * from "./media/media-usage.js";
 export * from "./media/media-video-poll.js";
 export * from "./meetings/calendar/calendar-accounts.js";
 export * from "./meetings/calendar/calendar-notifications.js";
@@ -106,6 +116,7 @@ export * from "./meetings/meeting-service.js";
 export { purgeClearedConversationMemory } from "./memory/conversation-memory-cleanup.js";
 export { readAgentMemory } from "./memory/memory-context.js";
 export { AGENT_MEMORY_MAX_BYTES, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
+export { latestEndedDate } from "./memory/memory-expiry.js";
 export * from "./memory/memory-provider-factory.js";
 export * from "./messaging/bot-messages.js";
 export * from "./messaging/chat-sdk-surface.js";
@@ -136,6 +147,7 @@ export * from "./models/endpoints/openai-compatible-url.js";
 export * from "./models/endpoints/openrouter-usage.js";
 export * from "./models/model-connect.js";
 export * from "./models/model-connect-check.js";
+export * from "./models/model-credential-list.js";
 export * from "./models/model-credential-refresh.js";
 export * from "./models/model-provider-allowlist.js";
 export * from "./models/model-roles.js";
@@ -148,6 +160,7 @@ export { dispatcherFetch } from "./network/undici-fetch.js";
 export * from "./notifications/expo-push.js";
 export * from "./notifications/push-token-store.js";
 export * from "./notifications/realtime.js";
+export * from "./pages/page-app-icon.js";
 export * from "./pages/page-revision.js";
 export * from "./payments/paid-services-factory.js";
 export * from "./payments/payment-wallet-factory.js";
@@ -200,7 +213,15 @@ export * from "./providers/web/keyless-http/keyless-http-web.js";
 export * from "./providers/web/parallel/parallel-web.js";
 export * from "./routines/release-watch.js";
 export { releaseRoutineBackoffs } from "./routines/routine-backoff.js";
+export {
+  routineEndError,
+  routineEnded,
+  routineEndInZone,
+  runBeforeEnd,
+} from "./routines/routine-end.js";
 export * from "./routines/routine-notice.js";
+export * from "./routines/routine-owner-computer.js";
+export { routineGroupThreadId } from "./routines/routine-thread.js";
 export * from "./routines/routine-triggers.js";
 export * from "./routines/routine-watch.js";
 export * from "./routines/strategic-initiative.js";
@@ -294,6 +315,7 @@ export {
   vaultItemsUnderOlderKeys,
 } from "./secrets/vault/vault-values.js";
 export * from "./secrets/wrapped-env.js";
+export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
 export * from "./storage/artifacts.js";
 export * from "./storage/home.js";
@@ -301,8 +323,11 @@ export * from "./storage/home-object-store.js";
 export { ObjectStorageUnavailableError } from "./storage/object-storage-common.js";
 export * from "./storage/storage-migration.js";
 export { workspaceSaveLimits } from "./storage/workspace-save-policy.js";
+export * from "./tasks/api-key-access.js";
 export { returnHelperOutcome, startBackgroundHelper } from "./tasks/background-helpers.js";
+export * from "./tasks/public-task.js";
 export * from "./tasks/scratchpad-tools.js";
+export * from "./tasks/task-callbacks.js";
 export * from "./tasks/task-catalog.js";
 export { TASK_CATALOG_GUIDANCE } from "./tasks/task-catalog.prompt.js";
 export * from "./tasks/ticket-changes.js";
@@ -311,10 +336,11 @@ export * from "./tools/builtin.tool-definition.js";
 export * from "./tools/builtin-skills.prompt.js";
 export * from "./tools/builtin-tool-bridge.js";
 export * from "./tools/fleet-tools.js";
+export { isLazyCatalogControlRoute } from "./tools/lazy-tool-catalog.js";
 export * from "./tools/schedule-tools.js";
 export * from "./tools/skill-tools.js";
 export * from "./voice/voice-factory.js";
-export { VoiceProviderUnavailableError } from "./voice/voice-http.js";
+export { VoiceProviderRefusedError, VoiceProviderUnavailableError } from "./voice/voice-http.js";
 export * from "./voice/voice-model-connection.js";
 export * from "./voice/voice-providers.js";
 export * from "./web/favicon.js";

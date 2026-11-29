@@ -1,0 +1,334 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { createApp } from "@rakazo/api/app";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { discardBotIntroRun } from "../discard-bot-intro.js";
+import { sessionCookieHeader } from "../index.js";
+
+type AppHandles = Awaited<ReturnType<typeof createApp>>;
+
+const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
+const origin = "http://127.0.0.1:5173";
+const password = "test-password-123";
+
+describe.skipIf(!databaseUrl)("bot access with an API key, through the composed app", () => {
+  let dataDir: string;
+  let handles: AppHandles;
+  let owner: Awaited<ReturnType<typeof signUp>>;
+  let botId: string;
+  let otherBotId: string;
+  let key: { id: string; key: string };
+
+  async function signUp(name: string) {
+    const response = await handles.app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({ email: `${name}-${Date.now()}@example.test`, password, name }),
+    });
+    expect(response.status).toBeLessThan(400);
+    const cookie = sessionCookieHeader(response);
+    const call = async (procedure: string, json: unknown = {}) => {
+      const answer = await handles.app.request(`/rpc/${procedure}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie, origin },
+        body: JSON.stringify({ json }),
+      });
+      return { status: answer.status, body: ((await answer.json()) as { json: never }).json };
+    };
+    const createBot = async (botName: string) => {
+      const created = await call("bots/create", {
+        name: botName,
+        title: "",
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+      });
+      const id = (created.body as { id: string }).id;
+      await discardBotIntroRun(handles, cookie, id);
+      return id;
+    };
+    const confirm = () =>
+      handles.app.request("/api/auth/confirm-identity", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie, origin },
+        body: JSON.stringify({ password }),
+      });
+    return { call, createBot, confirm };
+  }
+
+  const api = (route: string, init: RequestInit = {}, bearer = key.key) =>
+    handles.app.request(`/api/v1${route}`, {
+      ...init,
+      headers: {
+        authorization: `Bearer ${bearer}`,
+        "content-type": "application/json",
+        ...init.headers,
+      },
+    });
+  const chat = (model: string, content: string, stream = false) =>
+    api("/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ model, stream, messages: [{ role: "user", content }] }),
+    });
+  const mcp = (bearer?: string) =>
+    handles.app.request("/api/mcp", {
+      method: "POST",
+      headers: {
+        ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_bots", arguments: {} },
+      }),
+    });
+
+  beforeAll(async () => {
+    dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-bot-access-"));
+    const { createApp } = await import("@rakazo/api/app");
+    handles = await createApp({
+      databaseUrl: databaseUrl!,
+      dataDir,
+      sandboxProvider: "fake",
+      agentRuntime: "scripted",
+      wakeupDriver: "memory",
+      signupsEnabled: "true",
+      webOrigin: origin,
+      authUrl: origin,
+    });
+    owner = await signUp("owner");
+    botId = await owner.createBot("Scout");
+    otherBotId = await (await signUp("other")).createBot("Hidden");
+  });
+
+  afterAll(async () => {
+    await handles?.stop();
+    if (dataDir) await rm(dataDir, { recursive: true, force: true });
+  });
+
+  it("makes a key only after the person confirms it's them, and never lists it again", async () => {
+    expect((await owner.call("apiKeys/create", { name: "script" })).status).toBe(403);
+    expect((await owner.confirm()).status).toBe(200);
+    const created = await owner.call("apiKeys/create", { name: "script" });
+    expect(created.status).toBe(200);
+    key = created.body as { id: string; key: string };
+    expect(key.key).toMatch(/^rkz_/);
+    expect(JSON.stringify((await owner.call("apiKeys/list")).body)).not.toContain(key.key);
+  });
+
+  it("never opens the app's own procedures with a key", async () => {
+    const response = await handles.app.request("/rpc/me", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key.key}` },
+      body: JSON.stringify({ json: {} }),
+    });
+    expect(response.status).toBe(401);
+  });
+
+  it("lists only the person's bots, and answers another person's bot as not found", async () => {
+    const models = (await (await api("/models")).json()) as { data: Array<{ id: string }> };
+    expect(models.data.map((model) => model.id)).toEqual([botId]);
+    expect((await chat(otherBotId, "hi")).status).toBe(404);
+  });
+
+  it("runs a real turn for a chat completion, readable as a task", async () => {
+    const completion = await chat("Scout", "Hello");
+    expect(completion.status).toBe(200);
+    expect(await completion.json()).toMatchObject({
+      object: "chat.completion",
+      choices: [{ message: { role: "assistant" }, finish_reason: "stop" }],
+    });
+    const taskId = completion.headers.get("x-rakazo-task-id")!;
+    expect(await (await api(`/tasks/${taskId}`)).json()).toMatchObject({ status: "completed" });
+  });
+
+  it("streams a turn as chunks ending in [DONE]", async () => {
+    const streamed = await chat(botId, "Again", true);
+    expect(streamed.headers.get("content-type")).toContain("text/event-stream");
+    const events = (await streamed.text()).split("\n\n").filter(Boolean);
+    expect(events.at(-1)).toBe("data: [DONE]");
+    const chunks = events
+      .slice(0, -1)
+      .map((event) => JSON.parse(event.slice("data: ".length)) as { choices: unknown[] });
+    expect(chunks.at(-1)?.choices[0]).toMatchObject({ finish_reason: "stop" });
+  });
+
+  it("serves the MCP tools with the key", async () => {
+    const response = await mcp(key.key);
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(await response.json())).toContain(botId);
+  });
+
+  it("keeps the API key challenge when an explicit MCP key is invalid", async () => {
+    const response = await mcp("rkz_invalid_fixture_key");
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="rakazo"');
+  });
+
+  async function connectMcpClient() {
+    const resource = `${origin}/api/mcp`;
+    const discovery = await handles.app.request(`${origin}/.well-known/oauth-authorization-server`);
+    const endpoints = (await discovery.json()) as {
+      registration_endpoint: string;
+      authorization_endpoint: string;
+      token_endpoint: string;
+    };
+    const redirectUri = "https://client.example.test/callback";
+    const registration = await handles.app.request(endpoints.registration_endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: "none" }),
+    });
+    expect(registration.status).toBe(201);
+    const { client_id: clientId } = (await registration.json()) as { client_id: string };
+    async function authorize() {
+      const verifier = "v".repeat(43);
+      const request = new URL(endpoints.authorization_endpoint);
+      request.search = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+        code_challenge_method: "S256",
+        resource,
+        scope: "mcp:use offline_access",
+        state: "test-state",
+      }).toString();
+      const authorize = await handles.app.request(request, { headers: { accept: "text/html" } });
+      expect(authorize.status).toBe(302);
+      const consent = new URL(authorize.headers.get("location")!);
+      expect(consent.pathname).toBe("/mcp/connect");
+      const approved = await owner.call("mcpConsent", {
+        accept: true,
+        query: consent.search.slice(1),
+      });
+      expect(approved.status).toBe(200);
+      const callback = new URL((approved.body as { url: string }).url);
+      expect(callback.origin + callback.pathname).toBe(redirectUri);
+      expect(callback.searchParams.get("state")).toBe("test-state");
+      const code = callback.searchParams.get("code");
+      expect(code).toBeTruthy();
+      const exchange = await handles.app.request(endpoints.token_endpoint, {
+        method: "POST",
+        body: new URLSearchParams({
+          client_id: clientId,
+          grant_type: "authorization_code",
+          redirect_uri: redirectUri,
+          code: code!,
+          code_verifier: verifier,
+          resource,
+        }),
+      });
+      expect(exchange.status).toBe(200);
+      return (await exchange.json()) as { access_token: string; refresh_token: string };
+    }
+    return { clientId, authorize, tokenUrl: endpoints.token_endpoint, resource };
+  }
+
+  it("authorizes an MCP client with PKCE and restricts its token to MCP", async () => {
+    const unauthorized = await mcp();
+    expect(unauthorized.status).toBe(401);
+    const metadataUrl = unauthorized.headers
+      .get("www-authenticate")
+      ?.match(/resource_metadata="([^"]+)"/)?.[1];
+    expect(metadataUrl).toBe(`${origin}/.well-known/oauth-protected-resource/api/mcp`);
+    const resourceMetadata = await handles.app.request(metadataUrl!);
+    const resource = `${origin}/api/mcp`;
+    expect(await resourceMetadata.json()).toMatchObject({
+      authorization_servers: [origin],
+      resource,
+    });
+    const { authorize } = await connectMcpClient();
+    const { access_token: token } = await authorize();
+    const list = await mcp(token);
+    expect(list.status).toBe(200);
+    const result = (await list.json()) as {
+      result: { structuredContent: { bots: Array<{ id: string }> } };
+    };
+    expect(result.result.structuredContent.bots.map(({ id }) => id)).toEqual([botId]);
+    expect((await api("/models", {}, token)).status).toBe(401);
+  });
+
+  it("keeps a disconnected client's credentials revoked after it is approved again", async () => {
+    const { clientId, authorize, tokenUrl, resource } = await connectMcpClient();
+    const old = await authorize();
+    expect(old.refresh_token).toBeTruthy();
+    expect((await owner.call("mcpClients/list")).body).toContainEqual({
+      id: clientId,
+      label: "client.example.test",
+    });
+    expect((await owner.call("mcpClients/disconnect", { id: clientId })).status).toBe(200);
+    const current = await authorize();
+    expect((await mcp(current.access_token)).status).toBe(200);
+    expect((await mcp(old.access_token)).status).toBe(401);
+    const refresh = await handles.app.request(tokenUrl, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId,
+        grant_type: "refresh_token",
+        resource,
+        refresh_token: old.refresh_token,
+      }),
+    });
+    expect(refresh.status).toBe(400);
+  });
+
+  it("limits signed-in MCP requests per account and client", async () => {
+    const { authorize } = await connectMcpClient();
+    const { access_token: token } = await authorize();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      const first = await Promise.all(Array.from({ length: 60 }, () => mcp(token)));
+      expect(first.every((response) => response.status === 200)).toBe(true);
+      const limited = await mcp(token);
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("refuses a revoked key", async () => {
+    expect((await owner.call("apiKeys/revoke", { id: key.id })).status).toBe(200);
+    expect((await api("/models")).status).toBe(401);
+  });
+
+  it("refuses backchannel logout callbacks in MCP client registration", async () => {
+    const response = await handles.app.request(`${origin}/api/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        redirect_uris: ["https://client.example.test/callback"],
+        token_endpoint_auth_method: "none",
+        backchannel_logout_uri: "https://client.example.test/logout",
+      }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("prunes abandoned anonymous client registrations when a new client registers", async () => {
+    const abandoned = await handles.prisma.oauthClient.create({
+      data: {
+        id: "abandoned-mcp-client",
+        clientId: "abandoned-mcp-client-id",
+        createdAt: new Date(0),
+        redirectUris: ["https://client.example.test/callback"],
+      },
+    });
+    const response = await handles.app.request(`${origin}/api/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        redirect_uris: ["https://client.example.test/callback"],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+    expect(response.status).toBe(201);
+    expect(await handles.prisma.oauthClient.findUnique({ where: { id: abandoned.id } })).toBeNull();
+  });
+});

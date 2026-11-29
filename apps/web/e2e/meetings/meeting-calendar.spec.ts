@@ -52,10 +52,6 @@ test("a CalDAV calendar can be configured with an app password", async ({ page }
 test("a recurring meeting is scheduled and one occurrence can be skipped", async ({
   page,
 }, testInfo) => {
-  test.skip(
-    process.env.MEETING_PROVIDER !== "emulator",
-    "Set MEETING_PROVIDER=emulator to exercise the calendar provider and its OAuth flow.",
-  );
   await signup(page, `calendar-${Date.now()}@rakazo.test`, "password12", "Calendar Tester");
   await completeOnboarding(page);
 
