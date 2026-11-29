@@ -1,4 +1,4 @@
-import { redactSecretsInJsonEscapes } from "@rakazo/core";
+import { redactJsonText, redactSecretsInJsonEscapes } from "@rakazo/core";
 import type { RoutineMcpEventBatch } from "./routine-mcp-watch.js";
 
 /** Starts the note a change trigger appends to a routine's prompt; what follows is not the owner's. */
@@ -32,8 +32,10 @@ export function routineMcpEventNote(batch: RoutineMcpEventBatch): string {
  * A saved task prompt with the event note's payloads redacted. An event note keeps each payload
  * as JSON text inside JSON, so a value sits behind JSON escapes there, behind two when a field
  * of the payload carries JSON as text. Each value is read through them: as plain text, a value
- * with quotes or line breaks would match only by one of its lines. A value a cut already split
- * is not found here; the event client hides values before the cut.
+ * with quotes or line breaks would match only by one of its lines. Each payload is redacted as
+ * the JSON it is, so it still parses for the model; a value the document cannot give way for
+ * still gives way where it is written. A value a cut already split is not found here; the event
+ * client hides values before the cut.
  */
 export function redactMcpEventNote(taskPrompt: string, secrets: readonly string[]): string {
   // The watcher appends the note last, so the last place its first line starts is the note.
@@ -57,7 +59,11 @@ export function redactMcpEventNote(taskPrompt: string, secrets: readonly string[
     if (event === null || typeof event !== "object" || !("payload" in event)) continue;
     const { payload } = event;
     if (typeof payload !== "string") continue;
-    const safe = redactSecretsInJsonEscapes(payload, secrets);
+    const inDocument = redactJsonText(payload, (text) => redactSecretsInJsonEscapes(text, secrets));
+    const safe =
+      redactSecretsInJsonEscapes(inDocument, secrets) === inDocument
+        ? inDocument
+        : redactSecretsInJsonEscapes(payload, secrets);
     if (safe === payload) continue;
     event.payload = safe;
     found = true;

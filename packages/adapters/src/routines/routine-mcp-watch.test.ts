@@ -113,6 +113,57 @@ it("redacts a saved event note's value that a field's own JSON keeps behind non-
   }
 });
 
+it("keeps a payload parseable when a value the run learns later sat in a number", () => {
+  const pin = "123456";
+  const saved = `Summarize the build.${routineMcpEventNote({
+    events: [
+      { eventId: "one", timestamp: now.toISOString(), data: '{"pin":123456,"status":"ok"}' },
+    ],
+    gap: false,
+  })}`;
+  const redacted = redactMcpEventNote(saved, [pin]);
+
+  const kept = JSON.parse(redacted.slice(redacted.lastIndexOf("\n") + 1)) as Array<{
+    payload: string;
+  }>;
+  // The marker gives way quoted, so the payload still reads as JSON.
+  expect(kept[0]?.payload).toBe('{"pin":"[redacted]","status":"ok"}');
+  expect(JSON.parse(kept[0]!.payload)).toEqual({ pin: "[redacted]", status: "ok" });
+  expect(redacted).not.toContain(pin);
+});
+
+it("keeps a payload parseable when a value learned later is written onto an escape", () => {
+  // Each value ends on a backslash, and its raw spelling ends on the backslash of the escape
+  // that writes the quote or line break after it. The marker takes the escape's other half
+  // with it, so no half an escape is left behind and the payload still reads as JSON.
+  const phrase = "say \\";
+  const prefix = "a\\";
+  const events = [
+    {
+      eventId: "one",
+      timestamp: now.toISOString(),
+      data: `{"log":${JSON.stringify('say "hi" now')},"status":"ok"}`,
+    },
+    {
+      eventId: "two",
+      timestamp: now.toISOString(),
+      data: `{"log":${JSON.stringify("a\nb")},"status":"ok"}`,
+    },
+  ];
+  const saved = `Summarize the build.${routineMcpEventNote({ events, gap: false })}`;
+  const redacted = redactMcpEventNote(saved, [phrase, prefix]);
+
+  const kept = JSON.parse(redacted.slice(redacted.lastIndexOf("\n") + 1)) as Array<{
+    payload: string;
+  }>;
+  expect(kept.map((event) => JSON.parse(event.payload))).toEqual([
+    { log: '[redacted]hi" now', status: "ok" },
+    { log: "[redacted]b", status: "ok" },
+  ]);
+  expect(redacted).not.toContain(phrase);
+  expect(redacted).not.toContain(prefix);
+});
+
 it("finds the note after words that quote its first line, and leaves such words alone", () => {
   // A routine's prompt can quote an earlier run's, note and all.
   const quoted = `Check the builds${ROUTINE_MCP_EVENT_NOTE_START}the deploy`;

@@ -83,12 +83,44 @@ function joinedRanges(first: readonly Range[], second: readonly Range[]): Range[
 }
 
 /**
+ * The stretches with each border moved off the middle of a JSON escape, so an escape stays
+ * whole: a value matched as written may end on the backslash of the escape that writes the
+ * character after it, and the marker written there would leave half an escape behind. What the
+ * marker covers, it covers whole.
+ */
+function escapeWholeRanges(text: string, ranges: readonly Range[]): Range[] {
+  return joinedRanges(
+    ranges.map((range): Range => {
+      let [start, end] = range;
+      // A border inside an escape its stretch splits moves to the escape's end, so the escape
+      // stays whole. Each step extends the stretch, so this ends.
+      for (let at = end - 1; at >= start && text[at] === "\\"; at = end - 1) {
+        const unit = escapeAt(text, at);
+        if (!unit || unit.end <= end) break;
+        end = unit.end;
+      }
+      // An escape is at most six characters, so a border inside one sits within that far back.
+      for (let at = start - 1, stop = Math.max(-1, start - 7); at > stop; at -= 1) {
+        if (text[at] !== "\\") continue;
+        const unit = escapeAt(text, at);
+        if (!unit || unit.end <= start) break;
+        start = at;
+        break;
+      }
+      return [start, end];
+    }),
+    [],
+  );
+}
+
+/**
  * Where the values sit in `text`: as written, and in what its JSON escapes read as, `layers`
  * deep. What a deeper reading hides is the same text, so its stretches come back to where they
- * are written.
+ * are written. A stretch matched as written never splits an escape, so the marker keeps the
+ * text's own JSON readable.
  */
 function hiddenRanges(text: string, secrets: readonly string[], layers: number): Range[] {
-  const written = redactedRanges(text, secrets);
+  const written = escapeWholeRanges(text, redactedRanges(text, secrets));
   if (layers === 0) return written;
   const escaped = readEscapes(text);
   if (!escaped) return written;
