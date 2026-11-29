@@ -1095,6 +1095,77 @@ describe("acpAgentRuntime", () => {
     expect(secondBlocks.map((block) => block.type)).toEqual(["text"]);
   });
 
+  it("labels non-user steering origins with their external source instead of user context", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+
+    await collect(
+      runtime,
+      request({
+        threadId,
+        prompt: "Continue working.",
+        sourceMessageId: "msg-main",
+        history: [{ id: "msg-main", role: "user", content: "Continue working." }],
+        async claimSteering() {
+          return [
+            {
+              id: "steer-webhook",
+              messageId: "msg-w",
+              text: "Deploy finished.",
+              origin: "webhook",
+            },
+            {
+              id: "steer-messaging",
+              messageId: "msg-m",
+              text: "Ping from Slack.",
+              origin: "messaging",
+            },
+            {
+              id: "steer-member",
+              messageId: "msg-p",
+              text: "Teammate note.",
+              origin: "member",
+            },
+            {
+              id: "steer-routine",
+              messageId: "msg-r",
+              text: "Scheduled check.",
+              origin: "routine",
+            },
+            {
+              id: "steer-user",
+              messageId: "msg-u",
+              text: "Owner follow-up.",
+              origin: "user",
+            },
+          ];
+        },
+      }),
+    );
+
+    const promptText = (
+      (requests("session/prompt")[0]?.params as { prompt?: Array<{ text?: string }> } | undefined)
+        ?.prompt ?? []
+    )
+      .map((block) => block.text ?? "")
+      .join("\n---\n");
+
+    expect(promptText).toContain(
+      "A message arrived from a webhook while you were working:\n\nDeploy finished.",
+    );
+    expect(promptText).toContain(
+      "A message arrived from a connected chat while you were working:\n\nPing from Slack.",
+    );
+    expect(promptText).toContain(
+      "A message arrived from another member of this chat while you were working:\n\nTeammate note.",
+    );
+    expect(promptText).toContain(
+      "A message arrived from your scheduled task while you were working:\n\nScheduled check.",
+    );
+    expect(promptText).toContain("Additional user context:\nOwner follow-up.");
+    expect(promptText).not.toContain("Additional user context:\nDeploy finished.");
+  });
+
   it("leaves every other model to the runtime it wraps", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
 

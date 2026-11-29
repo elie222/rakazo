@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AgentInputImage, AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
+import { midTaskMessageFromPrompt } from "../../runs/assembly/run-replies.prompt.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
   conversationClose,
@@ -179,7 +180,7 @@ export function turnText(
   for (const { line, images } of late) attach(images, line);
   text(message);
   attach(newImages);
-  let wroteSteeringHeader = false;
+  let wroteUserSteeringHeader = false;
   for (const item of steering) {
     const trimmed = item.text.trim();
     const sameAsPrompt =
@@ -196,14 +197,18 @@ export function turnText(
       continue;
     }
     if (trimmed || steerImages.length) {
-      const chunk = wroteSteeringHeader
-        ? trimmed
-        : trimmed
-          ? `${STEERING_CONTEXT_HEADER}\n${trimmed}`
-          : STEERING_CONTEXT_HEADER;
-      if (chunk) {
-        text(chunk);
-        wroteSteeringHeader = true;
+      if (item.origin === "user") {
+        const chunk = wroteUserSteeringHeader
+          ? trimmed
+          : trimmed
+            ? `${STEERING_CONTEXT_HEADER}\n${trimmed}`
+            : STEERING_CONTEXT_HEADER;
+        if (chunk) {
+          text(chunk);
+          wroteUserSteeringHeader = true;
+        }
+      } else {
+        text(midTaskMessageFromPrompt(trimmed, item.origin));
       }
       if (steerImages.length) attach(steerImages);
     }
