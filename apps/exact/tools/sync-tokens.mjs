@@ -3,15 +3,9 @@
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  controlHeight,
-  darkTokens,
-  iconRoles,
-  lightTokens,
-  radius,
-  rowHeight,
-  touchTarget,
-} from "@rakazo/ui-tokens";
+import { darkTokens, lightTokens } from "@rakazo/ui-tokens";
+import { iconRoles } from "@rakazo/ui-tokens/icons";
+import { controlHeight, radius, rowHeight, touchTarget } from "@rakazo/ui-tokens/layout";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RENAMED = { link: "link-ink" };

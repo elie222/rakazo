@@ -7,16 +7,28 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { iconRoles } from "../../packages/ui-tokens/src/icons.ts";
-import {
-  controlHeight,
-  radius,
-  rowHeight,
-  touchTarget,
-} from "../../packages/ui-tokens/src/layout.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const exact = path.join(root, "apps/exact");
+
+// The token values are read from their source text: this check lives in the root package, which
+// imports no workspace package.
+const tokenSource = (file) => readFileSync(path.join(root, "packages/ui-tokens/src", file), "utf8");
+const layout = tokenSource("layout.ts");
+function numbers(name) {
+  const body = new RegExp(`export const ${name} = \\{([^}]*)\\}`).exec(layout)?.[1];
+  assert.ok(body, `packages/ui-tokens/src/layout.ts has no ${name}`);
+  return Object.fromEntries(
+    [...body.matchAll(/(\w+): (\d+)/g)].map(([, key, px]) => [key, Number(px)]),
+  );
+}
+const controlHeight = numbers("controlHeight");
+const rowHeight = numbers("rowHeight");
+const radius = numbers("radius");
+const touchTarget = Number(/export const touchTarget = (\d+)/.exec(layout)?.[1]);
+const symbolRoles = new Set(
+  [...tokenSource("icons.ts").matchAll(/\bexact: "([^"]+)"/g)].map(([, role]) => role),
+);
 
 /** Values a token covers that a screen still writes on purpose, by file and the text written. */
 const ALLOWED = new Map([
@@ -55,10 +67,6 @@ function contractFiles() {
   walk("src");
   return files;
 }
-
-const symbolRoles = new Set(
-  Object.values(iconRoles).flatMap((icon) => ("exact" in icon ? [icon.exact] : [])),
-);
 
 /** Each hand-written token value or unknown icon in `text`, as `line: problem`. */
 function findDrift(file, text) {

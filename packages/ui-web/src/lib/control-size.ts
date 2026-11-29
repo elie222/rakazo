@@ -1,4 +1,4 @@
-import type { ControlSize } from "@rakazo/ui-tokens";
+import type { ControlSize } from "@rakazo/ui-tokens/layout";
 
 /**
  * The Tailwind classes for each control height in `@rakazo/ui-tokens`, used by every form control
