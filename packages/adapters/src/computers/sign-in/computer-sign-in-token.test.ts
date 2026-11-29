@@ -3,7 +3,10 @@ import { computerSignInClient } from "./computer-sign-in.js";
 import { storedSignIn } from "./computer-sign-in.test-support.js";
 import { computerSignInToken } from "./computer-sign-in-token.js";
 
-const client = computerSignInClient("boat", { boatOAuthClientId: "fake-client" })!;
+const client = computerSignInClient("boat", {
+  boatOAuthClientId: "fake-client",
+  boatOAuthClientSecret: "fake-client-secret",
+})!;
 
 afterEach(() => {
   vi.unstubAllGlobals();

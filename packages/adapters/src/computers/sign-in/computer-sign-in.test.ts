@@ -18,6 +18,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function startSignIn() {
+  return computerSignInUrl(client, {
+    userId: "user-1",
+    redirectUri: "https://rakazo.example/computers/sign-in/callback",
+    key,
+    now: 1_000,
+  });
+}
+
+function startedState() {
+  return new URL(startSignIn()).searchParams.get("state")!;
+}
+
 function tokenEndpoint(status: number, body: unknown) {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(body, { status }));
   vi.stubGlobal("fetch", fetch);
@@ -27,20 +40,13 @@ function tokenEndpoint(status: number, body: unknown) {
 describe("computer sign-in", () => {
   it("is offered only once the deployment registers its app with the provider", () => {
     expect(computerSignInClient("boat", {})).toBeUndefined();
+    expect(computerSignInClient("boat", { boatOAuthClientId: "fake-client" })).toBeUndefined();
     expect(computerSignInClient("e2b", { boatOAuthClientId: "fake-client" })).toBeUndefined();
   });
 
-  it("starts a PKCE sign-in only the same user can finish, before it expires", () => {
-    const url = new URL(
-      computerSignInUrl(client, {
-        userId: "user-1",
-        redirectUri: "https://rakazo.example/computers/sign-in/callback",
-        key,
-        now: 1_000,
-      }),
-    );
-    const state = url.searchParams.get("state")!;
-    const { provider, verifier } = readComputerSignInState(state, {
+  it("asks for the provider's scopes with an S256 challenge of the verifier the state yields", () => {
+    const url = new URL(startSignIn());
+    const { provider, verifier } = readComputerSignInState(url.searchParams.get("state")!, {
       userId: "user-1",
       key,
       now: 2_000,
@@ -50,14 +56,23 @@ describe("computer sign-in", () => {
       createHash("sha256").update(verifier).digest("base64url"),
     );
     expect(url.searchParams.get("scope")).toContain("sandbox.delete-own");
-    expect(() => readComputerSignInState(state, { userId: "user-2", key, now: 2_000 })).toThrow(
-      "expired",
-    );
+  });
+
+  it("refuses to let another user finish a sign-in", () => {
     expect(() =>
-      readComputerSignInState(state, { userId: "user-1", key, now: 1_000 + 11 * 60_000 }),
+      readComputerSignInState(startedState(), { userId: "user-2", key, now: 2_000 }),
     ).toThrow("expired");
+  });
+
+  it("refuses a sign-in finished after it expired", () => {
     expect(() =>
-      readComputerSignInState(`${state}x`, { userId: "user-1", key, now: 2_000 }),
+      readComputerSignInState(startedState(), { userId: "user-1", key, now: 1_000 + 11 * 60_000 }),
+    ).toThrow("expired");
+  });
+
+  it("refuses a state that was changed", () => {
+    expect(() =>
+      readComputerSignInState(`${startedState()}x`, { userId: "user-1", key, now: 2_000 }),
     ).toThrow("expired");
   });
 

@@ -46,10 +46,11 @@ export function computerSignInClient(
   const definition = computerProviderRegistry.find((entry) => entry.id === provider)?.signIn;
   if (!definition) return undefined;
   const clientId = options[definition.clientId] as string | undefined;
-  if (!clientId) return undefined;
   const clientSecret = definition.clientSecret
     ? (options[definition.clientSecret] as string | undefined)
     : undefined;
+  // A provider that issues its app a secret refuses token requests without it.
+  if (!clientId || (definition.clientSecret && !clientSecret)) return undefined;
   return { provider, definition, clientId, ...(clientSecret ? { clientSecret } : {}) };
 }
 
