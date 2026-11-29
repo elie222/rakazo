@@ -767,16 +767,18 @@ describe("graphical computer spec", () => {
         const arm = build("chrome", "arm64");
         expect(arm).toMatchObject({ status: 1, calls: [] });
         expect(arm.stderr).toMatch(/amd64 only/);
-        expect(build("chrome", "amd64")).toMatchObject({
-          status: 7,
-          calls: [
-            "apt-security",
-            "apt-get update",
-            "apt-get upgrade -y --no-install-recommends",
-            "apt-get install -y --no-install-recommends ca-certificates curl gnupg",
-            "curl",
-          ],
-        });
+        const chromeCalls = [
+          "apt-security",
+          "apt-get update",
+          "apt-get upgrade -y --no-install-recommends",
+          "apt-get install -y --no-install-recommends ca-certificates curl gnupg",
+          "curl",
+        ];
+        expect(build("chrome", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
+        // The default picks Chrome on amd64 and falls back to Chromium where Google has no Chrome.
+        expect(build("auto", "amd64")).toMatchObject({ status: 7, calls: chromeCalls });
+        expect(build("auto", "arm64")).toMatchObject({ status: 0, calls: [] });
+        expect(readFileSync(keyring, "utf8")).toBe("");
       } finally {
         rmSync(temp, { recursive: true, force: true });
       }
