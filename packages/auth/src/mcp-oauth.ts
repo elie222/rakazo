@@ -2,7 +2,6 @@ import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
-import { BOT_MCP_CONSENT_PATH, BOT_MCP_PATH } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
@@ -16,9 +15,11 @@ import {
 } from "better-auth/oauth2";
 import { jwt } from "better-auth/plugins";
 import type { Auth } from "./index.js";
+import type { McpOAuthConfig } from "./mcp-oauth-config.js";
+import { MCP_SCOPE } from "./mcp-oauth-config.js";
 
-const MCP_SCOPE = "mcp:use";
 const SCOPES = [MCP_SCOPE, "offline_access"];
+const CONSENT_CLAIM = "rakazo_mcp_consent";
 const MCP_OAUTH_ENDPOINTS = new Set([
   "/oauth2/authorize",
   "/oauth2/consent",
@@ -51,26 +52,6 @@ const mcpProtocolOnly: BetterAuthPlugin = {
   },
 };
 
-function secureOrigin(url: URL) {
-  return (
-    url.protocol === "https:" ||
-    (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
-  );
-}
-
-export function mcpOAuthConfig(webOrigin: string, authOrigin: string) {
-  const resource = new URL(BOT_MCP_PATH, webOrigin);
-  const issuer = new URL(authOrigin);
-  if (!secureOrigin(resource) || !secureOrigin(issuer)) return undefined;
-  return {
-    resource: resource.href,
-    issuer: issuer.origin,
-    consentPage: new URL(BOT_MCP_CONSENT_PATH, webOrigin).href,
-  };
-}
-
-type McpOAuthConfig = NonNullable<ReturnType<typeof mcpOAuthConfig>>;
-
 export function mcpOAuthPlugins(
   { resource, issuer, consentPage }: McpOAuthConfig,
   prisma: PrismaClient,
@@ -85,6 +66,27 @@ export function mcpOAuthPlugins(
       consentPage,
       scopes: SCOPES,
       grantTypes: ["authorization_code", "refresh_token"],
+      extensions: [
+        {
+          claims: {
+            accessToken: async ({ user, client, resources }) => {
+              if (!user || !resources?.includes(resource)) return {};
+              const consent = await prisma.oauthConsent.findFirst({
+                where: {
+                  userId: user.id,
+                  clientId: client.clientId,
+                  resources: { has: resource },
+                  scopes: { has: MCP_SCOPE },
+                },
+                orderBy: { createdAt: "desc" },
+                select: { id: true },
+              });
+              if (!consent) throw new APIError("BAD_REQUEST", { error: "invalid_grant" });
+              return { [CONSENT_CLAIM]: consent.id };
+            },
+          },
+        },
+      ],
       accessTokenExpiresIn: 300,
       refreshTokenReuseInterval: 0,
       allowDynamicClientRegistration: true,
@@ -147,14 +149,21 @@ export function mcpOAuthAccess(
           audience: resource,
           issuer,
           typ: "at+jwt",
-          requiredClaims: ["exp", "sub", "azp", "sid"],
+          requiredClaims: ["exp", "sub", "azp", "sid", CONSENT_CLAIM],
         },
         requiredScopes: [MCP_SCOPE],
         dpop: { replayStore: createDpopReplayStore((await auth.$context).internalAdapter) },
       },
     );
     const { sub: userId, azp: clientId, sid: sessionId, exp } = claims;
-    if (!userId || typeof clientId !== "string" || typeof sessionId !== "string" || !exp) {
+    const consentId = claims[CONSENT_CLAIM];
+    if (
+      !userId ||
+      typeof clientId !== "string" ||
+      typeof sessionId !== "string" ||
+      !exp ||
+      typeof consentId !== "string"
+    ) {
       throw denied();
     }
     // Expiry is checked as the request starts. An open tool call keeps checking the grant and
@@ -170,6 +179,7 @@ export function mcpOAuthAccess(
               deactivatedAt: null,
               oauthConsents: {
                 some: {
+                  id: consentId,
                   clientId,
                   resources: { has: resource },
                   scopes: { has: MCP_SCOPE },
@@ -207,7 +217,6 @@ export async function answerMcpConsent(
   cookie: string,
   input: { accept: boolean; query: string },
 ) {
-  if (!auth.api.oauth2Consent) throw new ClientError("NOT_FOUND", "MCP sign-in is unavailable");
   try {
     return await runAsSystem("answer MCP OAuth consent", () =>
       auth.api.oauth2Consent({

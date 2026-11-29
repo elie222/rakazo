@@ -1,6 +1,6 @@
 import { taskCallbackRootKey } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
-import { mcpOAuthAccess, mcpOAuthConfig, mcpOAuthPlugins } from "@rakazo/auth/mcp-oauth";
+import { mcpOAuthConfig } from "@rakazo/auth/mcp-oauth-config";
 import type { PublicTask } from "@rakazo/contracts";
 import { CreateTaskInputSchema, TaskMessageInputSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -259,24 +259,24 @@ export function mountPublicApiRoutes(app: Hono, access: BotAccess) {
   );
 }
 
-export function prepareMcpAuthorization(
+export async function prepareMcpAuthorization(
   { webOrigin, authUrl }: { webOrigin: string; authUrl: string },
   prisma: PrismaClient,
 ) {
   const config = mcpOAuthConfig(webOrigin, authUrl);
-  return (
-    config && {
-      plugins: mcpOAuthPlugins(config, prisma),
-      access: (auth: Auth) => mcpOAuthAccess(auth, prisma, config),
-    }
-  );
+  if (!config) return undefined;
+  const { mcpOAuthAccess, mcpOAuthPlugins } = await import("@rakazo/auth/mcp-oauth");
+  return {
+    plugins: mcpOAuthPlugins(config, prisma),
+    access: (auth: Auth) => mcpOAuthAccess(auth, prisma, config),
+  };
 }
 
 /** The public API and MCP server for accessing a person's bots. */
 export function mountBotAccess(
   app: Hono,
   deps: Omit<BotAccessDeps, "taskCallbackRootKey" | "auth"> & { encryptionKey: string; auth: Auth },
-  oauth: ReturnType<typeof prepareMcpAuthorization>,
+  oauth: Awaited<ReturnType<typeof prepareMcpAuthorization>>,
 ) {
   const { encryptionKey, ...rest } = deps;
   const access = createBotAccess({

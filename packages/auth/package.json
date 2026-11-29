@@ -14,6 +14,11 @@
       "development": "./src/mcp-oauth.ts",
       "default": "./src/mcp-oauth.ts"
     },
+    "./mcp-oauth-config": {
+      "types": "./src/mcp-oauth-config.ts",
+      "development": "./src/mcp-oauth-config.ts",
+      "default": "./src/mcp-oauth-config.ts"
+    },
     "./email-copy": {
       "types": "./src/email-copy/deployment-copy.ts",
       "development": "./src/email-copy/deployment-copy.ts",

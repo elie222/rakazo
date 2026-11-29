@@ -23,6 +23,10 @@ export const accountRpc = {
   mcpConsent: oc
     .input(z.object({ accept: z.boolean(), query: z.string().min(1).max(32_768) }))
     .output(z.object({ url: z.string() })),
+  mcpClients: {
+    list: oc.output(z.array(z.object({ id: Id, label: z.string().nullable() }))),
+    disconnect: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+  },
   /** Keys that let scripts and other agents use the account's bots through the public API. */
   apiKeys: {
     list: oc.output(z.array(ApiKeySchema)),

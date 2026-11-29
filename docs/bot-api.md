@@ -108,6 +108,8 @@ and local addresses are refused.
 that supports OAuth, then sign in to Rakazo and approve access to your bots. OAuth is available on
 HTTPS and on HTTP loopback addresses for local development.
 
+Disconnect a signed-in client under **Settings → General → MCP clients**.
+
 You can also use an API key. With a client that takes a JSON config:
 
 ```json

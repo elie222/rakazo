@@ -170,19 +170,8 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     expect(response.headers.get("www-authenticate")).toBe('Bearer realm="rakazo"');
   });
 
-  it("authorizes an MCP client with PKCE and restricts its token to MCP", async () => {
-    const unauthorized = await mcp();
-    expect(unauthorized.status).toBe(401);
-    const metadataUrl = unauthorized.headers
-      .get("www-authenticate")
-      ?.match(/resource_metadata="([^"]+)"/)?.[1];
-    expect(metadataUrl).toBe(`${origin}/.well-known/oauth-protected-resource/api/mcp`);
-    const resourceMetadata = await handles.app.request(metadataUrl!);
+  async function connectMcpClient() {
     const resource = `${origin}/api/mcp`;
-    expect(await resourceMetadata.json()).toMatchObject({
-      authorization_servers: [origin],
-      resource,
-    });
     const discovery = await handles.app.request(`${origin}/.well-known/oauth-authorization-server`);
     const endpoints = (await discovery.json()) as {
       registration_endpoint: string;
@@ -197,45 +186,65 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     });
     expect(registration.status).toBe(201);
     const { client_id: clientId } = (await registration.json()) as { client_id: string };
-    const verifier = "v".repeat(43);
-    const request = new URL(endpoints.authorization_endpoint);
-    request.search = new URLSearchParams({
-      client_id: clientId,
-      redirect_uri: redirectUri,
-      response_type: "code",
-      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-      code_challenge_method: "S256",
-      resource,
-      scope: "mcp:use",
-      state: "test-state",
-    }).toString();
-    const authorize = await handles.app.request(request, { headers: { accept: "text/html" } });
-    expect(authorize.status).toBe(302);
-    const consent = new URL(authorize.headers.get("location")!);
-    expect(consent.pathname).toBe("/mcp/connect");
-    const approved = await owner.call("mcpConsent", {
-      accept: true,
-      query: consent.search.slice(1),
-    });
-    expect(approved.status).toBe(200);
-    const callback = new URL((approved.body as { url: string }).url);
-    expect(callback.origin + callback.pathname).toBe(redirectUri);
-    expect(callback.searchParams.get("state")).toBe("test-state");
-    const code = callback.searchParams.get("code");
-    expect(code).toBeTruthy();
-    const exchange = await handles.app.request(endpoints.token_endpoint, {
-      method: "POST",
-      body: new URLSearchParams({
+    async function authorize() {
+      const verifier = "v".repeat(43);
+      const request = new URL(endpoints.authorization_endpoint);
+      request.search = new URLSearchParams({
         client_id: clientId,
-        grant_type: "authorization_code",
         redirect_uri: redirectUri,
-        code: code!,
-        code_verifier: verifier,
+        response_type: "code",
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+        code_challenge_method: "S256",
         resource,
-      }),
+        scope: "mcp:use offline_access",
+        state: "test-state",
+      }).toString();
+      const authorize = await handles.app.request(request, { headers: { accept: "text/html" } });
+      expect(authorize.status).toBe(302);
+      const consent = new URL(authorize.headers.get("location")!);
+      expect(consent.pathname).toBe("/mcp/connect");
+      const approved = await owner.call("mcpConsent", {
+        accept: true,
+        query: consent.search.slice(1),
+      });
+      expect(approved.status).toBe(200);
+      const callback = new URL((approved.body as { url: string }).url);
+      expect(callback.origin + callback.pathname).toBe(redirectUri);
+      expect(callback.searchParams.get("state")).toBe("test-state");
+      const code = callback.searchParams.get("code");
+      expect(code).toBeTruthy();
+      const exchange = await handles.app.request(endpoints.token_endpoint, {
+        method: "POST",
+        body: new URLSearchParams({
+          client_id: clientId,
+          grant_type: "authorization_code",
+          redirect_uri: redirectUri,
+          code: code!,
+          code_verifier: verifier,
+          resource,
+        }),
+      });
+      expect(exchange.status).toBe(200);
+      return (await exchange.json()) as { access_token: string; refresh_token: string };
+    }
+    return { clientId, authorize, tokenUrl: endpoints.token_endpoint, resource };
+  }
+
+  it("authorizes an MCP client with PKCE and restricts its token to MCP", async () => {
+    const unauthorized = await mcp();
+    expect(unauthorized.status).toBe(401);
+    const metadataUrl = unauthorized.headers
+      .get("www-authenticate")
+      ?.match(/resource_metadata="([^"]+)"/)?.[1];
+    expect(metadataUrl).toBe(`${origin}/.well-known/oauth-protected-resource/api/mcp`);
+    const resourceMetadata = await handles.app.request(metadataUrl!);
+    const resource = `${origin}/api/mcp`;
+    expect(await resourceMetadata.json()).toMatchObject({
+      authorization_servers: [origin],
+      resource,
     });
-    expect(exchange.status).toBe(200);
-    const { access_token: token } = (await exchange.json()) as { access_token: string };
+    const { authorize } = await connectMcpClient();
+    const { access_token: token } = await authorize();
     const list = await mcp(token);
     expect(list.status).toBe(200);
     const result = (await list.json()) as {
@@ -243,6 +252,30 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     };
     expect(result.result.structuredContent.bots.map(({ id }) => id)).toEqual([botId]);
     expect((await api("/models", {}, token)).status).toBe(401);
+  });
+
+  it("keeps a disconnected client's credentials revoked after it is approved again", async () => {
+    const { clientId, authorize, tokenUrl, resource } = await connectMcpClient();
+    const old = await authorize();
+    expect(old.refresh_token).toBeTruthy();
+    expect((await owner.call("mcpClients/list")).body).toContainEqual({
+      id: clientId,
+      label: "client.example.test",
+    });
+    expect((await owner.call("mcpClients/disconnect", { id: clientId })).status).toBe(200);
+    const current = await authorize();
+    expect((await mcp(current.access_token)).status).toBe(200);
+    expect((await mcp(old.access_token)).status).toBe(401);
+    const refresh = await handles.app.request(tokenUrl, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId,
+        grant_type: "refresh_token",
+        resource,
+        refresh_token: old.refresh_token,
+      }),
+    });
+    expect(refresh.status).toBe(400);
   });
 
   it("refuses a revoked key", async () => {
