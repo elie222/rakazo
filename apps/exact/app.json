@@ -23,15 +23,15 @@
     }
   },
   "$schema": ".exact/checkout/scripts/app.schema.json",
-  "name": "Rakazo",
-  "short_name": "Rakazo",
+  "name": "Rakazo Rust",
+  "short_name": "Rakazo Rust",
   "id": "com.rakazo.exact",
   "start_url": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay"],
   "app": {
     "id": "com.rakazo.exact",
-    "name": "Rakazo"
+    "name": "Rakazo Rust"
   },
   "env": ["RAKAZO_API_URL"]
 }
