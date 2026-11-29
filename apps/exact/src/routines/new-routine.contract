@@ -15,7 +15,7 @@ component NewRoutine
         button id="back" press=back aria-label="Back"
           image "symbol:back"
         text "Routine" role="heading" aria-level=2
-      RoutineForm(botId=botId, deviceZone=deviceZone, changed=changed, back=back)
+      RoutineForm(place="route", botId=botId, deviceZone=deviceZone, changed=changed, back=back)
 
 fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): RoutineInterval = match first(options.intervals.filter(i => i.unit == unit and i.from == amount)) { case some(i) => i, case none => RoutineInterval(unit=unit, from=amount, amount=amount, amounts=[amount]) }
 
@@ -66,6 +66,8 @@ component RoutineSchedule
 // The web's routine editor for a new routine: Active, Name, Instruction, its schedules, Save.
 component RoutineForm
   props
+    // Where this form is drawn ("panel" or "route"): a window can hold both, so each names its own menu.
+    place: string
     botId: string
     // Where a routine runs when the account names no timezone.
     deviceZone: string
@@ -156,16 +158,16 @@ component RoutineForm
                       aria-label="Remove end date" testId="routine-clear-end"
                       image "symbol:close"
             // The web's Add trigger menu, with the schedule presets under "On a schedule".
-            button popovertarget="routine-trigger-menu" disabled=(busy or options.frequencies.length == 0) appearance="none"
+            button popovertarget=`routine-trigger-menu-${place}` disabled=(busy or options.frequencies.length == 0) appearance="none"
               align-self="flex-start" min-height="control.default" padding="0 10px" border-radius="radius.control" display="flex" align-items="center" gap=6
               background-color="transparent" border="1px solid border" color="foreground" testId="routine-add-trigger"
               :hover
                 background-color = "accent"
               image "symbol:add" font="-exact-subheadline"
               text "Add trigger" font="-exact-subheadline" font-weight=500
-            column id="routine-trigger-menu" popover="auto" role="menu" aria-label="On a schedule"
+            column id=`routine-trigger-menu-${place}` popover="auto" role="menu" aria-label="On a schedule"
               for f, i in options.frequencies key=f.value
-                button press=addSchedule(f.value, f.timed, options.defaultCron) popovertarget="routine-trigger-menu"
+                button press=addSchedule(f.value, f.timed, options.defaultCron) popovertarget=`routine-trigger-menu-${place}`
                   popovertargetaction="hide" testId=`routine-add-${i}`
                   text (f.value == "Advanced" ? "Advanced..." : f.label)
           button press=save disabled=(not canSave) appearance="none" min-height="control.lg" padding="0 14px" border-radius="radius.control"

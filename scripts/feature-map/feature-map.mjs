@@ -410,7 +410,7 @@ export const areas = [
         name: "Create and edit a routine",
         web: ["panel:routine"],
         mobile: ["routine"],
-        exact: ["route:newRoutine"],
+        exact: ["route:newRoutine", "src/routines/new-routine.contract"],
         status: "partial",
         gap: "Creates routines on a schedule. No editing, Run now, model or non-schedule triggers.",
       },

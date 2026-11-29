@@ -212,7 +212,7 @@ component App
                           button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
                             image "symbol:back"
                           text "Routine" role="heading" aria-level=2 testId="routine-title"
-                        RoutineForm(botId=pickedChat.id, deviceZone=time.timeZone, changed=routineDidChange, back=backFromRoutinePanel)
+                        RoutineForm(place="panel", botId=pickedChat.id, deviceZone=time.timeZone, changed=routineDidChange, back=backFromRoutinePanel)
                     else
                       RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time,
                         routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id))
