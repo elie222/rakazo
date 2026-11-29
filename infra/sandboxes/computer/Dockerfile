@@ -225,6 +225,10 @@ COPY --chmod=644 mimeapps.list /etc/xdg/mimeapps.list
 COPY --chmod=644 browser-policy.json /etc/chromium/policies/managed/rakazo-browser.json
 COPY --chmod=644 browser-policy.json /etc/brave/policies/managed/rakazo-browser.json
 COPY --chmod=644 browser-policy.json /etc/opt/chrome/policies/managed/rakazo-browser.json
+# Chromium only: Debian's Chromium has no Google API keys, so its own browser sign-in cannot
+# finish, and after a failed attempt the next start signs the Google web session out. Google
+# Chrome and Brave do not read this directory, so Chrome keeps browser sign-in and sync.
+COPY --chmod=644 chromium-policy.json /etc/chromium/policies/managed/rakazo-chromium.json
 COPY --chmod=644 fluxbox.init /etc/rakazo/fluxbox/init
 COPY --chmod=644 fluxbox.apps /etc/rakazo/fluxbox/apps
 COPY --chmod=644 fluxbox.menu /etc/rakazo/fluxbox/menu

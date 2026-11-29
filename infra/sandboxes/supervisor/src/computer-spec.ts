@@ -47,6 +47,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "rakazo-browser.desktop",
   "mimeapps.list",
   "browser-policy.json",
+  "chromium-policy.json",
   "embed.html",
   "clipboard-bridge.js",
   "mobile-keyboard.js",

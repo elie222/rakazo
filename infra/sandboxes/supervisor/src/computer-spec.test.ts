@@ -683,6 +683,22 @@ describe("graphical computer spec", () => {
     for (const target of targets) expect(created).toContain(target);
   });
 
+  it("turns off browser sign-in only in Chromium's policy directory", () => {
+    const root = path.resolve(import.meta.dirname, "../../computer");
+    const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+    // Google Chrome reads /etc/opt/chrome and keeps browser sign-in and sync.
+    const targets = [...dockerfile.matchAll(/COPY --chmod=644 chromium-policy\.json (\S+)/g)].map(
+      (match) => match[1],
+    );
+    expect(targets).toEqual(["/etc/chromium/policies/managed/rakazo-chromium.json"]);
+    expect(JSON.parse(readFileSync(path.join(root, "chromium-policy.json"), "utf8"))).toEqual({
+      BrowserSignin: 0,
+    });
+    expect(
+      JSON.parse(readFileSync(path.join(root, "browser-policy.json"), "utf8")),
+    ).not.toHaveProperty("BrowserSignin");
+  });
+
   it.skipIf(process.platform === "win32")(
     "fetches Google's signing key only for a Google Chrome build on amd64",
     () => {
