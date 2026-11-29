@@ -30,7 +30,7 @@ import {
   routineEndInZone,
   runBeforeEnd,
 } from "../routines/routine-end.js";
-import { routineFailurePauses } from "../routines/routine-failure-pause.js";
+import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineEditChange, routineEdited } from "../routines/routine-notice.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
@@ -1014,7 +1014,7 @@ export async function listSchedulesFromTool(
     where: { spaceId: input.spaceId, botId: input.botId },
     orderBy: { createdAt: "desc" },
   });
-  const pauses = await routineFailurePauses(deps.prisma, rows);
+  const lastRunErrors = await failurePausedRunErrors(deps.prisma, rows);
   return {
     ...(input.groupThreadId ? { note: GROUP_LIST_NOTE } : {}),
     routines: rows.map((row) => ({
@@ -1024,7 +1024,7 @@ export async function listSchedulesFromTool(
       crons: row.crons,
       inChat: row.inChat,
       active: row.active,
-      ...(pauses.has(row.id) ? { pausedAfterFailures: pauses.get(row.id) } : {}),
+      ...(lastRunErrors.has(row.id) ? { lastRunError: lastRunErrors.get(row.id) } : {}),
       nextRunAt: row.nextRunAt?.toISOString() ?? null,
       oneShot: isOneShotRoutineCrons(row.crons),
       ...(row.modelProvider && row.modelId

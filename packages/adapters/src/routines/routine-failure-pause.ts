@@ -127,33 +127,26 @@ export async function pauseRoutineAfterRepeatedFailures(
 }
 
 /**
- * Why each routine that paused itself is still off: when it paused, and its last run's failure
- * in the words its chat was told. One resumed since, or whose last run finished, has none.
+ * How the last finished run failed, for each routine that is off and that failing runs have
+ * paused before, in the words its chat was told. It states the last run's result, not why the
+ * routine is off now: one turned off by hand after being resumed reads the same.
  */
-export async function routineFailurePauses(
+export async function failurePausedRunErrors(
   prisma: PrismaClient,
   routines: { id: string; userId: string; active: boolean; failurePausedAt: Date | null }[],
-): Promise<Map<string, { at: string; lastError: string }>> {
-  const pauses = new Map<string, { at: string; lastError: string }>();
-  await Promise.all(
-    routines.map(async ({ id, userId, active, failurePausedAt }) => {
-      if (active || !failurePausedAt) return;
-      const last = await prisma.run.findFirst({
-        where: {
-          routineId: id,
-          userId,
-          trigger: "routine",
-          status: { in: ["completed", "failed"] },
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { status: true, error: true },
-      });
-      if (last?.status !== "failed" || !last.error) return;
-      pauses.set(id, {
-        at: failurePausedAt.toISOString(),
-        lastError: normalizeRunError(last.error).summary,
-      });
-    }),
-  );
-  return pauses;
+): Promise<Map<string, string>> {
+  const errors = new Map<string, string>();
+  // One at a time: a bot can keep any number of paused routines.
+  for (const { id, userId, active, failurePausedAt } of routines) {
+    if (active || !failurePausedAt) continue;
+    const last = await prisma.run.findFirst({
+      where: { routineId: id, userId, trigger: "routine", status: { in: ["completed", "failed"] } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { status: true, error: true },
+    });
+    if (last?.status === "failed" && last.error) {
+      errors.set(id, normalizeRunError(last.error).summary);
+    }
+  }
+  return errors;
 }

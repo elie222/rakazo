@@ -935,7 +935,7 @@ describe("schedule tool persistence", () => {
     );
   });
 
-  it("says why a routine paused itself", async () => {
+  it("says how a paused routine's last run failed", async () => {
     const findFirst = vi.fn(async () => ({ status: "failed", error: MISSING_MODEL_RUN_ERROR }));
     const prisma = {
       routine: {
@@ -958,7 +958,7 @@ describe("schedule tool persistence", () => {
     const listed = await listSchedulesFromTool({ prisma }, { spaceId: "ws-1", botId: "bot-1" });
     expect(listed.routines[0]).toMatchObject({
       active: false,
-      pausedAfterFailures: { at: "2030-01-01T09:00:00.000Z", lastError: MISSING_MODEL_RUN_ERROR },
+      lastRunError: MISSING_MODEL_RUN_ERROR,
     });
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ routineId: "routine-1" }) }),
