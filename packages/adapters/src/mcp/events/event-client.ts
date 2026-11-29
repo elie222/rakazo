@@ -12,13 +12,20 @@ import {
   isLocalhostOrLoopbackIp,
   McpEventArgumentFieldSchema,
 } from "@rakazo/contracts";
-import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  deadlineSignal,
+  isConnectionFailure,
+  secretRedactionForms,
+  withAbort,
+} from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
 import type { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
 import { isPermanentDecryptFailure } from "../../secrets/secrets.js";
+import { VaultKeyUnavailableError } from "../../secrets/vault/vault-redaction.js";
 import { closeMcpResource } from "../mcp-close.js";
 import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
 import {
@@ -197,10 +204,12 @@ export class McpEventClient {
       const result = parsed.data;
       const credentialValues = secrets();
       // Hidden on the event's own fields, before it is serialized and later cut: a value would
-      // otherwise read only in its escaped form, and the cut could split it.
-      const hidden = result.events.length
+      // otherwise read only in its escaped form, and the cut could split it. Matched as JSON
+      // writes it too, so a value inside a field's own JSON text hides whole, not line by line.
+      const values = result.events.length
         ? [...credentialValues, ...(await redactions())]
         : credentialValues;
+      const hidden = secretRedactionForms(values);
       return {
         revision: server.revision,
         cursor: result.cursor ?? null,
@@ -355,6 +364,9 @@ export class McpEventClient {
       return await withAbort(use(client, secretValues), signal);
     } catch (error) {
       if (error instanceof McpEventRequestError) throw error;
+      // A key outage's cause is often a connection failure; the check defers it as a key
+      // outage, so it passes through before the transport failures are classified.
+      if (error instanceof VaultKeyUnavailableError) throw error;
       if (error instanceof ConnectorRedirectError) {
         throw new McpEventRequestError("Configure the final MCP server URL to receive events.");
       }

@@ -3,8 +3,9 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { mcpWatchOutcome } from "../../routines/routine-mcp-watch.js";
-import { routineMcpEventNote } from "../../routines/routine-watch.prompt.js";
+import { checkRoutineMcpWatch, mcpWatchOutcome } from "../../routines/routine-mcp-watch.js";
+import { redactMcpEventNote, routineMcpEventNote } from "../../routines/routine-watch.prompt.js";
+import { VaultKeyUnavailableError } from "../../secrets/vault/vault-redaction.js";
 import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
 import { StoredMcpOAuthProvider } from "../mcp-oauth.js";
 import { isMcpEventRetryable, McpEventClient } from "./event-client.js";
@@ -199,6 +200,107 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(note).toContain("x".repeat(1_975));
     expect(note).not.toContain("quoted");
     expect(note).not.toContain("ential");
+  });
+
+  it("hides a value inside a field's own JSON text whole, not line by line", async () => {
+    const key = "-----BEGIN FAKE KEY-----\nAAAlongsecretbody0123456789";
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { config: JSON.stringify({ note: key }) } }],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => [key]);
+    const { batch } = mcpWatchOutcome(poll, null, new Date(occurrence.timestamp));
+    if (!batch) throw new Error("expected a batch");
+    const note = routineMcpEventNote(batch);
+    const assembled = redactMcpEventNote(note, [key]);
+
+    // The field carries JSON as text, so the key reads only escaped there; its long line must
+    // not mask alone and leave the key's first line behind, cut or not.
+    for (const text of [poll.events[0]?.data ?? "", note, assembled]) {
+      expect(text).not.toContain("BEGIN");
+      expect(text).not.toContain("AAAlong");
+    }
+    expect(assembled).toContain("[redacted]");
+  });
+
+  it("hides a twice-escaped value inside a field's own JSON text whole", async () => {
+    const key = "-----BEGIN FAKE KEY-----\nAAAlongsecretbody0123456789";
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [
+          { ...occurrence, data: { config: JSON.stringify(JSON.stringify({ note: key })) } },
+        ],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => [key]);
+    const { batch } = mcpWatchOutcome(poll, null, new Date(occurrence.timestamp));
+    if (!batch) throw new Error("expected a batch");
+    const note = routineMcpEventNote(batch);
+
+    expect(note).not.toContain("BEGIN");
+    expect(note).not.toContain("AAAlong");
+    expect(note).toContain("[redacted]");
+  });
+
+  it("rethrows a key-manager outage behind the poll as itself, not an MCP server failure", async () => {
+    const timeout = Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+    const reset = Object.assign(new Error("connection reset"), { code: "ECONNRESET" });
+    const outage = (cause: unknown) => async () => {
+      throw new VaultKeyUnavailableError(cause);
+    };
+    const events = () =>
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { user: "dana" } }],
+        hasMore: false,
+      });
+
+    const timedOut = fixture([discover(), listEvent(), events()]);
+    await expect(
+      timedOut.client.poll(scope, selection, undefined, outage(timeout)),
+    ).rejects.toMatchObject({ name: "VaultKeyUnavailableError", cause: timeout });
+    const dropped = fixture([discover(), listEvent(), events()]);
+    await expect(
+      dropped.client.poll(scope, selection, undefined, outage(reset)),
+    ).rejects.toBeInstanceOf(VaultKeyUnavailableError);
+  });
+
+  it("hands the routine watch a key-manager outage, not a retryable check failure", async () => {
+    const timeout = Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" });
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { user: "dana" } }],
+        hasMore: false,
+      }),
+    ]);
+    const routine = {
+      id: "routine-1",
+      spaceId: scope.spaceId,
+      userId: scope.userId,
+      botId: scope.botId,
+      watch: { kind: "mcp" },
+      watchState: null,
+    };
+
+    await expect(
+      checkRoutineMcpWatch(client, routine, selection, new Date(occurrence.timestamp), async () => {
+        throw new VaultKeyUnavailableError(timeout);
+      }),
+    ).rejects.toBeInstanceOf(VaultKeyUnavailableError);
   });
 
   it("removes short custom header credentials from event payloads", async () => {

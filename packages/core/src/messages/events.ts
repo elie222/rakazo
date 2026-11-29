@@ -732,6 +732,24 @@ export function redactSecrets(value: string, secrets: readonly string[]): string
   return output + value.slice(offset);
 }
 
+/**
+ * The forms of `secrets` to match where a value sits inside JSON text: each value, and the two
+ * forms JSON writes it with, since a field that carries JSON as text keeps a value escaped, and
+ * a payload that quotes such a field keeps it escaped twice. Without them a multi-line value
+ * matches only line by line, which leaves its short lines readable.
+ */
+export function secretRedactionForms(secrets: Iterable<string>): string[] {
+  const forms = new Set<string>();
+  for (const value of secrets) {
+    if (!value) continue;
+    forms.add(value);
+    const escaped = JSON.stringify(value).slice(1, -1);
+    forms.add(escaped);
+    forms.add(JSON.stringify(escaped).slice(1, -1));
+  }
+  return [...forms];
+}
+
 /** Redacts `text` as the continuation of `before`, so a value split across the two is hidden too. */
 export function redactSecretsAfter(before: string, text: string, secrets: string[]): string {
   const value = before + text;

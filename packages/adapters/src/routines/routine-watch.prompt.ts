@@ -1,4 +1,4 @@
-import { redactJsonText, redactSecrets } from "@rakazo/core";
+import { redactJsonText, redactSecrets, secretRedactionForms } from "@rakazo/core";
 import type { RoutineMcpEventBatch } from "./routine-mcp-watch.js";
 
 /** Starts the note a change trigger appends to a routine's prompt; what follows is not the owner's. */
@@ -52,7 +52,7 @@ export function redactMcpEventNote(taskPrompt: string, secrets: readonly string[
   }
   if (!Array.isArray(events)) return taskPrompt;
   // A payload holds a value as JSON writes it, with its quotes and line breaks escaped.
-  const hidden = secrets.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]);
+  const hidden = secretRedactionForms(secrets);
   const redact = (text: string) => redactSecrets(text, hidden);
   let found = false;
   for (const event of events) {
