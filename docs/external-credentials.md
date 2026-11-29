@@ -1,0 +1,148 @@
+# External credential providers
+
+A deployment can let people fill website logins from a password manager they run themselves,
+without saving the passwords in Rakazo. A small gateway next to the password manager (the
+_provider_) answers signed requests over a private address. The vault keeps a _reference_ to one
+of the provider's items, and a fill fetches the item's fields for one `browser_act` call. Nothing
+of the value is stored, not even for the rest of the run.
+
+The model uses the same `list_secrets` entry and `fill_secret` steps as for any saved login.
+`list_secrets` shows `source: "provider"` and the field labels.
+
+## Turning it on
+
+Set `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS` on the API and the worker. Entries are separated by
+commas or spaces; each is an origin (`http://` or `https://`, no path), optionally bound to
+people with `@userId+userId`:
+
+```
+RAKAZO_CREDENTIAL_PROVIDER_ORIGINS=http://host.docker.internal:18184@user-id-1
+```
+
+Unset or empty hides the feature. People see it only when an entry names them (or names no one).
+Removing an entry stops every fill through it at once.
+
+Keep `MCP_STDIO_ENABLED` off on a deployment that uses a provider: stdio MCP servers run next to
+the worker, which holds the pairing keys.
+
+## Settings
+
+- **Credential providers → Connect**: a label and one of the allowed origins. At most two.
+- **Pair**: makes a new 32-byte key and shows the pairing string once
+  (`ecp1.<connectionId>.<userId>.<key>`), for the provider's pair command. It needs a recent
+  identity confirmation, is recorded as a security event and emailed to the account.
+- **Refresh items** reads the provider's catalog: titles, sites and field labels, never values.
+  An item whose field labels differ only in case is left out.
+- **Strict fills** (on by default) allows fills only on a strict login bot. Turning it off needs
+  a recent identity confirmation and is emailed to the account.
+- **Disconnect** forgets the connection and its catalog. Run the provider's unpair command too.
+- **Vault → New login → From a credential provider**: one catalog item and one of its HTTPS
+  sites. Its fields are the item's; visible ones are marked as seen by the bot.
+  **Fill without asking** is off by default; turning it on needs a recent identity confirmation
+  and at least one strict login bot, and is emailed to the account.
+- **Bot settings → Make this a login bot** (see below).
+
+These changes are recorded as security events and, where noted, emailed to the account: an app
+notification needs a bot and a chat to come from, so account changes are not pushed.
+
+## When a provider login fills
+
+At the approval card and again at the fill, all of these must hold:
+
+1. The login's connection is the run user's, paired, and still allowed for them.
+2. The run is one the user started themselves, as approvals count it: their message, their
+   follow-up, the end of their call, or one of their scheduled routines. Runs from channels,
+   team chat, email, other bots, webhooks, helpers and group chats never fill.
+3. The Space is not shared with other people.
+4. With Strict fills on, the bot is a strict login bot now.
+5. The person approved this call on its card, unless the login fills without asking on a strict
+   login bot and nothing but the bot's own page tools has brought outside content into the run.
+   A message from someone else, or a result from any other tool that reads outside text (a
+   connector or MCP read such as chat history, a fetched or searched page, email, files, the
+   screen, another bot), makes that sign-in ask on its card again. Pages read with the page tools
+   don't count, since every sign-in reads the site it signs in to; a page that tells the bot what to
+   do can still steer it on that one site.
+
+The card ("Sign in to _site_ with _title_?") asks in every approval mode, Never ask included, never
+offers Always allow, and is refused in webhook runs. A call fills one provider login and nothing
+else that needs a card: a call that signs in and also completes a purchase or types a saved card
+is refused. The fill checks that the gate approved this very execution and that the login was not
+changed since; an approval the model writes is dropped.
+
+Any failure types nothing: the call reports "This login could not be loaded from its provider" and
+the bot is told to ask the user to sign in themselves with `request_takeover`. The provider's
+fields must carry exactly the saved labels (case included) and hidden flags.
+
+Every fill is a `credential.revealed` security event with `kind: credential_provider_fill`, the
+run, bot, connection and site, and the result `provided`: the value was handed to the page
+browser, which types it only on the saved site's page. Every refusal, at the card or at the fill,
+is a denied `browser_act` call in the audit log, with the stage, connection, site and a reason
+such as `credential_provider_not_owner_started`, `_shared_space`, `_not_strict`,
+`_not_connected`, `_not_approved`, `_with_purchase` or the provider's refusal. Never a value.
+
+## Strict login bots
+
+The value is typed into the browser on the bot's computer. That browser, the bot's shell commands
+(including background processes and files left by earlier runs), other bots on the same Team
+computer and the computer's Shell tab all run as the same Linux user, and can read the filled
+field or the submitted form through the browser's debugging port, the screen or the browser's
+files. Fills from a credential provider are therefore not secret from a bot that can run code on
+its computer.
+
+**Make this a login bot** narrows this in one step. It needs the bot's own Private computer, run
+by this server itself (other computer providers follow once deleting a home is proven to leave
+nothing behind there), and a Space nobody else uses, and the bot must be idle. It turns off every tool that runs code, writes
+files or shows a screen (`shell`, `write_file`, `render_plot`, `computer_act`,
+`computer_observe`, `launch_app`, `open_path`, `user_computer_*`, `skill_create`,
+`skill_update`, `add_mcp_server`, `run_subagent`, `generate_image`, `generate_video`),
+destroys the computer, deletes its home, starts it from an empty home and records which computer
+and home it was. If the computer can't start again afterwards, its files are already cleared and
+its tools turned off, and it is not a login bot until this is tried again. A fill is refused once the bot is on another computer, a different set of tools
+is turned off, any of those tools ran on it since, or its home is one saved before it was made a
+login bot (saved before the home was deleted). Make it a login bot again to continue.
+
+Turning a tool back on and off again without using it keeps the bot a login bot: the set of
+tools turned off is the same, and none of them ran. A run that used it while it was on ends it.
+
+Stopping, sleeping and restarting the computer keep it a login bot, and so do Reset, Recover and
+an image update: each keeps or restores only the home saved since it was emptied, into which
+nothing that runs code has written.
+
+Strict mode does not change who can use the browser's signed-in session afterwards. The person's
+own direct use of the computer (taking control of the screen, the Shell tab, uploading files) is
+not prevented and leaves no lasting record a fill could check; in a Space nobody else uses, that
+person is the login's owner.
+
+## Protocol (`ecp1`)
+
+Both sides share a 32-byte key `K`. HKDF-SHA256 derives `Kreq` (info `ecp1 req`) and `Kres`
+(`ecp1 res`) with an empty salt, and a per-request `Kenc` (`ecp1 enc`) salted with the request
+nonce's 16 raw bytes.
+
+Requests carry `X-Ecp-Connection`, `X-Ecp-Ts` (Unix milliseconds), `X-Ecp-Nonce` (16 random
+bytes, base64url without padding) and
+`X-Ecp-Sig = hex(HMAC-SHA256(Kreq, "req\n" METHOD "\n" PATH "\n" TS "\n" NONCE "\n" hex(SHA-256(body))))`.
+
+A `200` answer is accepted only if
+`X-Ecp-Sig = hex(HMAC-SHA256(Kres, "res\n" NONCE "\n" STATUS "\n" hex(SHA-256(body))))` verifies,
+and its JSON echoes `v: 1`, the connection, the user, the nonce and `status: "ok"`. Its `payload` is
+`base64url(IV ‖ AES-256-GCM(Kenc, JSON) ‖ tag)` with a random 12-byte IV and
+`AAD = kind "\n" connectionId "\n" itemId "\n" origin "\n" nonce`. Everything else, every non-200
+included, is a failure. The client sends no redirect-following request, reads at most 64 KB and
+waits at most 10 seconds.
+
+- `GET /v1/catalog`: payload `{"items":[{"id","title","urls","fields":[{"label","hidden"}],"revision"}]}`.
+- `POST /v1/fill` with `{"requestId","userId","botId","runId","itemId","origin"}`: payload
+  `{"fields":[{"label","value","hidden"}],"itemId","origin","requestId"}`. The client types nothing
+  unless the item, site and request match and the labels and hidden flags are exactly the saved
+  login's.
+
+Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`.
+
+## Storage
+
+No table of its own: connections (`credential-provider:<id>`, with the key), catalogs, strict login
+bot records are encrypted account-level rows in `secrets`. A provider login is a
+`vault_credentials` login whose encrypted value is `{"external":{...}}`: the connection, the item
+id, the field labels and the Fill without asking switch. Reveal shows no fields for it, and the
+vault editor cannot replace it with typed values.

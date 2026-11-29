@@ -1,0 +1,236 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { SecretStore } from "@rakazo/adapter-kit";
+import type { ProviderCatalogItem } from "@rakazo/contracts";
+import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
+import { decodeBase64Url } from "./external-credentials.js";
+
+/**
+ * Credential provider state, kept as account-level secret rows (no Space) so it needs no table of
+ * its own: each person's connections, the items each provider offers, the bots attested as strict
+ * login bots. Every row is encrypted.
+ */
+
+export type ProviderStoreDeps = {
+  prisma: Pick<PrismaClient, "secret" | "$transaction">;
+  secretStore: Pick<SecretStore, "put" | "load" | "delete">;
+};
+
+export const connectionKind = (id: string) => `credential-provider:${id}`;
+export const catalogKind = (id: string) => `credential-provider-catalog:${id}`;
+export const strictLoginBotKind = (botId: string) => `strict-login-bot:${botId}`;
+
+const StoredConnection = z.object({
+  v: z.literal(1),
+  label: z.string(),
+  origin: z.string(),
+  /** The master key, base64url; absent until a pairing string is made. */
+  key: z.string().optional(),
+  createdAt: z.string(),
+  strict: z.boolean(),
+  revokedAt: z.string().optional(),
+});
+export type StoredConnection = z.infer<typeof StoredConnection> & { id: string };
+
+const StoredCatalog = z.object({ syncedAt: z.string(), items: z.array(CatalogItemSchema) });
+export type StoredCatalog = z.infer<typeof StoredCatalog>;
+
+const StoredAttestation = z.object({
+  botId: z.string(),
+  computerId: z.string(),
+  homeRevision: z.string(),
+  runningSince: z.string().nullable(),
+  at: z.string(),
+  /** When the home was deleted; a home saved before then is not the emptied one. */
+  emptiedAt: z.string().optional(),
+  toolsHash: z.string(),
+});
+export type StoredAttestation = z.infer<typeof StoredAttestation>;
+
+async function readRow(
+  deps: ProviderStoreDeps,
+  userId: string,
+  kind: string,
+): Promise<string | undefined> {
+  const row = await deps.prisma.secret.findFirst({
+    where: { userId, spaceId: null, kind },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, ciphertext: true },
+  });
+  return row ? deps.secretStore.load(row.ciphertext, row.id) : undefined;
+}
+
+async function readParsed<T>(
+  deps: ProviderStoreDeps,
+  userId: string,
+  kind: string,
+  schema: z.ZodType<T>,
+): Promise<T | undefined> {
+  const plaintext = await readRow(deps, userId, kind);
+  if (plaintext === undefined) return undefined;
+  try {
+    return schema.parse(JSON.parse(plaintext));
+  } catch {
+    getLogger().warn("credential provider state could not be read", { kind: kind.split(":")[0] });
+    return undefined;
+  }
+}
+
+/**
+ * Replaces the row of this kind, so there is one at most. `limit` makes it a create that fails
+ * once the person has that many rows of the kind's prefix, counted under a per-person lock.
+ */
+async function writeRow(
+  deps: ProviderStoreDeps,
+  scope: { userId: string; spaceId: string },
+  kind: string,
+  value: unknown,
+  limit?: { prefix: string; max: number },
+): Promise<void> {
+  const id = randomBytes(12).toString("hex");
+  const stored = await deps.secretStore.put(
+    JSON.stringify(value),
+    {
+      operationId: id,
+      traceId: id,
+      userId: scope.userId,
+      spaceId: scope.spaceId,
+      signal: new AbortController().signal,
+    },
+    { recordId: id },
+  );
+  const replaced = await deps.prisma.$transaction(async (tx) => {
+    if (limit) {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${limit.prefix}${scope.userId}`}))::text AS "lock"`;
+      const kinds = await tx.secret.findMany({
+        where: { userId: scope.userId, spaceId: null, kind: { startsWith: limit.prefix } },
+        select: { kind: true },
+      });
+      if (new Set(kinds.map((row) => row.kind)).size >= limit.max) throw new ConnectionLimitError();
+    }
+    const old = await tx.secret.findMany({
+      where: { userId: scope.userId, spaceId: null, kind },
+      select: { id: true, ciphertext: true },
+    });
+    await tx.secret.deleteMany({ where: { id: { in: old.map((row) => row.id) } } });
+    await tx.secret.create({
+      data: { id, userId: scope.userId, spaceId: null, kind, ciphertext: stored.ciphertext },
+    });
+    return old;
+  });
+  for (const row of replaced) await deps.secretStore.delete(row.ciphertext, row.id).catch(() => {});
+}
+
+export async function deleteProviderRows(
+  deps: ProviderStoreDeps,
+  userId: string,
+  kinds: string[],
+): Promise<void> {
+  const rows = await deps.prisma.secret.findMany({
+    where: { userId, spaceId: null, kind: { in: kinds } },
+    select: { id: true, ciphertext: true },
+  });
+  await deps.prisma.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+  for (const row of rows) await deps.secretStore.delete(row.ciphertext, row.id).catch(() => {});
+}
+
+export async function listConnections(
+  deps: ProviderStoreDeps,
+  userId: string,
+): Promise<StoredConnection[]> {
+  const rows = await deps.prisma.secret.findMany({
+    where: { userId, spaceId: null, kind: { startsWith: connectionKind("") } },
+    orderBy: { createdAt: "asc" },
+    select: { kind: true },
+  });
+  const connections: StoredConnection[] = [];
+  for (const id of new Set(rows.map((row) => row.kind.slice(connectionKind("").length)))) {
+    const connection = await loadConnection(deps, userId, id);
+    if (connection) connections.push(connection);
+  }
+  return connections;
+}
+
+export async function loadConnection(
+  deps: ProviderStoreDeps,
+  userId: string,
+  id: string,
+): Promise<StoredConnection | undefined> {
+  if (!ProviderConnectionId.safeParse(id).success) return undefined;
+  const stored = await readParsed(deps, userId, connectionKind(id), StoredConnection);
+  return stored ? { ...stored, id } : undefined;
+}
+
+export class ConnectionLimitError extends Error {
+  constructor() {
+    super("Connection limit reached");
+    this.name = "ConnectionLimitError";
+  }
+}
+
+/** Adds a connection unless the person already has `max`, even when two are added at once. */
+export async function createConnection(
+  deps: ProviderStoreDeps,
+  scope: { userId: string; spaceId: string },
+  connection: StoredConnection,
+  max: number,
+): Promise<void> {
+  const { id, ...value } = connection;
+  await writeRow(deps, scope, connectionKind(id), StoredConnection.parse(value), {
+    prefix: connectionKind(""),
+    max,
+  });
+}
+
+export async function saveConnection(
+  deps: ProviderStoreDeps,
+  scope: { userId: string; spaceId: string },
+  connection: StoredConnection,
+): Promise<void> {
+  const { id, ...value } = connection;
+  await writeRow(deps, scope, connectionKind(id), StoredConnection.parse(value));
+}
+
+/** The connection's master key, when it was paired and not revoked. */
+export function connectionKey(connection: StoredConnection): Buffer | undefined {
+  if (connection.revokedAt || !connection.key) return undefined;
+  const key = decodeBase64Url(connection.key);
+  return key?.length === 32 ? key : undefined;
+}
+
+export function loadCatalog(
+  deps: ProviderStoreDeps,
+  userId: string,
+  connectionId: string,
+): Promise<StoredCatalog | undefined> {
+  return readParsed(deps, userId, catalogKind(connectionId), StoredCatalog);
+}
+
+export async function saveCatalog(
+  deps: ProviderStoreDeps,
+  scope: { userId: string; spaceId: string },
+  connectionId: string,
+  items: ProviderCatalogItem[],
+): Promise<StoredCatalog> {
+  const catalog = { syncedAt: new Date().toISOString(), items };
+  await writeRow(deps, scope, catalogKind(connectionId), catalog);
+  return catalog;
+}
+
+export function loadAttestation(
+  deps: ProviderStoreDeps,
+  userId: string,
+  botId: string,
+): Promise<StoredAttestation | undefined> {
+  return readParsed(deps, userId, strictLoginBotKind(botId), StoredAttestation);
+}
+
+export async function saveAttestation(
+  deps: ProviderStoreDeps,
+  scope: { userId: string; spaceId: string },
+  attestation: StoredAttestation,
+): Promise<void> {
+  await writeRow(deps, scope, strictLoginBotKind(attestation.botId), attestation);
+}

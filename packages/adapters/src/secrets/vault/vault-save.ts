@@ -23,6 +23,10 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import {
+  canonicalProviderLoginValue,
+  refuseProviderLoginOverwrite,
+} from "../../credential-providers/external-login-value.js";
+import {
   botSecretToolView,
   canonicalSecretValue,
   canReplaceLoginSite,
@@ -88,6 +92,8 @@ export async function prepareBotSecret(input: {
   /** An import using the default vault stops if that selection changes between rows. */
   expectedDefaultVault?: SettingsScope;
   alsoOn?: readonly string[];
+  /** The value is a credential provider reference, saved by the provider route only. */
+  credentialProvider?: boolean;
 }) {
   const { prisma, secretStore, scope } = input;
   let { plaintext } = input;
@@ -103,7 +109,9 @@ export async function prepareBotSecret(input: {
     destination.auth.type === "card" ||
     destination.auth.type === "contact"
   ) {
-    plaintext = canonicalSecretValue(destination, plaintext);
+    plaintext = input.credentialProvider
+      ? canonicalProviderLoginValue(plaintext)
+      : canonicalSecretValue(destination, plaintext);
   } else if (destination.auth.type === "command") {
     // NUL cannot be an environment value. An unpaired surrogate cannot be percent-encoded
     // later, and that throw would abort every subsequent shell command for this bot.
@@ -125,10 +133,11 @@ export async function prepareBotSecret(input: {
   // A login saved without its authenticator key keeps the saved one; an empty key removes it.
   const keepsKey =
     destination.auth.type === "login" &&
+    !input.credentialProvider &&
     existing &&
     !botMoves(existing) &&
     !("otp" in JSON.parse(input.plaintext));
-  if (destination.auth.type === "login" && botMoves(existing))
+  if (destination.auth.type === "login" && !input.credentialProvider && botMoves(existing))
     plaintext = encodeLoginSecret({ fields: decodeLoginSecret(plaintext).fields });
   function validate(row: typeof existing, count: number) {
     if (row && input.createOnly) throw new SecretAlreadySavedError();
@@ -152,6 +161,12 @@ export async function prepareBotSecret(input: {
     usernames && loginSaved(prisma, tx, secretStore, vault, destination, plaintext, usernames);
   if (await repeats(prisma)) throw new LoginAlreadySavedError();
   validate(existing, await prisma.vaultCredential.count({ where: vault }));
+  await refuseProviderLoginOverwrite(
+    secretStore,
+    existing,
+    input.credentialProvider,
+    existing ? async () => (await loadSavedValue(prisma, secretStore, existing)) ?? "" : undefined,
+  );
   if (keepsKey) {
     const otp = await savedLoginKey(prisma, secretStore, existing);
     if (otp) plaintext = encodeLoginSecret({ ...decodeLoginSecret(plaintext), otp });

@@ -893,7 +893,13 @@ it("shows an error when removing fails and keeps the item", async () => {
 });
 
 it("offers a retry when the vault fails to load", async () => {
-  state.rpc.mockRejectedValueOnce(new Error("offline"));
+  // Only the list fails, once: the screen also reads its credential providers.
+  const answer = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, input: Record<string, unknown>) => {
+    if (proc !== "vault/list") return answer(proc, input);
+    state.rpc.mockImplementation(answer);
+    throw new Error("offline");
+  });
   await render();
   expect(rows()).toEqual([]);
 

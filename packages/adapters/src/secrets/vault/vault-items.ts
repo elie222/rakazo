@@ -17,6 +17,7 @@ import {
 import { mapConcurrent } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { providerLoginListing } from "../../credential-providers/external-login-value.js";
 import {
   botSecretToolView,
   canonicalSecretValue,
@@ -110,6 +111,11 @@ export async function listBotSecrets(
       return {
         ...view,
         ...loginHints(alsoOn, preview),
+        // Read as the vault reads it, so a value under a vault key is seen too.
+        ...(await providerLoginListing(
+          { load: () => openVaultValue(prisma, secretStore, { id, userId, spaceId, ciphertext }) },
+          { id, ciphertext, auth: row.auth },
+        )),
         ...(title ? { title } : {}),
         ...(note ? { note } : {}),
         ...(preview?.card

@@ -41,6 +41,7 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
+import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,
@@ -313,6 +314,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
                 field: step.field,
                 approval: vaultLoginUseOf(args.loginApproval),
                 pageUrl: ctx.state.pageUrl,
+                external: providerFillFor(ctx, call),
               });
               if ("error" in resolved) return resolved;
               addRunSecrets(ctx, resolved.redactions);
@@ -380,6 +382,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
                   code: true,
                   approval: vaultLoginUseOf(args.loginApproval),
                   pageUrl: ctx.state.pageUrl,
+                  externalCode: providerCodeFor(ctx, call),
                 });
                 if ("error" in resolved) return resolved;
                 if (!resolved.used || !resolved.login)

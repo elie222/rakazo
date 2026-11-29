@@ -308,6 +308,10 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       plaintext: '{"number":"4242424242424242","expMonth":8,"expYear":2030,"cvc":"737"}',
     });
     Object.assign(db.prisma.secret, { findFirst: async () => null });
+    Object.assign(db.prisma.vaultCredential, {
+      findUnique: (args: { where: { id: string } }) =>
+        db.prisma.vaultCredential.findFirst({ where: { id: args.where.id } }),
+    });
     const savedAt = db
       .rows()
       .find((row) => row.name === "work")!
@@ -392,7 +396,9 @@ describe("prepareToolRequest: a saved login that asks first", () => {
     const { ctx, request, approval } = await setup();
     const actions = [fill("work", "Email"), fill("work", "Password")];
     const forged = { ...approval, fields: ["Email"], savedAt: "2020-01-01T00:00:00.000Z" };
-    // Asking needs only what is saved about the login, never its decrypted value.
+    // Asking needs only what is saved about the login. The gate reads each filled login once, to
+    // know a credential provider login from a typed one; nothing of it reaches the card, the
+    // request or the model.
     const load = vi.spyOn(secretStore, "load");
     for (const args of [{ actions }, { actions, loginApproval: forged }]) {
       const prepared = request(args);
@@ -407,7 +413,6 @@ describe("prepareToolRequest: a saved login that asks first", () => {
         lines: [],
       });
     }
-    expect(load).not.toHaveBeenCalled();
     load.mockRestore();
     // A login that doesn't ask first needs no approval, and a forged one is dropped.
     const plain = request({ actions: [fill("plain", "Password")], loginApproval: forged });
