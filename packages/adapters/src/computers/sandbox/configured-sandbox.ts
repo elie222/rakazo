@@ -360,18 +360,22 @@ export class ConfiguredSandbox implements SandboxProvider {
         : ((await this.onOwnConnection(computer)) ?? true);
       if (owns) return provider;
     }
+    // A sandbox an account started on its own connection never moves to the deployment's.
+    const deploymentOwns = async (provider: SandboxProvider) =>
+      provider.ownsReference
+        ? provider.ownsReference(computer)
+        : !(perAccount && (await this.onOwnConnection(computer)));
     await (fresh ? this.reload() : this.current()).catch((error: unknown) => {
       unreadable = error;
     });
     const saved = computerSettingsForProvider(this.selection.settings, computer.kind);
     if (saved) {
       const provider = await this.providerFor(saved, "deployment");
-      if (provider.ownsReference?.(computer) ?? true) return provider;
+      if (await deploymentOwns(provider)) return provider;
     }
     const primaryKind =
       (await this.primary.provisionKind?.(computer.botId)) ?? this.primary.describe().id;
-    if (computer.kind === primaryKind && (this.primary.ownsReference?.(computer) ?? true))
-      return this.primary;
+    if (computer.kind === primaryKind && (await deploymentOwns(this.primary))) return this.primary;
     if (unreadable) throw unreadable;
     // Another instance may have saved the connection since these settings were read.
     if (!fresh) return this.route(computer, true);

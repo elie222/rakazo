@@ -582,6 +582,17 @@ export async function provisionComputer(
     };
     let ref = await provision();
     provisioned = ref;
+    // The account may have disconnected its own connection since the allowance check above.
+    if (
+      ownConnection &&
+      ref.ownConnection !== true &&
+      (await sandboxAllowanceUsedUp(deps, {
+        spaceId: existing.spaceId,
+        kind: ref.kind,
+        ownConnection: false,
+      }))
+    )
+      throw new SandboxAllowanceUsedError();
     await markReplacement(ref);
     let replacement: boolean;
     try {

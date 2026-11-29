@@ -458,6 +458,34 @@ it("keeps the deployment's computers on its connection when the owner connects t
   expect(mine.calls).toEqual(["listFiles"]);
 });
 
+it("never sends an account's own sandbox to the deployment's connection once it disconnects", async () => {
+  const deployment = new TestDesktop();
+  const mine = new TestDesktop();
+  let own: StoredComputerSettings | null = {
+    ...settings,
+    values: { ...values, desktopId: "sandbox-own" },
+  };
+  const sandbox = new ConfiguredSandbox(
+    new FakeSandboxProvider(),
+    async () => ({ provider: "desktop", settings }),
+    {
+      loadOwn: async () => own,
+      createdOnOwnConnection: async ({ providerRef }) => providerRef === "sandbox-own",
+      createProvider: async (chosen) =>
+        Object.assign(
+          chosen === own ? mine.provider("sandbox-own") : deployment.provider("sandbox-1"),
+          { ownsReference: undefined },
+        ),
+    },
+  );
+  const computer = await sandbox.provision({ botId: "home", homePath: "/h" }, ctx);
+
+  own = null;
+  await sandbox.refresh();
+  await expect(sandbox.listFiles(computer, "", ctx)).rejects.toThrow("no longer configured");
+  expect(deployment.calls).toEqual([]);
+});
+
 it("refuses a desktop reference belonging to another account connection", async () => {
   const { sandbox, own } = setup({ provider: "default", settings: null });
   own.set("mine", { ...settings, values: { ...values, desktopId: "ecd-own" } });
