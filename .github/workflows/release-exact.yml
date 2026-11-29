@@ -32,6 +32,13 @@ jobs:
           set -euo pipefail
           [[ "$EXACT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[1-9][0-9]*$ ]]
           test "$(uname -m)" = arm64
+      - name: Use the newest Xcode
+        run: |
+          set -euo pipefail
+          # The image's default Xcode has a Swift older than Exact's Swift host needs.
+          xcode="$(find /Applications -maxdepth 1 -name "Xcode_*.app" | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcrun swift --version
       - uses: ./.github/actions/setup-workspace
         with:
           filter: "@rakazo/exact..."
