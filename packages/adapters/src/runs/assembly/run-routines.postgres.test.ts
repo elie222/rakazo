@@ -232,6 +232,40 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     });
   });
 
+  it("holds the MCP assignment until the run transaction ends", async () => {
+    const { spaceId, userId, botId } = identity;
+    const server = await system.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Scoped build events",
+        slug: "scoped-build-events",
+        endpoint: "https://events.example.test/mcp",
+        transport: "streamable_http",
+      },
+    });
+    const assignment = await system.botMcpServer.create({
+      data: { spaceId, userId, botId, serverId: server.id },
+    });
+    const client = new McpEventClient(system, {} as never, new McpOAuthBroker(system, {} as never));
+    const locked = deferred();
+    const finish = deferred();
+    const claim = system.$transaction(async (tx) => {
+      expect(await client.stillAuthorized(tx, identity, server.id, server.revision)).toBe(true);
+      locked.resolve();
+      await finish.promise;
+    });
+    try {
+      await Promise.race([locked.promise, claim]);
+      await expect(system.$queryRaw`
+        SELECT id FROM "bot_mcp_servers" WHERE id = ${assignment.id} FOR UPDATE NOWAIT
+      `).rejects.toMatchObject({ meta: { driverAdapterError: { cause: { code: "55P03" } } } });
+    } finally {
+      finish.resolve();
+      await claim;
+    }
+  });
+
   it("leaves the MCP wakeup retryable when access changes during a poll", async () => {
     const due = new Date(Date.now() - 60_000);
     const routine = await system.routine.create({

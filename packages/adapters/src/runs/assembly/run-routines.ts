@@ -222,20 +222,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   });
   const claimed = await deps.prisma.$transaction(async (tx) => {
     if (!(await spaceTakesWork(tx, routine.spaceId))) return null;
-    if (
-      watchTick?.run &&
-      watchTick.state.mcp &&
-      mcpEvent &&
-      !(await deps.mcpEvents?.stillAuthorized(
-        tx,
-        routine,
-        mcpEvent.serverId,
-        watchTick.state.mcp.revision,
-      ))
-    ) {
-      // Retry the same wakeup so it reads the new connection or reports lost access.
-      throw new Error("MCP event access changed during the routine check.");
-    }
     // The owner is part of the claim: a routine taken over mid-check runs as no one stale.
     const updated = await tx.routine.updateMany({
       where: {
@@ -254,6 +240,20 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       },
     });
     if (updated.count !== 1) return null;
+    if (
+      watchTick?.run &&
+      watchTick.state.mcp &&
+      mcpEvent &&
+      !(await deps.mcpEvents?.stillAuthorized(
+        tx,
+        routine,
+        mcpEvent.serverId,
+        watchTick.state.mcp.revision,
+      ))
+    ) {
+      // Retry the same wakeup so it reads the new connection or reports lost access.
+      throw new Error("MCP event access changed during the routine check.");
+    }
     // The claim locks the row, so the prompt and the model are the versions
     // committed when it fired; a prompt edit that lands while the tick gathers
     // its context must not pair with the newer model. Skill expansion runs on

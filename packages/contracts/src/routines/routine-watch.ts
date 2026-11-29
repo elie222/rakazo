@@ -27,10 +27,41 @@ export const ROUTINE_WATCH_DEFAULT_MINUTES = 15;
 /** Keep unattended checks from hammering computers or connected services. */
 export const ROUTINE_WATCH_MIN_MINUTES = 5;
 
+const MAX_MCP_ARGUMENT_BYTES = 16 * 1024;
+const MAX_MCP_ARGUMENT_DEPTH = 32;
+const MCP_ARGUMENTS_TOO_LARGE = "MCP event arguments are too large.";
+
+/** Bound the work before recursive JSON validation or serialization. */
+function mcpArgumentsWithinBudget(value: unknown): boolean {
+  let budget = MAX_MCP_ARGUMENT_BYTES;
+  const visit = (item: unknown, depth: number): boolean => {
+    budget -= typeof item === "string" ? item.length + 1 : 1;
+    if (budget < 0 || depth > MAX_MCP_ARGUMENT_DEPTH) return false;
+    if (Array.isArray(item)) return item.every((child) => visit(child, depth + 1));
+    if (item && typeof item === "object") {
+      for (const key in item) {
+        if (!Object.hasOwn(item, key)) continue;
+        budget -= key.length;
+        if (!visit((item as Record<string, unknown>)[key], depth + 1)) return false;
+      }
+    }
+    return true;
+  };
+  return visit(value, 0);
+}
+
 export const McpRoutineEventSchema = z.object({
   serverId: Id,
   name: z.string().min(1).max(256),
-  arguments: z.record(z.string(), z.json()).default({}),
+  arguments: z
+    .unknown()
+    .refine(mcpArgumentsWithinBudget, MCP_ARGUMENTS_TOO_LARGE)
+    .pipe(z.record(z.string(), z.json()))
+    .refine(
+      (args) => new TextEncoder().encode(JSON.stringify(args)).byteLength <= MAX_MCP_ARGUMENT_BYTES,
+      MCP_ARGUMENTS_TOO_LARGE,
+    )
+    .default({}),
 });
 export type McpRoutineEvent = z.infer<typeof McpRoutineEventSchema>;
 

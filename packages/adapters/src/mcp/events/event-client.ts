@@ -40,7 +40,6 @@ type EventState = { revision: number; cursor: string | null };
 const TIMEOUT_MS = 20_000;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_REPLAY_AGE_MS = 2 * DAY_MS;
-const MAX_ARGUMENT_BYTES = 16 * 1024;
 
 function availableServers(scope: Scope): Prisma.McpServerWhereInput {
   const assignment = { botId: scope.botId, spaceId: scope.spaceId, userId: scope.userId };
@@ -176,11 +175,30 @@ export class McpEventClient {
     });
   }
 
-  /** A poll that was in flight when access or configuration changed must not start a run. */
-  async stillAuthorized(db: ServerDb, scope: Scope, serverId: string, revision: number) {
-    if (!(await botInScope(db, scope))) return false;
+  /** Hold the configuration and assignment until the event's run commits. */
+  async stillAuthorized(
+    tx: ServerDb & Pick<Prisma.TransactionClient, "$queryRaw">,
+    scope: Scope,
+    serverId: string,
+    revision: number,
+  ) {
+    const [server] = await tx.$queryRaw<Array<{ allBots: boolean }>>`
+      SELECT "allBots" FROM "mcp_servers" WHERE id = ${serverId} AND revision = ${revision}
+      FOR SHARE
+    `;
+    if (!server) return false;
+    if (!server.allBots) {
+      const [assignment] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "bot_mcp_servers"
+        WHERE "serverId" = ${serverId} AND "botId" = ${scope.botId}
+          AND "spaceId" = ${scope.spaceId} AND "userId" = ${scope.userId}
+        FOR SHARE
+      `;
+      if (!assignment) return false;
+    }
+    if (!(await botInScope(tx, scope))) return false;
     return Boolean(
-      await db.mcpServer.findFirst({
+      await tx.mcpServer.findFirst({
         where: { ...availableServers(scope), id: serverId, revision },
         select: { id: true },
       }),
@@ -200,9 +218,6 @@ export class McpEventClient {
 
   private async pollHeaders(client: EventProtocol, event: McpRoutineEvent) {
     const args = event.arguments;
-    if (Buffer.byteLength(JSON.stringify(args)) > MAX_ARGUMENT_BYTES) {
-      throw new McpEventRequestError("MCP event arguments are too large.");
-    }
     const type = (await pollTypes(client)).find(({ name }) => name === event.name);
     if (!type) throw new McpEventRequestError("This MCP event does not support polling.");
     if (type.inputSchema.required?.some((name) => !Object.hasOwn(args, name))) {
