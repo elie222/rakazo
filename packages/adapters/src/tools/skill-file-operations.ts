@@ -12,12 +12,14 @@ export type SkillFileRow = {
 const SkillFilesSchema = z.record(z.string(), z.string());
 
 /** The text files stored beside a skill's SKILL.md, keyed by relative path. */
-export function skillFiles(value: unknown): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
+export function skillFiles(value: unknown, id?: string): Record<string, string> {
+  if (value === null || value === undefined) return {};
+  // A read shows the files it can and reports the row once; it never guesses a file's text.
+  return readJsonColumn(
+    SkillFilesSchema,
+    value,
+    { table: "AgentSkill", column: "files", id: id ?? "unknown" },
+    { fallback: {} },
   );
 }
 
