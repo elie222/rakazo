@@ -154,7 +154,7 @@ export async function textMobileArtifact(
 }
 
 /** Local playback URI using the same authenticated, session-scoped artifact cache. */
-export async function audioArtifactUri(
+export async function playableArtifactUri(
   target: MobileArtifactTarget,
   artifactId: string,
   mimeType: string,
