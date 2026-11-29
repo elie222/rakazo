@@ -27,6 +27,7 @@ import {
   newClientId,
   resolveComposerSendPlan,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
@@ -238,7 +239,7 @@ export function useComposerActions({
     const controller = new AbortController();
     focusPromptAbortRef.current = controller;
     focusPromptBotIdRef.current = botId;
-    const started = await client.onboarding.start({ botId }).catch(() => null);
+    const started = await bestEffort("start bot onboarding", client.onboarding.start({ botId }));
     if (!started || controller.signal.aborted || focusPromptBotIdRef.current !== botId) {
       if (focusPromptAbortRef.current === controller) {
         focusPromptAbortRef.current = null;
@@ -247,7 +248,7 @@ export function useComposerActions({
       return;
     }
     void scheduleFocusPrompt({
-      immediate: started.firstBot,
+      immediate: started.firstBot ?? false,
       signal: controller.signal,
       shouldSkip: () => sendingRef.current,
       prompt: async () => {

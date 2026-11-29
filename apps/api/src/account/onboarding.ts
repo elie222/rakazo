@@ -142,15 +142,13 @@ export async function startOnboarding(
   actor: Actor,
   botId: string,
 ): Promise<{ firstBot: boolean }> {
-  const { bot, thread } = await requireBotThread(deps, actor, botId);
-  const bots = await deps.prisma.bot.count({
+  const { bot } = await requireBotThread(deps, actor, botId);
+  const firstBot = await deps.prisma.bot.findFirst({
     where: { spaceId: bot.spaceId, archivedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
   });
-  const existing = await deps.prisma.message.count({ where: { threadId: thread.id } });
-  if (existing > 0) return { firstBot: bots <= 1 };
-  // The focus card is posted later via promptFocus so non-first bots can wait ~10s for
-  // free typing, or skip if the user already engaged.
-  return { firstBot: bots <= 1 };
+  return { firstBot: firstBot?.id === bot.id };
 }
 
 /** A focus card, or a question the bot asked itself; either way the thread already asks. */

@@ -839,6 +839,26 @@ it("sends every request of a bot's creation through the caller's save", async ()
   expect(ui.rpc).toHaveBeenCalledTimes(sent.length);
 });
 
+it("shows the first bot's focus prompt immediately on older servers", async () => {
+  const bot = { id: "bot-legacy", name: "Scout", spaceId: "space-work" };
+  ui.rpc.mockReset().mockImplementation(async (method: string) => {
+    if (method === "bots/create") return bot;
+    if (method === "onboarding/start") return { ok: true };
+    return [];
+  });
+  ui.searchInboxSession.mockReset().mockReturnValue({ generation: 7, apiBase: "http://api.test" });
+  const send = sendTo("space-work");
+
+  await createInboxBot({
+    input: { name: "Scout" },
+    openChat: vi.fn(),
+    send,
+    spaceId: "space-work",
+  });
+
+  await vi.waitFor(() => expect(scheduleFocusPrompt).toHaveBeenLastCalledWith(bot.id, true, send));
+});
+
 it.each(["session", "space"])(
   "abandons pinned creation if the %s changes while listing bots",
   async (change) => {

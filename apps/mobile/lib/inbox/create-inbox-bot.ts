@@ -1,4 +1,5 @@
 import type { CreateBotInput } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
 import { captureApiRequestContext, selectedSpaceId, spaceSelectionSeq } from "../api/api";
 import { askToAddModel } from "../models/model-settings";
@@ -86,7 +87,7 @@ export async function createInboxBot({
   // Taken before the requests, so a bot that lands after a session switch is dropped.
   const asked = askedHere();
   const askedIn = asked.session;
-  const { needsModel, modelSpaceId } = await firstBotModelGate(spaceId, send);
+  const { isFirstBot, needsModel, modelSpaceId } = await firstBotModelGate(spaceId, send);
   // Create was asked for here; after any account, server or Space switch, even back, it does nothing.
   if (!asked.unchanged()) return "stale";
   if (needsModel) {
@@ -104,9 +105,12 @@ export async function createInboxBot({
     params: { botId: bot.id, name: bot.name, ...(spaceId ? { spaceId } : {}) },
   });
   void (async () => {
-    const started = await send("onboarding/start", { botId: bot.id }).catch(() => null);
+    const started = await bestEffort(
+      "start bot onboarding",
+      send("onboarding/start", { botId: bot.id }),
+    );
     if (!started) return;
-    scheduleFocusPrompt(bot.id, started.firstBot, send);
+    scheduleFocusPrompt(bot.id, started.firstBot ?? isFirstBot, send);
   })();
   return "created";
 }
