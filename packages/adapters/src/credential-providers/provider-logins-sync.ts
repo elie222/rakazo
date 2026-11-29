@@ -197,28 +197,27 @@ export async function mirrorProviderLogins(
   scope: { userId: string; spaceId: string; vault?: BotSecretScope["vault"] },
 ): Promise<void> {
   const origins = credentialProviderOriginsFor(scope.userId);
-  const connections = await listConnections(deps, scope.userId);
-  const catalogs = new Map<string, StoredCatalog>();
-  for (const connection of connections.filter(mirrored(origins))) {
-    const catalog = await loadCatalog(deps, scope.userId, connection.id);
-    if (catalog) catalogs.set(connection.id, catalog);
-  }
+  const { connections, catalogs } = await loadMirrored(deps, scope.userId, origins);
   await mirrorVault(deps, scope, origins, connections, catalogs);
 }
 
-/**
- * Mirrors the vault only when what it mirrors changed since it was last mirrored: a connection
- * added or removed, or a list saved again. The mark that says so is kept per vault with the other
- * provider state (see loadMirrorMark), so a vault read in step decrypts none of its logins. One
- * mirror per vault at a time, so two never add the same item twice.
- */
-async function mirrorVault(
-  deps: ProviderSyncDeps,
-  scope: { userId: string; spaceId: string; vault?: BotSecretScope["vault"] },
+/** The person's connections, with the saved list of each one that is mirrored. */
+async function loadMirrored(deps: ProviderSyncDeps, userId: string, origins: readonly string[]) {
+  const connections = await listConnections(deps, userId);
+  const catalogs = new Map<string, StoredCatalog>();
+  for (const connection of connections.filter(mirrored(origins))) {
+    const catalog = await loadCatalog(deps, userId, connection.id);
+    if (catalog) catalogs.set(connection.id, catalog);
+  }
+  return { connections, catalogs };
+}
+
+/** The lists a vault mirrors, and the mark that names them (see mirrorVault). */
+function mirrorPlan(
   origins: readonly string[],
   connections: StoredConnection[],
   catalogs: Map<string, StoredCatalog>,
-): Promise<void> {
+) {
   const lists = new Map<string, readonly ProviderCatalogItem[]>();
   for (const connection of connections.filter(mirrored(origins))) {
     const catalog = catalogs.get(connection.id);
@@ -232,6 +231,25 @@ async function mirrorVault(
       ])
       .sort(),
   );
+  return { known: new Set(connections.map((connection) => connection.id)), lists, mark };
+}
+
+/**
+ * Mirrors the vault only when what it mirrors changed since it was last mirrored: a connection
+ * added or removed, or a list saved again. The mark that says so is kept per vault with the other
+ * provider state (see loadMirrorMark), so a vault read in step decrypts none of its logins. One
+ * mirror per vault at a time, so two never add the same item twice, and each reads the lists again
+ * once it has the vault, so one that waited never applies lists older than those applied before it.
+ * A mirror that read a connection just before it was disconnected may add its logins back; its
+ * mark still names that connection, so the vault's next read removes them.
+ */
+async function mirrorVault(
+  deps: ProviderSyncDeps,
+  scope: { userId: string; spaceId: string; vault?: BotSecretScope["vault"] },
+  origins: readonly string[],
+  connections: StoredConnection[],
+  catalogs: Map<string, StoredCatalog>,
+): Promise<void> {
   const owner: BotSecretScope = {
     userId: scope.userId,
     spaceId: scope.spaceId,
@@ -239,7 +257,11 @@ async function mirrorVault(
   };
   const vault = await vaultFields(deps.prisma, owner);
   const marked = await loadMirrorMark(deps, vault.userId, vault.spaceId);
-  if (marked === mark || (marked === undefined && !connections.length)) return;
+  if (
+    marked === mirrorPlan(origins, connections, catalogs).mark ||
+    (marked === undefined && !connections.length)
+  )
+    return;
   const changed = await retry(
     () =>
       withLease(
@@ -247,9 +269,10 @@ async function mirrorVault(
         `credential-provider-mirror:${vault.userId}:${vault.spaceId ?? "account"}`,
         { ttlMs: LEASE_TTL_MS },
         async () => {
+          const current = await loadMirrored(deps, scope.userId, origins);
+          const { known, lists, mark } = mirrorPlan(origins, current.connections, current.catalogs);
           // Another mirror may have brought it up to date while this one waited.
           if ((await loadMirrorMark(deps, vault.userId, vault.spaceId)) === mark) return false;
-          const known = new Set(connections.map((connection) => connection.id));
           const result = await mirror(deps, owner, known, lists);
           await saveMirrorMark(deps, owner, vault.spaceId, mark);
           return result;
@@ -336,7 +359,8 @@ async function mirror(
       ...(item.code && { code: true }),
     };
     if (isDeepStrictEqual(wanted, login.reference)) continue;
-    if (await save(deps, scope, login.name, login.origin, wanted, false))
+    // Only over the login read: one the person saved meanwhile waits for the next mirror.
+    if (await save(deps, scope, login.name, login.origin, wanted, { unchanged: login }))
       await event("credential.changed", connection, login.name);
   }
   for (const [connectionId, items] of lists)
@@ -353,7 +377,7 @@ async function mirror(
         ...(item.code && { code: true }),
         auto: true,
       };
-      if (await save(deps, scope, name, site, reference, true, title))
+      if (await save(deps, scope, name, site, reference, { createOnly: true, title }))
         await event("credential.created", connectionId, name);
     }
   return changed;
@@ -397,15 +421,17 @@ export async function forgetConnectionLogins(
   if (removed) await vaultChanged(deps, scope.userId);
 }
 
-/** Saves one login; a refusal (a full vault, a name taken meanwhile) skips it until next time. */
+/**
+ * Saves one login; a refusal (a full vault, a name taken or a login changed meanwhile) skips it
+ * until next time.
+ */
 async function save(
   deps: ProviderSyncDeps,
   scope: BotSecretScope,
   name: string,
   origin: string,
   reference: ExternalLoginReference,
-  createOnly: boolean,
-  title?: string,
+  options: Pick<Parameters<typeof storeBotSecret>[0], "createOnly" | "unchanged" | "title">,
 ): Promise<boolean> {
   try {
     await storeBotSecret({
@@ -414,8 +440,7 @@ async function save(
       scope,
       destination: { name, origin, auth: { type: "login" } },
       plaintext: encodeExternalLoginReference(reference),
-      title,
-      createOnly,
+      ...options,
       credentialProvider: true,
     });
     return true;

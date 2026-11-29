@@ -266,4 +266,20 @@ describe("credential provider settings", () => {
     });
     expect(await client.credentialProviders.logins()).toEqual([]);
   });
+
+  it("lists provider logins past a login whose value can't be opened", async () => {
+    const listed = "http://127.0.0.1:8080";
+    const { client, db } = setup({ origins: `${listed}@user_a` });
+    db.vaultRows().push({
+      id: "lost-1",
+      userId: "user_a",
+      spaceId: null,
+      name: "lost",
+      origin: SITE,
+      auth: { type: "login" },
+      // A vault-key value that names no key, so nothing opens it.
+      ciphertext: "rkz1:",
+    });
+    expect(await client.credentialProviders.logins()).toEqual([]);
+  });
 });

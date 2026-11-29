@@ -9,6 +9,7 @@ import {
   connectionKind,
   deleteProviderRows,
   loadConnection,
+  mirrorKind,
   saveCatalog,
   saveConnection,
 } from "./credential-provider-store.js";
@@ -245,6 +246,46 @@ describe("provider logins mirrored from the provider's items", () => {
     };
     await mirrorProviderLogins(deps, scope);
     expect(db.vaultRows().map((row) => row.ciphertext)).toEqual(["saved-meanwhile"]);
+  });
+
+  it("update only the login they read, not one saved under its name meanwhile", async () => {
+    const { db, deps } = setup();
+    const id = await listed(deps, [item(ITEM, "Bank", [SITE])]);
+    await mirrorProviderLogins(deps, scope);
+    await relist(deps, id, [{ ...item(ITEM, "Bank", [SITE]), code: true }]);
+    const table = deps.prisma.vaultCredential as unknown as {
+      findMany: (args: unknown) => Promise<unknown>;
+    };
+    const read = table.findMany;
+    table.findMany = async (args) => {
+      table.findMany = read;
+      const rows = await read(args);
+      // The person saved the login again while the mirror was reading the vault.
+      db.vaultRows()[0]!.ciphertext = "saved-meanwhile";
+      return rows;
+    };
+    await mirrorProviderLogins(deps, scope);
+    expect(db.vaultRows().map((row) => row.ciphertext)).toEqual(["saved-meanwhile"]);
+  });
+
+  it("apply the newest lists after waiting for another mirror of the vault", async () => {
+    const { deps, logins } = setup();
+    const id = await listed(deps, [item(ITEM, "Bank", [SITE])]);
+    const table = deps.prisma.secret as unknown as {
+      findFirst: (args: { where: { kind: string } }) => Promise<unknown>;
+    };
+    const read = table.findFirst;
+    table.findFirst = async (args) => {
+      if (args.where.kind.startsWith(mirrorKind(null))) {
+        table.findFirst = read;
+        // A newer list is saved and mirrored while this mirror holds the older one.
+        await relist(deps, id, [item(ITEM, "Bank", [SITE]), item(OTHER, "Shop", [SITE])]);
+        await mirrorProviderLogins(deps, scope);
+      }
+      return read(args);
+    };
+    await mirrorProviderLogins(deps, scope);
+    expect((await logins()).map((login) => login.title)).toEqual(["Bank", "Shop"]);
   });
 
   it("are removed from the vault on disconnect, so a new connection makes no copies", async () => {

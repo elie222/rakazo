@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
-import { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { BotSecretDestination, SettingsScope, VaultPolicy } from "@rakazo/contracts";
 import {
   BotSecretAuth,
@@ -16,7 +15,6 @@ import {
 } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
-  ContentDecryptionError,
   ciphertextKeyId,
   settingsTarget,
   TransactionConflictError,
@@ -39,7 +37,6 @@ import {
 } from "../bot-secret-destination.js";
 import { generateSecretValue } from "../secret-generator.js";
 import { persistPreparedSecret } from "../secret-persistence.js";
-import { isPermanentDecryptFailure } from "../secrets.js";
 import type { BotSecretScope, VaultItemBots } from "./vault-access.js";
 import {
   alsoOnField,
@@ -64,7 +61,7 @@ import {
 import { findCommandVariableConflict } from "./vault-commands.js";
 import { findBotSecret } from "./vault-items.js";
 import { passwordRedactionForms } from "./vault-redaction.js";
-import { openVaultValue, sealVaultValue } from "./vault-values.js";
+import { isUnreadableVaultValue, openVaultValue, sealVaultValue } from "./vault-values.js";
 
 export async function prepareBotSecret(input: {
   prisma: PrismaClient;
@@ -74,6 +71,8 @@ export async function prepareBotSecret(input: {
   plaintext: string;
   /** Refuse instead of replacing a credential saved under this name, even by a concurrent call. */
   createOnly?: boolean;
+  /** Refuse, as createOnly does, unless the item of this name is still this row with this value. */
+  unchanged?: { id: string; ciphertext: string };
   /**
    * The id of the saved login of this name that this login replaces, from a login card the person
    * answered for another site. Without it, a credential's destination never changes.
@@ -141,6 +140,9 @@ export async function prepareBotSecret(input: {
     plaintext = encodeLoginSecret({ fields: decodeLoginSecret(plaintext).fields });
   function validate(row: typeof existing, count: number) {
     if (row && input.createOnly) throw new SecretAlreadySavedError();
+    const { unchanged } = input;
+    if (unchanged && (row?.id !== unchanged.id || row.ciphertext !== unchanged.ciphertext))
+      throw new SecretAlreadySavedError();
     const saved = row && normalizeSecretDestination(row);
     if (
       saved &&
@@ -264,11 +266,7 @@ async function loadSavedValue(
   try {
     return await openVaultValue(prisma, secretStore, row);
   } catch (error) {
-    const unreadable =
-      error instanceof ContentDecryptionError ||
-      error instanceof SecretNotFoundError ||
-      (!(error instanceof SecretStoreUnavailableError) && isPermanentDecryptFailure(error));
-    if (!unreadable) throw new VaultRetryError(SAVED_LOGIN_UNREADABLE);
+    if (!isUnreadableVaultValue(error)) throw new VaultRetryError(SAVED_LOGIN_UNREADABLE);
     return undefined;
   }
 }

@@ -13,6 +13,7 @@ import {
   fetchProviderCatalog,
   findProviderLogin,
   forgetConnectionLogins,
+  isUnreadableVaultValue,
   listConnections,
   listVaultItems,
   loadAttestation,
@@ -237,7 +238,11 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const logins: ProviderLogin[] = [];
         for (const item of await listVaultItems(deps.prisma, deps.secrets, scope)) {
           if ((item.auth as { type?: unknown } | null)?.type !== "login") continue;
-          const login = await providerLogin(scope, item.name);
+          // A value no one can open is not a provider login, as the vault's own save reads it.
+          const login = await providerLogin(scope, item.name).catch((error: unknown) => {
+            if (isUnreadableVaultValue(error)) return undefined;
+            throw error;
+          });
           if (login) logins.push(loginView(login.row, login.reference));
         }
         return logins;
