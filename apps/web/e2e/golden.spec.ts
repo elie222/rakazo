@@ -288,6 +288,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
     "GitHub",
     "Linear",
     "Notion",
+    "Postiz",
     "Executor",
     "Browse MCP servers",
     "Search by domain",
@@ -413,7 +414,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     if (message.type() === "error") browserErrors.push(message.text());
   });
   page.on("requestfailed", (request) => {
-    // Leaving a page closes its live streams. A live signal replaces any in-flight account read.
+    // Leaving a page closes its live streams. Refetching can replace in-flight account and skill reads.
     const pathname = new URL(request.url()).pathname;
     const error = request.failure()?.errorText ?? "";
     // Account settings cancel their config read on cleanup; this is not a shell failure.
@@ -426,7 +427,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     if (
       (pathname === "/rpc/notifications/subscribe" ||
         pathname === "/rpc/notifications/subscribeCalls" ||
-        pathname === "/rpc/me") &&
+        pathname === "/rpc/me" ||
+        pathname === "/rpc/agentSkills/list") &&
       error === "net::ERR_ABORTED"
     )
       return;

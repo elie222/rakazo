@@ -78,6 +78,7 @@ function createDeps(
   const pendingUntil = vi.fn(
     async (_queueName: string, _exceptKey?: string): Promise<QueuedAhead> => ahead(null),
   );
+  const lockQueueIn = vi.fn(async (_tx: unknown, _queueName: string) => undefined);
   const releaseFollowersIn = vi.fn(
     async (_tx: unknown, _queueName: string, _exceptKey?: string) => undefined,
   );
@@ -376,7 +377,7 @@ function createDeps(
   return {
     prisma,
     events: { sendUserMessage, notify },
-    jobs: { enqueue, enqueueIn, cancelIn, pendingUntil, releaseFollowersIn },
+    jobs: { enqueue, enqueueIn, cancelIn, pendingUntil, lockQueueIn, releaseFollowersIn },
     delivery: { recordIn, send },
     provision,
     openSignup: true,
@@ -391,6 +392,7 @@ function createDeps(
     enqueueIn,
     cancelIn,
     pendingUntil,
+    lockQueueIn,
     releaseFollowersIn,
     recordIn,
     send,
@@ -406,6 +408,7 @@ function createDeps(
     enqueueIn: typeof enqueueIn;
     cancelIn: typeof cancelIn;
     pendingUntil: typeof pendingUntil;
+    lockQueueIn: typeof lockQueueIn;
     releaseFollowersIn: typeof releaseFollowersIn;
     recordIn: typeof recordIn;
     send: typeof send;
@@ -1321,6 +1324,13 @@ describe("createMessagingInboundHandler DM routing", () => {
     expect(deps.enqueueIn.mock.invocationCallOrder[0]).toBeLessThan(
       deps.cancelIn.mock.invocationCallOrder[0]!,
     );
+    expect(deps.lockQueueIn).toHaveBeenCalledExactlyOnceWith(
+      deps.cancelIn.mock.calls[0]![0],
+      "messaging.inbound:mi-1",
+    );
+    expect(deps.lockQueueIn.mock.invocationCallOrder[0]).toBeLessThan(
+      deps.cancelIn.mock.invocationCallOrder[0]!,
+    );
     // The jobs that waited only for it are due now, in the transaction that ends its own.
     expect(deps.releaseFollowersIn).toHaveBeenCalledExactlyOnceWith(
       deps.cancelIn.mock.calls[0]![0],
@@ -1558,6 +1568,13 @@ describe("createMessagingInboundHandler DM routing", () => {
     const write = deps.enqueueIn.mock.calls.findIndex(
       ([, job]) => (job.payload as { follower?: boolean }).follower === true,
     );
+    expect(deps.lockQueueIn).toHaveBeenCalledExactlyOnceWith(
+      deps.enqueueIn.mock.calls[write]![0],
+      "messaging.inbound:mi-1",
+    );
+    expect(deps.lockQueueIn.mock.invocationCallOrder[0]).toBeLessThan(
+      deps.enqueueIn.mock.invocationCallOrder[write]!,
+    );
     expect(deps.releaseFollowersIn).toHaveBeenCalledExactlyOnceWith(
       deps.enqueueIn.mock.calls[write]![0],
       "messaging.inbound:mi-1",
@@ -1645,6 +1662,10 @@ describe("createMessagingInboundHandler DM routing", () => {
     // Its job, if an earlier delivery left one, no longer holds the sender's next messages back.
     const [tx, key] = deps.cancelIn.mock.calls[0]!;
     expect(key).toBe(settleKey("handle-1"));
+    expect(deps.lockQueueIn).toHaveBeenCalledExactlyOnceWith(tx, "messaging.inbound:mi-1");
+    expect(deps.lockQueueIn.mock.invocationCallOrder[0]).toBeLessThan(
+      deps.cancelIn.mock.invocationCallOrder[0]!,
+    );
     expect(deps.releaseFollowersIn).toHaveBeenCalledExactlyOnceWith(
       tx,
       "messaging.inbound:mi-1",

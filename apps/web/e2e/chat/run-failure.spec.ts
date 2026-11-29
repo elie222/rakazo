@@ -194,5 +194,6 @@ test("a retryable failure offers Try again on the original message", async ({ pa
   await retry.click();
   expect((await request).postDataJSON()).toMatchObject({ json: { runId: failedRunId } });
   await expect(page.getByTestId("composer-error")).toBeHidden();
-  await expect(page.getByText(prompt, { exact: true })).toHaveCount(1);
+  // The chat list previews the prompt too, so count only the messages in the thread.
+  await expect(page.getByTestId("message-user-bubble").filter({ hasText: prompt })).toHaveCount(1);
 });
