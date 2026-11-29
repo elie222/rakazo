@@ -386,7 +386,7 @@ export const areas = [
       {
         id: "computer-settings",
         name: "Computer settings and devices",
-        web: ["settings:computer"],
+        web: ["settings:computer", "COMPUTER_SIGN_IN_CALLBACK_PATH"],
         mobile: ["(settings)/computers"],
         exact: [],
         status: "missing",
