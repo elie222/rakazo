@@ -37,6 +37,10 @@ export const MODEL_REQUEST_LIMIT_ERROR =
 
 export const MISSING_MODEL_RUN_ERROR = "Connect a model in Settings before running bots.";
 
+/** A sign-in that cannot be renewed. Worded so `isModelCredentialRejected` moves a run to its backup model. */
+export const MODEL_SIGN_IN_EXPIRED_ERROR =
+  "The sign-in token expired or was revoked. Connect that model provider again.";
+
 /** A deployment model run while the organization has not chosen Rakazo credits. */
 export const HOSTED_MODEL_CREDITS_REQUIRED_ERROR =
   "Connect your own API key in Models or choose Rakazo credits in Billing.";
@@ -135,6 +139,7 @@ const MODEL_OUTPUT_RUN_ERRORS = new Set([
 /** App advice whose fix is connecting a model. */
 const MODEL_CONNECTION_RUN_ERRORS = new Set([
   MISSING_MODEL_RUN_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   HOSTED_MODEL_CREDITS_REQUIRED_ERROR,
   MODEL_CREDITS_EXHAUSTED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,

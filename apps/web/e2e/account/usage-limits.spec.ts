@@ -96,12 +96,12 @@ const breakdown = {
     {
       provider: "openrouter",
       model: "google/gemini-2.5-flash-image",
-      inputTokens: 0,
-      outputTokens: 0,
-      totalTokens: 0,
+      inputTokens: null,
+      outputTokens: null,
+      totalTokens: null,
       costUsd: 0.24,
       modelCalls: 6,
-      cachedTokens: 0,
+      cachedTokens: null,
     },
     {
       provider: "retired",
@@ -302,9 +302,9 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
   );
   const unlisted = settings.getByRole("cell", { name: "Unlisted model", exact: true });
   await expect(unlisted).toBeVisible();
-  await expect(
-    settings.getByRole("row").filter({ hasText: "Gemini 2.5 Flash Image" }),
-  ).toContainText("$0.24");
+  await expect(settings.getByRole("row").filter({ hasText: "Gemini 2.5 Flash Image" })).toHaveText(
+    /Google: Gemini 2\.5 Flash ImageOpenRouter6—{3}\$0\.24/,
+  );
   await expect(settings).not.toContainText("opaque-legacy-id");
   await unlisted.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "usage-model-labels");

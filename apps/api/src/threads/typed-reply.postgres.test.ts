@@ -150,11 +150,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     targetThreadId = threadId,
     targetBotId = botId,
     trigger = "user",
+    ownerId = actor.userId,
   ) {
     const task = await system.task.create({
       data: {
         spaceId: actor.spaceId,
-        userId: actor.userId,
+        userId: ownerId,
         botId: targetBotId,
         threadId: targetThreadId,
         prompt: "Choose a city",
@@ -164,7 +165,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     const run = await system.run.create({
       data: {
         spaceId: actor.spaceId,
-        userId: actor.userId,
+        userId: ownerId,
         botId: targetBotId,
         threadId: targetThreadId,
         taskId: task.id,
@@ -529,6 +530,65 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       ).toBe(2);
     },
   );
+
+  it("sends a plain group answer to the question waiting on the sender, not a newer one", async () => {
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    const theirs = await waitingCard(
+      question,
+      groupTarget.threadId,
+      peerBotId,
+      "user",
+      `typed-reply-other-${randomUUID()}`,
+    );
+    await system.run.update({
+      where: { id: theirs.run.id },
+      data: { updatedAt: new Date(mine.run.updatedAt.getTime() + 1_000) },
+    });
+    const result = await sendPlainToGroup("Paris");
+    // Only the sender's question takes the answer; the newer one waits on someone else.
+    const runs = await system.run.findMany({
+      where: { id: { in: result.runIds } },
+      select: { botId: true, userId: true },
+    });
+    expect(runs).toEqual([{ botId, userId: actor.userId }]);
+    const card = await system.message.findUniqueOrThrow({ where: { id: mine.message.id } });
+    expect(card.blocks).toEqual([
+      expect.objectContaining({ kind: "ask", status: "answered", answer: "Paris" }),
+    ]);
+    expect(await system.run.findUniqueOrThrow({ where: { id: theirs.run.id } })).toMatchObject({
+      status: "waiting_input",
+    });
+    expect(
+      await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+    ).toBe(1);
+  });
+
+  it("lets a plain group message reach every member when the only question waits on another member", async () => {
+    const theirs = await waitingCard(
+      question,
+      groupTarget.threadId,
+      peerBotId,
+      "user",
+      `typed-reply-other-${randomUUID()}`,
+    );
+    const result = await sendPlainToGroup("Status, everyone?");
+    // No question waits on the sender, so the message is an ordinary one each member may skip.
+    const byBotId = (a: { botId: string }, b: { botId: string }) => a.botId.localeCompare(b.botId);
+    const started = await system.run.findMany({
+      where: { id: { in: result.runIds } },
+      select: { botId: true, status: true, groupReplyOptional: true },
+    });
+    expect(started.sort(byBotId)).toEqual(
+      [
+        { botId, status: "queued", groupReplyOptional: true },
+        { botId: peerBotId, status: "queued", groupReplyOptional: true },
+      ].sort(byBotId),
+    );
+    await expectPending(theirs);
+    expect(
+      await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+    ).toBe(2);
+  });
 
   it("answers the sender's question while a chatty member holds the newest messages", async () => {
     const mine = await waitingCard(question, groupTarget.threadId, botId);

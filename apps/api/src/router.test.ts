@@ -121,7 +121,7 @@ describe("account preferences", () => {
   it("records only validated screens under the authenticated actor", async () => {
     const { deps, actor } = preferencesDeps("robot");
     const capture = vi.fn();
-    deps.analytics = { capture, flush: async () => undefined };
+    deps.analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
     const client = createRouterClient(createRouter(deps), { context: { actor } as never });
     await expect(client.analytics.screen({ screen: "chat", surface: "desktop" })).resolves.toEqual({
       ok: true,
@@ -754,7 +754,11 @@ describe("billing", () => {
 
   it("sends only the fixed survey choices to analytics", async () => {
     const capture = vi.fn();
-    const client = billingDeps(false, undefined, null, { capture, flush: async () => undefined });
+    const client = billingDeps(false, undefined, null, {
+      capture,
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    });
     await client.onboarding.signupSurvey({
       use: "work",
       teamSize: "2-10",

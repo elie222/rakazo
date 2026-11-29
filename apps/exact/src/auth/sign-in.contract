@@ -30,11 +30,11 @@ component SignIn
               margin="18px 0 22px"
             FieldLabel(label="Email")
             TextField(value=email, label="Email", placeholder="Your email address", kind="email", align="start",
-              limit=254, focus=false, edit=editEmail, submit=signIn, testId="email")
+              limit=254, focus=false, disabled=false, edit=editEmail, submit=signIn, testId="email")
             box height=14 flex-shrink=0
             FieldLabel(label="Password")
             TextField(value=password, label="Password", placeholder="Password", kind="password", align="start",
-              limit=256, focus=false, edit=editPassword, submit=signIn, testId="password")
+              limit=256, focus=false, disabled=false, edit=editPassword, submit=signIn, testId="password")
             if error != ""
               text error role="alert" color="destructive" font="-exact-subheadline" margin="8px 2px 0"
                 testId="sign-in-error"
