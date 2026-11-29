@@ -17,6 +17,10 @@ const INVITE_PATH =
 
 const BOT_CHAT_PREFIX = "/app/";
 
+function isPlansDestination(next: string) {
+  return next.startsWith("/app?") && new URLSearchParams(next.slice("/app?".length)).has("plans");
+}
+
 /** The page sign-in or sign-up may return to; anything else is ignored, so `next` can't redirect off the app. */
 export function signInNext(next: string | null): string | null {
   if (!next) return null;
@@ -29,6 +33,7 @@ export function signInNext(next: string | null): string | null {
     next === "/onboarding/model" ||
     // The agent-import email opens the import.
     next === "/app?import" ||
+    isPlansDestination(next) ||
     next.startsWith(`${MCP_OAUTH_CALLBACK_PATH}?`) ||
     next.startsWith(`${SLACK_INSTALL_CALLBACK_PATH}?`) ||
     INVITE_PATH.test(next) ||
@@ -41,7 +46,10 @@ export function signInNext(next: string | null): string | null {
   return null;
 }
 
-/** Where a new account starts: an invite or code it came for, otherwise onboarding. */
+/** Where a new account starts, carrying a selected plan into onboarding. */
 export function newAccountDestination(next: string | null): string {
-  return next && INVITE_PATH.test(next) ? next : "/onboarding";
+  if (next && INVITE_PATH.test(next)) return next;
+  return next && isPlansDestination(next)
+    ? `/onboarding${next.slice("/app".length)}`
+    : "/onboarding";
 }

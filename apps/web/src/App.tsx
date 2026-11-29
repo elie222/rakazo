@@ -394,7 +394,14 @@ function SessionApp() {
                       <Outlet />
                     </SubscriptionGate>
                   ) : (
-                    <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
+                    <Navigate
+                      to={
+                        pathname === "/app" && searchParams.has("plans")
+                          ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
+                          : `/sign-in?next=${encodeURIComponent(pathname)}`
+                      }
+                      replace
+                    />
                   )
                 }
               >
