@@ -122,7 +122,6 @@ async function rewriteCards(
   threads: ApprovalThread[],
   input: { botId?: string; serverId: string; status: ApprovalBlock["status"] },
   selectable: (block: ApprovalBlock) => boolean,
-  options: { leaveOthersCards?: boolean } = {},
 ): Promise<{
   seqs: ThreadSeq[];
   flipped: number;
@@ -141,13 +140,11 @@ async function rewriteCards(
       select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
       orderBy: { createdAt: "desc" },
     });
-    const others = options.leaveOthersCards
-      ? await otherMembersRuns(tx, thread.id, actor.userId, messages)
-      : undefined;
+    const others = await otherMembersRuns(tx, thread.id, actor.userId, messages);
     for (const message of messages) {
       if (message.botId && message.botId !== input.botId) continue;
       const { blocks, intact } = readMessageBlocks(message);
-      if (message.runId && others?.has(message.runId)) {
+      if (message.runId && others.has(message.runId)) {
         if (
           !intact ||
           blocks.some((block) => isApproval(block, input.serverId) && selectable(block))
@@ -227,7 +224,7 @@ export async function checkMcpSignInCard(
     race does not create an assignment. Settings approval omits threadId and
     still assigns. A card decision leaves cards another member's run posted as
     they are, so `resolved` never starts a run for someone else's request;
-    Settings approval connects every member's card, as the bot now has the server. A decision that
+    Settings approval connects the caller's cards across chats. A decision that
     names its card is refused on another member's; one from an older client,
     without the card, is refused when only such a card is open. */
 export async function resolveMcpApprovalCards<T>(
@@ -259,9 +256,7 @@ export async function resolveMcpApprovalCards<T>(
                 connected: clicked.status === "connected",
                 othersOpenCards: false,
               }
-            : await rewriteCards(tx, actor, threads, input, selectable, {
-                leaveOthersCards: !settingsApproval,
-              });
+            : await rewriteCards(tx, actor, threads, input, selectable);
         const dismissalWon =
           !settingsApproval && painted.flipped === 0 && !painted.connected && painted.dismissed;
         // The open card here is another member's: answering it is theirs, so nothing is saved

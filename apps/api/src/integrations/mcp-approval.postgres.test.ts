@@ -247,19 +247,19 @@ describe.skipIf(!enabled)("approving an organization MCP server's card (PostgreS
     });
   });
 
-  it("connects every member's card when the server is approved from Settings", async () => {
+  it("gives a second member their own assignment and connects only their card from Settings", async () => {
     const chat = await reconnectCard();
     const theirs = await cardFrom(chat, otherId, "pending");
-    const asker = member(askerId);
-
-    await runAsTenant(asker, () =>
-      client(asker, { enqueue: vi.fn(async () => undefined) }).mcp.assignments.approve({
-        botId: chat.botId,
-        serverId: chat.serverId,
-      }),
+    const other = member(otherId);
+    const assignments = client(other, { enqueue: vi.fn(async () => undefined) }).mcp.assignments;
+    await runAsTenant(other, () =>
+      assignments.approve({ botId: chat.botId, serverId: chat.serverId }),
     );
-
-    expect(await statuses([chat.cardId, theirs.id])).toEqual(["connected", "connected"]);
+    const assigned = await runAsTenant(other, () => assignments.list({ botId: chat.botId }));
+    expect(assigned).toEqual(
+      expect.arrayContaining([expect.objectContaining({ serverId: chat.serverId })]),
+    );
+    expect(await statuses([chat.cardId, theirs.id])).toEqual(["pending", "connected"]);
   });
 
   it.each([

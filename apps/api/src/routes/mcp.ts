@@ -89,18 +89,16 @@ export function mcpRoutes(ctx: RouterContext) {
           }),
         ]);
         if (!bot || !server) throw new IsolationError();
-        const assignment = await tx.botMcpServer.upsert({
-          where: { botId_serverId: { botId: bot.id, serverId: server.id } },
-          create: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            botId: bot.id,
-            serverId: server.id,
-            allowAllTools: true,
-            allowedTools: [],
-          },
-          update: {},
+        const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
+        await tx.botMcpServer.createMany({
+          data: { ...owner, spaceId: actor.spaceId },
+          skipDuplicates: true,
         });
+        const assignment = await tx.botMcpServer.findFirst({ where: owner });
+        // During a rolling upgrade the old bot-wide unique index can still prevent a second
+        // member's assignment. Roll back the card change until their row can be created.
+        if (!assignment)
+          throw new ClientError("CONFLICT", "This assignment could not be saved. Try again later.");
         const runId =
           input.threadId && decision.resolved
             ? await queueMcpConnectedRun(tx, actor, {
