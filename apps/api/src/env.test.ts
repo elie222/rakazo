@@ -377,6 +377,29 @@ describe("OIDC environment", () => {
       );
     },
   );
+  it("accepts a plain-HTTP issuer on a development tunnel host", () => {
+    const issuer = "http://identity.example-tunnel.net";
+    expect(() => loadEnv({ ...base, ...oidc, OIDC_ISSUER: issuer })).toThrow(/HTTPS/);
+    expect(
+      loadEnv({
+        ...base,
+        ...oidc,
+        NODE_ENV: "development",
+        RAKAZO_DEV_PLAIN_HTTP_HOSTS: ".example-tunnel.net",
+        OIDC_ISSUER: issuer,
+      }).oidc?.issuer,
+    ).toBe(issuer);
+    // Only in development; a listed suffix never opens HTTP in production.
+    expect(() =>
+      loadEnv({
+        ...base,
+        ...oidc,
+        NODE_ENV: "production",
+        RAKAZO_DEV_PLAIN_HTTP_HOSTS: ".example-tunnel.net",
+        OIDC_ISSUER: issuer,
+      }),
+    ).toThrow(/HTTPS/);
+  });
   it("reads fixed authorization parameters", () => {
     expect(
       loadEnv({
@@ -644,6 +667,16 @@ describe("RAKAZO_EXTRA_AUTH_ORIGINS", () => {
     ]);
   });
 
+  it("keeps http on a development tunnel host only in development", () => {
+    const env = { NODE_ENV: "development", RAKAZO_DEV_PLAIN_HTTP_HOSTS: ".example-tunnel.net" };
+    expect(parseExtraAuthOrigins("http://app.example-tunnel.net", env)).toEqual([
+      "http://app.example-tunnel.net",
+    ]);
+    expect(
+      parseExtraAuthOrigins("http://app.example-tunnel.net", { ...env, NODE_ENV: "production" }),
+    ).toEqual([]);
+    expect(parseExtraAuthOrigins("http://app.other-tunnel.net", env)).toEqual([]);
+  });
   it("drops invalid entries", () => {
     expect(
       parseExtraAuthOrigins(

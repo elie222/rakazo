@@ -28,8 +28,9 @@ export interface SpeechEngine {
   setListener: (listener: textToSpeech.SpeakListener) => void;
   speak: (text: string, params: textToSpeech.SpeakParams) => void;
   stop: () => void;
-  pause: () => void;
-  resume: () => void;
+  // The Release SDK's engine type names no pause or resume; speak without them when absent.
+  pause?: () => void;
+  resume?: () => void;
   shutdown: () => void;
 }
 
@@ -163,7 +164,7 @@ export class DeviceSpeech {
 
   pause(): void {
     try {
-      this.engine?.pause();
+      this.engine?.pause?.();
     } catch (err) {
       // Pausing is best effort; the bar still shows the state.
       hilog.warn(0, 'Voice', 'Could not pause the speech');
@@ -172,7 +173,7 @@ export class DeviceSpeech {
 
   resume(): void {
     try {
-      this.engine?.resume();
+      this.engine?.resume?.();
     } catch (err) {
       // Resuming is best effort; the bar still shows the state.
       hilog.warn(0, 'Voice', 'Could not resume the speech');

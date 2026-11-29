@@ -23,3 +23,4 @@ entry/src/main/ets/voice/transcribe-limit.generated.ets
 entry/src/main/resources/rawfile/i18n/
 entry/src/main/resources/rawfile/THIRD-PARTY-NOTICES.txt
 entry/src/ohosTest/ets/test/fixtures.generated.ets
+entry/src/main/ets/net/dev-hosts.generated.ets

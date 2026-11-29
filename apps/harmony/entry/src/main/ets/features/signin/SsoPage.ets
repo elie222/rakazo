@@ -4,6 +4,7 @@
 // person closing the page, and clears the incognito jar on the way out. No JS bridge is
 // registered; the callback URL, which carries the session cookie, is never logged.
 import { webview } from '@kit.ArkWeb';
+import BuildProfile from 'BuildProfile';
 import { url } from '@kit.ArkTS';
 import { completeAuthSession, takeSsoRoute } from './sso-session';
 import type { SsoRoute } from './sso-session';
@@ -15,6 +16,12 @@ export struct SsoPage {
   @Local target: string = '';
   private route: SsoRoute | null = null;
   private controller: webview.WebviewController = new webview.WebviewController();
+
+  aboutToAppear(): void {
+    // Debug builds only (set from the build's hvigor flag): lets hdc/uitest drive the sign-in
+    // page over CDP without the soft keyboard, which the emulator cannot screenshot under.
+    if (BuildProfile.DEBUG) webview.WebviewController.setWebDebuggingAccess(true);
+  }
   /** The redirect may report through several load events; the first one owns the answer. */
   private completed: boolean = false;
 

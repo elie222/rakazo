@@ -1,12 +1,17 @@
 import { createHash } from "node:crypto";
+import { isDevPlainHttpHost } from "@rakazo/contracts";
 import { z } from "zod";
 import { parseModelSecret } from "./models/model-secret.js";
 import { ResellerModelAccountProvider } from "./reseller-model-account.js";
 
+// Local development may reach the account service over plain HTTP: loopback, or a tunnel
+// domain listed in RAKAZO_DEV_PLAIN_HTTP_HOSTS.
+const isDevHttp = (url: URL) => isDevPlainHttpHost(url.hostname);
+
 const origin = z.url().refine((value) => {
   const url = new URL(value);
   return (
-    url.protocol === "https:" &&
+    (url.protocol === "https:" || isDevHttp(url)) &&
     !url.username &&
     !url.password &&
     !url.search &&
@@ -16,7 +21,7 @@ const origin = z.url().refine((value) => {
 });
 const link = z.url().refine((value) => {
   const url = new URL(value);
-  return url.protocol === "https:" && !url.username && !url.password;
+  return (url.protocol === "https:" || isDevHttp(url)) && !url.username && !url.password;
 });
 const schema = z.object({
   provider: z.literal("reseller"),
@@ -53,7 +58,13 @@ export function configuredModelAccount(value: string | undefined) {
     )
       throw new Error();
     const url = new URL(model.baseUrl);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+    if (
+      (url.protocol !== "https:" && !isDevHttp(url)) ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    )
       throw new Error();
 
     return {

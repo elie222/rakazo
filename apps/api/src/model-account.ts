@@ -10,7 +10,11 @@ import {
 import type { Auth } from "@rakazo/auth";
 import { readExternalAccountIdentity } from "@rakazo/auth/identity";
 import type { Actor } from "@rakazo/contracts";
-import { modelAccountSettingsSchema, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import {
+  isDevPlainHttpHost,
+  modelAccountSettingsSchema,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   deleteUnreferencedCredentialSecret,
@@ -349,7 +353,10 @@ export function modelAccountRoutes(deps: {
     if (c.req.method !== "POST") return next();
     const origin = c.req.header("origin");
     const native = origin === "rakazo://" && Boolean(c.req.header("authorization"));
-    if (origin !== new URL(deps.webOrigin).origin && !native)
+    // Local development may serve the same install under a tunnel domain; accept those the
+    // same way auth's trustedOrigins does.
+    const extraAllowed = origin !== undefined && isDevPlainHttpHost(new URL(origin).hostname);
+    if (origin !== new URL(deps.webOrigin).origin && !native && !extraAllowed)
       return c.json({ error: "forbidden" }, 403);
     if (Number(c.req.header("content-length") ?? 0) > 4096)
       return c.json({ error: "invalid_request" }, 400);

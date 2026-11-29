@@ -1,3 +1,4 @@
+import { isDevPlainHttpHost } from "@rakazo/contracts";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -89,8 +90,10 @@ export class ResellerModelAccountProvider implements ExternalModelAccountProvide
     signal?: AbortSignal,
   ) {
     const redirect = new URL(input.redirectUri);
+    // Local development may use a plain-HTTP callback (self-hosted IDONE over loopback).
+    const devHttpRedirect = isDevPlainHttpHost(redirect.hostname);
     if (
-      redirect.protocol !== "https:" ||
+      (redirect.protocol !== "https:" && !devHttpRedirect) ||
       redirect.username ||
       redirect.password ||
       redirect.search ||
@@ -120,8 +123,9 @@ export class ResellerModelAccountProvider implements ExternalModelAccountProvide
     } catch {
       throw invalidResponse("authorizations");
     }
+    const devHttpAuthUrl = isDevPlainHttpHost(url.hostname);
     if (
-      url.protocol !== "https:" ||
+      (url.protocol !== "https:" && !devHttpAuthUrl) ||
       url.username ||
       url.password ||
       (this.authorizationOrigins && !this.authorizationOrigins.has(url.origin)) ||

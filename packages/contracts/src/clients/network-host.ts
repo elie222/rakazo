@@ -307,3 +307,27 @@ function ranges(entries: readonly (readonly [string, number])[]) {
 function inRanges(value: Ipv4, list: ReturnType<typeof ranges>): boolean {
   return list.some(({ network, mask }) => (value & mask) >>> 0 === network);
 }
+
+/**
+ * Host suffixes a local development install may reach over plain HTTP: a tunnel domain that
+ * loops back to this machine, from `RAKAZO_DEV_PLAIN_HTTP_HOSTS` (comma-separated host
+ * suffixes such as `.example-tunnel.net`). Empty outside development, so production keeps HTTPS.
+ */
+export function devPlainHttpHostSuffixes(env: NodeJS.ProcessEnv = process.env): readonly string[] {
+  if (env.NODE_ENV !== "development") return [];
+  return (env.RAKAZO_DEV_PLAIN_HTTP_HOSTS ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.startsWith("."));
+}
+
+/** Whether a hostname is a development plain-HTTP host (loopback or a listed tunnel suffix). */
+export function isDevPlainHttpHost(
+  hostname: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const host = canonical(hostname);
+  return (
+    isLoopbackHost(host) || devPlainHttpHostSuffixes(env).some((suffix) => host.endsWith(suffix))
+  );
+}

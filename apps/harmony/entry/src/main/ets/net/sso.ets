@@ -9,6 +9,7 @@ import { currentApiBase } from './server-store';
 import { serverHeaders } from './server-headers';
 import { currentSessionGeneration } from './session';
 import { postAuth, saveIssuedSession, sessionUser, tokenFromAuthResponse } from './auth';
+import { DEV_PLAIN_HTTP_HOST_SUFFIXES } from './dev-hosts.generated';
 import { url } from '@kit.ArkTS';
 import { t } from '../i18n/i18n';
 
@@ -119,7 +120,10 @@ function parseAuthorizationUrl(raw: string): string | null {
   } catch (err) {
     return null;
   }
-  if (parsed.protocol !== 'https:' || !parsed.params.get('state')) {
+  // A development tunnel domain (codegen list) may serve the identity provider over plain HTTP.
+  const plainHttpTunnel =
+    parsed.protocol === 'http:' && DEV_PLAIN_HTTP_HOST_SUFFIXES.some((suffix) => parsed.hostname.endsWith(suffix));
+  if ((parsed.protocol !== 'https:' && !plainHttpTunnel) || !parsed.params.get('state')) {
     return null;
   }
   return raw;

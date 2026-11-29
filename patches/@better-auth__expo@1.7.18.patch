@@ -1,0 +1,16 @@
+diff --git a/dist/index.js b/dist/index.js
+index 3190ccdc28b860f24244ce1ac7ffc0f25509127e..e980a35de0fd9b883f4282969062a5e7a194cd07 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -46,7 +46,10 @@ const expoAuthorizationProxy = createAuthEndpoint("/expo-authorization-proxy", {
+ 	} catch {
+ 		throw new APIError("BAD_REQUEST", { message: "Invalid authorizationURL" });
+ 	}
+-	if (url.protocol !== "https:" || url.origin === new URL(ctx.context.baseURL).origin) throw new APIError("BAD_REQUEST", { message: "Invalid authorizationURL" });
++	// Local development may serve the identity provider over plain HTTP on a tunnel domain
++	// listed in RAKAZO_DEV_PLAIN_HTTP_HOSTS.
++	const plainHttpTunnel = process.env.NODE_ENV === "development" && url.protocol === "http:" && (process.env.RAKAZO_DEV_PLAIN_HTTP_HOSTS ?? "").split(",").some((suffix) => suffix.trim() && url.hostname.endsWith(suffix.trim()));
++	if ((url.protocol !== "https:" && !plainHttpTunnel) || url.origin === new URL(ctx.context.baseURL).origin) throw new APIError("BAD_REQUEST", { message: "Invalid authorizationURL" });
+ 	if (!await isProviderAuthorizationOrigin(ctx, url)) throw new APIError("BAD_REQUEST", { message: "Invalid authorizationURL" });
+ 	const { oauthState } = ctx.query;
+ 	if (oauthState) {

@@ -6,7 +6,10 @@ CACHE_DIR="${RUNNER_TEMP:-/tmp}/docker-postgres-cache"
 CACHE_TAR="$CACHE_DIR/postgres.tar"
 mkdir -p "$CACHE_DIR"
 
-if [[ -f "$CACHE_TAR" ]]; then
+# A persistent runner that already holds the image needs no network at all.
+if docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  :
+elif [[ -f "$CACHE_TAR" ]]; then
   docker load -i "$CACHE_TAR"
 else
   docker pull "$IMAGE"

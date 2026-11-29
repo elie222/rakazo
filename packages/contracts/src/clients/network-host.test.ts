@@ -1,9 +1,11 @@
 import { isIP } from "node:net";
 import { describe, expect, it } from "vitest";
 import {
+  devPlainHttpHostSuffixes,
   ipVersion,
   isCloudMetadataAddress,
   isCloudMetadataHost,
+  isDevPlainHttpHost,
   isInternalHostname,
   isLinkLocalAddress,
   isLocalhostOrLoopbackIp,
@@ -316,5 +318,33 @@ describe("predicate relationships", () => {
   it("normalizes case, brackets, and one trailing dot", () => {
     expect(normalizeHost("[FE80::1]")).toBe("fe80::1");
     expect(normalizeHost("Example.Test.")).toBe("example.test");
+  });
+});
+
+describe("development plain-HTTP hosts", () => {
+  const development = {
+    NODE_ENV: "development",
+    RAKAZO_DEV_PLAIN_HTTP_HOSTS: ".example-tunnel.net, .lab.example",
+  };
+
+  it("lists only dot-prefixed suffixes, and only in development", () => {
+    expect(devPlainHttpHostSuffixes(development)).toEqual([".example-tunnel.net", ".lab.example"]);
+    expect(
+      devPlainHttpHostSuffixes({
+        ...development,
+        RAKAZO_DEV_PLAIN_HTTP_HOSTS: "example-tunnel.net,.ok.example,",
+      }),
+    ).toEqual([".ok.example"]);
+    expect(devPlainHttpHostSuffixes({ ...development, NODE_ENV: "production" })).toEqual([]);
+    expect(devPlainHttpHostSuffixes({ NODE_ENV: "development" })).toEqual([]);
+  });
+
+  it("matches loopback always and a listed suffix by host ending", () => {
+    expect(isDevPlainHttpHost("127.0.0.1", development)).toBe(true);
+    expect(isDevPlainHttpHost("localhost", development)).toBe(true);
+    expect(isDevPlainHttpHost("App.Example-Tunnel.net", development)).toBe(true);
+    expect(isDevPlainHttpHost("app.other-tunnel.net", development)).toBe(false);
+    expect(isDevPlainHttpHost("notexample-tunnel.net", development)).toBe(false);
+    expect(isDevPlainHttpHost("app.example-tunnel.net", { NODE_ENV: "production" })).toBe(false);
   });
 });

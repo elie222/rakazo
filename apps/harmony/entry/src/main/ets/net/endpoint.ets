@@ -2,6 +2,7 @@
 // subset of packages/contracts/src/clients/network-host.ts (fixture-aligned). Errors are the
 // catalog msgids; the UI translates them. http is allowed only on the person's own network.
 import { url } from '@kit.ArkTS';
+import { DEV_PLAIN_HTTP_HOST_SUFFIXES } from './dev-hosts.generated';
 import { postJson, parseJsonObject } from './http';
 
 export const API_PROBE_TIMEOUT_MS = 8_000;
@@ -62,7 +63,10 @@ export function normalizeApiBase(input: string): EndpointResult {
   const raw = rawHostname(withScheme).toLowerCase();
   const trailingDot = raw.endsWith('.') && !parsed.hostname.endsWith('.');
   const hostname = trailingDot ? `${parsed.hostname}.` : parsed.hostname;
-  if (parsed.protocol === 'http:' && !isPrivateNetworkHost(hostname)) {
+  // A development tunnel domain loops back to this machine over plain HTTP (codegen from
+  // RAKAZO_DEV_PLAIN_HTTP_HOSTS); without it such a hostname would be forced onto https.
+  if (parsed.protocol === 'http:' && !isPrivateNetworkHost(hostname)
+    && !isDevPlainHttpHost(hostname)) {
     return endpointError('Public servers need https://. HTTP only works on your local network.');
   }
   let host = parsed.host;
@@ -385,4 +389,10 @@ export function isPrivateNetworkHost(hostname: string): boolean {
     return true;
   }
   return ipVersion(host) !== 0 && isPrivateNetworkAddress(host);
+}
+
+/** A host suffix this debug HAP may reach over plain HTTP (a tunnel back to this machine). */
+function isDevPlainHttpHost(hostname: string): boolean {
+  const host = canonical(hostname);
+  return isLoopbackHost(host) || DEV_PLAIN_HTTP_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }

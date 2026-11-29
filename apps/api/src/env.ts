@@ -26,7 +26,12 @@ import {
 import type { OidcConfig, SocialAuthConfig } from "@rakazo/auth";
 import { oidcAuthorizationParams, socialAuthFromFields } from "@rakazo/auth";
 import type { LabFeature, MinimumClientBuilds, NavLink } from "@rakazo/contracts";
-import { isPrivateNetworkHost, parseMinimumClientBuilds, parseNavLinks } from "@rakazo/contracts";
+import {
+  isDevPlainHttpHost,
+  isPrivateNetworkHost,
+  parseMinimumClientBuilds,
+  parseNavLinks,
+} from "@rakazo/contracts";
 import { parseCrispWebsiteId } from "@rakazo/contracts/content-security-policy";
 import {
   attachmentCountFromEnv,
@@ -218,7 +223,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   if (issuer) {
     try {
       const url = new URL(issuer);
-      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+      // Local development may point at a plain-HTTP identity provider (self-hosted, over
+      // loopback or a tunnel domain listed in RAKAZO_DEV_PLAIN_HTTP_HOSTS).
+      const httpAllowed = isDevPlainHttpHost(url.hostname, source);
+      if (
+        (url.protocol !== "https:" && !httpAllowed) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+      )
         throw new Error();
     } catch {
       throw new Error("OIDC_ISSUER must be an HTTPS issuer URL");
@@ -291,7 +305,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     authSecret,
     authUrl: absoluteHttpOrigin(source.BETTER_AUTH_URL, webOrigin, "BETTER_AUTH_URL"),
     webOrigin,
-    extraAuthOrigins: parseExtraAuthOrigins(source.RAKAZO_EXTRA_AUTH_ORIGINS),
+    extraAuthOrigins: parseExtraAuthOrigins(source.RAKAZO_EXTRA_AUTH_ORIGINS, source),
     passkeyAppleAppIds: list(source.PASSKEY_APPLE_APP_IDS),
     passkeyAndroidCertFingerprints: androidCertFingerprints(source.PASSKEY_ANDROID_CERT_SHA256),
     privacyPolicyUrl: optional(source.PRIVACY_POLICY_URL),
@@ -398,16 +412,22 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
  * or LAN URL). Only bare `https://` origins, or `http://` on loopback or a private network, are
  * kept; anything else is dropped with a warning so a typo cannot widen trust.
  */
-export function parseExtraAuthOrigins(value: string | undefined): string[] {
+export function parseExtraAuthOrigins(
+  value: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
   const origins = new Set<string>();
   for (const raw of (value ?? "").split(/[\s,]+/).filter(Boolean)) {
     try {
       const url = new URL(raw);
       const bare =
         url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password;
+      // A development tunnel domain loops back to this machine, so plain HTTP on it is
+      // trusted the same way a private-network host is.
       const allowed =
         url.protocol === "https:" ||
-        (url.protocol === "http:" && isPrivateNetworkHost(url.hostname));
+        (url.protocol === "http:" &&
+          (isPrivateNetworkHost(url.hostname) || isDevPlainHttpHost(url.hostname, env)));
       if (!bare || !allowed) throw new Error();
       origins.add(url.origin);
     } catch {
