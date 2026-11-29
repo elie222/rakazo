@@ -1,4 +1,5 @@
 import type { BackgroundJob, SandboxProvider } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   computerProviderDescriptors,
   computerSignInClient,
@@ -673,6 +674,21 @@ describe("signing in to an account's computer provider", () => {
     await updateAccountComputerSettings(deps, actor, { provider: "default", values: {} });
     const revoke = fetch.mock.calls.find(([target]) => target.endsWith("/revoke"));
     expect(new URLSearchParams(String(revoke?.[1].body)).get("token")).toBe("fake-refresh");
+  });
+
+  it("keeps a sign-in it cannot read while the secret store is down, rather than drop it unrevoked", async () => {
+    const { deps, fetch, rows } = signInDeps();
+    const { url } = await beginAccountComputerSignIn(deps, actor, "test-sign-in");
+    await completeAccountComputerSignIn(deps, actor, {
+      state: new URL(url).searchParams.get("state")!,
+      code: "fake-code",
+    });
+    vi.mocked(deps.secrets.load).mockRejectedValue(new SecretStoreUnavailableError());
+    await expect(
+      updateAccountComputerSettings(deps, actor, { provider: "default", values: {} }),
+    ).rejects.toBeInstanceOf(SecretStoreUnavailableError);
+    expect(rows).toHaveLength(1);
+    expect(fetch.mock.calls.some(([target]) => target.endsWith("/revoke"))).toBe(false);
   });
 
   it("ends a sign-in it could not save, since Settings could never disconnect it", async () => {

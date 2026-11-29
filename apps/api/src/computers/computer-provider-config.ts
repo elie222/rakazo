@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { SandboxProvider, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type {
   ComputerGrant,
   ComputerSignInClient,
@@ -371,45 +372,41 @@ async function saveAccountConnection(
   const mine = { userId: actor.userId, spaceId: null, kind: COMPUTER_PROVIDER_SECRET_KIND };
   const previous = await loadSavedAccountComputerSettings(deps.prisma, deps.secrets, actor.userId);
   const saved = await next(previous);
-  let rows: { id: string; ciphertext: string }[] = [];
+  // Serializable, so a token refresh committed meanwhile makes this read again, never act on a
+  // copy the refresh replaced.
+  const replace = (label: string, create?: (tx: Prisma.TransactionClient) => Promise<string>) =>
+    withTransactionRetry(() =>
+      runAsSystem(label, () =>
+        deps.prisma.$transaction(
+          async (tx) => {
+            const kept = await create?.(tx);
+            const rows = await tx.secret.findMany({
+              where: { ...mine, ...(kept ? { id: { not: kept } } : {}) },
+              select: { id: true, ciphertext: true },
+            });
+            // Read before the rows go: once deleted, their sign-ins could never be ended.
+            const ended = await endedSignIns(deps, rows, saved);
+            await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+            await recordRowCleanups(deps, tx, rows);
+            return { rows, ended };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        ),
+      ),
+    );
+  let replaced: Awaited<ReturnType<typeof replace>>;
   if (!saved) {
     // The account's computers move to the deployment's desktop the next time they start.
-    rows = await runAsSystem("an account goes back to the deployment's computers", () =>
-      deps.prisma.$transaction(async (tx) => {
-        const rows = await tx.secret.findMany({
-          where: mine,
-          select: { id: true, ciphertext: true },
-        });
-        await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-        await recordRowCleanups(deps, tx, rows);
-        return rows;
-      }),
-    );
+    replaced = await replace("an account goes back to the deployment's computers");
   } else {
     let stored: Awaited<ReturnType<typeof encrypt>> | undefined;
     try {
       stored = await encrypt(deps, actor, saved);
       const { id, ciphertext } = stored;
-      rows = await withTransactionRetry(() =>
-        runAsSystem("an account saves computer settings", () =>
-          deps.prisma.$transaction(
-            async (tx) => {
-              // Account-level, so it outlives any one space and only its owner can read it.
-              const secret = await tx.secret.create({
-                data: { ...mine, id, ciphertext },
-              });
-              const rows = await tx.secret.findMany({
-                where: { ...mine, id: { not: secret.id } },
-                select: { id: true, ciphertext: true },
-              });
-              await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-              await recordRowCleanups(deps, tx, rows);
-              return rows;
-            },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-          ),
-        ),
-      );
+      replaced = await replace("an account saves computer settings", async (tx) => {
+        // Account-level, so it outlives any one space and only its owner can read it.
+        return (await tx.secret.create({ data: { ...mine, id, ciphertext } })).id;
+      });
     } catch (error) {
       if (stored) await cleanUpUnsavedSecret(deps, rowSecret(stored));
       // A sign-in that was never saved could not be disconnected later, so it ends now.
@@ -423,8 +420,7 @@ async function saveAccountConnection(
       throw error;
     }
   }
-  // Read before their store entries go: the sign-ins in the rows this save removed.
-  const ended = await endedSignIns(deps, rows, saved);
+  const { rows, ended } = replaced;
   // A remote secret store keeps every saved value until it is deleted there too.
   await Promise.all(rows.map((row) => finishSecretCleanup(deps, rowSecret(row))));
   await Promise.all(
@@ -465,10 +461,15 @@ async function endedSignIns(
 ) {
   const ended: { client: ComputerSignInClient; grant: ComputerGrant }[] = [];
   for (const row of rows) {
-    const plaintext = await bestEffort(
-      "read a replaced computer sign-in",
-      deps.secrets.load(row.ciphertext, row.id),
-    );
+    let plaintext: string | undefined;
+    try {
+      plaintext = await deps.secrets.load(row.ciphertext, row.id);
+    } catch (error) {
+      // A store that is down may still hold a sign-in, so the save waits for it rather than drop
+      // it unrevoked. A copy that can never be read has nothing left to end.
+      if (error instanceof SecretStoreUnavailableError) throw error;
+      getLogger().warn("computer_provider.replaced_copy_unreadable", { error });
+    }
     const removed = plaintext === undefined ? null : parseStoredComputerSettings(plaintext);
     const client = removed?.grant && signInClient(deps, removed.provider);
     if (removed?.grant && client && removed.provider !== saved?.provider)
