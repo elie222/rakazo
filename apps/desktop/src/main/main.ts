@@ -35,6 +35,7 @@ import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js"
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -45,12 +46,12 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
-  resolveStartupTarget,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
   readSetup,
   readUiLocale,
+  savedStartupTarget,
   writeSetup,
   writeUiLocale,
 } from "./setup/setup-store.js";
@@ -801,7 +802,7 @@ app.whenReady().then(async () => {
     useStack,
   );
   if (desktop.currentSetup?.mode === "new") await settleLocalStack();
-  const target = resolveStartupTarget({
+  const target = await savedStartupTarget(userDataDir, {
     envUrl: process.env.RAKAZO_WEB_URL,
     saved: desktop.currentSetup,
     forceSetup: process.env.RAKAZO_FORCE_SETUP === "1",
@@ -889,6 +890,7 @@ app.whenReady().then(async () => {
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
   handleIpc("desktop.server.change", () => {
     showSetupWindow();

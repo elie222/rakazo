@@ -91,9 +91,9 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     expect(hours).toHaveLength(3);
     expect(hours).toEqual(
       expect.arrayContaining([
-        { kind: "boat", size: null, hours: 1 },
-        { kind: "boat", size: "standard", hours: 2 },
-        { kind: "e2b", size: null, hours: 4 },
+        { kind: "boat", size: null, ownConnection: false, hours: 1 },
+        { kind: "boat", size: "standard", ownConnection: false, hours: 2 },
+        { kind: "e2b", size: null, ownConnection: false, hours: 4 },
       ]),
     );
     const byComputer = await runAsTenant({ spaceId: spaceId, userId: "user" }, () =>
@@ -101,9 +101,15 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     );
     expect(byComputer).toEqual(
       expect.arrayContaining([
-        { computerId: `a-${suffix}`, kind: "boat", size: null, hours: 1 },
-        { computerId: `a-${suffix}`, kind: "boat", size: "standard", hours: 2 },
-        { computerId: `b-${suffix}`, kind: "e2b", size: null, hours: 4 },
+        { computerId: `a-${suffix}`, kind: "boat", size: null, ownConnection: false, hours: 1 },
+        {
+          computerId: `a-${suffix}`,
+          kind: "boat",
+          size: "standard",
+          ownConnection: false,
+          hours: 2,
+        },
+        { computerId: `b-${suffix}`, kind: "e2b", size: null, ownConnection: false, hours: 4 },
       ]),
     );
     expect(byComputer).toHaveLength(3);

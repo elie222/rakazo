@@ -1,0 +1,274 @@
+// Settings: a list of sections that pushes each one on a phone, the sections beside the one
+// shown on a window. The container is the platform's: a sheet, a dialog, or the Mac's Settings window.
+use Page, Viewport, Session, Reply from "../shapes.contract"
+use Account, SpaceSettings, Server, Pane from "./shapes.contract"
+use getScreenDetails, ScreenDetails from "@exact/window-management"
+use SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use sheetSide from "../ui/sheet.contract"
+
+fn panes(): Pane[] = [Pane(id="account", title="Account", symbol="symbol:person"), Pane(id="appearance", title="Appearance", symbol="symbol:moon"), Pane(id="space", title="Space", symbol="symbol:people"), Pane(id="server", title="Server", symbol="symbol:globe")]
+
+fn paneTitle(id: string): string = match first(panes().filter(p => p.id == id)) { case some(p) => p.title, case none => "Settings" }
+
+// One settings route. `pane` is "" for the list of sections; on a window that shows the first.
+component SettingsScreen
+  props
+    entry: Entry
+    pane: string
+    // Sections beside the pane, where there is room for both.
+    wide: bool
+    // The Mac's Settings window: no Done, the window closes itself.
+    windowed: bool
+    session: Session
+    spaceId: string
+    scheme: string
+    chooseScheme: action
+    done: action
+    signOut: action
+  resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
+  derive shown = pane == "" ? "account" : pane
+  derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
+  derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
+  view
+    if windowed
+      // The window draws no bar of its own: the sections run up beside its controls.
+      row navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0 background-color="background"
+        testId="settings"
+        WindowPlacement()
+        SectionList(shown=shown, top=52)
+        column flex=1 min-width=0 min-height=0
+          row height=52 flex-shrink=0 padding="0 32px" align-items="center" box-sizing="border-box"
+            text paneTitle(shown) font="-exact-title3" font-weight=600 role="heading" aria-level=2
+              testId="settings-title"
+          PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, scheme=scheme, chooseScheme=chooseScheme,
+            signOut=signOut)
+    else if wide
+      column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0
+        width="min(880px, 100vw - 64px)" height="min(600px, 100vh - 120px)" background-color="background"
+        testId="settings"
+        header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+          text paneTitle(shown) role="heading" aria-level=2 testId="settings-title"
+          button id="back" press=done testId="settings-done"
+            text "Done"
+        // exact-accept lower-list-beside-fixed
+        row flex=1 min-height=0
+          SectionList(shown=shown, top=12)
+          column flex=1 min-width=0 min-height=0
+            PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, scheme=scheme,
+              chooseScheme=chooseScheme, signOut=signOut)
+    else if pane == ""
+      column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="settings-list"
+        position="absolute" inset=0 width=sheetWidth height=sheetHeight
+        background-color="background" testId="settings"
+        header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+          text "Settings" role="heading" testId="settings-title"
+          button id="back" press=done aria-label="Done" testId="settings-done"
+            image "symbol:checkmark"
+        SettingsPage(inset=16, testId="settings-list")
+          SettingsSection(title="")
+            for p, i in panes() key=p.id
+              column
+                if i > 0
+                  box height=1 background-color="border"
+                link href=path("settingsPane", p.id) display="flex" align-items="center" gap=12 min-height="row.default"
+                  padding="0 16px" box-sizing="border-box" text-decoration="none" color="foreground"
+                  testId=`settings-${p.id}`
+                  :active
+                    background-color="secondary"
+                  row width=24 justify-content="center" flex-shrink=0
+                    image p.symbol color="muted-foreground" aria-hidden="true"
+                  text p.title flex=1
+                  image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+    else
+      column navigationKey=`${entry.id}` position="absolute" inset=0 width=sheetWidth height=sheetHeight display="flex" flex-direction="column" background-color="background"
+        testId="settings-pane"
+        header display="flex" align-items="center" padding="8px 16px"
+          text paneTitle(pane) role="heading" aria-level=2 testId="settings-title"
+        PaneBody(pane=pane, inset=16, session=session, spaceId=spaceId, scheme=scheme, chooseScheme=chooseScheme,
+          signOut=signOut)
+
+// The Settings window would open at the app window's size, so it is given its own, centred on the
+// display it opened on. The host drops a placement made while it is still placing the window.
+component WindowPlacement
+  resource displays = getScreenDetails() as shape ScreenDetails else empty()
+  derive screen = displays.currentScreen
+  task place when screen.availWidth > 0 key="settings"
+    after(300, centre)
+  action centre
+    setBounds(DOMRect(x=screen.availLeft + (screen.availWidth - 880) / 2, y=screen.availTop + (screen.availHeight - 600) / 3, width=880, height=600))
+  view
+    box display="none"
+
+// The sections, beside the one shown. `top` clears what sits above the first: the window's controls.
+component SectionList
+  props
+    shown: string
+    top: number
+  view
+    column width="14rem" flex-shrink=0 padding=`${top}px 12px 12px` gap=2 box-sizing="border-box"
+      background-color="sidebar" border-right="1px solid sidebar-border" role="navigation" aria-label="Settings"
+      testId="settings-sections"
+      for p in panes() key=p.id
+        link href=path("settingsPane", p.id) display="flex" align-items="center" gap=10 height="control.lg" padding="0 10px"
+          box-sizing="border-box" border-radius="radius.inset" text-decoration="none"
+          color=(p.id == shown ? "foreground" : "muted-foreground")
+          background-color=(p.id == shown ? "secondary" : "transparent")
+          aria-current=(p.id == shown ? "page" : "false") testId=`settings-${p.id}`
+          :hover
+            background-color="secondary"
+          row width=20 justify-content="center" flex-shrink=0
+            image p.symbol aria-hidden="true"
+          text p.title font-weight=(p.id == shown ? 500 : 400)
+
+component PaneBody
+  props
+    pane: string
+    inset: number
+    session: Session
+    spaceId: string
+    scheme: string
+    chooseScheme: action
+    signOut: action
+  view
+    if pane == "appearance"
+      AppearancePane(inset=inset, scheme=scheme, chooseScheme=chooseScheme)
+    else if pane == "space"
+      SpacePane(inset=inset, spaceId=spaceId)
+    else if pane == "server"
+      ServerPane(inset=inset)
+    else
+      AccountPane(inset=inset, session=session, signOut=signOut)
+
+component AccountPane
+  props
+    inset: number
+    session: Session
+    signOut: action
+  state draft = ""
+  state editing = false
+  resource account = account() as shape Account else empty()
+  mutation renamed as shape Reply refreshes account then afterRename
+  // What sign-in read stands in until the account answers.
+  derive known = account.email == "" ? Account(name=session.name, email=session.email) : account
+  derive name = editing ? draft : known.name
+  derive changed = editing and draft.trim() != "" and draft.trim() != known.name
+  derive renameError = match renamed { case some(r) => r.error, case none => "" }
+  action edit(v: string)
+    draft = v
+    editing = true
+  action save
+    if changed and not pending(renamed)
+      send renamed = renameAccount(draft.trim())
+  action afterRename
+    if renameError == ""
+      editing = false
+  action askSignOut
+    showModal("sign-out")
+  view
+    SettingsPage(inset=inset, testId="account-pane")
+      SettingsSection(title="")
+        SettingsRow(label="Name", first=true)
+          SettingsInput(value=name, label="Name", limit=80, edit=edit, submit=save, testId="account-name")
+          SettingsButton(label=(pending(renamed) ? "Saving…" : "Save"), kind="primary",
+            enabled=(changed and not pending(renamed)), press=save, testId="account-save")
+        SettingsRow(label="Email", first=false)
+          SettingsValue(value=known.email, testId="account-email")
+      if renameError != "" and not pending(renamed)
+        SettingsError(message=renameError, testId="account-error")
+      row
+        SettingsButton(label="Sign out", kind="secondary", enabled=true, press=askSignOut, testId="sign-out")
+    dialog id="sign-out" role="alertdialog" aria-label="Sign out of Rakazo?"
+      text known.email
+      button press=signOut destructive=true commandfor="sign-out" command="close" testId="sign-out-confirm"
+        text "Sign out"
+      button commandfor="sign-out" command="close"
+        text "Cancel"
+
+component AppearancePane
+  props
+    inset: number
+    scheme: string
+    chooseScheme: action
+  view
+    SettingsPage(inset=inset, testId="appearance-pane")
+      SettingsSection(title="")
+        SettingsRow(label="Appearance", first=true)
+          row role="radiogroup" aria-label="Appearance"
+            button role="radio" aria-checked=(scheme == "system") press=chooseScheme("system")
+              testId="scheme-system"
+              text "System"
+            button role="radio" aria-checked=(scheme == "light") press=chooseScheme("light")
+              testId="scheme-light"
+              text "Light"
+            button role="radio" aria-checked=(scheme == "dark") press=chooseScheme("dark")
+              testId="scheme-dark"
+              text "Dark"
+
+component SpacePane
+  props
+    inset: number
+    spaceId: string
+  state draft = ""
+  state editing = false
+  resource space = spaceSettings(spaceId) as shape SpaceSettings else empty()
+  mutation renamed as shape Reply refreshes space then afterRename
+  derive name = editing ? draft : space.name
+  derive changed = editing and draft.trim() != "" and draft.trim() != space.name
+  derive renameError = match renamed { case some(r) => r.error, case none => "" }
+  derive problem = pending(renamed) ? "" : failed(space) ? "Can’t load this Space." : renameError
+  action edit(v: string)
+    draft = v
+    editing = true
+  action save
+    if changed and not pending(renamed)
+      send renamed = renameSpace(spaceId, draft.trim())
+  action afterRename
+    if renameError == ""
+      editing = false
+  view
+    SettingsPage(inset=inset, testId="space-pane")
+      SettingsSection(title="")
+        SettingsRow(label="Name", first=true)
+          if space.canRename
+            SettingsInput(value=name, label="Space name", limit=60, edit=edit, submit=save,
+              testId="space-settings-name")
+            SettingsButton(label=(pending(renamed) ? "Saving…" : "Save"), kind="primary",
+              enabled=(changed and not pending(renamed)), press=save, testId="space-save")
+          else
+            SettingsValue(value=space.name, testId="space-settings-name")
+      if problem != ""
+        SettingsError(message=problem, testId="space-error")
+      if space.members.length > 0
+        SettingsSection(title="Members")
+          for m, i in space.members key=m.id
+            column
+              if i > 0
+                box height=1 background-color="border"
+              row min-height=60 padding="8px 16px" gap=12 align-items="center" box-sizing="border-box"
+                testId=`member-${m.id}`
+                // exact-accept lower-text-px-width
+                box width=36 height=36 border-radius="radius.full" flex-shrink=0 display="flex" align-items="center"
+                  justify-content="center" background-color="secondary" aria-hidden="true"
+                  text m.initial font-weight=500 font="-exact-subheadline" color="foreground"
+                column flex=1 min-width=0 gap=1
+                  row gap=8 align-items="center"
+                    text m.name line-clamp=1 flex-shrink=1 min-width=0
+                    if m.owner
+                      box padding="1px 8px" border-radius="radius.full" background-color="secondary" flex-shrink=0
+                        text "Owner" font="-exact-caption1" font-weight=500 color="foreground"
+                  if m.email != m.name
+                    text m.email font="-exact-footnote" color="muted-foreground" line-clamp=1
+
+component ServerPane
+  props
+    inset: number
+  resource server = server() as shape Server else empty()
+  view
+    SettingsPage(inset=inset, testId="server-pane")
+      SettingsSection(title="")
+        SettingsRow(label="Address", first=true)
+          SettingsValue(value=server.address, testId="server-address")
+        if server.version != ""
+          SettingsRow(label="Version", first=false)
+            SettingsValue(value=server.version, testId="server-version")
