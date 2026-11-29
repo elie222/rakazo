@@ -11,7 +11,7 @@ interface SourceResult {
 export interface ToolSearchSource {
   readonly label: string;
   /** Hits for the query, best first. */
-  search(query: string, limit: number): Promise<ToolSearchHit[]>;
+  search(query: string, limit: number): Promise<SourceResult>;
   /** The hits with these exact ids. */
   find(ids: readonly string[]): Promise<SourceResult>;
 }
@@ -26,11 +26,9 @@ export async function searchToolSources(
   const found = await Promise.all(
     sources.map(async (source) => ({
       label: source.label,
-      result: await bestEffort<SourceResult>(
+      result: await bestEffort(
         `find_tool ${source.label}`,
-        "ids" in request
-          ? source.find(request.ids)
-          : source.search(request.query, request.limit).then((hits) => ({ hits })),
+        "ids" in request ? source.find(request.ids) : source.search(request.query, request.limit),
       ),
     })),
   );

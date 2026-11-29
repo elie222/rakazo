@@ -20,7 +20,7 @@ export function paidServiceSource(
         context,
         await billing(),
       );
-      return services.slice(0, limit).map(serviceHit);
+      return { hits: services.slice(0, limit).map(serviceHit) };
     },
     async find(ids) {
       const billed = await billing();

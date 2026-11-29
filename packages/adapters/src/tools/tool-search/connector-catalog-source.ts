@@ -58,18 +58,19 @@ export function connectorCatalogSource(
       ? { ...connectorHit(loaded, connectorId), matchedName: id }
       : undefined;
   };
-  // One connector failing hides only its own tools; bestEffort logs why.
-  const fromEach = async <T>(work: (connectorId: string) => Promise<T[]>) =>
-    (
-      await Promise.all(
-        catalogs.map(
-          async (connectorId) =>
-            (await bestEffort(`find_tool catalog ${connectorId}`, work(connectorId))) ?? [],
-        ),
-      )
-    )
-      .flat()
-      .filter((hit) => hit !== undefined);
+  const fromEach = async (
+    work: (connectorId: string) => Promise<Array<ToolSearchHit | undefined>>,
+  ) => {
+    const results = await Promise.all(
+      catalogs.map((connectorId) =>
+        bestEffort(`find_tool catalog ${connectorId}`, work(connectorId)),
+      ),
+    );
+    return {
+      hits: results.flatMap((hits) => hits?.filter((hit) => hit !== undefined) ?? []),
+      incomplete: results.includes(undefined),
+    };
+  };
   return {
     label: "connected tools",
     search: (query, limit) =>
@@ -80,9 +81,7 @@ export function connectorCatalogSource(
         })) as { tools: CatalogSearchHit[] } | undefined;
         return (result?.tools ?? []).map((hit) => connectorHit(hit, connectorId));
       }),
-    find: async (ids) => ({
-      hits: await fromEach((connectorId) => Promise.all(ids.map((id) => load(connectorId, id)))),
-    }),
+    find: (ids) => fromEach((connectorId) => Promise.all(ids.map((id) => load(connectorId, id)))),
   };
 }
 

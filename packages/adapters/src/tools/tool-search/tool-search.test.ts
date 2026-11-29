@@ -99,20 +99,22 @@ describe("app catalog source", () => {
   ]);
 
   it("finds the app a request names, and not ones that only share a short word or a substring", async () => {
-    const found = await apps.search("use the pagesnap tool on my inbox", 5);
+    const { hits: found } = await apps.search("use the pagesnap tool on my inbox", 5);
     expect(found.map((hit) => hit.name)).toEqual(["Pagesnap"]);
   });
 
   it("does not offer an app whose name is only part of a word the request uses", async () => {
-    expect(await apps.search("use the pagesnapper tool", 5)).toEqual([]);
+    expect((await apps.search("use the pagesnapper tool", 5)).hits).toEqual([]);
   });
 
   it("finds an app whose whole name is a short word", async () => {
-    expect((await apps.search("put it in box for me", 5)).map((hit) => hit.name)).toEqual(["Box"]);
+    expect((await apps.search("put it in box for me", 5)).hits.map((hit) => hit.name)).toEqual([
+      "Box",
+    ]);
   });
 
   it("ranks the app named in full above one sharing a word of its name", async () => {
-    const found = await apps.search("add to my google calendar", 5);
+    const { hits: found } = await apps.search("add to my google calendar", 5);
     expect(found.map((hit) => [hit.name, hit.description])).toEqual([
       ["Google Calendar", "Connected."],
       ["Google Sheets", "An app the user can connect."],
@@ -125,6 +127,25 @@ describe("app catalog source", () => {
       "GOOGLE_SHEETS",
     ]);
   });
+});
+
+it("reports an app catalog outage without declaring an unresolved app unknown", async () => {
+  const apps = appCatalogSource(
+    [
+      {
+        describe: () => ({ id: "apps" }),
+        catalog: async () => {
+          throw new Error("Catalog unavailable");
+        },
+      } as never as ManagedConnectorProvider,
+    ],
+    context,
+  );
+  const { result } = await findTools(
+    { deferred: [], search: (request) => searchToolSources([apps], request) },
+    { names: ["Pagesnap"] },
+  );
+  expect(result).toEqual({ tools: [], unavailableSources: ["apps"] });
 });
 
 describe("app catalog source with an app two catalogs list", () => {
@@ -183,7 +204,7 @@ describe("paid service search", () => {
     ];
     const paid = {
       label: "paid services",
-      search: async () => services,
+      search: async () => ({ hits: services }),
       find: async () => ({ hits: [] }),
     };
     const result = await findTools(
@@ -254,7 +275,7 @@ describe("connector catalog source", () => {
   );
 
   it("finds a held-back tool with its parameters and the connector that runs it", async () => {
-    expect(await source.search("release calendar", 5)).toEqual([
+    expect((await source.search("release calendar", 5)).hits).toEqual([
       {
         id: "server-1:get_release_calendar",
         name: calendar.name,
@@ -270,7 +291,7 @@ describe("connector catalog source", () => {
   });
 
   it("finds a source's tools by the source's name", async () => {
-    expect((await source.search("Workbench", 5)).map((hit) => hit.name)).toEqual([
+    expect((await source.search("Workbench", 5)).hits.map((hit) => hit.name)).toEqual([
       calendar.name,
       "mcp__workbench__list_boards",
     ]);
@@ -284,14 +305,14 @@ describe("connector catalog source", () => {
       lazyCatalogTools("connectors", "mcp", "MCP", entries),
       "run-1",
     );
-    const hits = await source.search("Workbench", 5);
+    const { hits } = await source.search("Workbench", 5);
     expect(execute).toHaveBeenCalledTimes(1);
     expect(hits.map(({ id, inputSchema }) => [id, inputSchema])).toEqual(
       entries.map(({ id, tool }) => [id, tool.inputSchema]),
     );
   });
 
-  it("hides only the tools of a connector whose catalog fails", async () => {
+  it("reports an unavailable connector catalog while keeping healthy matches", async () => {
     const source = connectorCatalogSource(
       {
         execute: (call: ConnectorCall) =>
@@ -308,8 +329,8 @@ describe("connector catalog source", () => {
       ],
       "run-1",
     );
-    expect((await source.search("release calendar", 5)).map((hit) => hit.connectorId)).toEqual([
-      "mcp",
-    ]);
+    const result = await searchToolSources([source], { query: "release calendar", limit: 5 });
+    expect(result.hits.map((hit) => hit.connectorId)).toEqual(["mcp"]);
+    expect(result.unavailableSources).toEqual(["connected tools"]);
   });
 });
