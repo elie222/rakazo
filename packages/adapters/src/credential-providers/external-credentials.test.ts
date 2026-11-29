@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProviderPairing } from "./external-credentials.js";
 import {
@@ -372,6 +373,25 @@ describe("credential provider client", () => {
       ).rejects.toBeInstanceOf(CredentialProviderError);
     });
   }
+
+  it("logs a 200 that fails its checks as invalid, not as an answer", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    let pairing!: ProviderPairing;
+    pairing = await fakeProvider(({ nonce }, response) =>
+      signed(
+        { ...pairing, key: Buffer.alloc(32, 9) },
+        nonce,
+        200,
+        okBody(pairing, nonce),
+        response,
+      ),
+    );
+    await expect(
+      callCredentialProvider(pairing, { method: "GET", path: "/v1/health" }),
+    ).rejects.toBeInstanceOf(CredentialProviderError);
+    expect(JSON.stringify(sink.events)).toContain('"outcome":"invalid"');
+  });
 
   it("fails closed when nothing listens", async () => {
     await expect(

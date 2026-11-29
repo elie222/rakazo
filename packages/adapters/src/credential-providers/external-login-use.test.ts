@@ -423,7 +423,7 @@ describe("a provider login is read safely by every reader of saved logins", () =
         destination: { name: "bank", origin: SITE, auth: { type: "login" } },
         plaintext: typed,
       }),
-    ).rejects.toThrow(/^Invalid credential destination — this login fills from a credential/);
+    ).rejects.toThrow(/^This login fills from a credential provider/);
     await storeBotSecret({
       prisma: w.db.prisma,
       secretStore: w.secretStore,

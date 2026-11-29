@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { CredentialProviderConnection, CredentialProvidersStatus } from "@rakazo/contracts";
+import type { Deferred } from "@rakazo/core/test-async";
 import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -21,20 +22,22 @@ const writeText = vi.hoisted(() => vi.fn(async (_text: string) => undefined));
 vi.mock("../account/ConfirmIdentityDialog", async () => {
   const { useState } = await import("react");
   const { runWithIdentityConfirmation } = await import("@rakazo/contracts");
+  const { deferred } = await import("@rakazo/core/test-async");
   return {
     useIdentityConfirmation: () => {
-      const [settle, setSettle] = useState<((confirmed: boolean) => void) | null>(null);
+      const [asking, setAsking] = useState<Deferred<boolean> | null>(null);
       const done = (confirmed: boolean) => {
-        settle?.(confirmed);
-        setSettle(null);
+        asking?.resolve(confirmed);
+        setAsking(null);
       };
       return {
         withIdentityConfirmation: <T,>(action: () => Promise<T>) =>
-          runWithIdentityConfirmation(
-            action,
-            () => new Promise<boolean>((resolve) => setSettle(() => resolve)),
-          ),
-        identityDialog: settle ? (
+          runWithIdentityConfirmation(action, () => {
+            const answer = deferred<boolean>();
+            setAsking(answer);
+            return answer.promise;
+          }),
+        identityDialog: asking ? (
           <div data-testid="identity-dialog">
             <button type="button" data-testid="identity-confirm" onClick={() => done(true)} />
             <button type="button" data-testid="identity-cancel" onClick={() => done(false)} />

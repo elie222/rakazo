@@ -147,13 +147,10 @@ export async function refuseProviderLoginOverwrite(
   if (isProvider && !fromProvider)
     throw new ClientError(
       "BAD_REQUEST",
-      "Invalid credential destination — this login fills from a credential provider. Change it in its settings.",
+      "This login fills from a credential provider. Change it in its settings.",
     );
   if (!isProvider && fromProvider)
-    throw new ClientError(
-      "BAD_REQUEST",
-      "Invalid credential destination — a credential with this name already exists.",
-    );
+    throw new ClientError("BAD_REQUEST", "A credential with this name already exists.");
 }
 
 /**

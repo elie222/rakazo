@@ -246,6 +246,7 @@ export async function callCredentialProvider(
   };
   if (request.method === "POST") headers["content-type"] = "application/json";
   let status: number | undefined;
+  let outcome: string | undefined;
   try {
     const signal = deadlineSignal(TIMEOUT_MS, options.signal);
     const response = await (options.fetch ?? fetch)(`${pairing.origin}${request.path}`, {
@@ -282,13 +283,15 @@ export async function callCredentialProvider(
     );
   } catch (error) {
     options.signal?.throwIfAborted();
+    // A 200 whose signature, echo or payload fails its checks is no answer.
+    if (status === 200) outcome = "invalid";
     if (error instanceof CredentialProviderError) throw error;
     throw new CredentialProviderError(status === undefined ? "unavailable" : "invalid");
   } finally {
     getLogger().info("credential_provider.request", {
       connectionId: pairing.connectionId,
       path: request.path,
-      outcome: statusClass(status),
+      outcome: outcome ?? statusClass(status),
       ms: Math.round(performance.now() - started),
     });
   }

@@ -556,7 +556,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
                       accessibilityRole="button"
                       dimmed={pending}
                       onPress={() => {
-                        // A provider login opens its own sheet and says where it fills from
+                        // A provider login opens its own sheet and says where it fills from.
                         if (ecp.open(item)) return;
                         setNotice(null);
                         setOpened(item.name);

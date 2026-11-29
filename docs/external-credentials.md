@@ -119,15 +119,16 @@ its computer.
 
 **Make this a login bot** narrows this in one step. It needs the bot's own Private computer, run
 by this server itself (other computer providers follow once deleting a home is proven to leave
-nothing behind there), and a Space nobody else uses, and the bot must be idle. It turns off every tool that runs code, writes
-files or shows a screen (`shell`, `write_file`, `render_plot`, `computer_act`,
-`computer_observe`, `launch_app`, `open_path`, `user_computer_*`, `skill_create`,
-`skill_update`, `add_mcp_server`, `run_subagent`, `generate_image`, `generate_video`),
-destroys the computer, deletes its home, starts it from an empty home and records which computer
-and home it was. If the computer can't start again afterwards, its files are already cleared and
-its tools turned off, and it is not a login bot until this is tried again. A fill is refused once the bot is on another computer, a different set of tools
-is turned off, any of those tools ran on it since, or its home is one saved before it was made a
-login bot (saved before the home was deleted). Make it a login bot again to continue.
+nothing behind there), and a Space nobody else uses, and the bot must be idle. It turns off every
+tool that runs code, writes files or shows a screen (`shell`, `write_file`, `render_plot`,
+`computer_act`, `computer_observe`, `launch_app`, `open_path`, `user_computer_*`,
+`skill_create`, `skill_update`, `add_mcp_server`, `run_subagent`, `generate_image`,
+`generate_video`), destroys the computer, deletes its home, starts it from an empty home and
+records which computer and home it was. If the computer can't start again afterwards, its files
+are already cleared and its tools turned off, and it is not a login bot until this is tried again.
+A fill is refused once the bot is on another computer, a different set of tools is turned off, any
+of those tools ran on it since, or its home is one saved before it was made a login bot (saved
+before the home was deleted). Make it a login bot again to continue.
 
 Turning a tool back on and off again without using it keeps the bot a login bot: the set of
 tools turned off is the same, and none of them ran. A run that used it while it was on ends it.
