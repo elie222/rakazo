@@ -43,6 +43,17 @@ export const CRON_FREQS = [
 ] as const;
 
 export type CronFreq = (typeof CRON_FREQS)[number];
+
+/** How schedule menus name each frequency; a fixed day goes in the label. */
+export const CRON_FREQ_LABELS: Record<CronFreq, string> = {
+  "Every hour": "Every hour",
+  "Every day": "Every day",
+  Weekdays: "Weekdays",
+  "Every week": "Every Monday",
+  "Every month": "Monthly on the 1st",
+  Interval: "Interval",
+  Advanced: "Advanced",
+};
 export type CronUnit = "minutes" | "hours" | "days";
 
 export type CronPreset = {
@@ -63,6 +74,21 @@ export type CronPresetInput = {
 
 export function defaultCronPreset(): CronPreset {
   return { freq: "Every day", n: 3, unit: "minutes", time: "9:00 AM", cron: "" };
+}
+
+export const ROUTINE_SCHEDULE_TIMES = [
+  "6:00 AM",
+  "7:00 AM",
+  "8:00 AM",
+  "9:00 AM",
+  "12:00 PM",
+  "3:00 PM",
+  "6:00 PM",
+  "9:00 PM",
+] as const;
+
+export function routineScheduleUsesTime(frequency: CronFreq): boolean {
+  return frequency !== "Every hour" && frequency !== "Interval" && frequency !== "Advanced";
 }
 
 const INTERVAL_AMOUNTS = [1, 2, 3, 5, 10, 15, 30, 45];

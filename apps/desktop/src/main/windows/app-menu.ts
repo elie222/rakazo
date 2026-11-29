@@ -18,11 +18,16 @@ function checkForUpdatesFromMenu() {
   });
   return menuUpdateCheck;
 }
+/** Only attach a sheet to a window the user can see; a hidden or minimized parent hides the alert. */
+function alertParent() {
+  const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+  return win?.isVisible() && !win.isMinimized() ? win : null;
+}
 async function runMenuUpdateCheck() {
-  const alert = (options: Electron.MessageBoxOptions) =>
-    desktop.mainWindow && !desktop.mainWindow.isDestroyed()
-      ? dialog.showMessageBox(desktop.mainWindow, options)
-      : dialog.showMessageBox(options);
+  const alert = (options: Electron.MessageBoxOptions) => {
+    const parent = alertParent();
+    return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+  };
   let state = await desktop.desktopUpdater.check(true);
   // A found update starts downloading on its own; wait for it so the answer can be "restart".
   if (state.phase === "available" || state.phase === "downloading") {

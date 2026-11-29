@@ -218,7 +218,21 @@ export class FakeComposioClient implements ComposioClient {
   private githubReleases: EmulatedGithubRelease[] = [...DEFAULT_RAKAZO_EMULATED_RELEASES];
   private nextId = 0;
 
-  constructor(private readonly directory: readonly ToolkitDirectoryEntry[] = DEFAULT_DIRECTORY) {}
+  private readonly directory: readonly ToolkitDirectoryEntry[];
+
+  /** `logoFor` answers an app's artwork by its slug in lower case; the others keep none. */
+  constructor(
+    directory: readonly ToolkitDirectoryEntry[] = DEFAULT_DIRECTORY,
+    options: { logoFor?: (slug: string) => string | undefined } = {},
+  ) {
+    const { logoFor } = options;
+    this.directory = logoFor
+      ? directory.map((entry) => ({
+          ...entry,
+          logo: logoFor(entry.slug.toLowerCase()) ?? entry.logo,
+        }))
+      : directory;
+  }
 
   readonly sessions = {
     use: async (sessionId: string): Promise<ComposioSession> => {

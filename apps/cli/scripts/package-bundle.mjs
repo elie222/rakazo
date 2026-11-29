@@ -21,6 +21,10 @@ writeFileSync(
   `${JSON.stringify(manifest, null, 2)}\n`,
 );
 copyFileSync(
+  new URL("../README.md", import.meta.url),
+  new URL("../dist/README.md", import.meta.url),
+);
+copyFileSync(
   new URL("../../../LICENSE", import.meta.url),
   new URL("../dist/LICENSE", import.meta.url),
 );
