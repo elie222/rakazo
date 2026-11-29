@@ -691,6 +691,36 @@ describe("saved logins in a later run", () => {
     }
   });
 
+  it("hides from the run's prompt a value an event field's JSON wrote with non-ASCII escapes", async () => {
+    // Python's json.dumps writes each character outside ASCII as `\uXXXX`. A field of the event
+    // carries the JSON it wrote, and the payload keeps that behind a second layer of escapes.
+    const key = '-----BEGIN FAKE KEY-----\n"AAAlongsecretbody0123456789éł\ud83d\ude42';
+    const field =
+      '{"note": "-----BEGIN FAKE KEY-----\\n\\"AAAlongsecretbody0123456789\\u00e9\\u0142\\ud83d\\ude42"}';
+    const note = routineMcpEventNote({
+      events: [
+        {
+          eventId: "event-1",
+          timestamp: "2026-11-29T09:00:00Z",
+          // As saved: the check did not know this value yet, so the payload still carries it.
+          data: JSON.stringify({ config: field }),
+        },
+      ],
+      gap: false,
+    });
+    const { capturedRequest } = await runAfterFill([], {
+      taskPrompt: `Check the site${note}`,
+      extraCommandSecret: key,
+    });
+
+    const prompt = capturedRequest?.prompt ?? "";
+    expect(prompt).toContain(`Check the site${ROUTINE_MCP_EVENT_NOTE_START}`);
+    expect(prompt).toContain("[redacted]");
+    for (const leaked of ["BEGIN", "FAKE KEY", "AAAlong", "0123456789", "\\u00e9", "\\ud83d"]) {
+      expect(prompt).not.toContain(leaked);
+    }
+  });
+
   it("decrypts no login for a bot without one", async () => {
     const { toolResults, loginLoads } = await runAfterFill(
       [{ name: "shell", args: { command: "read-filled-fields" } }],

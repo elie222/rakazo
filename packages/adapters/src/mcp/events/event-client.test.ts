@@ -253,6 +253,60 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(note).toContain("[redacted]");
   });
 
+  it("hides a value a field's JSON text keeps behind any escape a serializer writes", async () => {
+    // Python's json.dumps writes each character outside ASCII as `\uXXXX`. As written, not even
+    // the long line of the value is in the field, and its short first line would stay readable.
+    const key = '-----BEGIN FAKE KEY-----\n"AAAlongsecretbody0123456789éł\ud83d\ude42';
+    const config =
+      '{"note": "-----BEGIN FAKE KEY-----\\n\\"AAAlongsecretbody0123456789\\u00e9\\u0142\\ud83d\\ude42"}';
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { config } }],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => [key]);
+    const { batch } = mcpWatchOutcome(poll, null, new Date(occurrence.timestamp));
+    if (!batch) throw new Error("expected a batch");
+    const note = routineMcpEventNote(batch);
+
+    // Hidden whole where the field carries it, before the note's cut; the rest reads as written.
+    expect(poll.events[0]?.data).toBe(JSON.stringify({ config: '{"note": "[redacted]"}' }));
+    expect(note).not.toContain("BEGIN");
+    expect(note).not.toContain("AAAlong");
+    expect(note).not.toContain("\\u00e9");
+  });
+
+  it("hides a value a field quotes twice, behind escaped slashes and non-ASCII escapes", async () => {
+    // PHP's json_encode writes `/` as `\/` and each character outside ASCII as `\uXXXX`.
+    const key = "-----BEGIN FAKE KEY-----\nAAAAlong/secretbody0123456789é";
+    const inner = '{"note": "-----BEGIN FAKE KEY-----\\nAAAAlong\\/secretbody0123456789\\u00e9"}';
+    // The field quotes that JSON again. It is ASCII, so every serializer writes it this way.
+    const config = JSON.stringify(inner);
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { config } }],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => [key]);
+    const { batch } = mcpWatchOutcome(poll, null, new Date(occurrence.timestamp));
+    if (!batch) throw new Error("expected a batch");
+
+    expect(poll.events[0]?.data).toBe(
+      JSON.stringify({ config: JSON.stringify('{"note": "[redacted]"}') }),
+    );
+    expect(routineMcpEventNote(batch)).not.toContain("AAAAlong");
+  });
+
   it("rethrows a key-manager outage behind the poll as itself, not an MCP server failure", async () => {
     const timeout = Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
     const reset = Object.assign(new Error("connection reset"), { code: "ECONNRESET" });

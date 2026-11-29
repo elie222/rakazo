@@ -16,7 +16,7 @@ import {
   cancelResponseBody,
   deadlineSignal,
   isConnectionFailure,
-  secretRedactionForms,
+  redactSecretsInJsonEscapes,
   withAbort,
 } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
@@ -204,12 +204,12 @@ export class McpEventClient {
       const result = parsed.data;
       const credentialValues = secrets();
       // Hidden on the event's own fields, before it is serialized and later cut: a value would
-      // otherwise read only in its escaped form, and the cut could split it. Matched as JSON
-      // writes it too, so a value inside a field's own JSON text hides whole, not line by line.
+      // otherwise read only in its escaped form, and the cut could split it. A field can carry
+      // JSON as text, which keeps a value behind JSON escapes, in any spelling the program that
+      // wrote it chose. Read through them, so a value hides whole there, not line by line.
       const values = result.events.length
         ? [...credentialValues, ...(await redactions())]
         : credentialValues;
-      const hidden = secretRedactionForms(values);
       return {
         revision: server.revision,
         cursor: result.cursor ?? null,
@@ -219,7 +219,7 @@ export class McpEventClient {
           eventId,
           timestamp,
           // Keep opaque ids and cursors intact internally. Only redacted data enters the task.
-          data: JSON.stringify(redactConnectorPayload(data, hidden)),
+          data: JSON.stringify(redactConnectorPayload(data, values, redactSecretsInJsonEscapes)),
         })),
       };
     });

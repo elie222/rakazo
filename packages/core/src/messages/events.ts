@@ -722,32 +722,22 @@ export function redactedRanges(value: string, secrets: Iterable<string>): Array<
   return matcherFor(secrets).ranges(value);
 }
 
-export function redactSecrets(value: string, secrets: readonly string[]): string {
+/** `value` with each of its `ranges`, as [start, end) in order, replaced by the marker. */
+export function hideRanges(
+  value: string,
+  ranges: ReadonlyArray<readonly [number, number]>,
+): string {
   let output = "";
   let offset = 0;
-  for (const [start, end] of redactedRanges(value, secrets)) {
+  for (const [start, end] of ranges) {
     output += `${value.slice(offset, start)}${REDACTED_MARKER}`;
     offset = end;
   }
   return output + value.slice(offset);
 }
 
-/**
- * The forms of `secrets` to match where a value sits inside JSON text: each value, and the two
- * forms JSON writes it with, since a field that carries JSON as text keeps a value escaped, and
- * a payload that quotes such a field keeps it escaped twice. Without them a multi-line value
- * matches only line by line, which leaves its short lines readable.
- */
-export function secretRedactionForms(secrets: Iterable<string>): string[] {
-  const forms = new Set<string>();
-  for (const value of secrets) {
-    if (!value) continue;
-    forms.add(value);
-    const escaped = JSON.stringify(value).slice(1, -1);
-    forms.add(escaped);
-    forms.add(JSON.stringify(escaped).slice(1, -1));
-  }
-  return [...forms];
+export function redactSecrets(value: string, secrets: readonly string[]): string {
+  return hideRanges(value, redactedRanges(value, secrets));
 }
 
 /** Redacts `text` as the continuation of `before`, so a value split across the two is hidden too. */
