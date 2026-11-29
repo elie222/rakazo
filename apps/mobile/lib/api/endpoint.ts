@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { isPrivateNetworkHost } from "@rakazo/contracts";
 import { cancelResponseBody, readBoundedJsonResponse, withAbort } from "@rakazo/core";
-import { DEFAULT_API, LOCAL_API } from "./server-config";
+import { allowsDevPlainHttpHost, DEFAULT_API, LOCAL_API } from "./server-config";
 
 export const API_PROBE_TIMEOUT_MS = 8_000;
 export const MAX_API_PROBE_RESPONSE_BYTES = 64 * 1024;
@@ -27,7 +27,11 @@ export function normalizeApiBase(input: string): EndpointResult {
     return { ok: false, error: t`Use an http or https URL` };
   }
   if (!parsed.hostname) return { ok: false, error: t`That URL is missing a host` };
-  if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname)) {
+  if (
+    parsed.protocol === "http:" &&
+    !isPrivateNetworkHost(parsed.hostname) &&
+    !allowsDevPlainHttpHost(parsed.hostname)
+  ) {
     return { ok: false, error: publicHttpMessage() };
   }
   const url = `${parsed.protocol}//${parsed.host}`;
@@ -55,7 +59,11 @@ export function usesCustomApiBase(url: string, fallback = defaultApiBase()) {
 export function apiBaseWarning(url: string): string | null {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname)) {
+    if (
+      parsed.protocol === "http:" &&
+      !isPrivateNetworkHost(parsed.hostname) &&
+      !allowsDevPlainHttpHost(parsed.hostname)
+    ) {
       return publicHttpMessage();
     }
   } catch {

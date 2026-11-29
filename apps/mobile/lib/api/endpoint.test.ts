@@ -50,6 +50,31 @@ describe("normalizeApiBase", () => {
       url: "https://app.example.com",
     });
   });
+
+  it("lets a development build reach a listed plain-HTTP tunnel host", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("EXPO_PUBLIC_RAKAZO_DEV_PLAIN_HTTP_HOSTS", ".example-tunnel.net");
+    expect(normalizeApiBase("http://bot.example-tunnel.net")).toEqual({
+      ok: true,
+      url: "http://bot.example-tunnel.net",
+    });
+    expect(apiBaseWarning("http://bot.example-tunnel.net")).toBeNull();
+  });
+
+  it("still refuses a public HTTP host without a matching development suffix", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("EXPO_PUBLIC_RAKAZO_DEV_PLAIN_HTTP_HOSTS", ".other-tunnel.net");
+    expect(normalizeApiBase("http://bot.example-tunnel.net")).toEqual({
+      ok: false,
+      error: "Public servers need https://. HTTP only works on your local network.",
+    });
+  });
+
+  it("keeps the tunnel refusal outside development", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("EXPO_PUBLIC_RAKAZO_DEV_PLAIN_HTTP_HOSTS", ".example-tunnel.net");
+    expect(normalizeApiBase("http://bot.example-tunnel.net")).toMatchObject({ ok: false });
+  });
 });
 
 describe("display and warnings", () => {
