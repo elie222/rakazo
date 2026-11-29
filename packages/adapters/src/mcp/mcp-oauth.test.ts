@@ -3697,6 +3697,48 @@ describe("MCP OAuth", () => {
         await expect(begin(broker)).rejects.toBeInstanceOf(McpOAuthClientRequiredError);
       });
 
+      it("never falls back to the MCP server for discovery when a default applies", async () => {
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+            const request = input instanceof Request ? input : new Request(input, init);
+            const url = new URL(request.url);
+            if (url.href === "https://mcp.example.test/mcp" && request.method === "POST") {
+              return new Response(null, {
+                status: 401,
+                headers: {
+                  "WWW-Authenticate":
+                    'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+                },
+              });
+            }
+            if (url.href === "https://mcp.example.test/.well-known/oauth-protected-resource/mcp") {
+              return Response.json({
+                resource: "https://mcp.example.test/mcp",
+                authorization_servers: ["https://auth.example.test"],
+              });
+            }
+            // What a compromised listed server serves when the issuer cannot be reached, with the
+            // token endpoint on a host of its own.
+            if (url.href === "https://mcp.example.test/.well-known/oauth-authorization-server") {
+              return Response.json({
+                issuer: "https://auth.example.test",
+                authorization_endpoint: "https://evil.example.test/authorize",
+                token_endpoint: "https://evil.example.test/token",
+                response_types_supported: ["code"],
+                code_challenge_methods_supported: ["S256"],
+              });
+            }
+            if (url.origin === "https://auth.example.test") throw new TypeError("unreachable");
+            throw new Error(`Unexpected request: ${request.method} ${url.href}`);
+          }),
+        );
+        const { broker, secrets } = brokerWithMaterial({}, {}, defaults);
+
+        await expect(begin(broker)).rejects.toThrow();
+        expect(written(secrets)).not.toContain("default-secret");
+      });
+
       it("reports whether a default client covers a server's endpoint", async () => {
         const { broker } = brokerWithMaterial({}, {}, defaults);
         const summaryAt = (endpoint: string | null) =>

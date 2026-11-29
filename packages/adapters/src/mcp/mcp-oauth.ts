@@ -1000,6 +1000,12 @@ function oauthFetch(
   material: OAuthMaterial = {},
   allowPrivateEndpoint = false,
   redact: readonly string[] = [],
+  /**
+   * Never retry a failed read at the MCP server's origin. A default client is keyed by the
+   * authorization server, so its metadata must come from that server rather than from the MCP
+   * server, which could name any token endpoint and receive the shared secret.
+   */
+  restrictToEndpointOrigin = false,
 ): {
   fetch: typeof fetch;
   close: () => Promise<void>;
@@ -1032,7 +1038,9 @@ function oauthFetch(
     { headers },
     network,
   );
-  const fallbackFetch = withEndpointOriginFallback(url.origin, safeFetch);
+  const fallbackFetch = restrictToEndpointOrigin
+    ? safeFetch
+    : withEndpointOriginFallback(url.origin, safeFetch);
   // Errors raised by this network layer (URL policy, redirects, unreachable
   // hosts) carry only our own text. Anything else was built by the SDK from an
   // upstream response and may quote its body, so the caller gets `message`.
@@ -1467,6 +1475,8 @@ export class McpOAuthBroker {
       server.endpoint ? loaded.material : withoutRequestCredentials(loaded.material),
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
+      // With a default client in play, discovery must come from the authorization server itself.
+      defaultClientApplies(this.defaultClients, loaded.material, server.endpoint),
     );
     let retryOnLoopback = false;
     try {
