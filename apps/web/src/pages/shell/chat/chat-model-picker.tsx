@@ -90,8 +90,9 @@ export function ChatModelPicker({
     () => collapseOlderModels(groupModelChoices(visible, ""), value, expanded),
     [visible, value, expanded],
   );
+  // Only the bot settings row gets the connection rail; the message box keeps its short list.
   const connections = sections.flatMap((section) =>
-    section.heading
+    !compact && section.heading
       ? [
           {
             name: section.heading,
@@ -175,9 +176,7 @@ export function ChatModelPicker({
               ? "w-(--anchor-width)"
               : sidePanel
                 ? "w-[min(40rem,calc(100vw-2rem))] flex-col sm:flex-row"
-                : connections.length > 1
-                  ? "w-[min(364px,calc(100vw-2rem))]"
-                  : "w-80"
+                : "w-80"
           } max-h-(--available-height) gap-0 overflow-hidden bg-popover p-0 opacity-100 animate-none! backdrop-filter-none`}
         >
           <Command

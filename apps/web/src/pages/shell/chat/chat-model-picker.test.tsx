@@ -100,6 +100,26 @@ describe("ChatModelPicker", () => {
     expect(work.getAttribute("aria-current")).toBe("true");
   });
 
+  it("keeps the message box picker free of the connection rail", () => {
+    const connection = (name: string) =>
+      choices(3)
+        .slice(1)
+        .map((choice) => ({ ...choice, key: `${name}:${choice.key}`, providerLabel: name }));
+    act(() =>
+      root.render(
+        <ChatModelPicker
+          compact
+          choices={[...connection("Personal"), ...connection("Work")]}
+          value=""
+          onChange={onChange}
+        />,
+      ),
+    );
+    act(() => container.querySelector<HTMLButtonElement>("button")!.click());
+    expect(options().length).toBeGreaterThan(0);
+    expect(document.querySelector('[aria-label="Connections"]')).toBeNull();
+  });
+
   it("lists a short list in the popover without a search box", () => {
     render(choices(9), "");
     expect(container.querySelector("select")).toBeNull();
