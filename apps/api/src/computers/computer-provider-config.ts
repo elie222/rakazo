@@ -1,6 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import type { SandboxProvider, SecretStore } from "@rakazo/adapter-kit";
 import type {
+  ComputerGrant,
+  ComputerSignInClient,
   ResolveHostname,
   SecretCleanup,
   SecretCleanupDeps,
@@ -20,6 +22,7 @@ import {
   grantUsable,
   loadComputerProviderSelection,
   loadAccountComputerSettings as loadSavedAccountComputerSettings,
+  parseStoredComputerSettings,
   readComputerSignInState,
   recordSecretCleanup,
   refreshComputerProvider,
@@ -368,23 +371,24 @@ async function saveAccountConnection(
   const mine = { userId: actor.userId, spaceId: null, kind: COMPUTER_PROVIDER_SECRET_KIND };
   const previous = await loadSavedAccountComputerSettings(deps.prisma, deps.secrets, actor.userId);
   const saved = await next(previous);
-  let replaced: SecretCleanup[] = [];
+  let rows: { id: string; ciphertext: string }[] = [];
   if (!saved) {
     // The account's computers move to the deployment's desktop the next time they start.
-    replaced = await runAsSystem("an account goes back to the deployment's computers", () =>
+    rows = await runAsSystem("an account goes back to the deployment's computers", () =>
       deps.prisma.$transaction(async (tx) => {
         const rows = await tx.secret.findMany({
           where: mine,
           select: { id: true, ciphertext: true },
         });
         await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-        return recordRowCleanups(deps, tx, rows);
+        await recordRowCleanups(deps, tx, rows);
+        return rows;
       }),
     );
   } else {
     const stored = await encrypt(deps, actor, saved);
     try {
-      replaced = await withTransactionRetry(() =>
+      rows = await withTransactionRetry(() =>
         runAsSystem("an account saves computer settings", () =>
           deps.prisma.$transaction(
             async (tx) => {
@@ -397,7 +401,8 @@ async function saveAccountConnection(
                 select: { id: true, ciphertext: true },
               });
               await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-              return recordRowCleanups(deps, tx, rows);
+              await recordRowCleanups(deps, tx, rows);
+              return rows;
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           ),
@@ -408,19 +413,18 @@ async function saveAccountConnection(
       throw error;
     }
   }
+  // Read before their store entries go: the sign-ins in the rows this save removed.
+  const ended = await endedSignIns(deps, rows, saved);
   // A remote secret store keeps every saved value until it is deleted there too.
-  await Promise.all(replaced.map((cleanup) => finishSecretCleanup(deps, cleanup)));
-  // Leaving a signed-in provider ends the sign-in there too. Signing in to it again does not:
-  // the provider may treat both sign-ins as one grant and end the new one with the old.
-  const dropped =
-    previous?.grant && saved?.provider !== previous.provider
-      ? signInClient(deps, previous.provider)
-      : undefined;
-  if (previous?.grant && dropped)
-    await bestEffort(
-      "revoke a replaced computer sign-in",
-      revokeComputerGrant(dropped, previous.grant, AbortSignal.timeout(VERIFY_TIMEOUT_MS)),
-    );
+  await Promise.all(rows.map((row) => finishSecretCleanup(deps, rowSecret(row))));
+  await Promise.all(
+    ended.map(({ client, grant }) =>
+      bestEffort(
+        "revoke a replaced computer sign-in",
+        revokeComputerGrant(client, grant, AbortSignal.timeout(VERIFY_TIMEOUT_MS)),
+      ),
+    ),
+  );
   await refreshComputerProvider(deps.sandbox);
   return view(
     saved?.provider ?? "default",
@@ -440,6 +444,29 @@ function deploymentSecret(ref: string): SecretCleanup {
   };
 }
 
+/**
+ * Leaving a signed-in provider ends the sign-in there too. Signing in to it again does not: the
+ * provider may treat both sign-ins as one grant and end the new one with the old.
+ */
+async function endedSignIns(
+  deps: ComputerProviderConfigDeps,
+  rows: { id: string; ciphertext: string }[],
+  saved: StoredComputerSettings | null,
+) {
+  const ended: { client: ComputerSignInClient; grant: ComputerGrant }[] = [];
+  for (const row of rows) {
+    const plaintext = await bestEffort(
+      "read a replaced computer sign-in",
+      deps.secrets.load(row.ciphertext, row.id),
+    );
+    const removed = plaintext === undefined ? null : parseStoredComputerSettings(plaintext);
+    const client = removed?.grant && signInClient(deps, removed.provider);
+    if (removed?.grant && client && removed.provider !== saved?.provider)
+      ended.push({ client, grant: removed.grant });
+  }
+  return ended;
+}
+
 function rowSecret(row: { id: string; ciphertext: string }): SecretCleanup {
   return { kind: "secret_row", recordId: row.id, ref: row.ciphertext };
 }
@@ -449,10 +476,8 @@ async function recordRowCleanups(
   deps: ComputerProviderConfigDeps,
   tx: Prisma.TransactionClient,
   rows: { id: string; ciphertext: string }[],
-): Promise<SecretCleanup[]> {
-  const cleanups = rows.map(rowSecret);
-  for (const cleanup of cleanups) await recordSecretCleanup(deps, tx, cleanup);
-  return cleanups;
+): Promise<void> {
+  for (const row of rows) await recordSecretCleanup(deps, tx, rowSecret(row));
 }
 
 function deploymentCanChoose(deps: ComputerProviderConfigDeps) {

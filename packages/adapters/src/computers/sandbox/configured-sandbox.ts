@@ -190,6 +190,26 @@ export async function loadComputerOwnerSettings(
     ? loadAccountComputerSettings(prisma, secrets, computer.userId, strict)
     : null;
 }
+/** What the computer's row, or the run that started this sandbox, recorded about its connection. */
+export async function computerCreatedOnOwnConnection(
+  prisma: PrismaClient,
+  computer: Pick<ComputerRef, "botId" | "providerRef">,
+): Promise<boolean | undefined> {
+  return runAsSystem("read which connection a computer was created on", async () => {
+    const row = await prisma.computer.findUnique({
+      where: { homeKey: computer.botId },
+      select: { id: true, providerRef: true, ownConnection: true },
+    });
+    if (!row) return undefined;
+    if (row.providerRef === computer.providerRef) return row.ownConnection;
+    const run = await prisma.computerRun.findFirst({
+      where: { computerId: row.id, providerRef: computer.providerRef },
+      orderBy: { startedAt: "desc" },
+      select: { ownConnection: true },
+    });
+    return run?.ownConnection;
+  });
+}
 export async function refreshComputerProvider(sandbox: SandboxProvider) {
   if (sandbox instanceof ConfiguredSandbox) await sandbox.refresh();
 }
@@ -204,6 +224,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     string,
     { at: number; settings: Promise<StoredComputerSettings | null> }
   >();
+  private readonly createdOnOwn = new Map<string, boolean>();
   private readonly providers = new Map<
     string,
     {
@@ -218,6 +239,13 @@ export class ConfiguredSandbox implements SandboxProvider {
     private readonly load: () => Promise<ComputerProviderSelection>,
     private readonly options: {
       loadOwn?: (homeKey: string) => Promise<StoredComputerSettings | null>;
+      /**
+       * Whether this sandbox was created on its owner's own connection, or `undefined` when no
+       * record says yet. Never changes for a sandbox, so it is kept once known.
+       */
+      createdOnOwnConnection?: (
+        computer: Pick<ComputerRef, "botId" | "providerRef">,
+      ) => Promise<boolean | undefined>;
       onSecretChange?: SecretStore["onChange"];
       createProvider?: (settings: StoredComputerSettings) => Promise<SandboxProvider>;
     } = {},
@@ -326,7 +354,11 @@ export class ConfiguredSandbox implements SandboxProvider {
       : null;
     if (own?.provider === computer.kind) {
       const provider = await this.providerFor(own, computer.botId);
-      if (provider.ownsReference?.(computer) ?? true) return provider;
+      // The deployment may run this provider too: its sandboxes stay on its own connection.
+      const owns = provider.ownsReference
+        ? provider.ownsReference(computer)
+        : ((await this.onOwnConnection(computer)) ?? true);
+      if (owns) return provider;
     }
     await (fresh ? this.reload() : this.current()).catch((error: unknown) => {
       unreadable = error;
@@ -346,6 +378,21 @@ export class ConfiguredSandbox implements SandboxProvider {
     // No connection reaches it any more, so it is gone: Reset and deletion can clear it and the
     // next start provisions where Settings now says.
     throw sandboxNotFoundError("The computer's provider connection is no longer configured");
+  }
+  private async onOwnConnection(
+    computer: Pick<ComputerRef, "kind" | "botId" | "providerRef">,
+  ): Promise<boolean | undefined> {
+    const key = `${computer.kind}:${computer.providerRef}`;
+    const known = this.createdOnOwn.get(key);
+    if (known !== undefined) return known;
+    const owned = await this.options.createdOnOwnConnection?.(computer);
+    if (owned !== undefined) this.rememberOwnConnection(key, owned);
+    return owned;
+  }
+  private rememberOwnConnection(key: string, owned: boolean) {
+    this.createdOnOwn.set(key, owned);
+    if (this.createdOnOwn.size > 1000)
+      this.createdOnOwn.delete(this.createdOnOwn.keys().next().value!);
   }
   private async target(homeKey?: string) {
     const own = homeKey ? await this.ownSettings(homeKey) : null;
@@ -381,8 +428,22 @@ export class ConfiguredSandbox implements SandboxProvider {
     const kind = target.describe().id;
     // A reference from the other provider means nothing to this one.
     const expectedKind = (await target.provisionKind?.(request.botId)) ?? kind;
-    const providerRef = request.providerKind === expectedKind ? request.providerRef : undefined;
+    // A provider that recognises its own sandboxes is trusted to; older rows predate the flag.
+    const created =
+      request.providerKind === expectedKind && request.providerRef && !target.ownsReference
+        ? await this.onOwnConnection({
+            kind: expectedKind,
+            botId: request.botId,
+            providerRef: request.providerRef,
+          })
+        : undefined;
+    // A sandbox on the deployment's connection is unreachable from the owner's, and the reverse.
+    const providerRef =
+      request.providerKind === expectedKind && (created ?? Boolean(own)) === Boolean(own)
+        ? request.providerRef
+        : undefined;
     const ref = await target.provision({ ...request, providerRef }, context);
+    this.rememberOwnConnection(`${ref.kind}:${ref.providerRef}`, Boolean(own));
     return own ? { ...ref, ownConnection: true } : ref;
   }
 

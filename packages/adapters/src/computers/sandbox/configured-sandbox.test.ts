@@ -418,6 +418,46 @@ it("reads settings at most once per window, and again before calling a computer 
   expect(load.mock.calls.length).toBe(reads);
 });
 
+it("keeps the deployment's computers on its connection when the owner connects the same provider", async () => {
+  const deployment = new TestDesktop();
+  const mine = new TestDesktop();
+  /** As the computer rows record it: which sandboxes started on their owner's connection. */
+  const created = new Map<string, boolean>();
+  let own: StoredComputerSettings | null = null;
+  // Sandbox ids alone do not say which account they belong to.
+  const withoutOwnership = (provider: ReturnType<TestDesktop["provider"]>) =>
+    Object.assign(provider, { ownsReference: undefined });
+  const sandbox = new ConfiguredSandbox(
+    new FakeSandboxProvider(),
+    async () => ({ provider: "desktop", settings }),
+    {
+      loadOwn: async () => own,
+      createdOnOwnConnection: async ({ providerRef }) => created.get(providerRef),
+      createProvider: async (chosen) =>
+        withoutOwnership(
+          chosen === own ? mine.provider("sandbox-own") : deployment.provider("sandbox-1"),
+        ),
+    },
+  );
+  await sandbox.refresh();
+  const before = await sandbox.provision({ botId: "home", homePath: "/h" }, ctx);
+  created.set(before.providerRef, false);
+
+  own = { ...settings, values: { ...values, desktopId: "sandbox-own" } };
+  await sandbox.refresh();
+  await sandbox.listFiles(before, "", ctx);
+  expect(deployment.calls).toEqual(["listFiles"]);
+  expect(mine.calls).toEqual([]);
+
+  const after = await sandbox.provision(
+    { botId: "home", homePath: "/h", providerRef: before.providerRef, providerKind: "desktop" },
+    ctx,
+  );
+  expect(after).toMatchObject({ providerRef: "sandbox-own", ownConnection: true });
+  await sandbox.listFiles(after, "", ctx);
+  expect(mine.calls).toEqual(["listFiles"]);
+});
+
 it("refuses a desktop reference belonging to another account connection", async () => {
   const { sandbox, own } = setup({ provider: "default", settings: null });
   own.set("mine", { ...settings, values: { ...values, desktopId: "ecd-own" } });

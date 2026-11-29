@@ -30,6 +30,7 @@ import { computerSignInClient } from "../sign-in/computer-sign-in.js";
 import { computerSignInToken } from "../sign-in/computer-sign-in-token.js";
 import {
   ConfiguredSandbox,
+  computerCreatedOnOwnConnection,
   loadComputerOwnerSettings,
   loadComputerProviderSelection,
 } from "./configured-sandbox.js";
@@ -55,6 +56,7 @@ export async function createRunSandbox(
     {
       onSecretChange: secrets.onChange?.bind(secrets),
       loadOwn: (homeKey) => loadComputerOwnerSettings(prisma, secrets, homeKey, true),
+      createdOnOwnConnection: (computer) => computerCreatedOnOwnConnection(prisma, computer),
       createProvider: (settings) => {
         const descriptor = computerProviderDescriptor(settings.provider);
         const { grant, secretId } = settings;
