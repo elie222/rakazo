@@ -6,6 +6,12 @@ root="$(cd "$(dirname "$0")" && pwd)"
 # so each directory keeps a copy. They have to stay the same file.
 cmp -s "$root/../sandboxes/computer/apt-security.sh" "$root/apt-security.sh"
 cmp -s "$root/../sandboxes/computer/apt-security.sh" "$root/../sandboxes/desktop/apt-security.sh"
+# The version checks compare with dpkg, which macOS and other non-Debian systems lack.
+# CI never skips them, so a runner that lost dpkg fails instead of losing the check.
+if [[ -z "${CI:-}" ]] && ! command -v dpkg >/dev/null; then
+  echo "apt-security smoke: copies match; version checks skipped because dpkg is not installed"
+  exit 0
+fi
 # shellcheck disable=SC1091
 source "$root/../sandboxes/computer/apt-security.sh"
 

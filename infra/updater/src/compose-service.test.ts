@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -233,14 +233,9 @@ describe("the point-in-time recovery sidecar", () => {
     expect(pitr.image).toBe(`rakazo-pitr:${hash.digest("hex").slice(0, 16)}`);
   });
 
-  // The helper compares versions with dpkg, which macOS and other non-Debian systems lack.
-  // CI never skips, so a runner without it fails instead of losing the check.
-  it.skipIf(!process.env.CI && spawnSync("dpkg", ["--version"]).status !== 0)(
-    "runs the apt security helper smoke, including the copy equality check",
-    () => {
-      execFileSync("bash", [path.join(composeDir, "apt-security.smoke.sh")], { stdio: "inherit" });
-    },
-  );
+  it("runs the apt security helper smoke, including the copy equality check", () => {
+    execFileSync("bash", [path.join(composeDir, "apt-security.smoke.sh")], { stdio: "inherit" });
+  });
 
   it("builds on the same pinned Postgres image as the database", () => {
     const dockerfile = readFileSync(path.join(composeDir, "Dockerfile.pitr"), "utf8");
