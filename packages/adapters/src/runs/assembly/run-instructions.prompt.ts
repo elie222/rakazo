@@ -608,3 +608,15 @@ export function runIdentityInstruction(
     instructions ? `Instructions:\n${instructions}` : "Instructions: (none)",
   ].join("\n");
 }
+
+export function peripheralCameraTurnInstruction(
+  tools: readonly { name: string; route?: { connectorId: string; toolName: string } }[],
+) {
+  const camera = tools.find(
+    (tool) =>
+      tool.route?.connectorId === "peripheral-device" &&
+      tool.route.toolName === "self_camera_take_photo",
+  );
+  if (camera)
+    return `当前发话的设备提供 ${camera.name}。用户要求拍照或看眼前的东西时，用它获取本次画面，再按结果回答。`;
+}

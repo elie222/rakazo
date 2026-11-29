@@ -518,6 +518,7 @@ export class PiAgentRuntime implements AgentRuntime {
                       ...usageHooks,
                       prepareContext,
                       onProviderError: (message) => providerFailures.set(message.content, accepted),
+                      peripheralTurn: request.peripheralTurn,
                       onRejectedRequest: (rejection, model) => {
                         accepted = !rejection;
                         if (rejection) {

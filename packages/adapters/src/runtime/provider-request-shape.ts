@@ -321,6 +321,7 @@ export function summarizeProviderRequest(payload: unknown): ProviderRequestShape
 export function withRejectedRequestCapture<O extends SimpleStreamOptions>(
   options: O,
   onRejected: (rejection: RejectedProviderRequest | undefined, model: Model<Api>) => void,
+  onDeviceTools?: (names: string[]) => void,
 ): O {
   let payload: unknown;
   let sent: RejectedProviderRequest["sent"];
@@ -339,6 +340,13 @@ export function withRejectedRequestCapture<O extends SimpleStreamOptions>(
     onPayload: async (body, model) => {
       const replaced = await onPayload?.(body, model);
       payload = replaced ?? body;
+      if (onDeviceTools) {
+        const tools = record(payload)?.tools;
+        const names = Array.isArray(tools)
+          ? tools.flatMap(describeTools).map((tool) => tool.name)
+          : [];
+        onDeviceTools(names.filter((name) => name.startsWith("self_") || name.startsWith("pod_")));
+      }
       return replaced;
     },
     onResponse: async (response, model) => {

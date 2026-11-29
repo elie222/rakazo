@@ -363,6 +363,7 @@ export function observedPiStream(
     recordUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
     /** Provider failures only; excludes context, reservations and usage settlement. */
     onProviderError?: (message: AssistantMessage) => void;
+    peripheralTurn?: boolean;
     onRejectedRequest?: (rejection: RejectedProviderRequest | undefined, model: Model<Api>) => void;
   },
 ) {
@@ -490,6 +491,13 @@ export function observedPiStream(
                 ? { ...historyOptions, fetch: historyOptions?.fetch ?? globalThis.fetch }
                 : historyOptions,
               hooks.onRejectedRequest,
+              hooks.peripheralTurn
+                ? (deviceTools) =>
+                    getLogger().info("peripheral.model_tools", {
+                      runId: attribution.runId,
+                      deviceTools,
+                    })
+                : undefined,
             )
           : historyOptions;
         let upstream: ReturnType<Models["streamSimple"]>;

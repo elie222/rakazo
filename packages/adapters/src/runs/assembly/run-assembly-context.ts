@@ -40,6 +40,7 @@ import type { RunContext, RunState } from "./run-context.js";
 import { restoreTurnCheckpointEffects, seedIntroEffectOccurrences } from "./run-context.js";
 import {
   connectedPluginsInstruction,
+  peripheralCameraTurnInstruction,
   taughtSkillsInstruction,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
@@ -403,6 +404,7 @@ export async function buildTurnPrompt(
     parts.meetingContext,
     routineNote,
     run.trigger === "reaction" && replyContext ? undefined : basePrompt,
+    peripheralCameraTurnInstruction(tools),
     takeoverResume?.promptNote,
     approvalContinuation,
     // A hang-up turn is read, not heard: no spoken-reply constraint.

@@ -177,6 +177,9 @@ function modelTurnRequest(
     verbatimMcpServers,
     threadId: thread.id,
     runId,
+    peripheralTurn: /^(?:pod:|call:[^:]+:)[a-f0-9]{64}\.[a-f0-9]{32}$/.test(
+      sourceMessage?.clientNonce ?? "",
+    ),
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,
     // Runtimes replay the original request because the new prompt only announces the connection.

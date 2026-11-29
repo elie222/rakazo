@@ -721,6 +721,8 @@ export interface AgentRunRequest {
   runId: string;
   routineId?: string | null;
   sourceMessageId?: string | null;
+  /** Record the device tools offered on a Pod voice turn. */
+  peripheralTurn?: boolean;
   prompt: string;
   /**
    * Group threads and shared spaces: the label the model sees on the prompt, the same as on
