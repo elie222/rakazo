@@ -1265,6 +1265,17 @@ describe("a Rakazo bot's export", () => {
     ]);
   });
 
+  it("imports a memory document whatever the case of its .md ending", () => {
+    const memory = [{ path: "Plans.MD", content: "Sow in March.\n" }];
+    const parsed = plan([
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify({ ...exported, memory }))),
+      },
+    ]);
+    expect(parsed.memory.map((item) => item.path)).toEqual(["Plans.MD"]);
+  });
+
   it("never shows a key-shaped routine name, and lists a routine with nothing to do", () => {
     // Built from parts so no scanner mistakes this file for a leak.
     const keyName = ["sk", "-proj-", "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zAb3dE5gH7"].join("");

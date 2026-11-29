@@ -91,7 +91,7 @@ export function parseRakazoBot(exported: RakazoBotImport): AgentImportParse {
     // The bot's own documents are whole, at any size its export holds.
     if (
       path.length > AGENT_IMPORT_MAX_PATH_LENGTH ||
-      !path.endsWith(".md") ||
+      !path.toLowerCase().endsWith(".md") ||
       !isAgentImportPath(path)
     ) {
       skipped.push({ path, reason: "invalid_file" });

@@ -773,6 +773,56 @@ describe("choosing a Rakazo bot's export", () => {
     ),
   ];
 
+  const named = (name: string) =>
+    JSON.stringify({ ...JSON.parse(exported), bot: { ...JSON.parse(exported).bot, name } });
+  const sentKeys = (call: number) =>
+    (importMany.mock.calls[call]![0] as { agents: { importKey: string }[] }).agents.map(
+      (agent) => agent.importKey,
+    );
+
+  it("never takes another export with the same file name, size and date for an imported one", async () => {
+    // A later export of the same bot differs only in what an import leaves on the device.
+    const later = JSON.stringify({ ...JSON.parse(exported), history: [] });
+    await open("Rakazo");
+    await choose(fileOf("export.json", exported), fileOf("other.json", named("Finch")));
+    importMany.mockResolvedValue([{ bot: { id: "a" } }, { bot: { id: "b" } }]);
+    await press("Import 2 bots");
+    await choose(fileOf("export.json", later), fileOf("other.json", named("Finch")));
+    expect(rakazoBoxes()).toHaveLength(1);
+    importMany.mockResolvedValue([{ bot: { id: "c" } }]);
+    await press("Import 1 bot");
+    expect(sentKeys(1)).toHaveLength(1);
+    expect(sentKeys(0)).not.toContain(sentKeys(1)[0]);
+  });
+
+  it("drops a refusal once its bot is created from its review, then finishes", async () => {
+    const made: string[] = [];
+    importPreview.mockResolvedValue({ ...plan, source: "rakazo" });
+    importCreate.mockResolvedValue({ id: "b" });
+    await open("Rakazo", <AgentImportForm onClose={noop} onCreated={(bot) => made.push(bot.id)} />);
+    await choose(
+      fileOf("wren.json", named("Wren")),
+      fileOf("heron.json", named("Heron")),
+      fileOf("finch.json", named("Finch")),
+    );
+    await act(async () => rakazoBoxes()[2]!.click());
+    importMany.mockResolvedValue([
+      { bot: { id: "a" } },
+      { error: "Server text", data: { reason: "instructions_too_long" } },
+    ]);
+    await press("Import 2 bots");
+    expect(container!.textContent).toContain("Its instructions are longer than a bot can have.");
+    await press("Review Heron");
+    await press("Create");
+    expect(container!.textContent).not.toContain(
+      "Its instructions are longer than a bot can have.",
+    );
+    await act(async () => rakazoBoxes()[0]!.click());
+    importMany.mockResolvedValue([{ bot: { id: "c" } }]);
+    await press("Import 1 bot");
+    expect(made).toEqual(["a"]);
+  });
+
   it("lists an export too large to send as refused, and imports the others", async () => {
     await open("Rakazo");
     await choose(exportFile("juniper-export.json"), fileOf("big.json", withJournal(1_100_000)));

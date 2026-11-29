@@ -89,6 +89,20 @@ async function grokExportBots(file: File): Promise<GrokBot[]> {
   return bots;
 }
 
+/** cyrb53: a 53-bit string hash, so another export's text practically never shares a key. */
+function textHash(text: string): number {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
 /**
  * Reads a folder, backup, or agent document on this device, previews what it would import, and
  * holds the choices that preview starts with.
@@ -405,10 +419,14 @@ export function useAgentImportSource() {
     try {
       const bots = await Promise.all(
         chosen.map(async (file): Promise<ExportedBot> => {
-          const id = [file.name, file.size, file.lastModified].join("\n");
+          // A file never read is only told apart by what the browser says about it.
+          let id = [file.name, file.size, file.lastModified].join("\n");
           try {
             if (file.size > archiveBytes) throw new GrokBotExportError("too_large");
-            const exported = readRakazoBotExport(await file.text());
+            const text = await file.text();
+            // Known by its name and whole text, so choosing it again keeps its import key.
+            id = `${file.name}\n${textHash(text)}`;
+            const exported = readRakazoBotExport(text);
             const content = JSON.stringify(exported);
             if (content.length > GROK_BOT_EXPORT_MAX_LENGTH) {
               throw new GrokBotExportError("too_large");

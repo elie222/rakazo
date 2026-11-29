@@ -309,10 +309,12 @@ export function AgentImportForm({
         left &&
         rakazoBots.some((row) => row.id === reviewed)
       ) {
-        setGrokBatch((current) => ({
-          ...current,
-          created: new Map(current.created).set(reviewed, bot),
-        }));
+        setGrokBatch((current) => {
+          // Created now, so whatever kept it out of the batch no longer holds.
+          const reasons = new Map(current.reasons);
+          reasons.delete(reviewed);
+          return { ...current, created: new Map(current.created).set(reviewed, bot), reasons };
+        });
         setPlan(null);
         setCreating(false);
         setBusy(false);
