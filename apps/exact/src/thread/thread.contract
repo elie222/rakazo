@@ -3,7 +3,7 @@ use Reply, Time, Chat, Page from "../shapes.contract"
 use EmptyState from "exact:content"
 use Thread, Live, Kept, ComposerIdentity, KeptFile from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
-use RoundAction, SmallButton from "../ui/buttons.contract"
+use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
 
 // The chat as a route of its own, under the platform's navigation bar (a phone).
@@ -73,13 +73,17 @@ component ThreadPane
   // The picture open full size, and the file being brought onto this device to save or share.
   state viewing = ""
   state viewingName = ""
+  state viewingFile = ""
   state fetchingFile = ""
   state fetchingName = ""
+  // The chat a file was asked for in, so the window's pane hands over none after it moves on.
+  state fetchingChat = ""
+  derive chatKey = `${kind}:${id}`
   mutation fetchedFile as shape KeptFile then handOver
   derive sendError = match sent { case some(r) => r.error, case none => "" }
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive retryError = match retried { case some(r) => r.error, case none => "" }
-  derive fileError = match fetchedFile { case some(r) => r.error, case none => "" }
+  derive fileError = fetchingChat != chatKey ? "" : match fetchedFile { case some(r) => r.error, case none => "" }
   derive shares = page.platform == "ios"
 
   // What the title and bubbles draw, so a renamed or recoloured chat is remembered as it now looks.
@@ -142,22 +146,27 @@ component ThreadPane
   action earlier
     if showingThread and thread.hasOlder and not pending(older)
       send older = loadOlder(kind, id)
-  action viewPicture(src: string, name: string)
+  action viewPicture(src: string, name: string, artifactId: string)
     viewing = src
     viewingName = name
+    viewingFile = artifactId
     showModal("picture-viewer")
+  action closePicture
+    close("picture-viewer")
   action openFile(artifactId: string, name: string)
     if not pending(fetchedFile)
       fetchingFile = artifactId
       fetchingName = name
+      fetchingChat = chatKey
       send fetchedFile = keptFile(kind, id, artifactId, name)
   action handOver
     let path = match fetchedFile { case some(r) => r.path, case none => "" }
     fetchingFile = ""
-    if path != ""
+    if path != "" and fetchingChat == chatKey
       keep(path, fetchingName)
+  // Fetched as a file is, so it is handed over under its own name.
   action keepPicture
-    keep(viewing, viewingName)
+    openFile(viewingFile, viewingName)
   // Saved where the person chooses, or on a phone handed to the share sheet.
   action keep(path: string, name: string)
     if shares
@@ -184,7 +193,7 @@ component ThreadPane
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             answer=answer, toggle=toggleSteps, viewPicture=viewPicture, openFile=openFile, shares=shares,
-            fetchingFile=fetchingFile)
+            filesBusy=pending(fetchedFile), fetchingFile=fetchingFile)
       input id="file-save" display="none"
       dialog id="picture-viewer" aria-label=viewingName padding=0 border="1px solid border" border-radius="radius.sheet"
         background-color="popover" color="popover-foreground" max-width="90vw" max-height="90vh" box-sizing="border-box"
@@ -192,14 +201,9 @@ component ThreadPane
         column gap=8 padding=12 min-width=0
           row align-items="center" gap=8
             text viewingName font-weight=500 line-clamp=1 flex=1 min-width=0
-            button press=keepPicture appearance="none" width="control.sm" height="control.sm" border-radius="radius.full" display="flex"
-              align-items="center" justify-content="center" background-color="transparent" color="muted-foreground"
-              aria-label=(shares ? "Share" : "Download") testId="keep-picture"
-              image (shares ? "symbol:share" : "symbol:download")
-            button commandfor="picture-viewer" command="close" appearance="none" width="control.sm" height="control.sm"
-              border-radius="radius.full" display="flex" align-items="center" justify-content="center"
-              background-color="transparent" color="muted-foreground" aria-label="Close" testId="close-picture"
-              image "symbol:close"
+            IconButton(symbol=(shares ? "symbol:share" : "symbol:download"), label=(shares ? "Share" : "Download"),
+              fill="transparent", press=keepPicture, testId="keep-picture")
+            IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closePicture, testId="close-picture")
           if viewing != ""
             image viewing alt=viewingName max-width="100%" max-height="80vh" object-fit="contain" align-self="center"
               border-radius="radius.card" testId="picture-full"

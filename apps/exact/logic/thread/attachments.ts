@@ -65,25 +65,38 @@ async function keepPicture(
       { ...threadTarget(kind, id), artifactId },
       { timeout: TRANSFER_TIMEOUT_MS },
     );
-    if (generation !== cacheGeneration) return;
     const path = `${PICTURES}/${artifactId}.${EXTENSION[artifact.mimeType] ?? "img"}`;
-    const write = storePicture(storage, path, artifact.contentBase64);
-    writes.add(write);
-    try {
-      await write;
-    } finally {
-      writes.delete(write);
-    }
-    if (generation === cacheGeneration) kept.set(artifactId, path);
+    if (await writeToCache(storage, PICTURES, path, artifact.contentBase64, generation))
+      kept.set(artifactId, path);
   } catch (error) {
     rethrowBake(error);
     // Leave the placeholder visible and retry on the next thread refresh.
   }
 }
 
-async function storePicture(storage: Storage, path: string, base64: string): Promise<void> {
-  await storage.fs.mkdir(PICTURES);
-  await storage.fs.atomicWriteFile(path, toBytes(base64));
+/**
+ * Writes a download unless the cache was emptied since it was asked for, and answers whether it is
+ * still kept. Sign-out waits for each write it lets start, so none lands after the cache is emptied.
+ */
+async function writeToCache(
+  storage: Storage,
+  folder: string,
+  path: string,
+  base64: string,
+  generation: number,
+): Promise<boolean> {
+  if (generation !== cacheGeneration) return false;
+  const write = (async () => {
+    await storage.fs.mkdir(folder);
+    await storage.fs.atomicWriteFile(path, toBytes(base64));
+  })();
+  writes.add(write);
+  try {
+    await write;
+  } finally {
+    writes.delete(write);
+  }
+  return generation === cacheGeneration;
 }
 
 /** Brings a chat's pictures onto this device, where an `image` can show them. */
@@ -121,13 +134,11 @@ export async function forgetPictures(storage: Storage): Promise<void> {
   cacheGeneration += 1;
   kept.clear();
   await Promise.allSettled(writes);
-  try {
-    await emptyFolder(storage, PICTURES);
-    await emptyFolder(storage, FILES);
-  } catch (error) {
-    rethrowBake(error);
-    console.warn("Could not clear cached pictures and files.", error);
-  }
+  const failures = (
+    await Promise.allSettled([emptyFolder(storage, PICTURES), emptyFolder(storage, FILES)])
+  ).flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+  for (const error of failures) rethrowBake(error);
+  if (failures.length > 0) console.warn("Could not clear cached pictures and files.", ...failures);
 }
 
 /** A file's name as a path segment: no folders, and never hidden or empty. */
@@ -139,7 +150,11 @@ function fileName(name: string): string {
   return plain || "File";
 }
 
-/** Brings a chat's file onto this device and answers where it is, to save or share. */
+/**
+ * Brings a chat's file onto this device and answers where it is, to save or share, or "" when the
+ * session ended meanwhile. The server is asked each time, since it decides whether the file is still
+ * the person's to open.
+ */
 export async function keepFile(
   store: Store,
   storage: Storage,
@@ -150,21 +165,16 @@ export async function keepFile(
 ): Promise<string> {
   const folder = `${FILES}/${artifactId}`;
   const path = `${folder}/${fileName(name)}`;
-  try {
-    await storage.fs.stat(path);
-    return path;
-  } catch (error) {
-    rethrowBake(error);
-  }
+  const generation = cacheGeneration;
   const artifact = await rpc(
     store,
     "artifacts/get",
     { ...threadTarget(kind, id), artifactId },
     { timeout: TRANSFER_TIMEOUT_MS },
   );
-  await storage.fs.mkdir(folder);
-  await storage.fs.atomicWriteFile(path, toBytes(artifact.contentBase64));
-  return path;
+  return (await writeToCache(storage, folder, path, artifact.contentBase64, generation))
+    ? path
+    : "";
 }
 
 type PickedFile = { path: string; name: string; type: string };
