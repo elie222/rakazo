@@ -90,14 +90,14 @@ component App
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
   resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
-  mutation spaceChosen as shape Reply refreshes inbox
+  mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation created as shape Created refreshes inbox then afterCreate
   derive pickedChat = chatOf(inbox.chats, picked)
   derive createError = match created { case some(r) => r.error, case none => "" }
   derive createdId = match created { case some(r) => r.id, case none => "" }
 
   // The stream ended: ask for it again, which re-reads the list when it opens.
-  task reconnect when signals.seq > 0 and not signals.connected key=attempt
+  task reconnect when session.signedIn and signals.ended and not pending(signals) key=attempt
     after(2000, again)
   action again
     attempt = attempt + 1
@@ -129,15 +129,17 @@ component App
     nav = push(nav, "/apps")
   action appsDidChange
     appsChanged = appsChanged + 1
-  action create(name: string)
-    if name != "" and not pending(created)
-      send created = createBot(name)
+  action create(name: string, id: string, color: string)
+    if name != "" and id != "" and not pending(created)
+      send created = createBot(name, id, color)
   action afterCreate
     if createError == "" and createdId != "" and top(nav).name == "newBot"
       picked = createdId
       nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
   action chooseSpace(id: string)
     send spaceChosen = chooseSpace(id)
+  action afterChooseSpace
+    again()
 
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"

@@ -9,7 +9,7 @@ import {
 } from "@rakazo/core/live-thread";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
-import { Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
+import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
 import { keepPictures, upload } from "./attachments.ts";
 import { blankRow, missingPictures, rowBlock, threadView } from "./thread-rows.ts";
@@ -99,7 +99,16 @@ export const threadSources: Pick<
       return live(thread);
     }
     // A reconnect may have missed events the server no longer replays, so the snapshot is read again.
-    if (thread.opened) thread.stale = true;
+    if (thread.opened) {
+      thread.stale = true;
+      try {
+        await fresh(store, kind, id, thread);
+      } catch (error) {
+        rethrowBake(error);
+        thread.endStatus = error instanceof ApiError ? error.status : 0;
+        return live(thread);
+      }
+    }
     thread.opened = true;
     thread.connected = true;
     thread.endStatus = 0;

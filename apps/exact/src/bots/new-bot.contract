@@ -1,6 +1,6 @@
 // A sheet that names a new bot and shows the look it will have. The server greets from the bot
 // once it exists, so the chat opens next.
-use BotAvatar from "../shapes.contract"
+use BotLook from "./shapes.contract"
 use Avatar from "../ui/avatar.contract"
 use PrimaryButton from "../ui/buttons.contract"
 use TextField from "../ui/fields.contract"
@@ -20,8 +20,8 @@ component NewBot
   action edit(v: string)
     name = v
   action submit
-    create(name.trim())
-  resource look = newBotLook(opening) as shape BotAvatar else empty()
+    create(name.trim(), look.id, look.color)
+  resource look = newBotLook(opening) as shape BotLook else empty()
   view
     column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="new-bot-form"
       position="absolute" inset=0 width=(sized ? 420 : "100%") height=(sized ? 300 : "100%")
@@ -33,7 +33,7 @@ component NewBot
         text "New bot" role="heading" flex=1 text-align="center" margin-right=66
       scroll id="new-bot-form" flex=1 min-height=0
         column align-items="center" gap=20 padding="28px 24px 24px" box-sizing="border-box"
-          Avatar(avatar=look, initial="", size=96)
+          Avatar(avatar=look.avatar, initial="", size=96)
           column width="100%" gap=8
             TextField(value=name, label="Name", placeholder="Name your Bot", kind="text", align="start", limit=80, focus=true,
               edit=edit, submit=submit, testId="new-bot-name")
@@ -41,5 +41,5 @@ component NewBot
               text error role="alert" color="destructive" font="-exact-subheadline" text-align="center"
                 testId="new-bot-error"
             box height=4 flex-shrink=0
-            PrimaryButton(label=(busy ? "Creating…" : "Create"), enabled=(name.trim() != "" and not busy),
+            PrimaryButton(label=(busy ? "Creating…" : "Create"), enabled=(name.trim() != "" and look.id != "" and not busy),
               press=submit, testId="new-bot-create")

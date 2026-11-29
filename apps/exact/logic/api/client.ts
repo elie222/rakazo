@@ -1,4 +1,5 @@
 import type { RpcInput, RpcOutput, RpcPath } from "@rakazo/contracts";
+import { normalizeServerUrl } from "@rakazo/contracts/network-host";
 import type { Store } from "../../app.contract.d.ts";
 
 /** Names kept in the platform's secret store; each needs a `secret.keep` grant. */
@@ -30,14 +31,7 @@ export function serverBase(store: Store): string {
 
 /** An origin with no path, or "" when the text is not an http(s) address. */
 export function normalizeServer(text: string): string {
-  const trimmed = text.trim();
-  if (!trimmed) return "";
-  const match = /^(https?:\/\/)?([^/\s?#]+)/i.exec(trimmed);
-  if (!match) return "";
-  const host = match[2]!;
-  const local = /^(localhost|127\.|10\.|192\.168\.|\[::1\])/i.test(host);
-  const scheme = match[1]?.toLowerCase() ?? (local ? "http://" : "https://");
-  return `${scheme}${host}`;
+  return normalizeServerUrl(text) ?? "";
 }
 
 export function isUnauthorized(error: unknown): boolean {

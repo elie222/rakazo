@@ -15,5 +15,5 @@ shape Inbox
 // moves when the server says that part of the Space changed.
 shape Signals
   seq: number
-  connected: bool
+  ended: bool
   integrations: number

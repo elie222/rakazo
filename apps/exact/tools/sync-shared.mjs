@@ -6,6 +6,7 @@
 //   avatar-art.js     the still bot avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
 //   app-catalog.js    the app catalog's ordering, state and naming of `@rakazo/core`, with app-catalog.d.ts
 //   thread-cards.js   how `@rakazo/core` reads questions, tool work and failed runs, with thread-cards.d.ts
+//   network-host.js  the server address validation from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
 // Run it with `bun run shared` after a change under packages/contracts or packages/core.
@@ -21,6 +22,7 @@ const declarations = join(out, ".declarations");
 const SCOPE = "rakazo-shared";
 const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
+  "network-host": "contracts/src/clients/network-host",
   "live-thread": "core/src/threads/live-thread",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
@@ -44,6 +46,7 @@ for (const file of globSync("{contracts,core}/src/**/*.d.ts", { cwd: packages })
 /** The ambient module a specifier written in `from` names, or the specifier itself for an installed package. */
 function moduleId(from, specifier) {
   if (specifier === "@rakazo/contracts") return `${SCOPE}/${ENTRIES.contracts}`;
+  if (specifier === "@rakazo/contracts/network-host") return `${SCOPE}/${CODE["network-host"]}`;
   if (!specifier.startsWith(".")) return specifier;
   return `${SCOPE}/${posix.join(posix.dirname(from), specifier).replace(/\.(js|ts)$/, "")}`;
 }

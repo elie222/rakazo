@@ -8,7 +8,7 @@ import {
 } from "@rakazo/core/avatar-art";
 import type { Result } from "../../app.contract.d.ts";
 
-type BotAvatar = Result<"newBotLook">;
+type BotAvatar = Result<"newBotLook">["avatar"];
 
 /** A bot's still avatar: its organic body, its colour, and which ink its eyes take. */
 export function botAvatar(id: string, value: string): BotAvatar {

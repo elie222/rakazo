@@ -15,10 +15,10 @@ type Space = SpaceNavigation["spaces"][number];
  * roster signals; every other field counts the Space change signals of that name, so a screen
  * re-reads on the one it cares about without opening a stream of its own.
  */
-const QUIET = { seq: 0, connected: false, integrations: 0 };
+const QUIET = { seq: 0, integrations: 0 };
 let signals = QUIET;
 
-type SpaceChange = Exclude<keyof typeof QUIET, "seq" | "connected">;
+type SpaceChange = Exclude<keyof typeof QUIET, "seq">;
 
 function isSpaceChange(kind: unknown): kind is SpaceChange {
   return kind === "integrations";
@@ -126,18 +126,24 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
   // The server signals on connect and whenever something a screen reads may have changed. The
   // counts are the only content: each screen re-reads through its own request.
   inboxSignals: ([signedIn, _attempt], store) => {
-    if (!signedIn) return signals;
+    let ended = false;
+    let opening = true;
+    if (!signedIn) return { ...signals, ended };
     return rpcStream(store, "notifications/subscribe", undefined, {
       onEvent: (event) => {
-        if (event.type === "roster")
-          signals = { ...signals, seq: signals.seq + 1, connected: true };
-        else if (isSpaceChange(event.type))
+        if (event.type === "roster") {
+          signals = {
+            seq: signals.seq + 1,
+            integrations: signals.integrations + Number(opening),
+          };
+          opening = false;
+        } else if (isSpaceChange(event.type))
           signals = { ...signals, [event.type]: signals[event.type] + 1 };
       },
       onEnd: () => {
-        signals = { ...signals, connected: false };
+        ended = true;
       },
-      value: () => signals,
+      value: () => ({ ...signals, ended }),
     });
   },
 

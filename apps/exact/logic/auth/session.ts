@@ -1,5 +1,5 @@
 import type { AuthCapabilities } from "@rakazo/contracts";
-import type { Result, Sources, Store } from "../../app.contract.d.ts";
+import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
   auth,
   isUnauthorized,
@@ -7,10 +7,10 @@ import {
   normalizeServer,
   Refusal,
   reply,
+  rethrowBake,
   rpc,
   serverBase,
 } from "../api/client.ts";
-import { forgetApps } from "../apps/apps.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
@@ -38,19 +38,20 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
   return { name: me.name, email: me.email, userId: me.userId };
 }
 
-function forgetSession(store: Store): void {
+async function forgetSession(store: Store, storage: Storage): Promise<void> {
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
   forgetInbox();
-  forgetApps();
   forgetThreads();
+  await forgetPictures(storage);
 }
 
 type SignInBody = { token?: string | null };
 
 async function signInWith(
   store: Store,
+  storage: Storage,
   base: string,
   email: string,
   password: string,
@@ -64,7 +65,7 @@ async function signInWith(
   const header = headers.get("set-auth-token");
   const token = header ? decodeURIComponent(header) : body.token;
   if (!token) throw new Refusal("The server did not start a session.");
-  forgetSession(store);
+  await forgetSession(store, storage);
   store.set(KEPT.server, base);
   store.set(KEPT.token, token);
 }
@@ -74,15 +75,16 @@ export const sessionSources: Pick<
   "session" | "signInOptions" | "signIn" | "signInDemo" | "signOut"
 > = {
   // A kept token is trusted until the server refuses it, so the app opens signed in while offline.
-  session: async (_args, store) => {
+  session: async (_args, store, storage) => {
     if (!store.get(KEPT.token)) return signedOut(store);
     try {
       const { name, email } = await readProfile(store);
       return { signedIn: true, server: serverBase(store), name, email };
     } catch (error) {
+      rethrowBake(error);
       if (!isUnauthorized(error))
         return { signedIn: true, server: serverBase(store), ...keptProfile(store) };
-      forgetSession(store);
+      await forgetSession(store, storage);
       return signedOut(store);
     }
   },
@@ -103,14 +105,14 @@ export const sessionSources: Pick<
     }
   },
 
-  signIn: ([server, email, password], store) =>
+  signIn: ([server, email, password], store, storage) =>
     reply(async () => {
       const base = normalizeServer(server);
       if (!base) throw new Refusal("Enter your server’s address.");
-      await signInWith(store, base, email.trim(), password);
+      await signInWith(store, storage, base, email.trim(), password);
     }),
 
-  signInDemo: ([server], store) =>
+  signInDemo: ([server], store, storage) =>
     reply(async () => {
       const base = normalizeServer(server);
       const { body } = await auth<AuthCapabilities>(
@@ -120,17 +122,16 @@ export const sessionSources: Pick<
         { base, token: null },
       );
       if (!body.demoAccount) throw new Refusal("This server has no demo account.");
-      await signInWith(store, base, body.demoAccount.email, body.demoAccount.password);
+      await signInWith(store, storage, base, body.demoAccount.email, body.demoAccount.password);
     }),
 
   signOut: (_args, store, storage) =>
     reply(async () => {
-      await forgetPictures(storage);
       try {
         await auth(store, "sign-out", { method: "POST", body: {} });
       } catch {
         // Signing out on this device does not wait for a server that cannot be reached.
       }
-      forgetSession(store);
+      await forgetSession(store, storage);
     }),
 };

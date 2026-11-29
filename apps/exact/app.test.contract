@@ -58,6 +58,25 @@ test "a chat shows its messages, and a sent message with its reply"
   expect tree has "message-m4"
   expect tree missing "send-error"
 
+test "a refused send keeps the draft and attachment" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Keep this message"
+  tap "attach-button"
+  pick "attach" "fixtures/note.txt"
+  answer fetch "https://rakazo.test/rpc/artifacts/create" with 413 {"json": {"message": "The file could not be uploaded."}}
+  tap "send"
+  clock data
+  expect text "send-error" == "The file could not be uploaded."
+  expect text "composer" == "Keep this message"
+  expect text "attached-name-0" == "note.txt"
+  expect enabled "send"
+
 test "signing out returns to the sign-in form"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -130,6 +149,24 @@ test "connecting an app opens its sign-in page and shows it connected once that 
   expect text "app-state-c1:notes" == "Connected"
   expect tree missing "app-connect-c1:notes"
   expect tree missing "apps-error"
+
+test "an app sign-in that fails stops checking and shows the refusal"
+  answer fetch "https://rakazo.test/rpc/connections/begin" with 200 {"json": {"connectionId": "n2", "authorizationUrl": "https://sign-in.rakazo.test/notes"}}
+  answer fetch "https://rakazo.test/rpc/connections/complete" with 403 {"json": {"code": "FORBIDDEN", "message": "This connection is unavailable."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "connect-apps"
+  clock settle
+  clock data
+  tap "app-connect-c1:notes"
+  clock data
+  tap "@browser" opened
+  clock data
+  expect text "apps-check-error" == "This connection is unavailable."
+  expect tree missing "app-cancel-c1:notes"
 
 test "disconnecting an app asks first, then lists it as available"
   answer fetch "https://rakazo.test/rpc/connections/revoke" with 200 {"json": {"ok": true}}

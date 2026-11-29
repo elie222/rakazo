@@ -47,8 +47,8 @@ settings: name, instructions, archive and delete.
 
 ## Shared code
 
-The app uses the types of `@rakazo/contracts` and four entries of `@rakazo/core`, so it behaves as
-the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
+The app shares server address validation and types from `@rakazo/contracts` and four entries of
+`@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
 files and failed runs, `avatar-art` draws bot avatars and chat colours, and `app-catalog` orders
 the app catalog and tells what is connected.
 

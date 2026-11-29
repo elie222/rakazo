@@ -6,17 +6,18 @@ shape AppMark
   logo: string
   initial: string
 
-// `removable` says this person may disconnect it: it is theirs, or shared and theirs to manage.
+// `connectionIds` names accounts the person may disconnect.
 shape AppRow
   key: string
   name: string
   logo: string
   initial: string
   connected: bool
-  removable: bool
+  connectionIds: string[]
 
 // `rows` has connected apps first. `marks` are the few connected apps a small stack shows.
 shape Apps
+  spaceId: string
   loaded: bool
   rows: AppRow[]
   marks: AppMark[]
@@ -27,6 +28,8 @@ shape Connecting
   connectionId: string
   url: string
 
-// `status` is "connected", "pending" or "stopped".
+// Only a pending connection is checked again.
 shape AppCheck
+  connectionId: string
   status: string
+  error: string

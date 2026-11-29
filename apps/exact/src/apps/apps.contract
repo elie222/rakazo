@@ -28,39 +28,48 @@ component AppsScreen
   // The app a disconnect is being confirmed for.
   state aimed = ""
   state aimedName = ""
+  state aimedConnections = []
   // The app whose connection is being started, and the connection whose sign-in is open.
   state starting = ""
   state waiting = ""
+  state connectingSpace = ""
+  state aimedSpace = ""
   state checks = 0
+  state checkFailure = ""
   resource apps = apps(signedIn, spaceId) with revision as shape Apps else empty()
   mutation started as shape Connecting refreshes apps then afterStart
   mutation browser as shape BrowserResult then check
   mutation checked as shape AppCheck then afterCheck
   mutation removed as shape Reply refreshes apps then afterRemove
   derive needle = query.trim().toLowerCase()
+  derive currentApps = apps.loaded and apps.spaceId == spaceId
   derive shown = apps.rows.filter(a => needle == "" or a.name.toLowerCase().includes(needle))
   derive connected = shown.filter(a => a.connected)
   derive available = shown.filter(a => not a.connected)
   derive startedUrl = match started { case some(r) => r.url, case none => "" }
   derive startedId = match started { case some(r) => r.connectionId, case none => "" }
   derive checkStatus = match checked { case some(r) => r.status, case none => "" }
+  derive checkedId = match checked { case some(r) => r.connectionId, case none => "" }
+  derive checkedError = match checked { case some(r) => r.error, case none => "" }
   derive failure = match started { case some(r) => r.error, case none => "" }
   derive removeFailure = match removed { case some(r) => r.error, case none => "" }
 
   // A sign-in open in the browser is asked about every two seconds for a minute and a half, as
   // the other clients do. The server's own signal re-reads the list if it finishes later.
-  task waitForSignIn when waiting != "" and not pending(checked) key=checks
+  task waitForSignIn when waiting != "" and connectingSpace == spaceId and not pending(checked) key=checks
     after(2000, check)
 
   action search(v: string)
     query = v
   action connect(key: string)
-    if not pending(started)
+    if currentApps and not pending(started)
       starting = key
       waiting = ""
-      send started = connectApp(key)
+      checkFailure = ""
+      connectingSpace = spaceId
+      send started = connectApp(spaceId, key)
   action afterStart
-    if startedUrl == ""
+    if startedUrl == "" or connectingSpace != spaceId
       starting = ""
       changed()
     else
@@ -68,25 +77,30 @@ component AppsScreen
       checks = 0
       send browser = openBrowser(url=startedUrl)
   action check
-    if waiting != "" and not pending(checked)
-      send checked = checkApp(waiting)
+    if waiting != "" and connectingSpace == spaceId and not pending(checked)
+      send checked = checkApp(connectingSpace, waiting)
   action afterCheck
-    let asked = checks + 1
-    checks = asked
-    if checkStatus != "pending" or asked >= 45
-      waiting = ""
-      starting = ""
-      refresh apps
-      changed()
+    if checkedId == waiting and connectingSpace == spaceId
+      let asked = checks + 1
+      checks = asked
+      if checkStatus != "pending" or asked >= 45
+        checkFailure = checkedError
+        waiting = ""
+        starting = ""
+        refresh apps
+        changed()
   action stopWaiting
     waiting = ""
     starting = ""
-  action ask(key: string, name: string)
+  action ask(key: string, name: string, connectionIds: string[])
     aimed = key
+    aimedSpace = spaceId
     aimedName = name
+    aimedConnections = connectionIds
     showModal("disconnect-app")
   action disconnect
-    send removed = disconnectApp(aimed)
+    if aimedSpace == spaceId
+      send removed = disconnectApp(aimedSpace, aimedConnections)
   action afterRemove
     changed()
   action reload
@@ -110,14 +124,16 @@ component AppsScreen
           margin="12px 20px 8px" flex-shrink=0 testId="apps-search"
       if failure != ""
         Refusal(message=failure, testId="apps-error")
+      if checkFailure != "" and connectingSpace == spaceId
+        Refusal(message=checkFailure, testId="apps-check-error")
       if removeFailure != ""
         Refusal(message=removeFailure, testId="apps-remove-error")
-      if failed(apps) and not apps.loaded
+      if failed(apps) and not currentApps
         column flex=1 min-height=0 align-items="center" justify-content="center"
           EmptyState(symbol="symbol:alert", title="Can’t load apps", message="Check your connection.")
             button press=reload testId="apps-retry"
               text "Try again"
-      else if not apps.loaded
+      else if not currentApps
         column flex=1 min-height=0 align-items="center" justify-content="center"
           progress aria-label="Loading"
       else if apps.rows.length == 0
@@ -136,9 +152,9 @@ component AppsScreen
               row flex-wrap="wrap"
                 for a in connected key=a.key
                   AppTile(app=a, width=tileWidth, note="Connected")
-                    if a.removable
+                    if a.connectionIds.length > 0
                       SmallAction(label=(pending(removed) and aimed == a.key ? "Removing…" : "Disconnect"),
-                        busy=(pending(removed) and aimed == a.key), press=ask(a.key, a.name),
+                        busy=(pending(removed) and aimed == a.key), press=ask(a.key, a.name, a.connectionIds),
                         testId=`app-disconnect-${a.key}`)
             if available.length > 0
               if connected.length > 0

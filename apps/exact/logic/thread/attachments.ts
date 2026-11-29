@@ -21,6 +21,8 @@ const EXTENSION: Record<string, string> = {
 
 /** Pictures this launch has on disk, by artifact; "" for one that could not be read. */
 const kept = new Map<string, string>();
+const writes = new Set<Promise<void>>();
+let cacheGeneration = 0;
 
 /** Where an artifact's picture is, "" when it is not here; `known` says whether it was tried. */
 export function pictureAt(artifactId: string): { src: string; known: boolean } {
@@ -50,6 +52,7 @@ async function keepPicture(
   artifactId: string,
 ): Promise<void> {
   if (kept.has(artifactId)) return;
+  const generation = cacheGeneration;
   try {
     const artifact = await rpc(
       store,
@@ -57,15 +60,26 @@ async function keepPicture(
       { ...threadTarget(kind, id), artifactId },
       { timeout: TRANSFER_TIMEOUT_MS },
     );
+    if (generation !== cacheGeneration) return;
     const path = `${PICTURES}/${artifactId}.${EXTENSION[artifact.mimeType] ?? "img"}`;
-    await storage.fs.mkdir(PICTURES).catch(() => undefined);
-    await storage.fs.atomicWriteFile(path, toBytes(artifact.contentBase64));
-    kept.set(artifactId, path);
+    const write = storePicture(storage, path, artifact.contentBase64);
+    writes.add(write);
+    try {
+      await write;
+    } finally {
+      writes.delete(write);
+    }
+    if (generation === cacheGeneration) kept.set(artifactId, path);
   } catch (error) {
     rethrowBake(error);
     // One picture that cannot be read leaves the others showing, and is not asked for again.
-    kept.set(artifactId, "");
+    if (generation === cacheGeneration) kept.set(artifactId, "");
   }
+}
+
+async function storePicture(storage: Storage, path: string, base64: string): Promise<void> {
+  await storage.fs.mkdir(PICTURES);
+  await storage.fs.atomicWriteFile(path, toBytes(base64));
 }
 
 /** Brings a chat's pictures onto this device, where an `image` can show them. */
@@ -83,8 +97,22 @@ export async function keepPictures(
 }
 
 export async function forgetPictures(storage: Storage): Promise<void> {
+  cacheGeneration += 1;
   kept.clear();
-  await storage.fs.rm(PICTURES).catch(() => undefined);
+  await Promise.allSettled(writes);
+  try {
+    await storage.fs.mkdir(PICTURES);
+    const files = await storage.fs.readdir(PICTURES);
+    const removed = await Promise.allSettled(
+      files.map((file) => storage.fs.rm(`${PICTURES}/${file}`)),
+    );
+    for (const result of removed) {
+      if (result.status === "rejected") throw result.reason;
+    }
+  } catch (error) {
+    rethrowBake(error);
+    console.warn("Could not clear cached pictures.", error);
+  }
 }
 
 type PickedFile = { path: string; name: string; type: string };
