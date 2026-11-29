@@ -34,6 +34,8 @@ export function McpEventFields({
     retry: false,
   });
   const event = events.data?.find((value) => value.name === watch.mcpEventName);
+  const args = watch.args.trim();
+  const showArguments = event && (event.acceptsArguments || (args !== "" && args !== "{}"));
   const argumentHint = event?.requiredArguments.length
     ? t`Required arguments (${event.requiredArguments.join(", ")})`
     : event?.argumentNames.length
@@ -89,7 +91,7 @@ export function McpEventFields({
           {eventStatus ? <FieldDescription role="status">{eventStatus}</FieldDescription> : null}
         </Field>
       ) : null}
-      {event?.acceptsArguments ? (
+      {showArguments ? (
         <Field>
           <FieldLabel htmlFor={`${id}-args`}>{t`Event arguments (JSON)`}</FieldLabel>
           <Textarea
