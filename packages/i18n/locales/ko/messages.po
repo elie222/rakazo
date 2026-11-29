@@ -12394,7 +12394,7 @@ msgstr "이 모델의 컨텍스트 창이 너무 작습니다. 다른 모델을 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "This model's image limit is {limit}. Send fewer images or choose another model."
-msgstr ""
+msgstr "이 모델의 이미지 한도는 {limit}개입니다. 이미지를 줄이거나 다른 모델을 선택하세요."
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This month"

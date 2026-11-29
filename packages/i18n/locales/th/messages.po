@@ -12388,7 +12388,7 @@ msgstr "หน้าต่างบริบทของโมเดลนี้
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "This model's image limit is {limit}. Send fewer images or choose another model."
-msgstr ""
+msgstr "โมเดลนี้รับรูปภาพได้สูงสุด {limit} รูป ส่งรูปภาพให้น้อยลงหรือเลือกโมเดลอื่น"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This month"

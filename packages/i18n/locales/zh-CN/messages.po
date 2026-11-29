@@ -12394,7 +12394,7 @@ msgstr "此模型的上下文窗口太小。请选择其他模型。"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "This model's image limit is {limit}. Send fewer images or choose another model."
-msgstr ""
+msgstr "此模型的图片上限为 {limit} 张。请减少图片数量或选择其他模型。"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This month"

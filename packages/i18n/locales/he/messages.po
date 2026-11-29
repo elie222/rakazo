@@ -12394,7 +12394,7 @@ msgstr "חלון ההקשר של המודל הזה קטן מדי. יש לבחו�
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "This model's image limit is {limit}. Send fewer images or choose another model."
-msgstr ""
+msgstr "מגבלת התמונות של המודל הזה היא {limit}. יש לשלוח פחות תמונות או לבחור מודל אחר."
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This month"

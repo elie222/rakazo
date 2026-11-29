@@ -12394,7 +12394,7 @@ msgstr "La ventana de contexto de este modelo es demasiado pequeña. Elige otro 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "This model's image limit is {limit}. Send fewer images or choose another model."
-msgstr ""
+msgstr "El límite de imágenes de este modelo es {limit}. Envía menos imágenes o elige otro modelo."
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This month"

@@ -12394,7 +12394,7 @@ msgstr "Контекстное окно этой модели слишком м�
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "This model's image limit is {limit}. Send fewer images or choose another model."
-msgstr ""
+msgstr "Лимит изображений для этой модели: {limit}. Отправьте меньше изображений или выберите другую модель."
 
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This month"
