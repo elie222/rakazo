@@ -9,7 +9,7 @@ import { createApp } from "../app.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const webOrigin = "http://127.0.0.1:5173";
-const provider = "http://127.0.0.1:18199";
+const provider = "http://127.0.0.1:8080";
 
 // Raw SQL and real row-level security, which the in-memory tests can't show.
 describe.skipIf(!databaseUrl)("credential providers on PostgreSQL", () => {
@@ -104,6 +104,19 @@ describe.skipIf(!databaseUrl)("credential providers on PostgreSQL", () => {
       json: { connections: unknown[] };
     };
     expect(status.json.connections).toHaveLength(2);
+  });
+
+  it("disconnects a provider, clearing its logins from the person's vaults", async () => {
+    const cookie = await signedIn();
+    const connected = (await (await connect(cookie, "Home")).json()) as { json: { id: string } };
+    const response = await rpc(cookie, "credentialProviders/disconnect", {
+      connectionId: connected.json.id,
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const status = (await (await rpc(cookie, "credentialProviders/status")).json()) as {
+      json: { connections: unknown[] };
+    };
+    expect(status.json.connections).toEqual([]);
   });
 
   it("keeps each person's providers to themselves", async () => {
