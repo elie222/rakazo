@@ -57,6 +57,8 @@ import {
 } from "./extra-displays.js";
 
 export interface LinuxDesktopHost {
+  /** /proc/meminfo describes the guest VM running the browser. */
+  browserVmMemory?: boolean;
   environment(computer: ComputerRef, context: AdapterContext): Promise<DesktopEnvironment>;
   run(
     computer: ComputerRef,
@@ -298,6 +300,9 @@ export class LinuxDesktop {
           // Uploads are confined to the bot's home, which is the workspace here.
           `HOME=${shellQuote(env.workspaceDir)}`,
           "RAKAZO_BROWSER_ARGS_STDIN=1",
+          ...(request.command !== "purchase_check" && this.host.browserVmMemory
+            ? ["RAKAZO_BROWSER_VM_MEMORY=1"]
+            : []),
           "/usr/local/bin/rakazo-page-browser",
           request.command,
         ].join(" "),
