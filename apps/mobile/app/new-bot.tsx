@@ -45,7 +45,7 @@ export default function NewBot() {
   const avatarSet = currentSet ?? resolveBotAvatarSet(params.avatarSet);
   const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
   const spaces = spacesRead.data?.spaces ?? NO_SPACES;
-  const spacesReady = !spacesRead.isLoading;
+  const spacesReady = spacesRead.data !== undefined;
   const [spaceId, setSpaceId] = useState(() => params.spaceId ?? selectedSpaceId() ?? undefined);
   useEffect(() => {
     const available = spacesRead.data?.spaces ?? [];
@@ -123,7 +123,7 @@ export default function NewBot() {
 
   useEffect(() => {
     // Wait for the space list to reconcile the selection, so the check targets the form's space.
-    if (spacesRead.isLoading) return;
+    if (!spacesRead.data) return;
     if (spaces.length > 0 && !spaces.some((space) => space.id === spaceId)) return;
     let cancelled = false;
     // A first bot needs a model; ask before the form is filled in rather than after.
@@ -134,7 +134,7 @@ export default function NewBot() {
     return () => {
       cancelled = true;
     };
-  }, [spaceId, spaces, spacesRead.isLoading, router]);
+  }, [spaceId, spaces, spacesRead.data, router]);
 
   // Android's Back would close the screen mid-create, like the Cancel it replaces.
   useEffect(() => {
