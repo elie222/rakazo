@@ -54,7 +54,13 @@ describe("media model choices", () => {
       connectionLabel: "Work",
     });
     expect(view.image.options.some((option) => option.credentialId === "older")).toBe(true);
-    expect(view.video).toEqual({ options: [], selected: null });
+    expect(view.video).toEqual({
+      options: [],
+      selected: null,
+      pinned: false,
+      primary: null,
+      backups: [],
+    });
   });
 
   it("shows the chosen model as the one bots use and clears the pin when reset to match bot model", async () => {
@@ -66,6 +72,15 @@ describe("media model choices", () => {
     expect(view.image.selected).toEqual({ credentialId: "key", modelId: "gpt-image-1-mini" });
     expect(view.image.pinned).toBe(true);
     expect(view.image.options.map((option) => option.label)).toContain("GPT Image 1 Mini");
+
+    await setMediaModel(db, target, "image", {
+      primary: null,
+      backups: [{ credentialId: "key", modelId: "gpt-image-1-mini" }],
+    });
+    expect(updateModelRole).toHaveBeenCalledWith(db, target, "image", {
+      primary: null,
+      backups: [{ provider: "openai", modelId: "gpt-image-1-mini", credentialId: "key" }],
+    });
 
     await setMediaModel(db, target, "image", null);
     expect(updateModelRole).toHaveBeenCalledWith(db, target, "image", {

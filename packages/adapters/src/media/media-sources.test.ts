@@ -15,7 +15,7 @@ type Connection = { id: string; provider: string };
 /** `connections` are newest first, as the lookup orders them. */
 function deps(
   connections: Connection | Connection[] | null,
-  chosen: Array<{ role: string; credentialId: string; modelId: string }> = [],
+  chosen: Array<{ role: string; credentialId: string; modelId: string; position?: number }> = [],
 ): MediaSourceDeps {
   const list = connections === null ? [] : [connections].flat();
   return {
@@ -34,7 +34,7 @@ function deps(
             .filter((row) => row.role === where.role)
             .map((row) => ({
               ...row,
-              position: 0,
+              position: row.position ?? 0,
               provider: list.find((item) => item.id === row.credentialId)?.provider ?? "openai",
               thinkingLevel: null,
               creditOfferingId: null,
@@ -241,13 +241,57 @@ describe("run media sources", () => {
       provider: "openai-codex",
     });
 
-    // An explicit pinned image choice still overrides the run's model provider.
+    // When primary is unset (Same as bot's model) and fallbacks are saved, the bot's own
+    // image-capable provider runs first, while a non-image bot uses the ordered fallbacks.
+    const withFallbacks = deps(
+      [
+        { id: "xai-newer", provider: "xai" },
+        { id: "codex-older", provider: "openai-codex" },
+      ],
+      [{ role: "image", position: 1, credentialId: "codex-older", modelId: "gpt-6.1-sol" }],
+    );
+    withFallbacks.secretStore.load = both.secretStore.load;
+    expect(
+      await settle(
+        (
+          await resolveRunMediaSources(withFallbacks, scope, {
+            credentialId: "xai-newer",
+            provider: "xai",
+          })
+        ).image,
+      ),
+    ).toEqual({
+      record: { kind: "connection", connectionId: "xai-newer", model: "grok-imagine-image-2.0" },
+      provider: "xai",
+    });
+    expect(
+      await settle(
+        (
+          await resolveRunMediaSources(withFallbacks, scope, {
+            credentialId: "anthropic-cred",
+            provider: "anthropic",
+          })
+        ).image,
+      ),
+    ).toEqual({
+      record: { kind: "connection", connectionId: "codex-older", model: "gpt-6.1-sol" },
+      provider: "openai-codex",
+    });
+
+    // An explicit pinned primary choice (position 0) overrides the run's model provider.
     const pinned = deps(
       [
         { id: "xai-newer", provider: "xai" },
         { id: "codex-older", provider: "openai-codex" },
       ],
-      [{ role: "image", credentialId: "xai-newer", modelId: "grok-imagine-image-2.0" }],
+      [
+        {
+          role: "image",
+          position: 0,
+          credentialId: "xai-newer",
+          modelId: "grok-imagine-image-2.0",
+        },
+      ],
     );
     pinned.secretStore.load = both.secretStore.load;
     expect(
@@ -262,6 +306,73 @@ describe("run media sources", () => {
     ).toEqual({
       record: { kind: "connection", connectionId: "xai-newer", model: "grok-imagine-image-2.0" },
       provider: "xai",
+    });
+
+    // When a saved fallback is on the bot's own connection, its chosen model is kept.
+    const sameConnection = deps(
+      [{ id: "openai-conn", provider: "openai" }],
+      [{ role: "image", position: 1, credentialId: "openai-conn", modelId: "gpt-image-1-mini" }],
+    );
+    expect(
+      await settle(
+        (
+          await resolveRunMediaSources(sameConnection, scope, {
+            credentialId: "openai-conn",
+            provider: "openai",
+          })
+        ).image,
+      ),
+    ).toEqual({
+      record: { kind: "connection", connectionId: "openai-conn", model: "gpt-image-1-mini" },
+      provider: "openai",
+    });
+
+    // When fallback #1's credential needs reconnect, resolution advances to fallback #2.
+    const fallbackChain = deps(
+      [
+        { id: "xai-broken", provider: "xai" },
+        { id: "openai-ok", provider: "openai" },
+      ],
+      [
+        {
+          role: "image",
+          position: 1,
+          credentialId: "xai-broken",
+          modelId: "grok-imagine-image-2.0",
+        },
+        { role: "image", position: 2, credentialId: "openai-ok", modelId: "gpt-image-1-mini" },
+      ],
+    );
+    fallbackChain.prisma.userModelCredential.findFirst = vi.fn(
+      async ({ where }: { where: { id?: string } }) => ({
+        id: where.id ?? "xai-broken",
+        provider: where.id === "openai-ok" ? "openai" : "xai",
+        secretId: where.id === "openai-ok" ? "secret-ok" : "secret-broken",
+      }),
+    ) as unknown as MediaSourceDeps["prisma"]["userModelCredential"]["findFirst"];
+    fallbackChain.prisma.secret.findFirst = vi.fn(
+      async ({ where }: { where: { id?: string } }) => ({
+        id: where.id ?? "secret-broken",
+        ciphertext: where.id === "secret-ok" ? "ok" : "broken",
+      }),
+    ) as unknown as MediaSourceDeps["prisma"]["secret"]["findFirst"];
+    fallbackChain.secretStore.load = vi.fn(async (ciphertext: string) =>
+      ciphertext === "ok"
+        ? serializeModelSecret({ kind: "api_key", key: "fake-key" })
+        : serializeModelSecret({ kind: "oauth", reconnectRequired: true }),
+    );
+    expect(
+      await settle(
+        (
+          await resolveRunMediaSources(fallbackChain, scope, {
+            credentialId: "anthropic-cred",
+            provider: "anthropic",
+          })
+        ).image,
+      ),
+    ).toEqual({
+      record: { kind: "connection", connectionId: "openai-ok", model: "gpt-image-1-mini" },
+      provider: "openai",
     });
   });
 

@@ -26,8 +26,12 @@ export type MediaModelOption = z.infer<typeof MediaModelOptionSchema>;
 export const MediaModelRoleViewSchema = z.object({
   options: z.array(MediaModelOptionSchema),
   selected: MediaModelChoiceSchema.nullable(),
-  /** True when the member explicitly pinned a model; false when bots match their own provider first. */
+  /** True when the member explicitly pinned a primary model; false when bots match their own provider first. */
   pinned: z.boolean().optional(),
+  /** Explicit first-choice model; null means each bot uses its own provider first. */
+  primary: MediaModelChoiceSchema.nullable().optional(),
+  /** Ordered fallback models tried when the first choice (or bot's own provider) cannot make this media. */
+  backups: z.array(MediaModelChoiceSchema).optional(),
 });
 export type MediaModelRoleView = z.infer<typeof MediaModelRoleViewSchema>;
 

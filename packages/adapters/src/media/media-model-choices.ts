@@ -3,6 +3,8 @@ import type {
   MediaModelRole,
   MediaModelRoleView,
   MediaModelsView,
+  ModelRoleChoice,
+  ModelRoleSettings,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { ModelRoleTarget, PrismaClient } from "@rakazo/db";
@@ -50,12 +52,17 @@ async function offeredModels(
   };
 }
 
+function sameMediaChoice(a: MediaModelChoice, b: MediaModelChoice): boolean {
+  return a.credentialId === b.credentialId && a.modelId === b.modelId;
+}
+
 async function roleView(
   role: MediaModelRole,
   connections: MediaConnection[],
-  chosen: { credentialId?: string; modelId: string } | null,
+  stored: ModelRoleSettings,
 ): Promise<MediaModelRoleView> {
-  const offering = connections.filter((connection) => connection.media[ROLE_KIND[role]]);
+  const kind = ROLE_KIND[role];
+  const offering = connections.filter((connection) => connection.media[kind]);
   const lists = await Promise.all(
     offering.map(async (connection) => ({
       connection,
@@ -71,27 +78,35 @@ async function roleView(
       connectionLabel: connection.label,
     })),
   );
-  const pinned = Boolean(
-    chosen &&
-      connections.some((item) => item.id === chosen.credentialId && item.media[ROLE_KIND[role]]),
-  );
-  const choice = mediaChoice(role, connections, chosen);
-  if (!choice) return { options, selected: null };
+  const byId = new Map(offering.map((connection) => [connection.id, connection]));
+  const primary: MediaModelChoice | null =
+    stored.primary?.credentialId && byId.has(stored.primary.credentialId)
+      ? { credentialId: stored.primary.credentialId, modelId: stored.primary.modelId }
+      : null;
+  const backups: MediaModelChoice[] = [];
+  for (const item of stored.backups) {
+    if (!item.credentialId || !byId.has(item.credentialId)) continue;
+    const entry = { credentialId: item.credentialId, modelId: item.modelId };
+    if (primary && sameMediaChoice(primary, entry)) continue;
+    if (backups.some((existing) => sameMediaChoice(existing, entry))) continue;
+    backups.push(entry);
+  }
+  // Any saved model a catalog no longer lists stays visible in Settings.
+  for (const entry of [...(primary ? [primary] : []), ...backups]) {
+    if (!options.some((option) => sameMediaChoice(option, entry))) {
+      const connection = byId.get(entry.credentialId)!;
+      options.unshift({
+        ...entry,
+        label: entry.modelId,
+        provider: connection.provider,
+        connectionLabel: connection.label,
+      });
+    }
+  }
+  const choice = mediaChoice(role, connections, { primary, backups });
+  if (!choice) return { options, selected: null, pinned: false, primary: null, backups: [] };
   const selected = { credentialId: choice.connection.id, modelId: choice.model };
-  // A chosen model a catalog no longer lists stays visible as what bots still use.
-  if (
-    !options.some(
-      (option) =>
-        option.credentialId === selected.credentialId && option.modelId === selected.modelId,
-    )
-  )
-    options.unshift({
-      ...selected,
-      label: selected.modelId,
-      provider: choice.connection.provider,
-      connectionLabel: choice.connection.label,
-    });
-  return { options, selected, pinned };
+  return { options, selected, pinned: primary !== null, primary, backups };
 }
 
 /** The image and video models the member's own connections offer, and the ones bots use. */
@@ -105,29 +120,23 @@ export async function mediaModelsView(
     getModelRole(prisma, target, "video"),
   ]);
   const [imageView, videoView] = await Promise.all([
-    roleView("image", connections, image.primary),
-    roleView("video", connections, video.primary),
+    roleView("image", connections, image),
+    roleView("video", connections, video),
   ]);
   return { image: imageView, video: videoView };
 }
 
-/**
- * Saves or clears the member's pinned model for one kind of media. Passing `null` clears the pin
- * so bots match their own model provider when supported, else fall back to the newest connection.
- */
-export async function setMediaModel(
-  prisma: PrismaClient,
-  target: { userId: string; spaceId: string; scope?: ModelRoleTarget["scope"] },
+export type MediaModelUpdate =
+  | MediaModelChoice
+  | null
+  | { primary?: MediaModelChoice | null; backups?: readonly MediaModelChoice[] };
+
+async function validateMediaChoice(
   role: MediaModelRole,
-  choice: MediaModelChoice | null,
-): Promise<void> {
-  if (!choice) {
-    await updateModelRole(prisma, target, role, { primary: null, backups: [] });
-    return;
-  }
-  const connection = (await mediaConnections(prisma, target.userId)).find(
-    (item) => item.id === choice.credentialId,
-  );
+  connections: MediaConnection[],
+  choice: MediaModelChoice,
+): Promise<ModelRoleChoice> {
+  const connection = connections.find((item) => item.id === choice.credentialId);
   if (!connection?.media[ROLE_KIND[role]]) throw new MediaModelUnavailableError();
   const { models, listed } = await offeredModels(role, connection);
   // While the catalog is unreadable, a pick from an earlier list is kept rather than refused.
@@ -135,12 +144,43 @@ export async function setMediaModel(
     listed ? !models.some((model) => model.id === choice.modelId) : !isMediaModelId(choice.modelId)
   )
     throw new MediaModelUnavailableError();
-  await updateModelRole(prisma, target, role, {
-    primary: {
-      provider: connection.provider,
-      modelId: choice.modelId,
-      credentialId: connection.id,
-    },
-    backups: [],
-  });
+  return {
+    provider: connection.provider,
+    modelId: choice.modelId,
+    credentialId: connection.id,
+  };
+}
+
+/**
+ * Saves the member's primary and/or ordered fallback models for one kind of media.
+ * Passing `null` clears the pinned primary while leaving no fallbacks; passing a patch updates
+ * only the provided fields (`primary: null` lets bots match their own provider first).
+ */
+export async function setMediaModel(
+  prisma: PrismaClient,
+  target: { userId: string; spaceId: string; scope?: ModelRoleTarget["scope"] },
+  role: MediaModelRole,
+  update: MediaModelUpdate,
+): Promise<void> {
+  if (update === null) {
+    await updateModelRole(prisma, target, role, { primary: null, backups: [] });
+    return;
+  }
+  const connections = await mediaConnections(prisma, target.userId);
+  if ("credentialId" in update) {
+    const primary = await validateMediaChoice(role, connections, update);
+    await updateModelRole(prisma, target, role, { primary, backups: [] });
+    return;
+  }
+  const patch: Partial<ModelRoleSettings> = {};
+  if (update.primary !== undefined) {
+    patch.primary =
+      update.primary === null ? null : await validateMediaChoice(role, connections, update.primary);
+  }
+  if (update.backups !== undefined) {
+    patch.backups = await Promise.all(
+      update.backups.map((entry) => validateMediaChoice(role, connections, entry)),
+    );
+  }
+  await updateModelRole(prisma, target, role, patch);
 }

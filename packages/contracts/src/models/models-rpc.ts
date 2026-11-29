@@ -8,8 +8,13 @@ import {
 import { Id, ThinkingLevelSchema } from "../ids.js";
 import { SettingsScopeSchema, settingsScopeInput } from "../settings-scope.js";
 import { DeploymentModelSettingsSchema, DeploymentModelUpdateSchema } from "./deployment-model.js";
-import { MediaModelRoleSchema, MediaModelsViewSchema } from "./media-models.js";
 import {
+  MediaModelChoiceSchema,
+  MediaModelRoleSchema,
+  MediaModelsViewSchema,
+} from "./media-models.js";
+import {
+  MAX_MODEL_BACKUPS,
   ModelApiProtocolSchema,
   ModelCatalogEntrySchema,
   ModelConnectInputSchema,
@@ -94,6 +99,8 @@ export const modelsRpc = {
             role: MediaModelRoleSchema,
             credentialId: Id.optional(),
             modelId: z.string().min(1).max(200).optional(),
+            primary: MediaModelChoiceSchema.nullable().optional(),
+            backups: z.array(MediaModelChoiceSchema).max(MAX_MODEL_BACKUPS).optional(),
             expectedUserId: Id.optional(),
             scope: SettingsScopeSchema.optional(),
           })

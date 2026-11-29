@@ -135,29 +135,77 @@ export async function mediaConnections(
 }
 export type MediaConnection = Awaited<ReturnType<typeof mediaConnections>>[number];
 
+type MediaSavedChoice = { credentialId?: string; modelId: string };
+type MediaRoleSelection =
+  | MediaSavedChoice
+  | { primary: MediaSavedChoice | null; backups?: readonly MediaSavedChoice[] }
+  | null;
+
 /**
- * The connection and model a kind of media runs on: the member's explicit choice while its
- * connection remains and makes that media, otherwise the run's own model connection/provider
- * when it makes that media, otherwise the newest connection that does, with its default.
+ * Ordered connections and models a kind of media tries:
+ * - When a primary model is explicitly chosen: primary, then fallbacks in order, then the run's
+ *   own provider, then the newest remaining connections.
+ * - When primary is unset (Same as bot's model): the run's own model connection/provider first
+ *   when it makes that media, then fallbacks in order, then the newest remaining connections.
  */
-export function mediaChoice(
+export function mediaChoices(
   role: MediaModelRole,
   connections: MediaConnection[],
-  chosen: { credentialId?: string; modelId: string } | null,
+  chosen: MediaRoleSelection,
   preferred?: { credentialId?: string; provider?: string },
-): { connection: MediaConnection; model: string } | undefined {
+): Array<{ connection: MediaConnection; model: string }> {
   const kind = ROLE_KIND[role];
-  const pinned = connections.find((item) => item.id === chosen?.credentialId);
-  if (chosen && pinned?.media[kind]) return { connection: pinned, model: chosen.modelId };
+  const primary = chosen && "primary" in chosen ? chosen.primary : chosen;
+  const backups = chosen && "primary" in chosen ? (chosen.backups ?? []) : [];
+  const results: Array<{ connection: MediaConnection; model: string }> = [];
+  const seen = new Set<string>();
+  const push = (connection: MediaConnection | undefined, model: string | undefined) => {
+    if (!connection?.media[kind] || !model) return;
+    const key = `${connection.id}:${model}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({ connection, model });
+  };
+  const saved = (choice: MediaSavedChoice | null | undefined) => {
+    if (!choice?.credentialId) return;
+    const connection = connections.find(
+      (item) => item.id === choice.credentialId && item.media[kind],
+    );
+    push(connection, choice.modelId);
+  };
   const matched =
     (preferred?.credentialId
       ? connections.find((item) => item.id === preferred.credentialId && item.media[kind])
       : undefined) ??
     (preferred?.provider
       ? connections.find((item) => item.provider === preferred.provider && item.media[kind])
-      : undefined) ??
-    connections.find((item) => item.media[kind]);
-  return matched && { connection: matched, model: matched.media[kind]!.defaultModel.id };
+      : undefined);
+
+  if (primary) {
+    saved(primary);
+    for (const backup of backups) saved(backup);
+    if (matched) push(matched, matched.media[kind]!.defaultModel.id);
+  } else {
+    if (matched) {
+      const sameConnectionBackup = backups.find((item) => item.credentialId === matched.id);
+      push(matched, sameConnectionBackup?.modelId ?? matched.media[kind]!.defaultModel.id);
+    }
+    for (const backup of backups) saved(backup);
+  }
+  for (const connection of connections) {
+    if (connection.media[kind]) push(connection, connection.media[kind]!.defaultModel.id);
+  }
+  return results;
+}
+
+/** First candidate connection and model for a kind of media. */
+export function mediaChoice(
+  role: MediaModelRole,
+  connections: MediaConnection[],
+  chosen: MediaRoleSelection,
+  preferred?: { credentialId?: string; provider?: string },
+): { connection: MediaConnection; model: string } | undefined {
+  return mediaChoices(role, connections, chosen, preferred)[0];
 }
 
 /** A transient OAuth refresh failure; must not silently fall back to the billed hosted provider. */
@@ -272,26 +320,32 @@ export async function resolveRunMediaSources(
   ): MediaSource | undefined => {
     const kind = ROLE_KIND[role];
     const fallback = hosted?.capabilities[kind] ? { record: HOSTED, provider: hosted } : undefined;
-    const choice = mediaChoice(role, connections, chosen?.primary ?? null, preferred);
-    if (!choice) return fallback && (() => Promise.resolve(fallback));
-    const { connection, model } = choice;
-    let own: Promise<MediaGenerationProvider | undefined> | undefined;
+    const candidates = mediaChoices(role, connections, chosen, preferred);
+    if (!candidates.length) return fallback && (() => Promise.resolve(fallback));
+    let resolved: Promise<ResolvedMediaSource | undefined> | undefined;
     return async () => {
       // A failed key lookup is not kept, so a later call in the same turn tries it again.
-      own ??= connectionProvider(
-        deps,
-        scope,
-        connection.id,
-        role === "image" ? { imageModel: model } : { videoModel: model },
-      ).catch((error: unknown) => {
-        own = undefined;
+      resolved ??= (async () => {
+        for (const { connection, model } of candidates) {
+          const provider = await connectionProvider(
+            deps,
+            scope,
+            connection.id,
+            role === "image" ? { imageModel: model } : { videoModel: model },
+          );
+          if (provider) {
+            return {
+              record: { kind: "connection" as const, connectionId: connection.id, model },
+              provider,
+            };
+          }
+        }
+        return fallback;
+      })().catch((error: unknown) => {
+        resolved = undefined;
         throw error;
       });
-      const provider = await own;
-      // A connection removed or left unreadable since leaves the media to the deployment.
-      return provider
-        ? { record: { kind: "connection", connectionId: connection.id, model }, provider }
-        : fallback;
+      return resolved;
     };
   };
   return { image: source("image", image), video: source("video", video) };
