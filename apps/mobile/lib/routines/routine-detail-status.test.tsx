@@ -11,7 +11,6 @@ const state = vi.hoisted(() => ({
   useBotRoutines: vi.fn(),
   saveBotRoutine: vi.fn(),
   removeBotRoutine: vi.fn(),
-  rpc: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
   blur: undefined as (() => void) | undefined,
@@ -31,14 +30,9 @@ vi.mock("./routine-store", () => ({
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../api/api", () => ({
-  rpc: state.rpc,
+  rpc: vi.fn(),
   currentApiBase: () => "http://api.test",
   selectedSpaceId: () => "space-1",
-  captureApiRequestContext: async () => ({
-    apiBase: "http://api.test",
-    sessionGeneration: 1,
-    headers: { "x-rakazo-space-id": "space-1" },
-  }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
@@ -63,26 +57,14 @@ vi.mock("../../components/settings/settings-group", () => ({
     title,
     value,
     onPress,
-    accessibilityState,
     trailing,
   }: {
     title: string;
     value?: string;
     onPress?: () => void;
-    accessibilityState?: { disabled?: boolean };
     trailing?: ReactNode;
   }) => [
-    createElement(
-      "button",
-      {
-        key: "row",
-        type: "button",
-        onClick: onPress,
-        "aria-disabled": accessibilityState?.disabled,
-      },
-      title,
-      value,
-    ),
+    createElement("button", { key: "row", type: "button", onClick: onPress }, title, value),
     trailing,
   ],
   SettingsSwitch: () => null,
@@ -90,12 +72,10 @@ vi.mock("../../components/settings/settings-group", () => ({
 vi.mock("../../components/ui/menu-picker", () => ({
   MenuPickerMenu: ({
     choices,
-    disabled,
     onChange,
     children,
   }: {
     choices: Array<{ key: string; label: string }>;
-    disabled?: boolean;
     onChange: (key: string) => void;
     children?: ReactNode;
   }) => [
@@ -103,7 +83,7 @@ vi.mock("../../components/ui/menu-picker", () => ({
     ...choices.map((choice) =>
       createElement(
         "button",
-        { key: choice.key, type: "button", disabled, onClick: () => onChange(choice.key) },
+        { key: choice.key, type: "button", onClick: () => onChange(choice.key) },
         choice.label,
       ),
     ),
@@ -182,7 +162,6 @@ beforeEach(async () => {
   state.alert.mockReset();
   state.removeBotRoutine.mockReset();
   state.saveBotRoutine.mockReset().mockImplementation(async () => routine);
-  state.rpc.mockReset();
   state.params = { botId: "bot-1", routineId: "routine-1", origin: "profile" };
   state.useBotRoutines
     .mockReset()
@@ -241,58 +220,40 @@ async function press(label: string) {
   await act(async () => button?.click());
 }
 
-function button(label: string) {
-  return [...container.querySelectorAll("button")].find((node) => node.textContent === label);
-}
-
-it("adds a webhook, makes the bot's key first, then saves the trigger", async () => {
-  const key = deferred<{ secret: string }>();
-  state.rpc.mockReturnValue(key.promise);
+it("adds a webhook, makes the bot's key on save, then saves the trigger", async () => {
   await press("Edit routine");
   await press("Webhook");
-  expect(state.rpc).toHaveBeenCalledTimes(1);
-  expect(state.rpc).toHaveBeenCalledWith(
-    "bots/ensureWebhookSecret",
-    { botId: "bot-1" },
-    expect.anything(),
-  );
   expect(container.textContent).toContain("Remove Webhook");
-  expect(button("Save")?.disabled).toBe(true);
-  await act(async () => key.resolve({ secret: "fake-key" }));
-  expect(button("Save")?.disabled).toBe(false);
   await press("Save");
-  expect(state.saveBotRoutine).toHaveBeenCalledWith("bot-1", {
-    update: { routineId: "routine-1", webhookEnabled: true },
-  });
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", webhookEnabled: true } },
+    { addsWebhook: true },
+  );
 });
 
 it("turns Use my computer off when a webhook is added, revoking its approval", async () => {
   const approved = { ...routine, useComputer: true };
   state.useBotRoutines.mockReturnValue({ routines: [approved] });
   await act(async () => root.render(createElement(RoutineDetail)));
-  state.rpc.mockResolvedValue({ secret: "fake-key" });
   await press("Edit routine");
   await press("Webhook");
   await press("Save");
-  expect(state.saveBotRoutine).toHaveBeenCalledWith("bot-1", {
-    update: { routineId: "routine-1", webhookEnabled: true, useComputer: false },
-  });
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", webhookEnabled: true, useComputer: false } },
+    { addsWebhook: true },
+  );
 });
 
-it("takes the webhook back off when only the bot's creator can make its key", async () => {
-  state.rpc.mockRejectedValue(Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }));
+it("says only the bot's creator can make its key when the save is refused", async () => {
+  state.saveBotRoutine.mockRejectedValue(
+    Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
+  );
   await press("Edit routine");
   await press("Webhook");
+  await press("Save");
   expect(container.textContent).toContain("Only the bot's creator can set its webhook key.");
-  expect(container.textContent).not.toContain("Remove Webhook");
-});
-
-it("asks for a newer server when the server cannot make webhook keys", async () => {
-  state.rpc.mockRejectedValue(Object.assign(new Error(""), { status: 404, code: undefined }));
-  await press("Edit routine");
-  await press("Webhook");
-  expect(container.textContent).toContain("Update your server to add webhooks from this app.");
-  expect(container.textContent).not.toContain("Remove Webhook");
 });
 
 it("offers the webhook key on another member's routine, for the bot's creator", async () => {
@@ -301,23 +262,6 @@ it("offers the webhook key on another member's routine, for the bot's creator", 
   });
   await act(async () => root.render(createElement(RoutineDetail)));
   expect(container.textContent).toContain("Show webhook key");
-});
-
-it("holds the triggers until a new webhook's key request settles", async () => {
-  const key = deferred();
-  state.rpc.mockReturnValue(key.promise);
-  await press("Edit routine");
-  await press("Webhook");
-  expect(button("Remove Webhook")?.disabled).toBe(true);
-  expect(button("On a schedule")?.disabled).toBe(true);
-  // The rows say so too, for screen readers.
-  const held = () =>
-    [...container.querySelectorAll('[aria-disabled="true"]')].map((row) => row.textContent);
-  expect(held()).toEqual(["Webhook", "Add trigger"]);
-  await act(async () => key.resolve(undefined));
-  expect(held()).toEqual([]);
-  expect(button("Remove Webhook")?.disabled).toBe(false);
-  expect(button("On a schedule")?.disabled).toBe(false);
 });
 
 async function startDelete() {

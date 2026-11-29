@@ -40,7 +40,7 @@ import { dateLocaleForUi, useUiLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
-import { rpcQuery, useSave } from "../lib/query/query";
+import { useSave } from "../lib/query/query";
 import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
@@ -387,26 +387,6 @@ function RoutineEditor({
     !locked &&
     routineCanEnd(draftCrons, Boolean(kept.watch), routineDraftEventTriggered(draft, source));
   const zone = draft.timezone ?? deviceTimeZone() ?? "UTC";
-  // A webhook needs the bot's key. The server makes it once, for the bot's creator, and keeps a
-  // key the bot already has. Triggers are held until it settles, so a failure has nothing newer
-  // to undo.
-  const webhookKey = useSave({
-    save: (_previous: Pick<MobileRoutineDraft, "webhookEnabled" | "useComputer">, send) =>
-      send("bots/ensureWebhookSecret", { botId }),
-    stale: [rpcQuery("bots/get", { botId }).queryKey],
-    onFailed: (cause, previous) => {
-      update(previous);
-      const code = errorCode(cause);
-      setSaveError(
-        code === "FORBIDDEN"
-          ? t`Only the bot's creator can set its webhook key.`
-          : // A server older than this app has no such call: a 404 without an oRPC code.
-            code === undefined && (cause as { status?: unknown }).status === 404
-            ? t`Update your server to add webhooks from this app.`
-            : errorText(cause, t`Could not create the webhook key`),
-      );
-    },
-  });
 
   // On Android, back leaves the form for the routine instead of leaving the routine.
   useEffect(() => {
@@ -441,13 +421,18 @@ function RoutineEditor({
       onCancel();
       return;
     }
+    const addsWebhook = Boolean(draft.webhookEnabled && !base?.webhookEnabled);
     busy.current = true;
     setSaving(true);
     setSaveError(null);
     try {
-      onSaved(await saveBotRoutine(botId, request));
+      onSaved(await saveBotRoutine(botId, request, { addsWebhook }));
     } catch (cause) {
-      setSaveError(errorText(cause, t`Could not save routine`));
+      setSaveError(
+        addsWebhook && errorCode(cause) === "FORBIDDEN"
+          ? t`Only the bot's creator can set its webhook key.`
+          : errorText(cause, t`Could not save routine`),
+      );
     } finally {
       busy.current = false;
       setSaving(false);
@@ -484,7 +469,7 @@ function RoutineEditor({
   // A newly added email trigger needs the bot's address first; the server refuses it without one.
   const awaitingAddress =
     Boolean(draft.emailSenders) && !base?.emailSenders && !email.address?.address;
-  const canSave = dirty && !saving && !awaitingAddress && !webhookKey.pending;
+  const canSave = dirty && !saving && !awaitingAddress;
   const addChoices = [
     // A change trigger checks on its own interval, so it never shares a schedule.
     ...(kept.watch ? [] : [{ key: "schedule", label: t`On a schedule` }]),
@@ -498,10 +483,7 @@ function RoutineEditor({
     // A bot that outside events start never gets the owner's computer.
     // Turned off, not left unset, so the save revokes the approval as web does.
     if (key === "email") update({ emailSenders: "owner", useComputer: false });
-    if (key === "webhook") {
-      webhookKey.run({ webhookEnabled: draft.webhookEnabled, useComputer: draft.useComputer });
-      update({ webhookEnabled: true, useComputer: false });
-    }
+    if (key === "webhook") update({ webhookEnabled: true, useComputer: false });
   }
   return (
     <>
@@ -604,40 +586,34 @@ function RoutineEditor({
               ))}
           {webTriggers.length ? (
             <SettingsGroup>
-              {webTriggers.map((trigger) => {
-                const held = trigger.key === "webhookEnabled" && webhookKey.pending;
-                return (
-                  <MenuPickerMenu
-                    key={trigger.key}
-                    label={trigger.label}
-                    value=""
-                    disabled={held}
-                    choices={[
-                      {
-                        key: "remove",
-                        label: t`Remove ${ph({ name: trigger.label })}`,
-                        destructive: true,
-                      },
-                    ]}
-                    onChange={() =>
-                      update(
-                        trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
-                          ? { [trigger.key]: false }
-                          : { [trigger.key]: null },
-                      )
-                    }
-                  >
-                    <SettingsRow
-                      title={trigger.label}
-                      accessible
-                      accessibilityRole="button"
-                      accessibilityLabel={trigger.label}
-                      accessibilityState={{ disabled: held }}
-                      dimmed={held}
-                    />
-                  </MenuPickerMenu>
-                );
-              })}
+              {webTriggers.map((trigger) => (
+                <MenuPickerMenu
+                  key={trigger.key}
+                  label={trigger.label}
+                  value=""
+                  choices={[
+                    {
+                      key: "remove",
+                      label: t`Remove ${ph({ name: trigger.label })}`,
+                      destructive: true,
+                    },
+                  ]}
+                  onChange={() =>
+                    update(
+                      trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
+                        ? { [trigger.key]: false }
+                        : { [trigger.key]: null },
+                    )
+                  }
+                >
+                  <SettingsRow
+                    title={trigger.label}
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={trigger.label}
+                  />
+                </MenuPickerMenu>
+              ))}
             </SettingsGroup>
           ) : null}
           {repeats ? (
@@ -654,7 +630,6 @@ function RoutineEditor({
                 key="add"
                 label={t`Add trigger`}
                 value=""
-                disabled={webhookKey.pending}
                 choices={addChoices}
                 onChange={addTrigger}
               >
@@ -664,8 +639,6 @@ function RoutineEditor({
                   accessible
                   accessibilityRole="button"
                   accessibilityLabel={t`Add trigger`}
-                  accessibilityState={{ disabled: webhookKey.pending }}
-                  dimmed={webhookKey.pending}
                 />
               </MenuPickerMenu>
             </SettingsGroup>
