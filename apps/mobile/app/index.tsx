@@ -44,6 +44,7 @@ import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-tool
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
 import { OrganizationTitleMenu } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
+import { ServerTitleMenu, useServerTitle } from "../components/inbox/server-menu";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
@@ -666,9 +667,15 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
 
   const organizations = useOrganizations(hasSession && !onShareSelect).data;
   const hasOrganizationMenu = organizationSwitchActions(organizations).length > 0;
+  const hasServerMenu = useServerTitle() && hasSession && !onShareSelect;
   const headerTitle = useMemo(
-    () => (hasOrganizationMenu ? () => <OrganizationTitleMenu list={organizations} /> : undefined),
-    [hasOrganizationMenu, organizations],
+    () =>
+      hasServerMenu
+        ? () => <ServerTitleMenu organizations={organizations} />
+        : hasOrganizationMenu
+          ? () => <OrganizationTitleMenu list={organizations} />
+          : undefined,
+    [hasServerMenu, hasOrganizationMenu, organizations],
   );
 
   useInboxHeader({
