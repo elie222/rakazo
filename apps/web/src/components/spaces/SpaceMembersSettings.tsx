@@ -104,23 +104,28 @@ export function SpaceMembersSettings({
   }
   const loadError = query.error ? errorText(query.error, t`Could not load members`) : null;
   // A failure in another Space stays with that Space.
-  const failed = (save: { input?: { spaceId: string }; error: Error | null }) =>
-    save.input?.spaceId === space.id ? save.error : null;
-  const linkingError = failed(linking);
-  const cancellingError = failed(cancelling);
-  const addingError = failed(adding);
-  const emailingError = failed(emailing);
+  const failureIn = (save: {
+    input?: { spaceId: string };
+    error: Error | null;
+    failedOrder: number;
+  }) =>
+    save.input?.spaceId === space.id && save.error !== null
+      ? { error: save.error, order: save.failedOrder }
+      : null;
+  // Each failure this Space can show, with the line that explains it, in a fixed order.
+  const failures = [
+    { failed: failureIn(linking), line: t`Could not create invite link` },
+    { failed: failureIn(cancelling), line: t`Could not cancel invites` },
+    { failed: failureIn(adding), line: t`Could not add member` },
+    { failed: failureIn(emailing), line: t`Could not invite` },
+  ].flatMap(({ failed, line }) => (failed ? [{ ...failed, line }] : []));
+  // Overlapping actions can fail together: the one that failed last shows, so an older failure
+  // never masks a newer one, and the first one left shows when nothing newer stands.
+  const failure = failures.length
+    ? failures.reduce((newest, one) => (one.order > newest.order ? one : newest))
+    : null;
   // An action's failure is newer than a failed re-read, which keeps showing the list it had.
-  const error =
-    (linkingError
-      ? errorText(linkingError, t`Could not create invite link`)
-      : cancellingError
-        ? errorText(cancellingError, t`Could not cancel invites`)
-        : addingError
-          ? errorText(addingError, t`Could not add member`)
-          : emailingError
-            ? errorText(emailingError, t`Could not invite`)
-            : null) ?? loadError;
+  const error = (failure ? errorText(failure.error, failure.line) : null) ?? loadError;
   const confirmError = confirming.error
     ? errorText(
         confirming.error,

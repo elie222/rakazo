@@ -122,6 +122,10 @@ export function useSpaceQueries(): SpaceQueries {
   return spaceQueries(userId, spaceId);
 }
 
+// One sequence for every save on the page, so several saves holding failures at once can be
+// compared by which one failed last.
+let nextFailureOrder = 1;
+
 /**
  * One save and the reads it makes out of date, under the contract of the mobile hook of the same
  * name. Only the save can fail it: once it succeeds those reads are marked stale and read again,
@@ -153,7 +157,7 @@ export function useSave<Input = void, Saved = unknown>(options: {
     return { spaceId, key: scopePath(userId, spaceId).join("\n") };
   };
   const [saves, setSaves] = useState<
-    Record<string, { input: Input; pending: boolean; error: Error | null }>
+    Record<string, { input: Input; pending: boolean; error: Error | null; failedOrder: number }>
   >({});
   // React state is a render behind; this is what a second call in the same tick is checked against.
   const inFlight = useRef(new Set<string>());
@@ -173,13 +177,28 @@ export function useSave<Input = void, Saved = unknown>(options: {
       const { spaceId, key } = scopeNow();
       if (inFlight.current.has(key)) return;
       inFlight.current.add(key);
-      setSaves((now) => ({ ...now, [key]: { input, pending: true, error: null } }));
+      setSaves((now) => ({
+        ...now,
+        [key]: { input, pending: true, error: null, failedOrder: 0 },
+      }));
       const { save, stale = [], onSaved, onFailed, closesScreen } = options;
       const shown = () => mounted.current && shownScope.current().key === key;
       const finish = (error: Error | null) => {
         inFlight.current.delete(key);
+        // The order is handed out here, not inside the update: React applies updates in hook
+        // order and may run an update more than once, so a number taken there would not say
+        // which failure landed last.
+        const failedOrder = error === null ? 0 : nextFailureOrder++;
         if (mounted.current)
-          setSaves((now) => ({ ...now, [key]: { input, pending: false, error } }));
+          setSaves((now) => ({
+            ...now,
+            [key]: {
+              input,
+              pending: false,
+              error,
+              failedOrder,
+            },
+          }));
       };
       const rpc = spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null);
       void (async () => save(input, rpc))().then(
@@ -208,6 +227,8 @@ export function useSave<Input = void, Saved = unknown>(options: {
     /** What the pending or failed save was sent with. */
     input: current?.input,
     error: current?.error ?? null,
+    /** When the held failure happened, on the one page-wide sequence; 0 while nothing failed. */
+    failedOrder: current?.failedOrder ?? 0,
     /** Forgets a failure, as when the draft it was about changes. */
     reset: () => {
       const { key } = scopeNow();

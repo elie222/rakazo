@@ -180,6 +180,57 @@ it("clears the last failure when the next save starts", async () => {
   expect(screen.error).toBeNull();
 });
 
+it("numbers each failure above the last one, and clears the number with the error", async () => {
+  save.mockRejectedValueOnce(new Error("First")).mockRejectedValueOnce(new Error("Second"));
+  await act(async () => screen.run("After"));
+  await settle();
+  const first = screen.failedOrder;
+  expect(first).toBeGreaterThan(0);
+  expect(screen.error).toEqual(new Error("First"));
+  await act(async () => screen.run("Again"));
+  await settle();
+  expect(screen.error).toEqual(new Error("Second"));
+  expect(screen.failedOrder).toBeGreaterThan(first);
+  await act(async () => screen.reset());
+  expect(screen.error).toBeNull();
+  expect(screen.failedOrder).toBe(0);
+});
+
+it("numbers two failures that land in one batch by when they failed, not by hook order", async () => {
+  // The email hook is declared after the link hook, but its failure lands first: React applies
+  // the two hooks' updates in declaration order, so the order must be handed out when each
+  // failure lands, not inside the updates React replays.
+  let link!: ReturnType<typeof useSave<string, string>>;
+  let email!: ReturnType<typeof useSave<string, string>>;
+  const linkSaving = deferred<string>();
+  const emailSaving = deferred<string>();
+  function TwoControls() {
+    link = useSave({ save: () => linkSaving.promise });
+    email = useSave({ save: () => emailSaving.promise });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <QueryUserProvider value={userId}>
+          <TwoControls />
+        </QueryUserProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  await act(async () => {
+    link.run("link");
+    email.run("email");
+  });
+  await act(async () => {
+    emailSaving.reject(new Error("mailer down"));
+    linkSaving.reject(new Error("link failed"));
+  });
+  expect(link.error).toEqual(new Error("link failed"));
+  expect(email.error).toEqual(new Error("mailer down"));
+  expect(link.failedOrder).toBeGreaterThan(email.failedOrder);
+});
+
 it("stays pending after a save that closes the screen, and takes no other save", async () => {
   closesScreen = true;
   await render();

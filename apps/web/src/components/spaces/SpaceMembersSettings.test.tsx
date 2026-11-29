@@ -74,7 +74,7 @@ vi.mock("../../lib/query/rpc", () => ({
   rpc,
   rpcForSpace: () => rpc,
   createSpaceRpc: () => rpc,
-  selectedSpaceId: () => space.id,
+  selectedSpaceId: () => selectedSpace.id,
 }));
 
 const owner = {
@@ -92,15 +92,28 @@ const member = {
   role: "member" as const,
 };
 const space = { id: "space-shared", name: "Home" };
+const otherSpace = { id: "space-other", name: "Work" };
+/** What the server answers once an email invitation is on its way. */
+const invitation = {
+  url: "https://rakazo.example/invite/token-6",
+  expiresAt: new Date().toISOString(),
+  emailed: true,
+};
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+/** Lives as long as one signed-in session, so a Space switched away keeps what it holds. */
+let client: QueryClient;
+/** The Space the mocked RPC layer reports as selected, moved together with the screen's Space. */
+let selectedSpace = space;
 
 beforeEach(() => {
   vi.clearAllMocks();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  selectedSpace = space;
 });
 
 afterEach(async () => {
@@ -125,15 +138,26 @@ async function renderWith(members: SpaceMembers, onLeft = vi.fn()) {
   rpc.spaces.members.list.mockResolvedValue(members);
   await act(async () =>
     root.render(
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
+      <QueryClientProvider client={client}>
         <SpaceMembersSettings space={space} onLeft={onLeft} />
       </QueryClientProvider>,
     ),
   );
   await vi.waitFor(() => expect(host.querySelector('ul[aria-label="Members"]')).not.toBeNull());
   return onLeft;
+}
+
+/** Opens another Space on the same client, the way switching Spaces in the shell does. */
+async function show(shown: { id: string; name: string }) {
+  selectedSpace = shown;
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <SpaceMembersSettings space={shown} onLeft={vi.fn()} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(host.querySelector('ul[aria-label="Members"]')).not.toBeNull());
 }
 
 it("lets the owner invite and remove members but not leave", async () => {
@@ -440,4 +464,100 @@ it("shows an action's failure over a failed re-read of the list", async () => {
   rpc.spaces.invites.create.mockRejectedValueOnce(new Error("link failed"));
   await act(async () => buttonNamed("Copy invite link")?.click());
   await vi.waitFor(() => expect(host.textContent).toContain("link failed"));
+});
+
+/** Holds one invite link and one email invitation, both still on their way. */
+async function holdLinkAndEmailInvites() {
+  const link = deferred<typeof invitation>();
+  const email = deferred<typeof invitation>();
+  rpc.spaces.invites.create.mockImplementation((ask: { spaceId: string; email?: string }) =>
+    ask.email ? email.promise : link.promise,
+  );
+  // The order a person can actually click: while a link is being made the Invite menu is held,
+  // so the email form opens first and the link starts while the email is still on its way.
+  await act(async () => buttonNamed("Invite by email")?.click());
+  await type("dee@example.test");
+  await act(async () => buttonNamed("Invite")?.click());
+  await act(async () => buttonNamed("Copy invite link")?.click());
+  expect(rpc.spaces.invites.create).toHaveBeenCalledTimes(2);
+  return { link, email };
+}
+
+it("shows the email invitation's failure when it lands after a failed invite link", async () => {
+  await renderWith({ spaceName: "Home", members: [owner], canManage: true });
+  const { link, email } = await holdLinkAndEmailInvites();
+
+  await act(async () => link.reject(new Error("link failed")));
+  await vi.waitFor(() => expect(host.textContent).toContain("link failed"));
+
+  // Both are still unresolved failures, so the one that landed last takes the line.
+  await act(async () => email.reject(new Error("mailer down")));
+  await vi.waitFor(() => expect(host.textContent).toContain("mailer down"));
+  expect(host.textContent).not.toContain("link failed");
+});
+
+it("shows the invite link's failure when it lands after a failed email invitation", async () => {
+  await renderWith({ spaceName: "Home", members: [owner], canManage: true });
+  const { link, email } = await holdLinkAndEmailInvites();
+
+  await act(async () => email.reject(new Error("mailer down")));
+  await vi.waitFor(() => expect(host.textContent).toContain("mailer down"));
+
+  await act(async () => link.reject(new Error("link failed")));
+  await vi.waitFor(() => expect(host.textContent).toContain("link failed"));
+  expect(host.textContent).not.toContain("mailer down");
+});
+
+it("shows the invite link's failure when both rejections land in one tick", async () => {
+  await renderWith({ spaceName: "Home", members: [owner], canManage: true });
+  const { link, email } = await holdLinkAndEmailInvites();
+
+  // One tick delivers both failures, the email invitation's first, so the link failed last.
+  await act(async () => {
+    email.reject(new Error("mailer down"));
+    link.reject(new Error("link failed"));
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain("link failed"));
+  expect(host.textContent).not.toContain("mailer down");
+});
+
+it("keeps the link's failure shown when a newer email invitation succeeds", async () => {
+  await renderWith({ spaceName: "Home", members: [owner], canManage: true });
+  const { link, email } = await holdLinkAndEmailInvites();
+
+  await act(async () => link.reject(new Error("link failed")));
+  await vi.waitFor(() => expect(host.textContent).toContain("link failed"));
+
+  await act(async () => email.resolve(invitation));
+  await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("Invitation sent"));
+  // The email went out, but the link is still unmade, so its failure stays on the line.
+  expect(host.textContent).toContain("link failed");
+});
+
+it("keeps a failure with its Space, and shows that Space's latest one when it comes back", async () => {
+  await renderWith({ spaceName: "Home", members: [owner], canManage: true });
+  const { link, email } = await holdLinkAndEmailInvites();
+
+  // Both of this Space's actions fail while it is the one on screen, the email invitation last.
+  await act(async () => link.reject(new Error("link failed")));
+  await vi.waitFor(() => expect(host.textContent).toContain("link failed"));
+  await act(async () => email.reject(new Error("mailer down")));
+  await vi.waitFor(() => expect(host.textContent).toContain("mailer down"));
+  expect(host.textContent).not.toContain("link failed");
+
+  await show(otherSpace);
+  expect(host.textContent).not.toContain("mailer down");
+
+  // This Space's own failure shows, never masked by the other Space's.
+  rpc.spaces.invites.create.mockRejectedValueOnce(new Error("work failed"));
+  await act(async () => buttonNamed("Copy invite link")?.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("work failed"));
+  expect(host.textContent).not.toContain("link failed");
+  expect(host.textContent).not.toContain("mailer down");
+
+  // Back on the first Space, its own latest failure shows, not the older link one.
+  await show(space);
+  expect(host.textContent).toContain("mailer down");
+  expect(host.textContent).not.toContain("link failed");
+  expect(host.textContent).not.toContain("work failed");
 });
