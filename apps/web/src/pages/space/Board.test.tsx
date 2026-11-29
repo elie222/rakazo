@@ -48,13 +48,22 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Button: (props: ComponentProps<"button">) => <button {...props} />,
     Dialog: ({
       children,
+      disablePointerDismissal,
       onOpenChange,
     }: {
       children?: ReactNode;
+      disablePointerDismissal?: boolean;
       onOpenChange: (open: boolean) => void;
     }) => (
       <div>
         {children}
+        <button
+          type="button"
+          aria-label="Dialog backdrop"
+          onClick={() => {
+            if (!disablePointerDismissal) onOpenChange(false);
+          }}
+        />
         <button type="button" aria-label="Close" onClick={() => onOpenChange(false)} />
       </div>
     ),
@@ -496,6 +505,76 @@ it.each([
   }
 });
 
+it("backs off while subscribing keeps failing, up to the cap", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  api.bots.list.mockResolvedValue([]);
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [] });
+  const page = await renderBoard(undefined, new Error("Down"));
+  api.boards.subscribe.mockRejectedValue(new Error("Down"));
+  try {
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTimeAsync(3_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    // 8 s, then 16 s, then every later wait sits at the 30 s cap.
+    await act(async () => vi.advanceTimersByTimeAsync(8_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(5);
+    await act(async () => vi.advanceTimersByTimeAsync(16_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(6);
+    await act(async () => vi.advanceTimersByTimeAsync(29_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(6);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(7);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(8);
+  } finally {
+    if (page.container.isConnected) await page.cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it("starts its subscribe backoff over after the board stream opened and dropped", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  api.bots.list.mockResolvedValue([]);
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [] });
+  const live = liveStream();
+  const page = await renderBoard(live.stream, new Error("Down"));
+  api.boards.subscribe.mockRejectedValueOnce(new Error("Down"));
+  try {
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await settle();
+    expect(page.container.querySelector('[role="alert"]')).toBeNull();
+    // The opened stream ends cleanly; the next open follows at once.
+    api.boards.subscribe.mockRejectedValue(new Error("Down"));
+    await act(async () => live.end());
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    // The outage starts from the first wait again, not from the earlier failures.
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(5);
+  } finally {
+    if (page.container.isConnected) await page.cleanup();
+    vi.useRealTimers();
+  }
+});
+
 it("renders the back control as a plain link", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.bots.list.mockResolvedValue([]);
@@ -542,7 +621,7 @@ it("reopens with cached tickets and refreshes them in the background", async () 
   }
 });
 
-async function openTicketAndComment(page: { container: HTMLElement }, text: string) {
+async function openTicketAndTypeComment(page: { container: HTMLElement }, text: string) {
   await act(async () =>
     (
       page.container.querySelector('[data-testid="board-card-ticket-1"]') as HTMLButtonElement
@@ -554,6 +633,11 @@ async function openTicketAndComment(page: { container: HTMLElement }, text: stri
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
     box.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  return box;
+}
+
+async function openTicketAndComment(page: { container: HTMLElement }, text: string) {
+  const box = await openTicketAndTypeComment(page, text);
   const form = box.closest("form")!;
   await act(async () =>
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
@@ -644,6 +728,47 @@ async function openNewTicket(page: { container: HTMLElement }, title: string) {
       ),
   };
 }
+
+it("keeps an unsaved title when the new ticket dialog backdrop is clicked", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockResolvedValue({ tickets: [] });
+  const page = await renderBoard();
+  try {
+    await openNewTicket(page, "Launch");
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('[aria-label="Dialog backdrop"]')!.click(),
+    );
+    expect(page.container.querySelector<HTMLInputElement>('input[id$="-title"]')?.value).toBe(
+      "Launch",
+    );
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps an unsaved comment when the existing ticket dialog backdrop is clicked", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockResolvedValue({
+    tickets: [ticket("Ship", "ticket-1", "todo", "RAK-1", "bot-1")],
+  });
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  const page = await renderBoard();
+  try {
+    await openTicketAndTypeComment(page, "A draft comment");
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('[aria-label="Dialog backdrop"]')!.click(),
+    );
+    expect(
+      page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]')?.value,
+    ).toBe("A draft comment");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("creates one ticket when submitted twice, holds the form meanwhile, then lists it and closes", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

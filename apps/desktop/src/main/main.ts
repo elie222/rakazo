@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
@@ -35,6 +34,7 @@ import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js"
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -45,12 +45,12 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
-  resolveStartupTarget,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
   readSetup,
   readUiLocale,
+  savedStartupTarget,
   writeSetup,
   writeUiLocale,
 } from "./setup/setup-store.js";
@@ -70,7 +70,7 @@ import {
   refreshDesktopMonitoringUser,
   reportDesktopError,
 } from "./system/monitoring.js";
-import { createSystemSpeech } from "./system/system-speech.js";
+import { registerSystemSpeechIpc } from "./system/system-speech.js";
 import {
   confirmRemoteComputerAccess,
   createComputerAccessHandler,
@@ -802,7 +802,7 @@ app.whenReady().then(async () => {
     useStack,
   );
   if (desktop.currentSetup?.mode === "new") await settleLocalStack();
-  const target = resolveStartupTarget({
+  const target = await savedStartupTarget(userDataDir, {
     envUrl: process.env.RAKAZO_WEB_URL,
     saved: desktop.currentSetup,
     forceSetup: process.env.RAKAZO_FORCE_SETUP === "1",
@@ -871,25 +871,13 @@ app.whenReady().then(async () => {
     "desktop.badge.set",
     createBadgeHandler((count) => app.setBadgeCount(count)),
   );
-  if (process.platform === "darwin") {
-    // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
-    const helper = app.isPackaged
-      ? path.join(process.resourcesPath, "speech", "rakazo-speech")
-      : path.join(app.getAppPath(), "build", "speech", "rakazo-speech");
-    const speech = createSystemSpeech(permissionTarget, (language) =>
-      spawn(helper, [language], { stdio: "pipe" }),
-    );
-    handleIpc("desktop.speech.start", (event, language, session) =>
-      speech.start(event, language, session),
-    );
-    handleIpc("desktop.speech.stop", (event, session) => speech.stop(event, session));
-    handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
-  }
+  registerSystemSpeechIpc(permissionTarget);
   handleIpc(
     "desktop.clipboard.write",
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
   handleIpc("desktop.server.change", () => {
     showSetupWindow();

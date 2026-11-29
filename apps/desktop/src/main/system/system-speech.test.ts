@@ -3,7 +3,21 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import type { WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
-import { createSystemSpeech, SPEECH_EVENT_CHANNEL } from "./system-speech.js";
+import {
+  createSystemSpeech,
+  registerSystemSpeechIpc,
+  SPEECH_EVENT_CHANNEL,
+} from "./system-speech.js";
+
+const mocks = vi.hoisted(() => ({
+  invoke: new Map<string, unknown>(),
+}));
+vi.mock("electron", () => ({
+  app: { isPackaged: false, getAppPath: () => "/app" },
+}));
+vi.mock("../ipc/ipc.js", () => ({
+  handleIpc: (channel: string, listener: unknown) => mocks.invoke.set(channel, listener),
+}));
 
 function fakeChild() {
   return Object.assign(new EventEmitter(), {
@@ -190,6 +204,31 @@ describe("desktop system speech", () => {
     expect(sent()).toEqual([
       { session: 5, type: "error", error: "network" },
       { session: 5, type: "end" },
+    ]);
+  });
+});
+
+describe("registerSystemSpeechIpc", () => {
+  const originalPlatform = process.platform;
+
+  function withPlatform<R>(platform: NodeJS.Platform, run: () => R): R {
+    Object.defineProperty(process, "platform", { value: platform });
+    try {
+      return run();
+    } finally {
+      Object.defineProperty(process, "platform", { value: originalPlatform });
+    }
+  }
+
+  it("registers the recognizer channels only on macOS", () => {
+    registerSystemSpeechIpc(() => null);
+    expect(mocks.invoke.size).toBe(0);
+
+    withPlatform("darwin", () => registerSystemSpeechIpc(() => null));
+    expect([...mocks.invoke.keys()].sort()).toEqual([
+      "desktop.speech.abort",
+      "desktop.speech.start",
+      "desktop.speech.stop",
     ]);
   });
 });

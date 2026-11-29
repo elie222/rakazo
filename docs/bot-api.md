@@ -104,8 +104,13 @@ and local addresses are refused.
 
 ## MCP server
 
-`https://rakazo.example.com/api/mcp` is a Streamable HTTP MCP server. Add it to an MCP client with
-your key as a bearer token. With a client that takes a JSON config:
+`https://rakazo.example.com/api/mcp` is a Streamable HTTP MCP server. Add that URL to an MCP client
+that supports OAuth, then sign in to Rakazo and approve access to your bots. OAuth is available on
+HTTPS and on HTTP loopback addresses for local development.
+
+Disconnect a signed-in client under **Settings → General → MCP clients**.
+
+You can also use an API key. With a client that takes a JSON config:
 
 ```json
 {

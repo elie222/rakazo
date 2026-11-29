@@ -1,11 +1,12 @@
 import type { DesktopLocalStackState } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
+import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { applicationMenuInstaller } from "./app-menu.js";
 
 const mocks = vi.hoisted(() => ({
-  template: [] as Electron.MenuItemConstructorOptions[],
+  template: [] as MenuItemConstructorOptions[],
   quit: vi.fn(),
   showSetupWindow: vi.fn(),
 }));
@@ -14,7 +15,7 @@ vi.mock("electron", () => ({
   app: { name: "Rakazo", quit: mocks.quit },
   dialog: { showMessageBox: vi.fn() },
   Menu: {
-    buildFromTemplate: (template: Electron.MenuItemConstructorOptions[]) => {
+    buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
       mocks.template = template;
       return template;
     },
@@ -22,26 +23,43 @@ vi.mock("electron", () => ({
   },
 }));
 
-vi.mock("../setup/setup-window.js", () => ({
-  showSetupWindow: mocks.showSetupWindow,
-}));
+vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "en" }));
+vi.mock("../setup/setup-window.js", () => ({ showSetupWindow: mocks.showSetupWindow }));
+vi.mock("../system/monitoring.js", () => ({ reportDesktopError: vi.fn() }));
+vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: false }) }));
+vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
 
-vi.mock("../system/monitoring.js", () => ({
-  reportDesktopError: vi.fn(),
-}));
-
-vi.mock("./app-window.js", () => ({
-  remoteServerOrigin: () => null,
-}));
-
-function findMenuItem(id: string): Electron.MenuItemConstructorOptions | undefined {
-  for (const menu of mocks.template) {
-    const submenu = Array.isArray(menu.submenu) ? menu.submenu : [];
-    const match = submenu.find((item) => item.id === id);
-    if (match) return match;
+function findEntry(
+  match: (entry: MenuItemConstructorOptions) => boolean,
+  items: readonly MenuItemConstructorOptions[] = mocks.template,
+): MenuItemConstructorOptions | undefined {
+  for (const entry of items) {
+    if (match(entry)) return entry;
+    if (Array.isArray(entry.submenu)) {
+      const found = findEntry(match, entry.submenu);
+      if (found) return found;
+    }
   }
   return undefined;
 }
+
+const byId = (id: string) => findEntry((entry) => entry.id === id);
+const byLabel = (label: string) => findEntry((entry) => entry.label === label);
+
+function hiddenWindow() {
+  return {
+    isDestroyed: () => false,
+    isMinimized: () => false,
+    show: vi.fn(),
+    focus: vi.fn(),
+    webContents: { send: vi.fn() },
+  };
+}
+
+afterEach(() => {
+  desktop.mainWindow = null;
+  desktop.setupWindow = null;
+});
 
 describe("applicationMenuInstaller quit and stop bots", () => {
   const previousSetup = desktop.currentSetup;
@@ -95,7 +113,7 @@ describe("applicationMenuInstaller quit and stop bots", () => {
     });
     install();
 
-    const item = findMenuItem("quit-and-stop-bots");
+    const item = byId("quit-and-stop-bots");
     expect(item?.visible).toBe(true);
     item!.click?.(undefined as never, undefined as never, undefined as never);
     await flush();
@@ -141,11 +159,7 @@ describe("applicationMenuInstaller quit and stop bots", () => {
     });
     install();
 
-    findMenuItem("quit-and-stop-bots")!.click?.(
-      undefined as never,
-      undefined as never,
-      undefined as never,
-    );
+    byId("quit-and-stop-bots")!.click?.(undefined as never, undefined as never, undefined as never);
     await flush();
 
     expect(activate).toHaveBeenNthCalledWith(1, false);
@@ -184,11 +198,7 @@ describe("applicationMenuInstaller quit and stop bots", () => {
     });
     install();
 
-    findMenuItem("quit-and-stop-bots")!.click?.(
-      undefined as never,
-      undefined as never,
-      undefined as never,
-    );
+    byId("quit-and-stop-bots")!.click?.(undefined as never, undefined as never, undefined as never);
     await flush();
 
     expect(activate).toHaveBeenCalledTimes(1);
@@ -196,5 +206,32 @@ describe("applicationMenuInstaller quit and stop bots", () => {
     expect(syncHostComputerAccess).not.toHaveBeenCalled();
     expect(mocks.showSetupWindow).not.toHaveBeenCalled();
     expect(mocks.quit).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the Settings menu item", () => {
+  function choose(win: ReturnType<typeof hiddenWindow>) {
+    desktop.mainWindow = win as unknown as BrowserWindow;
+    desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+    applicationMenuInstaller({
+      revokeLocalComputerAccess: async () => {},
+      syncHostComputerAccess: () => {},
+      updaterEnvironment: {} as never,
+    })();
+    byLabel("Settings…")!.click!(undefined as never, undefined, {} as never);
+  }
+
+  it("brings a closed app window back before opening Settings in it", () => {
+    const win = hiddenWindow();
+    choose(win);
+    expect(win.show).toHaveBeenCalledOnce();
+    expect(win.webContents.send).toHaveBeenCalledWith("desktop.settings.open");
+  });
+
+  it("leaves the app window behind an open setup window", () => {
+    desktop.setupWindow = { isDestroyed: () => false } as unknown as BrowserWindow;
+    const win = hiddenWindow();
+    choose(win);
+    expect(win.show).not.toHaveBeenCalled();
   });
 });

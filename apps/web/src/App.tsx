@@ -2,7 +2,11 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
-import { mobileMcpOAuthReturnUrl } from "@rakazo/contracts";
+import {
+  BOT_MCP_CONSENT_PATH,
+  mobileMcpOAuthReturnUrl,
+  PAGE_WEB_APP_SPACE_PARAM,
+} from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import {
@@ -33,6 +37,7 @@ import {
 import {
   MCP_OAUTH_CALLBACK_PATH,
   newAccountDestination,
+  PAGE_APP_SPACE_ID,
   SLACK_INSTALL_CALLBACK_PATH,
   signInNext,
 } from "./lib/auth/sign-in-next";
@@ -57,10 +62,16 @@ import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
+const PageAppPage = lazyComponent(() =>
+  import("./pages/PageAppPage").then((module) => module.default),
+);
 const PageReviewHost = lazyComponent(() =>
   import("./components/pages/PageReviewHost").then((module) => module.default),
 );
 const AuthPage = lazyComponent(() => import("./pages/auth/Auth").then((module) => module.AuthPage));
+const McpConsentPage = lazyComponent(() =>
+  import("./pages/auth/McpConsent").then((module) => module.default),
+);
 const PasswordResetPage = lazyComponent(() =>
   import("./pages/auth/Auth").then((module) => module.PasswordResetPage),
 );
@@ -106,6 +117,26 @@ function SsoCallbackPage() {
 const linkFavicons: LinkFavicons = {
   load: (origin) => rpc.links.favicon({ origin }),
 };
+
+/** A page app's own address, whichever of its sign-in steps is showing. */
+function pageAppPath(pathname: string): string {
+  return pathname.replace(/\/email$/, "");
+}
+
+/** Where sign-in returns a page app: its own address, with the Space it is pinned to. */
+function pageAppNext(pathname: string, search: string): string {
+  const pinned = new URLSearchParams(search).get(PAGE_WEB_APP_SPACE_PARAM);
+  // Only a Space id sign-in will hand back, so the redirect never loops on a malformed one.
+  const space = pinned && PAGE_APP_SPACE_ID.test(pinned) ? pinned : null;
+  return `${pageAppPath(pathname)}${space ? `?${PAGE_WEB_APP_SPACE_PARAM}=${space}` : ""}`;
+}
+
+/** The page app's own address with itself as where sign-in returns, keeping its Space. */
+function pageAppSignIn(pathname: string, search: string): string {
+  const params = new URLSearchParams(search);
+  params.set("next", pageAppNext(pathname, search));
+  return `${pathname}?${params}`;
+}
 
 export function App() {
   const loadRemoteImages = remoteImagesPreference.use();
@@ -243,6 +274,30 @@ function SessionApp() {
               />
               <Route path="/reset-password" element={<PasswordResetPage />} />
               <Route path="/p/:slugToken" element={<SharedPagePage />} />
+              {["/page/:pageId", "/page/:pageId/email"].map((path) => (
+                <Route
+                  key={path}
+                  path={path}
+                  element={
+                    user ? (
+                      pathname.endsWith("/email") ? (
+                        <Navigate to={`${pageAppPath(pathname)}${search}`} replace />
+                      ) : (
+                        <PageAppPage />
+                      )
+                    ) : !signInNext(pageAppNext(pathname, search)) ? (
+                      // An address sign-in cannot return to is signed in to the ordinary way.
+                      <Navigate to="/sign-in" replace />
+                    ) : next === pageAppNext(pathname, search) ? (
+                      // Signed out, sign-in happens right here: an installed page app's window
+                      // keeps only its own page in scope, and the sign-in page is outside it.
+                      <AuthPage key="page-app" mode="in" at={pageAppPath(pathname)} />
+                    ) : (
+                      <Navigate to={pageAppSignIn(pathname, search)} replace />
+                    )
+                  }
+                />
+              ))}
               <Route
                 path="/review/:pageId?"
                 element={
@@ -250,6 +305,19 @@ function SessionApp() {
                     <PageReviewHost />
                   ) : (
                     <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
+                  )
+                }
+              />
+              <Route
+                path={BOT_MCP_CONSENT_PATH}
+                element={
+                  user ? (
+                    <McpConsentPage email={user.email} />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      replace
+                    />
                   )
                 }
               />
@@ -346,7 +414,14 @@ function SessionApp() {
                       <Outlet />
                     </SubscriptionGate>
                   ) : (
-                    <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
+                    <Navigate
+                      to={
+                        pathname === "/app" && searchParams.has("plans")
+                          ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
+                          : `/sign-in?next=${encodeURIComponent(pathname)}`
+                      }
+                      replace
+                    />
                   )
                 }
               >

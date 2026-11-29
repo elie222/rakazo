@@ -1,9 +1,13 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
+import path from "node:path";
 import type { RakazoDesktopSpeechEvent } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import type { WebContents } from "electron";
+import { app } from "electron";
 import { isLanguageTag } from "../i18n.js";
 import type { IpcCaller } from "../ipc/ipc.js";
+import { handleIpc } from "../ipc/ipc.js";
 import type { AppTarget } from "../windows/app-frame.js";
 
 export const SPEECH_EVENT_CHANNEL = "desktop.speech.event";
@@ -155,4 +159,24 @@ export function createSystemSpeech(
       if (listening) close(listening);
     },
   };
+}
+
+/**
+ * Registers the recognizer's IPC channels. macOS only: the recognizer ships as a
+ * signed helper binary that only that platform distributes.
+ */
+export function registerSystemSpeechIpc(getTarget: () => AppTarget | null): void {
+  if (process.platform !== "darwin") return;
+  // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
+  const helper = app.isPackaged
+    ? path.join(process.resourcesPath, "speech", "rakazo-speech")
+    : path.join(app.getAppPath(), "build", "speech", "rakazo-speech");
+  const speech = createSystemSpeech(getTarget, (language) =>
+    spawn(helper, [language], { stdio: "pipe" }),
+  );
+  handleIpc("desktop.speech.start", (event, language, session) =>
+    speech.start(event, language, session),
+  );
+  handleIpc("desktop.speech.stop", (event, session) => speech.stop(event, session));
+  handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
 }
