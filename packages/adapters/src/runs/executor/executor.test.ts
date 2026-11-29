@@ -1624,6 +1624,35 @@ describe("userTurnInstructions", () => {
     );
   });
 
+  it("tells a routine with its owner's computer of neither the destinations nor the Rakazo skill", () => {
+    // It is offered neither, so its guidance differs from any other turn's in those two lines alone.
+    const routine = userTurnInstructions({
+      backgroundHelpersAllowed: true,
+      ...base,
+      groupContext: undefined,
+      messagingContext: undefined,
+      redactedMemoryContext: undefined,
+      redactedScratchpadContext: undefined,
+      hasHistoricalContext: false,
+      agentEnvironmentInstruction: undefined,
+      botDirectory: undefined,
+      pluginLine: undefined,
+      agentSkillsLine: undefined,
+      taughtSkillsLine: undefined,
+      ownerComputerRoutine: true,
+    }).filter(Boolean);
+
+    expect(routine).toEqual([
+      RAKAZO_PLATFORM_INSTRUCTION.replace("; read the Rakazo skill when you need details", ""),
+      "Bot instructions",
+      computerLine.replace(" Use destination_write only for connected destination records.", ""),
+      "This entire computer workspace is your private home.",
+      ...stableMiddle,
+      archiveBot,
+      ...stableTail,
+    ]);
+  });
+
   it("inserts task catalog guidance after the computer line", () => {
     const instructions = userTurnInstructions({
       backgroundHelpersAllowed: true,

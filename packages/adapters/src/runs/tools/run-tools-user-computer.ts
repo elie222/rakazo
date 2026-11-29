@@ -4,9 +4,11 @@ import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { z } from "zod";
+import { HOST_COMPUTER_DEVICE_ID } from "../../computers/host/host-computer-device.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
 import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
 import {
+  ALL_USER_COMPUTER_TOOLS,
   USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
   USER_COMPUTER_SCREEN_TOOLS,
@@ -41,6 +43,58 @@ export {
 /** Whether the run's owner has their desktop connected, or could connect one. */
 export type UserComputerState = "connected" | "offline" | undefined;
 
+/** Which tools the owner's paired computers could offer a run once one of them is back. */
+export interface PairedUserComputers {
+  /** One of them runs commands. The desktop app's own computer offers only its screen. */
+  shell: boolean;
+  /** One of them has a screen a model can work. */
+  screen: boolean;
+}
+
+/** The macOS and Windows desktops fetch a screen driver; Linux has none yet. */
+export function userComputerHasScreen(computer: { platform?: string }): boolean {
+  return computer.platform === "darwin" || computer.platform === "win32";
+}
+
+/** Read from every computer the owner paired, connected or not. */
+export function pairedUserComputers(
+  computers: readonly { deviceId: string; platform?: string }[],
+): PairedUserComputers {
+  return {
+    shell: computers.some((computer) => computer.deviceId !== HOST_COMPUTER_DEVICE_ID),
+    // This computer's platform is read from the desktop app, so while the app does not answer
+    // its screen may come back (see withHostComputerScreen), and a call on it waits.
+    screen: computers.some(
+      (computer) => computer.platform === undefined || userComputerHasScreen(computer),
+    ),
+  };
+}
+
+/**
+ * Tools on the owner's computer that no attempt of the run's setup will offer, though the routine
+ * may still use the computer: the bot's settings turn a tool off, or none of the paired computers
+ * can run it. A computer that is only offline is not among them: it offers the tool once it is
+ * back, so a call on it can wait. `paired` is undefined when the run may reach no computer of the
+ * owner's.
+ */
+export function goneUserComputerTools(options: {
+  offered: readonly string[];
+  disabled: ReadonlySet<string>;
+  paired: PairedUserComputers | undefined;
+}): ReadonlySet<string> {
+  const { paired } = options;
+  // Whether a paired computer could offer the tool once it is back. The screen tools need a
+  // screen. The shell, and the list of the computers it can reach, need commands.
+  const comesBack = (name: string): boolean => {
+    if (!paired || options.disabled.has(name)) return false;
+    return USER_COMPUTER_SCREEN_TOOLS.has(name) ? paired.screen : paired.shell;
+  };
+  const offered = new Set(options.offered);
+  return new Set(
+    [...ALL_USER_COMPUTER_TOOLS].filter((name) => !offered.has(name) && !comesBack(name)),
+  );
+}
+
 const USER_COMPUTER_UNAVAILABLE =
   'The user\'s computer is not connected. If the task needs it, ask them to open the Rakazo desktop app and turn on "Let bots use this computer" in its settings.';
 
@@ -55,12 +109,13 @@ export function userComputerOwner(input: {
   messagingChannelRun: boolean;
   runUserId: string;
   botUserId: string;
-  ownerComputerRoutine: boolean;
+  /** Whether a routine run may use the owner's computer in this attempt (see loadRunRecords). */
+  mayUseOwnerComputer: boolean;
 }): string | undefined {
   if (input.messagingChannelRun || input.runUserId !== input.botUserId) return undefined;
   const allowed =
     input.trigger === "routine"
-      ? input.ownerComputerRoutine
+      ? input.mayUseOwnerComputer
       : (input.trigger === "user" || input.trigger === "follow_up") && input.sourceRole === "user";
   return allowed ? input.runUserId : undefined;
 }

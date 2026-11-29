@@ -13,6 +13,7 @@ import { computerTools } from "../runs/tools/run-tools-computer.js";
 import {
   forgetBotSecret,
   listBotSecrets,
+  loadCommandRedactions,
   loadCommandVariables,
   relabelVaultItem,
   requestWithBotSecret,
@@ -436,6 +437,19 @@ describe("shell command environment", () => {
     const forms = [value, Buffer.from(value).toString("base64"), encodeURIComponent(value)];
     const redacted = redactSecrets(forms.join("\n"), runSecrets);
     for (const form of forms) expect(redacted).not.toContain(form);
+  });
+
+  it("hides the same command values from a run that loads no variables to export", async () => {
+    const db = fakeDatabase();
+    await save(db, "api-token", "fake-usable-token-1");
+    // One this bot may no longer use, which an earlier run may have written out.
+    await save(db, "old-token", "fake-revoked-token-1");
+    await relabelVaultItem(db.prisma, scope, "old-token", { policy: "off" });
+    const bot = { ...scope, botId: "bot-1" };
+    const hidden = await loadCommandRedactions(db.prisma, secretStore, bot);
+    expect(hidden).toContain("fake-usable-token-1");
+    expect(hidden).toContain("fake-revoked-token-1");
+    expect(hidden).toEqual((await loadCommandVariables(db.prisma, secretStore, bot)).redactions);
   });
 
   it("redacts base64 and URL-encoded forms of a bot variable from command output", async () => {

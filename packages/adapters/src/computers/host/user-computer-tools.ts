@@ -12,6 +12,11 @@ export const USER_COMPUTER_TOOLS: ReadonlySet<string> = new Set([
   USER_COMPUTER_SHELL_TOOL,
   ...USER_COMPUTER_SCREEN_TOOLS,
 ]);
+/** Every tool on the owner's computer: their list of computers, its shell and its screen. */
+export const ALL_USER_COMPUTER_TOOLS: ReadonlySet<string> = new Set([
+  "user_computer_list",
+  ...USER_COMPUTER_TOOLS,
+]);
 
 /** The app a screen call names, as its approval card shows it and later calls match it. */
 export function userComputerAppName(value: unknown): string {

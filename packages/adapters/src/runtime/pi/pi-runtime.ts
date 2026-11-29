@@ -26,11 +26,7 @@ import {
   modelFallbackFailure,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import {
-  isTerminatingReplyResult,
-  terminatingReplyText,
-  uncertainEffectResult,
-} from "../../approvals/approval-effect.js";
+import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
@@ -64,8 +60,11 @@ import {
   ANSWERED_ON_RESUME,
   buildTurnCheckpoint,
   isTurnEndingAfterToolBatch,
+  replayTool,
   serializeCapturedTurnCheckpoint,
   shouldRecordFinishedToolCall,
+  uncertainCallResult,
+  unstartedCallResult,
 } from "./pi-runtime-checkpoint.js";
 import {
   assistantText,
@@ -328,6 +327,9 @@ export class PiAgentRuntime implements AgentRuntime {
         };
         resumeHost = host;
         const allTools = toAgentTools(toolDefs, host);
+        // The saved turn's calls may need tools the run offers no more (AgentRunRequest.replayTools).
+        // Only the replay of that turn runs them: they are in no tool list, so the model never sees them.
+        const replayTools = toAgentTools(request.replayTools ?? [], host);
         const toolsByAgentName = agentToolDefinitions(toolDefs);
         // Replayed calls to tools the model no longer has say so in their results.
         const offeredToolNames = new Set(allTools.map((tool) => tool.name));
@@ -1085,19 +1087,7 @@ export class PiAgentRuntime implements AgentRuntime {
                     call.id === restored.pendingToolCallId
                   )
                     continue;
-                  agent.state.messages.push({
-                    role: "toolResult",
-                    toolCallId: call.id,
-                    toolName: call.name,
-                    content: [
-                      {
-                        type: "text",
-                        text: JSON.stringify(uncertainEffectResult(call.name, call.arguments)),
-                      },
-                    ],
-                    isError: true,
-                    timestamp: Date.now(),
-                  });
+                  agent.state.messages.push(uncertainCallResult(call));
                   unresolved.delete(call);
                 }
               }
@@ -1107,8 +1097,21 @@ export class PiAgentRuntime implements AgentRuntime {
               if (message.role !== "assistant") continue;
               for (const call of message.content) {
                 if (call.type !== "toolCall" || !unresolved.has(call)) continue;
-                const tool = tools.find((candidate) => candidate.name === call.name);
-                if (!tool) throw new Error("Pending checkpoint tool is no longer available");
+                const tool = replayTool(
+                  call,
+                  call.id === restored.pendingToolCallId,
+                  tools,
+                  replayTools,
+                );
+                // The call the saved turn waits on cannot be answered without its tool.
+                if (!tool && call.id === restored.pendingToolCallId)
+                  throw new Error("Pending checkpoint tool is no longer available");
+                // A later call of the batch never started, and nothing can run it now.
+                if (!tool) {
+                  agent.state.messages.push(unstartedCallResult(call));
+                  unresolved.delete(call);
+                  continue;
+                }
                 const interaction =
                   call.id === restored.pendingToolCallId && ANSWERED_ON_RESUME.has(call.name);
                 let result: AgentToolResult<JsonValue | undefined>;

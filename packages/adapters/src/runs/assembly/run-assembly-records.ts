@@ -18,6 +18,7 @@ import {
   isLostPinnedModel,
   PINNED_COMPUTER_MODEL_LOST_RUN_ERROR,
 } from "../../computers/computer-model-settings.js";
+import { ALL_USER_COMPUTER_TOOLS } from "../../computers/host/user-computer-tools.js";
 import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent-environment.prompt.js";
 import {
   connectedContext,
@@ -42,6 +43,7 @@ import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-comput
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import { restoreComputerModels } from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import {
+  loadCommandRedactions,
   loadCommandVariables,
   loadLoginPasswordRedactions,
   loadRunCodeRedactions,
@@ -122,6 +124,7 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
     introEffects: saved?.introEffects ?? [],
     checkpointLoadError,
     storedTurnCheckpoint,
+    unreadableTurnCheckpoint: saved?.unreadableTurnCheckpoint ?? false,
     resolveCheckpointModel,
     checkpointModelResolver,
     savedComputerMode,
@@ -150,6 +153,43 @@ export function runHistoryReach(run: {
   if (run.trigger !== "routine") return "all";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
+}
+
+/**
+ * How the run's saved turn ran, as far as its owner's computer goes. A turn holds what its run read
+ * when it was captured, so this decides what the resumed run reads and reaches (see loadRunRecords).
+ * "owner-computer" is a turn that says it ran with that computer. "unverified" is one saved before
+ * turns said so, whose run called it. It ran with the computer too, but what else it read is not
+ * known: a turn that ran without the computer could resume with it once the owner turned it on.
+ * "other" is a turn that ran without it, or one stored in a form which says nothing: not a turn, an
+ * empty string, a transcript with nothing in it or one that cannot be read. "none" is no saved turn.
+ */
+async function savedTurnMode(
+  deps: RunHold["deps"],
+  run: RunHold["run"],
+  saved: Pick<SavedTurn, "turnCheckpoint" | "unreadableTurnCheckpoint">,
+  model: { provider: string; id: string },
+): Promise<"none" | "owner-computer" | "unverified" | "other"> {
+  if (saved.turnCheckpoint === undefined) return saved.unreadableTurnCheckpoint ? "other" : "none";
+  try {
+    // Read as the resumed turn reads it, so a turn its restore would refuse is refused here too.
+    const restored = restoreTurnCheckpoint(saved.turnCheckpoint, model);
+    if (restored.messages.length > 0 && restored.ownerComputerRoutine === true)
+      return "owner-computer";
+  } catch {
+    return "other";
+  }
+  // A chat run uses the computer too and keeps every tool while it does, so only a routine's turn
+  // is asked whether it did. What says so is the trigger alone: the routine may have been deleted
+  // while its run waited, which clears the run's routineId but not what its turn read.
+  if (run.trigger !== "routine") return "other";
+  // A turn an earlier release saved may have read the computer. Only a run that was offered the
+  // computer records a call on it; a call the run was refused left no record and read nothing.
+  const call = await deps.prisma.externalEffect.findFirst({
+    where: { runId: run.id, spaceId: run.spaceId, kind: { in: [...ALL_USER_COMPUTER_TOOLS] } },
+    select: { id: true },
+  });
+  return call ? "unverified" : "other";
 }
 
 export async function loadRunRecords(
@@ -182,8 +222,28 @@ export async function loadRunRecords(
   // so the run reads only the message that woke it and gets no history tools.
   const unknownChannelSourceId =
     messagingChannelRun && !channelId ? messagingSource?.id : undefined;
-  // A routine the owner let use their computer reads only its own prompt.
-  const ownerComputerRoutine = await routineRunUsesOwnerComputer(deps.prisma, run);
+  const savedTurn = await savedTurnMode(deps, run, parts.saved, {
+    provider: run.modelProvider ?? "",
+    id: run.modelId ?? "",
+  });
+  // The saved turn ran with the owner's computer: it says so, or only its run's record does.
+  const ranWithComputer = savedTurn === "owner-computer" || savedTurn === "unverified";
+  // The owner's computer is offered only while the switch is on for this routine and the saved turn
+  // is known to have run with it, or not to have run at all.
+  const mayUseOwnerComputer =
+    (savedTurn === "none" || savedTurn === "owner-computer") &&
+    (await routineRunUsesOwnerComputer(deps.prisma, run));
+  // A routine the owner let use their computer reads only its own prompt. The resumed run keeps to
+  // it once its saved turn ran that way, and also after the owner turns the computer off: what that
+  // turn read of their computer then never reaches the bot's own tools.
+  const ownerComputerRoutine = ranWithComputer || mayUseOwnerComputer;
+  // The saved turn ran with the computer, which this attempt may not use: the owner turned it off,
+  // the routine no longer qualifies, or the turn is one an earlier release saved. What that turn
+  // read keeps from the bot's own tools, and a call on the computer it waits on cannot run.
+  const ownerComputerRevoked = ranWithComputer && !mayUseOwnerComputer;
+  // What the saved turn read beyond the approved prompt is not known, so no turn saved from it
+  // says that it ran with the computer.
+  const ownerComputerUnverified = savedTurn === "unverified";
   const historyReach = ownerComputerRoutine ? "none" : runHistoryReach(run);
   // Skip fetching and decrypting toolHistory whenever the trigger or channel already rules out replay.
   const mayReplayToolHistory = runReplaysToolHistory(run.trigger, {
@@ -282,7 +342,14 @@ export async function loadRunRecords(
       spaceId: run.spaceId,
       userId: run.userId,
     }),
-    loadCommandVariables(deps.prisma, deps.secretStore, run),
+    // A routine with its owner's computer has no sandbox shell to export command variables to, so
+    // it builds none: it loads the values only to hide them.
+    ownerComputerRoutine
+      ? loadCommandRedactions(deps.prisma, deps.secretStore, run).then((redactions) => ({
+          env: {},
+          redactions,
+        }))
+      : loadCommandVariables(deps.prisma, deps.secretStore, run),
     loadLoginPasswordRedactions(deps.prisma, deps.secretStore, run),
     deps.paymentWallet ? loadPurchaseRedactions(deps, run) : [],
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
@@ -348,6 +415,9 @@ export async function loadRunRecords(
   return {
     historyReach,
     ownerComputerRoutine,
+    mayUseOwnerComputer,
+    ownerComputerRevoked,
+    ownerComputerUnverified,
     origin,
     conversationRun,
     conversationThread,

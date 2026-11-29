@@ -6,6 +6,26 @@ import { unavailableToolReason } from "../../../tools/builtin-tool-bridge.js";
 import type { ToolHost } from "./pi-runtime-tools.js";
 
 /**
+ * The tool a call runs: its own, or the one a use_tool call names. A saved turn records a call
+ * to a deferred tool, such as one on the owner's screen, as a use_tool call.
+ */
+export function callTarget(call: { name: string; arguments?: unknown }): string {
+  const wrapper =
+    call.name === USE_TOOL && call.arguments && typeof call.arguments === "object"
+      ? (call.arguments as { name?: unknown })
+      : undefined;
+  return typeof wrapper?.name === "string" ? wrapper.name : call.name;
+}
+
+// Whether each use_tool tool can run a call to a given tool, as its execute decides.
+const runsNamedTool = new WeakMap<AgentTool, (name: string) => boolean>();
+
+/** Whether a use_tool tool can run a call to the tool `name` names. */
+export function useToolRuns(useTool: AgentTool, name: string): boolean {
+  return runsNamedTool.get(useTool)?.(name) ?? true;
+}
+
+/**
  * Unwraps to the real tool before anything else, so its gate, approvals, checkpoint, audit
  * and activity all name that tool exactly as a direct call would.
  */
@@ -15,18 +35,27 @@ export function useToolAgentTool(
   catalogRunners: ReadonlyMap<string, AgentTool>,
   host: ToolHost,
 ): AgentTool {
-  return {
+  // What runs a call to the tool `name` names: the tool, the catalog of the connector that
+  // find_tool found it in, or nothing.
+  const targetOf = (name: string) => {
+    const tool = runnable.get(name);
+    const reason = tool
+      ? undefined
+      : unavailableToolReason(host.request.unavailableToolReasons, name);
+    const connectorId = host.foundConnectorTools?.get(name);
+    return {
+      tool,
+      reason,
+      runner: !tool && !reason && connectorId ? catalogRunners.get(connectorId) : undefined,
+    };
+  };
+  const useTool: AgentTool = {
     ...wrapper,
     // Deferred schedule and memory tools must not race a sibling call.
     executionMode: "sequential",
     execute: async (toolCallId, params, signal, onUpdate) => {
       const { name, arguments: args } = params as { name: string; arguments?: unknown };
-      const tool = runnable.get(name);
-      const reason = tool
-        ? undefined
-        : unavailableToolReason(host.request.unavailableToolReasons, name);
-      const connectorId = host.foundConnectorTools?.get(name);
-      const runner = !tool && !reason && connectorId ? catalogRunners.get(connectorId) : undefined;
+      const { tool, reason, runner } = targetOf(name);
       if (runner) {
         const call = { id: name, arguments: args ?? {} };
         const validated = validateToolArguments(runner, {
@@ -61,4 +90,9 @@ export function useToolAgentTool(
       return tool.execute(toolCallId, validated, signal, onUpdate);
     },
   };
+  runsNamedTool.set(useTool, (name) => {
+    const { tool, runner } = targetOf(name);
+    return Boolean(tool || runner);
+  });
+  return useTool;
 }

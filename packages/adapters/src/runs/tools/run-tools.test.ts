@@ -291,6 +291,47 @@ describe("dispatchTool audit outcomes", () => {
   });
 });
 
+describe("a routine with its owner's computer", () => {
+  /** A run whose restored turn waits on a call that is answered without its tool. */
+  const answered = () => {
+    const base = dispatchContext(false);
+    return {
+      ...base,
+      source: { ...base.source, ownerComputerRoutine: true },
+      state: {
+        ...base.state,
+        effects: { answeredWithoutTool: { executionId: "call-1", name: "user_computer_shell" } },
+      },
+    } as never;
+  };
+  it("lets only the answered call of a restored turn past the refusal of what it was not offered", async () => {
+    const ctx = answered();
+    // The call the restored turn waits on is not refused as not offered: it goes on to its own
+    // checks, and to the gate that answers it.
+    expect(await applyTool(ctx, "user_computer_shell", { command: "ls" }, "call-1")).toEqual({
+      error: "The user's computer is not available in this run.",
+    });
+    // Any other call of that tool, and any call of another it was not offered, is refused before.
+    expect(await applyTool(ctx, "user_computer_shell", { command: "ls" }, "call-2")).toEqual({
+      error: "user_computer_shell is not available in this run.",
+    });
+    expect(await applyTool(ctx, "user_computer_list", {}, "call-1")).toEqual({
+      error: "user_computer_list is not available in this run.",
+    });
+  });
+
+  it("forgets that call as it passes, so a later call with its id and tool is refused like any other", async () => {
+    const ctx = answered();
+    await applyTool(ctx, "user_computer_shell", { command: "ls" }, "call-1");
+    // A provider can number a later call like an earlier one, and a runtime hands the run the id
+    // it gave, so the next call can carry the same id and tool. Nothing of the answered call is
+    // left to let it past.
+    expect(await applyTool(ctx, "user_computer_shell", { command: "ls" }, "call-1")).toEqual({
+      error: "user_computer_shell is not available in this run.",
+    });
+  });
+});
+
 describe("isToolError", () => {
   it("counts errors and the internal owner-settings refusal as failures", () => {
     expect(isToolError({ error: "Denied" })).toBe(true);

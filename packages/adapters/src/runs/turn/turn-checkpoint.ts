@@ -35,6 +35,12 @@ export interface TurnCheckpoint {
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */
   ownInstructionsBaseline?: string;
+  /**
+   * Saved by a routine run its owner let use their computer, for a turn known to have read only
+   * what that run was offered. The resumed run keeps that mode, and a turn saved without it never
+   * resumes with that computer (see loadRunRecords).
+   */
+  ownerComputerRoutine?: boolean;
   /** Executor-assigned occurrences include canonical arguments and the paused call. */
   effectOccurrences?: Array<{ executionId: string; fingerprint: string; occurrence: number }>;
   /** Tool calls the turn made before it was saved; the resumed turn counts on from here. */
@@ -62,6 +68,54 @@ export function withoutSavedMeetingResult<T extends AgentMessage>(message: T): T
   };
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Whether `value` is a list of objects, each one that `accepts` allows. */
+function listOf(value: unknown, accepts: (entry: Record<string, unknown>) => boolean): boolean {
+  return Array.isArray(value) && value.every((entry) => isRecord(entry) && accepts(entry));
+}
+
+/** A call a resumed turn can look up by its name and run with its arguments. */
+const readableCall = (part: Record<string, unknown>) =>
+  typeof part.id === "string" && typeof part.name === "string" && isRecord(part.arguments);
+
+/** An occurrence the executor saved with a turn: the effect's id, its fingerprint and its number. */
+const readableOccurrence = (entry: Record<string, unknown>) =>
+  typeof entry.executionId === "string" &&
+  typeof entry.fingerprint === "string" &&
+  typeof entry.occurrence === "number";
+
+/**
+ * Whether a saved transcript is one a resumed turn can replay. Every reader of a saved turn walks
+ * it the same way: a call is looked up by its name and run with its arguments, and a result is
+ * paired with its call by id. A transcript without that shape is refused here, so the decision
+ * made on a saved turn before the run is assembled (see loadRunRecords) and the restore of that
+ * turn agree on whether it can be read.
+ */
+function readableTranscript(messages: readonly unknown[]): boolean {
+  return messages.every((message: unknown) => {
+    if (!isRecord(message)) return false;
+    switch (message.role) {
+      case "assistant":
+        return listOf(message.content, (part) =>
+          part.type === "toolCall" ? readableCall(part) : typeof part.type === "string",
+        );
+      case "toolResult":
+        return (
+          typeof message.toolCallId === "string" &&
+          typeof message.toolName === "string" &&
+          listOf(message.content, isRecord)
+        );
+      case "system":
+      case "user":
+        return typeof message.content === "string" || listOf(message.content, isRecord);
+      default:
+        return false;
+    }
+  });
+}
+
 export function restoreTurnCheckpoint(
   blob: string,
   model: Pick<AgentRunModel, "provider" | "id">,
@@ -74,6 +128,9 @@ export function restoreTurnCheckpoint(
     typeof checkpoint.model !== "string" ||
     typeof checkpoint.pendingToolCallId !== "string" ||
     !Array.isArray(checkpoint.messages) ||
+    !readableTranscript(checkpoint.messages) ||
+    (checkpoint.effectOccurrences !== undefined &&
+      !listOf(checkpoint.effectOccurrences, readableOccurrence)) ||
     (checkpoint.foundConnectorTools !== undefined &&
       (!Array.isArray(checkpoint.foundConnectorTools) ||
         !checkpoint.foundConnectorTools.every(

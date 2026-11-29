@@ -58,6 +58,10 @@ export async function loadRunTurnState(prisma: PrismaClient, run: { id: string; 
   const blob = rows[0]?.result;
   return {
     turnCheckpoint: typeof blob === "string" ? await openCheckpoint(prisma, run, blob) : undefined,
+    // The row holds a result that is neither a saved turn's text nor the null a dropped turn
+    // leaves (see dropRunTurnCheckpoint). A caller that decides on the saved turn must not take
+    // that for no saved turn.
+    unreadableTurnCheckpoint: blob !== null && blob !== undefined && typeof blob !== "string",
     introEffects,
   };
 }

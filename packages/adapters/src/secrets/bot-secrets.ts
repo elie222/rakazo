@@ -48,6 +48,7 @@ export {
 } from "./vault/vault-codes.js";
 export {
   findCommandVariableConflict,
+  loadCommandRedactions,
   loadCommandVariables,
   shellCommandEnvironment,
 } from "./vault/vault-commands.js";

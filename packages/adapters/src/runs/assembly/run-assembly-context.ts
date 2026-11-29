@@ -100,7 +100,6 @@ export async function createRunContext(
     computerMode,
     earlierFiles,
     getRunComputer,
-    graphical,
     modelSeesImages,
     runComputer,
     storedComputer,
@@ -112,6 +111,7 @@ export async function createRunContext(
     callEndRun,
     cloudAgent,
     disabledBuiltinTools,
+    graphical,
     graphicalToolsAllowed,
     ownerStartedRun,
     pageBrowserAllowed,
@@ -121,7 +121,9 @@ export async function createRunContext(
   } = parts.capabilities;
   const {
     approvedEffectReplays,
+    approvedEffects,
     connectorTools,
+    goneOwnerComputerTools,
     initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
@@ -145,6 +147,7 @@ export async function createRunContext(
       restoredPending: undefined,
       pendingTurnCheckpoints: new Map(),
       storedTurnCheckpoint,
+      answeredWithoutTool: undefined,
     },
     screen: {
       lastFrameId: undefined,
@@ -205,6 +208,8 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
+      ownerComputerRevoked: parts.records.ownerComputerRevoked,
+      ownerComputerUnverified: parts.records.ownerComputerUnverified,
     },
     computer: {
       stored: storedComputer,
@@ -232,6 +237,8 @@ export async function createRunContext(
       disabled: disabledBuiltinTools,
       connectedPlugins,
       approvedReplays: approvedEffectReplays,
+      approvedEffects,
+      goneOwnerComputerTools,
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
@@ -342,7 +349,14 @@ export async function buildTurnPrompt(
       },
       savedComputerMode?.mode,
     );
-    if (checkpointModelResolver && !turnCheckpoint)
+    // A turn that restarts because its call on the owner's computer can run in no retry of this
+    // run goes on with the models it started with.
+    if (
+      checkpointModelResolver &&
+      !turnCheckpoint &&
+      !ctx.source.ownerComputerRevoked &&
+      !ctx.state.restartedWithoutOwnerComputer
+    )
       throw new Error("Pinned computer mode checkpoint cannot be restored");
   }
   const approvalContinuation = turnCheckpoint

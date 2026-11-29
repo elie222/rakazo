@@ -62,7 +62,10 @@ import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
-import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
+import {
+  APPROVED_EFFECT_REPLAY_ORDER,
+  settleApprovedOwnerComputerEffects,
+} from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
@@ -71,8 +74,14 @@ import {
   unavailableBuiltinToolReasons,
 } from "../tools/run-tool-selection.js";
 import { historyMyChatsAllowed } from "../tools/run-tools-memory.js";
-import type { UserComputerState } from "../tools/run-tools-user-computer.js";
-import { USER_COMPUTER_SHELL_TOOL, userComputerOwner } from "../tools/run-tools-user-computer.js";
+import type { PairedUserComputers, UserComputerState } from "../tools/run-tools-user-computer.js";
+import {
+  goneUserComputerTools,
+  pairedUserComputers,
+  USER_COMPUTER_SHELL_TOOL,
+  userComputerHasScreen,
+  userComputerOwner,
+} from "../tools/run-tools-user-computer.js";
 import {
   modelCreditBillingEnabled,
   resolvedModelRunFields,
@@ -90,6 +99,7 @@ import {
   COMPUTER_USE_INSTRUCTION,
   dockerComputerToolInstruction,
   hostComputerInstruction,
+  ownerComputerRoutineInstruction,
   PRIVATE_WORKSPACE_INSTRUCTION,
   persistentComputerInstruction,
 } from "./run-instructions.prompt.js";
@@ -286,8 +296,11 @@ export async function prepareRunComputer(
     },
     () => runAbortController?.abort(),
   );
-  const computerKind =
-    (await deps.sandbox.provisionKind?.(storedComputer.homeKey)) ?? storedComputer.kind;
+  // A routine with its owner's computer never starts the bot's own, so it does not ask which
+  // kind this run would get.
+  const computerKind = parts.records.ownerComputerRoutine
+    ? storedComputer.kind
+    : ((await deps.sandbox.provisionKind?.(storedComputer.homeKey)) ?? storedComputer.kind);
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async () => {
       if (!runComputer.ready) return;
@@ -372,6 +385,8 @@ export async function prepareRunComputer(
   ]
     .filter(Boolean)
     .join("\n\n");
+  // Whether the bot's own computer has a screen a model can work. A routine with its owner's
+  // computer starts none of it, and resolveRunCapabilities decides its screen from their device.
   const graphical =
     !sandboxKindCapabilities(computerKind).runsOnUserMachine &&
     deps.sandbox.describe().capabilities.graphical;
@@ -426,7 +441,7 @@ export async function resolveRunCapabilities(
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
-  const { graphical, modelSeesImages } = parts.computer;
+  const { modelSeesImages } = parts.computer;
   const groupContext = conversationThread.groupId
     ? await loadGroupContext(
         deps.prisma,
@@ -485,30 +500,6 @@ export async function resolveRunCapabilities(
     ...(credential ? { connectionId: credential.id } : {}),
     ...resolvedModelRunFields(resolved, thinkingLevel),
   };
-  // Saved identities win on resume, including when the setting was cleared meanwhile.
-  const computerModel =
-    pinnedComputerModels?.computer ??
-    // A paused turn resumes with the models it started with, even one saved before this setting.
-    (scripted || storedTurnCheckpoint || !graphical
-      ? undefined
-      : await resolveComputerRunModel(
-          {
-            prisma: deps.prisma,
-            resolve: resolveCheckpointModel,
-            connectionFor: async (provider, modelId) =>
-              (
-                await findConnectedModelCredential(
-                  deps.prisma,
-                  deps.secretStore,
-                  run,
-                  provider,
-                  modelId,
-                )
-              )?.id,
-          },
-          { userId: run.userId, spaceId: run.spaceId },
-          mainRunModel,
-        ));
   const sourceMessage =
     (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
       ? await deps.prisma.message.findUnique({
@@ -536,12 +527,6 @@ export async function resolveRunCapabilities(
   const callEndRun = run.trigger === "call_end";
   const callClientNonceForRun = callEndRun ? run.clientNonce : sourceClientNonce;
   const voiceCall = callEndRun || isCallClientNonce(sourceClientNonce);
-  const acceptsImages =
-    deps.runtime.describe().capabilities.scripted ||
-    modelSeesImages ||
-    Boolean(computerModel || checkpointModelResolver);
-  const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
-  const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
   const emailName = deps.inboundEmailDomain
@@ -565,27 +550,64 @@ export async function resolveRunCapabilities(
     messagingChannelRun: nonOwnerChatRun,
     runUserId: run.userId,
     botUserId: bot.userId,
-    ownerComputerRoutine: parts.records.ownerComputerRoutine,
+    mayUseOwnerComputer: parts.records.mayUseOwnerComputer,
   });
   let userComputer: UserComputerState;
   let userComputerShell = false;
   let userComputerScreen = false;
+  let userComputerPaired: PairedUserComputers | undefined;
   if (
     userComputerOwnerId &&
     deps.userDevices &&
     !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
   ) {
     const device = await deps.userDevices.connected(userComputerOwnerId).catch(() => null);
+    const computers = await deps.userDevices.list(userComputerOwnerId);
     if (device) {
       userComputer = "connected";
       userComputerShell = !device.screenOnly;
-      // The macOS and Windows desktops fetch a screen driver; Linux has none yet.
-      const computers = await deps.userDevices.list(userComputerOwnerId);
       userComputerScreen = [device, ...computers.filter((computer) => computer.connected)].some(
-        (computer) => computer.platform === "darwin" || computer.platform === "win32",
+        userComputerHasScreen,
       );
     } else userComputer = "offline";
+    // Connected or not: a call can wait for a computer that is only offline (see goneUserComputerTools).
+    userComputerPaired = pairedUserComputers(computers);
   }
+  // A routine with its owner's computer starts none of the bot's own, so whether a model works a
+  // screen follows the owner's paired device, not the kind the bot's own was last saved with.
+  const graphical = parts.records.ownerComputerRoutine
+    ? userComputerScreen
+    : parts.computer.graphical;
+  // Saved identities win on resume, including when the setting was cleared meanwhile.
+  const computerModel =
+    pinnedComputerModels?.computer ??
+    // A paused turn resumes with the models it started with, even one saved before this setting.
+    (scripted || storedTurnCheckpoint || !graphical
+      ? undefined
+      : await resolveComputerRunModel(
+          {
+            prisma: deps.prisma,
+            resolve: resolveCheckpointModel,
+            connectionFor: async (provider, modelId) =>
+              (
+                await findConnectedModelCredential(
+                  deps.prisma,
+                  deps.secretStore,
+                  run,
+                  provider,
+                  modelId,
+                )
+              )?.id,
+          },
+          { userId: run.userId, spaceId: run.spaceId },
+          mainRunModel,
+        ));
+  const acceptsImages =
+    deps.runtime.describe().capabilities.scripted ||
+    modelSeesImages ||
+    Boolean(computerModel || checkpointModelResolver);
+  const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
+  const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
   const cloudAgent = await cloudAgentPromise;
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
   const cloudAgentCleanupEnabled = Boolean(
@@ -617,6 +639,7 @@ export async function resolveRunCapabilities(
     callEndRun,
     callClientNonceForRun,
     voiceCall,
+    graphical,
     acceptsImages,
     graphicalToolsAllowed,
     pageBrowserAllowed,
@@ -629,6 +652,7 @@ export async function resolveRunCapabilities(
     userComputer,
     userComputerShell,
     userComputerScreen,
+    userComputerPaired,
     cloudAgent,
     cloudAgentCleanupEnabled,
   };
@@ -678,6 +702,7 @@ export async function selectRunTools(
     pageBrowserAllowed,
     paymentWalletEnabled,
     sourceMessage,
+    userComputerPaired,
     userComputerScreen,
     userComputerShell,
     voiceCall,
@@ -842,6 +867,21 @@ export async function selectRunTools(
   const taskCatalogInstruction = tools.some((tool) => tool.name === "task_catalog")
     ? TASK_CATALOG_GUIDANCE
     : undefined;
+  // Tools on the owner's computer that this attempt does not offer and no retry of the run's
+  // setup will. The routine's turn may no longer use the computer, which leaves none of them
+  // offered, or the bot's settings or the paired devices rule the tool out.
+  const goneOwnerComputerTools = ownerComputerRoutine
+    ? goneUserComputerTools({
+        offered: tools.map((tool) => tool.name),
+        disabled: disabledBuiltinTools,
+        paired: userComputerPaired,
+      })
+    : new Set<string>();
+  // An approved call on one of them can no longer run in this run, so it is settled before the
+  // turn is built: neither written into a restarted turn as a call to make, nor left holding the
+  // run from completing.
+  if (goneOwnerComputerTools.size)
+    await settleApprovedOwnerComputerEffects(deps, run, goneOwnerComputerTools);
   const approvedEffects = await deps.prisma.externalEffect.findMany({
     where: { runId, status: "approved" },
     orderBy: APPROVED_EFFECT_REPLAY_ORDER,
@@ -860,6 +900,7 @@ export async function selectRunTools(
     tools,
     unavailableToolReasons,
     taskCatalogInstruction,
+    goneOwnerComputerTools,
     approvedEffects,
     approvedEffectReplays,
   };
@@ -881,16 +922,26 @@ export async function loadComputerInstructions(
   const { heldForTakeover } = hold.takeover;
   const { bot } = parts.records;
   const { context } = parts.connected;
-  const { computerKind, computerMode, graphical, runComputer, storedComputer } = parts.computer;
+  const { computerKind, computerMode, graphical, storedComputer } = parts.computer;
   const { disabledBuiltinTools, graphicalToolsAllowed } = parts.capabilities;
   const { tools } = parts.tools;
+  const offeredToolNames = new Set(tools.map((tool) => tool.name));
+  // A routine with its owner's computer has none of the bot's own (see selectBuiltinToolsForRun's
+  // ownPromptOnly), so it is told nothing about that sandbox: neither its guidance, nor its host
+  // and home, nor its disk.
+  if (parts.records.ownerComputerRoutine) {
+    return {
+      hostEnvironment: undefined,
+      computerInstruction: ownerComputerRoutineInstruction(offeredToolNames),
+      workspaceInstruction: "",
+    };
+  }
   const baseComputerInstruction = persistentComputerInstruction({
     heldForTakeover,
     graphicalToolsAllowed,
     graphical,
     disabled: disabledBuiltinTools,
   });
-  const offeredToolNames = new Set(tools.map((tool) => tool.name));
   const dockerToolInstruction = dockerComputerToolInstruction(
     computerKind,
     disabledBuiltinTools,

@@ -759,6 +759,14 @@ export interface AgentRunRequest {
   /** Server verified legacy attachment bytes remain available to file tools. */
   currentTurnImageFileFallback?: boolean;
   tools: ConnectorTool[];
+  /**
+   * Tools a runtime that replays `turnCheckpoint` may run for the call that saved turn waits on
+   * alone. `tools` does not list them, so the model is never offered them and no call of its own
+   * can run them. That call runs once more, and the run answers it from its record. A later call of
+   * the saved batch runs only what `tools` offers: one with no tool there never started, so the
+   * replay answers it as not run.
+   */
+  replayTools?: ConnectorTool[];
   /** Why each built-in tool this run was not offered is unavailable, keyed by tool name. */
   unavailableToolReasons?: Readonly<Record<string, string>>;
   model: AgentRunModel;

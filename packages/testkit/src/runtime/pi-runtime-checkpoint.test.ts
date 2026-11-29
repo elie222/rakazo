@@ -3,9 +3,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
+import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../adapters/src/approvals/approval-ask.js";
-import { approvalPausedToolResult } from "../../../adapters/src/approvals/approval-effect.js";
+import {
+  approvalPausedToolResult,
+  DENIED_ACTION_ERROR,
+} from "../../../adapters/src/approvals/approval-effect.js";
 import type { TurnCheckpoint } from "../../../adapters/src/runs/turn/turn-checkpoint.js";
 import * as turnCheckpoints from "../../../adapters/src/runs/turn/turn-checkpoint.js";
 import { PiAgentRuntime } from "../../../adapters/src/runtime/pi/pi-runtime.js";
@@ -1129,6 +1133,475 @@ describe("paused turn context", () => {
       model.assertComplete();
     } finally {
       await model.close();
+    }
+  });
+});
+
+describe("a saved turn that resumes without a tool it called", () => {
+  type Call = { id: string; name: string; arguments: Record<string, unknown> };
+  const toolNames = (request: ModelEmulatorRequest) =>
+    (request.tools ?? []).map((tool) => tool.function.name);
+  /** Each tool result the model reads, as the call it answers and its content. */
+  const results = (request: ModelEmulatorRequest) =>
+    request.messages.flatMap((message) =>
+      message.role === "tool" ? [[message.tool_call_id, String(message.content)] as const] : [],
+    );
+  /** A turn that waits on the first of `calls`. None of their results is in yet. */
+  const savedTurn = (model: AgentRunRequest["model"], calls: Call[]) =>
+    turnCheckpoints.serializeTurnCheckpoint({
+      version: 1,
+      provider: model.provider,
+      model: model.id,
+      systemPrompt: "Complete fixtures.",
+      pendingToolCallId: calls[0]!.id,
+      executionMode: "sequential",
+      messages: [
+        { role: "user", content: "Check the owner's computer.", timestamp: 0 },
+        {
+          role: "assistant",
+          content: calls.map(({ id, name, arguments: args }) => ({
+            type: "toolCall",
+            id,
+            name,
+            arguments: args,
+          })),
+          api: "openai-completions",
+          provider: model.provider,
+          model: model.id,
+          stopReason: "toolUse",
+          timestamp: 0,
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+        } as Message,
+      ] as Message[],
+    });
+  /** The run resumes `checkpoint`, keeping `replay` for the replay and offering only a question. */
+  const resumed = (
+    runId: string,
+    model: AgentRunRequest["model"],
+    checkpoint: string,
+    replay: string[],
+    executeTool: AgentRunRequest["executeTool"],
+  ): AgentRunRequest => ({
+    runId,
+    botId: "fixture-bot",
+    threadId: "fixture-thread",
+    instructions: "Complete fixtures.",
+    prompt: "Check the owner's computer.",
+    history: [],
+    model,
+    tools: builtinAgentTools.filter((tool) => tool.name === "ask_user"),
+    replayTools: builtinAgentTools.filter((tool) => replay.includes(tool.name)),
+    turnCheckpoint: checkpoint,
+    executeTool,
+  });
+  const command: Call = {
+    id: "command",
+    name: "user_computer_shell",
+    arguments: { command: "ls" },
+  };
+  const denied = { error: DENIED_ACTION_ERROR };
+
+  it("answers the call it waits on through a tool kept for the replay, which the model is never offered", async () => {
+    const executeTool = vi.fn(async () => denied);
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect(request) {
+            expect(toolNames(request)).toEqual(["ask_user"]);
+            expect(results(request)).toEqual([
+              ["command", expect.stringContaining(DENIED_ACTION_ERROR)],
+            ]);
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    try {
+      const events = await collect(
+        new PiAgentRuntime().run(
+          resumed(
+            "fixture-replay",
+            model.model,
+            savedTurn(model.model, [command]),
+            ["user_computer_shell"],
+            executeTool,
+          ),
+        ),
+      );
+      // The run answers that one call from its record, and the turn goes on from it.
+      expect(executeTool).toHaveBeenCalledExactlyOnceWith(
+        "user_computer_shell",
+        { command: "ls" },
+        JSON.stringify(["pi-tool", "main", "command"]),
+        undefined,
+        expect.any(Object),
+      );
+      expect(events.filter((event) => event.type === "tool")).toEqual([
+        expect.objectContaining({ name: "user_computer_shell" }),
+      ]);
+      expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+      model.assertComplete();
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("answers a call it waits on through use_tool with the screen tool that call names", async () => {
+    const executeTool = vi.fn(async () => APPROVAL_EXPIRED_RESULT);
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect(request) {
+            expect(toolNames(request)).toEqual(["ask_user"]);
+            expect(results(request)).toEqual([
+              ["window", expect.stringContaining("Nobody answered the approval request in time")],
+            ]);
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    const action = { app: "Finder", actions: [{ kind: "click", element: 1 }] };
+    try {
+      const events = await collect(
+        new PiAgentRuntime().run(
+          resumed(
+            "fixture-replay-use-tool",
+            model.model,
+            savedTurn(model.model, [
+              {
+                id: "window",
+                name: "use_tool",
+                arguments: { name: "user_computer_act", arguments: action },
+              },
+            ]),
+            ["user_computer_act"],
+            executeTool,
+          ),
+        ),
+      );
+      expect(executeTool).toHaveBeenCalledExactlyOnceWith(
+        "user_computer_act",
+        action,
+        JSON.stringify(["pi-tool", "main", "window"]),
+        undefined,
+        expect.any(Object),
+      );
+      expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+      model.assertComplete();
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("never hands the run a later call of the model that carries the same id and tool", async () => {
+    const executeTool = vi.fn(async () => denied);
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect() {},
+          // A provider can number a later call like an earlier one.
+          response: {
+            type: "tool",
+            id: "command",
+            name: "user_computer_shell",
+            arguments: { command: "whoami" },
+          },
+        },
+        {
+          expect(request) {
+            expect(toolNames(request)).toEqual(["ask_user"]);
+            // The tool is in no list of the turn, so Pi answers that call itself.
+            expect(results(request)).toEqual([
+              ["command", expect.stringContaining(DENIED_ACTION_ERROR)],
+              ["command_1", expect.stringContaining("Tool user_computer_shell not found")],
+            ]);
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    try {
+      const events = await collect(
+        new PiAgentRuntime().run(
+          resumed(
+            "fixture-replay-reused-id",
+            model.model,
+            savedTurn(model.model, [command]),
+            ["user_computer_shell"],
+            executeTool,
+          ),
+        ),
+      );
+      // The run sees the replayed call alone: the later one reaches neither a card nor a tool.
+      expect(executeTool).toHaveBeenCalledOnce();
+      expect(events.filter((event) => event.type === "tool")).toHaveLength(1);
+      expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+      model.assertComplete();
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("answers a later call of the batch as not run, because it never started and nothing can run it", async () => {
+    const executeTool = vi.fn(async () => denied);
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect(request) {
+            expect(results(request)).toEqual([
+              ["command", expect.stringContaining(DENIED_ACTION_ERROR)],
+              ["window", expect.stringContaining("user_computer_observe was not run")],
+            ]);
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    try {
+      const events = await collect(
+        new PiAgentRuntime().run(
+          resumed(
+            "fixture-replay-unstarted",
+            model.model,
+            savedTurn(model.model, [
+              command,
+              {
+                id: "window",
+                name: "use_tool",
+                arguments: { name: "user_computer_observe", arguments: { app: "Finder" } },
+              },
+            ]),
+            ["user_computer_shell"],
+            executeTool,
+          ),
+        ),
+      );
+      expect(executeTool).toHaveBeenCalledOnce();
+      expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+      model.assertComplete();
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("answers a later use_tool call as not run when use_tool is listed but cannot run the tool it names", async () => {
+    const executeTool = vi.fn(async () => denied);
+    const action = { app: "Finder", actions: [{ kind: "click", element: 1 }] };
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect(request) {
+            // Another deferred tool keeps use_tool listed.
+            expect(toolNames(request).sort()).toEqual(["ask_user", "find_tool", "use_tool"]);
+            expect(results(request)).toEqual([
+              ["command", expect.stringContaining(DENIED_ACTION_ERROR)],
+              ["window", expect.stringContaining("user_computer_act was not run")],
+            ]);
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    try {
+      const events = await collect(
+        new PiAgentRuntime().run({
+          ...resumed(
+            "fixture-replay-unstarted-use-tool",
+            model.model,
+            savedTurn(model.model, [
+              command,
+              {
+                id: "window",
+                name: "use_tool",
+                arguments: { name: "user_computer_act", arguments: action },
+              },
+            ]),
+            ["user_computer_shell"],
+            executeTool,
+          ),
+          // The run offers another deferred tool, and no screen tool.
+          tools: builtinAgentTools.filter((tool) =>
+            ["ask_user", "task_catalog"].includes(tool.name),
+          ),
+        }),
+      );
+      expect(executeTool).toHaveBeenCalledOnce();
+      expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+      model.assertComplete();
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("answers a later screen action as not run, though the replay of the first keeps use_tool for it", async () => {
+    const previousLimit = process.env.MAX_TOOL_CALLS_PER_TURN;
+    // One tool call is left: the first action counted before the turn was saved.
+    process.env.MAX_TOOL_CALLS_PER_TURN = "2";
+    const executeTool = vi.fn(async () => denied);
+    const action = { app: "Finder", actions: [{ kind: "click", element: 1 }] };
+    const screenAction = (id: string): Call => ({
+      id,
+      name: "use_tool",
+      arguments: { name: "user_computer_act", arguments: action },
+    });
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect(request) {
+            expect(toolNames(request)).toEqual(["ask_user"]);
+            expect(results(request)).toEqual([
+              ["window", expect.stringContaining(DENIED_ACTION_ERROR)],
+              ["later", expect.stringContaining("user_computer_act was not run")],
+            ]);
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    try {
+      const saved = JSON.parse(
+        savedTurn(model.model, [screenAction("window"), screenAction("later")]),
+      );
+      saved.toolCallCount = 1;
+      const events = await collect(
+        new PiAgentRuntime().run(
+          resumed(
+            "fixture-replay-unstarted-screen",
+            model.model,
+            JSON.stringify(saved),
+            ["user_computer_act"],
+            executeTool,
+          ),
+        ),
+      );
+      // The later action never started. It is not run and costs no tool call, so the turn still
+      // ends with the model's reply.
+      expect(executeTool).toHaveBeenCalledExactlyOnceWith(
+        "user_computer_act",
+        action,
+        JSON.stringify(["pi-tool", "main", "window"]),
+        undefined,
+        expect.any(Object),
+      );
+      expect(events.filter((event) => event.type === "tool")).toHaveLength(1);
+      expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+      model.assertComplete();
+    } finally {
+      if (previousLimit === undefined) delete process.env.MAX_TOOL_CALLS_PER_TURN;
+      else process.env.MAX_TOOL_CALLS_PER_TURN = previousLimit;
+      await model.close();
+    }
+  });
+
+  it("still cannot resume a turn whose call it waits on has no tool at all", async () => {
+    const executeTool = vi.fn(async () => denied);
+    const model = await startModelEmulator({ steps: [] });
+    try {
+      await expect(
+        collect(
+          new PiAgentRuntime().run(
+            resumed(
+              "fixture-no-replay-tool",
+              model.model,
+              savedTurn(model.model, [command]),
+              [],
+              executeTool,
+            ),
+          ),
+        ),
+      ).rejects.toThrow("Pending checkpoint tool is no longer available");
+      expect(executeTool).not.toHaveBeenCalled();
+      expect(model.requests).toHaveLength(0);
+    } finally {
+      await model.close();
+    }
+  });
+  it("offers the model none of a tool the saved turn itself declared, once the run keeps it for the replay", async () => {
+    // A turn this runtime saves starts with a system message that declares the tools it ran with.
+    const first = await startModelEmulator({
+      steps: [
+        {
+          expect(request) {
+            expect(toolNames(request).sort()).toEqual(["ask_user", "user_computer_shell"]);
+          },
+          response: {
+            type: "tool",
+            id: "command",
+            name: "user_computer_shell",
+            arguments: { command: "ls" },
+          },
+        },
+      ],
+    });
+    const second = await startModelEmulator({
+      steps: [
+        {
+          expect(request) {
+            expect(toolNames(request)).toEqual(["ask_user"]);
+            expect(results(request)).toEqual([
+              ["command", expect.stringContaining(DENIED_ACTION_ERROR)],
+            ]);
+          },
+          response: { type: "text", text: "Done." },
+        },
+      ],
+    });
+    let capture: (() => string) | undefined;
+    try {
+      // The turn pauses on that call, as it does to ask the owner.
+      await collect(
+        new PiAgentRuntime().run({
+          runId: "fixture-replay-declared",
+          botId: "fixture-bot",
+          threadId: "fixture-thread",
+          instructions: "Complete fixtures.",
+          prompt: "Check the owner's computer.",
+          history: [],
+          model: first.model,
+          tools: builtinAgentTools.filter((tool) =>
+            ["ask_user", "user_computer_shell"].includes(tool.name),
+          ),
+          onCheckpoint: async (snapshot) => {
+            capture = snapshot;
+          },
+          executeTool: async () => approvalPausedToolResult(),
+        }),
+      );
+      first.assertComplete();
+      const saved = capture!();
+      expect(JSON.parse(saved).messages[0]).toMatchObject({
+        role: "system",
+        toolsAdded: expect.arrayContaining([
+          expect.objectContaining({ name: "user_computer_shell" }),
+        ]),
+      });
+
+      const executeTool = vi.fn(async () => denied);
+      const events = await collect(
+        new PiAgentRuntime().run(
+          resumed(
+            "fixture-replay-declared",
+            second.model,
+            saved,
+            ["user_computer_shell"],
+            executeTool,
+          ),
+        ),
+      );
+      expect(executeTool).toHaveBeenCalledOnce();
+      expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+      second.assertComplete();
+    } finally {
+      await first.close();
+      await second.close();
     }
   });
 });

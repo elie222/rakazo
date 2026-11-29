@@ -4,7 +4,10 @@ import type { HostComputerRequest } from "../../computers/host/host-computer-pro
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
+import type { PairedUserComputers } from "./run-tools-user-computer.js";
 import {
+  goneUserComputerTools,
+  pairedUserComputers,
   userComputerAct,
   userComputerCwd,
   userComputerGate,
@@ -92,13 +95,13 @@ describe("userComputerOwner", () => {
     messagingChannelRun: false,
     runUserId: "user-1",
     botUserId: "user-1",
-    ownerComputerRoutine: false,
+    mayUseOwnerComputer: false,
   };
   const ownRoutine = {
     ...own,
     trigger: "routine",
     sourceRole: undefined,
-    ownerComputerRoutine: true,
+    mayUseOwnerComputer: true,
   };
 
   it("is the bot owner when their own message or a routine they let use it started the run", () => {
@@ -108,7 +111,7 @@ describe("userComputerOwner", () => {
   });
 
   it.each([
-    { ownerComputerRoutine: false },
+    { mayUseOwnerComputer: false },
     { runUserId: "user-2" },
     { botUserId: "user-2" },
     { messagingChannelRun: true },
@@ -119,7 +122,7 @@ describe("userComputerOwner", () => {
   it.each([
     { trigger: "routine" },
     // Only a routine run counts, never an event run that claims the routine's permission.
-    { trigger: "webhook", ownerComputerRoutine: true },
+    { trigger: "webhook", mayUseOwnerComputer: true },
     { trigger: "webhook" },
     { trigger: "messaging" },
     { trigger: "call_end" },
@@ -129,6 +132,87 @@ describe("userComputerOwner", () => {
     { runUserId: "user-2" },
   ])("is nobody for %o", (change) => {
     expect(userComputerOwner({ ...own, ...change })).toBeUndefined();
+  });
+});
+
+describe("the owner's paired computers", () => {
+  it("say which tools they could offer once one of them is back, connected or not", () => {
+    const mac = { deviceId: "mac", platform: "darwin" };
+    const linux = { deviceId: "pi", platform: "linux" };
+    // The desktop app's own computer offers its screen and no commands.
+    const host = { deviceId: "this-computer", platform: "darwin" };
+    expect(pairedUserComputers([mac, linux])).toEqual({ shell: true, screen: true });
+    expect(pairedUserComputers([linux])).toEqual({ shell: true, screen: false });
+    expect(pairedUserComputers([host])).toEqual({ shell: false, screen: true });
+    expect(pairedUserComputers([])).toEqual({ shell: false, screen: false });
+    // The desktop app's own computer while that app does not answer: its platform is unread, so
+    // its screen may come back.
+    expect(pairedUserComputers([{ deviceId: "this-computer" }])).toEqual({
+      shell: false,
+      screen: true,
+    });
+  });
+});
+
+describe("goneUserComputerTools", () => {
+  const everything = [
+    "user_computer_list",
+    "user_computer_shell",
+    "user_computer_observe",
+    "user_computer_act",
+  ];
+  const all = new Set(everything);
+  const screen = new Set(["user_computer_observe", "user_computer_act"]);
+  const none = new Set();
+  const both = { shell: true, screen: true };
+  const gone = (
+    offered: string[],
+    paired: PairedUserComputers | undefined,
+    disabled: string[] = [],
+  ) => goneUserComputerTools({ offered, disabled: new Set(disabled), paired });
+
+  it("names none while a paired computer can run each tool the attempt does not offer", () => {
+    // A Mac is online, so the attempt offers everything. Every computer is offline, so none is
+    // offered, and each can come back.
+    expect(gone(everything, both)).toEqual(none);
+    expect(gone([], both)).toEqual(none);
+  });
+
+  it("names none while a computer that is only offline can run what the one online cannot", () => {
+    // A Linux computer is online and the Mac is offline: only the screen tools are left out.
+    expect(gone(["user_computer_list", "user_computer_shell"], both)).toEqual(none);
+    // The desktop app's own computer is online, and a computer that runs commands is offline.
+    expect(
+      gone(["user_computer_list", "user_computer_observe", "user_computer_act"], both),
+    ).toEqual(none);
+  });
+
+  it("names each tool that no computer the owner paired can run", () => {
+    // The owner's only computer is online and has no screen.
+    expect(
+      gone(["user_computer_list", "user_computer_shell"], { shell: true, screen: false }),
+    ).toEqual(screen);
+    // Only the desktop app's own computer is paired, which runs no commands.
+    expect(
+      gone(["user_computer_list", "user_computer_observe", "user_computer_act"], {
+        shell: false,
+        screen: true,
+      }),
+    ).toEqual(new Set(["user_computer_shell"]));
+    // Only a computer without a screen is paired, and it is offline: the screen tools are gone.
+    expect(gone([], { shell: true, screen: false })).toEqual(screen);
+    // Nothing is paired, so nothing can come back.
+    expect(gone([], { shell: false, screen: false })).toEqual(all);
+  });
+
+  it("names a tool the bot's settings turn off, whatever computer is paired", () => {
+    expect(
+      gone(["user_computer_list", "user_computer_shell"], both, ["user_computer_act"]),
+    ).toEqual(new Set(["user_computer_act"]));
+  });
+
+  it("names every tool while the run may not use the computer", () => {
+    expect(gone([], undefined)).toEqual(all);
   });
 });
 

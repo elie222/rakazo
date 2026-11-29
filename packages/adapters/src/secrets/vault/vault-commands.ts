@@ -79,21 +79,15 @@ function commandEnvironment(
 }
 
 /**
- * This bot's command variables, and the values to redact: also those it may no longer use, as
- * an earlier run may have written one out. A value is exported only from the read that found the
- * bot may use it, so an item replaced and blocked between the two reads never leaks its new value.
- * Each stored value is decrypted once. The values must never be logged or returned; callers
- * register the redactions before a command runs. `used` names the items whose values are in
- * `env`, from that same read and without the values, for the caller to record once a command has
- * them: loading alone, as a run does at its start to hide the values, is no use.
+ * Each command value of the vault this Space uses, decrypted once: the ones this bot may export,
+ * and every value to redact.
  */
-export async function loadCommandVariables(
+async function readCommandValues(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   scope: BotSecretScope,
-  unsetVariables?: Set<string>,
-  keyOutage: "throw" | "unset" = "throw",
-): Promise<{ env: Record<string, string>; used: VaultItemUse[]; redactions: string[] }> {
+  keyOutage: "throw" | "unset",
+) {
   const { botId: _, ...owner } = scope;
   const [usable, rows] = await Promise.all([
     prisma.vaultCredential.findMany({
@@ -116,7 +110,7 @@ export async function loadCommandVariables(
     keyOutage,
   );
   return {
-    ...commandEnvironment(exported, unsetVariables),
+    exported,
     // Encoded forms too, as secret_request does, so an accidental `base64` or URL-encoding of a
     // value is still redacted from command output.
     // Every value, not one per variable: an item's old and new value share its variable.
@@ -128,6 +122,39 @@ export async function loadCommandVariables(
       ),
     ],
   };
+}
+
+/**
+ * This bot's command variables, and the values to redact: also those it may no longer use, as
+ * an earlier run may have written one out. A value is exported only from the read that found the
+ * bot may use it, so an item replaced and blocked between the two reads never leaks its new value.
+ * Each stored value is decrypted once. The values must never be logged or returned; callers
+ * register the redactions before a command runs. `used` names the items whose values are in
+ * `env`, from that same read and without the values, for the caller to record once a command has
+ * them: loading alone, as a run does at its start to hide the values, is no use.
+ */
+export async function loadCommandVariables(
+  prisma: PrismaClient,
+  secretStore: Pick<SecretStore, "load">,
+  scope: BotSecretScope,
+  unsetVariables?: Set<string>,
+  keyOutage: "throw" | "unset" = "throw",
+): Promise<{ env: Record<string, string>; used: VaultItemUse[]; redactions: string[] }> {
+  const { exported, redactions } = await readCommandValues(prisma, secretStore, scope, keyOutage);
+  return { ...commandEnvironment(exported, unsetVariables), redactions };
+}
+
+/**
+ * The values `loadCommandVariables` redacts, for a run that has no command to export variables
+ * to: it reads each stored value the same way, and builds no variables.
+ */
+export async function loadCommandRedactions(
+  prisma: PrismaClient,
+  secretStore: Pick<SecretStore, "load">,
+  scope: BotSecretScope,
+  keyOutage: "throw" | "unset" = "throw",
+): Promise<string[]> {
+  return (await readCommandValues(prisma, secretStore, scope, keyOutage)).redactions;
 }
 
 /**

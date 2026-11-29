@@ -250,7 +250,14 @@ async function dispatchTool(
   // A routine with its owner's computer may run only what it was offered, whatever name the
   // runtime emits. It is offered no catalog or connector tool, so no call of its remaps either.
   if (ctx.source.ownerComputerRoutine && !ctx.tools.offered.some((tool) => tool.name === name)) {
-    return refuse(refusal("tool_not_offered", `${name} is not available in this run.`));
+    // One call goes past: the call a restored turn waits on, which the runtime runs once more
+    // without its tool, to the gate that answers it from its record (see
+    // restoreTurnCheckpointEffects). It is forgotten as it passes, so no later call of the tool
+    // goes past, whatever id the provider gives it.
+    const answered = ctx.state.effects.answeredWithoutTool;
+    if (answered?.executionId !== executionId || answered.name !== name)
+      return refuse(refusal("tool_not_offered", `${name} is not available in this run.`));
+    ctx.state.effects.answeredWithoutTool = undefined;
   }
   // Only offered tools reach the model, but a runtime can still emit any name, and a connector
   // tool named like a local one still runs the local handler.

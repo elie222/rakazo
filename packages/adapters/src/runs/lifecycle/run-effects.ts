@@ -301,6 +301,41 @@ export function claimEffect(
   return underRunLease(deps, runId, (tx) => claim(tx, effectId));
 }
 
+/**
+ * What a call on the owner's computer is answered with when its owner approved it, but no attempt
+ * of the routine's run can make it.
+ */
+const OWNER_COMPUTER_NOT_RUN_RESULT = {
+  error:
+    "The routine could no longer use the owner's computer when this call was to run, so this was not done.",
+};
+
+/**
+ * Settle the run's approved calls on the owner's computer that no attempt of it can make: once its
+ * turn may no longer use the computer (see loadRunRecords), and on a tool that no retry offers
+ * (see selectRunTools). `tools` names the ones to settle. Each ends as a call that found the
+ * computer gone, so the approval the owner gave stands for their later calls, and the same call in
+ * this run is answered with why. Left approved, one is written into a restarted turn as a call to
+ * make, and the run cannot complete while it waits.
+ */
+export function settleApprovedOwnerComputerEffects(
+  deps: ExecutorDeps,
+  run: { id: string; spaceId: string },
+  tools: ReadonlySet<string>,
+) {
+  return underRunLease(deps, run.id, (tx) =>
+    tx.externalEffect.updateMany({
+      where: {
+        runId: run.id,
+        spaceId: run.spaceId,
+        status: "approved",
+        kind: { in: [...tools] },
+      },
+      data: { status: "completed", result: OWNER_COMPUTER_NOT_RUN_RESULT as never },
+    }),
+  );
+}
+
 /** Writes that let a tool's side effect go ahead check the attempt's lease in the same transaction. */
 function underRunLease<T>(
   deps: ExecutorDeps,

@@ -43,6 +43,43 @@ describe("turn checkpoint", () => {
       ).messages,
     ).toEqual(checkpoint.messages);
   });
+  // A resumed turn finds a call by its name and runs it with its arguments, and pairs each result
+  // with its call. A saved turn that lacks that shape cannot be read by any reader of it.
+  it.each<[string, unknown]>([
+    ["a string for its content", "corrupt"],
+    ["a part that is not an object", [null]],
+    ["a tool call with no name", [{ type: "toolCall", id: "pending", arguments: {} }]],
+    ["a tool call with no arguments", [{ type: "toolCall", id: "pending", name: "write_file" }]],
+  ])("refuses a saved turn whose assistant message holds %s", (_label, content) => {
+    const blob = serializeTurnCheckpoint({
+      ...checkpoint,
+      messages: [{ ...assistant, content }] as never,
+    });
+    expect(() => restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" })).toThrow(
+      "Unsupported turn checkpoint",
+    );
+  });
+  it.each<[string, unknown]>([
+    [
+      "a result with no call of its own",
+      { role: "toolResult", toolName: "write_file", content: [] },
+    ],
+    ["a message of a role no turn replays", { role: "custom", content: "corrupt" }],
+  ])("refuses a saved turn whose transcript holds %s", (_label, message) => {
+    const blob = serializeTurnCheckpoint({
+      ...checkpoint,
+      messages: [checkpoint.messages[0]!, message] as never,
+    });
+    expect(() => restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" })).toThrow(
+      "Unsupported turn checkpoint",
+    );
+  });
+  it("refuses a saved turn whose effect occurrences are not a list of them", () => {
+    const blob = serializeTurnCheckpoint({ ...checkpoint, effectOccurrences: "corrupt" as never });
+    expect(() => restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" })).toThrow(
+      "Unsupported turn checkpoint",
+    );
+  });
   it("strips thinking when the model changes", () => {
     const restored = restoreTurnCheckpoint(serializeTurnCheckpoint(checkpoint), {
       provider: "fixture",

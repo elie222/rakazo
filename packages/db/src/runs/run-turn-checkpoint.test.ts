@@ -5,6 +5,7 @@ import { cancelRunsInTransaction } from "./cancel-runs.js";
 import {
   dropRunTurnCheckpoint,
   loadRunTurnCheckpoint,
+  loadRunTurnState,
   saveRunTurnCheckpoint,
 } from "./run-turn-checkpoint.js";
 
@@ -101,4 +102,19 @@ describe("encrypted run turn checkpoint", () => {
     );
     expect(await loadRunTurnCheckpoint(state.client, run)).toBeUndefined();
   });
+});
+
+it("tells a result that is not a saved turn from no saved turn", async () => {
+  // No row, then the row a dropped turn leaves, then a row that holds something else.
+  for (const [result, unreadable] of [
+    [undefined, false],
+    [null, false],
+    [{ version: 1 }, true],
+  ] as const) {
+    const rows = result === undefined ? [] : [{ result, request: {} }];
+    const prisma = { externalEffect: { findMany: async () => rows } } as unknown as PrismaClient;
+    const saved = await loadRunTurnState(prisma, run);
+    expect(saved.turnCheckpoint).toBeUndefined();
+    expect(saved.unreadableTurnCheckpoint).toBe(unreadable);
+  }
 });

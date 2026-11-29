@@ -1,11 +1,13 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { ALL_USER_COMPUTER_TOOLS } from "../../computers/host/user-computer-tools.js";
 import {
   buildApprovalContinuation,
   legacyPiToolCallId,
   recordEffect,
   runScopedToolExecutionId,
+  settleApprovedOwnerComputerEffects,
 } from "./run-effects.js";
 
 type Effect = {
@@ -299,6 +301,130 @@ describe("executor tool effect ownership", () => {
         legacyPiToolCallId(typeof invalid === "string" ? invalid : JSON.stringify(invalid)),
       ).toBeUndefined();
     }
+  });
+});
+
+describe("settling approved calls on the owner's computer", () => {
+  /** The fixture's store, with the write that settles effects. */
+  function store(initial: Effect[]) {
+    const f = fixture(initial);
+    const updateMany = vi.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: { runId: string; spaceId: string; status: string; kind: { in: string[] } };
+        data: Partial<Effect>;
+      }) => {
+        const matching = [...f.stored.values()].filter(
+          (effect) =>
+            effect.runId === where.runId &&
+            effect.spaceId === where.spaceId &&
+            effect.status === where.status &&
+            where.kind.in.includes(effect.kind),
+        );
+        for (const effect of matching) Object.assign(effect, data);
+        return { count: matching.length };
+      },
+    );
+    Object.assign(f.deps.prisma.externalEffect, { updateMany });
+    return { ...f, updateMany };
+  }
+  const approved = (kind: string, overrides: Partial<Effect> = {}): Effect => ({
+    ...effect(`key-${kind}-${overrides.runId ?? "one"}-${overrides.status ?? "approved"}`, "one"),
+    kind,
+    status: "approved",
+    result: undefined,
+    ...overrides,
+  });
+  /** Each stored effect's run, kind, status and result. */
+  const stored = (f: ReturnType<typeof store>) =>
+    [...f.stored.values()].map((effect) => [
+      effect.runId,
+      effect.kind,
+      effect.status,
+      effect.result,
+    ]);
+
+  it("settles the run's approved calls on that computer alone, and once", async () => {
+    const f = store([
+      approved("user_computer_shell"),
+      approved("user_computer_act"),
+      // A page the owner approved, a card nobody answered and a call that ran all stand.
+      approved("web_fetch"),
+      approved("user_computer_shell", { status: "intended" }),
+      approved("user_computer_shell", {
+        status: "completed",
+        result: { stdout: "what the call returned" },
+      }),
+      // Another run's approval is not this run's to settle.
+      approved("user_computer_shell", { runId: "two" }),
+    ]);
+    expect(
+      await settleApprovedOwnerComputerEffects(f.deps, run("one"), ALL_USER_COMPUTER_TOOLS),
+    ).toEqual({ count: 2 });
+    const notRun = { error: expect.stringContaining("was not done") };
+    expect(stored(f)).toEqual([
+      ["one", "user_computer_shell", "completed", notRun],
+      ["one", "user_computer_act", "completed", notRun],
+      ["one", "web_fetch", "approved", undefined],
+      ["one", "user_computer_shell", "intended", undefined],
+      // A call that ran keeps what it returned.
+      ["one", "user_computer_shell", "completed", { stdout: "what the call returned" }],
+      ["two", "user_computer_shell", "approved", undefined],
+    ]);
+    // Nothing is left to settle, so an attempt that comes back changes nothing.
+    expect(
+      await settleApprovedOwnerComputerEffects(f.deps, run("one"), ALL_USER_COMPUTER_TOOLS),
+    ).toEqual({ count: 0 });
+  });
+
+  it("settles only the calls on the tools it is given, as while the routine may still use the computer", async () => {
+    const f = store([
+      approved("user_computer_act"),
+      // The bot still offers the shell and the screen's other tool.
+      approved("user_computer_shell"),
+      approved("user_computer_observe"),
+      approved("web_fetch"),
+    ]);
+    expect(
+      await settleApprovedOwnerComputerEffects(f.deps, run("one"), new Set(["user_computer_act"])),
+    ).toEqual({ count: 1 });
+    const stands = ["approved", undefined];
+    expect(stored(f)).toEqual([
+      ["one", "user_computer_act", "completed", { error: expect.stringContaining("was not done") }],
+      ["one", "user_computer_shell", ...stands],
+      ["one", "user_computer_observe", ...stands],
+      ["one", "web_fetch", ...stands],
+    ]);
+  });
+
+  it("settles none from an attempt a newer claim superseded", async () => {
+    const f = store([approved("user_computer_shell")]);
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        findUnique: vi.fn(async () => ({
+          status: "running",
+          leaseOwner: "worker-2",
+          leaseFence: 2,
+        })),
+      },
+      externalEffect: { updateMany: f.updateMany },
+    };
+    const prisma = Object.assign(f.deps.prisma, {
+      $transaction: vi.fn(async (write: (client: typeof tx) => unknown) => write(tx)),
+    });
+    const stale = {
+      ...f.deps,
+      prisma,
+      runLease: { runId: "one", owner: "worker-1", fence: 1 },
+    } as unknown as Parameters<typeof recordEffect>[0];
+    await expect(
+      settleApprovedOwnerComputerEffects(stale, run("one"), ALL_USER_COMPUTER_TOOLS),
+    ).rejects.toBeInstanceOf(RunHistoryWriteError);
+    expect(f.updateMany).not.toHaveBeenCalled();
+    expect(stored(f)).toEqual([["one", "user_computer_shell", "approved", undefined]]);
   });
 });
 

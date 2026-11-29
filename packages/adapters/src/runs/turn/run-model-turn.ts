@@ -172,6 +172,23 @@ function modelTurnRequest(
   const turnData = currentTurnDataInPrompt
     ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
     : undefined;
+  // A routine with its owner's computer works from the prompt the owner approved alone: the
+  // bot's name, description, instructions and address can change without a new approval.
+  const botInstructions = turn.records.ownerComputerRoutine
+    ? ""
+    : [
+        runIdentityInstruction(bot, run.trigger),
+        botEmail
+          ? botEmailInstruction(botEmail, {
+              // Only the tools this bot has: its owner may turn any of them off.
+              read: emailInbox && !disabledBuiltinTools.has("read_email"),
+              send: emailInbox && Boolean(deps.email) && !disabledBuiltinTools.has("send_email"),
+              delete: emailInbox && !disabledBuiltinTools.has("delete_email"),
+            })
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
   return {
     botId: bot.id,
     verbatimMcpServers,
@@ -200,19 +217,7 @@ function modelTurnRequest(
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
     instructions: userTurnInstructions({
-      botInstructions: [
-        runIdentityInstruction(bot, run.trigger),
-        botEmail
-          ? botEmailInstruction(botEmail, {
-              // Only the tools this bot has: its owner may turn any of them off.
-              read: emailInbox && !disabledBuiltinTools.has("read_email"),
-              send: emailInbox && Boolean(deps.email) && !disabledBuiltinTools.has("send_email"),
-              delete: emailInbox && !disabledBuiltinTools.has("delete_email"),
-            })
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n"),
+      botInstructions,
       groupContext: groupReplyOptional
         ? [groupContext, GROUP_UNADDRESSED_REPLY_GUIDANCE].filter(Boolean).join("\n")
         : groupContext,
@@ -238,7 +243,9 @@ function modelTurnRequest(
       replyGuidance: runReplyGuidance(run.trigger, replyMode),
       // These runs get a narrow tool set, so guidance names only the tools they have.
       disabledBuiltinTools:
-        isStrategicInitiativeRun(run) || run.trigger === BACKGROUND_HELPER_TRIGGER
+        isStrategicInitiativeRun(run) ||
+        run.trigger === BACKGROUND_HELPER_TRIGGER ||
+        turn.records.ownerComputerRoutine
           ? new Set(
               builtinAgentTools
                 .map((tool) => tool.name)
@@ -251,6 +258,7 @@ function modelTurnRequest(
         trigger: run.trigger,
       }),
       userComputer,
+      ownerComputerRoutine: turn.records.ownerComputerRoutine,
     })
       .filter((instruction): instruction is string => Boolean(instruction))
       .join("\n\n"),
@@ -263,6 +271,12 @@ function modelTurnRequest(
         !turnBlocks?.some((block) => block.kind === "image" && block.imageHandling === "confirm"),
     ),
     tools,
+    // The runtime runs the call a restored turn waits on once more, so it needs that call's tool,
+    // though the run was offered it no more. It is kept out of `tools`, so the model is never
+    // offered it (see restoreTurnCheckpointEffects).
+    replayTools: builtinAgentTools.filter(
+      (tool) => tool.name === effects.answeredWithoutTool?.name,
+    ),
     unavailableToolReasons,
     // The live array: secrets learned later in the run redact too.
     secrets: runSecrets,

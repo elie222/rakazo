@@ -1,12 +1,15 @@
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
-import type { Context, Message } from "@earendil-works/pi-ai";
+import type { Context, Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
+import { uncertainEffectResult } from "../../approvals/approval-effect.js";
 import type { ComputerModeCheckpoint, TurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import {
   serializeTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
 } from "../../runs/turn/turn-checkpoint.js";
+import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { computerSelection } from "./tools/pi-runtime-computer-mode.js";
+import { callTarget, useToolRuns } from "./tools/pi-runtime-use-tool.js";
 
 export const ANSWERED_ON_RESUME = new Set(["ask_user", "request_takeover"]);
 
@@ -102,6 +105,58 @@ export function buildTurnCheckpoint(input: {
       ? { foundConnectorTools: [...input.foundConnectorTools] }
       : {}),
   };
+}
+
+/** The result the replay of a saved turn gives a call that no tool runs again. */
+function resultWithoutTool(call: ToolCall, result: { error: string; uncertain?: true }): Message {
+  return {
+    role: "toolResult",
+    toolCallId: call.id,
+    toolName: call.name,
+    content: [{ type: "text", text: JSON.stringify(result) }],
+    isError: true,
+    timestamp: Date.now(),
+  };
+}
+
+/**
+ * The result of a later call of a saved parallel batch. Its siblings ran at once, so it may have
+ * run when the turn was saved, and its outcome is not known.
+ */
+export function uncertainCallResult(call: ToolCall): Message {
+  return resultWithoutTool(call, uncertainEffectResult(call.name, call.arguments));
+}
+
+/**
+ * The result of a later call of a saved sequential batch whose tool nothing offers on resume.
+ * A sequential tail cannot start after its preceding call pauses, so the call never ran: there is
+ * no outcome to verify, and the turn goes on without it.
+ */
+export function unstartedCallResult(call: ToolCall): Message {
+  return resultWithoutTool(call, {
+    error: `${callTarget(call)} was not run: it had not started when the turn was saved, and the tool is not available in this run.`,
+  });
+}
+
+/**
+ * The tool that replays a call of a saved turn. A tool kept for the replay (see
+ * AgentRunRequest.replayTools) runs the call the saved turn waits on alone. A later call of a
+ * sequential batch never started, so it runs only what the model can call now. A use_tool call to
+ * a tool use_tool cannot run is answered as not run (see unstartedCallResult), not sent to the
+ * run and refused there.
+ */
+export function replayTool(
+  call: ToolCall,
+  pending: boolean,
+  tools: readonly AgentTool[],
+  replayTools: readonly AgentTool[],
+): AgentTool | undefined {
+  const offered = tools.find((candidate) => candidate.name === call.name);
+  if (offered && !pending && call.name === USE_TOOL && !useToolRuns(offered, callTarget(call)))
+    return undefined;
+  return (
+    offered ?? (pending ? replayTools.find((candidate) => candidate.name === call.name) : undefined)
+  );
 }
 
 export function serializeCapturedTurnCheckpoint(

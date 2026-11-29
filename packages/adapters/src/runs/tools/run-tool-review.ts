@@ -65,7 +65,11 @@ export async function reviewToolCall(
       : (continuation && (await ctx.trust.loadOwnerWords()).trim()) || ctx.task.prompt;
     // Older helpers and deleted origins cannot establish authorization from their brief.
     if (delegated && !userTask.trim()) return { decision: "ask", reason: undefined };
-    const botDescription = redactSecrets(`${bot.name}\n${bot.description}`, ctx.secrets);
+    // A routine with its owner's computer is judged on the prompt they approved alone: the bot's
+    // name and description can change without a new approval.
+    const botDescription = ctx.source.ownerComputerRoutine
+      ? ""
+      : redactSecrets(`${bot.name}\n${bot.description}`, ctx.secrets);
     // A webhook run's task prompt carries the delivery, which someone else wrote, so the checker
     // gets only the owner's routine. With no routine to judge against, a person decides.
     const outsideRun = run.trigger === "webhook";

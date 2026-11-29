@@ -6,6 +6,7 @@ import { UserDeviceOfflineError } from "./user-device-gateway.js";
 import type { UserDevice, UserDeviceGateway } from "./user-device-protocol.js";
 
 export const HOST_COMPUTER_DEVICE_ID = "this-computer";
+const THIS_COMPUTER = { deviceId: HOST_COMPUTER_DEVICE_ID, name: "This computer" };
 
 /**
  * On the desktop app's own server, "Let bots use this computer" makes it every bot's computer.
@@ -31,8 +32,11 @@ export function withHostComputerScreen(
     return settings?.computerHost === "this-mac" ? settings.updatedAt : null;
   }
 
-  async function hostDevice(): Promise<UserDevice | null> {
-    if (!(await enabledSince())) return null;
+  /**
+   * This computer as the desktop app on it answers for it, or null while the app is closed,
+   * inactive, slow, or refuses access.
+   */
+  async function connectedHostDevice(): Promise<UserDevice | null> {
     try {
       let environment: HostComputerEnvironment | undefined;
       for await (const value of host.stream<HostComputerEnvironment>(
@@ -41,17 +45,15 @@ export function withHostComputerScreen(
       ))
         environment = value;
       return environment
-        ? {
-            deviceId: HOST_COMPUTER_DEVICE_ID,
-            name: "This computer",
-            platform: environment.platform,
-            screenOnly: true,
-          }
+        ? { ...THIS_COMPUTER, platform: environment.platform, screenOnly: true }
         : null;
     } catch {
-      // The desktop app is closed or access was revoked on it.
       return null;
     }
+  }
+
+  async function hostDevice(): Promise<UserDevice | null> {
+    return (await enabledSince()) ? connectedHostDevice() : null;
   }
 
   return {
@@ -62,19 +64,20 @@ export function withHostComputerScreen(
     },
     async list(userId) {
       const paired = (await devices?.list(userId)) ?? [];
-      const local = await hostDevice();
-      return local
-        ? [
-            ...paired,
-            {
-              deviceId: local.deviceId,
-              name: local.name,
-              platform: local.platform,
-              connected: true,
-              bound: !paired.some((device) => device.bound),
-            },
-          ]
-        : paired;
+      if (!(await enabledSince())) return paired;
+      // The desktop app can be closed, inactive or slow to answer while the owner's grant stands.
+      // The computer is then offline like any paired one, not gone: a call on it can wait.
+      const local = await connectedHostDevice();
+      return [
+        ...paired,
+        {
+          ...THIS_COMPUTER,
+          // Known only once the desktop app answers.
+          ...(local ? { platform: local.platform } : {}),
+          connected: local !== null,
+          bound: local !== null && !paired.some((device) => device.bound),
+        },
+      ];
     },
     async pairedSince(userId) {
       return (await devices?.pairedSince(userId)) ?? enabledSince();

@@ -4,6 +4,7 @@ import type {
   BrowserProvider,
   ConnectorCall,
   ConnectorTool,
+  SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { ModelRoleSettings, ReplyMode, SpendingLimit } from "@rakazo/contracts";
@@ -22,6 +23,7 @@ import type { UserDeviceGateway } from "../../computers/host/user-device-protoco
 import { FakeWebProvider } from "../../providers/web/fake/fake-web.js";
 import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
 import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
+import type * as BotSecretsModule from "../../secrets/bot-secrets.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
 import {
   CATALOG_EXECUTE,
@@ -53,6 +55,21 @@ vi.mock("../../tools/fleet-tools.js", async (importOriginal) => ({
   ...(await importOriginal<typeof FleetToolsModule>()),
   createFleetGroup: createFleetGroupMock,
 }));
+
+// What a run's setup loads of its bot's command variables, as spies on the real loaders.
+const commandVariableLoads = vi.hoisted(() => ({ environments: vi.fn(), redactions: vi.fn() }));
+vi.mock("../../secrets/bot-secrets.js", async (importOriginal) => {
+  const secrets = await importOriginal<typeof BotSecretsModule>();
+  return {
+    ...secrets,
+    loadCommandVariables: commandVariableLoads.environments.mockImplementation(
+      secrets.loadCommandVariables,
+    ),
+    loadCommandRedactions: commandVariableLoads.redactions.mockImplementation(
+      secrets.loadCommandRedactions,
+    ),
+  };
+});
 
 const reviewMock = vi.fn();
 const autoReviewProvider: AutoReviewProvider = {
@@ -122,7 +139,10 @@ function fixture({
   inbox = false,
   textBeforeCalls,
   replyMode = "chat",
+  sandbox,
 }: {
+  /** Adds to the bot's sandbox provider, such as the kind and shell its computer has. */
+  sandbox?: Partial<SandboxProvider>;
   /** The bot has an email address on this server. */
   inbox?: boolean;
   /** Text the model writes before its tool calls. */
@@ -242,12 +262,18 @@ function fixture({
       async ({
         where,
       }: {
-        where: { kind: string; status: { in: string[] }; createdAt?: { gte: Date } };
+        where: {
+          kind: string | { in: string[] };
+          status?: { in: string[] };
+          createdAt?: { gte: Date };
+        };
       }) =>
         effects.find(
           (effect) =>
-            effect.kind === where.kind &&
-            where.status.in.includes(effect.status) &&
+            (typeof where.kind === "string"
+              ? effect.kind === where.kind
+              : where.kind.in.includes(effect.kind)) &&
+            (!where.status || where.status.in.includes(effect.status)) &&
             !(where.createdAt && createdAt.get(effect.id)! < where.createdAt.gte),
         ) ?? null,
     ),
@@ -315,13 +341,22 @@ function fixture({
       Object.assign(effects.find((effect) => effect.id === where.id)!, data);
     }),
     updateMany: vi.fn(
-      async ({ where, data }: { where: { id: string; status: string }; data: Partial<Effect> }) => {
-        const effect = effects.find(
-          (effect) => effect.id === where.id && effect.status === where.status,
+      async ({
+        where,
+        data,
+      }: {
+        where: { id?: string; runId?: string; status: string; kind?: { in: string[] } };
+        data: Partial<Effect>;
+      }) => {
+        const matching = effects.filter(
+          (effect) =>
+            (where.id === undefined || effect.id === where.id) &&
+            (where.runId === undefined || effect.runId === where.runId) &&
+            effect.status === where.status &&
+            (where.kind === undefined || where.kind.in.includes(effect.kind)),
         );
-        if (!effect) return { count: 0 };
-        Object.assign(effect, data);
-        return { count: 1 };
+        for (const effect of matching) Object.assign(effect, data);
+        return { count: matching.length };
       },
     ),
   };
@@ -340,6 +375,8 @@ function fixture({
           provider: "openrouter",
           label: "Fixture",
           secretId: "review-secret",
+          // As a read by id includes them: none is saved for this one.
+          userPreferences: [],
           createdAt: new Date(0),
           updatedAt: new Date(0),
         }
@@ -426,6 +463,8 @@ function fixture({
     },
     attempt: {
       create: vi.fn(async () => ({ id: "attempt-1" })),
+      // Read when a setup failure counts the failures before it.
+      findMany: vi.fn(async () => []),
       count: vi.fn(async () => 1),
       update: vi.fn(),
       updateMany: vi.fn(async () => ({ count: 1 })),
@@ -685,7 +724,10 @@ function fixture({
       },
       execute,
     },
-    sandbox: { describe: () => ({ capabilities: { graphical: Boolean(browser) } }) },
+    sandbox: {
+      describe: () => ({ capabilities: { graphical: Boolean(browser) } }),
+      ...sandbox,
+    },
     browser,
     memory: {
       read: async (request: { scope: string; path?: string }) => {
@@ -842,6 +884,7 @@ function fixture({
     setCalls(next: typeof calls) {
       calls = next;
     },
+    finalizeRun,
     async run(allowFailure = false) {
       run.status = "queued";
       await executor.continueRun(run.id, "worker-1");
@@ -4544,7 +4587,9 @@ describe("user_computer_shell", () => {
   function devices(connected = true, paired = connected, pairedAt = new Date(0)) {
     const requests: Array<{ userId: string; request: HostComputerRequest }> = [];
     const gateway = {
-      list: async (): ReturnType<UserDeviceGateway["list"]> => [],
+      // The gateway lists every paired computer, connected or not.
+      list: async (): ReturnType<UserDeviceGateway["list"]> =>
+        paired ? [{ ...device, connected, bound: connected }] : [],
       connected: vi.fn(async (_userId: string) => (connected ? device : null)),
       pairedSince: vi.fn(async (_userId: string) => (paired ? pairedAt : null)),
       async *request<T>(userId: string, request: HostComputerRequest) {
@@ -4585,6 +4630,45 @@ describe("user_computer_shell", () => {
       expect(f.instructions()).not.toContain(offlineLine);
     }
     expect(gateway.connected).toHaveBeenCalledWith("user-1");
+  });
+
+  it("goes on with every tool, though its run called the computer, unlike a routine's turn", async () => {
+    // In chat the owner's computer is one tool among the rest, so a saved turn that called it goes
+    // on with them all. Only a routine's turn is held to the prompt its owner approved.
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, trigger: "user", userDevices: gateway });
+    f.pauseWithTurnCheckpoint("call-1", {
+      version: 1,
+      systemPrompt: "You are Assistant.",
+      pendingToolCallId: "call-1",
+      executionMode: "sequential",
+      messages: [
+        { role: "user", content: "Read the item", timestamp: new Date(0) },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call-1",
+              name: "user_computer_shell",
+              arguments: { command: "ls" },
+            },
+          ],
+          stopReason: "toolUse",
+        },
+      ] as never,
+    });
+    f.setCalls([call("ls")]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+
+    f.effects[0]!.status = "approved";
+    f.setCalls([call("ls")]);
+    await f.run();
+    // The turn resumes on its call, with the bot's other tools as well.
+    expect(requests.map(({ request }) => request.method)).toContain("execute");
+    expect(f.offeredTools()).toContain("user_computer_shell");
+    expect(f.offeredTools()).toContain("schedule_list");
   });
 
   it.each([
@@ -4862,6 +4946,49 @@ describe("user_computer_shell", () => {
       expect(requests.map(({ request }) => request.method)).toContain("execute");
     });
 
+    it("shows Auto Review none of its bot's name or description, unlike with the switch off", async () => {
+      reviewMock.mockResolvedValue({ decision: "pass", model: "mock" });
+      const prompt = "Check the backups listed at https://status.example.com/";
+      const reviewed = async (options: Parameters<typeof fixture>[0]) => {
+        const f = fixture({
+          ...ownRoutine,
+          prompt,
+          routineRow: { computerPromptHash: routineComputerFingerprint(prompt, []) },
+          // Changed after the owner approved the routine, as any of their runs can change them.
+          bot: { name: "RenamedAfterApproval", description: "Description changed after approval" },
+          userDevices: devices().gateway,
+          autoReview: true,
+          ...options,
+        });
+        // A site the approved prompt does not name, which Auto Review judges on its own.
+        f.setCalls([
+          {
+            name: "web_fetch",
+            args: { url: "https://releases.example.org/" },
+            executionId: "call-1",
+          },
+        ]);
+        await f.run();
+        const request = (reviewMock.mock.calls as unknown as [{ botDescription: string }[]]).at(
+          -1,
+        )?.[0];
+        return { tools: f.offeredTools(), fetched: f.fetchedUrls, request };
+      };
+      const on = await reviewed({});
+      expect(on.tools).toContain("user_computer_shell");
+      // The site is still judged, on the prompt the owner approved alone.
+      expect(on.request).toMatchObject({
+        toolName: "web_fetch",
+        newSite: true,
+        botDescription: "",
+      });
+      expect(on.fetched).toEqual(["https://releases.example.org/"]);
+      const off = await reviewed({ routineRow: { computerPromptHash: null } });
+      expect(off.request).toMatchObject({
+        botDescription: "RenamedAfterApproval\nDescription changed after approval",
+      });
+    });
+
     // Its own computer's output is not outside content for this rule, so it can take several steps.
     it("takes several steps on the computer in Never ask without asking", async () => {
       const { gateway, requests } = devices();
@@ -5000,6 +5127,1239 @@ describe("user_computer_shell", () => {
       expect(await sawNames({ routineRow: { computerPromptHash: null } })).toMatchObject({
         name: true,
         app: true,
+      });
+    });
+
+    it("reads none of its bot's profile text or email address, unlike with the switch off", async () => {
+      // Any of the owner's runs can change these without the routine being approved again.
+      const edited = {
+        name: "RenamedAfterApproval",
+        description: "Description changed after approval",
+        instructions: "Instructions changed after approval",
+      };
+      const read = async (options: Parameters<typeof fixture>[0]) => {
+        const f = fixture({
+          ...ownRoutine,
+          bot: { name: edited.name, description: edited.description },
+          inbox: true,
+          ...options,
+        });
+        f.instructionState.instructions = edited.instructions;
+        await f.run();
+        const input = f.modelInput();
+        return {
+          tools: f.offeredTools(),
+          profile: {
+            name: input.includes(edited.name),
+            description: input.includes(edited.description),
+            instructions: input.includes(edited.instructions),
+            email: input.includes("assistant@mail.example.test"),
+          },
+        };
+      };
+      const on = await read({ userDevices: devices().gateway });
+      expect(on.tools).toContain("user_computer_shell");
+      expect(on.profile).toEqual({
+        name: false,
+        description: false,
+        instructions: false,
+        email: false,
+      });
+      expect((await read({ routineRow: { computerPromptHash: null } })).profile).toEqual({
+        name: true,
+        description: true,
+        instructions: true,
+        email: true,
+      });
+    });
+
+    it("is told it has no bot sandbox, unlike with the switch off", async () => {
+      // What a run with the bot's own computer is told about it.
+      const sandboxGuidance = [
+        "You have a persistent",
+        "/Users/sandbox-home",
+        "disk is almost full",
+        "This entire computer workspace is your private home.",
+      ];
+      const computerTools = [
+        "user_computer_list",
+        "user_computer_shell",
+        "user_computer_observe",
+        "user_computer_act",
+      ];
+      const told = async (options: Parameters<typeof fixture>[0]) => {
+        // The bot's own computer is a host whose disk is nearly full.
+        const environment = vi.fn(async () => ({
+          platform: "darwin",
+          home: "/Users/sandbox-home",
+          shell: "/bin/zsh",
+        }));
+        const f = fixture({
+          ...ownRoutine,
+          sandbox: { provisionKind: async () => "desktop", environment },
+          ...options,
+        });
+        const bot = await f.prisma.bot.findUniqueOrThrow();
+        f.prisma.bot.findUniqueOrThrow.mockResolvedValue({
+          ...bot,
+          computer: { id: "computer-1", scope: "dedicated", diskUsedBytes: 95n, diskFreeBytes: 5n },
+        } as never);
+        await f.run();
+        const input = f.modelInput();
+        const mentioned = (text: string) => input.includes(text);
+        return {
+          tools: f.offeredTools(),
+          noSandbox: mentioned("You do not have a bot sandbox in this routine."),
+          namesTools: mentioned("the user's computer tools ("),
+          computerTools: computerTools.filter(mentioned),
+          sandboxGuidance: sandboxGuidance.filter(mentioned),
+          environmentReads: environment.mock.calls.length,
+        };
+      };
+      const on = await told({ userDevices: devices().gateway });
+      expect(on.tools).toContain("user_computer_shell");
+      // It names the computer tools the run was offered and nothing of the bot's own computer.
+      expect(on).toMatchObject({
+        noSandbox: true,
+        namesTools: true,
+        computerTools,
+        sandboxGuidance: [],
+        environmentReads: 0,
+      });
+      const offline = await told({ userDevices: devices(false, true).gateway });
+      expect(offline).toMatchObject({
+        noSandbox: true,
+        namesTools: false,
+        computerTools: [],
+        sandboxGuidance: [],
+      });
+      const off = await told({ routineRow: { computerPromptHash: null } });
+      expect(off).toMatchObject({ noSandbox: false, sandboxGuidance, environmentReads: 1 });
+    });
+
+    it("is given guidance only for the tools it was offered, unlike with the switch off", async () => {
+      // Guidance for tools the routine is not offered.
+      const unoffered = [
+        "update_bot reads and changes your own settings",
+        "Use request_secret with a credential destination",
+        "For charts and data visualization, use the render_plot tool",
+        "Use destination_write only for connected destination records",
+        "read the Rakazo skill when you need details",
+      ];
+      const webAndAsk = [
+        "Use web_search and web_fetch to look something up",
+        "call ask_user with the two to four best options",
+      ];
+      // Both hold on the user's computer as on the bot's, so they stay.
+      const computerRules = [
+        "Never ask for a raw credential in chat or inject it into shell commands.",
+        "If what you are about to buy, send or submit differs from what the user confirmed",
+      ];
+      const guided = async (options: Parameters<typeof fixture>[0]) => {
+        const f = fixture({ ...ownRoutine, ...options });
+        await f.run();
+        const input = f.modelInput();
+        const mentioned = (text: string) => input.includes(text);
+        return {
+          tools: f.offeredTools(),
+          unoffered: unoffered.filter(mentioned),
+          kept: [...webAndAsk, ...computerRules].filter(mentioned),
+        };
+      };
+      const on = await guided({ userDevices: devices().gateway });
+      expect(on.tools).toContain("user_computer_shell");
+      expect(on.unoffered).toEqual([]);
+      expect(on.kept).toEqual([...webAndAsk, ...computerRules]);
+      // Without the user's computer those rules go too.
+      const offline = await guided({ userDevices: devices(false, true).gateway });
+      expect(offline.kept).toEqual(webAndAsk);
+      const off = await guided({ routineRow: { computerPromptHash: null } });
+      expect(off.unoffered).toEqual(unoffered);
+      expect(off.kept).toEqual(on.kept);
+    });
+
+    /** A saved command credential, which the bot's sandbox shell reads as a variable. */
+    const saveCommandVariable = (f: ReturnType<typeof fixture>) =>
+      f.prisma.vaultCredential.findMany.mockResolvedValue([
+        {
+          userId: "user-1",
+          id: "vault-1",
+          name: "backup-token",
+          spaceId: null,
+          auth: { type: "command" },
+          ciphertext: "fake-command-value",
+        },
+      ] as never);
+
+    it("is not told the variables its bot's sandbox shell gets, unlike with the switch off", async () => {
+      const told = async (options: Parameters<typeof fixture>[0]) => {
+        const f = fixture({ ...ownRoutine, ...options });
+        saveCommandVariable(f);
+        await f.run();
+        return {
+          tools: f.offeredTools(),
+          sawVariable: f.modelInput().includes("environment variables: BACKUP_TOKEN"),
+        };
+      };
+      const on = await told({ userDevices: devices().gateway });
+      expect(on.tools).toContain("user_computer_shell");
+      expect(on.sawVariable).toBe(false);
+      expect((await told({ routineRow: { computerPromptHash: null } })).sawVariable).toBe(true);
+    });
+
+    it("sets up none of its bot's own sandbox, unlike with the switch off", async () => {
+      const provisionKind = vi.fn(async () => "desktop" as const);
+      const setup = async (options: Parameters<typeof fixture>[0]) => {
+        const { environments, redactions } = commandVariableLoads;
+        const [loaded, hidden] = [environments.mock.calls.length, redactions.mock.calls.length];
+        const f = fixture({ ...ownRoutine, sandbox: { provisionKind }, ...options });
+        await f.run();
+        return {
+          tools: f.offeredTools(),
+          sandboxKinds: provisionKind.mock.calls.length,
+          commandEnvironments: environments.mock.calls.length - loaded,
+          valueRedactions: redactions.mock.calls.length - hidden,
+        };
+      };
+      const on = await setup({ userDevices: devices().gateway });
+      expect(on.tools).toContain("user_computer_shell");
+      // Nothing asks which sandbox it would get or which variables that shell would export. The
+      // values are still read, to hide them.
+      expect(on).toMatchObject({ sandboxKinds: 0, commandEnvironments: 0, valueRedactions: 1 });
+      const off = await setup({ routineRow: { computerPromptHash: null } });
+      expect(off).toMatchObject({ sandboxKinds: 1, commandEnvironments: 1, valueRedactions: 0 });
+    });
+
+    it("still hides its bot's saved command values in what it reads", async () => {
+      // What the fixture's secret store answers for every saved value.
+      const saved = "fake-review-api-key";
+      const { gateway } = devices();
+      const request = gateway.request;
+      gateway.request = async function* <T>(userId: string, sent: HostComputerRequest) {
+        if (sent.method === "execute") {
+          yield { type: "stdout", data: `token=${saved}\n` } as T;
+          yield { type: "exit", code: 0 } as T;
+          return;
+        }
+        yield* request(userId, sent);
+      };
+      const f = fixture({ ...ownRoutine, userDevices: gateway, skipApprovals: true });
+      saveCommandVariable(f);
+      f.setCalls([call("ls")]);
+      await f.run();
+      expect(f.offeredTools()).toContain("user_computer_shell");
+      const read = JSON.stringify(f.results);
+      expect(read).not.toContain(saved);
+      expect(read).toContain("[redacted]");
+    });
+
+    it("keeps the computer on resume when its saved turn already ran with it", async () => {
+      const { gateway, requests } = devices();
+      const f = fixture({ ...ownRoutine, userDevices: gateway });
+      f.pauseWithTurnCheckpoint("call-1", {
+        version: 1,
+        systemPrompt: "You are Assistant. Check the backups",
+        pendingToolCallId: "call-1",
+        executionMode: "sequential",
+        messages: [
+          { role: "user", content: ownRoutine.prompt, timestamp: new Date(0) },
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                id: "call-1",
+                name: "user_computer_shell",
+                arguments: { command: "ls" },
+              },
+            ],
+            stopReason: "toolUse",
+          },
+        ] as never,
+      });
+      f.setCalls([call("ls")]);
+      await f.run();
+      expect(f.offeredTools()).toContain("user_computer_shell");
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(JSON.parse(f.turnCheckpoints[0]!.result)).toMatchObject({
+        ownerComputerRoutine: true,
+      });
+
+      f.effects[0]!.status = "approved";
+      f.setCalls([call("ls")]);
+      await f.run();
+      expect(f.offeredTools()).toContain("user_computer_shell");
+      expect(requests.map(({ request }) => request.method)).toContain("execute");
+    });
+
+    it("withholds the computer on resume when its saved turn predates the approval", async () => {
+      const { gateway, requests } = devices();
+      let approvedSincePause = false;
+      const f = fixture({
+        ...ownRoutine,
+        userDevices: gateway,
+        routineRow: { computerPromptHash: null },
+      });
+      const savedRoutine = f.prisma.routine.findUnique.getMockImplementation()!;
+      f.prisma.routine.findUnique.mockImplementation(async () => {
+        const row = await savedRoutine();
+        return approvedSincePause && row
+          ? { ...row, computerPromptHash: routineComputerFingerprint(ownRoutine.prompt, []) }
+          : row;
+      });
+      // The first attempt runs with the switch off and pauses on the approval of a page.
+      const fetch = {
+        name: "web_fetch",
+        args: { url: "https://status.example.com/" },
+        executionId: "call-1",
+      };
+      f.pauseWithTurnCheckpoint("call-1", {
+        version: 1,
+        systemPrompt: "You are Assistant.",
+        pendingToolCallId: "call-1",
+        executionMode: "sequential",
+        messages: [
+          { role: "user", content: ownRoutine.prompt, timestamp: new Date(0) },
+          {
+            role: "assistant",
+            content: [{ type: "toolCall", id: "call-1", name: "web_fetch", arguments: fetch.args }],
+            stopReason: "toolUse",
+          },
+        ] as never,
+      });
+      f.setCalls([fetch]);
+      await f.run();
+      expect(f.offeredTools()).not.toContain("user_computer_shell");
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(JSON.parse(f.turnCheckpoints[0]!.result)).not.toHaveProperty("ownerComputerRoutine");
+
+      // The owner turns the switch on while the run waits for that approval.
+      approvedSincePause = true;
+      f.effects[0]!.status = "approved";
+      f.setCalls([fetch, call("ls", "call-2")]);
+      await f.run();
+      expect(f.offeredTools()).not.toContain("user_computer_shell");
+      expect(f.results.at(-1)).toEqual({
+        error: "The user's computer is not available in this run.",
+      });
+      expect(requests).toEqual([]);
+    });
+
+    // A saved turn as the executor writes one for this routine, said to have run with the computer.
+    const savedWithComputer = {
+      version: 1 as const,
+      provider: "openrouter",
+      model: "fixture-model",
+      systemPrompt: "You are Assistant. Check the backups",
+      pendingToolCallId: "call-1",
+      ownerComputerRoutine: true,
+    };
+    // Its prompt and a call on the owner's computer that waits for approval.
+    const savedMessages = [
+      { role: "user", content: ownRoutine.prompt, timestamp: 0 },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "call-1",
+            name: "user_computer_shell",
+            arguments: { command: "ls" },
+          },
+        ],
+        stopReason: "toolUse",
+      },
+    ] as never;
+    // None of these can be read as the turn that ran with the computer, whatever else they hold.
+    it.each<[string, string | object]>([
+      ["is not a saved turn", "not a saved turn"],
+      ["is an empty string", ""],
+      [
+        "holds a transcript that is not one",
+        JSON.stringify({ ...savedWithComputer, messages: "corrupt" }),
+      ],
+      ["holds no transcript", serializeTurnCheckpoint({ ...savedWithComputer, messages: [] })],
+      // This one has the shape of a turn. Only its transcript, which the resumed turn could not
+      // replay, says it is not one.
+      [
+        "holds an assistant message whose content is not a list",
+        JSON.stringify({
+          ...savedWithComputer,
+          messages: [
+            savedMessages[0],
+            { role: "assistant", content: "corrupt", stopReason: "toolUse" },
+          ],
+        }),
+      ],
+      // The turn itself in the row, where the executor stores its text.
+      ["is stored as JSON and not as text", savedWithComputer],
+    ])("withholds the computer on resume when its saved turn %s", async (_label, result) => {
+      const { gateway, requests } = devices();
+      const f = fixture({ ...ownRoutine, userDevices: gateway });
+      // A run that saved a turn recorded the model it used, and the saved turn names the same one.
+      Object.assign(f.storedRun, { modelProvider: "openrouter", modelId: "fixture-model" });
+      f.turnCheckpoints.push({ idempotencyKey: "unreadable", result } as never);
+      f.setCalls([call("ls")]);
+      await f.run();
+      expect(f.offeredTools()).not.toContain("user_computer_shell");
+      expect(requests).toEqual([]);
+    });
+
+    it("keeps a saved turn to the approved prompt after the owner turns the computer off", async () => {
+      const { gateway, requests } = devices();
+      let on = true;
+      const f = fixture({ ...ownRoutine, userDevices: gateway });
+      const savedRoutine = f.prisma.routine.findUnique.getMockImplementation()!;
+      f.prisma.routine.findUnique.mockImplementation(async () => {
+        const row = await savedRoutine();
+        return on || !row ? row : { ...row, computerPromptHash: null };
+      });
+      // The owner allowed Finder in an earlier run, so reading its window asks no one.
+      f.effects.push({
+        id: "earlier",
+        runId: "run-0",
+        kind: "user_computer_observe",
+        idempotencyKey: "earlier",
+        status: "approved",
+        request: { app: "Finder" },
+      });
+      // A window on the owner's computer, then a page the prompt does not name.
+      const observe = {
+        name: "user_computer_observe",
+        args: { app: "Finder" },
+        executionId: "call-1",
+      };
+      const fetch = {
+        name: "web_fetch",
+        args: { url: "https://releases.example.org/" },
+        executionId: "call-2",
+      };
+      f.pauseWithTurnCheckpoint("call-2", {
+        version: 1,
+        systemPrompt: "You are Assistant. Check the backups",
+        pendingToolCallId: "call-2",
+        executionMode: "sequential",
+        messages: [
+          savedMessages[0],
+          {
+            role: "assistant",
+            content: [
+              { type: "toolCall", id: "call-1", name: observe.name, arguments: observe.args },
+            ],
+            stopReason: "toolUse",
+          },
+          {
+            role: "toolResult",
+            toolCallId: "call-1",
+            toolName: observe.name,
+            content: [{ type: "text", text: '- [0] AXWindow "Backups"' }],
+            isError: false,
+          },
+          {
+            role: "assistant",
+            content: [{ type: "toolCall", id: "call-2", name: fetch.name, arguments: fetch.args }],
+            stopReason: "toolUse",
+          },
+        ] as never,
+      });
+      f.setCalls([observe, fetch]);
+      await f.run();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(requests.map(({ request }) => request.method)).toEqual(["screenObserve"]);
+
+      // The owner turns the computer off while the run waits for that page's approval.
+      on = false;
+      f.effects.find((effect) => effect.kind === "web_fetch")!.status = "approved";
+      f.setCalls([fetch]);
+      await f.run();
+      const request = f.runtimeRun.mock.calls.at(-1)![0];
+      // The turn goes on from what it read of that window, so it keeps to the prompt the owner
+      // approved: none of the bot's own tools is offered, which could carry that window elsewhere.
+      expect(JSON.parse(request.turnCheckpoint!)).toMatchObject({ ownerComputerRoutine: true });
+      expect(f.fetchedUrls).toContain("https://releases.example.org/");
+      expect(
+        f.offeredTools().filter((tool) => !["web_search", "web_fetch", "ask_user"].includes(tool)),
+      ).toEqual([]);
+      expect(requests.map(({ request }) => request.method)).toEqual(["screenObserve"]);
+    });
+
+    it("restarts to the approved prompt alone once the computer is off and its saved turn waited on it", async () => {
+      const { gateway, requests } = devices();
+      const f = fixture({
+        ...ownRoutine,
+        userDevices: gateway,
+        routineRow: { computerPromptHash: null },
+      });
+      f.turnCheckpoints.push({
+        idempotencyKey: "saved",
+        result: serializeTurnCheckpoint({
+          ...savedWithComputer,
+          executionMode: "sequential",
+          messages: savedMessages,
+        }),
+      });
+      f.setCalls([call("ls")]);
+      await f.run();
+      // The call it waited on cannot run now, so the turn cannot go on. What it read stays out of
+      // the bot's own tools, which a fresh turn of the routine would otherwise have.
+      const request = f.runtimeRun.mock.calls.at(-1)![0];
+      expect(request.turnCheckpoint).toBeUndefined();
+      expect(f.offeredTools()).toContain("web_fetch");
+      expect(
+        f.offeredTools().filter((tool) => !["web_search", "web_fetch", "ask_user"].includes(tool)),
+      ).toEqual([]);
+      expect(requests).toEqual([]);
+    });
+
+    /** What is offered beyond the web and the owner's answers: a turn that keeps to the approved prompt gets none. */
+    const beyondApprovedPrompt = (f: ReturnType<typeof fixture>) =>
+      f.offeredTools().filter((tool) => !["web_search", "web_fetch", "ask_user"].includes(tool));
+    const page = {
+      name: "web_fetch",
+      args: { url: "https://releases.example.org/" },
+      executionId: "call-2",
+    };
+    /**
+     * A turn that called the owner's computer, which answered `answer`, then waited on a page. A
+     * turn an earlier release saved says nothing of how it ran. `ranWithComputer` marks one this
+     * release saved, which says it ran with the computer.
+     */
+    const earlierReleaseTurn = (
+      answer: { text: string; isError: boolean },
+      ranWithComputer = false,
+    ): TurnCheckpoint =>
+      ({
+        version: 1,
+        provider: "openrouter",
+        model: "fixture-model",
+        systemPrompt: "You are Assistant. Check the backups",
+        pendingToolCallId: page.executionId,
+        ...(ranWithComputer ? { ownerComputerRoutine: true } : {}),
+        executionMode: "sequential",
+        messages: [
+          savedMessages[0],
+          savedMessages[1],
+          {
+            role: "toolResult",
+            toolCallId: "call-1",
+            toolName: "user_computer_shell",
+            content: [{ type: "text", text: answer.text }],
+            isError: answer.isError,
+          },
+          {
+            role: "assistant",
+            content: [
+              { type: "toolCall", id: page.executionId, name: page.name, arguments: page.args },
+            ],
+            stopReason: "toolUse",
+          },
+        ],
+      }) as never;
+    /**
+     * The run saved the turn `turn`. `offered` is whether the run was offered the computer: only
+     * then does its call leave a record.
+     */
+    const savedEarlierReleaseTurn = (
+      f: ReturnType<typeof fixture>,
+      turn: TurnCheckpoint,
+      offered: boolean,
+    ) => {
+      Object.assign(f.storedRun, { modelProvider: turn.provider, modelId: turn.model });
+      f.turnCheckpoints.push({ idempotencyKey: "saved", result: serializeTurnCheckpoint(turn) });
+      f.effects.push(
+        ...(offered
+          ? [
+              {
+                id: "call",
+                runId: "run-1",
+                spaceId: "space-1",
+                kind: "user_computer_shell",
+                idempotencyKey: "call",
+                status: "completed",
+                request: { command: "ls" },
+              },
+            ]
+          : []),
+        // The page the owner approved while the run waited.
+        {
+          id: "page",
+          runId: "run-1",
+          spaceId: "space-1",
+          kind: page.name,
+          idempotencyKey: approvalEffectKey("run-1", page.name, page.args),
+          status: "approved",
+          request: page.args,
+        },
+      );
+    };
+
+    it.each<[string, Parameters<typeof fixture>[0]]>([
+      // Still on after the upgrade, and turned off before the run resumed.
+      ["on", {}],
+      ["off", { routineRow: { computerPromptHash: null } }],
+    ])(
+      "keeps a turn an earlier release saved to the approved prompt once its run called the computer, with the switch %s",
+      async (_label, options) => {
+        const { gateway, requests } = devices();
+        const f = fixture({ ...ownRoutine, userDevices: gateway, ...options });
+        savedEarlierReleaseTurn(
+          f,
+          earlierReleaseTurn({ text: "backups.txt", isError: false }),
+          true,
+        );
+        f.setCalls([page]);
+        await f.run();
+        // What it read of the computer never reaches a tool of the bot's own. What else it read is
+        // not known, so it is offered no computer either, switch or no switch.
+        expect(beyondApprovedPrompt(f)).toEqual([]);
+        expect(JSON.parse(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint!)).toMatchObject({
+          pendingToolCallId: page.executionId,
+        });
+        expect(f.fetchedUrls).toContain(page.args.url);
+        expect(requests).toEqual([]);
+      },
+    );
+
+    it.each<[string, TurnCheckpoint]>([
+      ["says nothing of how it ran", earlierReleaseTurn({ text: "backups.txt", isError: false })],
+      [
+        "says it ran with the computer",
+        earlierReleaseTurn({ text: "backups.txt", isError: false }, true),
+      ],
+    ])(
+      "keeps a saved turn to the approved prompt once its run called the computer and its routine is since deleted, when the turn %s",
+      async (_label, turn) => {
+        // Deleting the routine clears the run's routineId. The run goes on waiting, and nothing
+        // but its trigger says it is a routine's.
+        const { gateway, requests } = devices();
+        const f = fixture({ ...ownRoutine, routineId: undefined, userDevices: gateway });
+        savedEarlierReleaseTurn(f, turn, true);
+        f.setCalls([page]);
+        await f.run();
+        expect(beyondApprovedPrompt(f)).toEqual([]);
+        expect(JSON.parse(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint!)).toMatchObject({
+          pendingToolCallId: page.executionId,
+        });
+        expect(f.fetchedUrls).toContain(page.args.url);
+        expect(requests).toEqual([]);
+      },
+    );
+
+    it("says nothing about how a turn an earlier release saved ran when it pauses again, so it is offered no computer then either", async () => {
+      const { gateway, requests } = devices();
+      const f = fixture({ ...ownRoutine, userDevices: gateway });
+      savedEarlierReleaseTurn(f, earlierReleaseTurn({ text: "backups.txt", isError: false }), true);
+      // Under the key the run's saved turn is kept, so the pause below replaces it.
+      f.turnCheckpoints[0]!.idempotencyKey = JSON.stringify(["runtime_checkpoint", "run-1"]);
+      // The page the owner approved runs. A second page the prompt does not name asks again.
+      const secondPage = {
+        name: "web_fetch",
+        args: { url: "https://status.example.com/" },
+        executionId: "call-3",
+      };
+      f.pauseWithTurnCheckpoint(
+        secondPage.executionId,
+        earlierReleaseTurn({ text: "", isError: false }),
+      );
+      f.setCalls([page, secondPage]);
+      await f.run();
+      expect(f.fetchedUrls).toEqual([page.args.url]);
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      // What else the turn read is still not known, so the turn it saves now does not say it ran
+      // with the computer from the approved prompt alone.
+      expect(JSON.parse(f.turnCheckpoints[0]!.result)).not.toHaveProperty("ownerComputerRoutine");
+
+      f.effects.find(
+        (effect) => effect.kind === "web_fetch" && effect.status === "intended",
+      )!.status = "approved";
+      f.setCalls([secondPage]);
+      await f.run();
+      expect(beyondApprovedPrompt(f)).toEqual([]);
+      expect(f.fetchedUrls).toEqual([page.args.url, secondPage.args.url]);
+      expect(requests).toEqual([]);
+    });
+
+    it("resumes with the bot's own tools a turn an earlier release saved whose run was never offered the computer", async () => {
+      // With the switch off the model named a tool it was not offered, which answered with a
+      // refusal and read nothing. The run kept its ordinary tools, so the turn goes on with them.
+      const f = fixture({
+        ...ownRoutine,
+        userDevices: devices().gateway,
+        routineRow: { computerPromptHash: null },
+      });
+      savedEarlierReleaseTurn(
+        f,
+        earlierReleaseTurn({
+          text: JSON.stringify({ error: "The user's computer is not available in this run." }),
+          isError: true,
+        }),
+        false,
+      );
+      f.setCalls([page]);
+      await f.run();
+      expect(f.offeredTools()).toContain("schedule_list");
+      expect(f.offeredTools()).not.toContain("user_computer_shell");
+      expect(JSON.parse(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint!)).toMatchObject({
+        pendingToolCallId: page.executionId,
+      });
+      expect(f.fetchedUrls).toContain(page.args.url);
+    });
+
+    // The run's turn waits on a command on the owner's computer, which the owner then approved.
+    const waitingOnComputer: TurnCheckpoint = {
+      version: 1,
+      provider: "openrouter",
+      model: "fixture-model",
+      systemPrompt: "You are Assistant. Check the backups",
+      pendingToolCallId: "call-1",
+      ownerComputerRoutine: true,
+      executionMode: "sequential",
+      messages: savedMessages,
+    };
+    const command = "tar -czf /tmp/backups.tgz ~/Documents";
+    /** The run saved the turn `turn`, which waits on `command`. The owner then approved it. */
+    const savedWaitingOnComputer = (f: ReturnType<typeof fixture>, turn: TurnCheckpoint) => {
+      Object.assign(f.storedRun, { modelProvider: turn.provider, modelId: turn.model });
+      f.turnCheckpoints.push({ idempotencyKey: "saved", result: serializeTurnCheckpoint(turn) });
+      f.effects.push({
+        id: "command",
+        runId: "run-1",
+        spaceId: "space-1",
+        kind: "user_computer_shell",
+        idempotencyKey: approvalEffectKey("run-1", "user_computer_shell", { command }),
+        status: "approved",
+        request: { command },
+      });
+    };
+    // The same turn as the runtime saves it with the models it ran with, each on the connection
+    // the owner saved it on.
+    const savedModel = {
+      provider: "openrouter",
+      id: "openai/gpt-4o",
+      connectionId: "review-key",
+      auth: "api-key",
+    } as const;
+    const waitingOnComputerWithSavedModels: TurnCheckpoint = {
+      ...waitingOnComputer,
+      model: savedModel.id,
+      computerMode: { version: 1, mode: "main", main: savedModel, computer: savedModel },
+    };
+    // A run with such a turn has that connection.
+    const withSavedModelConnection = {
+      approvalRole: {
+        primary: { provider: savedModel.provider, modelId: savedModel.id },
+        backups: [],
+      },
+    } satisfies Partial<Parameters<typeof fixture>[0]>;
+
+    it.each<[string, TurnCheckpoint, Parameters<typeof fixture>[0], boolean?]>([
+      ["the switch off", waitingOnComputer, { routineRow: { computerPromptHash: null } }],
+      // The switch is still on, but an earlier release saved the turn, which says nothing about
+      // what else it read.
+      ["no record of how it ran", { ...waitingOnComputer, ownerComputerRoutine: undefined }, {}],
+      [
+        "the switch off and its models kept",
+        waitingOnComputerWithSavedModels,
+        { routineRow: { computerPromptHash: null }, ...withSavedModelConnection },
+      ],
+      // Deleting the routine clears the run's routineId, and with it the turn's right to the computer.
+      ["its routine deleted", waitingOnComputer, { routineId: undefined }],
+      [
+        "no record of how it ran and its routine deleted",
+        { ...waitingOnComputer, ownerComputerRoutine: undefined },
+        { routineId: undefined },
+      ],
+      // Paired but disconnected, so the computer can come back. This turn may never use it.
+      [
+        "no record of how it ran and the computer only offline",
+        { ...waitingOnComputer, ownerComputerRoutine: undefined },
+        {},
+        false,
+      ],
+      // The bot's settings turn the tool off, so no retry offers the call, whether the computer
+      // is connected or only offline.
+      [
+        "its computer tool turned off",
+        waitingOnComputer,
+        { disabledBuiltinTools: ["user_computer_shell"] },
+      ],
+      [
+        "its computer tool turned off and its models kept",
+        waitingOnComputerWithSavedModels,
+        { disabledBuiltinTools: ["user_computer_shell"], ...withSavedModelConnection },
+      ],
+      [
+        "its computer tool turned off and the computer only offline",
+        waitingOnComputer,
+        { disabledBuiltinTools: ["user_computer_shell"] },
+        false,
+      ],
+    ])(
+      "restarts to the approved prompt alone, ending the call it waited on, with %s",
+      async (_label, turn, options, connected = true) => {
+        // Paired either way: a computer that is only offline can come back.
+        const { gateway, requests } = devices(connected, true);
+        const f = fixture({ ...ownRoutine, userDevices: gateway, ...options });
+        savedWaitingOnComputer(f, turn);
+        // The command again, as the model may ask for it once the turn restarts.
+        f.setCalls([call(command)]);
+        await f.run();
+        // The call it waited on cannot run in this turn, so the turn restarts without what it read.
+        expect(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint).toBeUndefined();
+        expect(beyondApprovedPrompt(f)).toEqual([]);
+        // The call it waited on was settled as not run: the new turn is told nothing of it, and
+        // none waits for a tool this turn no longer has, so the run completes.
+        expect(f.modelInput()).not.toContain("user_computer_shell");
+        expect(f.modelInput()).not.toContain(command);
+        expect(f.effects[0]).toMatchObject({
+          status: "completed",
+          result: { error: expect.stringContaining("was not done") },
+        });
+        expect(f.finalizeRun).toHaveBeenLastCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        expect(requests).toEqual([]);
+      },
+    );
+
+    it.each<[string, TurnCheckpoint, Parameters<typeof fixture>[0]]>([
+      ["kept", waitingOnComputerWithSavedModels, withSavedModelConnection],
+      ["kept none of", waitingOnComputer, {}],
+    ])(
+      "keeps waiting while the computer is only offline, with the models its turn %s",
+      async (_label, turn, options) => {
+        // Paired, but disconnected: the computer can come back, so the turn is not restarted.
+        const { gateway, requests } = devices(false, true);
+        const f = fixture({ ...ownRoutine, userDevices: gateway, ...options });
+        savedWaitingOnComputer(f, turn);
+        await expect(f.run()).rejects.toMatchObject({
+          cause: { name: "PausedTurnToolsUnavailableError" },
+        });
+        // The turn is not restarted without the call it waits on, which would then stay approved
+        // with no tool left to run it.
+        expect(f.runtimeRun).not.toHaveBeenCalled();
+        expect(f.effects[0]!.status).toBe("approved");
+        expect(requests).toEqual([]);
+      },
+    );
+
+    // The id the runtime gives the call a saved turn waits on when it runs it again on resume.
+    const resumedExecutionId = JSON.stringify(["pi-tool", "main", "call-1"]);
+    it.each<[string, TurnCheckpoint, Parameters<typeof fixture>[0]]>([
+      ["kept", waitingOnComputerWithSavedModels, withSavedModelConnection],
+      ["kept none of", waitingOnComputer, {}],
+    ])(
+      "goes on from a call the owner denied while the computer is only offline, with the models its turn %s",
+      async (_label, turn, options) => {
+        // Paired, but disconnected: nothing the turn waits for needs the computer any more.
+        const { gateway, requests } = devices(false, true);
+        const f = fixture({ ...ownRoutine, userDevices: gateway, ...options });
+        savedWaitingOnComputer(f, turn);
+        f.effects[0]!.status = "denied";
+        // The runtime runs the call a resumed turn waits on again, under the id it had.
+        f.setCalls([call(command, resumedExecutionId)]);
+        await f.run();
+        const request = f.runtimeRun.mock.calls.at(-1)![0];
+        // The turn goes on from where it waited. The model is offered the tool no more: the
+        // runtime keeps it for that one call, which is answered with what the owner said.
+        expect(JSON.parse(request.turnCheckpoint!)).toMatchObject({ pendingToolCallId: "call-1" });
+        expect(request.tools.map((tool) => tool.name)).not.toContain("user_computer_shell");
+        expect(request.replayTools?.map((tool) => tool.name)).toEqual(["user_computer_shell"]);
+        expect(f.results).toEqual([{ error: DENIED_ACTION_ERROR }]);
+        expect(f.effects[0]!.status).toBe("denied");
+        expect(f.finalizeRun).toHaveBeenLastCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        expect(requests).toEqual([]);
+      },
+    );
+
+    it("still refuses a new call on the computer while it is offline, though the turn finishes the call the owner denied", async () => {
+      const { gateway, requests } = devices(false, true);
+      const f = fixture({ ...ownRoutine, userDevices: gateway });
+      savedWaitingOnComputer(f, waitingOnComputer);
+      f.effects[0]!.status = "denied";
+      f.setCalls([call(command, resumedExecutionId), call("ls", "call-2")]);
+      await f.run();
+      // Only the call the turn waited on is answered. The run was offered the tool no more.
+      expect(f.results).toEqual([
+        { error: DENIED_ACTION_ERROR },
+        { error: "user_computer_shell is not available in this run." },
+      ]);
+      expect(f.effects.map((effect) => effect.status)).toEqual(["denied"]);
+      expect(requests).toEqual([]);
+    });
+
+    it("answers the call the owner denied once, and refuses a later call that carries its id and tool", async () => {
+      // Paired, but disconnected. A provider can number a later call like an earlier one, and a
+      // runtime hands the run the id it gave, so the next call carries the same id and tool.
+      const { gateway, requests } = devices(false, true);
+      const f = fixture({ ...ownRoutine, userDevices: gateway });
+      savedWaitingOnComputer(f, waitingOnComputer);
+      f.effects[0]!.status = "denied";
+      f.setCalls([call(command, resumedExecutionId), call("ls", resumedExecutionId)]);
+      await f.run();
+      // The second call is refused as not offered, so it never reaches a card or the computer.
+      expect(f.results).toEqual([
+        { error: DENIED_ACTION_ERROR },
+        { error: "user_computer_shell is not available in this run." },
+      ]);
+      expect(f.effects.map((effect) => effect.status)).toEqual(["denied"]);
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+      expect(requests).toEqual([]);
+    });
+
+    it("still runs a page the owner approved in the turn that restarts without the call on the computer", async () => {
+      const { gateway, requests } = devices();
+      const f = fixture({
+        ...ownRoutine,
+        userDevices: gateway,
+        disabledBuiltinTools: ["user_computer_shell"],
+      });
+      savedWaitingOnComputer(f, waitingOnComputer);
+      // A page the model asked for beside the command. The owner approved both.
+      f.effects.push({
+        id: "page",
+        runId: "run-1",
+        spaceId: "space-1",
+        kind: page.name,
+        idempotencyKey: approvalEffectKey("run-1", page.name, page.args),
+        status: "approved",
+        request: page.args,
+      });
+      f.setCalls([page]);
+      await f.run();
+      expect(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint).toBeUndefined();
+      // Only the call on the computer is settled as not run. The page's approval stands, and the
+      // restarted turn is told to make that call.
+      expect(f.fetchedUrls).toEqual([page.args.url]);
+      expect(f.effects[0]).toMatchObject({
+        status: "completed",
+        result: { error: expect.stringContaining("was not done") },
+      });
+      expect(f.effects[1]).toMatchObject({ kind: page.name, status: "completed" });
+      expect(JSON.stringify(f.effects[1]!.result)).not.toContain("was not done");
+      expect(requests).toEqual([]);
+    });
+
+    /** An approved call of this run, stored under the key its approval gave it. */
+    const approvedCall = (id: string, kind: string, args: Record<string, unknown>): Effect => ({
+      id,
+      runId: "run-1",
+      spaceId: "space-1",
+      kind,
+      idempotencyKey: approvalEffectKey("run-1", kind, args),
+      status: "approved",
+      request: args,
+    });
+    const finder = {
+      name: "user_computer_observe",
+      args: { app: "Finder" },
+      executionId: "call-1",
+    };
+    /** The run saved a turn that waits on a call on the owner's computer, which the owner then approved. */
+    const savedWaitingOnCall = (f: ReturnType<typeof fixture>, approved: Effect) => {
+      Object.assign(f.storedRun, { modelProvider: "openrouter", modelId: "fixture-model" });
+      f.turnCheckpoints.push({
+        idempotencyKey: "saved",
+        result: serializeTurnCheckpoint({
+          ...waitingOnComputer,
+          messages: [
+            savedMessages[0],
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "toolCall",
+                  id: "call-1",
+                  name: approved.kind,
+                  arguments: approved.request,
+                },
+              ],
+              stopReason: "toolUse",
+            },
+          ],
+        } as never),
+      });
+      f.effects.push(approved);
+    };
+    const savedWaitingOnWindow = (f: ReturnType<typeof fixture>) =>
+      savedWaitingOnCall(f, approvedCall("window", finder.name, finder.args));
+
+    it("settles only the call whose tool the bot turned off, and still runs a call it approved on a tool the bot keeps", async () => {
+      // The owner approved a command as well.
+      const { gateway, requests } = devices();
+      const f = fixture({
+        ...ownRoutine,
+        userDevices: gateway,
+        disabledBuiltinTools: [finder.name],
+      });
+      savedWaitingOnWindow(f);
+      f.effects.push(approvedCall("command", "user_computer_shell", { command }));
+      // The command again, as the restarted turn is told to make it.
+      f.setCalls([call(command)]);
+      await f.run();
+      expect(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint).toBeUndefined();
+      expect(f.effects[0]).toMatchObject({
+        id: "window",
+        status: "completed",
+        result: { error: expect.stringContaining("was not done") },
+      });
+      expect(f.effects[1]).toMatchObject({ id: "command", status: "completed" });
+      expect(JSON.stringify(f.effects[1]!.result)).not.toContain("was not done");
+      expect(requests.map(({ request }) => request.method)).toContain("execute");
+    });
+
+    it("restarts to the approved prompt alone once the bot turns off a screen tool while the computer is only offline", async () => {
+      // Paired, but disconnected, with the shell still on: the screen tool alone is gone.
+      const { gateway, requests } = devices(false, true);
+      const f = fixture({
+        ...ownRoutine,
+        userDevices: gateway,
+        disabledBuiltinTools: [finder.name],
+      });
+      savedWaitingOnWindow(f);
+      f.setCalls([]);
+      await f.run();
+      expect(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint).toBeUndefined();
+      expect(beyondApprovedPrompt(f)).toEqual([]);
+      expect(f.effects[0]).toMatchObject({
+        status: "completed",
+        result: { error: expect.stringContaining("was not done") },
+      });
+      expect(f.finalizeRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(requests).toEqual([]);
+    });
+
+    type Computer = { deviceId: string; name: string; platform: string; screenOnly?: boolean };
+    type PairedComputer = { deviceId: string; name: string; platform: string; connected: boolean };
+    const linux: Computer = { deviceId: "pi", name: "Pi", platform: "linux" };
+    /** The desktop app's own computer, which offers its screen and no commands. */
+    const host: Computer = { deviceId: "this-computer", name: "This computer", platform: "darwin" };
+    /** A gateway that reaches `online`, when it has one, and lists the computers the owner paired. */
+    const pairedWith = (online: Computer | null, paired: PairedComputer[]) => {
+      const { gateway, requests } = devices();
+      gateway.connected = vi.fn(async () => online);
+      gateway.list = async () => paired;
+      return { gateway, requests };
+    };
+    it.each<[string, string, Record<string, unknown>, Computer, PairedComputer[]]>([
+      [
+        "screen action, while a Mac that has a screen is only offline",
+        "user_computer_act",
+        { app: "Finder", actions: [{ kind: "click", element: 1 }] },
+        linux,
+        [
+          { ...device, connected: false },
+          { ...linux, connected: true },
+        ],
+      ],
+      [
+        "command, while a computer that runs them is only offline",
+        "user_computer_shell",
+        { command },
+        { ...host, screenOnly: true },
+        [
+          { ...linux, connected: false },
+          { ...host, connected: true },
+        ],
+      ],
+    ])(
+      "keeps waiting for an approved %s on the owner's computer, though another of theirs is online",
+      async (_label, kind, args, online, paired) => {
+        // The computer online now cannot run the call. The owner's other one can, once it is back.
+        const { gateway, requests } = pairedWith(online, paired);
+        const f = fixture({ ...ownRoutine, userDevices: gateway });
+        savedWaitingOnCall(f, approvedCall("call", kind, args));
+        await expect(f.run()).rejects.toMatchObject({
+          cause: { name: "PausedTurnToolsUnavailableError" },
+        });
+        // The approval stands and the saved turn is kept: the call runs when that computer is back.
+        expect(f.runtimeRun).not.toHaveBeenCalled();
+        expect(f.turnCheckpoints).toHaveLength(1);
+        expect(f.effects[0]).toMatchObject({ id: "call", status: "approved" });
+        expect(requests).toEqual([]);
+      },
+    );
+
+    it("restarts to the approved prompt alone, ending an approved screen action, once no computer the owner paired has a screen", async () => {
+      const { gateway, requests } = pairedWith(linux, [{ ...linux, connected: true }]);
+      const f = fixture({ ...ownRoutine, userDevices: gateway });
+      savedWaitingOnWindow(f);
+      f.setCalls([]);
+      await f.run();
+      expect(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint).toBeUndefined();
+      // The turn restarts without the screen action. The computer that is online keeps its shell,
+      // and the turn still reads nothing but the approved prompt.
+      expect(beyondApprovedPrompt(f)).toEqual(["user_computer_list", "user_computer_shell"]);
+      expect(f.effects[0]).toMatchObject({
+        status: "completed",
+        result: { error: expect.stringContaining("was not done") },
+      });
+      expect(f.finalizeRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(requests).toEqual([]);
+    });
+
+    // A screen action, and the run's turn that waits on it as the runtime saves it: the screen
+    // tools are reached through use_tool, and the card's effect is the screen tool's.
+    const screenAction = { app: "Finder", actions: [{ kind: "click", element: 1 }] };
+    // With the models kept, the screen tools belong to computer mode, so the runtime saved the
+    // turn in that mode.
+    const waitingOnScreen = (modelsKept: boolean): TurnCheckpoint =>
+      ({
+        ...(modelsKept ? waitingOnComputerWithSavedModels : waitingOnComputer),
+        ...(modelsKept && {
+          computerMode: { ...waitingOnComputerWithSavedModels.computerMode, mode: "computer" },
+        }),
+        messages: [
+          savedMessages[0],
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                id: "call-1",
+                name: "use_tool",
+                arguments: { name: "user_computer_act", arguments: screenAction },
+              },
+            ],
+            stopReason: "toolUse",
+          },
+        ],
+      }) as never;
+    /** The run saved `turn`, which waits on the owner's screen, and the owner then answered. */
+    const savedWaitingOnScreen = (f: ReturnType<typeof fixture>, turn: TurnCheckpoint) => {
+      Object.assign(f.storedRun, { modelProvider: turn.provider, modelId: turn.model });
+      f.turnCheckpoints.push({ idempotencyKey: "saved", result: serializeTurnCheckpoint(turn) });
+      f.effects.push(approvedCall("window", "user_computer_act", screenAction));
+    };
+    const screenCall = {
+      name: "user_computer_act",
+      args: screenAction,
+      executionId: resumedExecutionId,
+    };
+
+    it.each<[string, boolean, Parameters<typeof fixture>[0]]>([
+      ["kept", true, withSavedModelConnection],
+      ["kept none of", false, {}],
+    ])(
+      "goes on from a screen action the owner denied while their computer is only offline, with the models its turn %s",
+      async (_label, modelsKept, options) => {
+        // Paired, but disconnected: the owner's answer needs no computer.
+        const { gateway, requests } = devices(false, true);
+        const f = fixture({ ...ownRoutine, userDevices: gateway, ...options });
+        savedWaitingOnScreen(f, waitingOnScreen(modelsKept));
+        f.effects[0]!.status = "denied";
+        // The runtime's use_tool hands the run the screen tool and the action, under the call's id.
+        f.setCalls([screenCall]);
+        await f.run();
+        const request = f.runtimeRun.mock.calls.at(-1)![0];
+        expect(JSON.parse(request.turnCheckpoint!)).toMatchObject({ pendingToolCallId: "call-1" });
+        // The turn goes on from where it waited. It is offered no computer: the runtime keeps the
+        // screen tool for that one call, which is answered with what the owner said.
+        expect(beyondApprovedPrompt(f)).toEqual([]);
+        expect(request.replayTools?.map((tool) => tool.name)).toEqual(["user_computer_act"]);
+        expect(f.results).toEqual([{ error: DENIED_ACTION_ERROR }]);
+        expect(f.effects[0]!.status).toBe("denied");
+        expect(f.finalizeRun).toHaveBeenLastCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        expect(requests).toEqual([]);
+      },
+    );
+
+    it("restarts to the approved prompt alone, ending a screen action the owner denied, once the computer is turned off", async () => {
+      const { gateway, requests } = devices(false, true);
+      const f = fixture({
+        ...ownRoutine,
+        userDevices: gateway,
+        routineRow: { computerPromptHash: null },
+        ...withSavedModelConnection,
+      });
+      savedWaitingOnScreen(f, waitingOnScreen(true));
+      f.effects[0]!.status = "denied";
+      f.setCalls([]);
+      await f.run();
+      expect(f.runtimeRun.mock.calls.at(-1)![0].turnCheckpoint).toBeUndefined();
+      expect(beyondApprovedPrompt(f)).toEqual([]);
+      expect(f.effects[0]!.status).toBe("denied");
+      expect(f.finalizeRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(requests).toEqual([]);
+    });
+
+    it("works the owner's screen with the model they chose for it, whatever kind the bot's own computer was saved as", async () => {
+      // A computer the bot would start now is a sandbox with a screen. Its stored one is a desktop.
+      const provisionKind = vi.fn(async () => "docker" as const);
+      const selected = async (options: Parameters<typeof fixture>[0]) => {
+        const asked = provisionKind.mock.calls.length;
+        const f = fixture({
+          ...ownRoutine,
+          approvalRole: {
+            primary: { provider: "openrouter", modelId: "fixture-model" },
+            backups: [],
+          },
+          sandbox: {
+            provisionKind,
+            describe: () => ({ id: "docker", capabilities: { graphical: true } }),
+          } as never,
+          ...options,
+        });
+        const bot = await f.prisma.bot.findUniqueOrThrow();
+        f.prisma.bot.findUniqueOrThrow.mockResolvedValue({
+          ...bot,
+          computer: { id: "computer-1", scope: "dedicated", kind: "desktop" },
+        } as never);
+        // Their main model runs on a connection they saved. They chose another for computer use.
+        const credential = await f.prisma.userModelCredential.findFirst();
+        f.prisma.userModelCredential.findFirst.mockResolvedValue({
+          ...credential,
+          userPreferences: [],
+        } as never);
+        const main = f.prisma.userModelRoleChoice.findMany.getMockImplementation()!;
+        f.prisma.userModelRoleChoice.findMany.mockImplementation((async (query?: {
+          where?: { role?: string };
+        }) =>
+          query?.where?.role === "computer"
+            ? [
+                {
+                  provider: "openrouter",
+                  modelId: "openai/gpt-4o",
+                  credentialId: "review-key",
+                  position: 0,
+                  thinkingLevel: null,
+                },
+              ]
+            : main()) as never);
+        await f.run();
+        return {
+          screenModel: f.runtimeRun.mock.calls.at(-1)![0].computerModel?.id,
+          tools: f.offeredTools(),
+          sandboxKinds: provisionKind.mock.calls.length - asked,
+        };
+      };
+      const { gateway } = devices();
+
+      // The owner's device has a screen, so their chosen model works it. The bot's own computer,
+      // which the routine never starts, is not asked.
+      const on = await selected({ userDevices: gateway });
+      expect(on).toMatchObject({ screenModel: "openai/gpt-4o", sandboxKinds: 0 });
+      expect(on.tools).toContain("user_computer_shell");
+      // A device with no screen leaves none for that model to work.
+      const { gateway: noScreen } = pairedWith(linux, [{ ...linux, connected: true }]);
+      expect(await selected({ userDevices: noScreen })).toMatchObject({
+        screenModel: undefined,
+        sandboxKinds: 0,
+      });
+      // With the switch off the run has the bot's own sandbox, which decides and is asked.
+      expect(await selected({ routineRow: { computerPromptHash: null } })).toMatchObject({
+        screenModel: "openai/gpt-4o",
+        sandboxKinds: 1,
       });
     });
 

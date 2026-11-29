@@ -81,6 +81,23 @@ describe("this computer's screen on the desktop app's own server", () => {
     expect(await gateway().connected("user")).toBeNull();
   });
 
+  it("stays among the owner's computers, offline, while the desktop app does not answer and access stands", async () => {
+    server.setEnabled(false);
+    // Its platform is read from the desktop app, so none is known while the app does not answer.
+    const [offline] = await gateway().list("user");
+    expect(offline).toEqual({
+      deviceId: HOST_COMPUTER_DEVICE_ID,
+      name: "This computer",
+      connected: false,
+      bound: false,
+    });
+    expect(offline).not.toHaveProperty("platform");
+
+    // Once access is turned off, the owner has no computer here.
+    computerHost = "docker";
+    expect(await gateway().list("user")).toEqual([]);
+  });
+
   it("drives the app the request names and refuses commands", async () => {
     const observed = await collect(
       gateway().request(
