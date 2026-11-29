@@ -1,4 +1,4 @@
-import type { MeetingCalendarProvider } from "@rakazo/adapter-kit";
+import type { MeetingCalendarProvider, MeetingJoinRequest } from "@rakazo/adapter-kit";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { withLease } from "@rakazo/db";
 
@@ -44,5 +44,30 @@ export async function releaseSessionBooking(
     `meeting-admission:${owner.spaceId}`,
     { ttlMs: 15_000, signal: lease.signal },
     (admission) => release(admission.signal),
+  );
+}
+
+/**
+ * Reserves the participant for one booking. A provider that reserves one per session looks for
+ * the session's participant before creating it, so calendars sharing the session take turns
+ * under its lease: the later one finds the earlier one's participant instead of adding another.
+ * A calendar that finds the lease held throws `LeaseHeldError` and syncs again later.
+ */
+export function scheduleBooking(
+  prisma: PrismaClient,
+  provider: MeetingCalendarProvider,
+  event: { id: string; startsAt: Date },
+  key: string,
+  request: MeetingJoinRequest,
+  lease: HeldLease,
+) {
+  const schedule = (signal: AbortSignal) =>
+    provider.schedule(event.id, key, event.startsAt, request, signal);
+  if (!provider.schedulesPerSession) return schedule(lease.signal);
+  return withLease(
+    prisma,
+    `meeting-schedule:${request.sessionId}`,
+    { ttlMs: 30_000, signal: lease.signal },
+    (held) => schedule(held.signal),
   );
 }
