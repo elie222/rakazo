@@ -11,10 +11,7 @@ const STATE_LABEL: Record<string, string> = {
   error: "Needs attention",
 };
 
-export const panelSources: Pick<
-  Sources,
-  "computer" | "routines" | "startComputer" | "stopComputer"
-> = {
+export const panelSources: Pick<Sources, "computer" | "startComputer" | "stopComputer"> = {
   // The bot's computer: its state, and a still of its screen while it runs.
   computer: async ([botId], store): Promise<Computer> => {
     const status = await rpc(store, "computer/status", { botId });
@@ -27,16 +24,6 @@ export const panelSources: Pick<
       running,
       screen: preview?.image ?? "",
     };
-  },
-
-  routines: async ([botId], store) => {
-    const routines = await rpc(store, "routines/list", { botId });
-    return routines.map((routine) => ({
-      id: routine.id,
-      name: routine.name,
-      active: routine.active,
-      next: routine.nextRunAt ? Date.parse(routine.nextRunAt) : 0,
-    }));
   },
 
   startComputer: ([botId], store) =>

@@ -5,6 +5,7 @@ import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { panelSources } from "./panel/panel.ts";
+import { routineSources } from "./routines/routines.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 
@@ -31,6 +32,7 @@ const sources: Sources = {
   ...newBotSources,
   ...threadSources,
   ...panelSources,
+  ...routineSources,
   ...appsSources,
   ...settingsSources,
   ...botSettingsSources,

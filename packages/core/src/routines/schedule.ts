@@ -65,6 +65,21 @@ export function defaultCronPreset(): CronPreset {
   return { freq: "Every day", n: 3, unit: "minutes", time: "9:00 AM", cron: "" };
 }
 
+export const ROUTINE_SCHEDULE_TIMES = [
+  "6:00 AM",
+  "7:00 AM",
+  "8:00 AM",
+  "9:00 AM",
+  "12:00 PM",
+  "3:00 PM",
+  "6:00 PM",
+  "9:00 PM",
+] as const;
+
+export function routineScheduleUsesTime(frequency: CronFreq): boolean {
+  return frequency !== "Every hour" && frequency !== "Interval" && frequency !== "Advanced";
+}
+
 const INTERVAL_AMOUNTS = [1, 2, 3, 5, 10, 15, 30, 45];
 export const CRON_INTERVAL_MAX: Record<CronUnit, number> = { minutes: 59, hours: 23, days: 31 };
 

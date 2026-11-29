@@ -534,3 +534,58 @@ test "on a phone, settings push each section and a chat's bar opens its bot"
   clock data
   clock settle
   expect text "bot-name" == "Research"
+
+test "creating a routine updates the bot’s routine list" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
+  answer fetch "https://rakazo.test/rpc/routines/create" with 400 {"json": {"message": "This schedule is unavailable."}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "routines-empty"
+  tap "panel-routine-new"
+  clock settle
+  clock data
+  type "routine-name" "Morning digest"
+  type "routine-instructions" "Summarize the report."
+  expect tree missing "routine-schedule-0"
+  tap "routine-add-trigger"
+  tap "routine-add-1"
+  clock data
+  expect tree has "routine-time-0"
+  expect tree has "routine-ends"
+  type "routine-frequency-0" "Every hour"
+  clock data
+  expect tree missing "routine-time-0"
+  tap "routine-save"
+  clock data
+  expect text "routine-error" == "This schedule is unavailable."
+  answer fetch "https://rakazo.test/rpc/routines/create" with 200 {"json": {"id": "routine-1"}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-1", "name": "Morning digest", "active": true, "nextRunAt": "2026-01-02T09:00:00.000Z"}]}
+  tap "routine-save"
+  clock settle
+  clock data
+  expect tree missing "new-routine-screen"
+  expect tree has "routine-routine-1"
+
+test "routines are reachable from narrow bot settings" on web
+  size 390x844
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-routines"
+  clock settle
+  tap "routine-new"
+  clock data
+  clock settle
+  expect tree has "new-routine-screen"
+  expect tree has "routine-add-trigger"

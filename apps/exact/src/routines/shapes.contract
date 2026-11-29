@@ -1,0 +1,47 @@
+// `next` is when it runs next, 0 when nothing is scheduled.
+shape Routine
+  id: string
+  name: string
+  active: bool
+  next: number
+
+// `today` is the date in the timezone, the earliest a routine may end.
+shape RoutineTimezone
+  timezone: string
+  today: string
+
+// `timed` says whether the frequency runs at a time of day.
+shape RoutineFrequency
+  value: string
+  label: string
+  timed: bool
+
+shape RoutineScheduleOptions
+  nameLimit: number
+  frequencies: RoutineFrequency[]
+  times: string[]
+  minuteAmounts: string[]
+  hourAmounts: string[]
+  dayAmounts: string[]
+  defaultTime: string
+  defaultAmount: string
+  defaultUnit: string
+  defaultCron: string
+
+// One schedule of a routine being written, with the choices its selects offer.
+shape RoutineScheduleDraft
+  id: number
+  freq: string
+  timed: bool
+  time: string
+  amount: string
+  unit: string
+  cron: string
+  frequencies: RoutineFrequency[]
+  times: string[]
+  amounts: string[]
+
+// The expression a schedule's preset writes, for Advanced to start from.
+shape RoutinePresetCron
+  id: number
+  cron: string
