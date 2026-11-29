@@ -100,8 +100,8 @@ export const BUILTIN_TOOL_NAMES = [
   "end_call",
   "call_user",
   "skill_read",
-  "skill_create",
-  "skill_update",
+  "skills_list",
+  "skill_manage",
   "skill_delete",
   "run_subagent",
   "create_space",
@@ -129,18 +129,13 @@ export function isBuiltinToolName(name: string): name is BuiltinToolName {
 }
 
 export function disabledBuiltinToolSet(names: readonly string[] | undefined): Set<string> {
-  const disabled = new Set<string>();
-  if (!names) return disabled;
-  for (const raw of names) {
-    const name = raw.trim();
-    if (isBuiltinToolName(name)) disabled.add(name);
-  }
-  return disabled;
+  return new Set(
+    (names ?? []).map((name) => name.trim()).filter((name) => isBuiltinToolName(name)),
+  );
 }
 
 export const DisabledBuiltinToolsSchema = z
   .array(z.string().trim().min(1).max(64))
-  .max(BUILTIN_TOOL_NAMES.length)
   .superRefine((names, ctx) => {
     names.forEach((name, index) => {
       if (!isBuiltinToolName(name)) {
@@ -152,4 +147,7 @@ export const DisabledBuiltinToolsSchema = z
       }
     });
   })
-  .transform((names) => [...new Set(names)]);
+  .transform((names) => [...new Set(names)])
+  .refine((names) => names.length <= BUILTIN_TOOL_NAMES.length, {
+    message: "Too many disabled built-in tools.",
+  });

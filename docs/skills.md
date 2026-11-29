@@ -28,9 +28,11 @@ skills in one action.
 
 ## Bots save skills too
 
-After a multi-step task, ask the bot to "save that as a skill". It writes the skill so it, and your
-other bots, can repeat the task next time. A skill a bot saves stays in the [space](./spaces.md) it
-was made in.
+After a multi-step task, ask the bot to "save that as a skill". It uses `skill_manage` to write
+the skill so it, and your other bots, can repeat the task next time. The bot can also add plain-text
+reference, template, or script files beside the `SKILL.md`, and can list skills by category with
+`skills_list`. A skill a bot saves stays in the [space](./spaces.md) it was made in. Files are
+instructions and references only; Rakazo does not execute scripts from a skill.
 
 ## Teach a task by showing it
 

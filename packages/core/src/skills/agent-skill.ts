@@ -27,6 +27,7 @@ export type ParsedSkillMd = {
 export type SkillCatalogEntry = {
   name: string;
   description: string;
+  category?: string;
   source: SkillSource;
   readOnly: boolean;
 };
@@ -61,6 +62,15 @@ const ROUTINE_SKILL_MENTION = new RegExp(
   `(?:^|${ROUTINE_SKILL_LEAD})@([A-Za-z][\\w-]*(?:[ ]+[A-Za-z][\\w-]*){0,5})${ROUTINE_SKILL_END}`,
   "g",
 );
+
+/** The optional category a SKILL.md declares in its frontmatter. */
+export function skillCategory(content: string | null | undefined): string | undefined {
+  if (typeof content !== "string") return undefined;
+  const parsed = parseSkillMd(content);
+  if ("error" in parsed) return undefined;
+  const category = parsed.frontmatter.category;
+  return typeof category === "string" && category.trim() ? category.trim() : undefined;
+}
 
 export function isSkillReadOnly(source: SkillSource): boolean {
   return source === "builtin" || source === "plugin";

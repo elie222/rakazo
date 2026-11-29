@@ -69,6 +69,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "search_history",
   "service_search",
   "skill_read",
+  "skills_list",
   "task_catalog",
   "web_fetch",
   "web_search",
@@ -326,10 +327,10 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "scratchpad_remove",
   "scratchpad_update",
   "search_history",
-  "skill_create",
-  "skill_delete",
   "skill_read",
-  "skill_update",
+  "skill_delete",
+  "skill_manage",
+  "skills_list",
   "task_catalog",
   "update_preferences",
   "write_file",
@@ -353,7 +354,7 @@ export function connectorReadRequiresApproval(input: {
 }
 
 const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
-const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
+const SKILL_WRITE_TOOLS = new Set(["skill_manage"]);
 
 /**
  * A memory or skill save is checked by the approval model in Auto once outside text entered the

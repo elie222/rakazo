@@ -347,6 +347,37 @@ function formatApprovalDetail(
   if (reviewReason?.trim()) {
     lines.push(reviewReason.trim().replace(/\u2014|\u2013/g, "-"));
   }
+  if (toolName === "skill_manage" && Array.isArray(args.operations)) {
+    // Every action is named before any long content, so a truncated card cannot hide one.
+    const later: string[] = [];
+    for (const operation of args.operations) {
+      if (!operation || typeof operation !== "object") continue;
+      const op = operation as Record<string, unknown>;
+      const action = typeof op.action === "string" ? op.action : "unknown";
+      const name = redactSecrets(typeof op.name === "string" ? op.name : "unnamed skill", secrets);
+      const file =
+        typeof op.file_path === "string" && op.file_path
+          ? ` ${redactSecrets(op.file_path, secrets)}`
+          : "";
+      lines.push(`${readableToolName(action)} ${name}${file}`);
+      if (typeof op.content === "string" && op.content.trim()) {
+        later.push(`Content for ${name}:\n${redactSecrets(op.content, secrets)}`);
+      }
+      if (typeof op.file_content === "string" && op.file_content.trim()) {
+        later.push(
+          `Content for ${file.trim() || name}:\n${redactSecrets(op.file_content, secrets)}`,
+        );
+      }
+      if (typeof op.old_string === "string") {
+        later.push(`Old text for ${name}:\n${redactSecrets(op.old_string, secrets)}`);
+      }
+      if (typeof op.new_string === "string") {
+        later.push(`New text for ${name}:\n${redactSecrets(op.new_string, secrets)}`);
+      }
+    }
+    lines.push(...later);
+    return lines.join("\n");
+  }
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
