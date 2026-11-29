@@ -1,0 +1,58 @@
+// The shapes more than one feature reads. A shape only one feature reads is in that feature's
+// own shapes.contract. logic/ fills them all.
+
+shape Time
+  epochAtZero: number
+  utcOffset: number
+  timeZone: string
+
+// `platform` is "ios", "macos", "web" and so on. `name` is the window: "main", or a named one.
+shape Page
+  platform: string
+  name: string
+
+shape Viewport
+  width: number
+  height: number
+
+shape Session
+  signedIn: bool
+  server: string
+  name: string
+  email: string
+
+// A write's outcome: `error` says why it was refused, "" when it was not.
+shape Reply
+  error: string
+
+// A bot's still avatar. `path` is its body in a -60..60 box, "" for a chat that has none;
+// `eye` is "page", "dark" or "light".
+shape BotAvatar
+  path: string
+  color: string
+  eye: string
+  tilt: number
+
+// One member's avatar inside a group's: its corner and size, as fractions of the whole.
+shape Face
+  avatar: BotAvatar
+  x: number
+  y: number
+  scale: number
+
+// `kind` is "bot" or "group". `bubble` is the colour of your messages in this chat, "" for the
+// neutral one. A group has `faces`, its members' avatars, and `more` counts the members they
+// leave out ("+3", or "").
+shape Chat
+  id: string
+  kind: string
+  name: string
+  preview: string
+  unread: bool
+  working: bool
+  avatar: BotAvatar
+  bubble: string
+  initial: string
+  at: number
+  faces: Face[]
+  more: string

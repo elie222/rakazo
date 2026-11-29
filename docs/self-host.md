@@ -116,6 +116,13 @@ secrets: `docker compose exec api sh /run/rakazo-secrets/start node dist/cli/adm
 If the installer, Compose downloads, or image pulls are blocked, use the
 [restricted-network guide](./self-host-restricted-network.md) for mirror settings and local files.
 
+## Hosting platforms
+
+To run Rakazo without managing a server, [deploy on Railway](https://railway.com/new/template/rakazo-template)
+([setup guide](../infra/railway/README.md)) or
+[deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)
+([setup guide](../infra/render/README.md)).
+
 ## Any VPS: paste user data
 
 Hosts such as DigitalOcean, Vultr, Akamai (Linode), Hetzner and Hostinger take a cloud-init
@@ -271,8 +278,14 @@ Attach a diagnostics report to a [self-host issue](https://github.com/elie222/ra
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js
 ```
 
-From a checkout, use `-f infra/compose/docker-compose.yml` (or the production file) instead. The
-report lists the revision, which features are on, migration status, each bot's MCP servers with
+From a checkout, run this from the repository root instead, with
+`infra/compose/docker-compose.prod.yml` for a production deployment:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
+```
+
+The report lists the revision, which features are on, migration status, each bot's MCP servers with
 their health, and the latest runs. It prints no secrets, settings values, names, addresses,
 paths or message content; servers, bots and runs appear only as short hashes.
 

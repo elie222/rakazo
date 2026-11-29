@@ -1,12 +1,69 @@
 import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import {
   COMPUTER_SCREEN_UNAVAILABLE,
   PAGE_BROWSER_INTERRUPTED,
   PAGE_BROWSER_TIMED_OUT,
 } from "./computer-screens.js";
 
-type Failed = { error?: unknown; dialog?: unknown; fallback?: unknown; uncertain?: unknown };
+type Failed = {
+  error?: unknown;
+  dialog?: unknown;
+  fallback?: unknown;
+  uncertain?: unknown;
+  browserHealth?: unknown;
+};
+
+const browserHealth = z
+  .object({
+    memoryAvailableBytes: z.number().int().nonnegative(),
+    memoryTotalBytes: z.number().int().positive(),
+    tabCount: z.number().int().nonnegative().optional(),
+  })
+  .refine(({ memoryAvailableBytes, memoryTotalBytes }) => memoryAvailableBytes <= memoryTotalBytes);
+
+function healthFields(computer: ComputerRef, value: unknown) {
+  if (value === undefined) return undefined;
+  const { data } = browserHealth.safeParse(value);
+  if (!data) return undefined;
+  return {
+    "sandbox.provider_ref": computer.providerRef,
+    "browser.tabs": data.tabCount,
+    "computer.memory.available_bytes": data.memoryAvailableBytes,
+    "computer.memory.total_bytes": data.memoryTotalBytes,
+  };
+}
+
+const HEALTH_WINDOW_MS = 60_000;
+let healthWindow = -1;
+const sampledBrowsers = new Set<string>();
+
+export function logPageBrowserHealth(
+  computer: ComputerRef,
+  request: PageBrowserCommand,
+  context: AdapterContext,
+  value: unknown,
+) {
+  const fields = healthFields(computer, value);
+  if (!fields) return;
+  const window = Math.floor(Date.now() / HEALTH_WINDOW_MS);
+  if (window !== healthWindow) {
+    sampledBrowsers.clear();
+    healthWindow = window;
+  }
+  const key = JSON.stringify([
+    computer.kind,
+    computer.providerRef,
+    context.botId ?? computer.botId,
+  ]);
+  if (sampledBrowsers.has(key)) return;
+  sampledBrowsers.add(key);
+  getLogger().info("computer.page_browser_health", {
+    ...browserFields(computer, request, context),
+    ...fields,
+  });
+}
 
 /**
  * Prefixes of failures the desktop, supervisor and page browser write themselves, never the page.
@@ -47,11 +104,22 @@ export function logPageBrowserFailure(
   result: Failed,
 ) {
   getLogger().info("computer.page_browser_failed", {
+    ...browserFields(computer, request, context),
+    "browser.failure": pageBrowserFailureKind(result),
+    ...healthFields(computer, result.browserHealth),
+  });
+}
+
+function browserFields(
+  computer: ComputerRef,
+  request: PageBrowserCommand,
+  context: AdapterContext,
+) {
+  return {
     "sandbox.id": computer.id,
     provider: computer.kind,
     ...(context.runId ? { "run.id": context.runId } : {}),
     ...(context.botId ? { "bot.id": context.botId } : {}),
     "browser.command": request.command,
-    "browser.failure": pageBrowserFailureKind(result),
-  });
+  };
 }

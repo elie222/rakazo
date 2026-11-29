@@ -1,0 +1,43 @@
+import { expect, it } from "vitest";
+import { mcpWatchOutcome } from "./routine-mcp-watch.js";
+import { routineMcpEventNote } from "./routine-watch.prompt.js";
+
+const now = new Date("2026-11-29T09:00:00Z");
+const empty = {
+  revision: 1,
+  cursor: "current",
+  truncated: false,
+  nextPollMs: 0,
+  events: [],
+};
+const event = { eventId: "one", timestamp: now.toISOString(), data: '{"result":"passed"}' };
+
+it("bootstraps without a run and suppresses replayed IDs when the opaque cursor advances", () => {
+  const initial = mcpWatchOutcome(empty, null, now);
+  const delivered = mcpWatchOutcome(
+    { ...empty, cursor: "next", events: [event] },
+    initial.state,
+    now,
+  );
+  const replayed = mcpWatchOutcome(
+    { ...empty, cursor: null, events: [event] },
+    delivered.state,
+    now,
+  );
+
+  expect(initial).toMatchObject({ changed: false, state: { outcome: "baseline" } });
+  expect(delivered).toMatchObject({ changed: true, batch: { events: [event] } });
+  expect(replayed).toMatchObject({ changed: false, state: { mcp: { cursor: null } } });
+});
+
+it("runs with a gap notice when the server advances past events during reconnect", () => {
+  const initial = mcpWatchOutcome(empty, null, now);
+  const resumed = mcpWatchOutcome(
+    { ...empty, cursor: "reset", truncated: true },
+    initial.state,
+    now,
+  );
+
+  expect(resumed.changed).toBe(true);
+  expect(routineMcpEventNote(resumed.batch)).toContain("Some events may have been missed");
+});
