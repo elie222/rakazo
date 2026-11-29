@@ -21,7 +21,7 @@ component SettingsSection
     column gap=8
       if title != ""
         text title font-size="1rem" font-weight=500 color="foreground" margin="0 16px"
-      column border="1px solid border" border-radius=14 background-color="dialog" overflow="hidden"
+      column border="1px solid border" border-radius="radius.card" background-color="dialog" overflow="hidden"
         children
 
 // One row: its label at the start, what the caller indents under it at the end.
@@ -35,7 +35,7 @@ component SettingsRow
     column
       if not first
         box height=1 background-color="border"
-      row min-height=52 padding="8px 16px" gap=16 align-items="center" box-sizing="border-box"
+      row min-height="row.default" padding="8px 16px" gap=16 align-items="center" box-sizing="border-box"
         text label flex-shrink=0
         row flex=1 min-width=0 gap=8 align-items="center" justify-content="flex-end"
           children
@@ -59,8 +59,8 @@ component SettingsInput
     testId: string
   view
     input value=value input=edit submit=submit aria-label=label maxlength=limit autocapitalize="words"
-      autocorrect="off" flex=1 min-width=0 max-width="20rem" height=32 padding="0 10px" box-sizing="border-box"
-      border="1px solid input" border-radius=8 background-color="background" color="foreground" testId=testId
+      autocorrect="off" flex=1 min-width=0 max-width="20rem" height="control.default" padding="0 10px" box-sizing="border-box"
+      border="1px solid input" border-radius="radius.control" background-color="background" color="foreground" testId=testId
 
 // A compact button. `kind` is "primary" (ink), "secondary" (outlined) or "destructive" (outlined, red).
 component SettingsButton
@@ -71,7 +71,7 @@ component SettingsButton
     press: action
     testId: string
   view
-    button press=press disabled=(not enabled) appearance="none" height=32 padding="0 12px" border-radius=8
+    button press=press disabled=(not enabled) appearance="none" height="control.default" padding="0 12px" border-radius="radius.control"
       flex-shrink=0 display="flex" align-items="center" justify-content="center" box-sizing="border-box"
       background-color=(kind == "primary" ? "primary" : "transparent")
       border=(kind == "primary" ? "1px solid primary" : "1px solid border")
