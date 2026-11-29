@@ -110,16 +110,34 @@ export async function fetchSafeWebText(
   return { ...response, body: decodeWebText(response.body, response.contentType) };
 }
 
-/** Decode a body with the charset its content type names, or UTF-8. */
+/**
+ * Decode a body with the charset its content type names, else the one an HTML page declares in a
+ * meta tag, else UTF-8.
+ */
 export function decodeWebText(body: Uint8Array, contentType: string | null): string {
   let decoder = new TextDecoder();
   try {
-    const charset = contentType && new MIMEType(contentType).params.get("charset");
+    const type = contentType ? new MIMEType(contentType) : undefined;
+    const charset =
+      type?.params.get("charset") ??
+      (type && HTML_TYPES.has(type.essence) ? metaCharset(body) : undefined);
     if (charset) decoder = new TextDecoder(charset);
   } catch {
     // Preserve UTF-8 decoding for malformed media types or unsupported charset labels.
   }
   return decoder.decode(body);
+}
+
+const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
+
+/** The charset named in a meta tag within the first 1024 bytes, where browsers look for it. */
+function metaCharset(body: Uint8Array): string | undefined {
+  // A UTF-8 byte order mark outranks the tag.
+  if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) return undefined;
+  const head = Buffer.from(body.subarray(0, 1024)).toString("latin1");
+  const label = /<meta\s[^>]*?charset\s*=\s*["']?\s*([\w:.-]+)/i.exec(head)?.[1];
+  // A tag readable as single bytes cannot be in a UTF-16 page.
+  return label && !/^utf-?16/i.test(label) ? label : undefined;
 }
 
 export async function fetchSafeWebBytes(
