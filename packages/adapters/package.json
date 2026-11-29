@@ -50,6 +50,7 @@
     "@observablehq/plot": "0.6.19",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "0.301.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "0.301.0",
     "@opentelemetry/resources": "3.1.0",
     "@opentelemetry/sdk-trace": "3.1.0",
     "@photon-ai/chat-adapter-imessage": "3.2.0",
