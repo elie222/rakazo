@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { expect, it, vi } from "vitest";
+import { createCompatibleTextEgress } from "./compatible-egress.js";
 import { createTextRuntime } from "./runtime.js";
 import type { NativeTextSessionSnapshot, NativeTextSessionTurn } from "./text-session.js";
 
@@ -26,7 +27,7 @@ async function collect(events: AsyncIterable<AgentRuntimeEvent>) {
   return result;
 }
 
-async function offlineApi(compatible = false) {
+async function offlineApi(compatible = false, stopRetries = true) {
   const seen: Array<{
     key: string | undefined;
     bearer: string | undefined;
@@ -54,7 +55,7 @@ async function offlineApi(compatible = false) {
       const code = bearer === "Bearer fixture-key-overload" ? "1305" : "1309";
       res.writeHead(429, {
         "content-type": "application/json",
-        "x-should-retry": "false",
+        ...(stopRetries ? { "x-should-retry": "false" } : {}),
       });
       res.end(JSON.stringify({ error: { code, message: "synthetic provider denial" } }));
       return;
@@ -216,6 +217,96 @@ it("keeps compatible provider plan denial and overload on the exact Bearer route
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }, 30_000);
+
+it("forwards only one request even when the real SDK retries a compatible 429", async () => {
+  const { seen, server: provider } = await offlineApi(true, false);
+  const upstream = provider.address();
+  if (!upstream || typeof upstream === "string") throw new Error("Missing provider fixture");
+  const signal = AbortSignal.timeout(15_000);
+  const inbound: string[] = [];
+  const send = vi.fn<typeof fetch>(async (url, options) => {
+    expect(url).toBe("https://api.z.ai/api/anthropic/v1/messages?beta=true");
+    expect(options?.redirect).toBe("manual");
+    return fetch(`http://127.0.0.1:${upstream.port}/api/anthropic/v1/messages?beta=true`, options);
+  });
+  const forward = createCompatibleTextEgress(
+    { modelId: "glm-5.4", token: "fixture-key-expired", signal },
+    send,
+  );
+  const gateway = createServer(async (req, res) => {
+    const path = req.url ?? "";
+    inbound.push(path);
+    let input = "";
+    for await (const chunk of req) input += chunk;
+    try {
+      const response = await forward({ method: req.method ?? "", path, body: JSON.parse(input) });
+      res.writeHead(response.status, { "content-type": "application/json" });
+      res.end(await response.text());
+    } catch {
+      res.writeHead(400, { "content-type": "application/json", "x-should-retry": "false" });
+      res.end(JSON.stringify({ error: { message: "Fixture request refused" } }));
+    }
+  });
+  try {
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const address = gateway.address();
+    if (!address || typeof address === "string") throw new Error("Missing gateway fixture");
+    const runtime = createTextRuntime(
+      (options) =>
+        spawn(options.command, options.args, {
+          cwd: options.cwd,
+          env: {
+            HOME: options.cwd,
+            CLAUDE_CONFIG_DIR: options.cwd,
+            PATH: "/usr/bin:/bin",
+            ANTHROPIC_AUTH_TOKEN: "fixture-local-only",
+            ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}/api/anthropic`,
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+            DISABLE_TELEMETRY: "1",
+          },
+          signal: options.signal,
+          stdio: ["pipe", "pipe", "ignore"],
+        }),
+      undefined,
+      { connectionId: "expired", modelId: "glm-5.4" },
+    );
+    const turn = runtime
+      .run(
+        {
+          ...request("retry-expired", "fixture-key-expired"),
+          model: {
+            provider: "zai",
+            id: "glm-5.4",
+            connectionId: "expired",
+            apiKey: "fixture-key-expired",
+            billing: "api_key",
+            apiProtocol: "anthropic-messages",
+            baseUrl: "https://api.z.ai/api/anthropic",
+          },
+        },
+        {
+          signal,
+          operationId: "fixture",
+          traceId: "fixture",
+          spaceId: "fixture",
+          userId: "fixture",
+        },
+      )
+      [Symbol.asyncIterator]();
+    await expect(turn.next()).rejects.toThrow("No other runtime was used");
+    expect(inbound).toEqual(Array(inbound.length).fill("/api/anthropic/v1/messages?beta=true"));
+    expect(inbound.length).toBeGreaterThan(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(seen.map(({ bearer }) => bearer)).toEqual(["Bearer fixture-key-expired"]);
+  } finally {
+    gateway.closeAllConnections();
+    provider.closeAllConnections();
+    await Promise.all([
+      new Promise<void>((resolve) => gateway.close(() => resolve())),
+      new Promise<void>((resolve) => provider.close(() => resolve())),
+    ]);
+  }
+}, 20_000);
 
 it("does not start a process for an already cancelled run", async () => {
   const controller = new AbortController();
