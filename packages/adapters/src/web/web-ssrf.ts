@@ -9,17 +9,17 @@ import {
 } from "@rakazo/contracts";
 import { ResponseTooLargeError, readBoundedResponseBytes } from "@rakazo/core";
 import type { Dispatcher } from "undici";
-import type { ResolvedAddress, ResolveHostname } from "./network-address.js";
-import { egressRefused } from "./network-address.js";
-import { createCheckedProxyDispatcher } from "./proxy-dispatcher.js";
-import { fetchPairedWithDispatcher } from "./undici-fetch.js";
+import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
+import { egressRefused } from "../network/network-address.js";
+import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
+import { fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const DEFAULT_USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo)";
 
-export type { ResolveHostname } from "./network-address.js";
+export type { ResolveHostname } from "../network/network-address.js";
 
 export interface SafeWebFetchOptions {
   fetch?: typeof globalThis.fetch;
@@ -107,15 +107,46 @@ export async function fetchSafeWebText(
   options: SafeWebFetchOptions = {},
 ): Promise<SafeWebResponse<string>> {
   const response = await fetchSafeWebBytes(url, options);
-  let decoder = new TextDecoder();
+  return { ...response, body: decodeWebText(response.body, response.contentType) };
+}
+
+/**
+ * Decode a body with the charset its content type names, else the one an HTML page declares in a
+ * meta tag, else UTF-8.
+ */
+export function decodeWebText(body: Uint8Array, contentType: string | null): string {
+  let type: MIMEType | undefined;
   try {
-    const charset =
-      response.contentType && new MIMEType(response.contentType).params.get("charset");
-    if (charset) decoder = new TextDecoder(charset);
+    type = contentType ? new MIMEType(contentType) : undefined;
   } catch {
-    // Preserve UTF-8 decoding for malformed media types or unsupported charset labels.
+    // A malformed media type names nothing.
   }
-  return { ...response, body: decoder.decode(response.body) };
+  const decoder =
+    decoderFor(type?.params.get("charset")) ??
+    (type?.essence === "text/html" ? decoderFor(metaCharset(body)) : undefined) ??
+    new TextDecoder();
+  return decoder.decode(body);
+}
+
+/** A decoder for a declared label, or undefined when there is none or it is unknown. */
+function decoderFor(label: string | null | undefined) {
+  if (!label) return undefined;
+  try {
+    return new TextDecoder(label);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The charset named in a meta tag within the first 1024 bytes, where browsers look for it. */
+function metaCharset(body: Uint8Array): string | undefined {
+  // A UTF-8 byte order mark outranks the tag.
+  if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) return undefined;
+  const head = Buffer.from(body.subarray(0, 1024)).toString("latin1");
+  // The attribute, or the parameter of a content type: never one inside an address.
+  const label = /<meta\s(?:[^>]*?[\s;"'])?charset\s*=\s*["']?\s*([\w:.-]+)/i.exec(head)?.[1];
+  // A tag readable as single bytes cannot be in a UTF-16 page.
+  return label && !/^utf-?16/i.test(label) ? label : undefined;
 }
 
 export async function fetchSafeWebBytes(

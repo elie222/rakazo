@@ -6,7 +6,7 @@ import { vaultPolicyLabels } from "@rakazo/i18n/vault";
 import { ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSpaceQueries } from "../../lib/query";
+import { useSpaceQueries } from "../../lib/query/query";
 import type { AgentAccess } from "../integrations/agent-access";
 import { AgentAccessControl } from "../integrations/agent-access";
 
@@ -78,14 +78,11 @@ export function VaultItemAccess({
           }}
           disabled={disabled}
           spacing={1}
-          className="rounded-lg bg-muted p-1"
+          variant="segmented"
+          size="sm"
         >
           {controls.policies.map((option) => (
-            <ToggleGroupItem
-              key={option}
-              value={option}
-              className="h-7 px-3 text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-            >
+            <ToggleGroupItem key={option} value={option}>
               {labels[option]}
             </ToggleGroupItem>
           ))}

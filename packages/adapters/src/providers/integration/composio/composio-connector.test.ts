@@ -1,12 +1,14 @@
 import type { ToolkitConnectionState } from "@composio/core";
 import type { AdapterContext, ConnectorEvent, ConnectorTool } from "@rakazo/adapter-kit";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
-import { describe, expect, it, vi } from "vitest";
-import { collectPages, filterCatalog } from "../../../connectors/connector-catalog.js";
-import { ConnectorRegistry } from "../../../connectors/connector-registry.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
+import { ConnectorRegistry } from "../../../integrations/connector-registry.js";
 import { DestinationEmulator } from "../../../webhooks/destination-emulator.js";
+import { composioAccountIdentity } from "./composio-account-identity.js";
 import { composioToolkitDirectory } from "./composio-catalog-cache.js";
 import {
+  AUTHORIZATION_WINDOW_MS,
   asConnectorTools,
   ComposioConnector,
   collectLogIds,
@@ -21,8 +23,46 @@ import {
   pickReusableConnection,
   planLiveConnectionSync,
   sanitizeIntegrationError,
+  toolkitDisplayName,
   withSharedAccessHint,
 } from "./composio-connector.js";
+
+it("lists active accounts once for an owner-scoped identity lookup", async () => {
+  const activeRefs = vi.fn(async () => ["account-a", "account-b"]);
+  const proxyExecute = vi.fn(async () => ({
+    status: 200,
+    data: { emailAddress: "MAILBOX@example.test" },
+  }));
+  const prepare = composioAccountIdentity(activeRefs, async () => ({ proxyExecute }));
+  const context = {
+    operationId: "test",
+    traceId: "test",
+    spaceId: "space",
+    userId: "user",
+    signal: new AbortController().signal,
+  };
+  const identify = await prepare("gmail", context);
+  await expect(identify("account-a")).resolves.toBe("mailbox@example.test");
+  await expect(identify("account-b")).resolves.toBe("mailbox@example.test");
+  await expect(identify("other-owner")).resolves.toBeUndefined();
+  expect(activeRefs).toHaveBeenCalledExactlyOnceWith(context, "gmail");
+  expect(proxyExecute).toHaveBeenCalledTimes(2);
+});
+
+it("propagates an unexpected mailbox profile status for retry", async () => {
+  const prepare = composioAccountIdentity(
+    async () => ["account"],
+    async () => ({ proxyExecute: async () => ({ status: 400, data: {} }) }),
+  );
+  const identify = await prepare("gmail", {
+    operationId: "test",
+    traceId: "test",
+    spaceId: "space",
+    userId: "user",
+    signal: new AbortController().signal,
+  });
+  await expect(identify("account")).rejects.toThrow("HTTP 400");
+});
 
 const composioSdkState = vi.hoisted(() => ({
   created: [] as Array<{ userId: string; config: Record<string, unknown> }>,
@@ -38,6 +78,7 @@ const composioSdkState = vi.hoisted(() => ({
     resultType?: "completed" | "failed" | "blocked";
   },
   executeThrows: null as null | string,
+  createThrows: null as null | ((config: Record<string, unknown>) => Error | undefined),
   failTools: null as null | string[],
   repeatToolCursor: false,
   rawToolQueries: [] as Array<{ toolkit_slug: string; limit: number; cursor?: string }>,
@@ -85,6 +126,9 @@ vi.mock("@composio/core", () => ({
         tools: {
           list: async (query: { toolkit_slug: string; limit: number; cursor?: string }) => {
             composioSdkState.rawToolQueries.push(query);
+            if (query.toolkit_slug === "GITHUB") {
+              return { items: [{ slug: "GITHUB_GET_REPOS", description: "List repositories" }] };
+            }
             const offset = Number(query.cursor ?? 0);
             const end = Math.min(offset + query.limit, 250);
             return {
@@ -109,6 +153,8 @@ vi.mock("@composio/core", () => ({
 
     async create(userId: string, config: Record<string, unknown>) {
       composioSdkState.created.push({ userId, config });
+      const thrown = composioSdkState.createThrows?.(config);
+      if (thrown) throw thrown;
       const toolkits = Array.isArray(config.toolkits) ? config.toolkits : [];
       if (toolkits.length === 0) {
         const session = {
@@ -273,11 +319,18 @@ describe("composio tool mapping", () => {
       { type: "function", function: { name: "COMPOSIO_MULTI_EXECUTE_TOOL" } },
       { slug: "COMPOSIO_SEARCH_TOOLS" },
     ]);
-    expect(tools.map((tool) => tool.batch)).toEqual([
-      { items: "tools", action: "tool_slug", arguments: "arguments" },
-      { items: "tools", action: "tool_slug", arguments: "arguments" },
-      undefined,
-    ]);
+    for (const tool of tools.slice(0, 2)) {
+      expect(tool.batch).toMatchObject({
+        items: "tools",
+        action: "tool_slug",
+        arguments: "arguments",
+        outgoingDrafts: {
+          GMAIL_SEND_EMAIL: { kind: "email" },
+          SLACK_SEND_MESSAGE: { kind: "message" },
+        },
+      });
+    }
+    expect(tools[2]?.batch).toBeUndefined();
   });
 
   it("retains provider route metadata independently of the tool name", async () => {
@@ -476,15 +529,16 @@ describe("composio tool mapping", () => {
     };
   }
 
-  it("pins every connected account into multi-account execute sessions", async () => {
+  it("discovers exact routes for personal accounts and pins only the selected account", async () => {
     composioSdkState.created.length = 0;
     composioSdkState.sessions.clear();
     composioToolkitDirectory.invalidate();
+    composioSdkState.executions.length = 0;
     const restore = stubActiveAccounts(["ca-personal", "ca-work"]);
 
     try {
-      const connector = new ComposioConnector();
-      await connector.discoverTools({
+      const connector = new ConnectorRegistry([new ComposioConnector()]);
+      const context: AdapterContext = {
         operationId: "composio-multi-account",
         traceId: "composio-multi-account",
         spaceId: "workspace",
@@ -506,13 +560,6 @@ describe("composio tool mapping", () => {
             providerRef: "ca-work",
           },
           {
-            id: "connection-personal-dup",
-            connectorId: "composio",
-            externalId: "GitHub",
-            displayName: "Personal again",
-            providerRef: "ca-personal",
-          },
-          {
             id: "connection-noauth",
             connectorId: "composio",
             externalId: "GITHUB",
@@ -520,20 +567,30 @@ describe("composio tool mapping", () => {
             providerRef: "github",
           },
         ],
-      });
+      };
+      const tools = await connector.discoverTools(context);
+      expect(tools.map((tool) => tool.route?.connectionId)).toEqual([
+        "connection-personal",
+        "connection-work",
+      ]);
+      expect(composioSdkState.created.map(({ userId }) => userId)).toEqual(["__rakazo_catalog__"]);
 
+      const work = tools[1]!;
+      const events = [];
+      for await (const event of connector.execute(
+        { tool: work.name, route: work.route, args: {}, executionId: "composio-multi-account" },
+        context,
+      ))
+        events.push(event);
+      expect(events.map(({ type }) => type)).toEqual(["result"]);
+      expect(composioSdkState.executions).toEqual([{ tool: "GITHUB_GET_REPOS", args: {} }]);
       expect(composioSdkState.created.at(-1)).toEqual({
         userId: "user-1",
         config: {
           manageConnections: false,
           sandbox: { enable: false },
           toolkits: ["GITHUB"],
-          connectedAccounts: { GITHUB: ["ca-personal", "ca-work"] },
-          multiAccount: {
-            enable: true,
-            maxAccountsPerToolkit: 10,
-            requireExplicitSelection: true,
-          },
+          connectedAccounts: { GITHUB: ["ca-work"] },
         },
       });
     } finally {
@@ -541,7 +598,173 @@ describe("composio tool mapping", () => {
     }
   });
 
-  it("drops a dead sibling account id so it cannot poison discovery", async () => {
+  describe("a discovery the provider cannot serve", () => {
+    const apiError = (status: number | undefined, details?: Record<string, unknown>) =>
+      Object.assign(new Error(status ? `${status} refused` : "Request timed out."), {
+        status,
+        headers: undefined,
+        details,
+      });
+    const discover = () =>
+      new ComposioConnector().discoverTools({
+        operationId: "composio-unavailable",
+        traceId: "composio-unavailable",
+        spaceId: "workspace",
+        userId: "user-1",
+        signal: new AbortController().signal,
+        connectedConnections: [
+          {
+            id: "connection-github",
+            connectorId: "composio",
+            externalId: "github",
+            displayName: "GitHub",
+            providerRef: "ca_deleted",
+          },
+        ],
+      });
+
+    afterEach(() => {
+      composioSdkState.createThrows = null;
+    });
+
+    it("asks for a reconnect when an account it was handed no longer exists", async () => {
+      composioSdkState.created.length = 0;
+      composioSdkState.sessions.clear();
+      const list = composioSdkState.connectedAccounts.list;
+      composioSdkState.connectedAccounts.list = async () => {
+        throw new Error("list unavailable");
+      };
+      composioSdkState.createThrows = (config) =>
+        config.connectedAccounts
+          ? apiError(400, { slug: "ToolRouterV2_InvalidConnectedAccountIds" })
+          : undefined;
+      try {
+        await expect(discover()).resolves.toEqual([]);
+        expect(composioSdkState.created).toHaveLength(1);
+      } finally {
+        composioSdkState.connectedAccounts.list = list;
+      }
+    });
+
+    it("keeps the accounts the refusal does not name", async () => {
+      composioSdkState.created.length = 0;
+      composioSdkState.sessions.clear();
+      const list = composioSdkState.connectedAccounts.list;
+      composioSdkState.connectedAccounts.list = async () => {
+        throw new Error("list unavailable");
+      };
+      composioSdkState.createThrows = (config) =>
+        JSON.stringify(config.connectedAccounts ?? {}).includes("ca_deleted")
+          ? apiError(400, {
+              slug: "ToolRouterV2_InvalidConnectedAccountIds",
+              message: "Could not find connected account(s) ca_deleted belonging to user",
+            })
+          : undefined;
+      try {
+        const tools = await new ComposioConnector().discoverTools({
+          operationId: "composio-unavailable",
+          traceId: "composio-unavailable",
+          spaceId: "workspace",
+          userId: "user-1",
+          signal: new AbortController().signal,
+          connectedConnections: (
+            [
+              ["slack", "ca_deleted"],
+              ["github", "ca_live"],
+            ] as const
+          ).map(([externalId, providerRef]) => ({
+            id: providerRef,
+            connectorId: "composio",
+            externalId,
+            displayName: externalId,
+            providerRef,
+          })),
+        });
+        expect(tools).toContainEqual(expect.objectContaining({ name: "GITHUB_GET_REPOS" }));
+        expect(composioSdkState.created.at(-1)?.config.connectedAccounts).toEqual({
+          GITHUB: ["ca_live"],
+        });
+      } finally {
+        composioSdkState.connectedAccounts.list = list;
+      }
+    });
+
+    it("keeps going when the retry names another deleted account", async () => {
+      composioSdkState.created.length = 0;
+      composioSdkState.sessions.clear();
+      const list = composioSdkState.connectedAccounts.list;
+      composioSdkState.connectedAccounts.list = async () => {
+        throw new Error("list unavailable");
+      };
+      composioSdkState.createThrows = (config) => {
+        const pinned = JSON.stringify(config.connectedAccounts ?? {});
+        const deleted = ["ca_gone1", "ca_gone2"].find((id) => pinned.includes(id));
+        return deleted
+          ? apiError(400, {
+              slug: "ToolRouterV2_InvalidConnectedAccountIds",
+              message: `Could not find connected account(s) ${deleted} belonging to user`,
+            })
+          : undefined;
+      };
+      try {
+        const tools = await new ComposioConnector().discoverTools({
+          operationId: "composio-unavailable",
+          traceId: "composio-unavailable",
+          spaceId: "workspace",
+          userId: "user-1",
+          signal: new AbortController().signal,
+          connectedConnections: (
+            [
+              ["slack", "ca_gone1"],
+              ["gmail", "ca_gone2"],
+              ["github", "ca_live"],
+            ] as const
+          ).map(([externalId, providerRef]) => ({
+            id: providerRef,
+            connectorId: "composio",
+            externalId,
+            displayName: externalId,
+            providerRef,
+          })),
+        });
+        expect(tools).toContainEqual(expect.objectContaining({ name: "GITHUB_GET_REPOS" }));
+        expect(composioSdkState.created).toHaveLength(3);
+        expect(composioSdkState.created.at(-1)?.config.connectedAccounts).toEqual({
+          GITHUB: ["ca_live"],
+        });
+      } finally {
+        composioSdkState.connectedAccounts.list = list;
+      }
+    });
+
+    it("hides the tools for this turn when the provider times out", async () => {
+      composioSdkState.created.length = 0;
+      composioSdkState.sessions.clear();
+      const restore = stubActiveAccounts(["ca_deleted"]);
+      try {
+        composioSdkState.createThrows = () => apiError(undefined);
+        await expect(discover()).resolves.toEqual([]);
+        expect(composioSdkState.created).toHaveLength(1);
+      } finally {
+        restore();
+      }
+    });
+
+    it("still fails on any other refusal", async () => {
+      composioSdkState.created.length = 0;
+      composioSdkState.sessions.clear();
+      const restore = stubActiveAccounts(["ca_deleted"]);
+      try {
+        composioSdkState.createThrows = () => apiError(400, { slug: "Other" });
+        await expect(discover()).rejects.toThrow("400 refused");
+        expect(composioSdkState.created).toHaveLength(1);
+      } finally {
+        restore();
+      }
+    });
+  });
+
+  it("runs a live scoped account even when its sibling is no longer active", async () => {
     composioSdkState.created.length = 0;
     composioSdkState.sessions.clear();
     composioToolkitDirectory.invalidate();
@@ -549,31 +772,39 @@ describe("composio tool mapping", () => {
 
     try {
       const connector = new ComposioConnector();
-      await expect(
-        connector.discoverTools({
-          operationId: "composio-dead-sibling",
-          traceId: "composio-dead-sibling",
-          spaceId: "workspace",
-          userId: "user-1",
-          signal: new AbortController().signal,
-          connectedConnections: [
-            {
-              id: "connection-revoked",
-              connectorId: "composio",
-              externalId: "github",
-              displayName: "GitHub",
-              providerRef: "ca_old",
-            },
-            {
-              id: "connection-live",
-              connectorId: "composio",
-              externalId: "github",
-              displayName: "GitHub",
-              providerRef: "ca_current",
-            },
-          ],
-        }),
-      ).resolves.toContainEqual(expect.objectContaining({ name: "GITHUB_GET_REPOS" }));
+      const context: AdapterContext = {
+        operationId: "composio-dead-sibling",
+        traceId: "composio-dead-sibling",
+        spaceId: "workspace",
+        userId: "user-1",
+        signal: new AbortController().signal,
+        connectedConnections: [
+          {
+            id: "connection-revoked",
+            connectorId: "composio",
+            externalId: "github",
+            displayName: "GitHub",
+            providerRef: "ca_old",
+          },
+          {
+            id: "connection-live",
+            connectorId: "composio",
+            externalId: "github",
+            displayName: "GitHub",
+            providerRef: "ca_current",
+          },
+        ],
+      };
+      const tools = await connector.discoverTools(context);
+      const outcomes = [];
+      for (const tool of tools) {
+        for await (const event of connector.execute(
+          { tool: tool.name, route: tool.route, args: {}, executionId: "composio-dead-sibling" },
+          context,
+        ))
+          outcomes.push(event.type);
+      }
+      expect(outcomes).toEqual(["error", "result"]);
 
       expect(composioSdkState.created.at(-1)).toEqual({
         userId: "user-1",
@@ -862,7 +1093,6 @@ describe("composio tool mapping", () => {
         {
           tool: "DROPBOX_LIST_FILES_IN_FOLDER",
           args: { path: "/Invoices" },
-          options: { account: "ca-work" },
         },
       ],
     },
@@ -1532,6 +1762,49 @@ describe("composio tool mapping", () => {
     ).toEqual({ connectIds: ["row-gh"], revokeIds: [] });
   });
 
+  it("connects the attempt whose own account is signed in, not an earlier abandoned one", () => {
+    const attempt = (id: string, providerRef: string | null, minutesAgo: number) => ({
+      id,
+      provider: "gmail",
+      status: "pending",
+      displayName: "Gmail",
+      providerRef,
+      updatedAt: new Date(Date.UTC(2026, 0, 1, 12, -minutesAgo)),
+    });
+    const now = Date.UTC(2026, 0, 1, 12);
+    const rows = [attempt("first", "ca_expired", 30), attempt("retry", "ca_live", 20)];
+    expect(planLiveConnectionSync(rows, ["gmail"], now, ["ca_live"])).toEqual({
+      connectIds: ["retry"],
+      revokeIds: ["first"],
+    });
+    // The person finished the first page after starting a second.
+    expect(planLiveConnectionSync(rows, ["gmail"], now, ["ca_expired"]).connectIds).toEqual([
+      "first",
+    ]);
+    // Without the account list, the latest attempt is the likelier one.
+    expect(planLiveConnectionSync(rows, ["gmail"], now).connectIds).toEqual(["retry"]);
+    // The live account belongs to neither attempt, so neither row may claim it.
+    expect(planLiveConnectionSync(rows, ["gmail"], now, ["ca_other"]).connectIds).toEqual([]);
+    // Beside a connected account, an attempt past the authorization window is cleared, and
+    // one whose own sign-in finished is connected as another account.
+    const beside = [{ ...attempt("done", "ca_live", 60), status: "connected" }];
+    expect(
+      planLiveConnectionSync([...beside, attempt("stale", "ca_expired", 30)], ["gmail"], now, [
+        "ca_live",
+      ]).revokeIds,
+    ).toEqual(["stale"]);
+    expect(
+      planLiveConnectionSync([...beside, attempt("second", "ca_second", 30)], ["gmail"], now, [
+        "ca_live",
+        "ca_second",
+      ]),
+    ).toEqual({ connectIds: ["second"], revokeIds: [] });
+    // A row saved before its sign-in answered holds no account and is still recovered.
+    expect(
+      planLiveConnectionSync([attempt("first", null, 30)], ["gmail"], now, ["ca_other"]).connectIds,
+    ).toEqual(["first"]);
+  });
+
   it("only fetches live Composio slugs when a Rakazo row is still pending or errored", () => {
     expect(needsLivePluginSync([{ status: "connected" }, { status: "revoked" }])).toBe(false);
     expect(needsLivePluginSync([{ status: "pending" }])).toBe(true);
@@ -1560,15 +1833,6 @@ describe("composio tool mapping", () => {
       connectIds: ["row-gmail"],
       revokeIds: [],
     });
-  });
-
-  it("does not create connection rows for live slugs that have no workspace row", () => {
-    expect(
-      planLiveConnectionSync(
-        [{ id: "row-gh", provider: "github", status: "connected", displayName: "GitHub" }],
-        ["github", "slack"],
-      ),
-    ).toEqual({ connectIds: [], revokeIds: [] });
   });
 
   it("reconnects existing error rows instead of inserting duplicates", () => {
@@ -1626,6 +1890,40 @@ describe("composio tool mapping", () => {
     });
   });
 
+  it("leaves a sign-in that may still be open in the browser, and revokes it once it has expired", () => {
+    const now = Date.parse("2026-01-01T12:00:00Z");
+    const began = (minutesAgo: number) => new Date(now - minutesAgo * 60_000);
+    const rows = [
+      {
+        id: "row-open",
+        provider: "slack",
+        status: "pending",
+        displayName: "Slack",
+        updatedAt: began(3),
+      },
+      {
+        id: "row-expired",
+        provider: "outlook",
+        status: "pending",
+        displayName: "Outlook",
+        updatedAt: began(AUTHORIZATION_WINDOW_MS / 60_000),
+      },
+      {
+        id: "row-failed",
+        provider: "gmail",
+        status: "error",
+        displayName: "Gmail",
+        updatedAt: began(3),
+      },
+    ];
+    expect(planLiveConnectionSync(rows, [], now)).toEqual({
+      connectIds: [],
+      revokeIds: ["row-expired", "row-failed"],
+    });
+    // Finished meanwhile: the same row connects.
+    expect(planLiveConnectionSync(rows, ["slack"], now).connectIds).toEqual(["row-open"]);
+  });
+
   it("clears failed additional-account error rows while keeping in-flight pendings", () => {
     expect(
       planLiveConnectionSync(
@@ -1657,6 +1955,12 @@ describe("composio tool mapping", () => {
       connectIds: [],
       revokeIds: ["row-err"],
     });
+  });
+
+  it("names the business-only messaging toolkit for what it signs in to", () => {
+    expect(toolkitDisplayName({ slug: "WHATSAPP", name: "WhatsApp" })).toBe("WhatsApp Business");
+    expect(toolkitDisplayName({ slug: "GITHUB", name: "GitHub" })).toBe("GitHub");
+    expect(toolkitDisplayName({ slug: "constructor", name: "Constructor" })).toBe("Constructor");
   });
 
   it("filters the catalog by name or slug", () => {

@@ -3,13 +3,13 @@ import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
-import { connectApp } from "../../connectors/connect-app.js";
+import { connectApp } from "../../integrations/connect-app.js";
 import {
   redactConnectorPayload,
   sanitizeConnectorError,
-} from "../../connectors/connector-safety.js";
+} from "../../integrations/connector-safety.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
-import { addMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
+import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
 import { serviceCallFromTool, serviceSearchFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
@@ -24,6 +24,7 @@ import {
 } from "../lifecycle/run-progress.js";
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import { toolAskFor } from "./run-tool-questions.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -48,7 +49,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
     for await (const event of deps.connector.execute(
       { ...connectorCall, tool: name, args, executionId: effectKey, withApp },
-      context,
+      { ...context, askPerson: toolAskFor(ctx) },
     )) {
       if (event.type === "app") {
         await showConnectorApp(ctx, call, event.app, result);
@@ -171,7 +172,9 @@ export const integrationTools: ToolHandlers = {
   async web_fetch(ctx, call) {
     const { context } = ctx;
     const { args } = call;
-    return call.finish(await webFetchFromTool(ctx.providers.web, context, args));
+    return call.finish(
+      await webFetchFromTool(ctx.providers.web, context, args, ctx.computer.modelSeesImages),
+    );
   },
   async service_search(ctx, call) {
     const provider = ctx.providers.paidServices;
@@ -195,6 +198,9 @@ export const integrationTools: ToolHandlers = {
     const { deps, run, bot } = ctx;
     const { args, executionId } = call;
     return call.finish(await addMcpServerFromTool(deps, run, bot.id, args, executionId));
+  },
+  async remove_mcp_server(ctx, call) {
+    return call.finish(await removeMcpServerFromTool(ctx.deps, ctx.run, call.args));
   },
   async connect_app(ctx, call) {
     const { deps, run, runId, context } = ctx;

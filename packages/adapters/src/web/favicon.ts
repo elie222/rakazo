@@ -1,10 +1,11 @@
 import { registrableDomain } from "@rakazo/core/egress";
-import { JSDOM } from "jsdom";
-import type { ResolveHostname } from "./network-address.js";
+import { detectImageMimeType } from "../media/image-mime-type.js";
+import type { ResolveHostname } from "../network/network-address.js";
 import { fetchSafeWebBytes } from "./web-ssrf.js";
 
 const PAGE_MAX_BYTES = 256 * 1024;
-const ICON_MAX_BYTES = 64 * 1024;
+/** Many sites declare only a large PNG app icon. MAX_INPUT_PIXELS is what bounds decoding. */
+const ICON_MAX_BYTES = 256 * 1024;
 const FETCH_TIMEOUT_MS = 4_000;
 const MAX_REDIRECTS = 3;
 const ALLOWED_PORTS = [80, 443] as const;
@@ -151,7 +152,9 @@ async function resolveFavicon(
     maxBytes: PAGE_MAX_BYTES,
     truncate: true,
   }).catch(() => undefined);
-  const candidates = page ? iconCandidates(new TextDecoder().decode(page.body), page.url) : [];
+  const candidates = page
+    ? await iconCandidates(new TextDecoder().decode(page.body), page.url)
+    : [];
   // After a redirect to another host (x.com to www.x.com, say), the icon lives where the page
   // ended up. That origin already passed the SSRF checks, and the fallback fetch is checked again.
   const fallback = `${page ? new URL(page.url).origin : origin}/favicon.ico`;
@@ -175,7 +178,8 @@ async function resolveFavicon(
 }
 
 /** Icon URLs a page declares, in document order, apple-touch icons after plain ones. SVG is skipped. */
-export function iconCandidates(html: string, pageUrl: string): string[] {
+export async function iconCandidates(html: string, pageUrl: string): Promise<string[]> {
+  const { JSDOM } = await import("jsdom");
   const icons: string[] = [];
   const touchIcons: string[] = [];
   const document = JSDOM.fragment(html);
@@ -222,16 +226,8 @@ function documentBase(document: DocumentFragment, pageUrl: string): string {
   }
 }
 
-type ImageFormat = "png" | "jpeg" | "gif" | "webp" | "ico";
-
-function sniffImage(bytes: Uint8Array): ImageFormat | undefined {
-  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end));
-  if (bytes.length >= 8 && ascii(1, 4) === "PNG" && bytes[0] === 0x89) return "png";
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpeg";
-  if (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a") return "gif";
-  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "webp";
-  if (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) return "ico";
-  return undefined;
+function isIco(bytes: Uint8Array): boolean {
+  return bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0;
 }
 
 /**
@@ -239,16 +235,16 @@ function sniffImage(bytes: Uint8Array): ImageFormat | undefined {
  * cannot decode ICO. Large declared images are refused before their pixels are decoded.
  */
 export async function faviconDataUrl(bytes: Uint8Array): Promise<string | null> {
-  const format = sniffImage(bytes);
-  if (!format) return null;
+  const ico = isIco(bytes);
+  if (!ico && !detectImageMimeType(bytes)) return null;
   // sharp is a native addon; load it only when an image is processed.
   const { default: sharp } = await import("sharp");
   try {
     let image: ReturnType<typeof sharp>;
-    if (format === "ico") {
+    if (ico) {
       const entry = largestIcoImage(bytes);
       if (!entry) return null;
-      if (sniffImage(entry) === "png") {
+      if (detectImageMimeType(entry) === "image/png") {
         image = sharp(entry, { limitInputPixels: MAX_INPUT_PIXELS });
       } else {
         const bitmap = decodeIcoBitmap(entry);
@@ -292,7 +288,8 @@ function largestIcoImage(bytes: Uint8Array): Uint8Array | undefined {
     const offset = view.getUint32(entry + 12, true);
     if (size < 24 || offset > bytes.length || size > bytes.length - offset) return undefined;
     const image = bytes.subarray(offset, offset + size);
-    const dimensions = sniffImage(image) === "png" ? pngSize(image) : bmpHeader(image);
+    const dimensions =
+      detectImageMimeType(image) === "image/png" ? pngSize(image) : bmpHeader(image);
     if (!dimensions) return undefined;
     const { width, height } = dimensions;
     if (width < 1 || height < 1 || width > ICO_MAX_SIDE || height > ICO_MAX_SIDE) return undefined;

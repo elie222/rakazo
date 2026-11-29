@@ -131,6 +131,8 @@ export function serializeSetup(setup: DesktopSetup): string {
 export function resolveStartupTarget(input: {
   envUrl?: string;
   saved?: DesktopSetup | null;
+  /** A setup file exists, whether or not it could be read into `saved`. */
+  hasSetupFile?: boolean;
   forceSetup?: boolean;
 }): StartupTarget {
   if (input.forceSetup === true) return { kind: "setup" };
@@ -143,6 +145,8 @@ export function resolveStartupTarget(input: {
     if (saved !== null) return { kind: "app", url: saved.serverUrl, source: "saved" };
     return { kind: "setup" };
   }
+  // An earlier choice that cannot be read must be made again, never replaced by Cloud.
+  if (input.hasSetupFile === true) return { kind: "setup" };
   return { kind: "app", url: RAKAZO_CLOUD_URL, source: "cloud" };
 }
 
@@ -222,7 +226,7 @@ export function desktopStackImageTag(value: unknown): string | null {
 export async function readProbeJson(response: Response): Promise<unknown> {
   const declared = Number(response.headers.get("content-length") ?? 0);
   if (Number.isFinite(declared) && declared > PROBE_RESPONSE_LIMIT_BYTES) {
-    cancelResponse(response);
+    cancelProbeBody(response.body);
     return null;
   }
   if (response.body === null) return null;
@@ -236,13 +240,13 @@ export async function readProbeJson(response: Response): Promise<unknown> {
       if (done) break;
       size += value.byteLength;
       if (size > PROBE_RESPONSE_LIMIT_BYTES) {
-        cancelReader(reader);
+        cancelProbeBody(reader);
         return null;
       }
       chunks.push(value);
     }
   } catch (error) {
-    cancelReader(reader);
+    cancelProbeBody(reader);
     throw error;
   } finally {
     try {
@@ -265,17 +269,11 @@ export async function readProbeJson(response: Response): Promise<unknown> {
   }
 }
 
-function cancelResponse(response: Response): void {
+function cancelProbeBody(
+  body: ReadableStream<Uint8Array> | ReadableStreamDefaultReader<Uint8Array> | null,
+): void {
   try {
-    void Promise.resolve(response.body?.cancel()).catch(() => undefined);
-  } catch {
-    // Probe cleanup is best-effort.
-  }
-}
-
-function cancelReader(reader: ReadableStreamDefaultReader<Uint8Array>): void {
-  try {
-    void Promise.resolve(reader.cancel()).catch(() => undefined);
+    void Promise.resolve(body?.cancel()).catch(() => undefined);
   } catch {
     // Probe cleanup is best-effort.
   }

@@ -4,8 +4,8 @@ import type { AppendEventInput, Prisma } from "@rakazo/db";
 import { appendEventInTransaction } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
-import type { RemoteConnectorDependencies } from "../../connectors/installed-connectors.js";
-import { InstalledConnectorProvider } from "../../connectors/installed-connectors.js";
+import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
+import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { createRunExecutor } from "./executor.js";
 
 vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
@@ -243,8 +243,8 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
-    scratchpadItem: { findMany: vi.fn(async () => []) },
-    steeringMessage: { findFirst: vi.fn(async () => null) },
+    scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    steeringMessage: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     capabilityInstall: {
       findMany: vi.fn(async () => [server.install]),
       findFirst: vi.fn(async () => server.install),

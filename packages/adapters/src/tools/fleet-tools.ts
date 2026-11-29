@@ -14,7 +14,12 @@ import {
   TimeZoneSchema,
   UpdateGroupInput,
 } from "@rakazo/contracts";
-import { CARD_TITLE_ESCAPED_CHARACTERS, ONCE_ROUTINE_CRON, redactSecrets } from "@rakazo/core";
+import {
+  CARD_TITLE_ESCAPED_CHARACTERS,
+  messagingProviderNamed,
+  ONCE_ROUTINE_CRON,
+  redactSecrets,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   commitBotUpdate,
@@ -31,24 +36,34 @@ import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
 import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
-import type { UpdateBotPatch } from "../bots/update-bot-patch.js";
 import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
-import { asRecord } from "../connectors/connector-http.js";
+import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import type { BotModelChangeDeps } from "../models/model-selection.js";
 import { validateBotModelChange } from "../models/model-selection.js";
+import { routineEndInZone } from "../routines/routine-end.js";
+import {
+  hasRoutineEvents,
+  NO_ROUTINE_EVENTS,
+  resolveRoutineEvents,
+  routineEventsView,
+  toolEventsFromArg,
+} from "../routines/routine-triggers.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { listPiCatalog, scriptedCatalogEntry } from "../runtime/pi/models/pi-models.js";
 import type { ScheduleToolDeps } from "./schedule-tools.js";
 import {
   compactScheduleInput,
   createScheduleFromTool,
+  eventsResult,
   isScheduleValueProvided,
   resolveScheduleTiming,
   scheduleTimingArgs,
+  toolRoutineEnd,
   userTimeZone,
 } from "./schedule-tools.js";
+import { describeRoutineTiming } from "./schedule-update-view.js";
 
 /** The fleet writes resolved up front so an approval card can show what will run. */
 export type FleetApprovalToolName = Exclude<
@@ -79,6 +94,8 @@ export type FleetDeps = {
 
 export type FleetPrepareDeps = {
   prisma: PrismaClient;
+  /** Where this server receives mail, if it does; an email trigger needs it. */
+  inboundEmailDomain?: string;
   modelChange: Omit<BotModelChangeDeps, "prisma">;
 };
 
@@ -340,14 +357,45 @@ async function prepareChildRoutine(
   if (!TimeZoneSchema.safeParse(timezone).success) {
     return refuse(`Unknown timezone "${timezone}". Use an IANA name like Europe/Paris.`);
   }
-  const resolved = resolveScheduleTiming(compactScheduleInput(scheduleTimingArgs(args)), timezone);
-  if (!resolved.ok) return refuse(resolved.error);
+  const timing = compactScheduleInput(scheduleTimingArgs(args));
+  const on = argumentGiven(args.on) ? toolEventsFromArg(args.on) : undefined;
+  if (on && "error" in on) return refuse(on.error);
+  const asksEvents = Boolean(on && (on.on.webhook || on.on.git || on.on.chat || on.on.email));
+  const eventsOnly = asksEvents && Object.keys(timing).length === 0;
+  const resolved = eventsOnly ? undefined : resolveScheduleTiming(timing, timezone);
+  if (resolved && !resolved.ok) return refuse(resolved.error);
+  if (asksEvents && resolved?.oneShot) return refuse("A one-time schedule takes no events (on).");
+  const end = toolRoutineEnd(
+    isScheduleValueProvided(args.endAt) ? String(args.endAt) : undefined,
+    timezone,
+    {
+      crons: resolved ? [resolved.cron] : [],
+      watch: null,
+      nextRunAt: resolved?.nextRunAt ?? null,
+      events: asksEvents,
+    },
+  );
+  if ("error" in end) return refuse(end.error);
 
   const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
   if (!child.thread) return refuse("That bot has no thread.");
+  // Checked before the card too, so the owner is never asked to approve what cannot be saved.
+  const checked =
+    on && asksEvents
+      ? await resolveRoutineEvents(deps, child, run.userId, on.on)
+      : { ok: true as const, events: NO_ROUTINE_EVENTS };
+  if ("error" in checked) return refuse(checked.error);
+  const events = routineEventsView(checked.events);
+  const eventLine = hasRoutineEvents(checked.events)
+    ? [
+        `Starts on ${Object.entries(events)
+          .map(([key, value]) => (value === true ? key : `${key} ${value}`))
+          .join(", ")}`,
+      ]
+    : [];
 
-  const when = formatTime(resolved.nextRunAt, timezone);
+  const when = resolved ? formatTime(resolved.nextRunAt, timezone) : "";
   return {
     ok: true,
     canonical: {
@@ -362,22 +410,32 @@ async function prepareChildRoutine(
       // routine in the old zone.
       ...(namedTimezone === undefined ? { timezoneFromAccount: true } : {}),
       // A one-shot keeps its absolute time so a delay is not measured again at approval,
-      // and a delayed repeat keeps its first run.
-      schedule: resolved.oneShot
-        ? { runAt: resolved.nextRunAt.toISOString() }
-        : {
-            cron: resolved.cron,
-            ...(isScheduleValueProvided(args.startAt)
-              ? { startAt: resolved.nextRunAt.toISOString() }
-              : {}),
-          },
+      // and a delayed repeat keeps its first run. Only events start a routine without one.
+      schedule: !resolved
+        ? {}
+        : resolved.oneShot
+          ? { runAt: resolved.nextRunAt.toISOString() }
+          : {
+              cron: resolved.cron,
+              ...(isScheduleValueProvided(args.startAt)
+                ? { startAt: resolved.nextRunAt.toISOString() }
+                : {}),
+            },
+      ...(end.endsAt ? { endAt: end.endsAt.toISOString() } : {}),
+      ...(hasRoutineEvents(checked.events) ? { on: events } : {}),
     },
     summary: {
       title: `Schedule “${cardName(name)}” for ${cardName(child.name)}?`,
       lines: [
-        resolved.oneShot
-          ? `Runs at ${when}`
-          : `Repeats ${singleLine(resolved.cron)}, next at ${when}`,
+        ...(!resolved
+          ? []
+          : [
+              resolved.oneShot
+                ? `Runs at ${when}`
+                : `Repeats ${singleLine(resolved.cron)}, next at ${when}`,
+            ]),
+        ...(end.endsAt ? [`Ends ${formatTime(end.endsAt, timezone)}`] : []),
+        ...eventLine,
         `Prompt: ${prompt}`,
       ],
     },
@@ -404,10 +462,6 @@ async function prepareChildInstructions(
   const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
   if (!child.thread) return refuse(NOT_FOUND);
-  // Checked before the card too, so a second edit never asks the owner for nothing.
-  if (await wroteInstructionsThisRun(deps.prisma, run, child.id)) {
-    return refuse(ALREADY_WROTE_INSTRUCTIONS);
-  }
   const current = await deps.prisma.bot.findUniqueOrThrow({
     where: { id: child.id },
     select: { instructions: true, instructionHistory: true },
@@ -440,7 +494,7 @@ const FLEET_GROUP_LIMIT = 100;
 const FLEET_SECTION_LIMIT = 100;
 const FLEET_ROSTER_MAX_LENGTH = 60_000;
 const GROUP_PAGE_SIZE = 200;
-const NOT_FOUND = "That bot or group is no longer available. Call list_fleet and try again.";
+export const NOT_FOUND = "That bot or group is no longer available. Call list_fleet and try again.";
 
 type FleetBot = {
   id: string;
@@ -794,73 +848,6 @@ export async function updateFleetGroup(
 }
 
 const CHILD_CHANGED = "child changed; read it again with list_fleet";
-const ALREADY_WROTE_INSTRUCTIONS = "You already changed this bot's instructions in this run.";
-
-/** `update_bot` with `bot_id`: the profile fields of another bot in the space. */
-export async function updateChildBot(
-  deps: Pick<FleetDeps, "prisma" | "events"> & { runSecrets: readonly string[] },
-  run: FleetRun,
-  args: Record<string, unknown>,
-): Promise<{ ok: true } | { error: string }> {
-  if (argumentGiven(args.artifact_id) || args.use_attached_image === true) {
-    return { error: "artifact_id and use_attached_image work only on yourself." };
-  }
-  if (argumentGiven(args.instructions)) {
-    return { error: "Change another bot's instructions with set_child_instructions." };
-  }
-  const profile = {
-    dailyCheckIns: argumentGiven(args.dailyCheckIns) ? args.dailyCheckIns : undefined,
-    name: argumentGiven(args.name) ? args.name : undefined,
-    description: argumentGiven(args.description) ? args.description : undefined,
-    notifyOnFinish: argumentGiven(args.notifyOnFinish)
-      ? args.notifyOnFinish
-      : argumentGiven(args.notify_on_finish)
-        ? args.notify_on_finish
-        : undefined,
-  };
-  const credential = credentialField(
-    { name: profile.name, description: profile.description },
-    deps.runSecrets,
-  );
-  if (credential) return { error: credential };
-
-  const child = await resolveBot(deps.prisma, run, { bot_id: args.bot_id });
-  if ("error" in child) {
-    return { error: child.error };
-  }
-  if (!child.thread) return { error: NOT_FOUND };
-
-  let patch: UpdateBotPatch = {};
-  if (Object.values(profile).some((value) => value !== undefined)) {
-    const parsed = parseUpdateBotPatch(profile);
-    if ("error" in parsed) return parsed;
-    patch = parsed.patch;
-  }
-  if (argumentGiven(args.color)) {
-    const avatar = await resolveUpdateBotAvatar({
-      color: args.color,
-      sourceImageArtifactIds: [],
-      loadArtifact: async () => null,
-    });
-    if ("error" in avatar) return avatar;
-    patch.color = avatar.color;
-  }
-  if (Object.keys(patch).length === 0) {
-    return {
-      error: "Provide at least one of name, description, notify_on_finish, or color.",
-    };
-  }
-  await commitBotUpdate({
-    prisma: deps.prisma,
-    notify: (threadId, seq) => deps.events.notify(threadId, seq),
-    spaceId: run.spaceId,
-    threadId: child.thread.id,
-    botId: child.id,
-    emitBotUpdated: true,
-    data: patch,
-  });
-  return { ok: true };
-}
 
 /** Replace the approved child's instructions, checking ownership and the version again. */
 export async function setChildInstructions(
@@ -875,9 +862,6 @@ export async function setChildInstructions(
   const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
-  if (await wroteInstructionsThisRun(deps.prisma, run, child.id)) {
-    return { error: ALREADY_WROTE_INSTRUCTIONS };
-  }
   const current = await deps.prisma.bot.findUniqueOrThrow({
     where: { id: child.id },
     select: { instructions: true, instructionHistory: true },
@@ -904,20 +888,6 @@ export async function setChildInstructions(
     throw error;
   }
   return { ok: true, botId: child.id, name: singleLine(child.name), length: instructions.length };
-}
-
-/**
- * One instruction write per child per run. The effect ledger outlives an approval pause,
- * so a resumed run still sees the write it made before.
- */
-async function wroteInstructionsThisRun(prisma: PrismaClient, run: FleetRun, childId: string) {
-  const effects = await prisma.externalEffect.findMany({
-    where: { runId: run.runId, kind: "set_child_instructions" },
-    select: { request: true, result: true },
-  });
-  return effects.some(
-    (effect) => asRecord(effect.request)?.botId === childId && asRecord(effect.result)?.ok === true,
-  );
 }
 
 /** Apply the approved model, checking the child and the model again: either may have changed. */
@@ -1009,9 +979,24 @@ export async function createChildRoutine(
   if ("error" in child) return { error: child.error };
   if (!child.thread || child.thread.id !== canonical.threadId) return { error: NOT_FOUND };
 
+  const on = asRecord(canonical.on);
+  // The approved app, as the bot is linked now: a routine for an app it was linked to before
+  // is not the approved one.
+  const linked =
+    typeof on?.chat === "string"
+      ? await deps.prisma.messagingIdentity.findUnique({
+          where: { botId: child.id },
+          select: { provider: true },
+        })
+      : null;
+  // A chat app the bot no longer links matches nothing (""), and creation then refuses it.
+  const chatProvider =
+    typeof on?.chat === "string"
+      ? ((linked && messagingProviderNamed(on.chat, [linked.provider])) ?? "")
+      : null;
   const runAt = text(schedule.runAt);
   const cron = runAt ? ONCE_ROUTINE_CRON : text(schedule.cron);
-  if (!cron) return { error: "The approved routine is incomplete." };
+  if (!cron && !on) return { error: "The approved routine is incomplete." };
   // A zone that came from the account is re-read under the account lock at creation,
   // not replayed from the approval. The identical-routine lookup filters on the
   // account's current zone for such routines — the move keeps them on it — instead of
@@ -1020,6 +1005,7 @@ export async function createChildRoutine(
   const pinnedTimezone = canonical.timezoneFromAccount === true ? undefined : timezone;
   const replayTimezone =
     pinnedTimezone === undefined ? await userTimeZone(deps.prisma, run.userId) : pinnedTimezone;
+  const endAt = text(canonical.endAt);
   const existing = await deps.prisma.routine.findFirst({
     where: {
       spaceId: run.spaceId,
@@ -1029,11 +1015,29 @@ export async function createChildRoutine(
       name,
       prompt,
       timezone: replayTimezone,
-      crons: { equals: [cron] },
+      crons: { equals: cron ? [cron] : [] },
       active: true,
       ...(runAt ? { nextRunAt: new Date(runAt) } : {}),
+      endsAt: endAt ? routineEndInZone(new Date(endAt), timezone, replayTimezone) : null,
+      // The identical routine has the approved events too, so a retry returns it instead of a
+      // twin. A bot links one chat app, so any chat event on it is the approved one.
+      webhookEnabled: on?.webhook === true,
+      githubEnabled: on?.git === true,
+      messageProvider: chatProvider,
+      emailSenders: typeof on?.email === "string" ? on.email : null,
     },
-    select: { id: true, name: true, crons: true, nextRunAt: true },
+    select: {
+      id: true,
+      name: true,
+      crons: true,
+      nextRunAt: true,
+      webhookEnabled: true,
+      githubEnabled: true,
+      messageProvider: true,
+      emailSenders: true,
+      timezone: true,
+      endsAt: true,
+    },
   });
   const target = { botId: child.id, botName: singleLine(child.name) };
   if (existing) {
@@ -1044,6 +1048,8 @@ export async function createChildRoutine(
       cron: existing.crons[0],
       nextRunAt: existing.nextRunAt?.toISOString() ?? null,
       oneShot: Boolean(runAt),
+      ...(existing.endsAt ? { endAt: describeRoutineTiming(existing).endAt } : {}),
+      ...eventsResult(existing),
       ...target,
     };
   }
@@ -1057,11 +1063,13 @@ export async function createChildRoutine(
     prompt,
     ...(pinnedTimezone === undefined ? {} : { timezone: pinnedTimezone }),
     schedule,
+    ...(on ? { on } : {}),
+    ...(endAt ? { endAt, endTimezone: timezone } : {}),
   });
   return "error" in created ? created : { ...created, ...target };
 }
 
-function actorOf(run: FleetRun): Actor {
+export function actorOf(run: FleetRun): Actor {
   return { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
 }
 
@@ -1104,6 +1112,7 @@ const botSelect = {
   modelProvider: true,
   modelId: true,
   thinkingLevel: true,
+  userId: true,
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
@@ -1146,7 +1155,11 @@ async function resolveBots(
 }
 
 /** One active bot in the current user’s space, by `bot_id` or exact `bot_name`. */
-async function resolveBot(prisma: PrismaClient, run: FleetRun, args: Record<string, unknown>) {
+export async function resolveBot(
+  prisma: PrismaClient,
+  run: FleetRun,
+  args: Record<string, unknown>,
+) {
   const id = text(args.bot_id);
   const name = text(args.bot_name);
   if (id && name) return refuse("Pass bot_id or bot_name, not both.");
@@ -1235,7 +1248,7 @@ export function cardName(value: string): string {
 }
 
 /** The first given text field a credential of this run would be redacted from, as a refusal. */
-function credentialField(
+export function credentialField(
   fields: Record<string, unknown>,
   secrets: readonly string[],
 ): string | undefined {
@@ -1253,7 +1266,7 @@ const INVISIBLE_CHARACTERS =
   /[\u{E0000}-\u{E007F}\u200B-\u200F\u2060-\u2064\u202A-\u202E\u2066-\u2069\uFEFF]/u;
 
 /** The first given text field holding characters the card would not show, as a refusal. */
-function invisibleField(fields: Record<string, string>): string | undefined {
+export function invisibleField(fields: Record<string, string>): string | undefined {
   const field = Object.entries(fields).find(([, value]) => INVISIBLE_CHARACTERS.test(value))?.[0];
   return field ? `${field} contains invisible characters.` : undefined;
 }

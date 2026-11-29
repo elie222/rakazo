@@ -12,7 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import GroupSettings from "../../app/group-settings";
 import { BotMemberPicker } from "../../components/bots/bot-member-picker";
 import type { MobileBot, MobileGroup } from "../api/mobile-types";
-import { notifyArchivedChatsChanged } from "../inbox/archived-chats";
+import { notifyArchivedChatsChanged } from "../inbox/archived/archived-chats";
 import { queryClient } from "../query/query";
 
 const { rpc, back, push, replace } = vi.hoisted(() => ({
@@ -84,6 +84,7 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("../native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
+vi.mock("../native/announce", () => ({ announceToScreenReader: vi.fn() }));
 vi.mock("../../components/native/glass-title", () => ({ glassHeaderOptions: () => ({}) }));
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({

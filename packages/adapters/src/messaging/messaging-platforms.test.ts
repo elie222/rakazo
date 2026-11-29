@@ -6,9 +6,20 @@ import { describe, expect, it, vi } from "vitest";
 import { Domain } from "../providers/messaging/lark/thread-id.js";
 import { photonProjectsFromEnv } from "../providers/messaging/photon/photon-messaging.js";
 import { parseSendblueStatuses } from "../providers/messaging/sendblue/sendblue-messaging.js";
-import { enrichSlackTeamRoom } from "../providers/messaging/slack/slack-messaging.js";
-import { telegramBotsFromEnv } from "../providers/messaging/telegram/telegram-messaging.js";
-import { parseWhatsAppStatuses } from "../providers/messaging/whatsapp/whatsapp-messaging.js";
+import {
+  enrichSlackTeamRoom,
+  SLACK_MARKDOWN_LIMIT,
+  slackOutbound,
+  slackPayloads,
+} from "../providers/messaging/slack/slack-messaging.js";
+import {
+  telegramBotsFromEnv,
+  telegramOutbound,
+} from "../providers/messaging/telegram/telegram-messaging.js";
+import {
+  parseWhatsAppStatuses,
+  whatsappOutbound,
+} from "../providers/messaging/whatsapp/whatsapp-messaging.js";
 import { ChatSdkMessagingSurface } from "./chat-sdk-surface.js";
 import type { MessagingEnvironmentValues } from "./messaging-platforms.js";
 import {
@@ -63,6 +74,26 @@ describe("messagingPlatformsFromEnv", () => {
     );
     expect(addresses.sendblue).toBe("+15550009999");
     expect(addresses.slack).toBeUndefined();
+  });
+
+  it.each([
+    undefined,
+    "http://localhost:3100",
+    "http://127.0.0.1:3100",
+    "https://api.example.test",
+  ])("preserves automatic receiving without inferring webhook registration from %s", (apiUrl) => {
+    const credentials = {
+      telegramBotToken: "fake-token",
+      telegramWebhookSecret: "fake-secret",
+      telegramBots: [{ name: "support", botToken: "fake-support", webhookSecret: "fake-secret" }],
+      inboundOrigin: apiUrl,
+    };
+    const modes = (pollInboundMessages: boolean) =>
+      messagingPlatformsFromEnv(credentials, { pollInboundMessages }).map(
+        ({ adapter }) => (adapter as unknown as { mode: string }).mode,
+      );
+    expect(modes(true)).toEqual(["auto", "auto"]);
+    expect(modes(false)).toEqual(["webhook", "webhook"]);
   });
 
   it("requires all four sendblue values", () => {
@@ -348,7 +379,7 @@ describe("messagingPlatformsFromEnv", () => {
     );
   });
 
-  it.each(["", "unknown", "feishu"])("uses normalized Lark defaults for domain %s", (domain) => {
+  it.each(["", "feishu"])("uses normalized Lark defaults for domain %s", (domain) => {
     vi.stubEnv("LARK_DOMAIN", domain);
     vi.stubEnv("LARK_ENCRYPT_KEY", "   ");
     try {
@@ -368,6 +399,24 @@ describe("messagingPlatformsFromEnv", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("declares which platforms read markdown, split a long body and cap an upload", () => {
+    const mounted = Object.fromEntries(
+      messagingPlatformsFromEnv(fullEnv).map((platform) => [platform.provider, platform]),
+    );
+    const property = (name: "markdown" | "split") =>
+      Object.entries(mounted)
+        .filter(([, platform]) => Boolean(platform.outbound?.[name]))
+        .map(([provider]) => provider)
+        .sort();
+    expect(property("markdown")).toEqual(["lark", "photon", "slack", "telegram", "whatsapp"]);
+    // Only the platforms that own a limit have a splitter, so nothing is split by accident.
+    expect(property("split")).toEqual(["lark", "slack", "telegram", "whatsapp"]);
+    expect(mounted.telegram?.outbound?.attachmentLimitBytes).toBe(50_000_000);
+    expect(mounted.telegram?.outbound?.photo?.maxBytes).toBe(10_000_000);
+    // Sendblue sends plain text as one message: it declares no facts at all.
+    expect(mounted.sendblue?.outbound).toBeUndefined();
   });
 
   it("declares group support, the receipt and file support for each platform", () => {
@@ -480,6 +529,68 @@ describe("parseSendblueStatuses", () => {
   });
 });
 
+describe("WhatsApp file sizes", () => {
+  const whatsapp = (env: MessagingEnvironmentValues = fullEnv) =>
+    messagingPlatformsFromEnv(env).find((platform) => platform.provider === "whatsapp")!;
+
+  it("reads the size WhatsApp reports for a file from its media lookup", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ url: "https://lookaside.example.test/m", file_size: 2048, id: "media-1" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const signal = new AbortController().signal;
+      await expect(
+        whatsapp().attachmentSize!({ type: "file", fetchMetadata: { mediaId: "media-1" } }, signal),
+      ).resolves.toBe(2048);
+      const [url, init] = fetch.mock.calls[0]!;
+      expect(url).toMatch(/^https:\/\/graph\.facebook\.com\/v[\d.]+\/media-1$/);
+      expect(init).toEqual({ headers: { authorization: "Bearer wa-token" }, signal });
+
+      // A file with no media id (a shared location) has nothing to look up.
+      await expect(whatsapp().attachmentSize!({ type: "file" }, signal)).resolves.toBeUndefined();
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("looks the file up at a configured API URL", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ file_size: 5 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const signal = new AbortController().signal;
+      await whatsapp({ ...fullEnv, whatsappApiUrl: "https://graph.example.test" }).attachmentSize!(
+        { type: "file", fetchMetadata: { mediaId: "m/1" } },
+        signal,
+      );
+      const url = fetch.mock.calls[0]![0];
+      expect(url.startsWith("https://graph.example.test/v")).toBe(true);
+      expect(url.endsWith("/m%2F1")).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("leaves the size unknown when the lookup reports none, and fails when it fails", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ id: "media-1" }))
+      .mockResolvedValueOnce(new Response("gone", { status: 404 }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const attachment = { type: "file" as const, fetchMetadata: { mediaId: "media-1" } };
+      const signal = new AbortController().signal;
+      await expect(whatsapp().attachmentSize!(attachment, signal)).resolves.toBeUndefined();
+      await expect(whatsapp().attachmentSize!(attachment, signal)).rejects.toThrow("404");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("parseWhatsAppStatuses", () => {
   // Shape of Meta's `statuses` webhook (Cloud API), including a 24-hour-window failure.
   const webhook = {
@@ -532,16 +643,25 @@ describe("parseWhatsAppStatuses", () => {
 });
 
 describe("splitOutboundBody", () => {
+  // The facts live on the mounted platform, so a named bot inherits its adapter's limits.
+  const mounted = Object.fromEntries(
+    messagingPlatformsFromEnv({
+      ...fullEnv,
+      telegramBots: [{ name: "work", botToken: "tg-work", webhookSecret: "tg-work-secret" }],
+    }).map((platform) => [platform.provider, platform]),
+  );
+
   it.each(["telegram", "telegram-work"])(
     "splits %s replies on paragraph boundaries",
     (provider) => {
+      const outbound = mounted[provider]?.outbound;
       const paragraph = "a".repeat(3000);
-      expect(splitOutboundBody(provider, `${paragraph}\n\n${paragraph}`)).toEqual([
+      expect(splitOutboundBody(outbound, `${paragraph}\n\n${paragraph}`)).toEqual([
         paragraph,
         paragraph,
       ]);
-      expect(splitOutboundBody(provider, "short")).toEqual(["short"]);
-      expect(splitOutboundBody(provider, "a".repeat(4096))).toEqual(["a".repeat(4096)]);
+      expect(splitOutboundBody(outbound, "short")).toEqual(["short"]);
+      expect(splitOutboundBody(outbound, "a".repeat(4096))).toEqual(["a".repeat(4096)]);
     },
   );
 
@@ -551,7 +671,7 @@ describe("splitOutboundBody", () => {
     "😀".repeat(4097),
     "!".repeat(4096),
   ])("preserves the full text without breaking UTF-16 pairs", (body) => {
-    const parts = splitOutboundBody("telegram", body);
+    const parts = splitOutboundBody(telegramOutbound, body);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.join("")).toBe(body);
     expect(parts.every((part) => part.length <= 4096 && !/[\uD800-\uDFFF]/u.test(part))).toBe(true);
@@ -561,17 +681,39 @@ describe("splitOutboundBody", () => {
     ["a run of emoji one unit off the boundary", `a${"😀".repeat(6000)}`],
     ["an emoji across the first cut", `${"a".repeat(4095)}😀${"b".repeat(4096)}`],
   ])("keeps emoji whole in WhatsApp parts: %s", (_name, body) => {
-    const parts = splitOutboundBody("whatsapp", body);
+    const parts = splitOutboundBody(whatsappOutbound, body);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.join("")).toBe(body);
     expect(parts.every((part) => part.length <= 4096 && !/[\uD800-\uDFFF]/u.test(part))).toBe(true);
   });
 
-  it("splits WhatsApp replies between paragraphs and leaves other providers unchanged", () => {
+  it("splits Slack replies at its 12,000-character Markdown limit", () => {
+    const paragraph = "a".repeat(8000);
+    expect(splitOutboundBody(slackOutbound, `${paragraph}\n\n${paragraph}`)).toEqual([
+      paragraph,
+      paragraph,
+    ]);
+    const mid = "b".repeat(5000);
+    expect(splitOutboundBody(slackOutbound, `${mid}\n\n${mid}`)).toEqual([`${mid}\n\n${mid}`]);
+    expect(splitOutboundBody(slackOutbound, "short")).toEqual(["short"]);
+  });
+
+  it("leaves room for the user ids Slack writes in place of @names", () => {
+    const line = "@ab ".repeat(2500);
+    const parts = splitOutboundBody(slackOutbound, line);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((part) => slackPayloads(part)[0]!.length <= SLACK_MARKDOWN_LIMIT)).toBe(
+      true,
+    );
+  });
+
+  it("splits WhatsApp replies between paragraphs and leaves a platform without a splitter whole", () => {
     const long = `${"a".repeat(3000)}\n\n${"b".repeat(3000)}`;
-    expect(splitOutboundBody("whatsapp", long)).toEqual(["a".repeat(3000), "b".repeat(3000)]);
-    expect(splitOutboundBody("whatsapp", "short")).toEqual(["short"]);
-    expect(splitOutboundBody("sendblue", long)).toEqual([long]);
+    expect(splitOutboundBody(whatsappOutbound, long)).toEqual(["a".repeat(3000), "b".repeat(3000)]);
+    expect(splitOutboundBody(whatsappOutbound, "short")).toEqual(["short"]);
+    // Sendblue declares no limits: it sends the body as one message.
+    expect(mounted.sendblue?.outbound).toBeUndefined();
+    expect(splitOutboundBody(mounted.sendblue?.outbound, long)).toEqual([long]);
   });
 });
 
@@ -643,7 +785,7 @@ describe("sendblue client", () => {
     const surface = new ChatSdkMessagingSurface(
       messagingPlatformsFromEnv(
         {
-          apiUrl,
+          inboundOrigin: apiUrl,
           sendblueApiKeyId: fullEnv.sendblueApiKeyId,
           sendblueApiSecret: fullEnv.sendblueApiSecret,
           sendblueSigningSecret: fullEnv.sendblueSigningSecret,

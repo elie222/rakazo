@@ -5,20 +5,26 @@ import type {
   ModelRoleSettings,
   SettingsScope,
 } from "@rakazo/contracts";
-import { backupChoiceKey, usableModelId } from "@rakazo/contracts";
+import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { appliedModelRole } from "@rakazo/db";
+import { appliedModelRole, organizationModelConnectionIn, runAsSystem } from "@rakazo/db";
 import { resolveAutoReviewChecker } from "../approvals/auto-review.js";
+import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
+import type { SavedDeploymentModel } from "./deployment-model.js";
+import { adminDeploymentModel } from "./deployment-model.js";
 import type { ModelChoice, ModelCredential } from "./model-selection.js";
 import { findConnectedModelCredential } from "./model-selection.js";
 
+export const ORGANIZATION_MODEL_CONNECTION_PREFIX = "organization:";
+
 /** The deployment's configuration that stands in for a member who chose nothing. */
 export type DeploymentModelDefaults = {
-  /** The owner's saved default, ahead of the environment's. */
-  settings?: { defaultModelProvider: string | null; defaultModelId: string | null } | null;
+  /** The default saved for everyone, ahead of the environment's while it applies. */
+  settings?: SavedDeploymentModel | null;
   /** The environment's model, when the deployment can run it. */
   deployment?: { provider: string; model: string } | null;
   env?: NodeJS.ProcessEnv;
+  includedApproval?: boolean;
 };
 
 /** What runs for a purpose without a member's choice, in the same shape as one. */
@@ -27,7 +33,7 @@ export function deploymentModelRole(
   defaults: DeploymentModelDefaults,
 ): ModelRoleSettings {
   if (role === "approval") {
-    const checker = resolveAutoReviewChecker(defaults.env);
+    const checker = resolveAutoReviewChecker(defaults.env, defaults.includedApproval);
     return {
       primary: checker ? { provider: checker.provider, modelId: checker.model } : null,
       backups: [],
@@ -35,9 +41,24 @@ export function deploymentModelRole(
   }
   // No computer model means the main model works the screen itself.
   if (role === "computer") return { primary: null, backups: [] };
-  const provider = defaults.settings?.defaultModelProvider ?? defaults.deployment?.provider;
+  const admin = adminDeploymentModel(defaults.settings, defaults.env);
+  const provider =
+    admin?.provider ?? defaults.settings?.defaultModelProvider ?? defaults.deployment?.provider;
   const modelId =
-    usableModelId(defaults.settings?.defaultModelId) ?? usableModelId(defaults.deployment?.model);
+    admin?.modelId ??
+    usableModelId(defaults.settings?.defaultModelId) ??
+    usableModelId(defaults.deployment?.model);
+  const offerings = modelCreditOfferings(defaults.env);
+  if (
+    offerings &&
+    !offerings.offerings.some((entry) => entry.provider === provider && entry.modelId === modelId)
+  ) {
+    const fallback = offerings.offerings.find((entry) => entry.id === offerings.defaultOfferingId);
+    return {
+      primary: fallback ? { provider: fallback.provider, modelId: fallback.modelId } : null,
+      backups: [],
+    };
+  }
   return { primary: provider && modelId ? { provider, modelId } : null, backups: [] };
 }
 
@@ -70,23 +91,73 @@ export async function effectiveModelRole(
 export type MemberMainModel = ModelRoleChoice & {
   /** The connection that serves it; null when only the deployment can. */
   credential: ModelCredential;
+  organizationConnectionId?: string;
 };
+
+export async function selectedOrganizationModelConnection(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string },
+  connectionId: string,
+  provider: string,
+  modelId: string,
+) {
+  if (!connectionId.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX)) return null;
+  const id = connectionId.slice(ORGANIZATION_MODEL_CONNECTION_PREFIX.length);
+  return runAsSystem("authorize the selected organization model", () =>
+    prisma.organizationModelConnection.findFirst({
+      where: { id, provider, modelId, ...organizationModelConnectionIn(scope, id) },
+      select: { ciphertext: true, secretId: true, supportsImages: true },
+    }),
+  );
+}
+
+/** The member's explicit organization selection, before checking connection access. */
+export async function memberOrganizationMainModel(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string },
+): Promise<MemberMainModel | null> {
+  const organization = await prisma.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
+    select: {
+      organizationModelConnectionId: true,
+      organizationModelProvider: true,
+      organizationModelId: true,
+    },
+  });
+  if (
+    organization?.organizationModelConnectionId &&
+    organization.organizationModelProvider &&
+    organization.organizationModelId
+  ) {
+    return {
+      provider: organization.organizationModelProvider,
+      modelId: organization.organizationModelId,
+      credential: null,
+      organizationConnectionId: organization.organizationModelConnectionId,
+    };
+  }
+  return null;
+}
 
 /** The member's main model and the connection that serves it, resolved as validation does. */
 export async function resolveMemberMainModel(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
   scope: { userId: string; spaceId: string },
 ): Promise<MemberMainModel | null> {
+  const organization = await memberOrganizationMainModel(deps.prisma, scope);
+  if (organization) return organization;
   const { primary } = await appliedModelRole(deps.prisma, scope, "main");
   if (!primary) return null;
-  const credential = await findConnectedModelCredential(
-    deps.prisma,
-    deps.secretStore,
-    scope,
-    primary.provider,
-    primary.modelId,
-    { credentialId: primary.credentialId },
-  );
+  const credential = primary.creditOfferingId
+    ? null
+    : await findConnectedModelCredential(
+        deps.prisma,
+        deps.secretStore,
+        scope,
+        primary.provider,
+        primary.modelId,
+        { credentialId: primary.credentialId },
+      );
   return { ...primary, credential };
 }
 
@@ -102,11 +173,26 @@ export function selectConfiguredModel(input: {
   const { override: bot, overrideCredential, main } = input;
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
   // A model runs on its own connection, or on the deployment's for its funded provider.
-  const runnable = (provider: string | null | undefined, credential: ModelCredential) =>
-    Boolean(credential || (provider && provider === input.hostedProvider));
+  const runnable = (
+    provider: string | null | undefined,
+    credential: ModelCredential,
+    modelId?: string | null,
+  ) =>
+    Boolean(
+      credential ||
+        (provider &&
+          input.hostedProvider &&
+          (modelCreditOfferings()
+            ? modelId && approvedModelCreditOffering(provider, modelId)
+            : provider === input.hostedProvider)),
+    );
   // The override provider, model and credential must win together.
-  const useOverride = hasOverride && runnable(bot?.modelProvider, overrideCredential);
-  const useMain = !useOverride && main !== null && runnable(main.provider, main.credential);
+  const useOverride = hasOverride && runnable(bot?.modelProvider, overrideCredential, bot?.modelId);
+  const useMain =
+    !useOverride &&
+    main !== null &&
+    (Boolean(main.credentialId || main.creditOfferingId || main.organizationConnectionId) ||
+      runnable(main.provider, main.credential, main.modelId));
   const fallback = deploymentModelRole("main", input.defaults).primary;
   const selected = useOverride
     ? {
@@ -115,7 +201,14 @@ export function selectConfiguredModel(input: {
         credential: overrideCredential,
       }
     : useMain
-      ? { provider: main.provider, id: main.modelId, credential: main.credential }
+      ? {
+          provider: main.provider,
+          id: main.modelId,
+          credential: main.credential,
+          connectionId: main.organizationConnectionId
+            ? `${ORGANIZATION_MODEL_CONNECTION_PREFIX}${main.organizationConnectionId}`
+            : modelRoleConnectionId(main),
+        }
       : { provider: fallback?.provider, id: fallback?.modelId ?? null, credential: null };
   // The main model's effort belongs to that model, so an override of the same model keeps it.
   const mainThinking =

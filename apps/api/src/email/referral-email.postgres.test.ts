@@ -1,7 +1,8 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendReferralEmails } from "./referral-email.js";
 
 const dbTests =
@@ -18,10 +19,15 @@ dbTests("day-one email eligibility and durable claims", () => {
   const onError = vi.fn();
   let reconcile: () => Promise<void>;
 
+  const copyDir = writeEmailCopyDir({ referral: true });
+  beforeEach(() => {
+    vi.stubEnv("EMAIL_COPY_DIR", copyDir);
+    vi.spyOn(Date, "now").mockReturnValue(now);
+  });
+
   beforeAll(async () => {
     db = createDb(process.env.DATABASE_URL!);
     prisma = asSystem(db.prisma);
-    vi.spyOn(Date, "now").mockReturnValue(now);
     reconcile = sendReferralEmails({
       prisma,
       email: { send } as unknown as TransactionalEmailProvider,
@@ -77,7 +83,7 @@ dbTests("day-one email eligibility and durable claims", () => {
     return id;
   }
 
-  it("waits 24 hours, skips old accounts and honors consent, verification and ownership", async () => {
+  it("waits 24 hours and a day after any other mail, skips old accounts and honors consent, verification and ownership", async () => {
     const due = await account("due", DAY);
     const combined = await account("combined", DAY, { role: "admin, owner" });
     await account("early", DAY - 1);
@@ -89,10 +95,22 @@ dbTests("day-one email eligibility and durable claims", () => {
     await account("bad-address", DAY, { email: "invalid@" });
     const deleted = await account("deleted", DAY);
     await prisma.user.delete({ where: { id: deleted } });
+    const mailedToday = await account("mailed-today", DAY);
+    await prisma.emailSend.create({
+      data: { userId: mailedToday, kind: "another-kind", sentAt: new Date(now - DAY + 1) },
+    });
+    const mailedYesterday = await account("mailed-yesterday", DAY);
+    await prisma.emailSend.create({
+      data: { userId: mailedYesterday, kind: "another-kind", sentAt: new Date(now - DAY) },
+    });
     await reconcile();
-    expect(send).toHaveBeenCalledTimes(2);
-    const markers = await prisma.emailSend.findMany({ where: { userId: { in: ids } } });
-    expect(markers.map((marker) => marker.userId).sort()).toEqual([due, combined].sort());
+    expect(send).toHaveBeenCalledTimes(3);
+    const markers = await prisma.emailSend.findMany({
+      where: { userId: { in: ids }, kind: "referral-day1" },
+    });
+    expect(markers.map((marker) => marker.userId).sort()).toEqual(
+      [due, combined, mailedYesterday].sort(),
+    );
     expect(onError).not.toHaveBeenCalled();
   });
 

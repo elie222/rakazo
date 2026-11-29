@@ -8,8 +8,8 @@ import type {
   MessagingSendRequest,
   MessagingSurface,
 } from "@rakazo/adapter-kit";
-import { credentialDigest } from "../shared/credential-digest.js";
-import { MessagingSendError } from "./chat-sdk-surface.js";
+import { credentialDigest } from "../secrets/credential-digest.js";
+import { MessagingSendError, messagingAddresses } from "./chat-sdk-surface.js";
 
 type CachedSurface = {
   workspaceId: string;
@@ -39,13 +39,19 @@ export class InstalledMessagingSurface implements MessagingSurface {
     };
   }
   platforms() {
+    const { provider, capabilities, outbound } = this.provider;
     return [
-      ...(this.fallback?.platforms().filter((p) => p.provider !== this.provider.provider) ?? []),
-      {
-        provider: this.provider.provider,
-        capabilities: this.provider.capabilities,
-      },
+      ...(this.fallback?.platforms().filter((p) => p.provider !== provider) ?? []),
+      { provider, capabilities, ...(outbound ? { outbound } : {}) },
     ];
+  }
+  async resolveAddresses(signal?: AbortSignal): Promise<Record<string, string>> {
+    const addresses =
+      (await this.fallback?.resolveAddresses?.(signal)) ??
+      messagingAddresses(this.fallback?.platforms() ?? []);
+    return Object.fromEntries(
+      Object.entries(addresses).filter(([provider]) => provider !== this.provider.provider),
+    );
   }
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>) {
     this.sink = sink;

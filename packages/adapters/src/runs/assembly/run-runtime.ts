@@ -1,18 +1,30 @@
 import { hostname } from "node:os";
 import type {
+  AgentRuntime,
   ArtifactStore,
+  BackgroundJobPayloads,
   ConnectorProvider,
+  JobPublisher,
+  JobQueueOrder,
   ManagedConnectorProvider,
   MessagingSurface,
   SecretStore,
+  WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import type { LabFeature } from "@rakazo/contracts";
-import { phoneCallSettings, uploadSizeFromEnv } from "@rakazo/core";
+import {
+  attachmentCountFromEnv,
+  availableChatApps,
+  messagingProviderName,
+  phoneCallSettings,
+  uploadSizeFromEnv,
+} from "@rakazo/core";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   chatHistoryRetentionDays,
   createChatHistoryPruner,
+  createRetentionPruner,
   createSecurityEventPruner,
   securityEventRetentionDays,
 } from "@rakazo/db";
@@ -20,10 +32,10 @@ import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
-import { createConnectorStack } from "../../connectors/connector-registry.js";
-import type { RemoteConnectorDependencies } from "../../connectors/installed-connectors.js";
-import { InstalledConnectorProvider } from "../../connectors/installed-connectors.js";
-import { IntegrationProviderSettings } from "../../connectors/integration-provider-settings.js";
+import { createConnectorStack } from "../../integrations/connector-registry.js";
+import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
+import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
+import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
@@ -31,13 +43,16 @@ import { createMessagingContextLoader } from "../../messaging/messaging-context.
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import { ModelTeamChatEngagementJudge } from "../../messaging/team-chat/team-chat-judge.js";
+import { modelCreditUsageLookup } from "../../model-credits/routing.js";
 import { createModelCreditReconciler } from "../../models/credits/model-credit-reconciler.js";
 import {
   deploymentModelUsageLookup,
   resolveDeploymentModel,
 } from "../../models/deployment-model.js";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
+import { createPageRevisions } from "../../pages/page-revision.js";
 import { reconcilePurchases } from "../../payments/purchase-poll.js";
+import { pruneExpiredNativeCalendarRequests } from "../../personal-calendar/native-calendar.js";
 import { T3CodeConnections } from "../../providers/cloud-agent/t3code/t3code-connections.js";
 import type { ComposioProvider } from "../../providers/integration/composio/composio-connector.js";
 import {
@@ -50,14 +65,18 @@ import {
   PipedreamConnector,
   pipedreamConfigFromEnv,
 } from "../../providers/integration/pipedream/pipedream-connector.js";
+import { deleteStrandedEndedRoutines } from "../../routines/routine-end.js";
 import { createStrategicInitiativeReconciler } from "../../routines/strategic-initiative.js";
 import { localModelsApiKey } from "../../runtime/pi/models/pi-local-provider-id.js";
 import type { SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
-import { deploymentLabsFromEnv } from "../../shared/labs-env.js";
+import { webOriginFromEnv } from "../../server/server-foundation.js";
+import { workspaceSaveLimits } from "../../storage/workspace-save-policy.js";
+import { taskCallbackRootKey } from "../../tasks/task-callbacks.js";
 import { createWebProvider } from "../../web/web-provider-factory.js";
 import { auditLogConfig, createAuditLogReconciler } from "../../webhooks/audit-forwarding.js";
 import { createRunExecutor } from "../executor/executor.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
+import { deploymentLabsFromEnv } from "../labs-env.js";
 import { createBackgroundJobHandlers } from "../wakeups/background-job-handlers.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 
@@ -85,8 +104,13 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
+  maxAttachmentsPerMessage: number;
+  /** What one computer save may copy; read once from `WORKSPACE_SAVE_MAX_GB`. */
+  workspaceSaveLimits: WorkspaceExportLimits;
   /** Only names a bot's address to it; the API receives the mail. */
   inboundEmailDomain: string | undefined;
+  /** The web app's origin; an ask sent to a chat app links to the bot's chat there. */
+  webOrigin: string;
 }
 
 /** The worker's reading of the run runtime settings, values and defaults as the worker has them. */
@@ -118,7 +142,10 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    maxAttachmentsPerMessage: attachmentCountFromEnv(source),
+    workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
+    webOrigin: webOriginFromEnv(source),
   };
 }
 
@@ -204,7 +231,7 @@ type SetByRunRuntime =
   | "connector"
   | "connectors"
   | "userCloudAgents"
-  | "listConnectedPluginSlugs"
+  | "listConnectedPlugins"
   | "secrets"
   | "mcpAllowPrivateEndpoint"
   | "deploymentModelKey"
@@ -216,22 +243,37 @@ type SetByRunRuntime =
   | "phoneCallCooldownMinutes"
   | "inboundEmailDomain"
   | "maxUploadSizeBytes"
+  | "maxAttachmentsPerMessage"
   | "messaging"
-  | "messagingDelivery"
-  | "web";
+  | "messagingDelivery";
 
 /** The run executor and the background job handlers that drive it. */
 export function createRunRuntime(
   env: RunRuntimeEnv,
   connectors: ConnectorRuntime,
   deps: Omit<ExecutorDeps, SetByRunRuntime> & {
+    /** Also keeps one sender's direct-message settles in order. */
+    jobs: JobPublisher & JobQueueOrder;
     artifacts: ArtifactStore;
+    pageRevisionRuntime: AgentRuntime;
     messaging?: MessagingSurface;
     /** Whether a connected workspace still has its bot installed. */
     isMessagingInstallationActive?: (installationId: string) => Promise<boolean>;
+    /** Answers the lifecycle-mail job where account mail is configured. */
+    meetingCalendarSync?: (job: BackgroundJobPayloads["meeting.calendar-sync"]) => Promise<void>;
+    meetingWork?: (job: BackgroundJobPayloads["meeting.work"]) => Promise<unknown>;
+    lifecycleEmail?: (job: BackgroundJobPayloads["email.lifecycle"]) => Promise<void>;
   },
 ) {
-  const { messaging, isMessagingInstallationActive, ...executorDeps } = deps;
+  const {
+    messaging,
+    isMessagingInstallationActive,
+    lifecycleEmail,
+    meetingWork,
+    meetingCalendarSync,
+    pageRevisionRuntime,
+    ...executorDeps
+  } = deps;
   const runtime = cliModelRuntime(env, deps.runtime, deps);
   const messagingDelivery = messaging
     ? new MessagingDelivery({
@@ -240,6 +282,7 @@ export function createRunRuntime(
         events: deps.events,
         jobs: deps.jobs,
         artifacts: deps.artifacts,
+        webOrigin: env.webOrigin,
       })
     : undefined;
   const teamChat = messaging
@@ -269,11 +312,11 @@ export function createRunRuntime(
     ...executorDeps,
     runtime,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
     userCloudAgents: connectors.userCloudAgents,
-    listConnectedPluginSlugs: (userId) =>
-      connectors.integrationSettings.listConnectedPluginSlugs(userId),
+    listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),
     secrets: [
       env.deploymentModelKey ?? "",
       localModelsApiKey() ?? "",
@@ -290,11 +333,28 @@ export function createRunRuntime(
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     phoneCallCooldownMinutes: env.phoneCallCooldownMinutes,
     inboundEmailDomain: env.inboundEmailDomain,
-    messaging: messaging ? createMessagingContextLoader(deps.prisma) : undefined,
+    messaging: messaging
+      ? {
+          ...createMessagingContextLoader(deps.prisma),
+          chatApps: () =>
+            availableChatApps(
+              messaging.platforms().map((platform) => platform.provider),
+              Boolean(isMessagingInstallationActive),
+            ).map(messagingProviderName),
+        }
+      : undefined,
     messagingDelivery,
-    web: createWebProvider(),
+    web: executorDeps.web ?? createWebProvider(),
+  });
+  const pageRevisions = createPageRevisions({
+    prisma: deps.prisma,
+    events: deps.events,
+    jobs: deps.jobs,
+    runtime: cliModelRuntime(env, pageRevisionRuntime, deps),
+    resolveModel: executor.resolveModel,
   });
   const jobHandlers = createBackgroundJobHandlers({
+    pageRevisionWork: pageRevisions.work,
     executor,
     prisma: deps.prisma,
     sandbox: deps.sandbox,
@@ -318,8 +378,12 @@ export function createRunRuntime(
     paymentWallet: deps.paymentWallet,
     mediaGeneration: deps.mediaGeneration,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    lifecycleEmail,
+    meetingWork,
+    meetingCalendarSync,
+    taskCallbackRootKey: taskCallbackRootKey(env.encryptionKey),
   });
-  return { runtime, executor, jobHandlers, messagingDelivery, teamChat };
+  return { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions };
 }
 
 type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];
@@ -328,7 +392,13 @@ type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];
 export function createRunReconciler(
   deps: Pick<
     ExecutorDeps,
-    "prisma" | "jobs" | "events" | "notifications" | "billingEnabled" | "mediaGeneration"
+    | "prisma"
+    | "jobs"
+    | "events"
+    | "notifications"
+    | "billingEnabled"
+    | "mediaGeneration"
+    | "secretStore"
   > & {
     cloudAgent: NonNullable<ExecutorDeps["cloudAgent"]> | null;
     userCloudAgents?: ExecutorDeps["userCloudAgents"];
@@ -359,6 +429,7 @@ export function createRunReconciler(
     reconcileModelCredits: createModelCreditReconciler({
       prisma,
       lookup: deploymentModelUsageLookup(),
+      lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
     }),
     reconcileStrategicInitiatives: createStrategicInitiativeReconciler({
       prisma,
@@ -377,6 +448,12 @@ export function createRunReconciler(
     reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
     reconcileChatHistoryRetention:
       chatHistoryDays === null ? undefined : createChatHistoryPruner(prisma, chatHistoryDays),
+    reconcileNativeCalendarRetention: createRetentionPruner(
+      "native_calendar_requests",
+      (now) => pruneExpiredNativeCalendarRequests(prisma, now),
+      { intervalMs: 60_000 },
+    ),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+    reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
   });
 }

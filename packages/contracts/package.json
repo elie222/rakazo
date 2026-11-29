@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -10,6 +11,11 @@
       "default": "./src/index.ts"
     },
     "./local-settings": "./src/clients/local-settings.js",
+    "./mcp-paths": {
+      "types": "./src/bot-access/mcp-paths.ts",
+      "development": "./src/bot-access/mcp-paths.ts",
+      "default": "./src/bot-access/mcp-paths.ts"
+    },
     "./client-build": {
       "types": "./src/clients/client-build.ts",
       "development": "./src/clients/client-build.ts",
@@ -21,14 +27,14 @@
       "default": "./src/clients/network-host.ts"
     },
     "./user-devices": {
-      "types": "./src/account/user-devices.ts",
-      "development": "./src/account/user-devices.ts",
-      "default": "./src/account/user-devices.ts"
+      "types": "./src/devices/user-devices.ts",
+      "development": "./src/devices/user-devices.ts",
+      "default": "./src/devices/user-devices.ts"
     },
     "./test-timing": {
-      "types": "./src/timing.test-support.ts",
-      "development": "./src/timing.test-support.ts",
-      "default": "./src/timing.test-support.ts"
+      "types": "./src/testing/timing.test-support.ts",
+      "development": "./src/testing/timing.test-support.ts",
+      "default": "./src/testing/timing.test-support.ts"
     },
     "./content-security-policy": {
       "types": "./src/clients/content-security-policy.ts",
@@ -37,7 +43,7 @@
     }
   },
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json",
+    "check": "tsrs --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. packages/contracts/src"
   },
   "dependencies": {

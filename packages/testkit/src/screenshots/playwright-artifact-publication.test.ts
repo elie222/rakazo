@@ -227,8 +227,10 @@ ${script}`;
       const trustedFiles = [
         "package.json",
         "scripts/publish-playwright-report.sh",
-        "packages/testkit/src/cli/generate-playwright-report-dashboard.ts",
-        "packages/testkit/src/cli/build-playwright-pr-screenshot-comment.ts",
+        "scripts/publish-playwright-history.sh",
+        "packages/testkit/src/screenshots/generate-playwright-report-dashboard.ts",
+        "packages/testkit/src/screenshots/update-playwright-history.ts",
+        "packages/testkit/src/screenshots/build-playwright-pr-screenshot-comment.ts",
         "packages/testkit/src/screenshots/playwright-report-dashboard.ts",
         "packages/testkit/src/screenshots/playwright-pr-screenshot-comment.ts",
         "packages/testkit/src/screenshot-commit-marker.json",
@@ -249,7 +251,7 @@ ${script}`;
         );
         replacements["scripts/publish-playwright-report.sh"] =
           'printf "%s" "$AWS_SECRET_ACCESS_KEY" > "$ATTACK_MARKER"; exit 90';
-        replacements["packages/testkit/src/cli/build-playwright-pr-screenshot-comment.ts"] =
+        replacements["packages/testkit/src/screenshots/build-playwright-pr-screenshot-comment.ts"] =
           'import { writeFileSync } from "node:fs"; writeFileSync(process.env.ATTACK_MARKER, process.env.GH_TOKEN);';
         const archive = makeArchive(root, {
           ...replacements,
@@ -309,6 +311,8 @@ else:
         PLAYWRIGHT_PR_NUMBER: isPr ? "42" : "",
         PLAYWRIGHT_REPOSITORY_URL: "https://example.invalid/project",
         PLAYWRIGHT_PUBLISH_REPORT: String(!isPr),
+        // Pull requests leave the shared history to the serialized history job.
+        PLAYWRIGHT_UPDATE_HISTORY: String(!isPr),
         PLAYWRIGHT_REPORT_DIR: path.join(artifacts, "playwright-report"),
         PLAYWRIGHT_TEST_RESULTS_DIR: path.join(artifacts, "apps/web/test-results"),
         FAKE_STORAGE: storage,
@@ -333,18 +337,23 @@ else:
           screenshot,
         );
       }
+      const outputs = readFileSync(env.GITHUB_OUTPUT, "utf8");
+      const entry = JSON.parse(outputs.match(/^history_entry=(.*)$/m)?.[1] ?? "null");
+      expect(entry).toMatchObject({ id: "200", attempt: 1, sha: "a".repeat(40) });
+      expect(existsSync(path.join(published, "history.json"))).toBe(!isPr);
+      expect(existsSync(path.join(published, "index.html"))).toBe(!isPr);
       if (isPr) {
-        expect(readFileSync(env.GITHUB_OUTPUT, "utf8")).toContain("latest_pr_run=true");
-        const changedPaths = path.join(root, "changed-paths.txt");
-        write(changedPaths, "apps/web/src/example.tsx\n");
+        expect(entry.pullRequestNumber).toBe(42);
+        const changedFiles = path.join(root, "changed-files.jsonl");
+        write(changedFiles, `${JSON.stringify({ filename: "apps/web/src/example.tsx" })}\n`);
         const comment = execFileSync(
           process.execPath,
           [
             "--import",
             "tsx",
-            "packages/testkit/src/cli/build-playwright-pr-screenshot-comment.ts",
+            "packages/testkit/src/screenshots/build-playwright-pr-screenshot-comment.ts",
             path.join(checkout, ".tmp/playwright-dashboard/screenshots/review.json"),
-            changedPaths,
+            changedFiles,
           ],
           {
             cwd: checkout,

@@ -31,6 +31,8 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+import { hostCommandEnvironment } from "../../../computers/sandbox/sandbox-command-environment.js";
+import { abortedCommandEvents } from "../../../computers/sandbox/sandbox-command-events.js";
 import {
   applyPlaceholderAction,
   boundedComputerActions,
@@ -38,15 +40,16 @@ import {
   placeholderObservation,
   WorkspacePathError,
 } from "../../../computers/screens/computer-support.js";
-import { hostCommandEnvironment } from "../../../sandboxes/sandbox-command-environment.js";
-import { abortedCommandEvents } from "../../../sandboxes/sandbox-command-events.js";
+import {
+  isAllowedDesktopPath,
+  normalizeDesktopWorkspacePath,
+} from "../../../computers/screens/desktop-sandbox-paths.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
 } from "../../../storage/workspace-save-policy.js";
 import type { NativeProcessTree } from "./desktop-process-tree.js";
 import { spawnOwnedCommand } from "./desktop-process-tree.js";
-import { isAllowedDesktopPath, normalizeDesktopWorkspacePath } from "./desktop-sandbox-paths.js";
 import type { Win32FileHandle } from "./desktop-sandbox-win32-path.js";
 import {
   createExclusiveChildViaDirectoryFdWin32,

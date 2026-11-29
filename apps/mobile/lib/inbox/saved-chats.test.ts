@@ -1,11 +1,12 @@
 import { displayIdentityResult, displayMessageBlock } from "@rakazo/core";
+import { identityLabels } from "@rakazo/i18n/identity-display";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MobileMe, MobileSnapshot, MobileSpaceNavigation } from "../api/mobile-types";
-import { identityLabels } from "../bots/identity-display";
 import { resetI18nForTests } from "../i18n/i18n";
 import type { SavedChatsScope } from "./saved-chats";
 import {
   clearSavedChats,
+  currentSavedChatsScope,
   loadSavedInbox,
   readSavedInbox,
   readSavedThread,
@@ -33,17 +34,18 @@ vi.mock("../api/api", () => ({
   currentApiBase: () => "https://api.example.test",
   selectedSpaceId: () => state.selection,
 }));
-vi.mock("../integrations/integrations-cache", () => ({
-  isIntegrationsScopeCurrent: () => state.current,
-  integrationsCacheScope: async () => {
+vi.mock("../api/verified-scope", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isVerifiedScopeCurrent: () => state.current,
+  verifiedScope: async () => {
     throw new Error("offline");
   },
 }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
   loadSessionToken: async () => "fake-token",
-  loadVerifiedIntegrationsScope: async () => state.verified,
-  saveVerifiedIntegrationsScope: vi.fn(),
+  loadVerifiedScope: async () => state.verified,
+  saveVerifiedScope: vi.fn(),
 }));
 vi.mock("expo-file-system", () => {
   class Directory {
@@ -243,6 +245,20 @@ it("deletes the old cache format, including other scopes, before restoring saved
   expect(state.files.size).toBe(0);
   writeSavedThread(scope, "bot:bot-a", thread(1));
   expect([...state.files.keys()][0]).toContain("saved-chats-v2");
+});
+
+it("knows a Space's scope once read, while the session and selection still match", async () => {
+  state.verified = verified;
+  state.selection = "space-c";
+  expect(currentSavedChatsScope()).toBeNull();
+  const read = await savedChatsScope();
+
+  expect(currentSavedChatsScope()).toEqual(read);
+  state.selection = "space-d";
+  expect(currentSavedChatsScope()).toBeNull();
+  state.selection = "space-c";
+  state.current = false;
+  expect(currentSavedChatsScope()).toBeNull();
 });
 
 it("never reads what an earlier session of the same account left behind", async () => {

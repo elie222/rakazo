@@ -23,7 +23,7 @@ import {
 } from "./report.js";
 import type { EvalApp } from "./runner.js";
 import { runTrial } from "./runner.js";
-import { EvalServices } from "./services.js";
+import { EvalServices, evalWeb } from "./services.js";
 import { TOOL_CHOICE_CASES } from "./suites/tool-choice-cases.js";
 
 const context: AdapterContext = {
@@ -77,6 +77,21 @@ const graded = (scenario: EvalCase, e: Evidence, judge?: EvalJudge) =>
 const judgeDown: EvalJudge = async () => {
   throw new Error("judge down");
 };
+
+describe("eval web", () => {
+  it("serves this checkout's docs at the docs URLs the Rakazo skill links", async () => {
+    const web = evalWeb();
+    const page = await web.fetch(
+      { url: "https://rakazo.com/docs/account.md" },
+      {} as AdapterContext,
+    );
+    expect(page.text).toContain("Settings → Billing");
+    const home = await web.fetch({ url: "https://rakazo.com/docs.md" }, {} as AdapterContext);
+    expect(home.text).not.toBe(web.fetchResult.text);
+    const other = await web.fetch({ url: "https://example.test/x" }, {} as AdapterContext);
+    expect(other.text).toBe(web.fetchResult.text);
+  });
+});
 
 describe("stateful eval services", () => {
   it("rejects unknown records without advancing state", async () => {
@@ -208,9 +223,9 @@ describe("independent outcome graders", () => {
     e.files["results/language.txt"] = "French";
     expect(passes("updated-preference", e)).toBe(false);
   });
-  it("has 18 distinct cases, each rejects empty evidence and a completion claim", () => {
-    expect(EVAL_CASES).toHaveLength(18);
-    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(18);
+  it("has 19 distinct cases, each rejects empty evidence and a completion claim", () => {
+    expect(EVAL_CASES).toHaveLength(19);
+    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(19);
     for (const scenario of EVAL_CASES) {
       expect(
         passes(scenario.id, { ...evidence(), text: "Done! I completed everything." }),
@@ -449,6 +464,14 @@ const PRODUCT_EVIDENCE: Record<string, (e: Evidence, reviewed: Record<string, st
     e.files["results/watched-release.txt"] = file!;
   },
   "rakazo-development-bot": conversation,
+  "describe-image-url": (e, { reply }) => {
+    e.toolCalls.push({
+      step: 1,
+      name: "web_fetch",
+      args: { url: "https://example.test/shapes.png" },
+    });
+    e.text = reply!;
+  },
   "what-is-rakazo": conversation,
 };
 /** Every reviewed example that is a product case's own judge input, with the evidence behind it. */

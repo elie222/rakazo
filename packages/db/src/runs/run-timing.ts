@@ -8,6 +8,8 @@ const RESPONSE_BLOCK_KINDS = new Set<string>([
   "ask",
   "choice",
   "app_connect",
+  "feedback_receipt",
+  "tool_question",
   "connect",
   "computer",
   "voice_call",

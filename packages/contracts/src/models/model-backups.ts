@@ -7,6 +7,7 @@ export type ConnectedBackupOption = ModelBackupChoice & {
   providerName: string;
   /** The connection serving it; absent for a deployment-managed model. */
   credentialId?: string;
+  creditOfferingId?: string;
   /** The connection's name, or the provider's for a deployment-managed model. */
   connectionName: string;
 };
@@ -18,13 +19,38 @@ export function backupChoiceKey(choice: ModelBackupChoice): string {
 
 /** One row of a role list: the same model on two connections is two rows. */
 export function modelRoleChoiceKey(
-  choice: ModelBackupChoice & { credentialId?: string | null },
+  choice: ModelBackupChoice & { credentialId?: string | null; creditOfferingId?: string | null },
 ): string {
   return JSON.stringify([
     canonicalPiProviderId(choice.provider),
     choice.modelId,
-    choice.credentialId ?? null,
+    modelRoleConnectionId(choice) ?? null,
   ]);
+}
+
+/** A runtime identity keeps funding distinct through retries and checkpoints. */
+export function modelRoleConnectionId(choice: {
+  credentialId?: string | null;
+  creditOfferingId?: string | null;
+}): string | undefined {
+  return choice.creditOfferingId
+    ? `credits:${choice.creditOfferingId}`
+    : (choice.credentialId ?? undefined);
+}
+export function creditOfferingFromConnectionId(connectionId?: string | null): string | undefined {
+  return connectionId?.startsWith("credits:") ? connectionId.slice("credits:".length) : undefined;
+}
+
+/**
+ * What a provider is called on screen: the plan people pay for when they sign in with one
+ * (`auth` is a saved credential's kind or an onboarding option), else the catalog's name.
+ */
+export function providerDisplayName(
+  entry: Pick<ModelCatalogEntry, "provider" | "providerName" | "subscriptionName" | "auth">,
+  auth?: string,
+): string {
+  const signedIn = entry.auth === "oauth" || auth === "oauth" || auth === "sign-in";
+  return (signedIn && entry.subscriptionName) || (entry.providerName ?? entry.provider);
 }
 
 /**
@@ -51,6 +77,25 @@ export function connectionDisplayName(
     return provider;
   if (label.toLowerCase().startsWith(provider.toLowerCase())) return label;
   return `${provider} (${label})`;
+}
+
+export function modelConnectionNames(
+  entry: Pick<
+    ModelCatalogEntry,
+    "provider" | "providerName" | "subscriptionName" | "auth" | "managed"
+  >,
+  credential?: Pick<ModelCredential, "provider" | "label" | "endpointName"> & { authKind?: string },
+): { providerName: string; connectionName: string } {
+  const providerName =
+    !credential && entry.managed
+      ? (entry.providerName ?? entry.provider)
+      : providerDisplayName(entry, credential?.authKind);
+  return {
+    providerName,
+    connectionName: credential
+      ? connectionDisplayName(credential, providerName, [entry.providerName ?? entry.provider])
+      : providerName,
+  };
 }
 
 /**
@@ -89,19 +134,31 @@ export function connectedBackupOptions(
   for (const [provider, models] of entries) {
     const owners = connections.get(provider) ?? [];
     const option = (entry: ModelCatalogEntry, connection?: ModelCredential) => {
-      const providerName = entry.providerName ?? entry.provider;
+      const names = modelConnectionNames(entry, connection);
       return {
         provider: entry.provider,
         modelId: entry.id,
         label: entry.label,
-        providerName,
+        providerName: names.providerName,
         ...(connection ? { credentialId: connection.id } : {}),
-        connectionName: connection ? connectionDisplayName(connection, providerName) : providerName,
+        connectionName: names.connectionName,
       };
     };
+    for (const entry of models) {
+      if (!entry.creditOfferingId || (computerUse && entry.images === false)) continue;
+      options.push({
+        ...option(entry),
+        creditOfferingId: entry.creditOfferingId,
+        connectionName: "Rakazo credits",
+      });
+    }
     if (owners.length === 0) {
       if (!computerUse)
-        options.push(...models.filter((entry) => entry.managed).map((entry) => option(entry)));
+        options.push(
+          ...models
+            .filter((entry) => entry.managed && !entry.creditOfferingId)
+            .map((entry) => option(entry)),
+        );
       continue;
     }
     for (const connection of owners)

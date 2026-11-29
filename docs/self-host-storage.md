@@ -121,6 +121,35 @@ OBJECT_STORAGE_ACCESS_KEY_ID=mystorageaccount
 OBJECT_STORAGE_SECRET_ACCESS_KEY=replace-me
 ```
 
+**Entra ID instead of the account key.** `OBJECT_STORAGE_AUTH` selects how the backend
+authenticates, so no account key needs to live in the configuration. The access key ID keeps its
+meaning — the storage account name — for every kind, and each kind adds its own settings:
+
+| `OBJECT_STORAGE_AUTH` | Settings                                                                                                                | Use                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| unset (default)       | `OBJECT_STORAGE_SECRET_ACCESS_KEY` (the account key)                                                                    | the account key, as above                                                |
+| `client-secret`       | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` (the client secret)             | a service principal with a secret                                        |
+| `client-certificate`  | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_CERTIFICATE` (a PEM bundle path or the PEM itself) | a service principal with a certificate                                   |
+| `federated-identity`  | `OBJECT_STORAGE_TENANT`, `OBJECT_STORAGE_CLIENT_ID`, `OBJECT_STORAGE_FEDERATED_TOKEN_FILE`                              | workload identity federation, such as a Kubernetes service account token |
+| `managed-identity`    | `OBJECT_STORAGE_CLIENT_ID` optional (user-assigned)                                                                     | a managed identity on the host                                           |
+
+```env
+OBJECT_STORAGE_PROTOCOL=azure-blob
+OBJECT_STORAGE_BUCKET=rakazo-homes
+OBJECT_STORAGE_ACCESS_KEY_ID=mystorageaccount
+OBJECT_STORAGE_AUTH=client-secret
+OBJECT_STORAGE_TENANT=00000000-0000-0000-0000-000000000000
+OBJECT_STORAGE_CLIENT_ID=11111111-1111-1111-1111-111111111111
+OBJECT_STORAGE_SECRET_ACCESS_KEY=replace-me
+```
+
+Whatever the identity is, give it the **Storage Blob Data Contributor** role on the storage
+account (or a narrower custom role with the same data actions). Entra ID tokens travel over TLS
+only, so these kinds need an `https` endpoint or the default account URL; a plain-`http`
+emulator endpoint keeps working with the account key. A certificate or federated-token file is
+read when the server starts, so under Compose it must be mounted into the containers and named
+by its in-container path.
+
 Only the API and worker read these settings. Bot computers never receive the credentials or
 links to stored objects; files still reach them through the server, as before. The settings
 apply to every provider, including Docker computers, which keep mounting their cached home.
@@ -158,14 +187,21 @@ is stopped. Remote computers save straight from their files to the bucket; the w
 their copies after an hour unread. Homes never saved to the bucket keep their only copy.
 
 **Saving large homes.** A save streams files through `DATA_DIR/staging` on the data volume,
-so memory use does not grow with file or home size. A computer with more than 5 GiB or a
-million files, or more than the volume has free, is not saved and keeps running unsaved. A system
-note in each bot’s thread asks you to remove large or unneeded files. The worker also logs
-`computer.sleep_deferred` with reason `too_large` or `too_many_files`. Saves leave out rebuildable
-caches, dependencies (`node_modules` and `.venv`), build output (`.next` and `.turbo`), logs and
-core dump files. These files stay on the running computer but are absent on a fresh restore.
+so memory use does not grow with file or home size. A computer with more than 5 GiB (the
+default; see below) or a million files, or more than the volume has free, is not saved and keeps
+running unsaved. A system note in each bot’s thread asks you to remove large or unneeded files.
+The worker also logs `computer.sleep_deferred` with reason `too_large` or `too_many_files`. Saves
+leave out rebuildable caches, dependencies (`node_modules` and `.venv`), build output (`.next`
+and `.turbo`), logs and core dump files. These files stay on the running computer but are absent
+on a fresh restore.
 Docker, Kubernetes and Railway put tool caches under `/tmp/rakazo-cache`, outside the saved home.
 Staging left by a killed process is removed at startup and by the worker within minutes.
+
+`WORKSPACE_SAVE_MAX_GB` sets the size limit in GiB. It defaults to `5` and accepts a positive
+number up to `100`, such as `20` or `0.5`; `0`, negative, non-numeric and larger values stop the
+API and worker at start. 100 GiB is the most a saved home can be restored from. The file limit
+stays one million. Set it in `.env` for both the API and the worker, then restart them. The
+volume's free space still applies, so keep the data volume larger than the limit.
 
 ### Moving existing homes
 
@@ -196,6 +232,7 @@ before upload using the space's content key and authenticated segments bound to 
 artifact identity. This applies even with `CONTENT_ENCRYPTION=off`. Metadata and access
 checks remain in Postgres; clients and sandboxes receive neither bucket credentials nor
 public object URLs. Without object storage, artifacts continue using the local volume.
+Pictures shown on pages are stored, encrypted and migrated the same way as other artifacts.
 
 Existing artifact rows continue reading their local files until migrated. Before spreading
 API or worker replicas across machines, migrate files from every original application
@@ -246,8 +283,11 @@ Set it in `.env` and restart the API, worker, and Docker supervisor (when used).
 limit advertised by the server. If a reverse proxy limits request bodies, allow
 room for base64 encoding (about 4/3 of the file size) and the JSON envelope.
 
+Files sent in direct messages from chat apps download in the background, up to
+`MAX_UPLOAD_SIZE_MB`, with retries. The sender is told when a file can't be received.
+
 `MAX_ATTACHMENTS_PER_MESSAGE` sets the chat attachment count per message. It defaults
-to `4` and accepts integers from `1` to `100`. Set it in `.env` and restart the API.
-Web, desktop, and mobile use the advertised count; older clients and clients connected
-to older servers keep the default of four. Chat bridges retain their existing safe
-platform limits, and model image budgets still apply.
+to `10` and accepts integers from `1` to `100`. Set the same value for the API and
+worker, then restart both. Web, desktop, and mobile use the server's advertised
+count when both sides support it and fall back to four otherwise. Chat bridges
+retain their platform limits, and model image budgets still apply.

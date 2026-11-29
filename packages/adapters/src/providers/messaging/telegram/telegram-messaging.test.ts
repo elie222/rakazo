@@ -1,5 +1,6 @@
 import { createTelegramAdapter } from "@chat-adapter/telegram";
 import type { AdapterContext, MessagingInboundEvent } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import type { MessagingEnvironmentValues } from "../../../messaging/messaging-platforms.js";
@@ -7,6 +8,7 @@ import {
   messagingPlatformsFromEnv,
   splitOutboundBody,
 } from "../../../messaging/messaging-platforms.js";
+import { telegramOutbound } from "./telegram-messaging.js";
 
 const context: AdapterContext = {
   operationId: "op-test",
@@ -62,7 +64,213 @@ function createSurface(sendErrors: string[] = []) {
   return { surface, sends, threadId: "telegram:123" };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("Telegram authenticated linking destination", () => {
+  it("publishes the token-authenticated identity rather than a configured username", async () => {
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "another_valid_bot");
+    const { surface } = createSurface();
+    expect(surface.platforms()[0]?.address).toBeUndefined();
+    await surface.initialize();
+    expect(surface.platforms()[0]?.address).toBe("@testbot");
+    await surface.shutdown();
+  });
+
+  it("does not advertise a destination when identity lookup fails", async () => {
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "another_valid_bot");
+    const { surface } = createSurface();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("identity lookup failed");
+      }),
+    );
+    await surface.initialize();
+    expect(surface.platforms()[0]?.address).toBeUndefined();
+    await surface.shutdown();
+  });
+
+  it("caches verified identities, throttles failures and recovers after expiry", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { surface } = createSurface();
+    await surface.initialize();
+    expect(surface.platforms()[0]?.address).toBe("@testbot");
+    for (let i = 0; i < 3; i++) {
+      expect(await surface.resolveAddresses()).toEqual({ telegram: "@testbot" });
+    }
+    expect(fetch).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + 300_000);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("identity unavailable");
+      }),
+    );
+    expect(await surface.resolveAddresses()).toEqual({});
+    expect(surface.platforms()[0]?.address).toBeUndefined();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ ok: true, result: { id: 999, is_bot: true, username: "renamed_testbot" } }),
+      ),
+    );
+    expect(await surface.resolveAddresses()).toEqual({});
+    expect(fetch).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + 30_000);
+    expect(await surface.resolveAddresses()).toEqual({ telegram: "@renamed_testbot" });
+    await surface.shutdown();
+  });
+
+  it("recovers a startup identity outage when concurrent settings reads request the destination", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { surface } = createSurface();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("startup outage");
+      }),
+    );
+    await surface.initialize();
+    expect(surface.platforms()[0]?.address).toBeUndefined();
+    vi.setSystemTime(Date.now() + 30_000);
+    const lookup = deferred<Response>();
+    const fetchMock = vi.fn(async () => lookup.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const first = surface.resolveAddresses();
+    const second = surface.resolveAddresses();
+    lookup.resolve(
+      Response.json({ ok: true, result: { id: 999, is_bot: true, username: "testbot" } }),
+    );
+    expect(await Promise.all([first, second])).toEqual([
+      { telegram: "@testbot" },
+      { telegram: "@testbot" },
+    ]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await surface.shutdown();
+  });
+
+  it("cancels only the caller's wait while other readers refresh the shared identity", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { surface } = createSurface();
+    await surface.initialize();
+    vi.setSystemTime(Date.now() + 300_000);
+    const lookup = deferred<Response>();
+    const fetchMock = vi.fn(async (_input: string, _init: RequestInit) => lookup.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const cancelled = new AbortController();
+    const first = surface.resolveAddresses(cancelled.signal);
+    const second = surface.resolveAddresses();
+    cancelled.abort();
+    expect(await first).toEqual({});
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[1].signal?.aborted).toBe(false);
+    expect(surface.platforms()[0]?.address).toBe("@testbot");
+    lookup.resolve(
+      Response.json({ ok: true, result: { id: 999, is_bot: true, username: "renamed_testbot" } }),
+    );
+    expect(await second).toEqual({ telegram: "@renamed_testbot" });
+    expect(await surface.resolveAddresses()).toEqual({ telegram: "@renamed_testbot" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await surface.shutdown();
+  });
+
+  it.each([false, true])(
+    "does not let a late startup lookup replace or clear a newer identity (failure=%s)",
+    async (failure) => {
+      const { surface } = createSurface();
+      const startup = deferred<Response>();
+      const refresh = deferred<Response>();
+      const fetchMock = vi
+        .fn()
+        .mockImplementationOnce(() => startup.promise)
+        .mockImplementationOnce(() => refresh.promise);
+      vi.stubGlobal("fetch", fetchMock);
+      const initializing = surface.initialize();
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+      const resolving = surface.resolveAddresses();
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      refresh.resolve(
+        Response.json({ ok: true, result: { id: 999, is_bot: true, username: "renamed_testbot" } }),
+      );
+      expect(await resolving).toEqual({ telegram: "@renamed_testbot" });
+      if (failure) startup.reject(new TypeError("startup lookup failed"));
+      else
+        startup.resolve(
+          Response.json({
+            ok: true,
+            result: { id: 999, is_bot: true, username: "previous_testbot" },
+          }),
+        );
+      await initializing;
+      expect(surface.platforms()[0]?.address).toBe("@renamed_testbot");
+      expect(await surface.resolveAddresses()).toEqual({ telegram: "@renamed_testbot" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await surface.shutdown();
+    },
+  );
+
+  it("keeps a destination hidden when an older lookup succeeds after a newer failure", async () => {
+    const { surface } = createSurface();
+    const startup = deferred<Response>();
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => startup.promise)
+      .mockRejectedValueOnce(new TypeError("newer verification failed"));
+    vi.stubGlobal("fetch", fetchMock);
+    const initializing = surface.initialize();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(await surface.resolveAddresses()).toEqual({});
+    startup.resolve(
+      Response.json({
+        ok: true,
+        result: { id: 999, is_bot: true, username: "previous_testbot" },
+      }),
+    );
+    await initializing;
+    expect(surface.platforms()[0]?.address).toBeUndefined();
+    expect(await surface.resolveAddresses()).toEqual({});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await surface.shutdown();
+  });
+
+  it("discovers default and named bot destinations independently from their own tokens", async () => {
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "another_valid_bot");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const named = new URL(input).pathname.includes("botnamed-token/");
+        return Response.json({
+          ok: true,
+          result: {
+            id: named ? 1000 : 999,
+            is_bot: true,
+            username: named ? "actual_support_bot" : "actual_default_bot",
+          },
+        });
+      }),
+    );
+    const surface = new ChatSdkMessagingSurface(
+      messagingPlatformsFromEnv({
+        telegramBotToken: "default-token",
+        telegramWebhookSecret: "fake-default-secret",
+        telegramBots: [
+          { name: "support", botToken: "named-token", webhookSecret: "fake-support-secret" },
+        ],
+      }),
+    );
+    expect(surface.platforms().every(({ address }) => address === undefined)).toBe(true);
+    await surface.initialize();
+    expect(surface.platforms().map(({ provider, address }) => ({ provider, address }))).toEqual([
+      { provider: "telegram", address: "@actual_default_bot" },
+      { provider: "telegram-support", address: "@actual_support_bot" },
+    ]);
+    await surface.shutdown();
+  });
+});
 
 describe("Telegram messaging Markdown", () => {
   it.each([
@@ -73,7 +281,7 @@ describe("Telegram messaging Markdown", () => {
     [`\`\`\`text\n${"\\".repeat(4090)}\n\`\`\``, "\\".repeat(4090)],
   ])("sends every split part without adapter truncation", async (body, expected) => {
     const { surface, sends, threadId } = createSurface();
-    const parts = splitOutboundBody("telegram", body);
+    const parts = splitOutboundBody(telegramOutbound, body);
     for (const part of parts) {
       await surface.sendToThread({ threadId, body: part }, context);
     }
@@ -97,7 +305,7 @@ describe("Telegram messaging Markdown", () => {
 
   async function sendSplit(body: string): Promise<string[]> {
     const { surface, sends, threadId } = createSurface();
-    for (const part of splitOutboundBody("telegram", body)) {
+    for (const part of splitOutboundBody(telegramOutbound, body)) {
       await surface.sendToThread({ threadId, body: part }, context);
     }
     return sends.map(({ text }) => text);
@@ -142,7 +350,7 @@ describe("Telegram messaging Markdown", () => {
 
   it("keeps the address of a link in a reply that fits in one message", () => {
     const body = "Read [the docs](https://example.com/docs/start) first.";
-    expect(splitOutboundBody("telegram", body)).toEqual([body]);
+    expect(splitOutboundBody(telegramOutbound, body)).toEqual([body]);
   });
 
   it("keeps every split part in the plain-text fallback after Markdown rejection", async () => {
@@ -152,7 +360,7 @@ describe("Telegram messaging Markdown", () => {
       "Bad Request: can't parse entities",
     ]);
     const body = "!".repeat(4096);
-    for (const part of splitOutboundBody("telegram", body)) {
+    for (const part of splitOutboundBody(telegramOutbound, body)) {
       await surface.sendToThread({ threadId, body: part }, context);
     }
 
@@ -216,7 +424,7 @@ describe("Telegram messaging Markdown", () => {
       { length: 90 },
       (_, row) => `- [Article ${row}](https://example.com/articles/${row}/${"path/".repeat(8)})`,
     );
-    const parts = splitOutboundBody("telegram", rows.join("\n"));
+    const parts = splitOutboundBody(telegramOutbound, rows.join("\n"));
     const { surface, sends, threadId } = createSurface(
       parts.flatMap(() => ["Bad Request: can't parse entities", ""]),
     );
@@ -353,6 +561,25 @@ describe("Telegram bots side by side", () => {
     );
   });
 
+  it("refuses a webhook with no shared-secret header", async () => {
+    const { surface, inbound } = createTwoBotSurface();
+    const request = webhook("home-secret", "forged");
+    request.headers.delete("x-telegram-bot-api-secret-token");
+    expect((await surface.handleWebhook("telegram", request))?.status).toBe(401);
+    expect(inbound).toEqual([]);
+  });
+
+  it("acknowledges a repeated webhook without delivering it twice", async () => {
+    const { surface, inbound } = createTwoBotSurface();
+    expect((await surface.handleWebhook("telegram", webhook("home-secret", "hello")))?.status).toBe(
+      200,
+    );
+    expect((await surface.handleWebhook("telegram", webhook("home-secret", "hello")))?.status).toBe(
+      200,
+    );
+    expect(inbound).toHaveLength(1);
+  });
+
   it("rejects an update signed with another bot's webhook secret", async () => {
     const { surface, inbound } = createTwoBotSurface();
 
@@ -364,7 +591,7 @@ describe("Telegram bots side by side", () => {
 });
 
 describe("Telegram groups", () => {
-  function createGroupSurface() {
+  function createGroupSurface(env: Partial<MessagingEnvironmentValues> = {}) {
     const sends: { token: string; payload: Record<string, unknown> }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -383,6 +610,7 @@ describe("Telegram groups", () => {
             },
           });
         }
+        if (method === "sendChatAction") return Response.json({ ok: true, result: true });
         if (method === "sendRichMessage") {
           return Response.json(
             { ok: false, error_code: 404, description: "Not Found" },
@@ -411,6 +639,7 @@ describe("Telegram groups", () => {
         telegramBotToken: "home-token",
         telegramWebhookSecret: "home-secret",
         telegramBots: [{ name: "work", botToken: "work-token", webhookSecret: "work-secret" }],
+        ...env,
       }),
     );
     const inbound: MessagingInboundEvent[] = [];
@@ -493,6 +722,74 @@ describe("Telegram groups", () => {
       content: "hello group",
     });
     expect(inbound[1]?.type === "message" && inbound[1].mentionsBot).toBeUndefined();
+  });
+
+  it("ignores group chats on every bot when groups are turned off, and still takes direct chats", async () => {
+    const { surface, inbound } = createGroupSurface({ telegramGroups: "OFF" });
+
+    expect(
+      surface.platforms().map(({ provider, capabilities }) => [provider, capabilities]),
+    ).toEqual([
+      ["telegram", expect.objectContaining({ direct: true, groups: false })],
+      ["telegram-work", expect.objectContaining({ direct: true, groups: false })],
+    ]);
+    for (const [provider, secret, updateId] of [
+      ["telegram", "home-secret", 105],
+      ["telegram-work", "work-secret", 106],
+    ] as const) {
+      const response = await surface.handleWebhook(
+        provider,
+        webhook(secret, groupMessage({ text: "@testbot hello" }, updateId)),
+      );
+      expect(response?.status).toBe(200);
+    }
+    expect(inbound).toEqual([]);
+
+    await surface.handleWebhook(
+      "telegram",
+      webhook("home-secret", {
+        update_id: 107,
+        message: {
+          message_id: 16,
+          date: 1_700_000_000,
+          chat: { id: 777, type: "private", first_name: "Grace" },
+          from: sender,
+          text: "hello direct",
+        },
+      }),
+    );
+    expect(inbound).toEqual([
+      expect.objectContaining({
+        threadId: "telegram:777",
+        isDirect: true,
+        content: "hello direct",
+      }),
+    ]);
+  });
+
+  it("keeps group chats on by default and for on, true and 1", () => {
+    for (const telegramGroups of [undefined, "", "on", " TRUE ", "1"]) {
+      const { surface } = createGroupSurface({ telegramGroups });
+      expect(surface.platforms().every(({ capabilities }) => capabilities.groups)).toBe(true);
+    }
+  });
+
+  it("turns group chats off for off, false and 0 in any case", () => {
+    for (const telegramGroups of ["off", "OFF", " False ", "0"]) {
+      const { surface } = createGroupSurface({ telegramGroups });
+      expect(surface.platforms().map(({ capabilities }) => capabilities.groups)).toEqual([
+        false,
+        false,
+      ]);
+    }
+  });
+
+  it("refuses a TELEGRAM_GROUPS value it cannot read, instead of leaving groups on", () => {
+    for (const telegramGroups of ["no", "disabled", "flase"]) {
+      expect(() => createGroupSurface({ telegramGroups })).toThrow(
+        "TELEGRAM_GROUPS must be on or off",
+      );
+    }
   });
 
   it("keeps a plain reply on the group's own thread", async () => {
@@ -694,6 +991,7 @@ describe("Telegram messaging files", () => {
     const surface = new ChatSdkMessagingSurface([
       {
         provider: "telegram",
+        outbound: telegramOutbound,
         capabilities: { direct: true, groups: false, receipt: null, files: true },
         adapter,
       },

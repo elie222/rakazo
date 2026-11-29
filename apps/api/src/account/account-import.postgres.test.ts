@@ -253,11 +253,13 @@ function sourceRecords(): AccountExportRecord[] {
       timezone: "UTC",
       active: true,
       notify: true,
+      inChat: false,
       messageProvider: null,
       modelProvider: null,
       modelId: null,
       thinkingLevel: null,
       watch: null,
+      endsAt: null,
       createdAt: at,
     },
     {

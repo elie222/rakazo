@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { expectLinearTime } from "../timing.test-support.js";
+import { expectLinearTime } from "../testing/timing.test-support.js";
 import {
   connectedBackupOptions,
   connectionDisplayName,
   modelRoleChoiceKey,
   moveBackupChoice,
+  providerDisplayName,
   sameBackupChoices,
   withConnectionName,
 } from "./model-backups.js";
 import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
+import { ModelRoleSettingsSchema } from "./model-roles.js";
 
 const catalog: ModelCatalogEntry[] = [
   {
@@ -78,6 +80,47 @@ describe("connected backup model choices", () => {
     expect(connectionDisplayName({ ...credential, label: "Work" }, "Claude subscription")).toBe(
       "Claude subscription (Work)",
     );
+  });
+  it("names a provider by its subscription only when it is signed in with", () => {
+    const entry = {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      subscriptionName: "Claude subscription",
+    };
+    expect(providerDisplayName({ ...entry, auth: "both" })).toBe("Anthropic");
+    expect(providerDisplayName({ ...entry, auth: "both" }, "api_key")).toBe("Anthropic");
+    expect(providerDisplayName({ ...entry, auth: "both" }, "sign-in")).toBe("Claude subscription");
+    expect(providerDisplayName({ ...entry, auth: "oauth" })).toBe("Claude subscription");
+    expect(providerDisplayName({ provider: "openai", providerName: "OpenAI" }, "oauth")).toBe(
+      "OpenAI",
+    );
+    expect(providerDisplayName({ provider: "custom" })).toBe("custom");
+  });
+  it("names a signed-in connection by its subscription in every option", () => {
+    const claude: ModelCatalogEntry = {
+      provider: "anthropic",
+      providerName: "Anthropic",
+      subscriptionName: "Claude subscription",
+      auth: "both",
+      id: "claude-sonnet",
+      label: "Claude Sonnet",
+      billing: "",
+    };
+    const subscription = {
+      id: "cred-claude",
+      provider: "anthropic",
+      label: "Anthropic",
+      hasKey: true,
+      isDefault: true,
+      authKind: "oauth" as const,
+    };
+    const [signedIn] = connectedBackupOptions([claude], [subscription]);
+    expect(signedIn).toMatchObject({
+      providerName: "Claude subscription",
+      connectionName: "Claude subscription",
+    });
+    const [withKey] = connectedBackupOptions([claude], [{ ...subscription, authKind: "api_key" }]);
+    expect(withKey).toMatchObject({ providerName: "Anthropic", connectionName: "Anthropic" });
   });
   it("offers computer use only seeing models on the member's own connections", () => {
     const managed: ModelCatalogEntry = {
@@ -400,4 +443,46 @@ describe("withConnectionName", () => {
   it("stays fast on a long name full of brackets", () => {
     expectLinearTime(() => withConnectionName("M", `a (${"a (".repeat(100_000)}`));
   });
+});
+
+it("offers credit and personal funding for the same model as separate connection rows", () => {
+  const entry = {
+    provider: "provider-example",
+    id: "model-example",
+    label: "Example",
+    billing: "",
+    creditOfferingId: "offering-example",
+  };
+  const options = connectedBackupOptions(
+    [entry],
+    [
+      {
+        id: "personal-example",
+        provider: entry.provider,
+        label: "Personal",
+        hasKey: true,
+        isDefault: true,
+      },
+    ],
+  );
+  expect(options).toHaveLength(2);
+  expect(options).toContainEqual(
+    expect.objectContaining({
+      creditOfferingId: "offering-example",
+      connectionName: "Rakazo credits",
+    }),
+  );
+  expect(options).toContainEqual(expect.objectContaining({ credentialId: "personal-example" }));
+  expect(new Set(options.map(modelRoleChoiceKey)).size).toBe(2);
+});
+
+it("accepts distinct unpinned and credit-funded backups but rejects duplicate funding", () => {
+  const choice = { provider: "provider-example", modelId: "model-example" };
+  const credit = { ...choice, creditOfferingId: "offering-example" };
+  expect(
+    ModelRoleSettingsSchema.safeParse({ primary: null, backups: [choice, credit] }).success,
+  ).toBe(true);
+  expect(
+    ModelRoleSettingsSchema.safeParse({ primary: null, backups: [credit, credit] }).success,
+  ).toBe(false);
 });

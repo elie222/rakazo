@@ -1,3 +1,4 @@
+import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type {
   BackgroundJob,
@@ -9,7 +10,15 @@ import type {
   UnreferencedMachine,
 } from "./types.js";
 
+/**
+ * Files one direct message's backup settle lists by name, those past the attachment cap
+ * included, so its message and the sender's notice account for each; more are left out.
+ */
+export const MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS = 20;
+
 const payloadSchemas = {
+  "page.revise": z.object({ requestId: z.string().min(1) }),
+  "page.app-unused": z.object({ appId: z.string().min(1) }),
   "run.continue": z.object({ runId: z.string().min(1) }),
   "routine.wakeup": z.object({
     routineId: z.string().min(1),
@@ -18,12 +27,14 @@ const payloadSchemas = {
   "routine.retry": z.object({ runId: z.string().min(1) }),
   "computer.update": z.object({ updateId: z.string().min(1) }),
   "computer.sleep": z.object({ computerId: z.string().min(1) }),
+  "task.callback": z.object({ taskId: z.string().min(1) }),
   "computer.control-expire": z.object({
     computerId: z.string().min(1),
     leaseId: z.string().min(1),
   }),
   "skill.teaching-expire": z.object({ skillId: z.string().min(1) }),
   "run.forget-secrets": z.object({ runId: z.string().min(1) }),
+  "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
   "call.expire": z.object({ threadId: z.string().min(1), callId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
@@ -58,6 +69,25 @@ const payloadSchemas = {
       .optional(),
   }),
   "messaging.send": z.object({ outboundId: z.string().min(1) }),
+  "messaging.inbound_settle": z.object({
+    provider: z.string().min(1),
+    handle: z.string().min(1),
+    identityId: z.string().min(1),
+    spaceId: z.string().min(1),
+    botId: z.string().min(1),
+    receivedAt: z.number().int().nonnegative(),
+    text: z.string(),
+    attachments: z
+      .array(
+        z.object({
+          name: z.string(),
+          mimeType: z.string(),
+          size: z.number().int().nonnegative().optional(),
+        }),
+      )
+      .max(MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS),
+    follower: z.boolean().optional(),
+  }),
   "messaging.reply": z.object({ runId: z.string().min(1) }),
   "messaging.deliver": z.object({ runId: z.string().min(1).optional() }),
   "messaging.progress": z.object({ runId: z.string().min(1) }),
@@ -67,6 +97,7 @@ const payloadSchemas = {
       "secret_tables",
       "messaging_installation",
       "deployment_computer_provider",
+      "deployment_model",
       "purchase_request",
       "purchase_card",
       "purchase_token",
@@ -87,6 +118,24 @@ const payloadSchemas = {
     provider: z.string().min(1),
     ref: z.string().min(1).optional(),
   }),
+  "connection.hosted-sign-in-cleanup": z.object({
+    organizationId: z.string().min(1),
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    connectorId: z.string().min(1),
+    provider: z.string().min(1),
+    connectionId: z.string().min(1),
+    removeUnreferenced: z.literal(true).optional(),
+    legacyIssuedAt: z.iso.datetime().optional(),
+  }),
+  "connection.organization-cleanup": z.object({
+    organizationId: z.string().min(1),
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    connectorId: z.string().min(1),
+    provider: z.string().min(1),
+    ref: z.string().min(1).optional(),
+  }),
   "computer.machine-cleanup": z.object({
     provider: z.string().min(1),
     machineId: z.string().min(1),
@@ -95,12 +144,43 @@ const payloadSchemas = {
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
+  "meeting.calendar-sync": z.object({ connectionId: z.string().min(1) }),
+  "meeting.work": z.object({
+    sessionId: z.string().min(1),
+    action: z.enum([
+      "join",
+      "leave",
+      "expire",
+      "reconcile",
+      "transcript",
+      "transcript-check",
+      "cleanup",
+    ]),
+    detached: z
+      .object({
+        provider: z.string().min(1),
+        externalId: z.string().min(1).optional(),
+        recordingId: z.string().min(1).optional(),
+      })
+      .optional(),
+  }),
   "purchase.poll": z.object({ purchaseId: z.string().min(1) }),
   "media.poll": z.object({ jobId: z.string().min(1) }),
   "push.receipt": z.object({
     userId: z.string().min(1),
     ticketId: z.string().min(1),
     tokenDigest: z.string().min(1),
+  }),
+  "email.lifecycle": z.object({
+    kind: LifecycleEmailKind,
+    organizationId: z.string().min(1),
+    userId: z.string().min(1),
+    message: z.object({
+      subject: z.string().min(1),
+      text: z.string().min(1),
+      html: z.string().optional(),
+      headers: z.record(z.string(), z.string()).optional(),
+    }),
   }),
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
@@ -138,6 +218,29 @@ export class RetryJobLaterError extends Error {
   ) {
     super(`Retry no sooner than ${delayMs}ms`, options);
   }
+}
+
+/** Failed deliveries back off between these attempts; the task is rechecked by a new job. */
+export const TASK_CALLBACK_MAX_ATTEMPTS = 8;
+
+/**
+ * A task's callback check. A prompt replaces the pending prompt; the slow recheck has its own key,
+ * so scheduling it never pushes back a prompt that is due now.
+ */
+export function taskCallbackJob(
+  taskId: string,
+  availableAt: Date,
+  kind: "prompt" | "recheck" = "prompt",
+): BackgroundJob {
+  return {
+    name: "task.callback",
+    payload: { taskId },
+    availableAt,
+    replaceKey: `task.callback:${taskId}${kind === "recheck" ? ":recheck" : ""}`,
+    // One task's checks run one at a time, so a slower one never posts an older state last.
+    queueName: `task.callback:${taskId}`,
+    maxAttempts: TASK_CALLBACK_MAX_ATTEMPTS,
+  };
 }
 
 export function runJobKey(runId: string): string {
@@ -230,6 +333,20 @@ export function runForgetSecretsJob(runId: string, availableAt: Date): Backgroun
   };
 }
 
+/** Ends an unattended run's approval card that is still unanswered at `availableAt`. */
+export function approvalExpireJob(
+  runId: string,
+  effectId: string,
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "approval.expire",
+    payload: { runId, effectId },
+    availableAt,
+    replaceKey: `approval.expire:${effectId}`,
+  };
+}
+
 export function callExpireJob(threadId: string, callId: string, availableAt: Date): BackgroundJob {
   return {
     name: "call.expire",
@@ -269,6 +386,39 @@ export function messagingSendJob(outboundId: string, availableAt: Date): Backgro
     availableAt,
     replaceKey: messagingSendJobKey(outboundId),
     maxAttempts: MESSAGING_SEND_MAX_ATTEMPTS,
+  };
+}
+
+export function messagingInboundSettleJobKey(provider: string, handle: string): string {
+  return `messaging.inbound_settle:${JSON.stringify([provider, handle])}`;
+}
+
+/**
+ * Tries of one direct message's backup settle. Its work is a few keyed writes, so a handful rides
+ * out a brief outage, and a job that cannot settle is given up within minutes, not days.
+ */
+export const MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS = 5;
+
+/** The queue one sender's direct-message settles share, so their jobs run one at a time. */
+export function messagingInboundSettleQueue(identityId: string): string {
+  return `messaging.inbound:${identityId}`;
+}
+
+/**
+ * Backup for settling one direct message whose files download after its webhook was answered.
+ * One sender's jobs share a queue, so after a restart they still settle in the order they came.
+ */
+export function messagingInboundSettleJob(
+  payload: BackgroundJobPayloads["messaging.inbound_settle"],
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "messaging.inbound_settle",
+    payload,
+    availableAt,
+    replaceKey: messagingInboundSettleJobKey(payload.provider, payload.handle),
+    queueName: messagingInboundSettleQueue(payload.identityId),
+    maxAttempts: MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
   };
 }
 
@@ -333,9 +483,13 @@ export function memoryPurgeHistoryJob(
   };
 }
 
-export function connectionCleanupJobKey(
-  payload: BackgroundJobPayloads["connection.cleanup"],
-): string {
+type ConnectionCleanupPayload = BackgroundJobPayloads["connection.cleanup"] & {
+  organizationId?: string;
+};
+
+export function connectionCleanupJobKey(payload: ConnectionCleanupPayload): string {
+  if (payload.organizationId)
+    return `connection.organization-cleanup:${JSON.stringify([payload.organizationId, payload.connectorId, payload.provider, payload.ref ?? null])}`;
   return `connection.cleanup:${JSON.stringify([payload.spaceId, payload.userId, payload.connectorId, payload.provider, payload.ref ?? null])}`;
 }
 
@@ -348,16 +502,21 @@ export const CONNECTION_CLEANUP_MAX_ATTEMPTS = 125;
 
 /** Without `availableAt` it runs now, which is how a failed direct attempt hands over. */
 export function connectionCleanupJob(
-  payload: BackgroundJobPayloads["connection.cleanup"],
+  payload: ConnectionCleanupPayload,
   availableAt?: Date,
 ): BackgroundJob {
-  return {
-    name: "connection.cleanup",
-    payload,
+  const options = {
     ...(availableAt ? { availableAt } : {}),
     replaceKey: connectionCleanupJobKey(payload),
     maxAttempts: CONNECTION_CLEANUP_MAX_ATTEMPTS,
   };
+  return payload.organizationId
+    ? {
+        ...options,
+        name: "connection.organization-cleanup",
+        payload: { ...payload, organizationId: payload.organizationId },
+      }
+    : { ...options, name: "connection.cleanup", payload };
 }
 
 export function machineCleanupJobKey(provider: string, machineId: string): string {
@@ -449,5 +608,27 @@ export function mediaPollJob(jobId: string, availableAt?: Date): BackgroundJob {
     payload: { jobId },
     replaceKey: `media.poll:${jobId}`,
     ...(availableAt ? { availableAt } : {}),
+  };
+}
+
+/** A few tries ride out a database or queue blip; a send that was claimed is never repeated. */
+const LIFECYCLE_EMAIL_MAX_ATTEMPTS = 5;
+
+/**
+ * One lifecycle mail for one owner of one organization, due at `availableAt`. Keyed by kind,
+ * person and organization, so scheduling it again moves the one job, and a person's mails share
+ * a queue, so two that are due together run one after the other.
+ */
+export function lifecycleEmailJob(
+  payload: BackgroundJobPayloads["email.lifecycle"],
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "email.lifecycle",
+    payload,
+    availableAt,
+    replaceKey: `email.lifecycle:${payload.kind}:${payload.userId}:${payload.organizationId}`,
+    queueName: `email.lifecycle:${payload.userId}`,
+    maxAttempts: LIFECYCLE_EMAIL_MAX_ATTEMPTS,
   };
 }

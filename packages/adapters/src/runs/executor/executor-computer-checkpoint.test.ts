@@ -7,7 +7,11 @@ import type * as ComputerLifecycleModule from "../../computers/computer-lifecycl
 import { PINNED_COMPUTER_MODEL_LOST_RUN_ERROR } from "../../computers/computer-model-settings.js";
 import type * as ModelRolesModule from "../../models/model-roles.js";
 import type * as ModelSelectionModule from "../../models/model-selection.js";
-import { findConnectedModelCredential } from "../../models/model-selection.js";
+import {
+  findConnectedModelCredential,
+  UnavailableModelForAuthError,
+} from "../../models/model-selection.js";
+import { PausedTurnModelUnlistedError } from "../lifecycle/run-lifecycle.js";
 import type * as RunModelModule from "../turn/run-model.js";
 import { createRunExecutor } from "./executor.js";
 
@@ -71,7 +75,12 @@ vi.mock("../turn/run-model.js", async (importOriginal) => ({
   ...(await importOriginal<typeof RunModelModule>()),
   resolveModelKey: vi.fn(async (_deps, _user, _space, _credential, _provider, id) => {
     if (fake.unavailable.has(id)) throw new Error(`Unavailable model ${id}`);
-    return { apiKey: "fixture-key", redact: [], acceptsImages: true };
+    return {
+      apiKey: "fixture-key",
+      connectionId: _credential?.id,
+      redact: [],
+      acceptsImages: true,
+    };
   }),
   resolveConnectedRunModel: vi.fn(
     async (_deps, _scope, provider, id, _register, _required, thinkingLevel, connectionId) => {
@@ -273,6 +282,9 @@ function fixture(runId = "run-1") {
       findUniqueOrThrow: vi.fn(async () => ({ id: run.threadId, groupId: null })),
       update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2 })),
     },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
+    },
     message: {
       findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => null),
@@ -306,7 +318,7 @@ function fixture(runId = "run-1") {
           : [],
       ),
     },
-    userModelCredential: { findFirst: vi.fn(async () => null) },
+    userModelCredential: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     deploymentSettings: {
       findUnique: vi.fn(async () => ({
         defaultModelProvider: "openrouter",
@@ -321,7 +333,7 @@ function fixture(runId = "run-1") {
     secret: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
-    scratchpadItem: { findMany: vi.fn(async () => []) },
+    scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     spaceSettingOverride: { findUnique: async () => null },
     userActionApprovalRule: {
       findMany: vi.fn(async () => [
@@ -677,6 +689,52 @@ it.each([
     expect(f.browserAct).not.toHaveBeenCalled();
   },
 );
+it("ends the paused turn when its saved model's provider is disconnected", async () => {
+  const f = await paused();
+  f.effect.status = "approved";
+  vi.mocked(resolveConnectedRunModel).mockRejectedValueOnce(
+    new Error("Connect that model provider first"),
+  );
+  await f.run();
+  expect(f.finalizeRun).toHaveBeenLastCalledWith(
+    expect.objectContaining({ error: PINNED_COMPUTER_MODEL_LOST_RUN_ERROR }),
+  );
+  expect(fake.stream).not.toHaveBeenCalled();
+  expect(f.browserAct).not.toHaveBeenCalled();
+});
+it("ends the paused turn with the unlisted-model message when the connection drops the model", async () => {
+  const f = await paused();
+  f.effect.status = "approved";
+  vi.mocked(resolveConnectedRunModel).mockRejectedValueOnce(
+    new UnavailableModelForAuthError("Unknown model for that provider"),
+  );
+  await f.run();
+  expect(f.finalizeRun).toHaveBeenLastCalledWith(
+    expect.objectContaining({ error: new PausedTurnModelUnlistedError().message }),
+  );
+  expect(fake.stream).not.toHaveBeenCalled();
+});
+it("retries without an error report while the saved model is not in its catalog", async () => {
+  const f = await paused();
+  f.effect.status = "approved";
+  vi.mocked(resolveConnectedRunModel).mockRejectedValueOnce(
+    new Error("Unknown model for that provider"),
+  );
+  const sink = createTestSink();
+  installLogger(createLogger({ service: "test", sinks: [sink] }));
+  try {
+    await expect(f.run()).rejects.toMatchObject({
+      cause: { name: "PausedTurnModelUnlistedError" },
+    });
+  } finally {
+    installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+  }
+  expect(sink.events.filter((event) => event.message === "run.setup_failed")).toEqual([
+    expect.objectContaining({ level: "warn" }),
+  ]);
+  expect(fake.stream).not.toHaveBeenCalled();
+  expect(f.browserAct).not.toHaveBeenCalled();
+});
 it.each(["main-a", "computer-c"])(
   "fails closed when saved %s is unavailable even though current B is valid",
   async (id) => {

@@ -23,8 +23,9 @@ import {
 import type { MobileBot, MobileBotSection } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { confirmDeleteSection } from "../../lib/inbox/confirm-delete-section";
 import { SNOOZE_LABELS } from "../../lib/inbox/inbox-swipe";
+import { confirmDeleteSection } from "../../lib/inbox/sections/confirm-delete-section";
+import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSheet, useNativeSheet } from "../native/native-sheet";
@@ -77,7 +78,9 @@ export function BotOrganizeModal({
       await request();
       onClose();
     } catch (err) {
-      setError(errorText(err, fallback));
+      const message = errorText(err, fallback);
+      setError(message);
+      announceToScreenReader(message);
       setSaving(false);
     }
   }

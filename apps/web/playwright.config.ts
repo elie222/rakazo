@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { isRealSandboxProvider } from "./e2e/helpers";
+import { isRealSandboxProvider } from "./e2e/helpers/helpers";
 
 const webPort = Number(process.env.WEB_PORT ?? 5173);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${webPort}`;
@@ -14,7 +14,6 @@ const heavySpecs = ["page-browser", "pages"];
 const nightlySpecs = [
   "activity-list",
   "agent-connection-approval",
-  "app-connect-card",
   "app-marks",
   "artifacts-tab",
   "avatar-indicator-bounds",

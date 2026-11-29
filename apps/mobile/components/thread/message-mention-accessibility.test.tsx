@@ -72,6 +72,7 @@ vi.mock("../cards/ComputerCard", () => ({
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AskActions", () => ({ AskActions: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../cards/ChoiceCard", () => ({ ChoiceCard: () => null }));
@@ -80,7 +81,7 @@ vi.mock("../media/inline-image-attachment", () => ({ InlineImageAttachment: () =
 vi.mock("../components/instruction-undo", () => ({ InstructionUndo: () => null }));
 vi.mock("../cards/McpApprovalCard", () => ({ McpApprovalCard: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
-vi.mock("../pages/page-card", () => ({ PageCard: () => null }));
+vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 
 import { MessageBubble } from "./message-bubble";

@@ -7,7 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { createPageSession, PagesProvider } from "../../lib/pages";
+import { createPageSession, PagesProvider } from "../../lib/pages/pages";
 import { PageNotice } from "./PageNotice";
 import { PageViewHost } from "./PageViewHost";
 
@@ -15,10 +15,17 @@ vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ i18n: { locale: "en" }, t: String.raw }),
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("../../lib/query", () => ({
+vi.mock("../../lib/query/query", () => ({
+  useSave: () => ({ pending: false, error: null }),
   useSpaceQueries: () => ({
+    pageReviews: {
+      grants: { key: () => ["grants"] },
+      state: { queryOptions: () => ({ queryKey: ["state"], queryFn: async () => ({}) }) },
+    },
     pages: {
+      list: { key: () => ["pages"] },
       get: {
+        queryKey: () => ["page"],
         // Like the server: the link only when asked for.
         queryOptions: ({ input }: { input: { pageId: string; link?: true } }) => ({
           queryKey: ["page", input],
@@ -26,6 +33,7 @@ vi.mock("../../lib/query", () => ({
             id: "p1",
             title: "Plan",
             code: "",
+            abilities: [],
             owner: { name: "" },
             visibility: "link",
             shareUrl: input.link === true ? "https://rakazo.example/p/1" : null,
@@ -34,9 +42,6 @@ vi.mock("../../lib/query", () => ({
       },
     },
   }),
-}));
-vi.mock("../../lib/page-actions", () => ({
-  pageMutationOptions: () => ({ rename: {}, setVisibility: {} }),
 }));
 vi.mock("./PageView", () => ({
   PageView: ({ composer, share }: { composer: ReactNode; share: ReactNode }) => (

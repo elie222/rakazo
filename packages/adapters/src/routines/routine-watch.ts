@@ -12,10 +12,15 @@ import type {
 } from "@rakazo/adapter-kit";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import type { RoutineWatch, RoutineWatchState } from "@rakazo/contracts";
-import { RoutineWatchSchema, RoutineWatchStateSchema } from "@rakazo/contracts";
+import {
+  ROUTINE_WATCH_MIN_MINUTES,
+  RoutineWatchSchema,
+  RoutineWatchStateSchema,
+} from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   connectorKindFromToolName,
+  connectorToolApprovalIdentity,
   isAbandonedRequest,
   redactSecrets,
   watchToolRefusal,
@@ -23,6 +28,7 @@ import {
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  connectionIn,
   createThreadMessageInTransaction,
   listApprovalRules,
   parseComputerMode,
@@ -31,23 +37,25 @@ import { getLogger } from "@rakazo/logging";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { nativeShellCommandArgv } from "../computers/host/native-shell.js";
+import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import {
   resolveBotWorkspaceCwd,
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
-import { connectedContext, selectRunConnections } from "../connectors/connection-context.js";
+import { connectedContext, selectRunConnections } from "../integrations/connection-context.js";
+import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
-import { sandboxKindCapabilities } from "../sandboxes/sandbox-kind-capabilities.js";
 import {
   loadLoginPasswordRedactions,
   shellCommandEnvironment,
   VaultKeyUnavailableError,
 } from "../secrets/bot-secrets.js";
 import { recordVaultItemUse } from "../secrets/vault/vault-activity.js";
-import { isEgressRefused } from "../web/network-address.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
+import { endWatchPastItsEnd } from "./routine-end.js";
 import { ROUTINE_WATCH_NOTE_START, routineWatchNote } from "./routine-watch.prompt.js";
+import { resolveWatchArgs } from "./routine-watch-args.js";
 
 /**
  * The checker behind a routine's "when something changes" trigger. It never
@@ -89,6 +97,7 @@ export type RoutineWatchTarget = {
   spaceId: string;
   userId: string;
   botId: string;
+  timezone?: string | null;
   watch: unknown;
   watchState: unknown;
 };
@@ -98,6 +107,12 @@ export class RoutineWatchError extends Error {}
 
 /** Thrown when a check cannot run yet for a passing reason; it is retried shortly, not paused. */
 export class RoutineWatchRetry extends Error {}
+
+/**
+ * Thrown when an integration could not be read. Nothing tells a passing outage from a fault the
+ * user has to fix, so the routine pauses only when its next check fails too.
+ */
+export class RoutineWatchToolFailure extends RoutineWatchError {}
 
 export type RoutineWatchOutcome = {
   state: RoutineWatchState;
@@ -115,6 +130,26 @@ export function parseRoutineWatchState(value: unknown): RoutineWatchState | null
   if (value == null) return null;
   const parsed = RoutineWatchStateSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+/** A new or re-armed watch takes its first reading a moment from now. */
+export function firstWatchCheck(): Date {
+  return new Date(Date.now() + 2_000);
+}
+
+/** A watch with a new check interval, held to the same bounds as the routine's settings. */
+export function watchWithInterval(
+  watch: RoutineWatch | null,
+  everyMinutes: unknown,
+): { watch: RoutineWatch } | { error: string } {
+  if (!watch) return { error: "everyMinutes is only for a routine that watches for changes." };
+  const parsed = RoutineWatchSchema.safeParse({ ...watch, everyMinutes });
+  if (!parsed.success) {
+    return {
+      error: `everyMinutes must be a whole number from ${ROUTINE_WATCH_MIN_MINUTES} to 1440.`,
+    };
+  }
+  return { watch: parsed.data };
 }
 
 export function nextRoutineWatchAt(watch: Pick<RoutineWatch, "everyMinutes">, from: Date): Date {
@@ -142,7 +177,7 @@ export async function checkRoutineWatch(
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
       : watch.kind === "tool"
-        ? await readTool(deps, routine, watch)
+        ? await readTool(deps, routine, watch, now)
         : await readComputer(deps, routine, watch);
   return compareReading(previous, reading, now);
 }
@@ -469,10 +504,11 @@ async function toolContext(
   routine: RoutineWatchTarget,
 ): Promise<AdapterContext> {
   const rows = await prisma.connection.findMany({
-    where: { userId: routine.userId, spaceId: routine.spaceId },
+    where: connectionIn(routine),
     select: {
       id: true,
       connectorId: true,
+      organizationId: true,
       provider: true,
       providerRef: true,
       displayName: true,
@@ -511,7 +547,6 @@ export function resolveWatchPath(mode: ComputerMode, botId: string, path: string
 
 /** Where a bot's relative paths and commands start. */
 export function watchFolder(mode: ComputerMode, botId: string): string {
-  // Not resolveBotWorkspacePath(mode, botId, "."): a team computer refuses "." as escaping.
   return mode === "team" ? `${WORKSPACE}/${teamBotWorkspaceDirectory(botId)}` : WORKSPACE;
 }
 
@@ -708,6 +743,7 @@ async function readTool(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
+  now: Date,
 ): Promise<Reading> {
   const connector = deps.connector;
   if (!connector) throw new RoutineWatchError("No integrations are available to check.");
@@ -717,23 +753,28 @@ async function readTool(
   try {
     tools = await connector.discoverTools(ctx);
   } catch (error) {
-    throw new RoutineWatchError(`Could not list the integration's tools: ${errorText(error)}`);
+    throw new RoutineWatchToolFailure(
+      `Could not list the integration's tools: ${errorText(error)}`,
+    );
   }
   // Discovery waits on every provider; the tool call gets its own full budget.
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
-  const call = { tool: toolName, args: watch.args ?? {}, executionId: ctx.operationId };
+  const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
+  const call = { tool: toolName, args, executionId: ctx.operationId };
   const tool = tools.find((candidate) => candidate.name === toolName);
   const resolved = tool
     ? { call: { ...call, route: tool.route }, tool }
     : await connector.resolveCall?.(call, ctx).catch(() => undefined);
+  // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
-    throw new RoutineWatchError(`No connected integration has a tool named ${toolName}.`);
+    throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
+  const approval = connectorToolApprovalIdentity(resolved.tool.name, resolved.tool.route);
   const refusal = watchToolRefusal({
-    toolName: resolved.tool.route?.connectionId ? resolved.tool.route.toolName : resolved.tool.name,
-    toolAliases: [resolved.tool.name],
+    toolName: approval.name,
+    toolAliases: approval.aliases,
     connectorKind: connectorKindFromToolName(
-      resolved.tool.route?.connectionId ? resolved.tool.route.toolName : resolved.tool.name,
+      approval.name,
       ctx.connectedConnections?.map((row) => row.externalId),
     ),
     readOnly: declaredRead(resolved.tool),
@@ -758,7 +799,7 @@ async function readTool(
     if (result.isError === true || result.error != null)
       failure = toolResultText(result.error ?? data);
   }
-  if (failure) throw new RoutineWatchError(`${toolName} failed: ${clip(failure)}`);
+  if (failure) throw new RoutineWatchToolFailure(`${toolName} failed: ${clip(failure)}`);
   if (watch.track) return readItems(data, watch.track);
   // The fingerprint covers the whole result; only the note the bot reads is unwrapped.
   return {
@@ -827,7 +868,11 @@ export type RoutineWatchTickDeps = RoutineWatchDeps & {
   jobs: JobPublisher;
 };
 
-type TickRoutine = RoutineWatchTarget & { name: string };
+type TickRoutine = RoutineWatchTarget & {
+  name: string;
+  threadId?: string | null;
+  endsAt?: Date | null;
+};
 
 export type RoutineWatchTick =
   | { run: false }
@@ -861,25 +906,32 @@ export async function tickRoutineWatch(
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
     outcome = await checkRoutineWatch(deps, routine, now);
   } catch (error) {
+    const oneMoreCheck = error instanceof RoutineWatchToolFailure && previous?.retrying !== true;
     // Defer a key outage instead of pausing the routine.
-    if (error instanceof RoutineWatchRetry || error instanceof VaultKeyUnavailableError) {
+    if (
+      oneMoreCheck ||
+      error instanceof RoutineWatchRetry ||
+      error instanceof VaultKeyUnavailableError
+    ) {
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
-      const retryAt =
-        watch?.kind === "http"
-          ? nextRoutineWatchAt(watch, now)
-          : new Date(now.getTime() + RETRY_AFTER_MS);
+      // These wait a full interval and record the failure, so the next check can tell.
+      const recorded = watch && (watch.kind === "http" || oneMoreCheck);
+      const retryAt = recorded
+        ? nextRoutineWatchAt(watch, now)
+        : new Date(now.getTime() + RETRY_AFTER_MS);
       const deferred = await deps.prisma.routine.updateMany({
         where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
         data: {
           nextRunAt: retryAt,
-          ...(watch?.kind === "http"
+          ...(recorded
             ? {
                 watchState: {
                   checkedAt: now.toISOString(),
                   outcome: "failed",
                   retrying: true,
                   fingerprint: previous?.fingerprint ?? null,
+                  ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
                   detail: error.message,
                 } satisfies RoutineWatchState,
               }
@@ -920,7 +972,7 @@ export async function tickRoutineWatch(
         spaceId: routine.spaceId,
         ...target,
         role: "bot",
-        text: `I paused the **${routine.name}** routine because its change check failed: ${reason}\n\nTell me how to fix it, or turn the routine back on once it's sorted.`,
+        text: `I paused the **${routine.name}** routine because its change check failed: ${reason}\n\nReply here and I'll help fix it.`,
       });
     }
     return { run: false };
@@ -937,6 +989,7 @@ export async function tickRoutineWatch(
       note: routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
     };
   }
+  if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
   const claimed = await deps.prisma.routine.updateMany({
     where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
     data: { nextRunAt, watchState: outcome.state },
@@ -959,7 +1012,7 @@ export async function tickRoutineWatch(
 
 /** A line in the routine's thread without a model run. */
 export async function postRoutineWatchMessage(
-  deps: Pick<RoutineWatchDeps, "prisma" | "events">,
+  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "notify"> },
   input: {
     spaceId: string;
     threadId: string;
@@ -989,7 +1042,7 @@ export async function postRoutineWatchMessage(
       });
       return event.seq;
     });
-    if (seq !== undefined) await deps.events.notify(input.threadId, seq).catch(() => undefined);
+    if (seq !== undefined) await deps.events.notify(input.threadId, seq);
   } catch {
     // Best effort: the routine's state is already saved.
   }
@@ -1017,14 +1070,11 @@ export async function validateRoutineWatch(
   const routine = { ...target, id: "validate", watch, watchState: null };
   const ctx = deps.prisma ? await toolContext(deps.prisma, routine) : context(routine);
   const name = watch.tool ?? "";
+  const args = resolveWatchArgs(watch.args ?? {}, new Date());
   const tool =
     (await deps.connector.discoverTools(ctx)).find((tool) => tool.name === name) ??
-    (
-      await deps.connector.resolveCall?.(
-        { tool: name, args: watch.args ?? {}, executionId: ctx.operationId },
-        ctx,
-      )
-    )?.tool;
+    (await deps.connector.resolveCall?.({ tool: name, args, executionId: ctx.operationId }, ctx))
+      ?.tool;
   if (!tool) throw new RoutineWatchError(`No connected integration has a tool named ${name}.`);
   assertWatchToolReadOnly(name, declaredRead(tool));
 }

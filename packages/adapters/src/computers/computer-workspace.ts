@@ -17,13 +17,13 @@ import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { isSandboxDamagedError } from "../sandboxes/sandbox-errors.js";
-import { sandboxKindCapabilities } from "../sandboxes/sandbox-kind-capabilities.js";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
+import { isSandboxDamagedError } from "./sandbox/sandbox-errors.js";
+import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
 
 export {
@@ -66,6 +66,54 @@ export class PortableFileBatcher<T> {
     this.bytes = 0;
     return files;
   }
+}
+
+/**
+ * `items` in the non-empty transfer batches {@link PortableFileBatcher} groups them into, each
+ * made only when the caller asks for it.
+ */
+export function* batchesOf<T>(
+  items: Iterable<T>,
+  maxFiles: number,
+  size: (item: T) => number,
+): Generator<T[]> {
+  const batcher = new PortableFileBatcher<T>(maxFiles, size);
+  for (const item of items) {
+    const full = batcher.add(item);
+    if (full?.length) yield full;
+  }
+  const last = batcher.take();
+  if (last.length) yield last;
+}
+
+/**
+ * Writes an imported workspace in transfer batches of at most `maxFiles` files, leaving out the
+ * files a save never carries. With `signal`, an abort stops it before the next file or batch.
+ */
+export async function writePortableFilesInBatches(
+  files: AsyncIterable<PortableFile>,
+  maxFiles: number,
+  write: (batch: PortableFile[]) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  const batcher = new PortableFileBatcher<PortableFile>(
+    maxFiles,
+    (file) => file.content.byteLength,
+  );
+  const flush = async (batch: PortableFile[]) => {
+    if (!batch.length) return;
+    signal?.throwIfAborted();
+    await write(batch);
+  };
+  for await (const file of files) {
+    if (shouldSkipPortableWorkspaceFile(file.path)) continue;
+    signal?.throwIfAborted();
+    const full = batcher.add(file);
+    if (full) await flush(full);
+  }
+  // A cancelled import that wrote nothing must not read as finished.
+  signal?.throwIfAborted();
+  await flush(batcher.take());
 }
 
 /** Disk a save leaves free for everything else on the data volume. */
@@ -367,7 +415,8 @@ export async function checkpointComputerWorkspace(
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
   },
-  saveLimits: WorkspaceExportLimits = WORKSPACE_SAVE_LIMITS,
+  /** Defaults to the home store's configured limits. */
+  saveLimits: WorkspaceExportLimits = home.saveLimits ?? WORKSPACE_SAVE_LIMITS,
 ): Promise<string | undefined> {
   // A machine whose restore never finished holds only part of the home: save nothing from it,
   // nor while a start that may still replace or restore it is under way. Every later start moves

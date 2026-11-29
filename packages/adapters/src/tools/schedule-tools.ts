@@ -1,10 +1,15 @@
-import type { ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
+import type { ConnectorProvider, JobPublisher, SecretStore } from "@rakazo/adapter-kit";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { RoutineWatch } from "@rakazo/contracts";
-import { ROUTINE_WATCH_MIN_MINUTES, RoutineWatchSchema, TimeZoneSchema } from "@rakazo/contracts";
+import type { ChatPreferencesPatch, RoutineWatch } from "@rakazo/contracts";
+import {
+  ROUTINE_NAME_MAX_LENGTH,
+  ROUTINE_WATCH_MIN_MINUTES,
+  RoutineEmailSendersSchema,
+  RoutineWatchSchema,
+  TimeZoneSchema,
+} from "@rakazo/contracts";
 import {
   cronFromPreset,
-  formatCron,
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
   nextCronDate,
@@ -17,9 +22,38 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { finishRoutineHandover } from "../routines/routine-handover.js";
-import { validateRoutineWatch } from "../routines/routine-watch.js";
+import {
+  newRoutineEnd,
+  routineEndError,
+  routineEnded,
+  routineEndFromText,
+  routineEndInZone,
+  runBeforeEnd,
+} from "../routines/routine-end.js";
+import { postRoutineNotice, routineEditChange, routineEdited } from "../routines/routine-notice.js";
+import type { RoutineEvents } from "../routines/routine-triggers.js";
+import {
+  hasRoutineEvents,
+  NO_ROUTINE_EVENTS,
+  resolveRoutineEvents,
+  routineEventsView,
+  storeBotWebhookKey,
+  toolEventsFromArg,
+} from "../routines/routine-triggers.js";
+import {
+  ROUTINE_CHAT_TRIGGER_NOTE,
+  ROUTINE_WEBHOOK_SETUP_NOTE,
+} from "../routines/routine-triggers.prompt.js";
+import {
+  firstWatchCheck,
+  parseRoutineWatch,
+  validateRoutineWatch,
+  watchWithInterval,
+} from "../routines/routine-watch.js";
 import { localDateTime } from "../runs/assembly/current-time.prompt.js";
+import type { ScheduleUnit } from "./schedule-intervals.js";
+import { intervalRangeError } from "./schedule-intervals.js";
+import { describeRoutineTiming, routineChanges } from "./schedule-update-view.js";
 
 export { isOneShotRoutineCron, ONCE_ROUTINE_CRON };
 
@@ -31,7 +65,7 @@ export const SCHEDULE_TOOL_NAMES = new Set([
 ]);
 
 /** Routine runs may create, list, or cancel routines, but may not update them. */
-const ROUTINE_RUN_HIDDEN_TOOLS = new Set(["schedule_update"]);
+export const ROUTINE_RUN_HIDDEN_TOOLS: ReadonlySet<string> = new Set(["schedule_update"]);
 
 export function filterBuiltinToolsForRun<T extends { name: string }>(
   tools: T[],
@@ -54,8 +88,6 @@ export function filterBuiltinToolsForThread<T extends { name: string }>(
       !groupId || tool.name !== "message_bot",
   );
 }
-
-type ScheduleUnit = "minutes" | "hours" | "days" | "seconds";
 
 export type ResolvedSchedule =
   | { ok: true; cron: string; nextRunAt: Date; oneShot: boolean }
@@ -176,6 +208,9 @@ export function resolveScheduleTiming(
       if (!parsed) return { ok: false, error: "runAt must be a valid ISO datetime." };
       nextRunAt = parsed;
     }
+    if (Number.isNaN(nextRunAt.getTime())) {
+      return { ok: false, error: "The delay is too far in the future." };
+    }
     if (nextRunAt.getTime() <= Date.now()) {
       return { ok: false, error: `One-shot schedules must run in the future. ${nowIn(timezone)}` };
     }
@@ -229,6 +264,8 @@ export function resolveScheduleTiming(
   if (unit === "minutes" && every < 1) {
     return { ok: false, error: "minimum interval is 1 minute" };
   }
+  const rangeError = intervalRangeError(every, unit);
+  if (rangeError) return { ok: false, error: rangeError };
   const cron = cronFromPreset({ freq: "Interval", n: every, unit });
   const intervalError = validateRepeatingCron(cron);
   if (intervalError) return { ok: false, error: intervalError };
@@ -245,19 +282,17 @@ function nowIn(timezone: string): string {
   return `It is now ${localDateTime(now, timezone) ?? now.toISOString()} in ${timezone}.`;
 }
 
-/** The stored timing as the bot should report it: in the routine's timezone, with the next run. */
-export function describeRoutineTiming(row: {
-  crons: string[];
-  timezone: string;
-  nextRunAt: Date | null;
-}) {
-  return {
-    timezone: row.timezone,
-    ...(row.crons.length ? { schedule: row.crons.map((cron) => formatCron(cron)).join("; ") } : {}),
-    nextRun: row.nextRunAt
-      ? (localDateTime(row.nextRunAt, row.timezone) ?? row.nextRunAt.toISOString())
-      : null,
-  };
+function withNow(error: string, timezone: string): string {
+  return `${error} ${nowIn(timezone)}`;
+}
+
+export function toolRoutineEnd(
+  value: string | undefined,
+  timezone: string,
+  timing: Parameters<typeof newRoutineEnd>[2],
+): { endsAt: Date | null } | { error: string } {
+  const end = newRoutineEnd(value, timezone, timing);
+  return "error" in end ? { error: withNow(end.error, timezone) } : end;
 }
 
 function validateRepeatingCron(cron: string): string | null {
@@ -279,6 +314,90 @@ export interface ScheduleToolDeps {
   prisma: PrismaClient;
   events: ThreadEvents;
   jobs: JobPublisher;
+  /** Where this server receives mail, if it does; an email trigger needs it. */
+  inboundEmailDomain?: string;
+  /** Holds the bot's webhook key, made when a routine first needs one. */
+  secretStore?: Pick<SecretStore, "put">;
+}
+
+const ONE_SHOT_FIELDS = ["runAt", "delayMinutes", "delaySeconds"] as const;
+
+/**
+ * The events a schedule tool's `on` asks for on `botId`'s routine, checked as the routine
+ * editor checks them. A one-time schedule takes none: it is done once it ran.
+ */
+async function routineEventsFor(
+  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
+  input: { spaceId: string; botId: string; userId: string; on: unknown; oneShot: boolean },
+): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
+  if (input.on === undefined) return { ok: true, events: NO_ROUTINE_EVENTS };
+  const parsed = toolEventsFromArg(input.on);
+  if ("error" in parsed) return parsed;
+  const { webhook, git, chat, email } = parsed.on;
+  if (!webhook && !git && !chat && !email) return { ok: true, events: NO_ROUTINE_EVENTS };
+  if (input.oneShot) return { error: "A one-time schedule takes no events (on)." };
+  const bot = await deps.prisma.bot.findFirst({
+    where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
+    select: { id: true, userId: true },
+  });
+  if (!bot) return { error: "Bot not found." };
+  return resolveRoutineEvents(deps, bot, input.userId, parsed.on);
+}
+
+/**
+ * The store the bot's webhook key is made in for events that need one: none when they need none,
+ * or why there is none. Read only, so a preview answers the same as the save.
+ */
+function webhookKeyStore(
+  deps: Pick<ScheduleToolDeps, "secretStore">,
+  events: RoutineEvents,
+): { store?: Pick<SecretStore, "put"> } | { error: string } {
+  if (!events.webhookEnabled && !events.githubEnabled) return {};
+  if (!deps.secretStore) return { error: "Webhook keys are not available on this server." };
+  return { store: deps.secretStore };
+}
+
+/** Make the bot's webhook key if a webhook or Git event needs one and it has none yet. */
+async function ensureWebhookKey(
+  deps: Pick<ScheduleToolDeps, "prisma" | "secretStore">,
+  input: { spaceId: string; botId: string; userId: string },
+  events: RoutineEvents,
+): Promise<string | undefined> {
+  const key = webhookKeyStore(deps, events);
+  if ("error" in key) return key.error;
+  if (!key.store) return undefined;
+  // The result is the key; dropped here, so it never reaches the run, its result or a log.
+  await storeBotWebhookKey(
+    { prisma: deps.prisma, secretStore: key.store },
+    { id: input.botId, spaceId: input.spaceId, userId: input.userId },
+    {
+      operationId: "schedule.webhookKey",
+      traceId: "schedule.webhookKey",
+      spaceId: input.spaceId,
+      userId: input.userId,
+      botId: input.botId,
+      signal: new AbortController().signal,
+    },
+    { replace: false },
+  );
+  return undefined;
+}
+
+/** What a created or changed routine's events tell the bot. */
+export function eventsResult(events: Parameters<typeof routineEventsView>[0]) {
+  if (!hasRoutineEvents(events)) return {};
+  return {
+    on: routineEventsView(events),
+    ...(events.webhookEnabled || events.githubEnabled ? { setup: ROUTINE_WEBHOOK_SETUP_NOTE } : {}),
+    ...(events.messageProvider ? { chatNote: ROUTINE_CHAT_TRIGGER_NOTE } : {}),
+  };
+}
+
+/** Whether a schedule names any timing, apart from a lone startAt. */
+function hasScheduleTiming(schedule: Record<string, unknown>): boolean {
+  return [...SCHEDULE_TIMING_FIELDS, "watch"].some((field) =>
+    isScheduleValueProvided(schedule[field]),
+  );
 }
 
 /** The user's saved timezone, so "every morning at 9" means their 9, not UTC's. */
@@ -316,7 +435,7 @@ export async function changeUserTimezone(
   },
   userId: string,
   timezone: string | null,
-  other?: {
+  other?: ChatPreferencesPatch & {
     locale?: string;
     botAvatarSet?: string;
     labs?: string[];
@@ -354,6 +473,7 @@ export async function changeUserTimezone(
           nextRunAt: true,
           active: true,
           watch: true,
+          endsAt: true,
         },
       });
       for (const routine of routines) movedSpaces.add(routine.spaceId);
@@ -362,7 +482,11 @@ export async function changeUserTimezone(
       const relabeled: string[] = [];
       for (const routine of routines) {
         const nextRunAt = nextRunAtAfterTimezoneMove(routine, timezone);
-        if (nextRunAt?.getTime() === routine.nextRunAt?.getTime()) {
+        const endsAt = routineEndInZone(routine.endsAt, routine.timezone, timezone);
+        if (
+          nextRunAt?.getTime() === routine.nextRunAt?.getTime() &&
+          endsAt?.getTime() === routine.endsAt?.getTime()
+        ) {
           relabeled.push(routine.id);
           continue;
         }
@@ -375,7 +499,7 @@ export async function changeUserTimezone(
             timezone: user.timezone,
             nextRunAt: routine.nextRunAt,
           },
-          data: { timezone, nextRunAt },
+          data: { timezone, nextRunAt, endsAt },
         });
         if (count === 1 && routine.active && nextRunAt) {
           woken.push({ id: routine.id, nextRunAt });
@@ -415,11 +539,13 @@ function nextRunAtAfterTimezoneMove(
     nextRunAt: Date | null;
     active: boolean;
     watch: unknown;
+    endsAt: Date | null;
   },
   timezone: string,
 ): Date | null {
   if (
     !routine.active ||
+    routineEnded(routine) ||
     routine.watch != null ||
     isOneShotRoutineCrons(routine.crons) ||
     routine.crons.length === 0
@@ -495,8 +621,13 @@ export async function createScheduleFromTool(
     target?: { botId: string; threadId: string };
     name: string;
     prompt: string;
+    inChat?: boolean;
     timezone?: string;
     schedule: Record<string, unknown>;
+    /** The tool's `on`: events that start the routine besides its timing, or instead of it. */
+    on?: unknown;
+    endAt?: string;
+    endTimezone?: string;
   },
 ) {
   const routineBotId = input.target?.botId ?? input.botId;
@@ -520,16 +651,63 @@ export async function createScheduleFromTool(
       return { error: parsedTimezone.error.issues.map((issue) => issue.message).join("; ") };
     }
   }
+  const resolvedEvents = await routineEventsFor(deps, {
+    spaceId: input.spaceId,
+    botId: routineBotId,
+    userId: input.userId,
+    on: input.on,
+    oneShot: ONE_SHOT_FIELDS.some((field) => isScheduleValueProvided(input.schedule[field])),
+  });
+  if ("error" in resolvedEvents) return { error: resolvedEvents.error };
+  const { events } = resolvedEvents;
   if (input.schedule.watch !== undefined) {
-    return createWatchFromTool(deps, { ...input, name, prompt });
+    return createWatchFromTool(deps, { ...input, name, prompt, events });
   }
+  // Only events start it: no timing, so nothing to wake.
+  const eventsOnly = hasRoutineEvents(events) && !hasScheduleTiming(input.schedule);
+  if (eventsOnly && isScheduleValueProvided(input.schedule.startAt)) {
+    return { error: "startAt is only for repeating schedules." };
+  }
+  // The timing is checked again at the insert, in the zone it is saved in; checking it here
+  // first means a routine that cannot be saved makes no key.
+  if ((events.webhookEnabled || events.githubEnabled) && (!eventsOnly || input.endAt)) {
+    const zone = input.timezone ?? (await userTimeZone(deps.prisma, input.userId));
+    const timing = eventsOnly ? null : resolveScheduleTiming(input.schedule, zone);
+    if (timing && !timing.ok) return { error: timing.error };
+    const end = toolRoutineEnd(input.endAt, zone, {
+      crons: timing?.ok ? [timing.cron] : [],
+      watch: null,
+      nextRunAt: timing?.ok ? timing.nextRunAt : null,
+      events: true,
+    });
+    if ("error" in end) return end;
+  }
+  const keyError = await ensureWebhookKey(
+    deps,
+    { spaceId: input.spaceId, botId: routineBotId, userId: input.userId },
+    events,
+  );
+  if (keyError) return { error: keyError };
   // A named zone needs no coordination with a zone change. The account's zone is read
   // under a share lock in the same transaction as the insert, so the two cannot cross.
   let wakeAt: Date | undefined;
   const insertRoutine = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) => {
-    const resolved = resolveScheduleTiming(input.schedule, timezone);
+    const resolved: ResolvedSchedule = eventsOnly
+      ? { ok: true, cron: "", nextRunAt: new Date(0), oneShot: false }
+      : resolveScheduleTiming(input.schedule, timezone);
     if (!resolved.ok) return { error: resolved.error } as const;
-    wakeAt = resolved.nextRunAt;
+    const endAt =
+      input.endAt && input.endTimezone
+        ? routineEndInZone(new Date(input.endAt), input.endTimezone, timezone)?.toISOString()
+        : input.endAt;
+    const end = toolRoutineEnd(endAt, timezone, {
+      crons: eventsOnly ? [] : [resolved.cron],
+      watch: null,
+      nextRunAt: eventsOnly ? null : resolved.nextRunAt,
+      events: hasRoutineEvents(events),
+    });
+    if ("error" in end) return { error: end.error } as const;
+    wakeAt = eventsOnly ? undefined : resolved.nextRunAt;
     return client.routine.create({
       data: {
         spaceId: input.spaceId,
@@ -538,11 +716,14 @@ export async function createScheduleFromTool(
         threadId: routineThreadId,
         name,
         prompt,
-        crons: [resolved.cron],
+        crons: eventsOnly ? [] : [resolved.cron],
         timezone,
         notify: true,
+        inChat: input.inChat ?? false,
         active: true,
-        nextRunAt: resolved.nextRunAt,
+        ...events,
+        nextRunAt: eventsOnly ? null : resolved.nextRunAt,
+        endsAt: end.endsAt,
       },
     });
   };
@@ -556,7 +737,7 @@ export async function createScheduleFromTool(
   if ("error" in row) return { error: row.error };
 
   try {
-    await deps.jobs.enqueue(routineWakeupJob(row.id, wakeAt!));
+    if (wakeAt) await deps.jobs.enqueue(routineWakeupJob(row.id, wakeAt));
   } catch {
     try {
       await deps.prisma.routine.delete({ where: { id: row.id } });
@@ -582,6 +763,14 @@ export async function createScheduleFromTool(
     // Match routines.create: the reminder is live even if the thread signal fails.
   }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
+  await postRoutineNotice(deps, {
+    spaceId: input.spaceId,
+    threadId: routineThreadId,
+    botId: routineBotId,
+    change: "created",
+    name: row.name,
+    routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+  });
 
   return {
     ok: true as const,
@@ -591,6 +780,7 @@ export async function createScheduleFromTool(
     nextRunAt: row.nextRunAt?.toISOString() ?? null,
     oneShot: isOneShotRoutineCrons(row.crons),
     ...describeRoutineTiming(row),
+    ...eventsResult(events),
   };
 }
 
@@ -599,8 +789,11 @@ export function scheduleCreateFields(args: Record<string, unknown>) {
   return {
     name: String(args.name ?? ""),
     prompt: String(args.prompt ?? ""),
+    inChat: args.inChat === true,
     timezone: args.timezone ? String(args.timezone) : undefined,
     schedule: compactScheduleInput({ ...scheduleTimingArgs(args), watch: args.watch }),
+    on: isScheduleValueProvided(args.on) ? args.on : undefined,
+    endAt: isScheduleValueProvided(args.endAt) ? String(args.endAt) : undefined,
   };
 }
 
@@ -610,11 +803,12 @@ export function scheduleCreateFields(args: Record<string, unknown>) {
  * routine that cannot be saved shows no approval card.
  */
 export async function scheduleCreateError(
-  prisma: PrismaClient,
+  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
   input: { spaceId: string; botId: string; userId: string; threadId: string } & ReturnType<
     typeof scheduleCreateFields
   >,
 ): Promise<string | undefined> {
+  const { prisma } = deps;
   const name = input.name.trim();
   if (!name) return "name is required.";
   if (!input.prompt.trim()) return "prompt is required.";
@@ -626,15 +820,34 @@ export async function scheduleCreateError(
       return parsedTimezone.error.issues.map((issue) => issue.message).join("; ");
     }
   }
+  const events = await routineEventsFor(deps, {
+    ...input,
+    oneShot: ONE_SHOT_FIELDS.some((field) => isScheduleValueProvided(input.schedule[field])),
+  });
+  if ("error" in events) return events.error;
+  const timezone = async () => input.timezone ?? (await userTimeZone(prisma, input.userId));
+  const endError = async (timing: { crons: string[]; watch: unknown; nextRunAt: Date | null }) => {
+    if (input.endAt === undefined) return undefined;
+    const zone = await timezone();
+    const end = toolRoutineEnd(input.endAt, zone, {
+      ...timing,
+      events: hasRoutineEvents(events.events),
+    });
+    return "error" in end ? end.error : undefined;
+  };
   if (input.schedule.watch !== undefined) {
     const parsed = scheduleWatch(input.schedule);
-    return parsed.success ? undefined : parsed.error;
+    if (!parsed.success) return parsed.error;
+    return endError({ crons: [], watch: parsed.data, nextRunAt: firstWatchCheck() });
   }
-  const resolved = resolveScheduleTiming(
-    input.schedule,
-    input.timezone ?? (await userTimeZone(prisma, input.userId)),
-  );
-  return resolved.ok ? undefined : resolved.error;
+  if (hasRoutineEvents(events.events) && !hasScheduleTiming(input.schedule)) {
+    return isScheduleValueProvided(input.schedule.startAt)
+      ? "startAt is only for repeating schedules."
+      : endError({ crons: [], watch: null, nextRunAt: null });
+  }
+  const resolved = resolveScheduleTiming(input.schedule, await timezone());
+  if (!resolved.ok) return resolved.error;
+  return endError({ crons: [resolved.cron], watch: null, nextRunAt: resolved.nextRunAt });
 }
 
 /** The watch of a `schedule_create` call, which takes no other timing. */
@@ -681,6 +894,8 @@ async function createWatchFromTool(
     prompt: string;
     timezone?: string;
     schedule: Record<string, unknown>;
+    events: RoutineEvents;
+    endAt?: string;
   },
 ) {
   const parsed = scheduleWatch(input.schedule);
@@ -696,11 +911,30 @@ async function createWatchFromTool(
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Invalid change trigger." };
   }
-  const nextRunAt = new Date(Date.now() + 2_000);
+  const nextRunAt = firstWatchCheck();
+  if ((input.events.webhookEnabled || input.events.githubEnabled) && input.endAt) {
+    const zone = input.timezone ?? (await userTimeZone(deps.prisma, input.userId));
+    const end = toolRoutineEnd(input.endAt, zone, {
+      crons: [],
+      watch: parsed.data,
+      nextRunAt,
+      events: true,
+    });
+    if ("error" in end) return end;
+  }
+  const keyError = await ensureWebhookKey(deps, input, input.events);
+  if (keyError) return { error: keyError };
   // As with a timed routine, a defaulted zone is read under a share lock in the same
   // transaction as the insert, so a zone change cannot cross the creation.
-  const insertWatch = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) =>
-    client.routine.create({
+  const insertWatch = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) => {
+    const end = toolRoutineEnd(input.endAt, timezone, {
+      crons: [],
+      watch: parsed.data,
+      nextRunAt,
+      events: hasRoutineEvents(input.events),
+    });
+    if ("error" in end) return { error: end.error } as const;
+    return client.routine.create({
       data: {
         spaceId: input.spaceId,
         botId: input.botId,
@@ -713,9 +947,12 @@ async function createWatchFromTool(
         notify: true,
         active: true,
         watch: parsed.data as Prisma.InputJsonValue,
+        ...input.events,
         nextRunAt,
+        endsAt: end.endsAt,
       },
     });
+  };
   const row =
     input.timezone !== undefined
       ? await insertWatch(deps.prisma, input.timezone)
@@ -723,6 +960,7 @@ async function createWatchFromTool(
           const timezone = await sharedAccountZone(tx, input.userId);
           return insertWatch(tx, timezone);
         });
+  if ("error" in row) return { error: row.error };
   try {
     await deps.jobs.enqueue(routineWakeupJob(row.id, nextRunAt));
   } catch {
@@ -743,12 +981,22 @@ async function createWatchFromTool(
     // The watch is live even if the thread signal fails.
   }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
+  await postRoutineNotice(deps, {
+    spaceId: input.spaceId,
+    threadId: input.threadId,
+    botId: input.botId,
+    change: "created",
+    name: row.name,
+    routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+  });
   return {
     ok: true as const,
     routineId: row.id,
     name: row.name,
     watch: parsed.data,
+    ...(row.endsAt ? { endAt: describeRoutineTiming(row).endAt } : {}),
     note: `Takes a first reading now, then checks every ${parsed.data.everyMinutes} minutes and runs only when it changes.`,
+    ...eventsResult(input.events),
   };
 }
 
@@ -771,11 +1019,13 @@ export async function listSchedulesFromTool(
       name: row.name,
       prompt: row.prompt,
       crons: row.crons,
+      inChat: row.inChat,
       active: row.active,
       nextRunAt: row.nextRunAt?.toISOString() ?? null,
       oneShot: isOneShotRoutineCrons(row.crons),
       ...describeRoutineTiming(row),
       ...(row.watch ? { watch: row.watch, lastCheck: row.watchState ?? null } : {}),
+      ...(hasRoutineEvents(row) ? { on: routineEventsView(row) } : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
   };
@@ -824,10 +1074,11 @@ function carriedRunAtForTimezone(
 
 /** Steers away from cancel and recreate: a new command watch asks the user again. */
 const WATCH_RETIME_ERROR =
-  "This routine is a watch: it checks every watch.everyMinutes minutes and has no schedule, so schedule_update can only change its name, prompt or active. The user can change how often it checks in the routine's settings on the web. Do not cancel and recreate it for this.";
+  "This routine is a watch: it has no schedule or timezone. Change how often it checks with everyMinutes instead; do not cancel and recreate it.";
 
 /**
- * Edit one of this bot's routines in place: name, prompt, timing (with startAt), or active.
+ * Edit one of this bot's routines in place: name, prompt, whether it runs in its chat, timing
+ * (with startAt), a watch's interval, or active.
  * Scoped like cancel, so another bot's or another thread's routine reads as not found.
  */
 export async function updateScheduleFromTool(
@@ -843,16 +1094,32 @@ export async function updateScheduleFromTool(
     routineId: string;
     name?: string;
     prompt?: string;
+    inChat?: boolean;
     active?: boolean;
     timezone?: string;
     schedule: Record<string, unknown>;
+    /** A watch's new check interval, in minutes. */
+    everyMinutes?: unknown;
+    /** Replaces the routine's events; an empty object removes them. */
+    on?: unknown;
+    endAt?: string;
+    /**
+     * The name and prompt an approval was shown against, each only when the call edits that
+     * field. A row that moved since then conflicts instead of being overwritten, like an
+     * instruction change.
+     */
+    expected?: { name?: string; prompt?: string };
   },
+  /** A preview answers what the save would change, or its error, and writes nothing. */
+  options: { preview?: boolean } = {},
 ) {
   const routineId = input.routineId.trim();
   if (!routineId) return { error: "routineId is required." };
   const name = input.name?.trim();
   const prompt = input.prompt?.trim();
   if (input.name !== undefined && !name) return { error: "name cannot be empty." };
+  if (name && name.length > ROUTINE_NAME_MAX_LENGTH)
+    return { error: `name must be at most ${ROUTINE_NAME_MAX_LENGTH} characters.` };
   if (input.prompt !== undefined && !prompt) return { error: "prompt cannot be empty." };
 
   const scope = {
@@ -873,6 +1140,33 @@ export async function updateScheduleFromTool(
         })
       : { error: "Schedule not found." };
   }
+  // An approval saw the row as it reads here; a field this call writes that moved since
+  // conflicts rather than being overwritten, so the saved change is never different from the
+  // one that was shown.
+  if (input.expected?.name !== undefined && input.expected.name !== existing.name) {
+    return { error: "The schedule changed while saving. Call schedule_list and try again." };
+  }
+  if (input.expected?.prompt !== undefined && input.expected.prompt !== existing.prompt) {
+    return { error: "The schedule changed while saving. Call schedule_list and try again." };
+  }
+  // A routine runs with its owner's accounts, so only they change what it does; anyone may pause
+  // or resume it, which keeps it theirs.
+  if (
+    existing.userId !== input.userId &&
+    (input.name !== undefined ||
+      input.prompt !== undefined ||
+      input.inChat !== undefined ||
+      input.timezone !== undefined ||
+      input.on !== undefined ||
+      input.endAt !== undefined ||
+      input.everyMinutes !== undefined ||
+      Object.values(input.schedule).some(isScheduleValueProvided))
+  ) {
+    return {
+      error:
+        "Only the person who owns this routine can change it. You can still pause or resume it with active, or make the user their own copy with schedule_create.",
+    };
+  }
 
   let timezone = existing.timezone;
   if (input.timezone !== undefined) {
@@ -882,16 +1176,44 @@ export async function updateScheduleFromTool(
     }
     timezone = parsed.data;
   }
+  const end = routineEndFromText(input.endAt, timezone);
+  if ("error" in end) return end;
+  const endsAt =
+    end.endsAt === undefined
+      ? routineEndInZone(existing.endsAt, existing.timezone, timezone)
+      : end.endsAt;
+  const endChanged = endsAt?.getTime() !== existing.endsAt?.getTime();
   const hasTiming = SCHEDULE_TIMING_FIELDS.some((field) =>
     isScheduleValueProvided(input.schedule[field]),
   );
   const retime =
     hasTiming || isScheduleValueProvided(input.schedule.startAt) || timezone !== existing.timezone;
-  if (!retime && name === undefined && prompt === undefined && input.active === undefined) {
+  const inChat = input.inChat === existing.inChat ? undefined : input.inChat;
+  const existingWatch = parseRoutineWatch(existing.watch);
+  let watch = existingWatch;
+  if (input.everyMinutes !== undefined) {
+    const retimed = watchWithInterval(existingWatch, input.everyMinutes);
+    if ("error" in retimed) return retimed;
+    watch = retimed.watch;
+  }
+  const watchChanged = watch?.everyMinutes !== existingWatch?.everyMinutes;
+  if (
+    !retime &&
+    !watchChanged &&
+    name === undefined &&
+    prompt === undefined &&
+    inChat === undefined &&
+    input.active === undefined &&
+    input.on === undefined &&
+    input.endAt === undefined
+  ) {
     return { error: "Nothing to update." };
   }
   if (retime && existing.watch != null) {
     return { error: WATCH_RETIME_ERROR };
+  }
+  if (inChat && existing.watch != null) {
+    return { error: "A schedule that watches for changes runs alongside its chat." };
   }
 
   const active = input.active ?? existing.active;
@@ -923,20 +1245,119 @@ export async function updateScheduleFromTool(
     if (!resolved.ok) return { error: resolved.error };
     crons = [resolved.cron];
     nextRunAt = carried ?? resolved.nextRunAt;
-  } else if (active && !(existing.active && existing.nextRunAt)) {
+    if (routineEnded(existing)) nextRunAt = runBeforeEnd(nextRunAt, endsAt);
+  } else if (active && watchChanged) {
+    nextRunAt = firstWatchCheck();
+  } else if (
+    active &&
+    !(existing.active && existing.nextRunAt) &&
+    (!routineEnded(existing) || endChanged)
+  ) {
     // Resuming: a watch checks right away, a repeat picks its next occurrence from now.
-    if (existing.watch != null) nextRunAt = new Date(Date.now() + 2_000);
+    if (existing.watch != null) nextRunAt = firstWatchCheck();
     else if (oneShot) {
       if (!existing.nextRunAt || existing.nextRunAt.getTime() <= Date.now()) {
         return { error: "This one-time schedule has no time left; give a new runAt." };
       }
-    } else nextRunAt = nextCronDateAcross(crons, new Date(), timezone);
+    } else {
+      const next = nextCronDateAcross(crons, new Date(), timezone);
+      nextRunAt = routineEnded(existing) ? runBeforeEnd(next, endsAt) : next;
+    }
   }
   if (!active) nextRunAt = null;
-  const timingChanged =
-    retime || active !== existing.active || nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
 
-  // The scope is part of the write, so the routine cannot change hands between the read and it.
+  let events: RoutineEvents = {
+    webhookEnabled: existing.webhookEnabled,
+    githubEnabled: existing.githubEnabled,
+    messageProvider: existing.messageProvider,
+    emailSenders: RoutineEmailSendersSchema.safeParse(existing.emailSenders).data ?? null,
+  };
+  if (input.on !== undefined) {
+    const resolved = await routineEventsFor(deps, {
+      spaceId: input.spaceId,
+      botId: input.botId,
+      userId: input.userId,
+      on: input.on,
+      oneShot: isOneShotRoutineCrons(crons),
+    });
+    if ("error" in resolved) return { error: resolved.error };
+    events = resolved.events;
+  } else if (isOneShotRoutineCrons(crons) && hasRoutineEvents(events)) {
+    return { error: "A one-time schedule takes no events; remove them with on {} first." };
+  }
+  if (crons.length === 0 && existing.watch == null && !hasRoutineEvents(events)) {
+    return { error: "A routine needs a schedule or an event. Cancel it instead." };
+  }
+  const endError = routineEndError(
+    { endsAt, crons, watch: existing.watch, nextRunAt, events: hasRoutineEvents(events) },
+    {
+      end: end.endsAt !== undefined && endChanged,
+      nextRun: endChanged || nextRunAt?.getTime() !== existing.nextRunAt?.getTime(),
+    },
+  );
+  if (endError) return { error: withNow(endError, timezone) };
+  const eventsChanged =
+    JSON.stringify(routineEventsView(events)) !== JSON.stringify(routineEventsView(existing));
+  const timing = describeRoutineTiming({ crons, timezone, nextRunAt, endsAt });
+  const result = {
+    ok: true as const,
+    routineId: existing.id,
+    name: name ?? existing.name,
+    active,
+    crons,
+    nextRunAt: nextRunAt?.toISOString() ?? null,
+    oneShot: isOneShotRoutineCrons(crons),
+    ...timing,
+    ...(watch ? { everyMinutes: watch.everyMinutes } : {}),
+    ...(eventsChanged || input.on !== undefined ? eventsResult(events) : {}),
+    // An unchanged prompt is not echoed; an edited one appears only in `changes`, before and after.
+    changes: routineChanges(
+      {
+        name: existing.name,
+        prompt: existing.prompt,
+        inChat: existing.inChat,
+        active: existing.active,
+        ...describeRoutineTiming(existing),
+        everyMinutes: existingWatch?.everyMinutes,
+        on: routineEventsView(existing),
+      },
+      {
+        name: name ?? existing.name,
+        prompt: prompt ?? existing.prompt,
+        inChat: inChat ?? existing.inChat,
+        active,
+        ...timing,
+        everyMinutes: watch?.everyMinutes,
+        on: routineEventsView(events),
+      },
+    ),
+  };
+  // Everything above is a check or a read, so a preview stops here, short of each write, with
+  // the answer the save would give: a card built from it can only show a change the save makes.
+  if (options.preview) {
+    // The save makes the bot's webhook key for the events a call sets, and answers when it cannot.
+    if (input.on === undefined) return result;
+    const key = webhookKeyStore(deps, events);
+    return "error" in key ? { error: key.error } : result;
+  }
+  // Events the bot sends were checked against the bot's creator, so their key is made even when
+  // they match what is saved: a routine saved elsewhere may have none.
+  if (input.on !== undefined) {
+    const keyError = await ensureWebhookKey(
+      deps,
+      { spaceId: input.spaceId, botId: input.botId, userId: input.userId },
+      events,
+    );
+    if (keyError) return { error: keyError };
+  }
+  const timingChanged =
+    retime ||
+    watchChanged ||
+    endChanged ||
+    active !== existing.active ||
+    nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
+
+  // The owner is part of the write, so a routine that changed hands since the read is left alone.
   // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
   // a timing edit applies only if no run advanced the routine since the read.
   const { count } = await deps.prisma.routine.updateMany({
@@ -946,23 +1367,29 @@ export async function updateScheduleFromTool(
       id: existing.id,
       bot: { archivedAt: null },
       ...(timingChanged ? { active: existing.active, nextRunAt: existing.nextRunAt } : {}),
+      // A watch added since the read keeps its routine alongside the chat; a new interval applies
+      // only to the watch it was read with.
+      ...(inChat ? { watch: { equals: Prisma.DbNull } } : {}),
+      ...(watchChanged ? { watch: { equals: existing.watch as Prisma.InputJsonValue } } : {}),
+      ...(input.expected?.name !== undefined ? { name: input.expected.name } : {}),
+      ...(input.expected?.prompt !== undefined ? { prompt: input.expected.prompt } : {}),
     },
     data: {
-      // A routine runs with its owner's accounts, so whoever edits it takes it over, and a watch
-      // starts a fresh baseline from the new owner's accounts.
-      ...(existing.userId === input.userId
-        ? {}
-        : { userId: input.userId, watchState: Prisma.DbNull }),
       ...(name === undefined ? {} : { name }),
       ...(prompt === undefined ? {} : { prompt }),
+      ...(inChat === undefined ? {} : { inChat }),
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
+      ...(watchChanged && watch ? { watch: watch as Prisma.InputJsonValue } : {}),
+      ...(eventsChanged ? events : {}),
+      ...(endChanged ? { endsAt } : {}),
     },
   });
   if (count === 0) {
     return {
-      error: timingChanged
-        ? "The schedule changed while saving. Call schedule_list and try again."
-        : "Schedule not found.",
+      error:
+        timingChanged || input.expected
+          ? "The schedule changed while saving. Call schedule_list and try again."
+          : "Schedule not found.",
     };
   }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
@@ -971,14 +1398,6 @@ export async function updateScheduleFromTool(
     if (active && nextRunAt) await deps.jobs.enqueue(routineWakeupJob(existing.id, nextRunAt));
     else if (existing.active) await deps.jobs.cancel(routineJobKey(existing.id));
   }
-  if (existing.userId !== input.userId) {
-    await finishRoutineHandover(deps, {
-      id: existing.id,
-      previousUserId: existing.userId,
-      userId: input.userId,
-    });
-  }
-
   try {
     await deps.events.append({
       spaceId: input.spaceId,
@@ -990,48 +1409,28 @@ export async function updateScheduleFromTool(
   } catch {
     // The change is saved even if the thread signal fails.
   }
-
-  const timing = describeRoutineTiming({ crons, timezone, nextRunAt });
-  return {
-    ok: true as const,
-    routineId: existing.id,
-    name: name ?? existing.name,
-    active,
-    crons,
-    nextRunAt: nextRunAt?.toISOString() ?? null,
-    oneShot: isOneShotRoutineCrons(crons),
-    ...timing,
-    // An unchanged prompt is not echoed; an edited one appears only in `changes`, before and after.
-    changes: routineChanges(
-      {
-        name: existing.name,
-        prompt: existing.prompt,
-        active: existing.active,
-        ...describeRoutineTiming(existing),
-      },
-      { name: name ?? existing.name, prompt: prompt ?? existing.prompt, active, ...timing },
-    ),
+  const saved = {
+    ...existing,
+    ...(name === undefined ? {} : { name }),
+    ...(prompt === undefined ? {} : { prompt }),
+    ...(inChat === undefined ? {} : { inChat }),
+    ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
+    ...(watchChanged ? { watch } : {}),
+    ...(eventsChanged ? events : {}),
+    endsAt,
   };
-}
-
-type RoutineView = {
-  name: string;
-  prompt: string;
-  active: boolean;
-  timezone: string;
-  schedule?: string;
-  nextRun: string | null;
-};
-
-/** Before and after for each field an update changed; a field that kept its value is left out. */
-function routineChanges(before: RoutineView, after: RoutineView) {
-  const changes: Record<string, { before: unknown; after: unknown }> = {};
-  for (const key of ["name", "prompt", "active", "timezone", "schedule", "nextRun"] as const) {
-    if (before[key] !== after[key]) {
-      changes[key] = { before: before[key] ?? null, after: after[key] ?? null };
-    }
+  if (routineEdited(existing, saved)) {
+    await postRoutineNotice(deps, {
+      spaceId: input.spaceId,
+      threadId: existing.threadId,
+      botId: input.botId,
+      change: routineEditChange(existing, saved),
+      name: saved.name,
+      routine: { webhookEnabled: saved.webhookEnabled, active: saved.active },
+    });
   }
-  return changes;
+
+  return result;
 }
 
 /** Cancel a bot routine, optionally restricted to the current group thread. */
@@ -1057,6 +1456,9 @@ export async function cancelScheduleFromTool(
     botId: input.botId,
     ...(input.threadId ? { threadId: input.threadId } : {}),
   };
+  if (!routineId && (await deps.prisma.routine.count({ where: { ...scope, name: name! } })) > 1) {
+    return { error: `More than one schedule is named "${name}". Pass routineId instead.` };
+  }
   const existing = await deps.prisma.routine.findFirst({
     where: { ...scope, ...(routineId ? { id: routineId } : { name: name! }) },
   });
@@ -1075,6 +1477,13 @@ export async function cancelScheduleFromTool(
   if (count === 0) return { error: "Schedule not found." };
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await deps.jobs.cancel(routineJobKey(existing.id));
+  await postRoutineNotice(deps, {
+    spaceId: input.spaceId,
+    threadId: existing.threadId,
+    botId: input.botId,
+    change: "deleted",
+    name: existing.name,
+  });
   return { ok: true as const, routineId: existing.id, name: existing.name };
 }
 

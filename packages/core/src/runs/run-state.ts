@@ -1,4 +1,4 @@
-import type { RunStatus } from "@rakazo/contracts";
+import type { RunStatus, RunTrigger } from "@rakazo/contracts";
 
 /** Runs the bot is working on, which the chat shows as working. */
 export const WORKING_RUN_STATUSES = [
@@ -19,6 +19,14 @@ export const ACTIVE_RUN_STATUSES = [
 export const QUEUE_HOLDING_RUN_STATUSES = ACTIVE_RUN_STATUSES.filter(
   (status) => status !== "waiting_input",
 );
+export const APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX = "app-connected:";
+
+export function isAppConnectionFollowUp(run: { trigger: string; clientNonce: string | null }) {
+  return (
+    run.trigger === "follow_up" &&
+    run.clientNonce?.startsWith(APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX) === true
+  );
+}
 const TERMINAL: RunStatus[] = ["completed", "failed", "cancelled"];
 /**
  * These turns carry their own prompt and must not take a user message as steering.
@@ -48,10 +56,26 @@ export function isBackgroundRunTrigger(trigger: string | null | undefined): bool
   return BACKGROUND_RUN_TRIGGER_SET.has(trigger ?? "");
 }
 
+/** Turns started by a person talking to the bot right now, who is waiting for its answer. */
+export const PERSON_RUN_TRIGGERS = [
+  "user",
+  "follow_up",
+  "reaction",
+  "messaging",
+] as const satisfies readonly RunTrigger[];
+
 const allowed: Record<RunStatus, RunStatus[]> = {
   queued: ["leased", "cancelled"],
   leased: ["running", "queued", "cancelled"],
-  running: ["waiting_input", "waiting_takeover", "completed", "failed", "cancelled", "leased"],
+  running: [
+    "waiting_input",
+    "waiting_takeover",
+    "completed",
+    "failed",
+    "cancelled",
+    "leased",
+    "queued",
+  ],
   waiting_input: ["queued", "leased", "cancelled"],
   waiting_takeover: ["queued", "leased", "cancelled"],
   completed: [],
@@ -102,6 +126,23 @@ export function isTerminal(status: string): boolean {
   return TERMINAL.includes(status as RunStatus);
 }
 
+/** A failed reply to a typed message, which its sender can run again. */
+export function canRetryRun(
+  run:
+    | { status: string; trigger?: string | null; userId?: string | null; retryable?: boolean }
+    | null
+    | undefined,
+  userId: string | null | undefined,
+): boolean {
+  return (
+    run?.status === "failed" &&
+    run.trigger === "user" &&
+    run.retryable === true &&
+    Boolean(userId) &&
+    run.userId === userId
+  );
+}
+
 /**
  * A helper the bot started in the background. It works in a thread of its own, so the chat
  * that started it stays free, and its result comes back there as a HELPER_RESULT_TRIGGER run.
@@ -141,7 +182,11 @@ export function computerUsingRuns(now: Date = new Date()) {
 /** Prompt of a run created to answer messages that waited behind another turn. */
 export const STEERING_CONTINUATION_PROMPT = "Respond to the user's steering context.";
 
-/** Routine runs and the creation intro stay isolated from thread history. */
+/**
+ * Whether a run reads its chat's whole history from this trigger alone. The creation intro reads
+ * none. A routine reads only what its owner and this bot said, as its routine allows, so this
+ * answers no: code that needs more decides from the routine itself.
+ */
 export function runReadsThreadHistory(trigger: string | null | undefined): boolean {
   return trigger !== "created" && trigger !== "routine";
 }

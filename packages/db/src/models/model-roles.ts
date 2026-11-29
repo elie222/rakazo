@@ -1,4 +1,5 @@
 import type {
+  MediaModelRole,
   ModelRole,
   ModelRoleChoice,
   ModelRoleSettings,
@@ -16,6 +17,8 @@ import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
 type Scope = { userId: string; spaceId: string };
+/** A model role, or a media one, which keeps only a primary. */
+type StoredRole = ModelRole | MediaModelRole;
 /** Which copy of a member's model roles a call acts on: the account's or the Space's override. */
 export type ModelRoleTarget = Scope & { scope: SettingsScope };
 type RoleClient = Pick<PrismaClient, "spaceModelRoleChoice" | "userModelRoleChoice">;
@@ -26,6 +29,7 @@ type StoredChoice = {
   modelId: string;
   thinkingLevel: string | null;
   credentialId: string | null;
+  creditOfferingId?: string | null;
 };
 type RoleOwner = { userId: string; spaceId?: string };
 /** The columns both copies share; the Space's rows are also keyed by its id. */
@@ -45,6 +49,7 @@ const storedChoice = {
   modelId: true,
   thinkingLevel: true,
   credentialId: true,
+  creditOfferingId: true,
 } as const;
 
 function roleChoice(row: StoredChoice): ModelRoleChoice {
@@ -53,6 +58,7 @@ function roleChoice(row: StoredChoice): ModelRoleChoice {
     provider: row.provider,
     modelId: row.modelId,
     ...(thinkingLevel.success ? { thinkingLevel: thinkingLevel.data } : {}),
+    ...(row.creditOfferingId ? { creditOfferingId: row.creditOfferingId } : {}),
     ...(row.credentialId ? { credentialId: row.credentialId } : {}),
   };
 }
@@ -89,7 +95,7 @@ export async function modelRoleTarget(
 export async function appliedModelRole(
   prisma: RoleClient & Pick<PrismaClient, "spaceSettingOverride">,
   scope: Scope,
-  role: ModelRole,
+  role: StoredRole,
   requested?: SettingsScope,
 ): Promise<ModelRoleSettings> {
   return getModelRole(prisma, await modelRoleTarget(prisma, scope, requested), role);
@@ -99,7 +105,7 @@ export async function appliedModelRole(
 export async function getModelRole(
   prisma: RoleClient,
   target: ModelRoleTarget,
-  role: ModelRole,
+  role: StoredRole,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(prisma, target);
   const rows = await table.findMany({
@@ -135,7 +141,7 @@ export async function listModelRoleChoices(
 export async function updateModelRole(
   prisma: PrismaClient,
   target: Scope & { scope?: SettingsScope },
-  role: ModelRole,
+  role: StoredRole,
   patch: Partial<ModelRoleSettings>,
 ): Promise<ModelRoleSettings> {
   return withTransactionRetry(() =>
@@ -169,7 +175,7 @@ export async function updateModelRole(
 export async function writeModelRole(
   tx: RoleClient,
   target: ModelRoleTarget,
-  role: ModelRole,
+  role: StoredRole,
   patch: Partial<ModelRoleSettings>,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(tx, target);
@@ -188,10 +194,15 @@ export async function writeModelRole(
     return owners.length === 1 ? owners[0]!.credentialId : undefined;
   };
   const withThinking = (choice: ModelRoleChoice): ModelRoleChoice => {
-    const credentialId =
-      choice.credentialId !== undefined ? choice.credentialId : savedConnection(choice);
+    const credentialId = choice.creditOfferingId
+      ? undefined
+      : choice.credentialId !== undefined
+        ? choice.credentialId
+        : savedConnection(choice);
+    const creditOfferingId = choice.creditOfferingId;
     return {
       ...choice,
+      ...(creditOfferingId ? { creditOfferingId } : {}),
       provider: canonicalPiProviderId(choice.provider),
       ...(credentialId ? { credentialId } : {}),
       thinkingLevel:
@@ -221,6 +232,7 @@ export async function writeModelRole(
       modelId: row.modelId,
       thinkingLevel: row.thinkingLevel ?? null,
       credentialId: row.credentialId ?? null,
+      creditOfferingId: row.creditOfferingId ?? null,
     })),
   });
   return getModelRole(tx, target, role);

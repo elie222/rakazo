@@ -26,7 +26,7 @@ vi.mock("../native/native", () => ({
   native: {},
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
-vi.mock("../home/activity", () => ({ formatActivityRelativeTime: () => "2h ago" }));
+vi.mock("../inbox/activity", () => ({ formatActivityRelativeTime: () => "2h ago" }));
 vi.mock("react-native", () => ({
   Modal: element("div"),
   Platform: { OS: "ios" },
@@ -78,6 +78,10 @@ vi.mock("../../components/vault/login-fields-editor", () => ({
       }),
     ),
 }));
+vi.mock(
+  "../../components/native/sheet-bar",
+  () => import("../../components/native/sheet-bar.test-support"),
+);
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
     label,

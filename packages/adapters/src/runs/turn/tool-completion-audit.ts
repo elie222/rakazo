@@ -4,7 +4,7 @@ import type { ThreadEvents } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
-import { sanitizeConnectorError } from "../../connectors/connector-safety.js";
+import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import type { ToolRefusal } from "./tool-refusal.js";
 import { refusalCode } from "./tool-refusal.js";
 import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
@@ -66,11 +66,12 @@ export function toolCompletionAuditPayload(
     : 0;
   const error =
     completion.error === undefined ? toolResultError(completion.result) : completion.error;
+  const outcome = toolCompletionOutcome(completion);
   const payload: Record<string, unknown> = {
     name: redactSecrets(completion.name, secrets),
     executionId: redactSecrets(completion.executionId, secrets),
     durationMs,
-    outcome: completion.paused ? "paused" : error === undefined ? "succeeded" : "error",
+    outcome: outcome === "failed" ? "error" : (outcome ?? "paused"),
   };
   if (error !== undefined) {
     payload.error = sanitizeConnectorError(error, secrets);

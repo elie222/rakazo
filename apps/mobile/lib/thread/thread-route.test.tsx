@@ -40,13 +40,13 @@ vi.mock("../api/api", () => ({
   selectedSpaceId: () => state.selected,
 }));
 vi.mock("../spaces/organizations", () => ({ selectSpaceAcrossOrganizations: state.selectSpace }));
-vi.mock("../integrations/integrations-cache", () => ({ integrationsCacheScope: () => null }));
+vi.mock("../api/verified-scope", () => ({ verifiedScope: () => null }));
 vi.mock("../native/native", () => ({ useMobileTokens: () => ({}) }));
 vi.mock("../api/session", () => ({
   currentReadySessionGeneration: () => 1,
   currentSessionGeneration: () => 1,
   subscribeSessionGeneration: () => () => undefined,
-  loadVerifiedIntegrationsScope: async () => ({
+  loadVerifiedScope: async () => ({
     apiBase: "https://app.example.test",
     userId: "user-1",
   }),
@@ -100,5 +100,15 @@ it("offers a way back when the space switch fails or is rolled back", async () =
 it("shows the thread without switching when no space is requested", async () => {
   await render();
   expect(state.selectSpace).not.toHaveBeenCalled();
+  expect(container.textContent).toBe("thread:user-1");
+});
+
+it("draws the next chat in its first commit once a chat confirmed the account", async () => {
+  await render();
+  act(() => root.unmount());
+  root = createRoot(container);
+
+  act(() => root.render(createElement(ThreadRoute)));
+
   expect(container.textContent).toBe("thread:user-1");
 });
