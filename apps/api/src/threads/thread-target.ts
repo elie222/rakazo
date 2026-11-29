@@ -907,10 +907,17 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
-      // A plain message while members wait on the user answers the latest question only; a card
-      // that waits for a click stays: typed text cannot answer it.
+      // A plain message while members wait on the sender answers the sender's latest question
+      // only; questions waiting on someone else stay on their cards, and so does a card that
+      // waits for a click, which typed text cannot answer.
       const asking = namesNobody
-        ? latestWaitingRun(await runsWaitingOnText(tx, target.threadId, activeRuns))
+        ? latestWaitingRun(
+            await runsWaitingOnText(
+              tx,
+              target.threadId,
+              activeRuns.filter((run) => run.userId === actor.userId),
+            ),
+          )
         : undefined;
       if (asking) {
         targetBotIds = [asking.botId];
