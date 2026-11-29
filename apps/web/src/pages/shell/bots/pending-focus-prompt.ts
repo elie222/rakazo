@@ -6,8 +6,8 @@ export type PendingFocusPrompt = { botId: string; immediate: boolean };
 export function rememberFocusPrompt(botId: string, immediate: boolean): void {
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ botId, immediate }));
-  } catch {
-    // Storage failures only lose the optional card.
+  } catch (error) {
+    console.warn("Could not remember the new bot focus prompt", error);
   }
 }
 
@@ -19,7 +19,8 @@ export function peekFocusPrompt(): PendingFocusPrompt | null {
     return typeof parsed.botId === "string" && typeof parsed.immediate === "boolean"
       ? { botId: parsed.botId, immediate: parsed.immediate }
       : null;
-  } catch {
+  } catch (error) {
+    console.warn("Could not read the new bot focus prompt", error);
     return null;
   }
 }
@@ -27,7 +28,7 @@ export function peekFocusPrompt(): PendingFocusPrompt | null {
 export function clearFocusPrompt(): void {
   try {
     sessionStorage.removeItem(KEY);
-  } catch {
-    // Nothing to clear.
+  } catch (error) {
+    console.warn("Could not clear the new bot focus prompt", error);
   }
 }

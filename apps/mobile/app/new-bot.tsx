@@ -29,6 +29,8 @@ import { useScreenQuery } from "../lib/query/screen-query";
 
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
 
+const NO_SPACES: never[] = [];
+
 /** Names a new bot and picks its look before creating it, as web's New bot dialog does. */
 export default function NewBot() {
   const sideInsets = useSideInsets();
@@ -42,7 +44,7 @@ export default function NewBot() {
   const currentSet = meRead.data ? resolveBotAvatarSet(meRead.data.botAvatarSet) : undefined;
   const avatarSet = currentSet ?? resolveBotAvatarSet(params.avatarSet);
   const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
-  const spaces = spacesRead.data?.spaces ?? [];
+  const spaces = spacesRead.data?.spaces ?? NO_SPACES;
   const [spaceId, setSpaceId] = useState(() => params.spaceId ?? selectedSpaceId() ?? undefined);
   useEffect(() => {
     const available = spacesRead.data?.spaces ?? [];
@@ -111,18 +113,27 @@ export default function NewBot() {
       setLook((current) => ({ ...current, color: botLookState(current.color).color }));
   }, [currentSet]);
 
+  useEffect(
+    () => () => {
+      gone.current = true;
+    },
+    [],
+  );
+
   useEffect(() => {
-    gone.current = false;
+    // Wait for the space list to reconcile the selection, so the check targets the form's space.
+    if (spacesRead.isLoading) return;
+    if (spaces.length > 0 && !spaces.some((space) => space.id === spaceId)) return;
+    let cancelled = false;
     // A first bot needs a model; ask before the form is filled in rather than after.
-    // The same Space Create would ask about, so both open the same model settings.
-    modelCheck.current = askForModelBeforeFirstBot(spaceId, () => !gone.current);
+    modelCheck.current = askForModelBeforeFirstBot(spaceId, () => !cancelled && !gone.current);
     void modelCheck.current.then((asked) => {
-      if (asked && !gone.current) router.back();
+      if (asked && !cancelled && !gone.current) router.back();
     });
     return () => {
-      gone.current = true;
+      cancelled = true;
     };
-  }, [spaceId, router]);
+  }, [spaceId, spaces, spacesRead.isLoading, router]);
 
   // Android's Back would close the screen mid-create, like the Cancel it replaces.
   useEffect(() => {
