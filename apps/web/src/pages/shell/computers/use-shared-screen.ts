@@ -1,7 +1,10 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { ComputerBrowserState } from "@rakazo/contracts";
 import { SHARED_CONTROL_REPORT_MS } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { useEventListener } from "../../../lib/use-event-listener";
 
 type Rpc = ReturnType<typeof createSpaceRpc>;
 
@@ -59,45 +62,44 @@ export function useSharedScreen({
     createActivityReporter(() => {
       const id = botRef.current;
       if (!id || !reportingRef.current) return;
-      void rpc.computer.activity({ botId: id }).catch(() => undefined);
+      void bestEffort("report side panel input", rpc.computer.activity({ botId: id }));
     }),
   );
 
+  const [helloAsks, setHelloAsks] = useState(0);
   useEffect(() => {
     setPanelReady(false);
-    if (!frame) return;
-    const onMessage = (event: MessageEvent) => {
-      if (event.source !== frame.contentWindow) return;
-      const data = event.data as Record<string, unknown> | null;
-      if (!data || typeof data !== "object") return;
-      if (data.rakazoScreenPanel === true) setPanelReady(true);
-      else if (data.rakazoScreenInput === true) report.current();
-      else if (data.rakazoScreenCaptured && typeof data.rakazoScreenCaptured === "object") {
-        const { id, image } = data.rakazoScreenCaptured as { id?: unknown; image?: unknown };
-        if (typeof id !== "string") return;
-        const resolve = captures.current.get(id);
-        captures.current.delete(id);
-        resolve?.(typeof image === "string" && image.startsWith("data:image/") ? image : null);
-      }
-    };
-    window.addEventListener("message", onMessage);
-    // A driving screen page answers this; a watch-only or older one stays silent.
-    const hello = () => frame.contentWindow?.postMessage({ rakazoScreenPanelHello: true }, "*");
-    hello();
-    frame.addEventListener("load", hello);
-    // The page may still be starting when it loads; ask again for a little while.
-    let asks = 0;
-    const timer = window.setInterval(() => {
-      asks += 1;
-      if (asks > 10) window.clearInterval(timer);
-      else hello();
-    }, 1_000);
-    return () => {
-      window.removeEventListener("message", onMessage);
-      frame.removeEventListener("load", hello);
-      window.clearInterval(timer);
-    };
+    setHelloAsks(0);
   }, [frame]);
+  useEventListener(frame ? window : null, "message", (event: MessageEvent) => {
+    if (!frame || event.source !== frame.contentWindow) return;
+    const data = event.data as Record<string, unknown> | null;
+    if (!data || typeof data !== "object") return;
+    if (data.rakazoScreenPanel === true) setPanelReady(true);
+    else if (data.rakazoScreenInput === true) report.current();
+    else if (data.rakazoScreenCaptured && typeof data.rakazoScreenCaptured === "object") {
+      const { id, image } = data.rakazoScreenCaptured as { id?: unknown; image?: unknown };
+      if (typeof id !== "string") return;
+      const resolve = captures.current.get(id);
+      captures.current.delete(id);
+      resolve?.(typeof image === "string" && image.startsWith("data:image/") ? image : null);
+    }
+  });
+  // A driving screen page answers this; a watch-only or older one stays silent.
+  const hello = () => frame?.contentWindow?.postMessage({ rakazoScreenPanelHello: true }, "*");
+  useEffect(() => {
+    if (frame) frame.contentWindow?.postMessage({ rakazoScreenPanelHello: true }, "*");
+  }, [frame]);
+  useEventListener(frame, "load", hello);
+  // The page may still be starting when it loads; ask again each second for a little while.
+  useTimeout(
+    () => {
+      hello();
+      setHelloAsks((asks) => asks + 1);
+    },
+    frame && !panelReady && helloAsks < 10 ? 1_000 : null,
+    helloAsks,
+  );
 
   const pressKeys = useCallback(
     (keys: ScreenKey[]) => {
@@ -115,12 +117,13 @@ export function useSharedScreen({
       new Promise<string | null>((resolve) => {
         if (!frame?.contentWindow || !panelReady) return resolve(null);
         const id = Math.random().toString(36).slice(2, 12);
-        const timer = window.setTimeout(() => {
-          captures.current.delete(id);
-          resolve(null);
-        }, timeoutMs);
+        // A page that never answers gives no still; whichever comes first settles it.
+        const expiry = AbortSignal.timeout(timeoutMs);
+        expiry.onabort = () => {
+          if (captures.current.delete(id)) resolve(null);
+        };
         captures.current.set(id, (image) => {
-          window.clearTimeout(timer);
+          expiry.onabort = null;
           resolve(image);
         });
         frame.contentWindow.postMessage({ rakazoScreenCapture: { id, ...region } }, "*");
@@ -150,32 +153,32 @@ export function useBrowserState({
   pollMs?: number;
 }): ComputerBrowserState | null {
   const [state, setState] = useState<ComputerBrowserState | null>(null);
+  const [delay, setDelay] = useState(pollMs);
+  const [round, setRound] = useState(0);
+  const target = enabled && botId ? botId : undefined;
+  // Answers for an earlier bot, or from before the panel closed, are dropped.
+  const current = useRef(target);
+  current.current = target;
+  const read = async (id: string) => {
+    if (document.visibilityState === "visible") {
+      try {
+        const next = await rpc.computer.browserState({ botId: id });
+        if (current.current !== id) return;
+        setState(next);
+        setDelay(pollMs);
+      } catch {
+        if (current.current !== id) return;
+        setDelay((last) => Math.min(BROWSER_STATE_MAX_BACKOFF_MS, last * 2));
+      }
+    }
+    if (current.current === id) setRound((n) => n + 1);
+  };
   useEffect(() => {
     setState(null);
-    if (!enabled || !botId) return;
-    let stopped = false;
-    let timer: number | undefined;
-    let delay = pollMs;
-    const tick = async () => {
-      if (stopped) return;
-      if (document.visibilityState === "visible") {
-        try {
-          const next = await rpc.computer.browserState({ botId });
-          if (stopped) return;
-          setState(next);
-          delay = pollMs;
-        } catch {
-          delay = Math.min(BROWSER_STATE_MAX_BACKOFF_MS, delay * 2);
-        }
-      }
-      if (!stopped) timer = window.setTimeout(tick, delay);
-    };
-    void tick();
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-    };
-  }, [rpc, botId, enabled, pollMs]);
+    setDelay(pollMs);
+    if (target) void read(target);
+  }, [target, pollMs]);
+  useTimeout(() => target && void read(target), target ? delay : null, round);
   return state;
 }
 

@@ -306,6 +306,8 @@ export function useComputerControls({
     computer.state === "running" &&
     computer.controlHolder !== "user" &&
     !computer.controlledByOther &&
+    // In a Space with other members the panel stays watch-only, as the small preview is.
+    !computer.shared &&
     !booting
       ? computerBot.id
       : undefined;
@@ -319,7 +321,10 @@ export function useComputerControls({
       .then(async ({ leaseId }) => {
         expectOwnControlEvent(botId, "computer.takeover.granted", leaseId);
         if (computerBotIdRef.current === botId || activeBotId.current === botId) {
-          await refreshAfterControlChange(botId).catch(() => undefined);
+          await bestEffort(
+            "read the screen after shared control",
+            refreshAfterControlChange(botId),
+          );
         }
       })
       .catch(() => forgetOwnControlEvent(botId))

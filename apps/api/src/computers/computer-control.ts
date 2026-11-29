@@ -464,6 +464,26 @@ export async function takeComputerControl(
 }
 
 /**
+ * Take control as the person's screen asked. Exclusive (Take control, teaching, a bot's request
+ * for help) goes ahead as always. Shared belongs to the side panel lab, and only to a Space of
+ * one: an open panel holds the screen, which would keep other members from taking it. A refused
+ * shared request leaves the panel watch-only; it is never turned into exclusive control.
+ */
+export async function takeRequestedComputerControl(
+  deps: ControlDeps,
+  actor: Actor,
+  botId: string,
+  mode: ComputerControlMode | undefined,
+  labOn: () => Promise<boolean>,
+): Promise<{ leaseId: string; expiresAt: string; mode: ComputerControlMode }> {
+  if (mode !== "shared") return takeComputerControl(deps, actor, botId);
+  if (!(await labOn()) || (await spaceIsShared(deps.prisma, actor.spaceId))) {
+    throw new ORPCError("CONFLICT", { message: "Shared control is not available here" });
+  }
+  return takeComputerControl(deps, actor, botId, "shared");
+}
+
+/**
  * Renew the lease this person already holds. Asking for exclusive control upgrades a shared lease
  * in place (the same lease, so their screen keeps its input) and moves the fence like a new
  * takeover; asking for shared never downgrades exclusive control.

@@ -210,19 +210,22 @@ async function userHasTakeoverScreen(
       controlBotId: string | null;
       controlLeaseId: string | null;
       controlUserId: string | null;
+      controlMode: string;
       computerUserId: string;
     }>
   >`
     SELECT r."botId", r."userId", c."controlBotId", c."controlLeaseId", c."controlUserId",
-      c."userId" AS "computerUserId"
+      c."controlMode", c."userId" AS "computerUserId"
     FROM runs r
     JOIN bots b ON b.id = r."botId"
     JOIN computers c ON c.id = b."computerId"
     WHERE r.id = ${runId}
     FOR UPDATE OF c`;
   // Only the person the run asked counts: another member on the screen is not doing its step.
+  // A side panel left open (shared control, side panel lab) is not taking the screen for it.
   return Boolean(
     computer?.controlLeaseId &&
+      computer.controlMode !== "shared" &&
       computer.controlBotId === computer.botId &&
       (computer.controlUserId ?? computer.computerUserId) === computer.userId,
   );

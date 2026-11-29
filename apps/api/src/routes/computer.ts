@@ -63,7 +63,7 @@ import {
   renewComputerControl,
   reportComputerActivity,
   runComputerReplace,
-  takeComputerControl,
+  takeRequestedComputerControl,
   waitingTakeoverRun,
   withViewOnly,
 } from "../computers/computer-control.js";
@@ -96,7 +96,6 @@ function callerWorkspacePath(resolve: () => string): string {
   }
 }
 
-/** The server's file limit, lowered to what the computer's own transport can carry. */
 /** Whether this person has the side panel lab, from the deployment or their own Labs. */
 async function sidePanelLabOn(deps: RouterContext["deps"], userId: string): Promise<boolean> {
   if (deps.env?.deploymentLabs?.includes("side-panel")) return true;
@@ -104,6 +103,7 @@ async function sidePanelLabOn(deps: RouterContext["deps"], userId: string): Prom
   return hasLab(user?.labs, "side-panel");
 }
 
+/** The server's file limit, lowered to what the computer's own transport can carry. */
 function transferMaxBytes(deps: RouterContext["deps"], kind: string) {
   return Math.min(
     attachmentMaxBytes(deps.env),
@@ -400,14 +400,11 @@ export function computerRoutes(ctx: RouterContext) {
         getLogger().info("computer.home_version_restored", { "computer.id": computer.id });
         return { ok: true as const };
       }),
-      takeover: authed.computer.takeover.handler(async ({ context, input }) => {
-        // Shared control belongs to the side panel lab; without it a request stays exclusive.
-        const mode =
-          input.mode === "shared" && (await sidePanelLabOn(deps, context.actor.userId))
-            ? "shared"
-            : "exclusive";
-        return takeComputerControl(deps, context.actor, input.botId, mode);
-      }),
+      takeover: authed.computer.takeover.handler(async ({ context, input }) =>
+        takeRequestedComputerControl(deps, context.actor, input.botId, input.mode, () =>
+          sidePanelLabOn(deps, context.actor.userId),
+        ),
+      ),
       activity: authed.computer.activity.handler(async ({ context, input }) => {
         if (!(await sidePanelLabOn(deps, context.actor.userId))) throw new ORPCError("NOT_FOUND");
         const { activeUntil } = await reportComputerActivity(deps, context.actor, input.botId);

@@ -481,7 +481,9 @@ export async function sleepComputerIfIdle(
   // TAKEOVER_IDLE_GRACE_MS. Once its organization has spent this period's allowance, nothing holds
   // the computer up. A person's control holds an idle computer up, but never past those limits;
   // stopping the computer then ends the control and any recording under it.
-  const activeControl = hasActiveComputerControl(computer);
+  // A side panel left open (shared control, side panel lab) is not a takeover: a run waiting for
+  // one keeps only the usual grace, as when nobody holds the screen.
+  const activeControl = hasActiveComputerControl(computer) && computer.controlMode !== "shared";
   const allowanceUsed = await sandboxAllowanceUsedUp(deps, computer);
   const limitReached =
     allowanceUsed || activeLimitReached(deps.sandbox, ref, computer.runningSince);
@@ -1055,6 +1057,7 @@ function loadComputer(prisma: PrismaClient, computerId: string) {
       controlLeaseId: true,
       controlLeaseExpiresAt: true,
       controlBotId: true,
+      controlMode: true,
       runningSince: true,
       homeRevisionAt: true,
       updatedAt: true,

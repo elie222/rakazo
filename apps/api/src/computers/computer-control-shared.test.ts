@@ -2,7 +2,11 @@ import type { Actor } from "@rakazo/contracts";
 import { SHARED_CONTROL_ACTIVE_MS } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
-import { reportComputerActivity, takeComputerControl } from "./computer-control.js";
+import {
+  reportComputerActivity,
+  takeComputerControl,
+  takeRequestedComputerControl,
+} from "./computer-control.js";
 
 type Row = Record<string, unknown> & { id: string };
 
@@ -33,7 +37,9 @@ function apply(row: Row, data: Record<string, unknown>) {
 }
 
 const rows = new Map<string, Row>();
+let members = 1;
 const prisma = {
+  spaceMember: { count: vi.fn(async () => members) },
   computer: {
     updateMany: vi.fn(
       async ({
@@ -103,6 +109,7 @@ beforeEach(() => {
     controlActiveUntil: null,
   });
   events.append.mockClear();
+  members = 1;
 });
 
 describe("shared control (side panel lab)", () => {
@@ -178,6 +185,40 @@ describe("shared control (side panel lab)", () => {
     const other = { userId: "user-2", spaceId: "space-1" } as Actor;
     await expect(reportComputerActivity(deps, other, "bot-1")).rejects.toMatchObject({
       code: "CONFLICT",
+    });
+  });
+
+  describe("the takeover request, as the route makes it", () => {
+    const labOn = async () => true;
+    const labOff = async () => false;
+
+    it("lab off: Take control is exclusive exactly as before, and no shared lease is ever made", async () => {
+      const granted = await takeRequestedComputerControl(deps, actor, "bot-1", undefined, labOff);
+      expect(granted.mode).toBe("exclusive");
+      expect(computer()).toMatchObject({ controlMode: "exclusive", controlFence: 8 });
+      rows.get("computer-1")!.controlHolder = "none";
+      rows.get("computer-1")!.controlLeaseId = null;
+      await expect(
+        takeRequestedComputerControl(deps, actor, "bot-1", "shared", labOff),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      // Refused outright: never quietly turned into exclusive control.
+      expect(computer()).toMatchObject({ controlHolder: "none", controlLeaseId: null });
+    });
+
+    it("lab on: grants shared control in a Space of one", async () => {
+      const granted = await takeRequestedComputerControl(deps, actor, "bot-1", "shared", labOn);
+      expect(granted.mode).toBe("shared");
+    });
+
+    it("lab on, shared Space: the panel stays watch-only so other members can still take it", async () => {
+      members = 2;
+      await expect(
+        takeRequestedComputerControl(deps, actor, "bot-1", "shared", labOn),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(computer()).toMatchObject({ controlHolder: "none", controlLeaseId: null });
+      // Take control itself is unchanged there.
+      const granted = await takeRequestedComputerControl(deps, actor, "bot-1", undefined, labOn);
+      expect(granted.mode).toBe("exclusive");
     });
   });
 });

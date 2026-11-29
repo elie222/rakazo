@@ -51,11 +51,26 @@ export function useRightPanel({
     setRestoredPanelKey(destKey);
   }
 
+  /** Opens a chat's settings in that chat, saved under that chat's own key. */
+  function openChatSettings(
+    userId: string | undefined,
+    spaceId: string | undefined,
+    kind: "bot" | "group",
+    id: string,
+    navigate: (path: string) => void,
+  ) {
+    const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
+    openPanelInChat(destKey, kind === "bot" ? "settings" : "group-settings", () =>
+      navigate(kind === "bot" ? `/app/${id}` : `/app/g/${id}`),
+    );
+  }
+
   return {
     panel,
     setPanel,
     setPanelState,
     openPanelInChat,
+    openChatSettings,
     modelFocusRequest,
     setModelFocusRequest,
     restoredPanelKey,

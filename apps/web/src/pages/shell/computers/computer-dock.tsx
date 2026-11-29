@@ -16,32 +16,34 @@ import { useBrowserState, useSharedScreen } from "./use-shared-screen";
 export function ComputerDock({
   rpc,
   bot,
-  screen,
-  hasControl,
+  controls,
   onComment,
-  onStart,
   onClose,
   onCoversChat,
   onOverlays,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   bot: Bot;
-  screen: {
-    computer: ComputerStatus | null;
-    embeddedScreenUrl: string | null;
-    screenFrameKey?: string;
-    heldScreen?: { url: string; key: string } | null;
-    screenFrameRef: (frame: HTMLIFrameElement | null) => void;
-    computerScreenError: ReactNode;
-    computerBooting: ReactNode;
+  /** The shell's computer controls: the same screen state the full-screen view uses. */
+  controls: {
+    screenProps: {
+      computer: ComputerStatus | null;
+      embeddedScreenUrl: string | null;
+      screenFrameKey?: string;
+      heldScreen?: { url: string; key: string } | null;
+      screenFrameRef: (frame: HTMLIFrameElement | null) => void;
+      computerScreenError: ReactNode;
+      computerBooting: ReactNode;
+    };
+    hasControl: boolean;
+    openComputer: (botId: string) => unknown;
   };
-  hasControl: boolean;
   onComment: (files: File[]) => void;
-  onStart: () => void;
   onClose: () => void;
   onCoversChat?: (covers: boolean) => void;
   onOverlays?: (overlays: boolean) => void;
 }) {
+  const { screenProps: screen, hasControl } = controls;
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   const shared = hasControl && screen.computer?.controlMode === "shared";
   const { panelReady, pressKeys, capture } = useSharedScreen({
@@ -65,7 +67,7 @@ export function ComputerDock({
       pressKeys={pressKeys}
       capture={capture}
       onComment={(comment: ScreenComment) => onComment(screenCommentFiles(comment))}
-      onStart={onStart}
+      onStart={() => void controls.openComputer(bot.id)}
       onClose={onClose}
       onFrame={setFrame}
       onCoversChat={onCoversChat}
@@ -79,6 +81,14 @@ export function ComputerDock({
  * the full-screen view, and so does teaching, whose recording chrome lives there. Lab off, it
  * never docks, and every computer view stays as it was.
  */
+export function docksBesideChat(
+  labs: readonly string[] | null | undefined,
+  mobile: boolean,
+  recording: boolean,
+): boolean {
+  return computerDocksBesideChat({ labs, mobile, recording });
+}
+
 export function computerDocksBesideChat(input: {
   labs: readonly string[] | null | undefined;
   mobile: boolean;
@@ -136,4 +146,62 @@ export function useComputerToggleShortcut(enabled: boolean, toggle: () => void) 
     event.preventDefault();
     toggleRef.current();
   });
+}
+
+/** What the auto-open reads when an event comes; the shell fills it in once it knows. */
+export type ComputerAutoOpenState = Parameters<typeof useComputerAutoOpen>[0] extends () => infer S
+  ? S
+  : never;
+export const COMPUTER_AUTO_OPEN_OFF: ComputerAutoOpenState = {
+  enabled: false,
+  activeBotId: undefined,
+  computerOpen: false,
+  open: () => undefined,
+};
+
+/** The shell's event notifier, with live tool calls also opening the docked computer. */
+export function useAutoOpenNotifier<
+  E extends Pick<ProductEvent, "type" | "botId" | "payload" | "seq">,
+  T,
+  A extends unknown[],
+  R,
+>(
+  notify: (event: E, threadId: T, initialCursor: number, ...rest: A) => R,
+  state: { current: ComputerAutoOpenState },
+) {
+  const autoOpen = useComputerAutoOpen(() => state.current);
+  return useCallback(
+    (event: E, threadId: T, initialCursor: number, ...rest: A) => {
+      autoOpen(event, initialCursor);
+      return notify(event, threadId, initialCursor, ...rest);
+    },
+    [notify, autoOpen],
+  );
+}
+
+/**
+ * The docked computer's toggle for the chat header and mod+shift+j, and what the auto-open needs
+ * from the shell. Off (lab off, phones, teaching, group chats) neither does anything.
+ */
+export function useDockedComputerToggle(input: {
+  docked: boolean;
+  botId: string | undefined;
+  computerOpen: boolean;
+  setComputerOpen: (open: boolean) => void;
+  openComputer: (botId: string) => unknown;
+  autoOpen: { current: ComputerAutoOpenState };
+}) {
+  const { docked, botId, computerOpen, setComputerOpen, openComputer } = input;
+  input.autoOpen.current = {
+    enabled: docked,
+    activeBotId: botId,
+    computerOpen,
+    open: (id) => void openComputer(id),
+  };
+  const toggle = () => {
+    if (computerOpen) setComputerOpen(false);
+    else if (botId) void openComputer(botId);
+  };
+  useComputerToggleShortcut(docked && Boolean(botId), toggle);
+  return docked ? { open: computerOpen, onToggle: toggle } : undefined;
 }
