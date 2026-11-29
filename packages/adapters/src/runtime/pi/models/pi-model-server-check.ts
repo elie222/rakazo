@@ -63,7 +63,11 @@ async function checkModelServer(
   signal: AbortSignal,
 ): Promise<string | undefined> {
   // Every compatible server answers its model list, without a key or a loaded model.
-  const url = new URL(`${route.baseUrl.replace(/\/+$/, "")}/models`);
+  let end = route.baseUrl.length;
+  while (end > 0 && route.baseUrl[end - 1] === "/") {
+    end--;
+  }
+  const url = new URL(`${route.baseUrl.slice(0, end)}/models`);
   const deadline = deadlineSignal(MODEL_SERVER_CHECK_TIMEOUT_MS, signal);
   try {
     // A redirect is an answer from this server; following it would check another one.
