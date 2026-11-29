@@ -25,10 +25,11 @@ import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-de
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
 import { queryClient, spaceQueries } from "../lib/query/query";
 import type { RpcClient } from "../lib/query/rpc";
-import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "../lib/query/rpc";
+import { createSpaceRpc, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
+import { createBotInSpace } from "./shell/bots/create-bot-in-space";
 import { useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
@@ -596,18 +597,18 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     navigate(`/app/${bot.id}`);
     setPanel(null);
   }
-
   async function createBot(input: CreateBotDialogInput, client: RpcClient) {
-    const { spaceId: targetSpaceId, ...createInput } = input;
-    const sameSpace = !targetSpaceId || targetSpaceId === shellSpaceId;
-    const target = sameSpace ? client : rpcForSpace(targetSpaceId);
-    const isFirstBot = botsRef.current.length === 0;
-    const bot = await target.bots.create({ ...createInput, notifyOnFinish: true });
-    dialogs.setCreateBotOpen(false);
-    if (!sameSpace) return openSpaceChat(targetSpaceId, `/app/${bot.id}`);
-    openCreatedBot(bot);
-    await composer.startFocusPrompt(bot.id, isFirstBot);
-    await bestEffort("refresh bots after creating one", refreshBots());
+    await createBotInSpace(input, {
+      client,
+      spaceId: shellSpaceId,
+      spaces,
+      startFocusPrompt: composer.startFocusPrompt,
+      openSpaceChat,
+      openCreatedBot,
+      closeDialog: () => dialogs.setCreateBotOpen(false),
+      refreshBots,
+      firstBot: botsRef.current.length === 0,
+    });
   }
 
   const chatMenu = useChatMenu({

@@ -43,6 +43,16 @@ export default function NewBot() {
   const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
   const spaces = spacesRead.data?.spaces ?? [];
   const [spaceId, setSpaceId] = useState(() => params.spaceId ?? selectedSpaceId() ?? undefined);
+  useEffect(() => {
+    const available = spacesRead.data?.spaces ?? [];
+    if (available.length === 0) return;
+    setSpaceId((current) =>
+      available.some((space) => space.id === current)
+        ? current
+        : (available.find((space) => space.id === spacesRead.data?.current.id)?.id ??
+          available[0]!.id),
+    );
+  }, [spacesRead.data]);
   const [name, setName] = useState("");
   const [look, setLook] = useState(newBotLook);
   // Once the screen is gone, a creation still in flight must not open the chat.
@@ -109,17 +119,14 @@ export default function NewBot() {
     gone.current = false;
     // A first bot needs a model; ask before the form is filled in rather than after.
     // The same Space Create would ask about, so both open the same model settings.
-    modelCheck.current = askForModelBeforeFirstBot(
-      params.spaceId ?? selectedSpaceId() ?? undefined,
-      () => !gone.current,
-    );
+    modelCheck.current = askForModelBeforeFirstBot(spaceId, () => !gone.current);
     void modelCheck.current.then((asked) => {
       if (asked && !gone.current) router.back();
     });
     return () => {
       gone.current = true;
     };
-  }, [params.spaceId, router]);
+  }, [spaceId, router]);
 
   // Android's Back would close the screen mid-create, like the Cancel it replaces.
   useEffect(() => {
@@ -161,6 +168,7 @@ export default function NewBot() {
               choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
               value={spaceId ?? ""}
               onChange={setSpaceId}
+              disabled={pending}
             />
           </View>
         ) : null}

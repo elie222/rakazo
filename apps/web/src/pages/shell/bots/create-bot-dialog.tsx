@@ -20,7 +20,7 @@ import {
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
@@ -60,6 +60,14 @@ export function CreateBotDialog({
     () =>
       (spaces.some((space) => space.id === currentSpaceId) ? currentSpaceId : spaces[0]?.id) ?? "",
   );
+  useEffect(() => {
+    if (spaces.length === 0) return;
+    setSpaceId((current) =>
+      spaces.some((space) => space.id === current)
+        ? current
+        : (spaces.find((space) => space.id === currentSpaceId)?.id ?? spaces[0]!.id),
+    );
+  }, [spaces, currentSpaceId]);
   const [look, setLook] = useState(newBotLook);
   const identity = newBotPreviewIdentity(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
