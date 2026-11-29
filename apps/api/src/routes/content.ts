@@ -172,15 +172,22 @@ export function contentRoutes(ctx: RouterContext) {
           deps.prisma.usageRecord.groupBy({
             by: ["provider", "model"],
             where: { ...where, operationKind: { in: MEDIA_OPERATION_KINDS } },
-            _count: { _all: true },
+            _count: { _all: true, costUsd: true },
           }),
         ]);
+        // Media counts no tokens, and one without a known cost leaves the cost total to the others.
         const mediaCalls = (group?: { provider: string; model: string }) =>
           mediaGroups
             .filter(
               (row) => !group || (row.provider === group.provider && row.model === group.model),
             )
-            .reduce((total, row) => total + row._count._all, 0);
+            .reduce(
+              (total, row) => ({
+                all: total.all + row._count._all,
+                unpriced: total.unpriced + row._count._all - row._count.costUsd,
+              }),
+              { all: 0, unpriced: 0 },
+            );
         const runs = new Set(runGroups.map((row) => row.parentRunId ?? row.runId).filter(Boolean))
           .size;
         // A total that skips rows without a count would understate spend, so it reads as unknown.
@@ -189,11 +196,13 @@ export function contentRoutes(ctx: RouterContext) {
             _sum: Record<keyof typeof sums, number | null>;
             _count: Record<keyof typeof counts, number>;
           },
-          media: number,
+          media: { all: number; unpriced: number },
         ) => {
+          // A measured field with nothing in it is a group of media only, which has no such figure.
           const complete = (field: keyof typeof sums) =>
-            group._count[field] + (field === "costUsd" ? 0 : media) === group._count._all
-              ? (group._sum[field] ?? 0)
+            group._count[field] + (field === "costUsd" ? media.unpriced : media.all) ===
+            group._count._all
+              ? (group._sum[field] ?? (group._count._all ? null : 0))
               : null;
           return {
             inputTokens: complete("inputTokens"),

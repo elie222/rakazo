@@ -20,6 +20,8 @@ export interface MediaGenerationProvider {
    * provider does not report the actual cost.
    */
   readonly prices: { imageMicros: number; videoMicros: number };
+  /** Which of `prices` are the model's published price; the others stand in for a model it does not list. */
+  readonly pricesListed?: { image: boolean; video: boolean };
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia>;
   generateVideo(input: MediaGenerationInput, context: AdapterContext): Promise<MediaVideoJob>;
   pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob>;

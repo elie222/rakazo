@@ -603,8 +603,9 @@ function EditorForm({
               t`Expiry`,
               expiry,
               (next) => {
-                // MM/YY as typed; a pasted MM/YYYY keeps its four-digit year.
-                const digits = digitsOf(next, 6);
+                // MM/YY as typed; a pasted MM/YYYY keeps its four-digit year. A one-digit month
+                // closed by a separator gets its zero, so the year's digits do not join it.
+                const digits = digitsOf(next.replace(/^\s*(\d)\s*(?=[/.-])/, "0$1"), 6);
                 setExpiry(digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits);
               },
               { inputMode: "numeric", placeholder: "MM/YY", autoComplete: "cc-exp" },

@@ -1,0 +1,80 @@
+// A chat's transcript as the data module answers it.
+use BotAvatar from "../shapes.contract"
+
+// A chat's live stream: `seq` moves on every change it reports, and `status` is what ended it
+// (-1 once the chat is read and the stream can open).
+shape Live
+  seq: number
+  connected: bool
+  status: number
+
+shape ComposerIdentity
+  id: string
+
+// One choice of a question or approval. `letter` is "" for an approval's plain buttons.
+shape RowOption
+  id: string
+  letter: string
+  label: string
+  chosen: bool
+
+// `state` is "done", "failed" or "current".
+shape RowStep
+  label: string
+  state: string
+
+// One line of a table: the first is its header.
+shape RowLine
+  cells: string[]
+
+// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "steps", "image", "file",
+// "table" or "author", which names the bot the rows under it are from, in a group.
+// `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
+// `artifactId` is the file an image or file row shows.
+// An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
+// A message's first bubble (its first file when it has no words) names it in `messageId`, copied as
+// `copy`, when it can be copied and replied to, and `reactable` when it can be reacted to; `reply` is the line over a reply, and `reactions` the counts under a message's last row.
+shape Row
+  id: string
+  kind: string
+  text: string
+  at: number
+  detail: string
+  code: bool
+  note: string
+  state: string
+  options: RowOption[]
+  steps: RowStep[]
+  mine: bool
+  src: string
+  avatar: BotAvatar
+  table: RowLine[]
+  messageId: string
+  reactable: bool
+  copy: string
+  reply: string
+  reactions: string[]
+  artifactId: string
+
+// How many pictures this launch has brought onto the device.
+shape Kept
+  count: number
+
+// `retryRunId` is the failed run a retry would run again, "" when none is offered.
+shape Thread
+  loaded: bool
+  rows: Row[]
+  working: bool
+  error: string
+  retryRunId: string
+  hasOlder: bool
+  lastId: string
+
+// Who and what a reply in the composer answers: "" when it names no message here.
+shape ReplyTarget
+  label: string
+
+// Where a file was brought onto this device to be saved or shared, "" when it could not be.
+shape KeptFile
+  error: string
+  path: string

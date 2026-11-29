@@ -166,6 +166,8 @@ export interface SandboxProvider {
    * choice can depend on whose it is.
    */
   provisionKind?(homeKey?: string): Promise<ComputerRef["kind"]>;
+  /** Whether provision() would start this home on a provider account its owner connected. */
+  ownConnection?(homeKey: string): Promise<boolean>;
   /**
    * Read-only probe that never starts or resumes anything. Resolves true only when the provider
    * reports this exact reference running, and false only when it reports it not running or gone;
@@ -497,9 +499,17 @@ export interface JobQueueOrder {
    */
   pendingUntil(queueName: string, exceptKey?: string): Promise<QueuedAhead>;
   /**
+   * In the caller's transaction, serializes queue-order mutations for `queueName` until commit.
+   * Acquire before writing or cancelling jobs that precede `releaseFollowersIn`, so concurrent
+   * settlement and follower hand-off cannot miss each other's uncommitted rows or deadlock on them.
+   */
+  lockQueueIn(tx: JobTransaction, queueName: string): Promise<void>;
+  /**
    * In the caller's transaction, makes the followers at the head of a named queue due now, a
    * millisecond apart in their order, up to the first job that is not one or is running. The job
-   * keyed `exceptKey`, the one settling, is left out.
+   * keyed `exceptKey`, the one settling, is left out. Takes the same reentrant queue-order lock as
+   * `lockQueueIn`, so a transaction that only releases followers still serializes with locked
+   * mutations on `queueName`.
    */
   releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string): Promise<void>;
 }

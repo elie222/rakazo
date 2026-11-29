@@ -278,8 +278,14 @@ Attach a diagnostics report to a [self-host issue](https://github.com/elie222/ra
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js
 ```
 
-From a checkout, use `-f infra/compose/docker-compose.yml` (or the production file) instead. The
-report lists the revision, which features are on, migration status, each bot's MCP servers with
+From a checkout, run this from the repository root instead, with
+`infra/compose/docker-compose.prod.yml` for a production deployment:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
+```
+
+The report lists the revision, which features are on, migration status, each bot's MCP servers with
 their health, and the latest runs. It prints no secrets, settings values, names, addresses,
 paths or message content; servers, bots and runs appear only as short hashes.
 
