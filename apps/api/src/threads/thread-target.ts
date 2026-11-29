@@ -869,12 +869,19 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
-      // A plain message while members wait on the user answers the latest question only; a card
-      // that waits for a click stays: typed text cannot answer it. A reply to a question card is
-      // not a plain message: it targets that card's run below.
+      // A plain message while members wait on the sender answers the sender's latest question
+      // only; questions waiting on someone else stay on their cards, and so does a card that
+      // waits for a click, which typed text cannot answer. A reply to a question card is not a
+      // plain message: it targets that card's run below.
       const asking =
         namesNobody && repliedQuestionRunId === undefined
-          ? latestWaitingRun(await runsWaitingOnText(tx, target.threadId, activeRuns))
+          ? latestWaitingRun(
+              await runsWaitingOnText(
+                tx,
+                target.threadId,
+                activeRuns.filter((run) => run.userId === actor.userId),
+              ),
+            )
           : undefined;
       if (asking) {
         targetBotIds = [asking.botId];
