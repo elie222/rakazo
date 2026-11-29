@@ -669,8 +669,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
 
   const routerDeps: RouterDeps = {
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
-    // Only computers people paired: nothing clears a routine's "Use my computer" when this
-    // server's own screen is turned off and on again.
+    // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
     pageRevisions,
     meetings,
