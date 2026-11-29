@@ -2,10 +2,18 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { ScratchpadItem } from "@rakazo/contracts";
 import { shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { Button, Checkbox, Input, SectionHeading } from "@rakazo/ui-web";
+import {
+  Button,
+  Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Input,
+  SectionHeading,
+} from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Plus, Undo2, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
@@ -27,7 +35,6 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   const [adding, setAdding] = useState(false);
   // Long open work pushes Settings down the page, so it can be folded; the choice is kept on this device.
   const folded = openWorkFoldedPreference.use();
-  const listId = useId();
   const [draft, setDraft] = useState("");
 
   function setItems(update: (current: ScratchpadItem[]) => ScratchpadItem[]) {
@@ -85,25 +92,24 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   if (!items.length && !error && !adding) return null;
 
   return (
-    <div className="mt-6" data-testid="bot-scratchpad">
+    <Collapsible
+      open={!folded}
+      onOpenChange={(open) => openWorkFoldedPreference.set(!open)}
+      className="mt-6"
+      data-testid="bot-scratchpad"
+    >
       <SectionHeading
         variant="label"
         className={`flex items-center justify-between pe-1 ${folded ? "" : "mb-2"}`}
       >
-        <button
-          type="button"
-          aria-expanded={!folded}
-          aria-controls={listId}
-          onClick={() => openWorkFoldedPreference.set(!folded)}
-          className="-my-2 flex min-h-10 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
+        <CollapsibleTrigger className="-my-2 flex min-h-10 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           <Trans>Open work</Trans>
           {folded && openCount ? <span className="tabular-nums">{openCount}</span> : null}
           <ChevronDown
             aria-hidden="true"
             className={`size-3.5 transition-transform ${folded ? "" : "rotate-180"}`}
           />
-        </button>
+        </CollapsibleTrigger>
         <Button
           variant="ghost"
           size="icon-xs"
@@ -120,7 +126,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
           <Plus className="size-4" />
         </Button>
       </SectionHeading>
-      <div id={listId} hidden={folded} className="rounded-xl bg-muted/50 p-4">
+      <CollapsibleContent hiddenUntilFound className="rounded-xl bg-muted/50 p-4">
         {shown.map((item) => (
           <div
             key={item.id}
@@ -203,8 +209,8 @@ export function ScratchpadSection({ botId }: { botId: string }) {
             </Button>
           </form>
         ) : null}
-      </div>
+      </CollapsibleContent>
       {error ? <div className="mt-2 text-body-sm text-destructive">{error}</div> : null}
-    </div>
+    </Collapsible>
   );
 }
