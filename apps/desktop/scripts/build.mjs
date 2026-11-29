@@ -78,7 +78,9 @@ await build({
   absWorkingDir: root,
   entryPoints: ["src/main/launch.ts"],
   outfile: path.join(root, "dist", "launch.js"),
+  bundle: true,
   platform: "node",
   format: "esm",
   target: "node24",
+  external: ["./main.js", "./page-app.js", "electron"],
 });

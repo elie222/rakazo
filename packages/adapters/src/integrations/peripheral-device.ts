@@ -62,13 +62,14 @@ export class PeripheralDeviceConnector implements ConnectorProvider {
     if (match) return { deviceKey: match[1]!, turnId: match[2]! };
   }
 
-  private async request(action: string, payload: object, signal: AbortSignal) {
+  private async request(action: string, payload: object, signal: AbortSignal, timeoutMs?: number) {
+    const defaultTimeout = action === "list" ? 3000 : 16000;
     const response = await fetch(new URL(action, this.url), {
       method: "POST",
       redirect: "error",
       headers: { authorization: `Bearer ${this.secret}`, "content-type": "application/json" },
       body: JSON.stringify(payload),
-      signal: deadlineSignal(action === "list" ? 3000 : 16000, signal),
+      signal: deadlineSignal(timeoutMs ?? defaultTimeout, signal),
     });
     if (!response.ok) throw new Error("当前设备未能确认操作，请检查设备连接。");
     return response.json() as Promise<unknown>;
@@ -96,6 +97,7 @@ export class PeripheralDeviceConnector implements ConnectorProvider {
       return;
     }
     try {
+      const timeoutMs = call.tool === "self_camera_take_photo" ? 45000 : 16000;
       const reply = z.object({ result: z.unknown() }).parse(
         await this.request(
           "call",
@@ -107,6 +109,7 @@ export class PeripheralDeviceConnector implements ConnectorProvider {
             executionId: call.executionId,
           },
           context.signal,
+          timeoutMs,
         ),
       );
       yield { type: "result", data: reply.result };

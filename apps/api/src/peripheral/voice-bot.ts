@@ -16,6 +16,7 @@ export const SAFE_POD_TOOLS = [
   "self_screen_set_brightness",
   "self_screen_set_theme",
   "self_screen_play_animation",
+  "self_camera_take_photo",
   "pod_play_music",
   "pod_end_conversation",
 ] as const;
