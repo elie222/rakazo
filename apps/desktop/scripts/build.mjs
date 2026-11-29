@@ -42,7 +42,11 @@ const result = await build({
 });
 
 const leakedCatalogs = Object.keys(result.metafile.inputs).filter(
-  (file) => file.includes("src/main/locales/") || file.endsWith("src/main/locale-catalogs.ts"),
+  // en.ts is the fork's English brand-replacement table, bundled on purpose; the other
+  // catalogs must stay in the packaged JSON files the runtime loads on demand.
+  (file) =>
+    (file.includes("src/main/locales/") && !file.endsWith("src/main/locales/en.ts")) ||
+    file.endsWith("src/main/locale-catalogs.ts"),
 );
 if (leakedCatalogs.length > 0) {
   throw new Error(`desktop main.js includes locale catalogs:\n${leakedCatalogs.join("\n")}`);

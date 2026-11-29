@@ -4,9 +4,11 @@ import { translate } from "@rakazo/core/translate";
 import { matchUiLocale } from "@rakazo/core/ui-locale";
 import type { DesktopCatalogTag, DesktopMessages } from "./locale-catalogs.js";
 import { desktopCatalogTags, loadDesktopCatalog } from "./locale-catalogs.js";
+import { EN_MESSAGES } from "./locales/en.js";
 
 export type DesktopLocale = "en" | DesktopCatalogTag;
-const ENGLISH_MESSAGES: DesktopMessages = {};
+// English keeps the brand-replacement table; the other catalogs stay lazily loaded.
+const ENGLISH_MESSAGES: DesktopMessages = EN_MESSAGES;
 const LANGUAGE_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
 
 let activeLocale: DesktopLocale = "en";
