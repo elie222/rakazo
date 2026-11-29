@@ -600,7 +600,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   async function createBot(input: CreateBotDialogInput, client: RpcClient) {
     await createBotInSpace(input, {
       client,
-      spaceId: shellSpaceId,
+      spaceId: shellSpaceId ?? bootstrapMe?.spaceId ?? null,
       spaces,
       startFocusPrompt: composer.startFocusPrompt,
       openSpaceChat,
@@ -906,7 +906,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           createBot={createBot}
           botAvatarSet={bootstrapMe?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
           spaces={spaces}
-          spaceId={shellSpaceId}
+          spaceId={shellSpaceId ?? bootstrapMe?.spaceId ?? null}
           discardChatAttachments={composer.discardThreadAttachments}
           clearOpenThread={thread.clearOpenThread}
           deleteRoutineDialogProps={deleteRoutineDialogProps}
