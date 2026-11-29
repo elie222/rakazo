@@ -395,6 +395,28 @@ test "a table in a reply is drawn as a table between its text"
   expect text "th-m1#0:table1-1" == "Sales"
   expect text "td-m1#0:table1-2-0" == "South"
   expect text "message-m1#0:2" == "That is all."
+
+test "switching chats keeps the previous title until the new transcript arrives" on web, macos
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "tb1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "old", "threadId": "tb1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "First transcript\n\n| Stage | Result |\n| --- | --- |\n| Begin | Ready |"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "message-old" == "First transcript"
+  expect text "th-old#0:table1-0" == "Stage"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "tb2", "botId": "b2", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "new", "threadId": "tb2", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Second transcript"}]}]}} after 1000
+  tap "chat-b2"
+  clock +100
+  expect text "thread-title" == "Research"
+  clock +1000
+  clock data
+  expect text "thread-title" == "Standup"
+  expect text "message-new" == "Second transcript"
+  expect tree missing "th-old#0:table1-0"
+
 test "settings rename the account, and say why when the server refuses" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"

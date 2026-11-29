@@ -49,7 +49,14 @@ component ThreadPane
   // those kept moves so the transcript reads again and shows them.
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
-  resource thread = thread(kind, id, time.utcOffset, pictures.count) with live.seq as shape Thread else empty()
+  resource thread = thread(kind, id, time.utcOffset) with live.seq + pictures.count as shape Thread else empty()
+  derive showingThread = current(thread) and thread.loaded
+  derive loadFailed = failed(live) and not pending(live)
+  state lastShownChat = chat
+  // The desktop keeps the visible transcript together until the next snapshot can replace it.
+  derive holdingPrevious = floatingTitle and not showingThread and thread.loaded and lastShownChat.id != id and not loadFailed
+  derive shownChat = holdingPrevious ? lastShownChat : chat
+  derive shownRows = showingThread or holdingPrevious ? thread.rows : []
   // The files picked for the next message, as parallel lists: where each copy is, its name, its type.
   state attachedPaths = []
   state attachedNames = []
@@ -66,8 +73,13 @@ component ThreadPane
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive retryError = match retried { case some(r) => r.error, case none => "" }
 
+  task shown when floatingTitle and showingThread key=id
+    change(rememberChat)
+  action rememberChat
+    lastShownChat = chat
+
   // Opening a chat, and each message that lands while it is open, marks it read.
-  task seen when thread.loaded key=thread.lastId
+  task seen when showingThread key=`${id}:${thread.lastId}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
@@ -88,7 +100,7 @@ component ThreadPane
   action changeDraft
     draftRevision = draftRevision + 1
   action post
-    if composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
+    if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
       send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`)
   action afterSend
     if sendError == ""
@@ -116,15 +128,15 @@ component ThreadPane
   action toEnd
     scrollIntoView("transcript", thread.lastId, block="end")
   action earlier
-    if thread.hasOlder and not pending(older)
+    if showingThread and thread.hasOlder and not pending(older)
       send older = loadOlder(kind, id)
   action stop
     send stopped = stopRun(kind, id)
   action answer(rowId: string, optionId: string)
-    if not pending(answered)
+    if showingThread and not pending(answered)
       send answered = answerAsk(kind, id, rowId, optionId)
   action retry
-    if thread.retryRunId != "" and not pending(retried)
+    if showingThread and thread.retryRunId != "" and not pending(retried)
       send retried = retryRun(kind, id, thread.retryRunId)
   action toggleSteps(rowId: string)
     openSteps = openSteps.includes(rowId) ? openSteps.filter(o => o != rowId) : openSteps.concat([rowId])
@@ -132,18 +144,18 @@ component ThreadPane
   view
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
       // Under a floating title the first message starts below the window's title row.
-      list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1
+      list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1 inert=holdingPrevious
         min-height=0 testId="transcript"
         padding=(floatingTitle ? "calc(env(titlebar-area-height, 52px) + 6px) 0 12px" : "8px 0 12px")
-        for r in thread.rows key=r.id
-          Message(row=r, time=time, bubble=chat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
+        for r in shownRows key=r.id
+          Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             answer=answer, toggle=toggleSteps)
-      if failed(live) and not thread.loaded
+      if loadFailed and not showingThread
         column position="absolute" inset=0 align-items="center" justify-content="center"
           EmptyState(symbol="symbol:alert", title="Can’t load chat", message="")
             button press=again testId="retry-chat"
               text "Try again"
-      if thread.loaded and thread.rows.length == 0
+      if showingThread and thread.rows.length == 0
         // A chat nothing has been said in yet shows who it is with.
         column position="absolute" inset=0 align-items="center" justify-content="center" gap=12
           pointer-events="none" testId="empty-chat"
@@ -157,17 +169,17 @@ component ThreadPane
         row position="absolute" top=0 left=0 right=0 height="env(titlebar-area-height, 52px)" align-items="center"
           justify-content="center" pointer-events="none" z-index=1
           row border-radius=17 backgroundMaterial="glass" pointer-events="auto" box-shadow="0 0 0 1px border"
-            if kind == "bot"
+            if shownChat.kind == "bot" and not holdingPrevious
               link href=path("botSettings", id) display="flex" align-items="center" gap=7 padding="5px 14px 5px 7px"
-                border-radius=17 text-decoration="none" color="foreground" aria-label=`${chat.name} settings`
+                border-radius=17 text-decoration="none" color="foreground" aria-label=`${shownChat.name} settings`
                 testId="open-bot-settings"
-                ChatAvatar(chat=chat, size=24)
-                text chat.name font-weight=500 testId="thread-title"
+                ChatAvatar(chat=shownChat, size=24)
+                text shownChat.name font-weight=500 testId="thread-title"
             else
               row role="heading" aria-level=2 align-items="center" gap=7 padding="5px 14px 5px 7px"
-                ChatAvatar(chat=chat, size=24)
-                text chat.name font-weight=500 testId="thread-title"
-      if thread.error != "" and not pending(retried)
+                ChatAvatar(chat=shownChat, size=24)
+                text shownChat.name font-weight=500 testId="thread-title"
+      if showingThread and thread.error != "" and not pending(retried)
         row align-items="center" justify-content="center" gap=10 padding="4px 16px"
           text thread.error color="destructive" font="-exact-footnote" text-align="center" min-width=0
             testId="run-error"
@@ -180,7 +192,7 @@ component ThreadPane
         Refusal(message=retryError, testId="retry-error")
       if sendError != ""
         Refusal(message=sendError, testId="send-error")
-      column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px")
+      column align-items="center" padding=(floatingTitle ? "4px 20px 16px" : "6px 12px 8px") inert=holdingPrevious
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius=22
           backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") testId="composer-bar"
@@ -208,13 +220,13 @@ component ThreadPane
                 image "symbol:add" font="-exact-subheadline"
             input type="file" id="attach" multiple=true display="none" change=attached testId="attach"
             textarea id="composer" disabled=pending(sent) value=draft input=edit rows=1 field-sizing="content" max-height=140
-              placeholder=`Message ${chat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
+              placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
             column padding="6px 0"
-              if thread.working and draft.trim() == "" and attachedPaths.length == 0
+              if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
               else
-                RoundAction(symbol="symbol:send", label="Send", tint=chat.bubble,
+                RoundAction(symbol="symbol:send", label="Send", tint=shownChat.bubble,
                   enabled=(composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)), press=post,
                   testId="send")
 
