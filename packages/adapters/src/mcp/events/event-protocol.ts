@@ -92,6 +92,7 @@ async function responseMessage(response: Response, signal: AbortSignal) {
       size += Buffer.byteLength(frame.value.data);
       if (size > MAX_RESPONSE_BYTES)
         throw new McpEventRequestError("MCP event response is too large.");
+      if (!frame.value.data) continue;
       const value: unknown = JSON.parse(frame.value.data);
       if (reply.safeParse(value).data?.id === 1) {
         return value;

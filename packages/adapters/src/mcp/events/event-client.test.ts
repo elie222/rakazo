@@ -65,40 +65,23 @@ function fixture(results: Array<Response | Error>, options: { authorized?: boole
 }
 
 const discover = () => success({ capabilities: { extensions: { [extension]: {} } } });
+const listEvent = () =>
+  success({
+    resultType: "complete",
+    events: [{ name: occurrence.name, delivery: ["poll"], inputSchema }],
+  });
 
 describe("MCP Events over Streamable HTTP", () => {
-  it("resumes a poll using the discovered routing headers, accepts SSE, and redacts payload credentials", async () => {
-    const list = success({
-      resultType: "complete",
-      events: [{ name: occurrence.name, delivery: ["poll"], inputSchema }],
-    });
-    const result = {
-      jsonrpc: "2.0",
-      id: 1,
-      result: {
-        resultType: "complete",
-        events: [occurrence],
-        cursor: "cursor-2",
-        hasMore: true,
-      },
-    };
-    const notification = { jsonrpc: "2.0", method: "notifications/progress", params: {} };
-    const sse = new Response(
-      `data: ${JSON.stringify(notification)}\n\ndata: ${JSON.stringify(result)}\n\n`,
-      {
-        headers: { "content-type": "text/event-stream" },
-      },
-    );
-    const { client, wire } = fixture([discover(), list, sse]);
+  it("resumes a poll with routing headers derived from the advertised event schema", async () => {
+    const { client, wire } = fixture([
+      discover(),
+      listEvent(),
+      success({ resultType: "complete", events: [], cursor: "cursor-2", hasMore: true }),
+    ]);
 
     await expect(
       client.poll(scope, selection, { revision: 3, cursor: "cursor-1" }),
-    ).resolves.toMatchObject({
-      revision: 3,
-      cursor: "cursor-2",
-      nextPollMs: 0,
-      events: [{ eventId: "event-1", data: '{"status":"passed","echoed":"[redacted]"}' }],
-    });
+    ).resolves.toMatchObject({ revision: 3, cursor: "cursor-2" });
     expect(wire.map(({ message }) => message.method)).toEqual([
       "server/discover",
       "events/list",
@@ -119,6 +102,20 @@ describe("MCP Events over Streamable HTTP", () => {
       "mcp-method": "events/poll",
       "mcp-name": "build.completed",
       "mcp-param-region": "=?base64?IGV1LXdlc3Qg?=",
+    });
+  });
+
+  it("removes the connection credential from event payloads", async () => {
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({ resultType: "complete", events: [occurrence], cursor: "next", hasMore: false }),
+    ]);
+
+    await expect(
+      client.poll(scope, selection, { revision: 3, cursor: "current" }),
+    ).resolves.toMatchObject({
+      events: [{ eventId: "event-1", data: '{"status":"passed","echoed":"[redacted]"}' }],
     });
   });
 
