@@ -1,147 +1,161 @@
-import { flush } from "@rakazo/core/test-async";
-import { describe, expect, it, vi } from "vitest";
-import { createTrayQuickAsk, QUICK_ASK_SHORTCUT } from "./tray-quick-ask.js";
+// @vitest-environment jsdom
 
-function fakeImage() {
-  const image = {
-    isEmpty: () => false,
-    resize: vi.fn(() => image),
-    setTemplateImage: vi.fn(),
+import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { desktop } from "../desktop-state.js";
+import type { IpcHandler } from "../ipc/ipc.js";
+import { registerDesktopTrayQuickAsk } from "./tray-quick-ask.js";
+
+const native = vi.hoisted(() => ({
+  register: vi.fn<(accelerator: string, action: () => void) => boolean>(),
+  unregister: vi.fn(),
+  buildMenu: vi.fn((items: MenuItemConstructorOptions[]) => items),
+  onQuit: vi.fn<(event: string, cleanup: () => void) => void>(),
+  setBadgeCount: vi.fn(() => true),
+  handleIpc: vi.fn<(channel: string, handler: IpcHandler<"desktop.badge.set">) => void>(),
+  tray: {
+    setTitle: vi.fn(),
+    setToolTip: vi.fn(),
+    setContextMenu: vi.fn(),
+    on: vi.fn(),
+    destroy: vi.fn(),
+  },
+}));
+
+vi.mock("electron", () => ({
+  app: {
+    getAppPath: () => "/fake/desktop",
+    name: "Rakazo",
+    focus: vi.fn(),
+    once: native.onQuit,
+    setBadgeCount: native.setBadgeCount,
+  },
+  globalShortcut: { register: native.register, unregister: native.unregister },
+  Menu: { buildFromTemplate: native.buildMenu },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
+  Tray: class {
+    setTitle = native.tray.setTitle;
+    setToolTip = native.tray.setToolTip;
+    setContextMenu = native.tray.setContextMenu;
+    on = native.tray.on;
+    destroy = native.tray.destroy;
+  },
+}));
+vi.mock("../ipc/ipc.js", () => ({ handleIpc: native.handleIpc }));
+
+const currentPlatform = process.platform;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  Object.defineProperty(process, "platform", { value: "darwin" });
+  native.register.mockReturnValue(true);
+});
+
+afterEach(() => {
+  Object.defineProperty(process, "platform", { value: currentPlatform });
+  desktop.mainWindow = null;
+  desktop.setupWindow = null;
+  desktop.quitting = false;
+  document.body.replaceChildren();
+});
+
+function testWindow(executeJavaScript = vi.fn<(script: string) => Promise<unknown>>()) {
+  const win = {
+    isDestroyed: () => false,
+    isMinimized: () => true,
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+    webContents: { isDestroyed: () => false, executeJavaScript },
   };
-  return image as never;
+  return {
+    ...win,
+    browserWindow: win as unknown as BrowserWindow,
+  };
 }
 
-describe("createTrayQuickAsk", () => {
-  it("shows unread count in the macOS menu bar tray and registers the quick-ask shortcut", async () => {
-    const setTitle = vi.fn();
-    const setToolTip = vi.fn();
-    const setContextMenu = vi.fn();
-    const destroy = vi.fn();
-    let shortcutHandler: (() => void) | undefined;
-    const executeJavaScript = vi.fn(async () => true);
-    const win = {
-      isDestroyed: () => false,
-      isMinimized: () => true,
-      restore: vi.fn(),
-      show: vi.fn(),
-      focus: vi.fn(),
-      webContents: {
-        isDestroyed: () => false,
-        isLoading: () => false,
-        once: vi.fn(),
-        executeJavaScript,
-      },
-    };
-    const focusApp = vi.fn();
-    const unregisterShortcut = vi.fn();
+function pressShortcut() {
+  const [, action] = native.register.mock.calls[0]!;
+  action();
+}
 
-    const controller = createTrayQuickAsk({
-      platform: "darwin",
-      iconPath: "/fake/icon.png",
-      getWindow: () => win as never,
-      onQuit: vi.fn(),
-      focusApp,
-      fileExists: () => true,
-      loadImage: fakeImage,
-      createTray: () => ({
-        setTitle,
-        setToolTip,
-        setContextMenu,
-        on: vi.fn(),
-        destroy,
-      }),
-      buildMenu: (template) => template as never,
-      registerShortcut: (accel, cb) => {
-        expect(accel).toBe(QUICK_ASK_SHORTCUT);
-        shortcutHandler = cb;
-        return true;
-      },
-      unregisterShortcut,
-    });
-    await flush();
+describe("desktop tray quick ask", () => {
+  it("preserves an early unread count and caps the macOS menu bar title", () => {
+    const start = registerDesktopTrayQuickAsk(vi.fn());
+    const [, reportBadge] = native.handleIpc.mock.calls[0]!;
+    const event = { sender: { once: vi.fn() } } as never;
+    reportBadge(event, 4);
+    expect(native.tray.setTitle).not.toHaveBeenCalled();
 
-    expect(setTitle).toHaveBeenLastCalledWith("");
-    expect(setToolTip).toHaveBeenLastCalledWith("Rakazo");
+    start();
+    expect(native.tray.setTitle).toHaveBeenLastCalledWith("4");
 
-    controller.setUnreadCount(4);
-    expect(setTitle).toHaveBeenLastCalledWith("4");
-    expect(setToolTip).toHaveBeenLastCalledWith("Rakazo (4 unread)");
+    reportBadge(event, 120);
+    expect(native.tray.setTitle).toHaveBeenLastCalledWith("99+");
+    expect(native.setBadgeCount).toHaveBeenLastCalledWith(120);
 
-    controller.setUnreadCount(120);
-    expect(setTitle).toHaveBeenLastCalledWith("99+");
-
-    shortcutHandler?.();
-    expect(win.restore).toHaveBeenCalledOnce();
-    expect(win.show).toHaveBeenCalledOnce();
-    expect(focusApp).toHaveBeenCalledOnce();
-    expect(win.focus).toHaveBeenCalledOnce();
-    expect(executeJavaScript).toHaveBeenCalledOnce();
-
-    controller.dispose();
-    await flush();
-    expect(unregisterShortcut).toHaveBeenCalledWith(QUICK_ASK_SHORTCUT);
-    expect(destroy).toHaveBeenCalledOnce();
+    reportBadge(event, 0);
+    expect(native.tray.setTitle).toHaveBeenLastCalledWith("");
   });
 
-  it("prefers an active setup window and defers composer focus while the main window loads", async () => {
-    let shortcutHandler: (() => void) | undefined;
-    let loadHandler: (() => void) | undefined;
-    let loading = true;
-    const executeJavaScript = vi.fn(async () => true);
-    const mainWin = {
-      isDestroyed: () => false,
-      isMinimized: () => false,
-      restore: vi.fn(),
-      show: vi.fn(),
-      focus: vi.fn(),
-      webContents: {
-        isDestroyed: () => false,
-        isLoading: () => loading,
-        once: vi.fn((_event: string, cb: () => void) => {
-          loadHandler = cb;
-        }),
-        executeJavaScript,
-      },
-    };
-    const setupWin = {
-      isDestroyed: () => false,
-      isMinimized: () => false,
-      restore: vi.fn(),
-      show: vi.fn(),
-      focus: vi.fn(),
-    };
-    let setupActive = true;
-    const onReopen = vi.fn();
+  it("focuses the composer when it mounts and coalesces repeated shortcut presses while waiting", async () => {
+    const execute = vi.fn(async (script: string) => new Function(`return ${script}`)() as unknown);
+    const appWindow = testWindow(execute);
+    desktop.mainWindow = appWindow.browserWindow;
+    registerDesktopTrayQuickAsk(vi.fn())();
 
-    createTrayQuickAsk({
-      platform: "darwin",
-      iconPath: "/fake/icon.png",
-      getWindow: () => mainWin as never,
-      getSetupWindow: () => (setupActive ? (setupWin as never) : null),
-      onReopen,
-      onQuit: vi.fn(),
-      focusApp: vi.fn(),
-      fileExists: () => false,
-      registerShortcut: (_accel, cb) => {
-        shortcutHandler = cb;
-        return true;
-      },
-    });
-    await flush();
+    expect(native.register).toHaveBeenCalledWith(
+      "CommandOrControl+Shift+Space",
+      expect.any(Function),
+    );
+    pressShortcut();
+    pressShortcut();
+    expect(appWindow.focus).toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledOnce();
 
-    shortcutHandler?.();
-    expect(setupWin.show).toHaveBeenCalledOnce();
-    expect(mainWin.show).not.toHaveBeenCalled();
+    const composer = document.createElement("textarea");
+    composer.name = "chat-message";
+    document.body.append(composer);
+    await execute.mock.results[0]?.value;
+    expect(document.activeElement).toBe(composer);
+  });
 
-    setupActive = false;
-    shortcutHandler?.();
-    expect(mainWin.show).toHaveBeenCalledOnce();
-    expect(executeJavaScript).not.toHaveBeenCalled();
+  it("raises setup when setup and the app window are both open", () => {
+    const appWindow = testWindow();
+    const setupWindow = testWindow();
+    desktop.mainWindow = appWindow.browserWindow;
+    desktop.setupWindow = setupWindow.browserWindow;
+    registerDesktopTrayQuickAsk(vi.fn())();
 
-    loading = false;
-    loadHandler?.();
-    await flush();
-    expect(executeJavaScript).toHaveBeenCalledOnce();
-    expect(onReopen).not.toHaveBeenCalled();
+    pressShortcut();
+    expect(setupWindow.focus).toHaveBeenCalledOnce();
+    expect(appWindow.focus).not.toHaveBeenCalled();
+  });
+
+  it("reopens the app for Quick Ask after its last window closes", () => {
+    const reopen = vi.fn();
+    registerDesktopTrayQuickAsk(reopen)();
+
+    pressShortcut();
+    expect(reopen).toHaveBeenCalledWith(true);
+  });
+
+  it("ignores the shortcut while the app is quitting", () => {
+    const reopen = vi.fn();
+    registerDesktopTrayQuickAsk(reopen)();
+    desktop.quitting = true;
+
+    pressShortcut();
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it("unregisters the shortcut and destroys the tray on quit", () => {
+    registerDesktopTrayQuickAsk(vi.fn())();
+
+    const [event, cleanup] = native.onQuit.mock.calls[0]!;
+    expect(event).toBe("will-quit");
+    cleanup();
+    expect(native.unregister).toHaveBeenCalledWith("CommandOrControl+Shift+Space");
+    expect(native.tray.destroy).toHaveBeenCalledOnce();
   });
 });

@@ -61,7 +61,6 @@ import {
   registerSetupIpc,
   showSetupWindow,
 } from "./setup/setup-window.js";
-import { createBadgeHandler } from "./system/badge.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import {
   configureDesktopMonitoring,
@@ -72,7 +71,7 @@ import {
   reportDesktopError,
 } from "./system/monitoring.js";
 import { createSystemSpeech } from "./system/system-speech.js";
-import { focusDesktopComposer, startDesktopTrayQuickAsk } from "./system/tray-quick-ask.js";
+import { focusDesktopComposer, registerDesktopTrayQuickAsk } from "./system/tray-quick-ask.js";
 import {
   confirmRemoteComputerAccess,
   createComputerAccessHandler,
@@ -870,8 +869,7 @@ app.whenReady().then(async () => {
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
   );
-  const trayQuickAsk = startDesktopTrayQuickAsk((focusComposer) => reopenAppWindow(focusComposer));
-  handleIpc("desktop.badge.set", createBadgeHandler(trayQuickAsk.setBadgeCount));
+  const startTray = registerDesktopTrayQuickAsk(reopenAppWindow);
   if (process.platform === "darwin") {
     // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
     const helper = app.isPackaged
@@ -964,6 +962,7 @@ app.whenReady().then(async () => {
     await openInitialServer(target.url);
   }
   deepLinks?.finishStartup();
+  startTray();
 });
 app.on("window-all-closed", () => {
   // A hidden session probe (defaultSessionHasOriginData) can be the only window
