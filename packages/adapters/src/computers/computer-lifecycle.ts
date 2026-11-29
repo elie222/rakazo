@@ -348,7 +348,14 @@ export async function provisionComputer(
 
   // A computer that bills starts only while its organization has allowance left this period.
   const startKind = (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? existing.kind;
-  if (await sandboxAllowanceUsedUp(deps, { spaceId: existing.spaceId, kind: startKind }))
+  const ownConnection = (await deps.sandbox.ownConnection?.(existing.homeKey)) ?? false;
+  if (
+    await sandboxAllowanceUsedUp(deps, {
+      spaceId: existing.spaceId,
+      kind: startKind,
+      ownConnection,
+    })
+  )
     throw new SandboxAllowanceUsedError();
 
   // If we first observe abandoned "booting", remember that stamp before waiting. A concurrent
@@ -575,6 +582,17 @@ export async function provisionComputer(
     };
     let ref = await provision();
     provisioned = ref;
+    // The account may have disconnected its own connection since the allowance check above.
+    if (
+      ownConnection &&
+      ref.ownConnection !== true &&
+      (await sandboxAllowanceUsedUp(deps, {
+        spaceId: existing.spaceId,
+        kind: ref.kind,
+        ownConnection: false,
+      }))
+    )
+      throw new SandboxAllowanceUsedError();
     await markReplacement(ref);
     let replacement: boolean;
     try {
@@ -646,6 +664,7 @@ export async function provisionComputer(
           state: "running",
           providerRef: ref.providerRef,
           kind: ref.kind,
+          ownConnection: ref.ownConnection === true,
           restorePending: false,
           runningSince,
           ...sizing,
@@ -679,7 +698,13 @@ export async function provisionComputer(
     // or lost at the provider without us.
     await recordComputerRunStart(
       deps.prisma,
-      { ...existing, ...sizing, kind: ref.kind, providerRef: ref.providerRef },
+      {
+        ...existing,
+        ...sizing,
+        kind: ref.kind,
+        providerRef: ref.providerRef,
+        ownConnection: ref.ownConnection === true,
+      },
       runningSince,
       existing.state === "running" ? "gone" : "reconciled",
     );
@@ -729,6 +754,7 @@ export async function provisionComputer(
               ? {
                   providerRef: kept.providerRef,
                   kind: kept.kind,
+                  ownConnection: kept.ownConnection === true,
                   restorePending: replaces(kept),
                 }
               : {}),

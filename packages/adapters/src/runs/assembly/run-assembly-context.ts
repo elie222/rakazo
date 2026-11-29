@@ -471,7 +471,10 @@ export async function buildTurnPrompt(
       ? undefined
       : await loadBotGroupDirectory(deps.prisma, run, redact);
   const botDirectory =
-    [renderBotDirectory(parts.tools.teammates, redact), groupDirectory]
+    [
+      renderBotDirectory(parts.tools.teammates, parts.tools.strategicBuiltins, redact),
+      groupDirectory,
+    ]
       .filter(Boolean)
       .join("\n\n") || undefined;
   return {

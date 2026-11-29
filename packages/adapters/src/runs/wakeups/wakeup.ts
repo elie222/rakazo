@@ -21,7 +21,7 @@ import { recordHistoryCompactAttemptsExhausted } from "../../runtime/context/his
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
 import { dispatchJob } from "./in-memory-job-queue.js";
 import { INTERACTIVE_RUN_TASK, recordJobGaveUp } from "./job-give-up.js";
-import { PENDING_UNTIL_SQL, RELEASE_FOLLOWERS_SQL } from "./named-queue-order.js";
+import { LOCK_QUEUE_SQL, PENDING_UNTIL_SQL, RELEASE_FOLLOWERS_SQL } from "./named-queue-order.js";
 
 export { InMemoryJobQueue } from "./in-memory-job-queue.js";
 export {
@@ -175,7 +175,12 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
     });
   }
 
+  async lockQueueIn(tx: JobTransaction, queueName: string): Promise<void> {
+    await tx.$executeRawUnsafe(LOCK_QUEUE_SQL, `job-queue-order:${queueName}`);
+  }
+
   async releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string) {
+    await this.lockQueueIn(tx, queueName);
     await tx.$executeRawUnsafe(RELEASE_FOLLOWERS_SQL, queueName, exceptKey ?? null);
   }
 

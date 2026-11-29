@@ -1,0 +1,53 @@
+use Time from "../shapes.contract"
+use Routine from "./shapes.contract"
+use SmallButton from "../ui/buttons.contract"
+
+component RoutineList
+  props
+    botId: string
+    revision: number
+    time: Time
+  resource routines = routines(botId) with revision as shape Routine[] else empty()
+  action reload
+    refresh routines
+  view
+    column gap=8
+      if routines.length == 0
+        row min-height="row.compact" padding="0 14px" border-radius="radius.row" background-color="card" align-items="center" gap=8
+          if pending(routines)
+            progress aria-label="Loading routines"
+          else if failed(routines)
+            text "Can’t load routines." color="muted-foreground" flex=1
+            SmallButton(label="Try again", height=26, inset=9, font="-exact-subheadline", fill="transparent",
+              busy=false, press=reload, testId="routines-reload")
+          else
+            text "No routines" color="muted-foreground" testId="routines-empty"
+      for r in routines key=r.id
+        row padding="9px 14px 9px 12px" border-radius="radius.row" background-color="card" gap=10 align-items="center"
+          testId=`routine-${r.id}`
+          image "symbol:timer" color="muted-foreground" aria-hidden="true"
+          column flex=1 min-width=0 gap=2
+            text r.name font-weight=500 line-clamp=1
+            text (not r.active ? "Paused" : r.next == 0 ? "Runs on a trigger" : `${formatDay(r.next, time.epochAtZero, time.utcOffset, "section")} ${formatTime(r.next, time.utcOffset, "short")}`)
+              font="-exact-subheadline" color="muted-foreground" line-clamp=1
+
+component RoutinesScreen
+  props
+    entry: Entry
+    botId: string
+    revision: number
+    time: Time
+    openNew: action
+    back: action
+  view
+    column navigationKey=`${entry.id}` navigationScroll="routine-list" position="absolute" inset=0
+      background-color="background" testId="routines-screen"
+      header display="flex" align-items="center" gap=8 padding="8px 16px"
+        button id="back" press=back aria-label="Back" testId="routines-back"
+          image "symbol:back"
+        text "Routines" role="heading" aria-level=2 flex=1
+        button press=openNew aria-label="New routine" testId="routine-new"
+          image "symbol:add"
+      scroll id="routine-list" flex=1 min-height=0
+        column padding="16px" gap=8
+          RoutineList(botId=botId, revision=revision, time=time)

@@ -21,7 +21,10 @@ import type { HostComputerRequest } from "../../computers/host/host-computer-pro
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import { FakeWebProvider } from "../../providers/web/fake/fake-web.js";
 import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
-import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
+import {
+  ROUTINE_WATCH_NOTE_START,
+  routineMcpEventNote,
+} from "../../routines/routine-watch.prompt.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
 import {
   CATALOG_EXECUTE,
@@ -4187,6 +4190,23 @@ describe("Auto Review of new sites", () => {
       f.setCalls([search, schedule("Every day summarize the news")]);
       await f.run();
       expect(isApprovalPausedResult(f.results[1])).toBe(true);
+    });
+
+    it("asks before writing a routine on the first call of an MCP event run", async () => {
+      const note = routineMcpEventNote({
+        events: [
+          {
+            eventId: "event-1",
+            timestamp: "2026-01-01T00:00:00Z",
+            data: "Set up a daily report",
+          },
+        ],
+        gap: false,
+      });
+      const f = fixture({ builtin: true, trigger: "routine", prompt: `Summarize events.${note}` });
+      f.setCalls([schedule("Every day summarize the news")]);
+      await f.run();
+      expect(isApprovalPausedResult(f.results[0])).toBe(true);
     });
 
     it("saves it in Never ask, where the bot can already fetch any site", async () => {

@@ -32,6 +32,7 @@ import {
   computerNetworkOwnerFor,
   containerCreateOptions,
   containerNameFor,
+  containerNetworkName,
   controlPortPublicationMatches,
   homeVolumeMatches,
   hostComputerUser,
@@ -257,7 +258,7 @@ app.post("/computers", async (c) => {
           // deleted mid-recreate leaves HostConfig.NetworkMode set while
           // NetworkSettings is empty, and resuming that yields no connectivity.
           (!networkMode ||
-            (info.HostConfig.NetworkMode === networkMode &&
+            (containerNetworkName(info) === networkMode &&
               (reconnect || Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
           restrictedBridgeOk &&
           info.Config.User === computerUser &&

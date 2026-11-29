@@ -78,7 +78,13 @@ export function ComputerProviderSettings({
         onProviderChange?.(next.provider === "default" ? next.defaultProvider : next.provider);
     },
   });
-  const pending = save.pending;
+  const signIn = useSave({
+    save: (provider: string, client) => client.computerProvider.account.signIn.begin({ provider }),
+    // The provider sends the browser back to the callback page, which finishes the connection.
+    onSaved: ({ url }) => window.location.assign(url),
+    closesScreen: true,
+  });
+  const pending = save.pending || signIn.pending;
 
   useEffect(() => {
     let alive = true;
@@ -111,6 +117,9 @@ export function ComputerProviderSettings({
   };
   const descriptor = settings.providers.find((provider) => provider.id === draft.provider);
   if (settings.providers.length === 0) return null;
+  // A provider the account signs in to takes no keys here; signing in saves it.
+  const signsIn = scope === "account" && descriptor?.capabilities.signIn;
+  const signedIn = draft.provider === settings.provider ? settings.signedIn : null;
   return (
     <>
       <form
@@ -145,55 +154,81 @@ export function ComputerProviderSettings({
               ]}
             />
           </Field>
-          {descriptor?.fields.map((field) => {
-            const saved =
-              draft.provider === settings.provider &&
-              settings.savedSecrets[field.key] &&
-              !descriptor.fields.some(
-                (candidate) =>
-                  candidate.kind === "url" &&
-                  draft.values[candidate.key] !== settings.values[candidate.key],
-              );
-            const change = (value: string) =>
-              set({ values: { ...draft.values, [field.key]: value } });
-            return field.kind === "select" ? (
-              <Field key={field.key}>
-                <FieldLabel htmlFor={`${selectId}-${field.key}`}>{fieldLabel(field)}</FieldLabel>
-                <OptionSelect
-                  id={`${selectId}-${field.key}`}
-                  value={draft.values[field.key] || (field.required ? null : "")}
-                  onValueChange={change}
-                  required={field.required}
-                  className="w-fit"
-                  options={[
-                    ...(field.required ? [] : [{ value: "", label: t`Default` }]),
-                    ...(field.options ?? []),
-                  ]}
-                />
-              </Field>
-            ) : (
-              <TextField
-                key={field.key}
-                label={fieldLabel(field)}
-                value={draft.values[field.key] ?? ""}
-                onChange={change}
-                required={field.required && !saved}
-                secret={field.kind === "secret"}
-                type={field.kind === "url" ? "url" : "text"}
-                placeholder={saved ? t`Saved` : undefined}
-              />
-            );
-          })}
+          {signsIn
+            ? null
+            : descriptor?.fields.map((field) => {
+                const saved =
+                  draft.provider === settings.provider &&
+                  settings.savedSecrets[field.key] &&
+                  !descriptor.fields.some(
+                    (candidate) =>
+                      candidate.kind === "url" &&
+                      draft.values[candidate.key] !== settings.values[candidate.key],
+                  );
+                const change = (value: string) =>
+                  set({ values: { ...draft.values, [field.key]: value } });
+                return field.kind === "select" ? (
+                  <Field key={field.key}>
+                    <FieldLabel htmlFor={`${selectId}-${field.key}`}>
+                      {fieldLabel(field)}
+                    </FieldLabel>
+                    <OptionSelect
+                      id={`${selectId}-${field.key}`}
+                      value={draft.values[field.key] || (field.required ? null : "")}
+                      onValueChange={change}
+                      required={field.required}
+                      className="w-fit"
+                      options={[
+                        ...(field.required ? [] : [{ value: "", label: t`Default` }]),
+                        ...(field.options ?? []),
+                      ]}
+                    />
+                  </Field>
+                ) : (
+                  <TextField
+                    key={field.key}
+                    label={fieldLabel(field)}
+                    value={draft.values[field.key] ?? ""}
+                    onChange={change}
+                    required={field.required && !saved}
+                    secret={field.kind === "secret"}
+                    type={field.kind === "url" ? "url" : "text"}
+                    placeholder={saved ? t`Saved` : undefined}
+                  />
+                );
+              })}
         </fieldset>
         {save.error ? (
           <p role="alert" className="text-body-sm text-destructive">
             {errorText(save.error, t`Could not save computer settings`)}
           </p>
         ) : null}
+        {signIn.error ? (
+          <p role="alert" className="text-body-sm text-destructive">
+            {errorText(signIn.error, t`Could not start signing in`)}
+          </p>
+        ) : null}
         <div className="flex items-center gap-3">
-          <Button type="submit" size="sm" disabled={pending}>
-            <Trans>Save</Trans>
-          </Button>
+          {signsIn && descriptor ? (
+            signedIn === "active" ? null : (
+              <Button
+                type="button"
+                size="sm"
+                disabled={pending}
+                onClick={() => signIn.run(descriptor.id)}
+              >
+                {signedIn === "expired" ? (
+                  <Trans>Sign in to {descriptor.displayName} again</Trans>
+                ) : (
+                  <Trans>Sign in to {descriptor.displayName}</Trans>
+                )}
+              </Button>
+            )
+          ) : (
+            <Button type="submit" size="sm" disabled={pending}>
+              <Trans>Save</Trans>
+            </Button>
+          )}
           {saved ? <SuccessPop label={t`Saved`} /> : null}
         </div>
       </form>

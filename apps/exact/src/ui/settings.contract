@@ -1,0 +1,90 @@
+// Settings drawn as the product's cards: a heading over a bordered group of rows, each a label
+// with its control or value at the end. Every settings surface is built from these.
+
+// The scrolling body of a settings surface. `inset` is the side padding: 16 on a phone, 32 in a window.
+component SettingsPage
+  props
+    inset: number
+    testId: string
+  slot
+  view
+    scroll id=testId flex=1 min-height=0 testId=testId
+      column padding=`20px ${inset}px 32px` gap=24
+        children
+
+// A group of rows under its heading. `title` is "" for a group that needs none.
+component SettingsSection
+  props
+    title: string
+  slot
+  view
+    column gap=8
+      if title != ""
+        text title font-size="1rem" font-weight=500 color="foreground" margin="0 16px"
+      column border="1px solid border" border-radius="radius.card" background-color="dialog" overflow="hidden"
+        children
+
+// One row: its label at the start, what the caller indents under it at the end.
+// `first` is true for a group's first row, which draws no divider above it.
+component SettingsRow
+  props
+    label: string
+    first: bool
+  slot
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      row min-height="row.default" padding="8px 16px" gap=16 align-items="center" box-sizing="border-box"
+        text label flex-shrink=0
+        row flex=1 min-width=0 gap=8 align-items="center" justify-content="flex-end"
+          children
+
+// A row's read-only value.
+component SettingsValue
+  props
+    value: string
+    testId: string
+  view
+    text value color="muted-foreground" min-width=0 text-align="end" overflow-wrap="anywhere" testId=testId
+
+// A one-line field inside a row.
+component SettingsInput
+  props
+    value: string
+    label: string
+    limit: number
+    edit: action
+    submit: action
+    testId: string
+  view
+    input value=value input=edit submit=submit aria-label=label maxlength=limit autocapitalize="words"
+      autocorrect="off" flex=1 min-width=0 max-width="20rem" height="control.default" padding="0 10px" box-sizing="border-box"
+      border="1px solid input" border-radius="radius.control" background-color="background" color="foreground" testId=testId
+
+// A compact button. `kind` is "primary" (ink), "secondary" (outlined) or "destructive" (outlined, red).
+component SettingsButton
+  props
+    label: string
+    kind: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" height="control.default" padding="0 12px" border-radius="radius.control"
+      flex-shrink=0 display="flex" align-items="center" justify-content="center" box-sizing="border-box"
+      background-color=(kind == "primary" ? "primary" : "transparent")
+      border=(kind == "primary" ? "1px solid primary" : "1px solid border")
+      color=(kind == "primary" ? "primary-foreground" : kind == "destructive" ? "destructive" : "foreground")
+      opacity=(enabled ? 1 : 0.4) testId=testId
+      :active
+        opacity=0.7
+      text label font-weight=500
+
+// What a write was refused for, tucked under the group it belongs to.
+component SettingsError
+  props
+    message: string
+    testId: string
+  view
+    text message color="destructive" font="-exact-footnote" margin="-12px 16px 0" role="alert" testId=testId
