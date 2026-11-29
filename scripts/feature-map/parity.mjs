@@ -1,4 +1,4 @@
-// Where each client stands against the feature map: `node apps/exact/tools/parity.mjs` prints
+// Where each client stands against the feature map: `node scripts/feature-map/parity.mjs` prints
 // Exact's gaps, missing first. `--json` prints the map with the drift `pnpm checks` fails on.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { areas } from "./feature-map.mjs";
 
-const repo = new URL("../../../", import.meta.url);
+const repo = new URL("../../", import.meta.url);
 const read = (file) => readFileSync(new URL(file, repo), "utf8");
 const statuses = ["missing", "partial", "done", "n/a"];
 

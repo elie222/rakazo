@@ -2,7 +2,7 @@
   "name": "@rakazo/exact",
   "private": true,
   "scripts": {
-    "parity": "node tools/parity.mjs",
+    "parity": "node ../../scripts/feature-map/parity.mjs",
     "build:web": "bun exact.mjs web-build --out dist",
     "start": "bun exact.mjs serve dist",
     "shared": "bun tools/sync-shared.mjs && bun tools/link-packages.mjs",

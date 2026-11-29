@@ -59,7 +59,7 @@ To share more of core, export it from one of those entries, or add an entry to
 
 ## Where Exact stands
 
-`tools/feature-map.mjs` lists what a person can do in Rakazo, where web, mobile and Exact each have
+`scripts/feature-map/feature-map.mjs` lists what a person can do in Rakazo, where web, mobile and Exact each have
 it, and Exact's status. To print Exact's gaps, missing first, from the repository root:
 
 ```sh
