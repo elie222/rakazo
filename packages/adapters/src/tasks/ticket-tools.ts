@@ -102,11 +102,15 @@ function truncateDescription(value: string | null | undefined) {
  * metadata and full descriptions live in `ticket_get` so each page fits the
  * tool result limit.
  */
-function toTicketListItem(row: Parameters<typeof toTicketDto>[0], ticketPrefix: string) {
+function toTicketListItem(
+  row: Parameters<typeof toTicketDto>[0],
+  ticketPrefix: string,
+  useIdRef = false,
+) {
   const dto = toTicketDto(row, ticketPrefix);
   return {
     id: dto.id,
-    ref: dto.ref,
+    ref: useIdRef ? dto.id : dto.ref,
     title: truncateText(dto.title, TICKET_TITLE_MAX_LENGTH),
     description: truncateDescription(dto.description),
     status: dto.status,
@@ -160,19 +164,26 @@ export async function listBoardTickets(
   const tickets: ReturnType<typeof toTicketListItem>[] = [];
   let serializedTicketsLength = 0;
   let nextCursor: string | undefined;
+  let useIdRef = false;
   const pageLimit = Math.min(rows.length, LIST_TICKETS_LIMIT);
   for (let index = 0; index < pageLimit; index += 1) {
     const row = rows[index]!;
-    const item = toTicketListItem(row, board.ticketPrefix);
-    const length =
-      serializedTicketsLength + JSON.stringify(item).length + Number(tickets.length > 0);
+    let item = toTicketListItem(row, board.ticketPrefix, useIdRef);
+    let length = serializedTicketsLength + JSON.stringify(item).length + Number(tickets.length > 0);
     // Reserve space for nextCursor whenever another row remains after this one,
     // including when the result budget itself ends the page early.
     const cursorAfter = rows.length > index + 1 ? encodeTicketListCursor(row) : undefined;
     const envelopeLength = JSON.stringify(
       cursorAfter ? { tickets: [], nextCursor: cursorAfter } : { tickets: [] },
     ).length;
-    if (tickets.length > 0 && length + envelopeLength > TOOL_RESULT_TEXT_LIMIT) break;
+    if (length + envelopeLength > TOOL_RESULT_TEXT_LIMIT) {
+      if (tickets.length > 0) break;
+      // An imported board can store an unbounded ticketPrefix; fall back to id,
+      // which ticket_get accepts, so even the first row stays within the budget.
+      useIdRef = true;
+      item = { ...item, ref: item.id };
+      length = JSON.stringify(item).length;
+    }
     tickets.push(item);
     serializedTicketsLength = length;
     nextCursor = cursorAfter;

@@ -266,6 +266,37 @@ describe("ticket tools", () => {
     expect(result.tickets[0]?.title).toBe(`${"x".repeat(TICKET_TITLE_MAX_LENGTH - 2)}…`);
     expect(result.tickets).toHaveLength(2);
   });
+
+  it("falls back to ticket id as ref when an imported board prefix exceeds the tool result limit", async () => {
+    const oversizedBoard = board({ ticketPrefix: "A".repeat(TOOL_RESULT_TEXT_LIMIT) });
+    const rows = Array.from({ length: 52 }, (_, index) =>
+      ticket({
+        id: `t${String(index).padStart(2, "0")}`,
+        number: index + 1,
+        title: `Ticket ${index + 1}`,
+        createdAt: new Date(NOW.getTime() - index * 1000),
+      }),
+    );
+    const prisma = {
+      ...boardSpace(),
+      board: {
+        ...boardSpace().board,
+        findUnique: vi.fn(async () => oversizedBoard),
+      },
+      ticket: { findMany: vi.fn(async () => rows.slice(0, 51)) },
+    };
+
+    const result = (await listBoardTickets({ prisma } as never, { spaceId: "ws" })) as {
+      tickets: { id: string; ref: string }[];
+      nextCursor?: string;
+    };
+
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+    expect(result.tickets).toHaveLength(50);
+    expect(result.tickets[0]).toMatchObject({ id: "t00", ref: "t00" });
+    expect(result.tickets[49]).toMatchObject({ id: "t49", ref: "t49" });
+    expect(result.nextCursor).toEqual(expect.any(String));
+  });
 });
 
 function mutationDeps() {
