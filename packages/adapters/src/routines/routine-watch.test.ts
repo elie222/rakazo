@@ -275,6 +275,156 @@ describe("tickRoutineWatch", () => {
     );
   });
 
+  it("hands an MCP event check what a run of the routine hides", async () => {
+    const password = 'fake-"watch\npassword-1';
+    const token = "fake-watch-token-1";
+    const vault = fakeDatabase();
+    await vault.prisma.vaultCredential.create({
+      data: {
+        id: "site-login",
+        ...accountVault,
+        name: "site_login",
+        origin: "https://login.example.test",
+        auth: { type: "login" },
+        ciphertext: "cipher-login",
+      },
+    });
+    await vault.prisma.vaultCredential.create({
+      data: {
+        id: "cli-token",
+        ...accountVault,
+        name: "cli_token",
+        origin: "",
+        auth: { type: "command" },
+        ciphertext: "cipher-token",
+      },
+    });
+    const { deps, routine } = setup(
+      {},
+      { kind: "mcp", mcpEvent: { serverId: "server-1", name: "report.ready" } },
+    );
+    Object.assign(deps, {
+      secrets: ["fake-deployment-key"],
+      secretStore: {
+        async load(ciphertext: string) {
+          if (ciphertext === "cipher-token") return token;
+          return encodeLoginSecret({
+            fields: [
+              { label: "Username", value: "watcher@example.test", hidden: false },
+              { label: "Password", value: password, hidden: true },
+            ],
+          });
+        },
+      },
+    });
+    Object.assign(deps.prisma, {
+      vaultCredential: vault.prisma.vaultCredential,
+      spaceSettingOverride: vault.prisma.spaceSettingOverride,
+    });
+    const hidden: Array<readonly string[]> = [];
+    const batch = {
+      revision: 1,
+      cursor: "next",
+      truncated: false,
+      nextPollMs: 0,
+      events: [{ eventId: "event-1", timestamp: scheduledAt.toISOString(), data: "{}" }],
+    };
+    deps.mcpEvents = {
+      poll: async (
+        _routine: unknown,
+        _event: unknown,
+        _previous: unknown,
+        redactions: () => Promise<readonly string[]>,
+      ) => {
+        // Read as the client does, once an event brings data to hide them in.
+        hidden.push(await redactions());
+        return batch;
+      },
+      stillAuthorized: async () => true,
+    };
+
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+
+    expect(tick).toMatchObject({ run: true });
+    expect(hidden).toEqual([expect.arrayContaining(["fake-deployment-key", password, token])]);
+  });
+
+  it("defers an MCP event check, not pauses it, while the key manager is down", async () => {
+    const vault = fakeDatabase();
+    await vault.prisma.vaultCredential.create({
+      data: {
+        id: "gh-token",
+        ...accountVault,
+        name: "gh_token",
+        origin: "",
+        auth: { type: "command" },
+        ciphertext: "rkz1:vault-key:sealed",
+      },
+    });
+    const { deps, routine, updateMany, messages } = setup(
+      {},
+      { kind: "mcp", mcpEvent: { serverId: "server-1", name: "report.ready" } },
+    );
+    Object.assign(deps, { secretStore: { load: async () => "unused" } });
+    // The variable is under a vault key the key manager can't unwrap right now.
+    const outage = () => Promise.reject(new Error("fake key manager outage"));
+    Object.assign(deps.prisma, {
+      vaultCredential: vault.prisma.vaultCredential,
+      spaceSettingOverride: vault.prisma.spaceSettingOverride,
+      $contentEncryption: () => ({ ring: { byId: outage, all: outage } }),
+      spaceKey: { findUnique: async () => ({ id: "key" }) },
+    });
+    const poll = vi.fn(
+      async (
+        _routine: unknown,
+        _event: unknown,
+        _previous: unknown,
+        redactions = async () => [],
+      ) => {
+        await redactions();
+        return {
+          revision: 1,
+          cursor: "next",
+          truncated: false,
+          nextPollMs: 0,
+          events: [{ eventId: "event-1", timestamp: scheduledAt.toISOString(), data: "{}" }],
+        };
+      },
+    );
+    deps.mcpEvents = { poll, stillAuthorized: async () => true };
+    const warn = vi.spyOn(Logging.getLogger(), "warn");
+    try {
+      expect(await tickRoutineWatch(deps, routine, target, scheduledAt)).toEqual({ run: false });
+      // Deferred for the outage itself, not for some other error on the way.
+      expect(warn).toHaveBeenCalledWith("routine.watch_deferred", {
+        "routine.id": "routine-1",
+        error: expect.any(Error),
+      });
+      expect(Logging.serializeError(warn.mock.calls[0]![1]!.error)).toMatchObject({
+        name: "VaultKeyUnavailableError",
+        cause: { name: "Error", message: "fake key manager outage" },
+      });
+    } finally {
+      warn.mockRestore();
+    }
+    // Recorded as a failed check, so the next one can tell. Said in the log only, not in the chat.
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: "routine-1", userId: "user-1", active: true, nextRunAt: scheduledAt },
+      data: {
+        nextRunAt: expect.any(Date),
+        watchState: {
+          checkedAt: expect.any(String),
+          outcome: "failed",
+          retrying: true,
+          fingerprint: null,
+          detail: "A vault key could not be loaded from the key manager",
+        },
+      },
+    });
+    expect(deps.jobs.enqueue).toHaveBeenCalled();
+    expect(messages).toEqual([]);
+  });
+
   it("ends a routine whose quiet check leaves no check before its end", async () => {
     const { deps, routine, updateMany } = setup({ data: { items: [] } });
     const deleteMany = vi.fn(async () => ({ count: 1 }));

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { McpRoutineEvent, StoredRoutineWatchState } from "@rakazo/contracts";
 import { StoredRoutineWatchStateSchema } from "@rakazo/contracts";
 import { readJsonColumn } from "@rakazo/db";
-import type { McpEventClient } from "../mcp/events/event-client.js";
+import type { McpEventClient, McpEventRedactions } from "../mcp/events/event-client.js";
 import { isMcpEventRetryable, McpEventRequestError } from "../mcp/events/event-client.js";
 import type { RoutineWatchTarget } from "./routine-watch.js";
 import { RoutineWatchError, RoutineWatchRetry } from "./routine-watch-errors.js";
@@ -14,11 +14,16 @@ export async function checkRoutineMcpWatch(
   routine: RoutineWatchTarget,
   event: McpRoutineEvent | undefined,
   now: Date,
+  redactions: McpEventRedactions = async () => [],
 ) {
   if (!client || !event) throw new RoutineWatchError("MCP events are unavailable.");
   const previous = storedMcpWatchState(routine);
   try {
-    return mcpWatchOutcome(await client.poll(routine, event, previous?.mcp), previous, now);
+    return mcpWatchOutcome(
+      await client.poll(routine, event, previous?.mcp, redactions),
+      previous,
+      now,
+    );
   } catch (error) {
     if (isMcpEventRetryable(error)) {
       throw new RoutineWatchRetry(

@@ -3,6 +3,8 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { mcpWatchOutcome } from "../../routines/routine-mcp-watch.js";
+import { routineMcpEventNote } from "../../routines/routine-watch.prompt.js";
 import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
 import { StoredMcpOAuthProvider } from "../mcp-oauth.js";
 import { isMcpEventRetryable, McpEventClient } from "./event-client.js";
@@ -141,6 +143,62 @@ describe("MCP Events over Streamable HTTP", () => {
     ).resolves.toMatchObject({
       events: [{ eventId: "event-1", data: '{"status":"passed","echoed":"[redacted]"}' }],
     });
+  });
+
+  it("hides the routine's other values in event payloads, read only when an event brings data", async () => {
+    const token = 'quoted"cred\nential-0123456789';
+    const empty = {
+      resultType: "complete",
+      events: [],
+      cursor: "next",
+      hasMore: false,
+    };
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { token, user: "dana" } }],
+        hasMore: false,
+      }),
+      discover(),
+      listEvent(),
+      success(empty),
+    ]);
+    const redactions = vi.fn(async () => [token]);
+
+    await expect(client.poll(scope, selection, undefined, redactions)).resolves.toMatchObject({
+      events: [{ data: '{"token":"[redacted]","user":"dana"}' }],
+    });
+    expect(redactions).toHaveBeenCalledOnce();
+
+    await client.poll(scope, selection, { revision: 3, cursor: "current" }, redactions);
+    expect(redactions).toHaveBeenCalledOnce();
+  });
+
+  it("hides a value before the routine's note can cut through it", async () => {
+    const token = 'quoted"cred\nential-0123456789';
+    // Serialized, the value begins before the note's 2,000-character cut and ends after it.
+    const data = { pad: "x".repeat(1_975), token, tail: "y".repeat(100) };
+    const serialized = JSON.stringify(data);
+    expect(serialized.indexOf("quoted")).toBeLessThan(2_000);
+    expect(serialized.indexOf("ential")).toBeGreaterThan(2_000);
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({ resultType: "complete", events: [{ ...occurrence, data }], hasMore: false }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => [token]);
+    const { batch } = mcpWatchOutcome(poll, null, new Date(occurrence.timestamp));
+    if (!batch) throw new Error("expected a batch");
+    const note = routineMcpEventNote(batch);
+
+    // Still cut at the same place, with the rest of the payload up to it kept.
+    expect(note).toContain('"payloadTruncated":true');
+    expect(note).toContain("x".repeat(1_975));
+    expect(note).not.toContain("quoted");
+    expect(note).not.toContain("ential");
   });
 
   it("removes short custom header credentials from event payloads", async () => {

@@ -47,6 +47,7 @@ import { connectedContext, selectRunConnections } from "../integrations/connecti
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
+  loadCommandVariables,
   loadLoginPasswordRedactions,
   shellCommandEnvironment,
   VaultKeyUnavailableError,
@@ -120,6 +121,8 @@ export type RoutineWatchDeps = {
   commandRefusal?: (command: string) => string | undefined;
   /** Decrypts Vault credentials. Absent, a command watch runs without them. */
   secretStore?: SecretStore;
+  /** Deployment values every run hides. */
+  secrets?: readonly string[];
   paymentWallet?: PaymentWalletProvider | null;
   /** HTTP transport and DNS boundary; destination checks and limits always stay enabled. */
   http?: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname">;
@@ -197,7 +200,9 @@ export async function checkRoutineWatch(
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
   if (watch.kind === "mcp")
-    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now);
+    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, () =>
+      routineRunRedactions(deps, routine),
+    );
   const previous = parseRoutineWatchState(routine.watchState);
   const reading =
     watch.kind === "http"
@@ -206,6 +211,22 @@ export async function checkRoutineWatch(
         ? await readTool(deps, routine, watch, now)
         : await readComputer(deps, routine, watch);
   return compareReading(previous, reading, now);
+}
+
+/** What a run of this routine hides, so an event's fields are redacted before they are cut. */
+async function routineRunRedactions(
+  deps: RoutineWatchDeps,
+  routine: RoutineWatchTarget,
+): Promise<string[]> {
+  const { prisma, secretStore } = deps;
+  const hidden = [...(deps.secrets ?? [])];
+  if (!secretStore) return hidden;
+  const [variables, logins, purchases] = await Promise.all([
+    loadCommandVariables(prisma, secretStore, routine),
+    loadLoginPasswordRedactions(prisma, secretStore, routine),
+    deps.paymentWallet ? loadPurchaseRedactions({ prisma, secretStore }, routine) : [],
+  ]);
+  return [...hidden, ...variables.redactions, ...logins, ...purchases];
 }
 
 /** A structured public GET, never a shell command or an authenticated server session. */
@@ -675,6 +696,7 @@ export async function tickRoutineWatch(
       watch?.kind === "mcp" &&
       !(error instanceof RoutineWatchError) &&
       !(error instanceof RoutineWatchRetry) &&
+      !(error instanceof VaultKeyUnavailableError) &&
       !corruptState
     )
       throw error;
@@ -717,7 +739,12 @@ export async function tickRoutineWatch(
       });
       if (deferred.count === 1) {
         await deps.jobs.enqueue(routineWakeupJob(routine.id, retryAt));
-        if (remoteCheck && previous?.retrying !== true) {
+        // A key outage is on this side, so it is recorded and said in the log, not in the chat.
+        if (
+          remoteCheck &&
+          previous?.retrying !== true &&
+          !(error instanceof VaultKeyUnavailableError)
+        ) {
           const label = watch.kind === "http" ? "HTTPS" : "MCP event";
           await postRoutineWatchMessage(deps, {
             spaceId: routine.spaceId,

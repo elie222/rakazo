@@ -46,6 +46,8 @@ type Scope = { spaceId: string; userId: string; botId: string };
 type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer">;
 type EventType = z.infer<typeof eventList>["events"][number];
 type EventState = { revision: number; cursor: string | null };
+/** Values beside the connection's own to keep out of event payloads. Read only when an event brings data. */
+export type McpEventRedactions = () => Promise<readonly string[]>;
 const TIMEOUT_MS = 20_000;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_REPLAY_AGE_MS = 2 * DAY_MS;
@@ -166,7 +168,12 @@ export class McpEventClient {
     await this.poll(scope, event);
   }
 
-  async poll(scope: Scope, event: McpRoutineEvent, previous?: EventState) {
+  async poll(
+    scope: Scope,
+    event: McpRoutineEvent,
+    previous?: EventState,
+    redactions: McpEventRedactions = async () => [],
+  ) {
     const server = await this.requireServer(scope, event.serverId);
     const cursor = previous?.revision === server.revision ? previous.cursor : null;
     return this.withProtocol(server, scope, async (client, secrets) => {
@@ -189,6 +196,11 @@ export class McpEventClient {
       }
       const result = parsed.data;
       const credentialValues = secrets();
+      // Hidden on the event's own fields, before it is serialized and later cut: a value would
+      // otherwise read only in its escaped form, and the cut could split it.
+      const hidden = result.events.length
+        ? [...credentialValues, ...(await redactions())]
+        : credentialValues;
       return {
         revision: server.revision,
         cursor: result.cursor ?? null,
@@ -198,7 +210,7 @@ export class McpEventClient {
           eventId,
           timestamp,
           // Keep opaque ids and cursors intact internally. Only redacted data enters the task.
-          data: JSON.stringify(redactConnectorPayload(data, credentialValues)),
+          data: JSON.stringify(redactConnectorPayload(data, hidden)),
         })),
       };
     });

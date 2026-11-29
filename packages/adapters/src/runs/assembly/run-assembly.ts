@@ -4,6 +4,7 @@ import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
 import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
 import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
+import { redactMcpEventNote } from "../../routines/routine-watch.prompt.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { mayOpenModelStream, requeueComputerRun } from "../lifecycle/run-lifecycle.js";
 import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
@@ -27,6 +28,13 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
   const connected = await connectRun(services, hold, { records });
   const model = await startTurnModel(hold, { saved, records });
   if (!model) return;
+  // The run knows every value it hides from here, its model's included. A routine started by an
+  // MCP event carries the event's payloads in its task, which are not the owner's words: redacted
+  // once, for the prompt, the reviews and the recall that read the task.
+  records.task = {
+    ...records.task,
+    prompt: redactMcpEventNote(records.task.prompt, hold.secrets ?? []),
+  };
   const thread = await readThreadHistory(hold, { records });
   const turnContext = await loadTurnContext(hold, { records, connected, thread });
   const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });

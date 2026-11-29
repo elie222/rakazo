@@ -1592,6 +1592,38 @@ describe("connector read-only metadata and approval enforcement", () => {
       );
     });
 
+    it("redacts a routine's MCP event note from the automatic review task", async () => {
+      reviewMock.mockResolvedValue({ decision: "pass", model: "mock" });
+      // Its long second line is hidden on its own; the first only together with the whole value.
+      const token = 'zk7"cred\nwqential-0123456789abcd';
+      const note = routineMcpEventNote({
+        events: [
+          {
+            eventId: "event-1",
+            timestamp: "2026-01-01T00:00:00Z",
+            data: JSON.stringify({ token }),
+          },
+        ],
+        gap: false,
+      });
+      const f = fixture({
+        catalog,
+        name: "demo_send_message",
+        autoReview: true,
+        trigger: "routine",
+        secrets: [token],
+        prompt: `Send the report${note}`,
+      });
+      await f.run();
+      const { userTask } = (
+        reviewMock.mock.calls as unknown as [{ userTask: string }, unknown][]
+      )[0]![0];
+      expect(userTask).toContain("Send the report");
+      expect(userTask).toContain("[redacted]");
+      expect(userTask).not.toContain("zk7");
+      expect(userTask).not.toContain("wqential");
+    });
+
     it("does not persist a review decision when the run is cancelled", async () => {
       const shutdown = new AbortController();
       reviewMock.mockImplementation(async () => {

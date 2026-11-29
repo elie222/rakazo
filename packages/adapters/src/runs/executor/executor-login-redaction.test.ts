@@ -3,6 +3,10 @@ import { encodeLoginSecret } from "@rakazo/contracts";
 import { installAuditEventStore } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
+import {
+  ROUTINE_MCP_EVENT_NOTE_START,
+  routineMcpEventNote,
+} from "../../routines/routine-watch.prompt.js";
 import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
 import { fakeAuditLog, fakeDatabase } from "../../secrets/bot-secrets.test-support.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
@@ -57,6 +61,7 @@ async function runAfterFill(
     replyQuote?: string;
     earlierHistoryReplyQuote?: string;
     sharedSpaceMemberName?: string;
+    taskPrompt?: string;
   } = {},
 ) {
   const run = {
@@ -372,7 +377,12 @@ async function runAfterFill(
       findUnique: vi.fn(async () => null),
       count: vi.fn(async () => 0),
     },
-    task: { findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Check the site" })) },
+    task: {
+      findUniqueOrThrow: vi.fn(async () => ({
+        id: run.taskId,
+        prompt: options.taskPrompt ?? "Check the site",
+      })),
+    },
     computer: {
       updateMany: vi.fn(async () => ({ count: 1 })),
       findUnique: vi.fn(async () => null),
@@ -635,6 +645,50 @@ describe("saved logins in a later run", () => {
     expect(published).toContain("The page still shows [redacted].");
     expect(published).not.toContain(PASSWORD);
     expect(loginLoads).toBe(1);
+  });
+
+  it("hides saved values from the MCP event note of the run's prompt", async () => {
+    // A quote and a line break, which the note's JSON escapes.
+    const token = 'zk7"cred\nwqential-0123456789abcd';
+    const escaped = JSON.stringify(token).slice(1, -1);
+    const cut = JSON.stringify({ note: `Signed in as ${USERNAME}`, pad: "x".repeat(40) });
+    const note = routineMcpEventNote({
+      events: [
+        {
+          eventId: "event-1",
+          timestamp: "2026-11-29T09:00:00Z",
+          data: JSON.stringify({ status: "passed", password: PASSWORD, token }),
+        },
+        // A payload the note cut short, with both values whole inside what was kept.
+        {
+          eventId: "event-2",
+          timestamp: "2026-11-29T09:00:01Z",
+          data: `${cut.slice(0, -1)}, "password":"${PASSWORD}","token":"${escaped}"`,
+        },
+      ],
+      gap: false,
+    });
+    const { capturedRequest } = await runAfterFill([], {
+      taskPrompt: `Check the site${note}`,
+      extraCommandSecret: token,
+    });
+
+    // The routine's own words stay as written; the note after them is redacted, both of the
+    // token's lines included.
+    const prompt = capturedRequest?.prompt ?? "";
+    expect(prompt).toContain(`Check the site${ROUTINE_MCP_EVENT_NOTE_START}`);
+    expect(prompt).toContain("Signed in as fake-user@example.test");
+    expect(prompt.match(/\[redacted\]/g)).toHaveLength(4);
+    for (const leaked of [
+      PASSWORD,
+      "zk7",
+      "wqential",
+      "0123456789abcd",
+      escaped,
+      JSON.stringify(escaped).slice(1, -1),
+    ]) {
+      expect(prompt).not.toContain(leaked);
+    }
   });
 
   it("decrypts no login for a bot without one", async () => {
