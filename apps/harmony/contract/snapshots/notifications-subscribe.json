@@ -6,6 +6,7 @@
         "alert",
         "roster",
         "computerUpdates",
+        "capabilities",
         "deploymentModel",
         "runs",
         "routines",
@@ -15,6 +16,7 @@
         "pages",
         "nativeCalendar",
         "preferences",
+        "integrations",
         "organizations",
         "heartbeat"
       ],

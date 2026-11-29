@@ -1,6 +1,7 @@
 {
   "enum": [
     "computerUpdates",
+    "capabilities",
     "deploymentModel",
     "runs",
     "routines",
@@ -9,7 +10,8 @@
     "meetingCalendar",
     "pages",
     "nativeCalendar",
-    "preferences"
+    "preferences",
+    "integrations"
   ],
   "type": "string"
 }
