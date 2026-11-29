@@ -68,11 +68,13 @@ export function createBoatClient(
 ): BoatSandboxSdk {
   const gate = new BoatRequestGate();
   const { apiKey } = config;
-  let sent = typeof apiKey === "string" ? apiKey : "";
+  // A request still in flight may have sent the token before the latest refresh.
+  let sent = typeof apiKey === "string" ? [apiKey] : [];
   const token = async () => {
     if (typeof apiKey === "string") return apiKey;
-    sent = await apiKey();
-    return sent;
+    const current = await apiKey();
+    if (!sent.includes(current)) sent = [current, ...sent].slice(0, 3);
+    return current;
   };
   return boatClient(
     api ?? createBoatSdk({ ...config, token, secret: () => sent }, gate),
@@ -190,7 +192,7 @@ function boatClient(
 }
 
 function createBoatSdk(
-  config: { token: () => Promise<string>; secret: () => string; apiUrl?: string },
+  config: { token: () => Promise<string>; secret: () => string[]; apiUrl?: string },
   gate: BoatRequestGate,
 ): BoatSandboxSdk {
   const apiUrl = (config.apiUrl ?? BOAT_API_BASE).replace(/\/$/, "");

@@ -241,8 +241,8 @@ function billingRequired(error: unknown): error is BoatApiError {
   return error instanceof BoatApiError && error.response.status === 402;
 }
 
-/** The key, or a reader of the token last sent, so Boat's error text never echoes it. */
-export type BoatSecret = string | (() => string);
+/** The key, or a reader of the tokens recently sent, so Boat's error text never echoes one. */
+export type BoatSecret = string | (() => string[]);
 
 export async function boatResponseError(
   response: Response,
@@ -250,8 +250,7 @@ export async function boatResponseError(
   signal?: AbortSignal,
 ): Promise<BoatApiError> {
   const body = await readErrorBody(response, signal);
-  const secret = typeof apiKey === "string" ? apiKey : apiKey();
-  const secrets = secret ? [secret] : [];
+  const secrets = (typeof apiKey === "string" ? [apiKey] : apiKey()).filter(Boolean);
   const code = safeIdentifier(body?.code);
   const requestId = safeIdentifier(body?.requestId);
   const prefix = `Boat API request failed (HTTP ${response.status}${code ? `, ${code}` : ""})`;

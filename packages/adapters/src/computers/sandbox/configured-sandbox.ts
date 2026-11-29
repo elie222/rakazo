@@ -382,7 +382,7 @@ export class ConfiguredSandbox implements SandboxProvider {
   private async onOwnConnection(
     computer: Pick<ComputerRef, "kind" | "botId" | "providerRef">,
   ): Promise<boolean | undefined> {
-    const key = `${computer.kind}:${computer.providerRef}`;
+    const key = `${computer.botId}:${computer.kind}:${computer.providerRef}`;
     const known = this.createdOnOwn.get(key);
     if (known !== undefined) return known;
     const owned = await this.options.createdOnOwnConnection?.(computer);
@@ -443,7 +443,7 @@ export class ConfiguredSandbox implements SandboxProvider {
         ? request.providerRef
         : undefined;
     const ref = await target.provision({ ...request, providerRef }, context);
-    this.rememberOwnConnection(`${ref.kind}:${ref.providerRef}`, Boolean(own));
+    this.rememberOwnConnection(`${request.botId}:${ref.kind}:${ref.providerRef}`, Boolean(own));
     return own ? { ...ref, ownConnection: true } : ref;
   }
 
