@@ -389,22 +389,20 @@ function formatApprovalDetail(
     // The title already names a lone named action that runs once, so its arguments need no heading.
     // An unnamed entry keeps its "…" heading, so the card shows the action is unknown.
     const single = entries.length === 1 && entries[0]?.runs === 1 && entries[0].name !== "…";
-    if (single) {
-      const { first, last } = shown(entries[0]!.args);
-      lines.push(...first, ...last);
-    } else {
-      // Every action and its destinations first, then each action's long text under its name
-      // again. A blank line sets each action apart.
-      const groups: string[][] = [];
-      const later: string[][] = [];
-      for (const { name, args: entryArgs, runs } of entries) {
-        const { first, last } = shown(entryArgs);
-        groups.push([runs > 1 ? `${name} ×${runs}` : name, ...first]);
-        if (last.length) later.push([name, ...last]);
+    // Every action and its destinations first, then each action's long text.
+    const groups: string[] = [];
+    const later: string[] = [];
+    for (const { name, args: entryArgs, runs } of entries) {
+      const { first, last } = shown(entryArgs);
+      if (single) {
+        lines.push(...first, ...last);
+        continue;
       }
-      if (groups.length)
-        lines.push([...groups, ...later].map((group) => group.join("\n")).join("\n\n"));
+      const heading = runs > 1 ? `${name} ×${runs}` : name;
+      groups.push([heading, ...first].join("\n"));
+      if (last.length) later.push([heading, ...last].join("\n"));
     }
+    if (groups.length) lines.push([...groups, ...later].join("\n\n"));
   } else {
     const { first, last } = shown(args);
     lines.push(...first, ...last);
@@ -456,10 +454,6 @@ function argumentText(value: unknown): string {
  * `GMAIL_FETCH_EMAILS` reads "Gmail fetch emails" and `createIssue` reads "Create issue".
  */
 export function readableToolName(name: string): string {
-  return readableWords(name, true);
-}
-
-function readableWords(name: string, collapseApp: boolean): string {
   const words = name
     // A connected server's tools carry our `mcp__` namespace, which means nothing to the reader.
     .replace(/^mcp__/, "")
@@ -467,16 +461,6 @@ function readableWords(name: string, collapseApp: boolean): string {
     .split(/[\s_.-]+/)
     .filter(Boolean);
   if (words.length === 0) return name;
-  // An app named twice, run together then spaced (`DRIVEAPP_DRIVE_APP_DELETE`), is named once.
-  const first = words[0]!.toLowerCase();
-  for (let end = 2; collapseApp && end <= words.length; end++) {
-    const joined = words.slice(1, end).join("").toLowerCase();
-    if (joined === first) {
-      words.splice(1, end - 1);
-      break;
-    }
-    if (joined.length >= first.length) break;
-  }
   const text = words.join(" ").toLowerCase();
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -485,7 +469,7 @@ const UPPERCASE_ARGUMENT_WORDS = new Set(["id", "ids", "url", "urls"]);
 
 /** An argument name as words: `max_results` reads "Max results". */
 function readableArgumentName(key: string): string {
-  return readableWords(key, false)
+  return readableToolName(key)
     .split(" ")
     .map((word) => (UPPERCASE_ARGUMENT_WORDS.has(word.toLowerCase()) ? word.toUpperCase() : word))
     .join(" ");
