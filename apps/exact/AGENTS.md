@@ -46,17 +46,20 @@ changing either package. Tests use fixture answers only, so they pass with no se
 ## What building this taught us
 
 Setup:
+
 - Exact runs from a checkout (`EXACT=<path>`), with Bun 1.4.2 and the Apple Silicon Rust toolchain. `EXACT_IDENTITY=-` signs the Mac build ad hoc.
 - `bun run shared` first, and again after changing `packages/contracts` or `packages/core`: `shared/` is generated and not committed. `bun run tokens` regenerates `app.forma`.
 - `tools/dev-backend.sh [port]` is a throwaway API with scripted bots and a demo account. `.env.local` holds `RAKAZO_API_URL`. The web build is trusted by it only on port 8765 (`bun exact.mjs agent web --port 8765 …`). `tools/dev-backend.sh --connectors [port] [postgres-port] [container]` adds offline app connectors, so Connect apps has a catalog.
 - An Exact package (`@exact/in-app-browser`) is not a `package.json` dependency: `exact add` writes a `file:` path into the checkout, which fails every install where no checkout exists. Name it in `tools/link-packages.mjs` instead; `bun run shared` links it into `node_modules`.
 
 The loop:
+
 - `bun exact.mjs contract build app.contract` compiles the screens and type-checks `logic/`. Fix every error it names; it reports many at once.
 - `bun exact.mjs test web|macos|ios` runs `app.test.contract`. `bun exact.mjs agent <host> --storage <name> "<op>" …` drives the app by hand: `clock data` waits for requests, `clock settle` for transitions, `tree` lists test ids, `logs` shows requests and refusals, `screenshot <png>` captures. On macOS add `--chrome platform` and `screenshot <png> window` for the real window.
 - `bun exact.mjs contract vocab <name>` answers a tag, attribute or recipe. `.exact/checkout/docs/` has the guides.
 
 Contract rules that cost time:
+
 - `routes` and everything that writes `nav` live in the root component of `app.contract`. The navigation root (`main navigationKey=…`) is the view's first element.
 - A component may declare `resource`, `mutation` and `task` only where it is used under an `if` arm or as a route, never under a `for` over data.
 - Two resources must not read each other: the web build throws at run time. Break the cycle in the data module.
@@ -71,6 +74,7 @@ Contract rules that cost time:
 - A `table` has no `border-collapse`: use `border-spacing=0` and a border on each cell.
 
 Data module rules:
+
 - `grants` is a literal array joined with `"\n"`. Every kept name needs a `secret.keep` line.
 - No `setInterval`, `WebSocket` or `EventSource`. A live stream is `fetch(url, { exactStream })` returned as a resource's answer. An `overlay` may not read the clock.
 - A source answers a shape exactly: every field, no extras.
@@ -80,12 +84,14 @@ Data module rules:
 - An opened browser is a held ticket under the driver: answer it with `tap "@browser" opened`, then move the clock (`clock +2000`) to fire the task that asks whether the sign-in finished.
 
 Layout:
+
 - A window at least 720 points wide shows panes side by side from one route (`Sidebar`, `ThreadPane`, `RightPanel`), with the chat picked held in state. A phone or a narrow window uses routes (`ChatList`, `ThreadScreen`) under the platform's bars.
 - A pane draws under the Mac title bar only inside the root route, which is why the window layout is not the built-in split view.
 - `"display_override": ["window-controls-overlay"]` in `app.json` gives the Mac window a tall title row the page draws in: `env(titlebar-area-height, 52px)` is its height, `env(titlebar-area-x, 12px)` clears the window's controls, and a button in it takes its click (without the override the title bar takes it). Empty ground there drags the window.
 - Drive the window layout with `--size 1280x800`, not a `resize` op: a launch at the default size shows the phone layout first, and the toolbar its header brings stays over the panes.
 
 Windows:
+
 - A `link` with `aria-keyshortcuts="Meta+,"` is the Mac's Settings menu item, and with `target="settings"` its click opens the Settings window too. That window runs the whole root at `/settings`, with `exactPage().name` of `settings`.
 - A named window opens at the app window's size. `setBounds` in an `after(300, …)` task sizes it; run sooner, the host drops it while it places the window. `WindowPlacement` in `src/settings/` centres the Settings window on its display, read with `@exact/window-management`.
 - A route with `navigationBar="none"` in a named window gets a bare title bar: no title and no back and forward pair. The Settings window draws its own pane title.

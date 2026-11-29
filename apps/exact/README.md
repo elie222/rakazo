@@ -15,17 +15,17 @@ settings: name, instructions, archive and delete.
 
 ## Layout
 
-| Path | What lives there |
-| --- | --- |
-| `app.contract` | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file. |
-| `src/<feature>/` | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `apps`, `bots`, `settings`. |
-| `src/ui/` | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from) and `sheet` (a sheet's size). Screens compose these with the platform's own bars, sheets, lists and alerts. |
-| `app.ts` | The data module's entry. It only re-exports from `logic/`. |
-| `logic/<feature>/` | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses. |
-| `app.forma` | The colour tokens, generated from `@rakazo/ui-tokens` by `bun run tokens`. Screens name tokens (`background`, `card`, `muted-foreground`), never values. |
-| `app.test.contract` | Tests. They run unchanged on every host against fixture answers, with no network. |
-| `tools/` | Scripts for developing the app: `dev-backend.sh`, `sync-shared.mjs` and `link-packages.mjs` (`bun run shared`), `sync-tokens.mjs` (`bun run tokens`). Nothing the app reads at run time. |
-| `shared/` | Generated, not committed. See below. |
+| Path                | What lives there                                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `app.contract`      | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                |
+| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `apps`, `bots`, `settings`.                                                                                                                                        |
+| `src/ui/`           | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from) and `sheet` (a sheet's size). Screens compose these with the platform's own bars, sheets, lists and alerts. |
+| `app.ts`            | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                   |
+| `logic/<feature>/`  | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                 |
+| `app.forma`         | The colour tokens, generated from `@rakazo/ui-tokens` by `bun run tokens`. Screens name tokens (`background`, `card`, `muted-foreground`), never values.                                                                                                     |
+| `app.test.contract` | Tests. They run unchanged on every host against fixture answers, with no network.                                                                                                                                                                            |
+| `tools/`            | Scripts for developing the app: `dev-backend.sh`, `sync-shared.mjs` and `link-packages.mjs` (`bun run shared`), `sync-tokens.mjs` (`bun run tokens`). Nothing the app reads at run time.                                                                     |
+| `shared/`           | Generated, not committed. See below.                                                                                                                                                                                                                         |
 
 ## Rules
 
@@ -102,8 +102,10 @@ From `apps/exact`, with the same Exact checkout and demo API:
 bun exact.mjs ios --run         # the iOS Simulator
 bun exact.mjs web --port 8765   # the web. The dev backend trusts this port
 bun exact.mjs test web          # or test macos, test ios
-bun run build && bun run start  # the web app built once, then served as a static host would
+bun run build:web && bun run start  # build locally, then serve the static output
 ```
+
+The Exact alpha builds with its own toolchain and is outside Rakazo's production build.
 
 ## Not here yet
 
