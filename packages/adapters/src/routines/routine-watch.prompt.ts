@@ -4,6 +4,8 @@ import type { RoutineMcpEventBatch } from "./routine-mcp-watch.js";
 export const ROUTINE_WATCH_NOTE_START =
   "\n\nThis run was started because something you watch changed (";
 
+export const ROUTINE_MCP_EVENT_NOTE_START = `${ROUTINE_WATCH_NOTE_START}MCP event).\n`;
+
 export function routineWatchNote(watched: string, detail: string | null): string {
   return `${ROUTINE_WATCH_NOTE_START}${watched}).\nWhat changed since the last check:\n${detail ?? "(no detail)"}`;
 }
@@ -16,8 +18,7 @@ export function routineMcpEventNote(batch: RoutineMcpEventBatch): string {
     ...(data.length > maxPayloadChars ? { payloadTruncated: true } : {}),
   }));
   return (
-    ROUTINE_WATCH_NOTE_START +
-    "MCP event).\n" +
+    ROUTINE_MCP_EVENT_NOTE_START +
     (batch.gap
       ? "Some events may have been missed. Check the source if completeness matters.\n"
       : "") +
