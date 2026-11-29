@@ -65,13 +65,11 @@ import {
 import { createBadgeHandler } from "./system/badge.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import {
-  configureDesktopMonitoring,
   desktopReportsErrors,
-  disableDesktopMonitoring,
   installDesktopEarlyErrorReporting,
-  refreshDesktopMonitoringUser,
   reportDesktopError,
 } from "./system/monitoring.js";
+import { activateDesktopMonitoring } from "./system/monitoring-session.js";
 import { createSystemSpeech } from "./system/system-speech.js";
 import {
   confirmRemoteComputerAccess,
@@ -151,9 +149,6 @@ const PERFORMANCE_USER_DATA = process.env.RAKAZO_PERFORMANCE_USER_DATA;
 const LOCAL_WEB_URL = process.env.RAKAZO_LOCAL_WEB_URL?.trim() || DEFAULT_LOCAL_WEB_URL;
 const DESKTOP_STACK_PROBE_PATH = "/.well-known/rakazo-desktop-stack";
 const DESKTOP_STACK_TOKEN_HEADER = "x-rakazo-desktop-stack-token";
-let monitoringSession: Session | undefined;
-let monitoringTargetUrl: string | undefined;
-let stopMonitoringSession: (() => void) | undefined;
 const appOpener = createAppOpener(openAppOnce);
 const reportsErrors = desktopReportsErrors(app.isPackaged);
 const updaterEnvironment = {
@@ -328,33 +323,6 @@ async function probeManagedStack(
  */
 function openFailureDetail(error: unknown): string {
   return errorDetail(error) ?? probeFailureMessage(error);
-}
-function activateDesktopMonitoring(url: string | undefined, targetSession?: Session) {
-  if (monitoringTargetUrl === url && monitoringSession === targetSession) return;
-  stopMonitoringSession?.();
-  stopMonitoringSession = undefined;
-  monitoringTargetUrl = url;
-  monitoringSession = targetSession;
-  if (!url || !targetSession) {
-    disableDesktopMonitoring();
-    return;
-  }
-  const fetchMonitoringConfig = () =>
-    targetSession.fetch(new URL("/api/monitoring/config", url).href, {
-      signal: AbortSignal.timeout(8_000),
-    });
-  const refreshMonitoringUser = () => {
-    if (monitoringSession === targetSession && monitoringTargetUrl === url)
-      void refreshDesktopMonitoringUser(fetchMonitoringConfig);
-  };
-  targetSession.cookies.on("changed", refreshMonitoringUser);
-  stopMonitoringSession = () =>
-    targetSession.cookies.removeListener("changed", refreshMonitoringUser);
-  void configureDesktopMonitoring(fetchMonitoringConfig, {
-    version: app.getVersion(),
-    base: url,
-    reportsErrors,
-  });
 }
 let headerSession: Session | undefined;
 function configureHeaderSession(value: Session | undefined) {
