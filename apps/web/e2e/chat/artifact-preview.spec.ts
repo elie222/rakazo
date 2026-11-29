@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
@@ -140,4 +141,29 @@ test("audio attachments can retry a failed preview without leaving the card", as
   await expect(play).toHaveCount(0);
   await expect(page.getByText("Could not load this file.", { exact: true })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "audio-preview-recovered");
+});
+
+test("MP4 attachments play inside the transcript", async ({ page }, testInfo) => {
+  await signup(page, `inline-video-${Date.now()}@rakazo.test`, "password12", "Inline Video");
+  await completeOnboarding(page);
+  const name = "demo.mp4";
+  await page.locator('input[type="file"]').setInputFiles({
+    name,
+    mimeType: "video/mp4",
+    buffer: readFileSync(new URL("../fixtures/inline-video.mp4", import.meta.url)),
+  });
+  const composer = page.getByRole("combobox", { name: /Message/ });
+  await composer.fill("Here is the video");
+  await composer.press("Enter");
+
+  const transcript = page.getByTestId("transcript");
+  await transcript.getByRole("button", { name: `Play ${name}` }).click();
+  const video = transcript.locator(`video[aria-label="${name}"]`);
+  await expect(video).toHaveAttribute("controls", "");
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+    .toBeGreaterThan(0);
+  await expect(page.getByRole("dialog", { name })).toHaveCount(0);
+  await expect(transcript.getByRole("button", { name: `Download ${name}` })).toBeVisible();
+  await captureScreenshot(page, testInfo, "inline-video-player");
 });

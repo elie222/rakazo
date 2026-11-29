@@ -394,14 +394,34 @@ it("offers the source to copy by hand when the browser refuses", async () => {
   );
 });
 
-it.each(["text/html", "application/pdf", "video/mp4"])(
-  "does not offer copy for %s",
-  async (mimeType) => {
-    mocks.fetch.mockResolvedValue(new TextEncoder().encode("<h1>Notes</h1>"));
-    const dialog = await openFilePreview(mimeType);
-    expect(dialog.querySelector('button[aria-label^="Copy"]')).toBeNull();
-  },
-);
+it.each(["text/html", "application/pdf"])("does not offer copy for %s", async (mimeType) => {
+  mocks.fetch.mockResolvedValue(new TextEncoder().encode("<h1>Notes</h1>"));
+  const dialog = await openFilePreview(mimeType);
+  expect(dialog.querySelector('button[aria-label^="Copy"]')).toBeNull();
+});
+
+it("keeps a video downloadable and offers to retry when its codec cannot play", async () => {
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ groupId: "group-1" }}
+        artifactId="video-1"
+        name="clip.mp4"
+        mimeType="video/mp4"
+        size={3}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Play clip.mp4"]')!.click(),
+  );
+  const video = container.querySelector("video")!;
+  await act(async () => video.dispatchEvent(new Event("error")));
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not play that clip.");
+  expect(container.querySelector('button[aria-label="Play clip.mp4"]')).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Download clip.mp4"]')).not.toBeNull();
+  expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
+});
 
 it.each(["metaKey", "ctrlKey"])(
   "scopes %s+A from the dialog header to the file body",
