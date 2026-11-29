@@ -87,15 +87,15 @@ could sign in with the operator's client. A remote MCP server whose origin is li
 authorization server matches the key exactly then signs in with that client, with no client
 entered on the server. A client entered on the server wins, and so does a client the
 authorization server already registered. Register `<your web origin>/mcp/oauth/callback` as a
-A server that may use a default client discovers its authorization server directly: Rakazo does
-not fall back to metadata served by the MCP server itself, so the issuer's metadata must be
-reachable from the API and worker. That is what keeps the client secret at the issuer the entry is
-keyed by.
-
 redirect URI on the client. Everyone on the deployment can sign in through it, so create it with
 only the access you accept for all of them. The secret stays in the environment and is never
 stored with a user's credentials, so rotating it there applies to everyone. A malformed value
 stops the API and worker from starting. Stdio servers still need their own client.
+
+A server that may use a default client discovers its authorization server directly: Rakazo does
+not fall back to metadata served by the MCP server itself, so the issuer's metadata must be
+reachable from the API and worker. That is what keeps the client secret at the issuer the entry is
+keyed by.
 
 Other providers register clients themselves but only for redirect addresses they know, plus the
 loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/callback` with

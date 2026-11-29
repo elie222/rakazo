@@ -1476,7 +1476,10 @@ export class McpOAuthBroker {
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
       // With a default client in play, discovery must come from the authorization server itself.
-      defaultClientApplies(this.defaultClients, loaded.material, server.endpoint),
+      // A client entered by hand or registered earlier takes precedence, so the mirror stays open.
+      !loaded.material.oauthClient &&
+        !loaded.material.oauth?.clientInformation &&
+        defaultClientApplies(this.defaultClients, loaded.material, server.endpoint),
     );
     let retryOnLoopback = false;
     try {

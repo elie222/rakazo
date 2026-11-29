@@ -34,9 +34,9 @@ Supermemory、Honcho 和 Hindsight 可以运行在你自己的网络中。在 **
 MCP_OAUTH_DEFAULT_CLIENTS='{"https://issuer.example.com":{"client_id":"your-client-id","client_secret":"your-client-secret","servers":["https://mcp.example.com"],"scope":"read write","authorization_params":"access_type=offline"}}'
 ```
 
-`client_id` 和 `servers` 是必填项。`servers` 列出可以使用该 client 的 MCP 服务器 HTTPS 源（例如 `https://mcp.example.com`），不带路径，也不支持通配符。任何人都能添加 MCP 服务器，因此没有这份列表时，指向同一授权服务器的服务器也可能用部署者的 client 登录。源在列表中、且授权服务器与键完全一致的远程 MCP 服务器会用该 client 登录，无需在服务器上填写 client。在服务器上手动填写的 client 优先，授权服务器已经注册的 client 同样优先。可能使用默认 client 的服务器会直接发现其授权服务器：Rakazo 不会回退到 MCP 服务器自己提供的元数据，因此 API 和 worker 必须能访问 issuer 的元数据。这样 client secret 只会发给条目键所指的 issuer。
+`client_id` 和 `servers` 是必填项。`servers` 列出可以使用该 client 的 MCP 服务器 HTTPS 源（例如 `https://mcp.example.com`），不带路径，也不支持通配符。任何人都能添加 MCP 服务器，因此没有这份列表时，指向同一授权服务器的服务器也可能用部署者的 client 登录。源在列表中、且授权服务器与键完全一致的远程 MCP 服务器会用该 client 登录，无需在服务器上填写 client。在服务器上手动填写的 client 优先，授权服务器已经注册的 client 同样优先。请在该 client 上注册 `<your web origin>/mcp/oauth/callback` 作为回调地址。部署中的所有用户都能通过它登录，因此请使用专用 client。
 
-请在该 client 上注册 `<your web origin>/mcp/oauth/callback` 作为回调地址。部署中的所有用户都能通过它登录，因此请使用专用 client。
+可能使用默认 client 的服务器会直接发现其授权服务器：Rakazo 不会回退到 MCP 服务器自己提供的元数据，因此 API 和 worker 必须能访问 issuer 的元数据。这样 client secret 只会发给条目键所指的 issuer。
 
 另一些提供商会自行注册 client，但只接受它们已知的回调地址以及桌面应用使用的回环地址，并以 `invalid_redirect_uri` 拒绝 `<your web origin>/mcp/oauth/callback`。请从桌面应用连接这类服务器：它改为在回环地址上登录，并从自己的登录窗口读取结果。浏览器和移动应用无法这样做，会显示提供商的拒绝信息。
 

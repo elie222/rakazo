@@ -3739,6 +3739,52 @@ describe("MCP OAuth", () => {
         expect(written(secrets)).not.toContain("default-secret");
       });
 
+      it("still mirrors discovery for a client that takes precedence over the default", async () => {
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+            const request = input instanceof Request ? input : new Request(input, init);
+            const url = new URL(request.url);
+            if (url.href === "https://mcp.example.test/mcp" && request.method === "POST") {
+              return new Response(null, {
+                status: 401,
+                headers: {
+                  "WWW-Authenticate":
+                    'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+                },
+              });
+            }
+            if (url.href === "https://mcp.example.test/.well-known/oauth-protected-resource/mcp") {
+              return Response.json({
+                resource: "https://mcp.example.test/mcp",
+                authorization_servers: ["https://auth.example.test"],
+              });
+            }
+            // The issuer is unreachable, but the listed server mirrors its metadata.
+            if (url.href === "https://mcp.example.test/.well-known/oauth-authorization-server") {
+              return Response.json({
+                issuer: "https://auth.example.test",
+                authorization_endpoint: "https://auth.example.test/authorize",
+                token_endpoint: "https://auth.example.test/token",
+                response_types_supported: ["code"],
+                code_challenge_methods_supported: ["S256"],
+              });
+            }
+            if (url.origin === "https://auth.example.test") throw new TypeError("unreachable");
+            throw new Error(`Unexpected request: ${request.method} ${url.href}`);
+          }),
+        );
+        const { broker } = brokerWithMaterial(
+          { oauth: { clientInformation: { client_id: "registered-client" } } },
+          {},
+          defaults,
+        );
+
+        const started = await begin(broker);
+
+        expect(authorizationUrlOf(started).searchParams.get("client_id")).toBe("registered-client");
+      });
+
       it("reports whether a default client covers a server's endpoint", async () => {
         const { broker } = brokerWithMaterial({}, {}, defaults);
         const summaryAt = (endpoint: string | null) =>
