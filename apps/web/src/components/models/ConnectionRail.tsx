@@ -9,39 +9,37 @@ import { ModelMarkIcon } from "./ModelMarkIcon";
 export type RailConnection = { name: string; mark?: ModelMark; values: readonly string[] };
 
 /**
- * One mark per connection beside a model list that has more than one. Picking a mark scrolls
- * the list to that connection's group (the `CommandGroup` with `data-connection` set to its
- * name) and hands its first row to `onJump`; the mark of the active row's group is highlighted.
+ * One mark per connection in a row above a model list that has more than one. Picking a mark
+ * scrolls the list to that connection's group (the `CommandGroup` with `data-connection` set to
+ * its name) and hands its first row to `onJump`; the mark of the active row's group is underlined.
  */
 export function ConnectionRail({
   connections,
   active,
   listRef,
   onJump,
-  className,
 }: {
   connections: readonly RailConnection[];
   active: string;
   listRef: RefObject<HTMLElement | null>;
   onJump: (value: string) => void;
-  className?: string;
 }) {
   const { t } = useLingui();
   if (connections.length < 2) return null;
   return (
     <nav
       aria-label={t`Connections`}
-      className={`rk-scroll flex shrink-0 flex-col gap-1 overflow-y-auto border-e border-border p-1.5 ${className ?? ""}`}
+      className="rk-scroll flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-1.5 pt-1.5 pb-1"
     >
       {connections.map((connection) => (
-        <IconTooltip key={connection.name} label={connection.name} side="left">
+        <IconTooltip key={connection.name} label={connection.name} side="top">
           <Button
             type="button"
             variant="ghost"
             size="icon"
             aria-label={connection.name}
             aria-current={connection.values.includes(active) || undefined}
-            className="shrink-0 aria-[current=true]:bg-accent"
+            className="relative shrink-0 after:absolute after:inset-x-2 after:-bottom-1 after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 aria-[current=true]:after:opacity-100"
             // Keys on a mark are the mark's: the list around it would take Enter as picking its
             // active model. Escape still reaches the popup, to close it.
             onKeyDown={(event) => {

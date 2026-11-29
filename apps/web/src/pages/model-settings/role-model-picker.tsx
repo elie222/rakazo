@@ -186,7 +186,7 @@ export function RoleModelPicker({
         align="start"
         sideOffset={6}
         initialFocus={showSearch ? searchRef : undefined}
-        className={`${connections.length > 1 ? "w-[min(404px,var(--available-width))]" : "w-[min(360px,var(--available-width))]"} gap-0 overflow-hidden p-0 motion-reduce:animate-none`}
+        className="w-[min(360px,var(--available-width))] gap-0 overflow-hidden p-0 motion-reduce:animate-none"
       >
         <Command
           tabIndex={showSearch ? undefined : 0}
@@ -215,6 +215,15 @@ export function RoleModelPicker({
             setActiveValue(settled ? startValue : value);
           }}
         >
+          <ConnectionRail
+            connections={connections}
+            active={activeValue}
+            listRef={listRef}
+            onJump={(value) => {
+              setActiveValue(value);
+              searchRef.current?.focus();
+            }}
+          />
           {showSearch ? (
             <ListSearchInput
               command
@@ -225,81 +234,70 @@ export function RoleModelPicker({
               placeholder={t`Search`}
             />
           ) : null}
-          <div className="flex min-h-0">
-            <ConnectionRail
-              connections={connections}
-              active={activeValue}
-              listRef={listRef}
-              className="max-h-80"
-              onJump={(value) => {
-                setActiveValue(value);
-                searchRef.current?.focus();
-              }}
-            />
-            <CommandList
-              ref={listRef}
-              label={t`Model options`}
-              className="rk-scroll max-h-80 min-w-0 flex-1"
-            >
-              <CommandEmpty>
-                <Trans>No matching models</Trans>
-              </CommandEmpty>
-              {defaultOption && !needle ? (
-                <CommandGroup>
+          <CommandList
+            ref={listRef}
+            label={t`Model options`}
+            // The row of marks takes its height from the list, so the popup fits where it did.
+            className={`rk-scroll ${connections.length > 1 ? "max-h-69" : "max-h-80"}`}
+          >
+            <CommandEmpty>
+              <Trans>No matching models</Trans>
+            </CommandEmpty>
+            {defaultOption && !needle ? (
+              <CommandGroup>
+                <CommandItem
+                  value="default"
+                  onSelect={() => {
+                    onPick(null);
+                    close();
+                  }}
+                >
+                  <span className="min-w-0 truncate">{defaultOption.label}</span>
+                  <CommandShortcut className="text-body-sm tracking-normal">
+                    {defaultOption.included ? <Trans>Included</Trans> : <Trans>Default</Trans>}
+                  </CommandShortcut>
+                </CommandItem>
+              </CommandGroup>
+            ) : null}
+            {groups.map(([name, entries]) => (
+              <CommandGroup key={name} heading={name} data-connection={name}>
+                {entries.map((option) => (
                   <CommandItem
-                    value="default"
+                    key={optionValue(option)}
+                    value={optionValue(option)}
+                    data-checked={optionValue(option) === currentValue}
                     onSelect={() => {
-                      onPick(null);
+                      // The model in use is already saved; picking it again changes nothing.
+                      if (optionValue(option) !== currentValue) onPick(option);
                       close();
                     }}
                   >
-                    <span className="min-w-0 truncate">{defaultOption.label}</span>
+                    <span className="min-w-0 truncate">{option.label}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
+            {matchingProviders.length && groups.length ? <CommandSeparator /> : null}
+            {matchingProviders.length ? (
+              <CommandGroup>
+                {matchingProviders.map((provider) => (
+                  <CommandItem
+                    key={`${provider.id}:${provider.baseUrl ?? ""}`}
+                    value={`connect:${provider.id}:${provider.baseUrl ?? ""}`}
+                    onSelect={() => {
+                      close();
+                      onConnect(provider);
+                    }}
+                  >
+                    <span className="min-w-0 truncate">{provider.name}</span>
                     <CommandShortcut className="text-body-sm tracking-normal">
-                      {defaultOption.included ? <Trans>Included</Trans> : <Trans>Default</Trans>}
+                      <Trans>Connect</Trans>
                     </CommandShortcut>
                   </CommandItem>
-                </CommandGroup>
-              ) : null}
-              {groups.map(([name, entries]) => (
-                <CommandGroup key={name} heading={name} data-connection={name}>
-                  {entries.map((option) => (
-                    <CommandItem
-                      key={optionValue(option)}
-                      value={optionValue(option)}
-                      data-checked={optionValue(option) === currentValue}
-                      onSelect={() => {
-                        // The model in use is already saved; picking it again changes nothing.
-                        if (optionValue(option) !== currentValue) onPick(option);
-                        close();
-                      }}
-                    >
-                      <span className="min-w-0 truncate">{option.label}</span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              ))}
-              {matchingProviders.length && groups.length ? <CommandSeparator /> : null}
-              {matchingProviders.length ? (
-                <CommandGroup>
-                  {matchingProviders.map((provider) => (
-                    <CommandItem
-                      key={`${provider.id}:${provider.baseUrl ?? ""}`}
-                      value={`connect:${provider.id}:${provider.baseUrl ?? ""}`}
-                      onSelect={() => {
-                        close();
-                        onConnect(provider);
-                      }}
-                    >
-                      <span className="min-w-0 truncate">{provider.name}</span>
-                      <CommandShortcut className="text-body-sm tracking-normal">
-                        <Trans>Connect</Trans>
-                      </CommandShortcut>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              ) : null}
-            </CommandList>
-          </div>
+                ))}
+              </CommandGroup>
+            ) : null}
+          </CommandList>
         </Command>
       </PopoverContent>
     </Popover>

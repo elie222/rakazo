@@ -185,6 +185,15 @@ export function ChatModelPicker({
             onValueChange={setActive}
             className={`h-auto min-h-0 max-h-(--available-height) rounded-none bg-popover *:data-[slot=command-input-wrapper]:shrink-0 ${sidePanel ? "sm:flex-1" : ""}`}
           >
+            <ConnectionRail
+              connections={connections}
+              active={active}
+              listRef={listRef}
+              onJump={(next) => {
+                setActive(next);
+                searchRef.current?.focus();
+              }}
+            />
             {showSearch ? (
               <ListSearchInput
                 command
@@ -195,88 +204,76 @@ export function ChatModelPicker({
                 placeholder={t`Search`}
               />
             ) : null}
-            <div className="flex min-h-0 flex-1">
-              <ConnectionRail
-                connections={connections}
-                active={active}
-                listRef={listRef}
-                className={compact ? "max-h-[min(28rem,60vh)]" : "max-h-80"}
-                onJump={(next) => {
-                  setActive(next);
-                  searchRef.current?.focus();
-                }}
-              />
-              <CommandList
-                ref={listRef}
-                className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${compact ? "max-h-[min(28rem,60vh)]" : "max-h-80"}`}
-              >
-                <CommandEmpty>
-                  <Trans>No matching models</Trans>
-                </CommandEmpty>
-                {sections.map((section) => (
-                  <CommandGroup
-                    key={section.key}
-                    data-connection={section.heading}
-                    heading={
-                      section.heading ? (
-                        <span className="flex items-center gap-1.5">
-                          {sectionMark(section.data) ? (
-                            <ModelMarkIcon mark={sectionMark(section.data)} className="size-3" />
-                          ) : null}
-                          {section.heading}
-                        </span>
-                      ) : undefined
-                    }
-                  >
-                    {section.data.map((choice) => (
-                      <CommandItem
-                        key={choice.key}
-                        aria-label={choice.label}
-                        value={choice.key}
-                        data-checked={choice.key === value}
-                        aria-describedby={choice.images === false ? imagesHintId : undefined}
-                        onSelect={() => {
-                          onChange(choice.key);
-                          if (!staysOpen?.(choice.key)) openChange(false);
-                        }}
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          {choice.title ?? choice.label}
-                        </span>
-                        {choice.images === false ? (
-                          <span className="shrink-0 text-muted-foreground">
-                            <TextOnlyMark />
-                          </span>
+            <CommandList
+              ref={listRef}
+              className={`min-h-0 flex-1 overflow-y-auto ${compact ? "max-h-[min(28rem,60vh)]" : "max-h-80"}`}
+            >
+              <CommandEmpty>
+                <Trans>No matching models</Trans>
+              </CommandEmpty>
+              {sections.map((section) => (
+                <CommandGroup
+                  key={section.key}
+                  data-connection={section.heading}
+                  heading={
+                    section.heading ? (
+                      <span className="flex items-center gap-1.5">
+                        {sectionMark(section.data) ? (
+                          <ModelMarkIcon mark={sectionMark(section.data)} className="size-3" />
                         ) : null}
-                      </CommandItem>
-                    ))}
-                    {section.collapsed ? (
-                      <CommandItem
-                        value={`more:${section.key}`}
-                        className="text-muted-foreground"
-                        onSelect={() => setExpanded(new Set(expanded).add(section.key))}
-                      >
-                        {t`Show more`}
-                      </CommandItem>
-                    ) : null}
-                  </CommandGroup>
-                ))}
-                {onConnect ? (
-                  <CommandGroup>
+                        {section.heading}
+                      </span>
+                    ) : undefined
+                  }
+                >
+                  {section.data.map((choice) => (
                     <CommandItem
-                      value="connect-a-model"
+                      key={choice.key}
+                      aria-label={choice.label}
+                      value={choice.key}
+                      data-checked={choice.key === value}
+                      aria-describedby={choice.images === false ? imagesHintId : undefined}
                       onSelect={() => {
-                        openChange(false);
-                        onConnect();
+                        onChange(choice.key);
+                        if (!staysOpen?.(choice.key)) openChange(false);
                       }}
                     >
-                      <PlusIcon aria-hidden="true" className="size-4" />
-                      {t`Connect a model`}
+                      <span className="min-w-0 flex-1 truncate">
+                        {choice.title ?? choice.label}
+                      </span>
+                      {choice.images === false ? (
+                        <span className="shrink-0 text-muted-foreground">
+                          <TextOnlyMark />
+                        </span>
+                      ) : null}
                     </CommandItem>
-                  </CommandGroup>
-                ) : null}
-              </CommandList>
-            </div>
+                  ))}
+                  {section.collapsed ? (
+                    <CommandItem
+                      value={`more:${section.key}`}
+                      className="text-muted-foreground"
+                      onSelect={() => setExpanded(new Set(expanded).add(section.key))}
+                    >
+                      {t`Show more`}
+                    </CommandItem>
+                  ) : null}
+                </CommandGroup>
+              ))}
+              {onConnect ? (
+                <CommandGroup>
+                  <CommandItem
+                    value="connect-a-model"
+                    onSelect={() => {
+                      openChange(false);
+                      onConnect();
+                    }}
+                  >
+                    <PlusIcon aria-hidden="true" className="size-4" />
+                    {t`Connect a model`}
+                  </CommandItem>
+                </CommandGroup>
+              ) : null}
+            </CommandList>
           </Command>
           {sidePanel ? (
             <div className="shrink-0 border-t border-border sm:w-52 sm:border-s sm:border-t-0">
