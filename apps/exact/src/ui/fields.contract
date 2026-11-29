@@ -29,7 +29,7 @@ component FieldFrame
   action lostFocus
     focused = false
   view
-    row min-height=44 padding="0 14px" border-radius=14 border-width=1 border-style="solid"
+    row min-height="control.touch" padding="0 14px" border-radius="radius.card" border-width=1 border-style="solid"
       border-color=(focused ? "ring" : "input") align-items="center" focusin=gotFocus focusout=lostFocus
       children
 
@@ -50,7 +50,7 @@ component SearchBox
     search: action
     testId: string
   view
-    row min-height=36 padding="0 12px" border-radius=18 border="1px solid border" background-color="transparent"
+    row min-height="control.lg" padding="0 12px" border-radius="radius.full" border="1px solid border" background-color="transparent"
       align-items="center" gap=8 flex-shrink=0
       image "symbol:search" font="-exact-subheadline" color="muted-foreground" aria-hidden="true"
       input type="text" value=query input=search placeholder=placeholder aria-label=label autofocus=focus

@@ -79,7 +79,7 @@ component BotSettings
           column gap=8
             text "Instructions" font-size="1rem" font-weight=500 margin="0 16px"
             textarea value=instructions input=editInstructions rows=9 aria-label="Instructions" padding="10px 14px"
-              box-sizing="border-box" border="1px solid input" border-radius=14 background-color="dialog"
+              box-sizing="border-box" border="1px solid input" border-radius="radius.card" background-color="dialog"
               color="foreground" testId="bot-instructions"
           if saveError != "" and not pending(saved)
             SettingsError(message=saveError, testId="bot-error")
