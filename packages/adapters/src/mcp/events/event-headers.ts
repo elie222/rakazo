@@ -1,5 +1,10 @@
 import * as z from "zod";
 
+// Keep room for the standard request headers and for authentication.
+const MAX_ROUTING_HEADERS = 32;
+const MAX_ROUTING_HEADER_BYTES = 8 * 1024;
+const MAX_ROUTING_HEADER_LINE_BYTES = 4 * 1024;
+
 const headerName = z.string().regex(/^[!#$%&'*+.^_`|~0-9a-z-]+$/i);
 const headerTypes = z.enum(["integer", "string", "boolean"]);
 type HeaderParam = { path: string[]; header: string; type: z.infer<typeof headerTypes> };
@@ -35,6 +40,7 @@ const schemaMaps = [
 export function eventHeaderParams(schema: unknown): HeaderParam[] | null {
   const params: HeaderParam[] = [];
   const names = new Set<string>();
+  let headerBytes = 0;
   const pending: Array<{ value: unknown; path: string[] | null }> = [{ value: schema, path: [] }];
   while (pending.length) {
     const { value, path } = pending.pop()!;
@@ -44,7 +50,15 @@ export function eventHeaderParams(schema: unknown): HeaderParam[] | null {
       const parsed = annotation.safeParse(value);
       if (!path?.length || !parsed.success) return null;
       const header = `mcp-param-${parsed.data["x-mcp-header"].toLowerCase()}`;
-      if (names.has(header)) return null;
+      const bytes = header.length + 4; // colon, space, and CRLF
+      headerBytes += bytes;
+      if (
+        names.has(header) ||
+        names.size >= MAX_ROUTING_HEADERS ||
+        bytes > MAX_ROUTING_HEADER_LINE_BYTES ||
+        headerBytes > MAX_ROUTING_HEADER_BYTES
+      )
+        return null;
       names.add(header);
       params.push({ path, header, type: parsed.data.type });
     }
@@ -77,6 +91,7 @@ export function encodeMcpHeader(value: string): string {
 
 export function eventArgumentHeaders(params: HeaderParam[], args: Record<string, unknown>) {
   const headers: Record<string, string> = {};
+  let headerBytes = 0;
   for (const { header, path, type } of params) {
     let value: unknown = args;
     for (const key of path) {
@@ -88,7 +103,12 @@ export function eventArgumentHeaders(params: HeaderParam[], args: Record<string,
     if (value == null) continue;
     const valid = type === "integer" ? Number.isSafeInteger(value) : typeof value === type;
     if (!valid) return null;
-    headers[header] = encodeMcpHeader(String(value));
+    const encoded = encodeMcpHeader(String(value));
+    const bytes = header.length + encoded.length + 4;
+    headerBytes += bytes;
+    if (bytes > MAX_ROUTING_HEADER_LINE_BYTES || headerBytes > MAX_ROUTING_HEADER_BYTES)
+      return null;
+    headers[header] = encoded;
   }
   return headers;
 }

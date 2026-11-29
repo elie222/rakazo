@@ -162,6 +162,25 @@ describe("MCP Events over Streamable HTTP", () => {
     });
   });
 
+  it("preserves event fields that contain ordinary routing header values", async () => {
+    const data = { status: "successful", total: 20, tenant: "acme" };
+    const { client } = fixture(
+      [
+        discover(),
+        listEvent(),
+        success({
+          resultType: "complete",
+          events: [{ ...occurrence, data }],
+          hasMore: false,
+        }),
+      ],
+      { material: { headers: { "X-Region": "us", "X-Api-Version": "2", "X-Tenant": "acme" } } },
+    );
+    await expect(client.poll(scope, selection)).resolves.toMatchObject({
+      events: [{ data: JSON.stringify(data) }],
+    });
+  });
+
   it("backs off when a lapsed OAuth token cannot be renewed during an outage", async () => {
     const material = expiredMaterial();
     const provider = new StoredMcpOAuthProvider(server.id, material, async () => undefined, {

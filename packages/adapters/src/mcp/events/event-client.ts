@@ -310,12 +310,7 @@ export class McpEventClient {
       );
     }
     const sentTokens = new Set<string>();
-    // A configured header can carry a credential regardless of its name or value length.
-    const secretValues = () => [
-      ...oauthMaterialSecrets(material),
-      ...configured.values(),
-      ...sentTokens,
-    ];
+    const secretValues = () => [...oauthMaterialSecrets(material), ...sentTokens];
     const fetch = secureFetch(
       endpoint,
       {

@@ -58,6 +58,7 @@ export const eventPoll = z.object({
 
 const reply = z.object({
   jsonrpc: z.literal("2.0"),
+  method: z.never().optional(),
   id: z.union([z.number(), z.null()]).optional(),
   error: z.object({ code: z.number().int() }).optional(),
   result: z.unknown().optional(),
