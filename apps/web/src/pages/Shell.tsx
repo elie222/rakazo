@@ -598,16 +598,16 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setPanel(null);
   }
   async function createBot(input: CreateBotDialogInput, client: RpcClient) {
+    const revision = navigationRevision.current;
     await createBotInSpace(input, {
       client,
       spaceId: shellSpaceId ?? bootstrapMe?.spaceId ?? null,
-      spaces,
       startFocusPrompt: composer.startFocusPrompt,
       openSpaceChat,
       openCreatedBot,
       closeDialog: () => dialogs.setCreateBotOpen(false),
       refreshBots,
-      firstBot: botsRef.current.length === 0,
+      isActive: () => navigationRevision.current === revision,
     });
   }
 

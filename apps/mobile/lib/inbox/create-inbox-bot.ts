@@ -86,7 +86,7 @@ export async function createInboxBot({
   // Taken before the requests, so a bot that lands after a session switch is dropped.
   const asked = askedHere();
   const askedIn = asked.session;
-  const { isFirstBot, needsModel, modelSpaceId } = await firstBotModelGate(spaceId, send);
+  const { needsModel, modelSpaceId } = await firstBotModelGate(spaceId, send);
   // Create was asked for here; after any account, server or Space switch, even back, it does nothing.
   if (!asked.unchanged()) return "stale";
   if (needsModel) {
@@ -104,11 +104,9 @@ export async function createInboxBot({
     params: { botId: bot.id, name: bot.name, ...(spaceId ? { spaceId } : {}) },
   });
   void (async () => {
-    const started = await send("onboarding/start", { botId: bot.id })
-      .then(() => true)
-      .catch(() => false);
+    const started = await send("onboarding/start", { botId: bot.id }).catch(() => null);
     if (!started) return;
-    scheduleFocusPrompt(bot.id, isFirstBot, send);
+    scheduleFocusPrompt(bot.id, started.firstBot, send);
   })();
   return "created";
 }

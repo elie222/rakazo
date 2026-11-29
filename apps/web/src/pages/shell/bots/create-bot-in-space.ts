@@ -1,4 +1,4 @@
-import type { Bot, Space } from "@rakazo/contracts";
+import type { Bot } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { rpcForSpace } from "../../../lib/query/rpc";
@@ -11,37 +11,26 @@ export async function createBotInSpace(
   deps: {
     client: RpcClient;
     spaceId: string | null;
-    spaces: readonly Space[];
-    startFocusPrompt: (botId: string, immediate: boolean, client?: RpcClient) => Promise<void>;
+    startFocusPrompt: (botId: string, client?: RpcClient) => Promise<void>;
     openSpaceChat: (spaceId: string, path: string) => void;
     openCreatedBot: (bot: Bot) => void;
     closeDialog: () => void;
     refreshBots: () => Promise<void>;
-    firstBot: boolean;
+    isActive: () => boolean;
   },
 ): Promise<void> {
   const { spaceId: targetSpaceId, ...createInput } = input;
   const otherSpace = Boolean(targetSpaceId && targetSpaceId !== deps.spaceId);
   const client = otherSpace ? rpcForSpace(targetSpaceId!) : deps.client;
-  // Read the destination roster before adding the bot, so "first" is not already false.
-  const targetBots = otherSpace
-    ? await bestEffort(
-        "read the target space before creating a bot",
-        client.spaces.list().then((navigation) => navigation.current.bots),
-      )
-    : undefined;
   const bot = await client.bots.create({ ...createInput, notifyOnFinish: true });
   deps.closeDialog();
+  if (!deps.isActive()) return;
   if (otherSpace) {
-    const bots = targetBots ?? deps.spaces.find((space) => space.id === targetSpaceId)?.bots ?? [];
-    rememberFocusPrompt(
-      bot.id,
-      bots.every((entry) => entry.status === "archived"),
-    );
+    rememberFocusPrompt(bot.id);
     deps.openSpaceChat(targetSpaceId!, `/app/${bot.id}`);
     return;
   }
   deps.openCreatedBot(bot);
-  await deps.startFocusPrompt(bot.id, deps.firstBot);
+  await deps.startFocusPrompt(bot.id);
   await bestEffort("refresh bots after creating one", deps.refreshBots());
 }

@@ -231,17 +231,14 @@ export function useComposerActions({
   }
 
   /** Starts a new bot's onboarding, then offers its focus card unless the user engages first. */
-  async function startFocusPrompt(botId: string, immediate: boolean, client: typeof rpc = rpc) {
+  async function startFocusPrompt(botId: string, client: typeof rpc = rpc) {
     // Register cancellation before awaiting start so leaving the bot during
     // startup cannot miss the abort and still schedule a late focus card.
     cancelFocusPrompt();
     const controller = new AbortController();
     focusPromptAbortRef.current = controller;
     focusPromptBotIdRef.current = botId;
-    const started = await client.onboarding
-      .start({ botId })
-      .then(() => true)
-      .catch(() => false);
+    const started = await client.onboarding.start({ botId }).catch(() => null);
     if (!started || controller.signal.aborted || focusPromptBotIdRef.current !== botId) {
       if (focusPromptAbortRef.current === controller) {
         focusPromptAbortRef.current = null;
@@ -250,7 +247,7 @@ export function useComposerActions({
       return;
     }
     void scheduleFocusPrompt({
-      immediate,
+      immediate: started.firstBot,
       signal: controller.signal,
       shouldSkip: () => sendingRef.current,
       prompt: async () => {
@@ -275,7 +272,7 @@ export function useComposerActions({
     const pending = peekFocusPrompt();
     if (!pending || pending.botId !== activeId) return;
     clearFocusPrompt();
-    void startFocusPrompt(pending.botId, pending.immediate);
+    void startFocusPrompt(pending.botId);
   }, [activeId]);
 
   useEffect(() => () => cancelFocusPrompt(), []);
