@@ -59,6 +59,12 @@ export const BotSchema = z.object({
   runErrorId: Id.nullable().default(null),
   computerMode: ComputerModeSchema,
   updatedAt: z.string(),
+  /**
+   * When the bot's row was last written, so it moves with every settings save. For a chat with
+   * messages `updatedAt` is the newest message's time instead, which hides those saves. Absent from
+   * a server that predates it.
+   */
+  settingsUpdatedAt: z.string().optional(),
   createdAt: z.string(),
   voiceId: z.string().nullable(),
   autoSpeak: z.boolean(),

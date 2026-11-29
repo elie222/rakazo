@@ -159,7 +159,10 @@ export function ShellSidePanel({
               routines={routineList}
               focusModel={modelFocusRequest}
               onSave={async ({ computerMode, ...patch }) => {
-                if (computerMode !== undefined && computerMode !== active.computerMode) {
+                // The panel sends computerMode only when the user changed it, so a
+                // match with this roster copy proves nothing: the copy can predate
+                // the change. The server keeps a same-mode switch as a no-op.
+                if (computerMode !== undefined) {
                   await rpc.bots.setComputer({
                     botId: active.id,
                     mode: computerMode,

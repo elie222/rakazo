@@ -3,7 +3,7 @@
 import { i18n } from "@lingui/core";
 import { ORPCError } from "@orpc/client";
 import type { Bot, BotAvatarSet } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -479,7 +479,10 @@ describe("BotSettings model autosave", () => {
     await renderWithModels();
     await selectThinking("High");
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "beta", thinkingLevel: "high" });
+    // The model the bot already has stays off the wire.
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "high" });
+    expect(onSave.mock.lastCall?.[0]).not.toHaveProperty("modelProvider");
+    expect(onSave.mock.lastCall?.[0]).not.toHaveProperty("modelId");
     onSave.mockRejectedValueOnce(new Error("offline"));
     await selectThinking("Low");
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "low" });
@@ -506,6 +509,73 @@ describe("BotSettings model autosave", () => {
     const checked = (await openModelPicker()).find((option) => option.dataset.checked === "true");
     expect(checked?.dataset.value).toBe("openai-compatible::alpha");
     expect(onSave).toHaveBeenCalledTimes(2);
+  });
+
+  it("carries the thinking level on a model change even when the level did not move", async () => {
+    await renderWithModels();
+    const alpha = (await openModelPicker()).find(
+      (option) => option.dataset.value === "openai-compatible::alpha",
+    );
+    await act(async () => alpha!.click());
+    // The reset level travels with the model, so a level stored for the old one
+    // cannot follow it onto the new pick.
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({
+      modelProvider: "openai-compatible",
+      modelId: "alpha",
+      thinkingLevel: null,
+    });
+  });
+
+  it("carries the thinking reset on a model pick before the model metadata loads", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      {
+        id: "cred-compatible",
+        provider: "openai-compatible",
+        label: "Local server",
+        hasKey: true,
+        isDefault: true,
+        modelId: "alpha",
+        enabledModelIds: ["alpha", "beta"],
+        apiProtocol: "anthropic-messages",
+        modelSettings: { beta: { reasoning: true } },
+      },
+    ]);
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "alpha",
+        label: "Alpha",
+        billing: "",
+      },
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "beta",
+        label: "Beta",
+        billing: "",
+      },
+    ]);
+    // The Space-default read never lands, so the save runs while the panel
+    // still waits for the model metadata.
+    vi.mocked(rpc.me).mockReturnValueOnce(new Promise(() => undefined));
+    await render("Billing", {
+      modelProvider: "openai-compatible",
+      modelId: "beta",
+      thinkingLevel: "high",
+    });
+    await act(() => flush());
+    const alpha = (await openModelPicker()).find(
+      (option) => option.dataset.value === "openai-compatible::alpha",
+    );
+    await act(async () => alpha!.click());
+    // The pick resets the stored level even though the catalog cannot name the
+    // new model's levels yet; leaving it unsent would carry Beta's override on.
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({
+      modelProvider: "openai-compatible",
+      modelId: "alpha",
+      thinkingLevel: null,
+    });
   });
 
   it("saves Own computer at once and puts back a refused change", async () => {
@@ -888,6 +958,30 @@ describe("BotSettings avatar set persistence", () => {
 });
 
 describe("BotSettings cached data", () => {
+  const ownComputer = () =>
+    container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!;
+  /** A bot whose newest message is newer than its last settings write. */
+  const chatted = {
+    updatedAt: "2026-09-05T00:00:00.000Z",
+    settingsUpdatedAt: "2026-09-01T00:00:00.000Z",
+  };
+  /** Types an inline name and commits it with Enter, queuing its save. */
+  const renameInline = async (value: string) => {
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Edit name"]')!.click(),
+    );
+    const input = container.querySelector<HTMLInputElement>('[aria-label="Name"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+  };
+  const shownName = () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Edit name"]')?.textContent;
+
   it("shows cached voices at once and refreshes them in the background", async () => {
     queryClient.setQueryData(spaceQueries(null, null).voice.voices.queryKey({ input: {} }), [
       { id: "cached-voice", label: "Cached voice" },
@@ -915,7 +1009,608 @@ describe("BotSettings cached data", () => {
     expect(descriptionField().value).toBe("Invoices");
     await saveProfile();
     const patch = onSave.mock.lastCall?.[0];
-    expect(patch).toMatchObject({ description: "Invoices", computerMode: "dedicated" });
+    // Only the edited description travels; the adopted computer and name stay off the wire.
+    expect(patch).toMatchObject({ description: "Invoices" });
     expect(patch).not.toHaveProperty("name");
+    expect(patch).not.toHaveProperty("computerMode");
+  });
+
+  it("follows a copy over a description edited back to its stored text", async () => {
+    await render("Billing", { ...chatted });
+    await setDescription("Draft elsewhere");
+    await setDescription("Billing");
+    await act(async () => {
+      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    // Restoring the stored text saves nothing.
+    expect(onSave).not.toHaveBeenCalled();
+    // A copy saved elsewhere moves the description: the panel follows it
+    // instead of holding the restored draft, and the next save carries the
+    // toggle alone instead of writing the stale text over the copy.
+    await render("Remote desc", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+    });
+    expect(descriptionField().value).toBe("Remote desc");
+    await saveProfile();
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
+  });
+
+  it("takes the first copy that versions settings over one an older build cached", async () => {
+    await render("Billing", { updatedAt: chatted.updatedAt, computerMode: "team" });
+    await render("Billing", { ...chatted, computerMode: "dedicated" });
+    expect(ownComputer().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("follows settings saved elsewhere while the chat's time stands still", async () => {
+    await render("Billing", chatted);
+    // Another window saved the computer, speech, a voice and a model. No message came, so the
+    // roster time did not move.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      computerMode: "dedicated",
+      autoSpeak: true,
+      voiceId: "voice-2",
+      modelProvider: "openai-compatible",
+      modelId: "beta",
+    });
+    expect(ownComputer().getAttribute("aria-checked")).toBe("true");
+    expect(
+      container
+        .querySelector<HTMLButtonElement>('button[id$="-auto-speak"]')
+        ?.getAttribute("aria-checked"),
+    ).toBe("true");
+    await saveProfile();
+    const patch = onSave.mock.lastCall?.[0];
+    expect(patch).toMatchObject({ notifyOnFinish: false });
+    // The values adopted from the other window stay off the wire.
+    expect(patch).not.toHaveProperty("computerMode");
+    expect(patch).not.toHaveProperty("autoSpeak");
+    expect(patch).not.toHaveProperty("voiceId");
+    expect(patch).not.toHaveProperty("modelProvider");
+    expect(patch).not.toHaveProperty("modelId");
+    expect(patch).not.toHaveProperty("thinkingLevel");
+  });
+
+  it("ignores a roster copy read before a local save", async () => {
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    await render("Billing", { ...chatted, notifyOnFinish: true });
+    await saveProfile();
+    // The save's answer, then a roster read that started before the save committed.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      notifyOnFinish: false,
+    });
+    await render("Billing", { ...chatted, notifyOnFinish: true });
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+    await saveProfile();
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ notifyOnFinish: true });
+  });
+
+  it("keeps a versioned bot when an older server answers without the settings version", async () => {
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      computerMode: "dedicated",
+      voiceId: "voice-2",
+    });
+    // A delayed roster read from the old server: newer chat time, older settings.
+    await render("Billing", {
+      updatedAt: "2026-09-07T00:00:00.000Z",
+      computerMode: "team",
+      voiceId: "voice-1",
+    });
+    expect(ownComputer().getAttribute("aria-checked")).toBe("true");
+    await saveProfile();
+    const patch = onSave.mock.lastCall?.[0];
+    expect(patch).toMatchObject({ notifyOnFinish: false });
+    expect(patch).not.toHaveProperty("computerMode");
+    expect(patch).not.toHaveProperty("voiceId");
+  });
+
+  it("lets a newer copy win a field an in-flight save never sent", async () => {
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted, voiceId: "voice-1" });
+    await saveProfile();
+    // While the save runs, another window saves a different voice.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      voiceId: "voice-2",
+      notifyOnFinish: false,
+    });
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // The finished save must not pull the baseline back to voice-1, so voice-3 still applies.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-07T00:00:00.000Z",
+      voiceId: "voice-3",
+      notifyOnFinish: false,
+    });
+    await saveProfile();
+    const patch = onSave.mock.lastCall?.[0];
+    expect(patch).toMatchObject({ notifyOnFinish: true });
+    expect(patch).not.toHaveProperty("voiceId");
+  });
+
+  it("saves a toggle back off when the in-flight save makes the draft match its baseline", async () => {
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { voiceId: "voice-1" });
+    const readAloud = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-auto-speak"]')!;
+    await act(async () => readAloud().click());
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ autoSpeak: true });
+    // Off again while the first save still runs: the draft holds the value the
+    // server started with, but the second edit is not settled yet.
+    await act(async () => readAloud().click());
+    // The server copy that lands holds read-aloud on.
+    await render("Billing", {
+      voiceId: "voice-1",
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      autoSpeak: true,
+    });
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // The second save still runs, so the panel and the server both end on off.
+    expect(readAloud().getAttribute("aria-checked")).toBe("false");
+    const toggles = onSave.mock.calls.filter(([patch]) => patch.autoSpeak !== undefined);
+    expect(toggles.map(([patch]) => patch.autoSpeak)).toEqual([true, false]);
+  });
+
+  it("does not queue the toggle again when a copy adopts another advanced field mid-save", async () => {
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { voiceId: "voice-1" });
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-auto-speak"]')!.click(),
+    );
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ autoSpeak: true });
+    // A half-typed description still waiting for its blur.
+    await setDescription("half typed");
+    // The copy that lands carries the saved toggle and another advanced
+    // setting. Adopting it re-renders the autosave effect while the first save
+    // is still unsettled; the toggle edit must not queue a second time.
+    await render("Billing", {
+      voiceId: "voice-2",
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      autoSpeak: true,
+    });
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("description");
+    expect(descriptionField().value).toBe("half typed");
+  });
+
+  it("pulls a voice an in-flight save sent forward to a copy that beat it", async () => {
+    vi.mocked(rpc.voice.voices).mockResolvedValue([
+      { id: "voice-1", label: "Voice one" },
+      { id: "voice-2", label: "Voice two" },
+      { id: "voice-3", label: "Voice three" },
+    ]);
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted, autoSpeak: true, voiceId: "voice-1" });
+    const voiceField = () =>
+      container.querySelector<HTMLElement>('[role="combobox"][id$="-voice"]')!;
+    const option = (await openOptions(voiceField())).find(
+      (entry) => entry.textContent === "Voice two",
+    );
+    await act(async () => option?.click());
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ voiceId: "voice-2" });
+    // While that save runs, another window saves a different voice.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      autoSpeak: true,
+      voiceId: "voice-3",
+    });
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // The settled save must not leave the picker on the beaten voice.
+    expect(voiceField().textContent).toContain("Voice three");
+    await saveProfile();
+    const patch = onSave.mock.lastCall?.[0];
+    expect(patch).toMatchObject({ notifyOnFinish: false });
+    expect(patch).not.toHaveProperty("voiceId");
+  });
+
+  it("keeps a voice picked after submitting over the copy that beat the save", async () => {
+    vi.mocked(rpc.voice.voices).mockResolvedValue([
+      { id: "voice-1", label: "Voice one" },
+      { id: "voice-2", label: "Voice two" },
+      { id: "voice-3", label: "Voice three" },
+      { id: "voice-4", label: "Voice four" },
+    ]);
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted, autoSpeak: true, voiceId: "voice-1" });
+    const voiceField = () =>
+      container.querySelector<HTMLElement>('[role="combobox"][id$="-voice"]')!;
+    const pick = async (label: string) => {
+      const option = (await openOptions(voiceField())).find((entry) => entry.textContent === label);
+      await act(async () => option?.click());
+    };
+    await pick("Voice two");
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ voiceId: "voice-2" });
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      autoSpeak: true,
+      voiceId: "voice-3",
+    });
+    // The user picks again while the first save still runs.
+    await pick("Voice four");
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // The later pick is what travels, not the voice the beaten save sent.
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ voiceId: "voice-4" }));
+  });
+
+  it("does not roll the colour baseline behind a copy that beat an in-flight save", async () => {
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted });
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Avatar color"]')!.click(),
+    );
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ color: "blue" });
+    // The save's own reply lands, then another window's colour, both while it runs.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      color: "blue",
+    });
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-07T00:00:00.000Z",
+      color: "#0EA5E9",
+    });
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    await saveProfile();
+    const patch = onSave.mock.lastCall?.[0];
+    expect(patch).toMatchObject({ notifyOnFinish: false });
+    // The settled save must not put its beaten colour back as the baseline.
+    expect(patch).not.toHaveProperty("color");
+  });
+
+  it("keeps superseded profile fields off a save queued behind a beaten one", async () => {
+    vi.mocked(rpc.voice.voices).mockResolvedValue([
+      { id: "voice-1", label: "Voice one" },
+      { id: "voice-2", label: "Voice two" },
+      { id: "voice-3", label: "Voice three" },
+    ]);
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted, autoSpeak: true, voiceId: "voice-1" });
+    const voiceField = () =>
+      container.querySelector<HTMLElement>('[role="combobox"][id$="-voice"]')!;
+    const option = (await openOptions(voiceField())).find(
+      (entry) => entry.textContent === "Voice two",
+    );
+    await act(async () => option?.click());
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ voiceId: "voice-2" });
+    // Another window saves a different voice, colour and description while the
+    // first save runs, and the notify toggle queues behind it.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      autoSpeak: true,
+      voiceId: "voice-3",
+      color: "#0EA5E9",
+      description: "Remote",
+      notifyOnFinish: false,
+    });
+    await saveProfile();
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // The queued toggle saves alone: the fields the beaten save sent were
+    // settled onto the newer copy, not held back by the stale panel values.
+    expect(onSave).toHaveBeenLastCalledWith({ notifyOnFinish: true });
+    expect(voiceField().textContent).toContain("Voice three");
+  });
+
+  it("sends a toggle queued behind a held save with its own value, not the draft's", async () => {
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    await render();
+    // A computer save holds the queue while the user toggles notifications
+    // off and immediately back on.
+    await act(async () => ownComputer().click());
+    await saveProfile();
+    await saveProfile();
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // The off-save settles with the value it sent, not with the draft the
+    // second toggle already moved on, so the queued on-save still has
+    // something to change and notifications reach the server turned on.
+    const toggles = onSave.mock.calls.filter(([patch]) => patch.notifyOnFinish !== undefined);
+    expect(toggles.map(([patch]) => patch.notifyOnFinish)).toEqual([false, true]);
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("keeps a queued on toggle pending when a copy restates the off the no-op save met", async () => {
+    const holdComputer = deferred<undefined>();
+    const holdToggle = deferred<undefined>();
+    onSave
+      .mockImplementationOnce(() => holdComputer.promise)
+      .mockImplementationOnce(() => holdToggle.promise);
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    await render("Billing", { ...chatted });
+    // A computer save holds the queue while the user toggles notifications off
+    // and immediately back on.
+    await act(async () => ownComputer().click());
+    await saveProfile();
+    await saveProfile();
+    // Another window turns notifications off while both toggles wait, so the
+    // queued off-save meets it as a no-op, and a second copy restates the off
+    // before the on-save runs.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      notifyOnFinish: false,
+    });
+    await act(async () => holdComputer.resolve(undefined));
+    await act(flush);
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-07T00:00:00.000Z",
+      notifyOnFinish: false,
+    });
+    // The off-save confirmed only the edit it was queued with, so the newer on
+    // edit stays pending and the second copy cannot flip the switch back off.
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    await act(async () => holdToggle.resolve(undefined));
+    await act(flush);
+    expect(onSave).toHaveBeenLastCalledWith({ notifyOnFinish: true });
+  });
+
+  it("keeps a queued rename pending when a copy restates the name a no-op save met", async () => {
+    const holdComputer = deferred<undefined>();
+    const holdRename = deferred<undefined>();
+    onSave
+      .mockImplementationOnce(() => holdComputer.promise)
+      .mockImplementationOnce(() => holdRename.promise);
+    await render("Billing", { ...chatted });
+    // A computer save holds the queue while the user renames the bot twice.
+    await act(async () => ownComputer().click());
+    await renameInline("Atlas");
+    await renameInline("Grace");
+    // Another window stores the first name while both renames wait, so the
+    // queued Atlas save meets it as a no-op.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      name: "Atlas",
+    });
+    await act(async () => holdComputer.resolve(undefined));
+    await act(flush);
+    // The beaten Atlas save must not put its own name back on screen.
+    expect(shownName()).toBe("Grace");
+    // A second copy restates that name while the Grace save is still queued.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-07T00:00:00.000Z",
+      name: "Atlas",
+    });
+    // The Atlas save confirmed only the edit it was queued with, so the newer
+    // Grace edit stays pending and the copy cannot flip the name back.
+    expect(shownName()).toBe("Grace");
+    await act(async () => holdRename.resolve(undefined));
+    await act(flush);
+    // Grace still travels, and the copy that beat the save then owns the name,
+    // as with any beaten save.
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Grace" }));
+    expect(shownName()).toBe("Atlas");
+  });
+
+  it("keeps a beaten model save from pulling an outside thinking level onto the next pick", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      {
+        id: "cred-compatible",
+        provider: "openai-compatible",
+        label: "Local server",
+        hasKey: true,
+        isDefault: true,
+        modelId: "alpha",
+        enabledModelIds: ["alpha", "beta", "gamma"],
+        apiProtocol: "anthropic-messages",
+        modelSettings: { beta: { reasoning: true } },
+      },
+    ]);
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "alpha",
+        label: "Alpha",
+        billing: "",
+      },
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "beta",
+        label: "Beta",
+        billing: "",
+      },
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "gamma",
+        label: "Gamma",
+        billing: "",
+      },
+    ]);
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted, modelProvider: "openai-compatible", modelId: "beta" });
+    const pick = async (id: string) => {
+      const option = (await openModelPicker()).find(
+        (row) => row.dataset.value === `openai-compatible::${id}`,
+      );
+      await act(async () => option?.click());
+    };
+    await pick("alpha");
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "alpha", thinkingLevel: null });
+    // Another window stores the beta model with a thinking level while the
+    // first save runs, and the user picks again before it settles.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      modelProvider: "openai-compatible",
+      modelId: "beta",
+      thinkingLevel: "high",
+    });
+    await pick("gamma");
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // Gamma travels with the level reset, never with Beta's stored level, and
+    // only once: the settled saves must converge instead of re-sending the
+    // pick until the panel's values agree again.
+    const modelSaves = onSave.mock.calls.filter(([patch]) => patch.modelProvider !== undefined);
+    expect(modelSaves).toHaveLength(2);
+    expect(modelSaves.at(-1)?.[0]).toMatchObject({ modelId: "gamma", thinkingLevel: null });
+    expect(onSave.mock.calls.some(([patch]) => patch.thinkingLevel === "high")).toBe(false);
+    await saveProfile();
+    // The next save carries the toggle alone.
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
+  });
+
+  it("sends a pick queued behind a save that settled with no newer copy", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      {
+        id: "cred-compatible",
+        provider: "openai-compatible",
+        label: "Local server",
+        hasKey: true,
+        isDefault: true,
+        modelId: "alpha",
+        enabledModelIds: ["alpha", "beta", "gamma"],
+        apiProtocol: "anthropic-messages",
+        modelSettings: { beta: { reasoning: true } },
+      },
+    ]);
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "alpha",
+        label: "Alpha",
+        billing: "",
+      },
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "beta",
+        label: "Beta",
+        billing: "",
+      },
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "gamma",
+        label: "Gamma",
+        billing: "",
+      },
+    ]);
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted, modelProvider: "openai-compatible", modelId: "beta" });
+    const pick = async (id: string) => {
+      const option = (await openModelPicker()).find(
+        (row) => row.dataset.value === `openai-compatible::${id}`,
+      );
+      await act(async () => option?.click());
+    };
+    await pick("alpha");
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "alpha", thinkingLevel: null });
+    // Gamma is picked while Alpha's save runs, and no newer copy arrives before it settles.
+    await pick("gamma");
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // The settled save must not take Gamma's pick as its own baseline, or the
+    // queued save would find nothing changed and never send the pick.
+    const modelSaves = onSave.mock.calls.filter(([patch]) => patch.modelProvider !== undefined);
+    expect(modelSaves).toHaveLength(2);
+    expect(modelSaves.at(-1)?.[0]).toMatchObject({ modelId: "gamma", thinkingLevel: null });
+    await saveProfile();
+    // The next save carries the toggle alone.
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
+  });
+
+  it("keeps a level reset picked before a newer copy over that copy's stored level", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      {
+        id: "cred-compatible",
+        provider: "openai-compatible",
+        label: "Local server",
+        hasKey: true,
+        isDefault: true,
+        modelId: "alpha",
+        enabledModelIds: ["alpha", "beta", "gamma"],
+        apiProtocol: "anthropic-messages",
+        modelSettings: { beta: { reasoning: true }, gamma: { reasoning: true } },
+      },
+    ]);
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "alpha",
+        label: "Alpha",
+        billing: "",
+      },
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "beta",
+        label: "Beta",
+        billing: "",
+      },
+      {
+        provider: "openai-compatible",
+        providerName: "Local server",
+        id: "gamma",
+        label: "Gamma",
+        billing: "",
+      },
+    ]);
+    const gate = deferred<undefined>();
+    onSave.mockImplementationOnce(() => gate.promise);
+    await render("Billing", { ...chatted, modelProvider: "openai-compatible", modelId: "beta" });
+    const pick = async (id: string) => {
+      const option = (await openModelPicker()).find(
+        (row) => row.dataset.value === `openai-compatible::${id}`,
+      );
+      await act(async () => option?.click());
+    };
+    await pick("alpha");
+    // Gamma is picked, resetting the level, while Alpha's save still runs.
+    await pick("gamma");
+    // A copy saved elsewhere arrives after the pick and before the save settles.
+    await render("Billing", {
+      ...chatted,
+      settingsUpdatedAt: "2026-09-06T00:00:00.000Z",
+      modelProvider: "openai-compatible",
+      modelId: "beta",
+      thinkingLevel: "high",
+    });
+    await act(async () => gate.resolve(undefined));
+    await act(flush);
+    // Gamma travels with the reset, never with the copy's stored level.
+    const modelSaves = onSave.mock.calls.filter(([patch]) => patch.modelProvider !== undefined);
+    expect(modelSaves).toHaveLength(2);
+    expect(modelSaves.at(-1)?.[0]).toMatchObject({ modelId: "gamma", thinkingLevel: null });
+    expect(onSave.mock.calls.some(([patch]) => patch.thinkingLevel === "high")).toBe(false);
   });
 });

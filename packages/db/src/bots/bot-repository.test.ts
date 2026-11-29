@@ -466,6 +466,37 @@ describe("createRepos.listBots", () => {
     ]);
   });
 
+  it("versions settings by the bot's last write while the row keeps the newest message's time", async () => {
+    const prisma = {
+      bot: {
+        findMany: vi.fn(async () => [
+          { ...baseBot, updatedAt: new Date("2026-08-21T09:00:00.000Z") },
+        ]),
+      },
+      run: { findMany: vi.fn(async () => []) },
+      $queryRaw: vi.fn(async () => [
+        {
+          threadId: "thread-1",
+          seq: 2,
+          createdAt: new Date("2026-08-20T10:30:00.000Z"),
+          blocks: [{ kind: "text", text: "Latest answer" }],
+        },
+      ]),
+    } as unknown as PrismaClient;
+    const repos = createRepos(prisma);
+
+    await expect(repos.listBots(actor)).resolves.toEqual([
+      expect.objectContaining({
+        updatedAt: "2026-08-20T10:30:00.000Z",
+        settingsUpdatedAt: "2026-08-21T09:00:00.000Z",
+      }),
+    ]);
+    // A save answers from the same row time as the list shows.
+    await expect(repos.getBotView(actor, baseBot.id)).resolves.toMatchObject({
+      settingsUpdatedAt: "2026-08-21T09:00:00.000Z",
+    });
+  });
+
   it("keeps the bot's own updatedAt for a chat with no messages", async () => {
     await expect(reposFor(null).listBots(actor)).resolves.toEqual([
       expect.objectContaining({ updatedAt: "2026-08-19T00:00:00.000Z" }),

@@ -32,6 +32,17 @@ import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
+import type { BotDraft, BotFieldValues, DraftField } from "./bot-panel-draft";
+import {
+  advancedFields,
+  botDraft,
+  botFieldValues,
+  draftFields,
+  sameStringList,
+  savedAfter,
+  settleSent,
+  zeroRevisions,
+} from "./bot-panel-draft";
 import {
   DescriptionGroup,
   ModelRow,
@@ -50,17 +61,6 @@ const ScratchpadSection = lazyComponent(() =>
 const KnowledgeSection = lazyComponent(() =>
   import("../../space/KnowledgeSection").then((module) => module.KnowledgeSection),
 );
-
-/** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
-function advancedValues(bot: Bot) {
-  return [
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
-    bot.thinkingLevel ?? "",
-    bot.computerMode,
-    bot.autoSpeak,
-    bot.voiceId ?? "",
-  ] as const;
-}
 
 /** The panel itself, or one of its whole lists. */
 export type BotPanelView = "settings" | "routines" | "pages";
@@ -122,22 +122,10 @@ export function BotSettings({
     }
   }, [view, focusModel]);
   const [name, setName] = useState(bot.name);
-  const savedNameRef = useRef(bot.name);
   const [description, setDescription] = useState(bot.description);
-  // A roster refresh can skip replacing bots while a reorder is in flight, so
-  // this prop keeps the description from when the panel opened. Later saves
-  // compare against the description last saved here; otherwise a model or
-  // voice change treats that stale text as an edit and overwrites instructions.
-  const savedDescriptionRef = useRef(bot.description ?? "");
   const [color, setColor] = useState(bot.color);
   const [avatarSet, setAvatarSet] = useState(() => resolveBotAvatarSet(bot.avatarSet));
   const [notifyOnFinish, setNotifyOnFinish] = useState(bot.notifyOnFinish ?? true);
-  const acceptedAutomatic = useRef({
-    color: bot.color,
-    avatarSet: resolveBotAvatarSet(bot.avatarSet),
-    notifyOnFinish: bot.notifyOnFinish ?? true,
-  });
-  const automaticRevision = useRef({ color: 0, avatarSet: 0, notifyOnFinish: 0 });
   const [computerMode, setComputerMode] = useState(bot.computerMode);
   const [autoSpeak, setAutoSpeak] = useState(bot.autoSpeak);
   const [crossSpaceCommunication, setCrossSpaceCommunication] = useState(
@@ -187,6 +175,46 @@ export function BotSettings({
     bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
   );
   const [thinkingLevel, setThinkingLevel] = useState(bot.thinkingLevel ?? "");
+  // Drafts live in a ref beside the state that renders them: a queued save
+  // reads the latest edit and reconciled values before React repaints them.
+  const nextRevRef = useRef(0);
+  const draftRef = useRef(botDraft(botFieldValues(bot)));
+  // The newest draft revision of each field that no local edit has left behind:
+  // a value the server sent, one a save confirmed, or the untouched start. A
+  // field whose revision sits past it holds an edit no save has settled yet.
+  const confirmedRevRef = useRef(zeroRevisions());
+  // The newest revision of each field a queued save already carries.
+  const scheduledRevRef = useRef(zeroRevisions());
+  // The values the server last confirmed. A newer bot copy replaces the whole
+  // baseline; a settled save advances the fields it sent.
+  const baselineRef = useRef(botFieldValues(bot));
+  const draftSetters: { [K in DraftField]: (value: BotFieldValues[K]) => void } = {
+    name: setName,
+    description: setDescription,
+    color: setColor,
+    avatarSet: setAvatarSet,
+    notifyOnFinish: setNotifyOnFinish,
+    modelKey: setModelKey,
+    thinkingLevel: setThinkingLevel,
+    computerMode: setComputerMode,
+    autoSpeak: setAutoSpeak,
+    voiceId: setVoiceId,
+  };
+  /** Records a field's next value in the synchronous draft and the rendering state. */
+  function writeDraft<K extends DraftField>(field: K, value: BotFieldValues[K]) {
+    nextRevRef.current += 1;
+    draftRef.current[field] = { value, rev: nextRevRef.current } as BotDraft[K];
+    draftSetters[field](value);
+  }
+  /**
+   * Records a value the server already holds (a copy's, a settled save's, a
+   * refusal's rollback) and keeps its revision confirmed, so later copies can
+   * still follow the field.
+   */
+  function writeConfirmedDraft<K extends DraftField>(field: K, value: BotFieldValues[K]) {
+    writeDraft(field, value);
+    confirmedRevRef.current[field] = draftRef.current[field].rev;
+  }
   const [disabledBuiltinTools, setDisabledBuiltinTools] = useState<string[]>(
     bot.disabledBuiltinTools ?? [],
   );
@@ -218,14 +246,6 @@ export function BotSettings({
     catalogQuery.data !== undefined &&
     meQuery.data !== undefined;
   const [saving, setSaving] = useState(false);
-  const [savedAdvanced, setSavedAdvanced] = useState(() => JSON.stringify(advancedValues(bot)));
-  const advancedSnapshot = JSON.stringify([
-    modelKey,
-    thinkingLevel,
-    computerMode,
-    autoSpeak,
-    voiceId,
-  ]);
   const [error, setError] = useState<string | null>(null);
   const saveQueueRef = useRef(Promise.resolve());
   const executeSaveRef = useRef<
@@ -242,39 +262,30 @@ export function BotSettings({
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
       },
-      revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
+      revisions?: { name?: number; color?: number; avatarSet?: number; notifyOnFinish?: number },
     ) => Promise<void>
   >(async () => undefined);
-  // The panel can open on a cached bot. When a newer copy arrives, every field not edited since
-  // follows it, so a later save does not send the cached values back over it. A copy that is not
-  // newer (a roster read from before a save) is ignored.
+  // The panel can open on a cached bot. When a newer copy arrives, every field
+  // without a pending local edit follows it, so a later save does not send the
+  // replaced values back over it. An edit still waiting for its save keeps the
+  // field, even when it happens to hold the older value: a reset picked by hand
+  // must not look like an untouched field. A copy that is not newer (a roster
+  // read from before a save) is ignored.
   const shownBotRef = useRef(bot);
+  function reconcileBot(next: Bot) {
+    if (!savedAfter(next, shownBotRef.current)) return;
+    const latest = botFieldValues(next);
+    shownBotRef.current = next;
+    for (const field of draftFields) {
+      if (draftRef.current[field].rev > confirmedRevRef.current[field]) continue;
+      writeConfirmedDraft(field, latest[field]);
+    }
+    baselineRef.current = latest;
+  }
+  // Runs from this effect and again just before a save builds its patch,
+  // whichever notices the newer copy first.
   useEffect(() => {
-    if (bot.updatedAt <= shownBotRef.current.updatedAt) return;
-    shownBotRef.current = bot;
-    if (name.trim() === savedNameRef.current.trim()) setName(bot.name);
-    savedNameRef.current = bot.name;
-    if (description.trim() === savedDescriptionRef.current) setDescription(bot.description);
-    savedDescriptionRef.current = bot.description ?? "";
-    const accepted = acceptedAutomatic.current;
-    const nextNotify = bot.notifyOnFinish ?? true;
-    if (color === accepted.color) setColor(bot.color);
-    const nextAvatarSet = resolveBotAvatarSet(bot.avatarSet);
-    if (avatarSet === accepted.avatarSet) setAvatarSet(nextAvatarSet);
-    if (notifyOnFinish === accepted.notifyOnFinish) setNotifyOnFinish(nextNotify);
-    acceptedAutomatic.current = {
-      color: bot.color,
-      avatarSet: nextAvatarSet,
-      notifyOnFinish: nextNotify,
-    };
-    const saved = JSON.parse(savedAdvanced) as unknown[];
-    const next = advancedValues(bot);
-    if (modelKey === saved[0]) setModelKey(next[0]);
-    if (thinkingLevel === saved[1]) setThinkingLevel(next[1]);
-    if (computerMode === saved[2]) setComputerMode(next[2]);
-    if (autoSpeak === saved[3]) setAutoSpeak(next[3]);
-    if (voiceId === saved[4]) setVoiceId(next[4]);
-    setSavedAdvanced(JSON.stringify(next));
+    reconcileBot(bot);
   }, [bot]);
 
   const {
@@ -305,8 +316,12 @@ export function BotSettings({
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
     },
-    revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
+    revisions?: { name?: number; color?: number; avatarSet?: number; notifyOnFinish?: number },
   ) {
+    // The edit generation each submitted field had at submit time, so the
+    // settled save reconciles only fields the user has not edited again since.
+    const sentRevisions: Partial<Record<DraftField, number>> = {};
+    const scheduled = scheduledRevRef.current;
     try {
       setSaving(true);
       setError(null);
@@ -322,47 +337,150 @@ export function BotSettings({
         await onSave({ fleetManagement: patchOverrides.fleetManagement });
         return;
       }
+      // Adopt a newer copy React has not reconciled yet, then read the draft
+      // and the baseline synchronously: a queued save builds its patch from
+      // settled values even before the next render paints them.
+      reconcileBot(bot);
+      const drafts = draftRef.current;
+      const baseline = baselineRef.current;
+      // The copy this save started from: whether a newer one lands while it runs
+      // decides how the settled save meets it.
+      const startShown = shownBotRef.current;
       const selected = selectedModel;
-      const nextName = (patchOverrides?.name !== undefined ? patchOverrides.name : name).trim();
-      const nextDescription = (
-        patchOverrides?.description !== undefined ? patchOverrides.description : description
+      const nextName = (
+        patchOverrides?.name !== undefined ? patchOverrides.name : drafts.name.value
       ).trim();
-      const nextColor = patchOverrides?.color !== undefined ? patchOverrides.color : color;
-      const nextAvatarSet = patchOverrides?.avatarSet ?? avatarSet;
+      const nextDescription = (
+        patchOverrides?.description !== undefined
+          ? patchOverrides.description
+          : drafts.description.value
+      ).trim();
+      const nextColor =
+        patchOverrides?.color !== undefined ? patchOverrides.color : drafts.color.value;
+      const nextAvatarSet = patchOverrides?.avatarSet ?? drafts.avatarSet.value;
       const nextNotify =
         patchOverrides?.notifyOnFinish !== undefined
           ? patchOverrides.notifyOnFinish
-          : notifyOnFinish;
-
-      if (nextName) setName(nextName);
+          : drafts.notifyOnFinish.value;
+      // A rename queued behind this save keeps the field until its own save runs.
+      const nameRev = revisions?.name ?? drafts.name.rev;
+      if (nextName && drafts.name.rev === nameRev) {
+        setName(nextName);
+        drafts.name.value = nextName;
+      }
       setDescription(nextDescription);
+      drafts.description.value = nextDescription;
+      // The values the panel last got from the server, so a save carries a field only when it
+      // moved: resending the rest could put a stale copy over a setting another window saved.
+      const modelChanged = drafts.modelKey.value !== baseline.modelKey;
+      const thinkingChanged = drafts.thinkingLevel.value !== baseline.thinkingLevel;
       const patch = {
-        ...(nextName && nextName !== savedNameRef.current.trim() ? { name: nextName } : {}),
+        ...(nextName && nextName !== baseline.name.trim() ? { name: nextName } : {}),
         // Keep untouched profile fields off the wire.
-        ...botProfilePatch(savedDescriptionRef.current, nextDescription),
+        ...botProfilePatch(baseline.description, nextDescription),
         // Unchanged color stays off the wire so a legacy named value cannot fail a name save.
-        ...(nextColor !== acceptedAutomatic.current.color ? { color: nextColor } : {}),
-        ...(patchOverrides?.avatarSet !== undefined ||
-        nextAvatarSet !== acceptedAutomatic.current.avatarSet
+        ...(nextColor !== baseline.color ? { color: nextColor } : {}),
+        ...(patchOverrides?.avatarSet !== undefined || nextAvatarSet !== baseline.avatarSet
           ? { avatarSet: nextAvatarSet }
           : {}),
-        notifyOnFinish: nextNotify,
-        computerMode,
-        autoSpeak,
-        voiceId: voiceId || null,
-        modelProvider: selected?.provider ?? null,
-        modelId: selected?.modelId ?? null,
-        ...(modelMetaReady &&
-        (thinkingOptions.length > 0 ||
-          (selected?.provider ?? null) !== bot.modelProvider ||
-          (selected?.modelId ?? null) !== bot.modelId)
+        ...(nextNotify !== baseline.notifyOnFinish ? { notifyOnFinish: nextNotify } : {}),
+        // Provider and id travel together (the contract rejects half a pair), so they share the
+        // model-key test; a pick of the Space default carries null for both.
+        ...(modelChanged
+          ? { modelProvider: selected?.provider ?? null, modelId: selected?.modelId ?? null }
+          : {}),
+        // A model change always carries the level this panel holds for the new
+        // model, even when it did not move: a level left unsent would let the
+        // old model's stored override follow it onto the new one. It travels on
+        // a level change too once the catalog names the levels; while that
+        // request still runs, a model pick resets the stored level instead of
+        // leaving the old model's override in place.
+        ...(modelChanged || (modelMetaReady && thinkingChanged)
           ? {
               thinkingLevel: thinkingOptions.length
-                ? ((thinkingLevel || null) as ThinkingLevel | null)
+                ? ((drafts.thinkingLevel.value || null) as ThinkingLevel | null)
                 : null,
             }
           : {}),
+        ...(drafts.computerMode.value !== baseline.computerMode
+          ? { computerMode: drafts.computerMode.value }
+          : {}),
+        ...(drafts.autoSpeak.value !== baseline.autoSpeak
+          ? { autoSpeak: drafts.autoSpeak.value }
+          : {}),
+        ...(drafts.voiceId.value !== baseline.voiceId
+          ? { voiceId: drafts.voiceId.value || null }
+          : {}),
       };
+      // A level the picked model cannot represent is saved as none; the draft
+      // drops it too, so it agrees with what the server is about to hold. This
+      // save already sends the clamped revision, so it must not queue again.
+      if (patch.thinkingLevel === null && drafts.thinkingLevel.value !== "") {
+        writeDraft("thinkingLevel", "");
+        scheduled.thinkingLevel = Math.max(scheduled.thinkingLevel, drafts.thinkingLevel.rev);
+      }
+      // What this save submits, in the shapes the panel holds, read while the
+      // patch is built: override fields come from the override, the rest the
+      // same draft reads that built the patch. The settled save advances the
+      // baseline to what was sent, never to what a later edit queued behind it.
+      const sentValues: BotFieldValues = {
+        name: nextName,
+        description: patch.description ?? nextDescription,
+        color: nextColor,
+        avatarSet: nextAvatarSet,
+        notifyOnFinish: nextNotify,
+        modelKey: drafts.modelKey.value,
+        thinkingLevel: patch.thinkingLevel ?? drafts.thinkingLevel.value,
+        computerMode: drafts.computerMode.value,
+        autoSpeak: drafts.autoSpeak.value,
+        voiceId: drafts.voiceId.value,
+      };
+      const submitted = (field: DraftField) =>
+        field === "modelKey"
+          ? patch.modelProvider !== undefined
+          : patch[field as Exclude<DraftField, "modelKey">] !== undefined;
+      // The edit generation each field's save answers for: an overridden
+      // field's is fixed at enqueue time, so a toggle or a rename queued
+      // behind this save keeps its own newer generation; the rest read the
+      // patch's draft.
+      const answerableRev = (field: DraftField) =>
+        field === "name" || field === "color" || field === "avatarSet" || field === "notifyOnFinish"
+          ? (revisions?.[field] ?? drafts[field].rev)
+          : drafts[field].rev;
+      const submittedFields: DraftField[] = [];
+      for (const field of draftFields) {
+        if (!submitted(field)) continue;
+        submittedFields.push(field);
+        sentRevisions[field] = answerableRev(field);
+      }
+      // Whether this save's value for a field already is what the server
+      // holds, mirroring the patch's send conditions: name and description
+      // compare trimmed, the rest as the panel holds them.
+      const matchesBaseline = (field: DraftField) =>
+        field === "name"
+          ? sentValues.name === baseline.name.trim()
+          : field === "description"
+            ? sentValues.description === baseline.description.trim()
+            : sentValues[field] === baseline[field];
+      // A field the patch leaves off the wire because the value it would send already
+      // equals the baseline is a finished no-op: an edit put back, or a field never
+      // moved. Confirming its revision lets later copies follow the field again;
+      // left unconfirmed, a restored draft would stay frozen while copies move on,
+      // until the next save wrote it over them. An overridden field confirms the
+      // generation fixed at enqueue time, never the live draft's, so a newer toggle
+      // queued behind this save stays pending and a copy landing before its own save
+      // cannot adopt itself over it. This runs before the request: no edit can have
+      // moved a draft revision since the patch read them, and a copy landing mid-save
+      // then meets a confirmed draft and is adopted instead of racing the next save.
+      for (const field of draftFields) {
+        if (submitted(field) || !matchesBaseline(field)) continue;
+        confirmedRevRef.current[field] = Math.max(
+          confirmedRevRef.current[field],
+          answerableRev(field),
+        );
+      }
+      if (Object.keys(patch).length === 0 && patchOverrides?.disabledBuiltinTools === undefined)
+        return;
       const requestedTools = patchOverrides?.disabledBuiltinTools;
       const baseTools = patchOverrides?.baseDisabledBuiltinTools ?? [];
       // Preserve this edit's additions/removals against any refreshed server list.
@@ -395,30 +513,44 @@ export function BotSettings({
         persistedDisabledToolsRef.current = nextTools;
         break;
       }
-      acceptedAutomatic.current = {
-        color: nextColor,
-        avatarSet: nextAvatarSet,
-        notifyOnFinish: nextNotify,
-      };
-      if (nextName) savedNameRef.current = nextName;
-      savedDescriptionRef.current = nextDescription;
-      setSavedAdvanced(JSON.stringify([modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]));
+      // The fields this save sent are confirmed now, whatever the outcome for
+      // the copy the panel shows.
+      for (const field of submittedFields)
+        confirmedRevRef.current[field] = Math.max(
+          confirmedRevRef.current[field],
+          sentRevisions[field] ?? 0,
+        );
+      // When a newer bot arrived while this save ran, it already owns the
+      // baseline: the settled save keeps it and only pulls the fields it sent
+      // forward to it, and only where no newer edit is pending. An edited draft
+      // waits for the queued save that carries it. Otherwise what this save
+      // sent is what the server now holds, and it becomes the baseline for
+      // those fields only, read from what was sent, never from the live draft,
+      // which a pick made during the save may already have moved on.
+      const latest = shownBotRef.current;
+      if (latest !== startShown) {
+        baselineRef.current = botFieldValues(latest);
+        for (const field of submittedFields) {
+          if (draftRef.current[field].rev <= confirmedRevRef.current[field])
+            writeConfirmedDraft(field, baselineRef.current[field]);
+        }
+      } else {
+        const settled = { ...baselineRef.current };
+        for (const field of submittedFields) settleSent(settled, field, sentValues[field]);
+        baselineRef.current = settled;
+      }
     } catch (err) {
-      if (
-        patchOverrides?.color !== undefined &&
-        revisions?.color === automaticRevision.current.color
-      )
-        setColor(acceptedAutomatic.current.color);
-      if (
-        patchOverrides?.avatarSet !== undefined &&
-        revisions?.avatarSet === automaticRevision.current.avatarSet
-      )
-        setAvatarSet(acceptedAutomatic.current.avatarSet);
-      if (
-        patchOverrides?.notifyOnFinish !== undefined &&
-        revisions?.notifyOnFinish === automaticRevision.current.notifyOnFinish
-      )
-        setNotifyOnFinish(acceptedAutomatic.current.notifyOnFinish);
+      // A refused save puts back what the server still holds, for every field
+      // it sent that no newer edit has replaced since. The rolled-back revision
+      // counts as confirmed again, so later copies can follow the field.
+      const rollback = (field: DraftField) => {
+        const sentRev = sentRevisions[field];
+        if (sentRev === undefined || draftRef.current[field].rev > sentRev) return;
+        writeConfirmedDraft(field, baselineRef.current[field]);
+      };
+      if (patchOverrides?.color !== undefined) rollback("color");
+      if (patchOverrides?.avatarSet !== undefined) rollback("avatarSet");
+      if (patchOverrides?.notifyOnFinish !== undefined) rollback("notifyOnFinish");
       if (patchOverrides?.crossSpaceCommunication !== undefined)
         setCrossSpaceCommunication(!patchOverrides.crossSpaceCommunication);
       if (patchOverrides?.dailyCheckIns !== undefined)
@@ -426,14 +558,7 @@ export function BotSettings({
       if (patchOverrides?.fleetManagement !== undefined)
         setFleetManagement(!patchOverrides.fleetManagement);
       // A refused model, computer or voice change goes back to what the server still holds.
-      if (!patchOverrides) {
-        const saved = JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>;
-        setModelKey(saved[0]);
-        setThinkingLevel(saved[1]);
-        setComputerMode(saved[2]);
-        setAutoSpeak(saved[3]);
-        setVoiceId(saved[4]);
-      }
+      if (!patchOverrides) for (const field of advancedFields) rollback(field);
       setError(errorText(err, t`Could not save`));
     } finally {
       pendingSavesRef.current -= 1;
@@ -468,13 +593,20 @@ export function BotSettings({
     disabledBuiltinTools?: string[];
   }) {
     // Serialize full-object auto-saves so an older in-flight request cannot
-    // finish after a newer one and clobber fields. Always call through a ref so
-    // queued work reads the latest field values, not a stale render closure.
+    // finish after a newer one; queued work reads the ref's latest values.
     pendingSavesRef.current += 1;
-    if (patchOverrides?.color !== undefined) automaticRevision.current.color += 1;
-    if (patchOverrides?.avatarSet !== undefined) automaticRevision.current.avatarSet += 1;
-    if (patchOverrides?.notifyOnFinish !== undefined) automaticRevision.current.notifyOnFinish += 1;
-    const revisions = { ...automaticRevision.current };
+    // An overridden field's edit generation is fixed here, at enqueue time: a
+    // second toggle or rename behind this save cannot undo the first on failure.
+    const revisions = {
+      ...(patchOverrides?.name !== undefined ? { name: draftRef.current.name.rev } : {}),
+      ...(patchOverrides?.color !== undefined ? { color: draftRef.current.color.rev } : {}),
+      ...(patchOverrides?.avatarSet !== undefined
+        ? { avatarSet: draftRef.current.avatarSet.rev }
+        : {}),
+      ...(patchOverrides?.notifyOnFinish !== undefined
+        ? { notifyOnFinish: draftRef.current.notifyOnFinish.rev }
+        : {}),
+    };
     const queuedPatch =
       patchOverrides?.disabledBuiltinTools === undefined
         ? patchOverrides
@@ -488,10 +620,21 @@ export function BotSettings({
     return saveQueueRef.current;
   }
 
-  // The model, thinking level, computer and voice save as soon as one of them changes.
+  // The model, thinking level, computer and voice save as soon as one of them
+  // changes. Scheduling reads unconfirmed edit revisions, not values: an edit
+  // put back while its save runs is still unsettled; only writeConfirmedDraft
+  // clears a revision, and one a queued save carries never queues again.
   useEffect(() => {
-    if (advancedSnapshot !== savedAdvanced) void enqueueSave();
-  }, [advancedSnapshot]);
+    const draft = draftRef.current;
+    const confirmed = confirmedRevRef.current;
+    const scheduled = scheduledRevRef.current;
+    const needsSave = (field: DraftField) =>
+      draft[field].rev > confirmed[field] && draft[field].rev > scheduled[field];
+    if (!advancedFields.some(needsSave)) return;
+    for (const field of advancedFields)
+      scheduled[field] = Math.max(scheduled[field], draft[field].rev);
+    void enqueueSave();
+  }, [modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
   const routineCount = routines?.routines.length ?? 0;
@@ -563,8 +706,8 @@ export function BotSettings({
               size={76}
               avatarSet={avatarSet}
               onChange={(newColor, nextAvatarSet) => {
-                setColor(newColor);
-                if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
+                writeDraft("color", newColor);
+                if (nextAvatarSet !== undefined) writeDraft("avatarSet", nextAvatarSet);
                 void enqueueSave({
                   color: newColor,
                   ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
@@ -580,7 +723,7 @@ export function BotSettings({
             className="text-heading2 font-semibold"
             onCommit={(value) => {
               if (!value.trim()) return;
-              setName(value.trim());
+              writeDraft("name", value.trim());
               void enqueueSave({ name: value });
             }}
           />
@@ -663,13 +806,15 @@ export function BotSettings({
                 choices={modelChoices}
                 value={shownKey}
                 onModelChange={(key) => {
-                  setModelKey(savedModelKey(key));
-                  setThinkingLevel("");
+                  writeDraft("modelKey", savedModelKey(key));
+                  // A new model starts without a stored level, so the old
+                  // model's override cannot follow it onto the pick.
+                  writeDraft("thinkingLevel", "");
                 }}
                 thinkingOptions={thinkingOptions}
                 thinkingLevel={(thinkingLevel || defaultThinkingLevel) as ThinkingLevel}
                 onThinkingLevelChange={(level) =>
-                  setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
+                  writeDraft("thinkingLevel", savedThinkingLevel(level as ThinkingLevel) ?? "")
                 }
               />
               <SwitchRow
@@ -677,7 +822,7 @@ export function BotSettings({
                 label={<Trans>Notifications</Trans>}
                 checked={notifyOnFinish}
                 onChange={(checked) => {
-                  setNotifyOnFinish(checked);
+                  writeDraft("notifyOnFinish", checked);
                   void enqueueSave({ notifyOnFinish: checked });
                 }}
               />
@@ -686,7 +831,7 @@ export function BotSettings({
                 label={<Trans>Own computer</Trans>}
                 checked={computerMode === "dedicated"}
                 disabled={saving}
-                onChange={(checked) => setComputerMode(checked ? "dedicated" : "team")}
+                onChange={(checked) => writeDraft("computerMode", checked ? "dedicated" : "team")}
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
@@ -695,7 +840,7 @@ export function BotSettings({
                   id={`${ids}-auto-speak`}
                   label={<Trans>Read replies aloud</Trans>}
                   checked={autoSpeak}
-                  onChange={setAutoSpeak}
+                  onChange={(checked) => writeDraft("autoSpeak", checked)}
                 />
               ) : null}
               {changed.readAloud && voices?.length ? (
@@ -703,7 +848,7 @@ export function BotSettings({
                   ids={ids}
                   voices={voices}
                   voiceId={voiceId}
-                  onVoiceIdChange={setVoiceId}
+                  onVoiceIdChange={(voiceId) => writeDraft("voiceId", voiceId)}
                 />
               ) : null}
               {changed.dailyCheckIns ? (
@@ -752,7 +897,7 @@ export function BotSettings({
             <DescriptionGroup
               ids={ids}
               description={description}
-              onDescriptionChange={setDescription}
+              onDescriptionChange={(value) => writeDraft("description", value)}
               onCommit={() => void enqueueSave()}
             />
             {changed.tools ? (
@@ -777,10 +922,6 @@ export function BotSettings({
 
 const NO_CREDENTIALS: never[] = [];
 const NO_CATALOG: ModelCatalogEntry[] = [];
-
-function sameStringList(left: readonly string[], right: readonly string[]) {
-  return left.length === right.length && left.every((entry, index) => entry === right[index]);
-}
 
 function InlineProfileField({
   label,
