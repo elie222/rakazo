@@ -370,13 +370,14 @@ function formatApprovalDetail(
       const file = filePath
         ? ` ${shortRef(redactSecrets(filePath, secrets), SKILL_FILE_REF_LIMIT)}`
         : "";
+      // Redacted before it is shortened: a secret cut below its own length would not match.
       const category =
         typeof op.category === "string"
-          ? truncate(op.category.trim(), SKILL_CATEGORY_REF_LIMIT)
+          ? truncate(redactSecrets(op.category.trim(), secrets), SKILL_CATEGORY_REF_LIMIT)
           : "";
       const scope =
         action === "create" && category
-          ? ` (category: ${redactSecrets(category, secrets)})`
+          ? ` (category: ${category})`
           : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
             ? " (replace all matches)"
             : "";

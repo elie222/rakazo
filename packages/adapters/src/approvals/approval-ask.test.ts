@@ -63,6 +63,24 @@ describe("buildApprovalAskBlock", () => {
     });
   });
 
+  it("redacts a category longer than the space it shows in", () => {
+    const secret = "fake-category-token-0123456789";
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "create", name: "Invoices", category: `Finance ${secret}`, content: "x" },
+        ],
+      },
+      [secret],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    expect(detail).toContain("[redacted]");
+    expect(detail).not.toContain("fake-category-token");
+  });
+
   it("keeps a patch's file and scope when its name is long", () => {
     const block = buildApprovalAskBlock(
       "effect",

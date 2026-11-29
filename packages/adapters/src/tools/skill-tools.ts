@@ -614,7 +614,12 @@ export async function skillUpdateFromTool(
     const result = await prisma.$transaction((tx) =>
       skillUpdateInTransaction(tx, owner, input, changed),
     );
-    if (!("error" in result)) await signalRenamedRoutines(events, [...changed]);
+    if (!("error" in result)) {
+      await bestEffort(
+        "signal routines renamed by a skill",
+        signalRenamedRoutines(events, [...changed]),
+      );
+    }
     return result;
   } catch (error) {
     if (error instanceof ClientError) return { error: error.message };
