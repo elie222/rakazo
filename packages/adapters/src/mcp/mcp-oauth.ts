@@ -710,10 +710,16 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
    * expiry, so the SDK's 401-driven refresh does not run. Renew from the stored
    * expiry before returning a token that has lapsed.
    */
-  async tokens(): Promise<OAuthTokens | undefined> {
+  async tokens({
+    allowStale = true,
+  }: {
+    allowStale?: boolean;
+  } = {}): Promise<OAuthTokens | undefined> {
     if (this.options.refresh && accessTokenExpired(this.material.oauth)) {
       // Transient setup or transport failures must not discard a usable token.
-      await this.renew().catch(() => undefined);
+      const refresh = this.renew();
+      if (allowStale) await refresh.catch(() => undefined);
+      else await refresh;
     }
     return this.material.oauth?.tokens;
   }

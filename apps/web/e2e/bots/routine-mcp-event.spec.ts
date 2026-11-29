@@ -19,7 +19,6 @@ test("selects an MCP event in the routine editor", async ({ page }, testInfo) =>
         json: [
           {
             name: "build.completed",
-            title: "Build completed",
             acceptsArguments: true,
             argumentNames: ["project"],
             requiredArguments: ["project"],

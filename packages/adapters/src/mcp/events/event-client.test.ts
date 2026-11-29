@@ -1,8 +1,11 @@
+import { TemporarilyUnavailableError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import type { McpOAuthBroker } from "../mcp-oauth.js";
-import { McpEventClient } from "./event-client.js";
+import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
+import { StoredMcpOAuthProvider } from "../mcp-oauth.js";
+import { isMcpEventRetryable, McpEventClient } from "./event-client.js";
 
 const scope = { spaceId: "space-1", userId: "user-1", botId: "bot-1" };
 const server = {
@@ -33,11 +36,32 @@ const selection = {
   arguments: { location: { region: " eu-west " } },
 };
 
+function expiredMaterial(): OAuthMaterial {
+  return {
+    oauth: {
+      tokens: {
+        access_token: "expired-token",
+        refresh_token: "fake-refresh-token",
+        token_type: "Bearer",
+        expires_in: 1,
+      },
+      obtainedAt: 0,
+    },
+  };
+}
+
 function success(result: unknown) {
   return Response.json({ jsonrpc: "2.0", id: 1, result });
 }
 
-function fixture(results: Array<Response | Error>, options: { authorized?: boolean } = {}) {
+function fixture(
+  results: Array<Response | Error>,
+  options: {
+    authorized?: boolean;
+    material?: OAuthMaterial;
+    provider?: StoredMcpOAuthProvider;
+  } = {},
+) {
   const findFirst = vi.fn(async () => (options.authorized === false ? null : server));
   const prisma = {
     bot: { findFirst: vi.fn(async () => ({ id: scope.botId })) },
@@ -45,9 +69,9 @@ function fixture(results: Array<Response | Error>, options: { authorized?: boole
     secret: { findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "fake-cipher" })) },
   } as unknown as PrismaClient;
   const secretStore = {
-    load: vi.fn(async () => JSON.stringify({ secret: "fake-credential" })),
+    load: vi.fn(async () => JSON.stringify(options.material ?? { secret: "fake-credential" })),
   } as unknown as SecretStore;
-  const oauth = { providerFor: vi.fn(async () => undefined) } as unknown as McpOAuthBroker;
+  const oauth = { providerFor: vi.fn(async () => options.provider) } as unknown as McpOAuthBroker;
   const wire: Array<{ headers: Headers; message: { method: string; params: unknown } }> = [];
   const fetch = vi.fn(async (_input: Request | URL | string, init?: RequestInit) => {
     const message = JSON.parse(Buffer.from(init?.body as ArrayBuffer).toString());
@@ -117,6 +141,62 @@ describe("MCP Events over Streamable HTTP", () => {
     ).resolves.toMatchObject({
       events: [{ eventId: "event-1", data: '{"status":"passed","echoed":"[redacted]"}' }],
     });
+  });
+
+  it("removes short custom header credentials from event payloads", async () => {
+    const credential = "p7K3";
+    const { client } = fixture(
+      [
+        discover(),
+        listEvent(),
+        success({
+          resultType: "complete",
+          events: [{ ...occurrence, data: { echoed: credential } }],
+          hasMore: false,
+        }),
+      ],
+      { material: { headers: { "X-Workspace-Key": credential } } },
+    );
+    await expect(client.poll(scope, selection)).resolves.toMatchObject({
+      events: [{ data: '{"echoed":"[redacted]"}' }],
+    });
+  });
+
+  it("backs off when a lapsed OAuth token cannot be renewed during an outage", async () => {
+    const material = expiredMaterial();
+    const provider = new StoredMcpOAuthProvider(server.id, material, async () => undefined, {
+      refresh: async () => {
+        throw new TemporarilyUnavailableError("Authorization server unavailable");
+      },
+    });
+    const { client } = fixture(
+      [Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32024 } })],
+      { material, provider },
+    );
+    await expect(client.poll(scope, selection)).rejects.toSatisfy(isMcpEventRetryable);
+  });
+
+  it("asks the user to reconnect when renewal clears a revoked grant", async () => {
+    const material = expiredMaterial();
+    const provider = new StoredMcpOAuthProvider(server.id, material, async () => undefined, {
+      refresh: async () => ({}),
+    });
+    const { client } = fixture([], { material, provider });
+    await expect(client.poll(scope, selection)).rejects.toMatchObject({
+      retryable: false,
+      message: "Reconnect the MCP server to receive events.",
+    });
+  });
+
+  it("backs off if storing rejected OAuth token state hits a secret-store outage", async () => {
+    const material: OAuthMaterial = {
+      oauth: { tokens: { access_token: "rejected-token", token_type: "Bearer" } },
+    };
+    const provider = new StoredMcpOAuthProvider(server.id, material, async () => {
+      throw new SecretStoreUnavailableError();
+    });
+    const { client } = fixture([new Response(null, { status: 401 })], { material, provider });
+    await expect(client.poll(scope, selection)).rejects.toSatisfy(isMcpEventRetryable);
   });
 
   it("never sends events requests when the extension was not advertised", async () => {

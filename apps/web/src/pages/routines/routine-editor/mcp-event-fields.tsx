@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { humanizeToolName } from "@rakazo/core";
 import {
   Field,
   FieldDescription,
@@ -80,7 +81,7 @@ export function McpEventFields({
             value={event?.name ?? null}
             options={(events.data ?? []).map(({ name, title }) => ({
               value: name,
-              label: title || name,
+              label: title?.trim() || humanizeToolName(name.replace(/[._-]+/g, " ")),
             }))}
             disabled={!events.data?.length}
             onValueChange={(mcpEventName) => onChange({ ...watch, mcpEventName, args: "{}" })}

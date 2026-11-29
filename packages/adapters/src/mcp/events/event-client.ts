@@ -17,7 +17,12 @@ import { isEgressRefused } from "../../network/network-address.js";
 import { isPermanentDecryptFailure } from "../../secrets/secrets.js";
 import { closeMcpResource } from "../mcp-close.js";
 import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
-import { McpReauthorizationRequiredError, oauthMaterialSecrets } from "../mcp-oauth.js";
+import {
+  McpOAuthServerMismatchError,
+  McpOAuthStoreError,
+  McpReauthorizationRequiredError,
+  oauthMaterialSecrets,
+} from "../mcp-oauth.js";
 import { McpResponseTooLargeError } from "../mcp-response-limit.js";
 import { secureFetch } from "../mcp-transport.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
@@ -272,7 +277,12 @@ export class McpEventClient {
       );
     }
     const sentTokens = new Set<string>();
-    const secretValues = () => [...oauthMaterialSecrets(material), ...sentTokens];
+    // A configured header can carry a credential regardless of its name or value length.
+    const secretValues = () => [
+      ...oauthMaterialSecrets(material),
+      ...configured.values(),
+      ...sentTokens,
+    ];
     const fetch = secureFetch(
       endpoint,
       {
@@ -286,12 +296,11 @@ export class McpEventClient {
     const client = new EventProtocol(async (headers, body) => {
       const send = async () => {
         const requestHeaders = new Headers(configured);
-        if (!requestHeaders.has("authorization")) {
-          const tokens = await oauth?.tokens();
-          if (tokens) {
-            sentTokens.add(tokens.access_token);
-            requestHeaders.set("authorization", `Bearer ${tokens.access_token}`);
-          }
+        if (oauth && !requestHeaders.has("authorization")) {
+          const tokens = await oauth.tokens({ allowStale: false });
+          if (!tokens) throw new McpReauthorizationRequiredError(server.id);
+          sentTokens.add(tokens.access_token);
+          requestHeaders.set("authorization", `Bearer ${tokens.access_token}`);
         }
         for (const [name, value] of Object.entries(headers)) requestHeaders.set(name, value);
         return fetch(endpoint, { method: "POST", headers: requestHeaders, body, signal });
@@ -323,7 +332,11 @@ export class McpEventClient {
       ) {
         throw new McpEventRequestError("Could not read MCP events.", true);
       }
-      if (error instanceof McpReauthorizationRequiredError || error instanceof OAuthError) {
+      if (
+        error instanceof McpReauthorizationRequiredError ||
+        error instanceof McpOAuthServerMismatchError ||
+        error instanceof OAuthError
+      ) {
         throw new McpEventRequestError("Reconnect the MCP server to receive events.");
       }
       throw error;
@@ -337,6 +350,7 @@ export class McpEventClient {
 export function isMcpEventRetryable(error: unknown) {
   return (
     error instanceof SecretStoreUnavailableError ||
+    (error instanceof McpOAuthStoreError && error.cause instanceof SecretStoreUnavailableError) ||
     (error instanceof McpEventRequestError && error.retryable)
   );
 }
