@@ -1,5 +1,6 @@
 import type { MessagingOutbound } from "@rakazo/adapter-kit";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
+import { getLogger } from "@rakazo/logging";
 import { parseMarkdown } from "chat";
 import { inboundOrigin } from "../ingress/ingress-factory.js";
 import { larkMessaging } from "../providers/messaging/lark/lark-messaging.js";
@@ -136,11 +137,17 @@ export function attributedReply(
 }
 
 function opensWithBlock(markdown: string): boolean {
+  // The first two lines decide the first block (a table needs its second), and the bound keeps
+  // a long reply from being parsed whole just for this.
+  const head = markdown.split("\n", 2).join("\n").slice(0, 2_000);
   try {
-    const first = parseMarkdown(markdown).children[0];
+    const first = parseMarkdown(head).children[0];
     return first !== undefined && first.type !== "paragraph";
-  } catch {
-    // Markdown nested too deep to parse goes out as written, beside the name.
+  } catch (error) {
+    // Markers nested too deep to parse go out as written, beside the name.
+    getLogger().warn("kept a group reply beside its sender's name: parsing its start failed", {
+      error,
+    });
     return false;
   }
 }

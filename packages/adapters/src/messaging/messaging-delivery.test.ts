@@ -1760,7 +1760,7 @@ describe("deliverRun to a group", () => {
     );
   });
 
-  it.each(["```\nnpm test\n```\nAll passed.", "- one\n- two"])(
+  it.each(["```\nnpm test\n```\nAll passed.", "- one\n- two", "| a | b |\n| - | - |\n| 1 | 2 |"])(
     "puts a Markdown reply that opens with a block under its sender's name: %j",
     async (reply) => {
       const t = setup();
