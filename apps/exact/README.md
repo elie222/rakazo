@@ -57,6 +57,19 @@ Exact reads a package's types only from `.d.ts` files, and those packages export
 To share more of core, export it from one of those entries, or add an entry to
 `tools/sync-shared.mjs`, `tools/shared.tsconfig.json` and `tsconfig.json`.
 
+## Where Exact stands
+
+`tools/feature-map.mjs` lists what a person can do in Rakazo, where web, mobile and Exact each have
+it, and Exact's status. To print Exact's gaps, missing first, from the repository root:
+
+```sh
+pnpm --filter @rakazo/exact parity
+```
+
+`pnpm checks` fails when a web route, settings section or right panel, an Expo route, or an Exact
+route or settings pane is not in the map, or when the map names one that is gone. Mark a feature
+`done` or `partial` only after reading the Exact screen that has it.
+
 ## Run the macOS alpha
 
 Use an Apple silicon Mac with Xcode, Rust and Bun 1.4.2. See the
