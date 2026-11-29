@@ -134,7 +134,8 @@ component App
     searching = not searching
     query = ""
   action endSearch
-    if query == ""
+    if query.trim() == ""
+      query = ""
       searching = false
   action reload
     refresh inbox
