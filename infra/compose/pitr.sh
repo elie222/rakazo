@@ -21,14 +21,32 @@ HBA_LINE="host replication ${ROLE} all scram-sha-256"
 
 die() { echo "$*" >&2; exit 1; }
 
-# The last value .env gives NAME, without surrounding quotes.
+trim() {
+  local value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  printf '%s' "${value%"${value##*[![:space:]]}"}"
+}
+
+# The last value .env gives NAME, read as Compose reads it: without surrounding quotes, a trailing
+# comment or a Windows line ending.
 setting() {
-  local value
-  value="$(sed -n "s/^$1=//p" "${ENV_FILE}" | tail -n 1)"
-  value="${value%\"}"
-  value="${value#\"}"
-  value="${value%\'}"
-  printf '%s' "${value#\'}"
+  local line raw value="" quoted
+  [[ -r "${ENV_FILE}" ]] || return 0
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="$(trim "${line%$'\r'}")"
+    [[ "${line}" != "export"[[:space:]]* ]] || line="$(trim "${line#export}")"
+    [[ "${line}" == *=* && "$(trim "${line%%=*}")" == "$1" ]] || continue
+    raw="${line#*=}"
+    value="$(trim "${raw}")"
+    quoted="${value:0:1}"
+    if [[ "${quoted}" == '"' || "${quoted}" == "'" ]] && [[ "${value:1}" == *"${quoted}"* ]]; then
+      value="${value:1}"
+      value="${value%%"${quoted}"*}"
+    else
+      value="$(trim "${raw%%[[:space:]]#*}")"
+    fi
+  done <"${ENV_FILE}"
+  printf '%s' "${value}"
 }
 
 profile_enabled() { [[ ",$(setting COMPOSE_PROFILES)," == *,pitr,* ]]; }
@@ -115,7 +133,9 @@ restore_into() {
     env+=(-e "${name}")
   done
   local -a build=(--quiet --file "${HERE}/Dockerfile.pitr")
-  [[ -z "$(setting POSTGRES_IMAGE)" ]] || build+=(--build-arg "POSTGRES_IMAGE=$(setting POSTGRES_IMAGE)")
+  local postgres_image
+  postgres_image="$(setting POSTGRES_IMAGE)"
+  [[ -z "${postgres_image}" ]] || build+=(--build-arg "POSTGRES_IMAGE=${postgres_image}")
   image="$(docker build "${build[@]}" "${HERE}")"
   # Root with just enough to move the old cluster aside; the agent drops to postgres for the rest.
   docker run --rm -i --user root --read-only --tmpfs /tmp --security-opt no-new-privileges:true \
