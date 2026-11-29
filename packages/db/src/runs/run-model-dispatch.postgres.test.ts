@@ -18,7 +18,6 @@ describePostgres("single outbound model dispatch (PostgreSQL)", () => {
   const selection = {
     provider: "fixture-provider",
     modelId: "fixture-model",
-    credentialId: "fixture-account-a",
   };
   type Pin = Parameters<typeof reserveRunModelDispatch>[1];
 
@@ -44,9 +43,22 @@ describePostgres("single outbound model dispatch (PostgreSQL)", () => {
     }
   });
 
-  async function run(): Promise<Pin> {
+  async function addSecret(userId: string) {
+    return system.secret.create({
+      data: { userId, kind: "model", ciphertext: "fixture-only" },
+    });
+  }
+
+  async function run(account?: Pick<Pin, "credentialId" | "secretId">): Promise<Pin> {
     const { spaceId, botId, threadId, userId } = identity;
     const scope = { spaceId, botId, threadId, userId };
+    if (!account) {
+      const { id: secretId } = await addSecret(userId);
+      const { id: credentialId } = await system.userModelCredential.create({
+        data: { provider: selection.provider, label: "Fixture account", userId, secretId },
+      });
+      account = { credentialId, secretId };
+    }
     const task = await system.task.create({
       data: { ...scope, prompt: "Fixture", status: "running" },
     });
@@ -62,10 +74,10 @@ describePostgres("single outbound model dispatch (PostgreSQL)", () => {
         modelPinned: true,
         modelProvider: selection.provider,
         modelId: selection.modelId,
-        modelCredentialId: selection.credentialId,
+        modelCredentialId: account.credentialId,
       },
     });
-    return { ...selection, runId: id, userId, spaceId, workerId: "worker-a", fence: 1 };
+    return { ...selection, ...account, runId: id, userId, spaceId, workerId: "worker-a", fence: 1 };
   }
 
   async function replace(pin: Pin) {
@@ -104,6 +116,30 @@ describePostgres("single outbound model dispatch (PostgreSQL)", () => {
     });
     await expect(reserve(pin)).resolves.toBe(false);
     await expect(system.runModelDispatch.count({ where: { runId: pin.runId } })).resolves.toBe(0);
+  });
+
+  it("refuses a replaced key at the same connection without spending the slot", async () => {
+    const stale = await run();
+    const { id: secretId } = await addSecret(stale.userId);
+    await system.userModelCredential.update({
+      where: { id: stale.credentialId },
+      data: { secretId },
+    });
+    // Leave the old secret intact: matching a still-present secret alone is not sufficient.
+    await expect(reserve(stale)).resolves.toBe(false);
+    await expect(system.runModelDispatch.count({ where: { runId: stale.runId } })).resolves.toBe(0);
+    await expect(reserve(await run({ credentialId: stale.credentialId, secretId }))).resolves.toBe(
+      true,
+    );
+  });
+
+  it("does not mistake a label edit for a key replacement", async () => {
+    const pin = await run();
+    await system.userModelCredential.update({
+      where: { id: pin.credentialId },
+      data: { label: "Fixture renamed" },
+    });
+    await expect(reserve(pin)).resolves.toBe(true);
   });
 
   it("allows only one concurrent reservation on the same valid lease", async () => {
