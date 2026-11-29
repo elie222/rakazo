@@ -50,9 +50,9 @@ new one is written in the same editor as the web's: its name, instruction and sc
 
 The app shares server address validation and types from `@rakazo/contracts` and five entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
-files and failed runs, `avatar-art` draws bot avatars and chat colours, `app-catalog` orders
-the app catalog and tells what is connected, and `routine-presets` holds the routine schedule
-presets the web's editor offers.
+files and failed runs and what a message offers (copy, reply, reactions), `avatar-art` draws bot avatars and chat colours,
+`app-catalog` orders the app catalog and tells what is connected, and `routine-presets` holds the
+routine schedule presets the web's editor offers.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.

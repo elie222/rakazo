@@ -3,10 +3,17 @@ import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import { activeThreadRuns, isActive } from "@rakazo/core/live-thread";
 import {
   answerableAskMessageIds,
+  canReactToThreadMessage,
   canRetryRun,
+  channelMessageSender,
+  copyableMessageText,
   formatFileSize,
+  isPageOriginReply,
   isRunWorking,
   normalizeRunError,
+  previewMessageText,
+  projectMessageReactions,
+  replyLabel,
   separateAskAnswers,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
@@ -40,6 +47,11 @@ export function blankRow(id: string, kind: string, at: number): Row {
     src: "",
     avatar: NO_AVATAR,
     table: [],
+    messageId: "",
+    reactable: false,
+    copy: "",
+    reply: "",
+    reactions: [],
     artifactId: "",
   };
 }
@@ -188,7 +200,88 @@ function emptyThread(): Thread {
 }
 
 /** The transcript as rows, each new day opened by a day row, as the chat patterns draw it. */
-export function threadView(thread: OpenThread, utcOffset: number, viewerId: string): Thread {
+const LABELS = { photo: "Photo", attachment: "Attachment", message: "Message" };
+
+type Members = ReadonlyMap<string, { name: string }>;
+
+/** Who wrote a message, as a reply to it names them: a relayed channel message names its sender. */
+function authorName(
+  message: Pick<LiveThreadMessage, "role" | "botId" | "author"> & { blocks?: unknown[] },
+  members: Members,
+  botName: string,
+  viewerId: string,
+): string {
+  if (message.role !== "user") return members.get(message.botId ?? "")?.name ?? botName;
+  if (message.author && message.author.id !== viewerId) return message.author.name;
+  return channelMessageSender((message.blocks ?? []) as MessageBlock[]) ?? "You";
+}
+
+/** The line over a reply: who it answers and what they said. */
+function replyLine(
+  message: LiveThreadMessage,
+  messages: readonly LiveThreadMessage[],
+  members: Members,
+  botName: string,
+  viewerId: string,
+): string {
+  if (!message.replyToMessageId && message.replyQuote == null) return "";
+  if (isPageOriginReply(message)) return "";
+  const preview = message.replyPreview;
+  if (preview === null || !message.replyToMessageId) return "Original message unavailable";
+  const parent = messages.find((entry) => entry.id === message.replyToMessageId);
+  const fallback = parent
+    ? previewMessageText({ role: parent.role, blocks: parent.blocks as MessageBlock[] }, LABELS)
+    : undefined;
+  const attachment = preview?.attachment;
+  const text = replyLabel(
+    message.replyQuote,
+    preview?.text || (attachment ? undefined : fallback),
+    attachment,
+    LABELS,
+  );
+  const author = preview
+    ? authorName(
+        {
+          role: preview.role,
+          botId: preview.botId ?? parent?.botId,
+          author: preview.author ?? parent?.author,
+          blocks: parent?.blocks,
+        },
+        members,
+        botName,
+        viewerId,
+      )
+    : parent
+      ? authorName(parent, members, botName, viewerId)
+      : "";
+  const line = text.replace(/\s+/gu, " ").slice(0, 120);
+  return author ? `${author}: ${line}` : line;
+}
+
+/** What the composer shows while a reply to `messageId` is being written. */
+export function replyTargetLabel(
+  thread: OpenThread,
+  messageId: string,
+  botName: string,
+  viewerId: string,
+): string {
+  const snapshot = thread.snapshot;
+  const message = snapshot?.messages.find((entry) => entry.id === messageId);
+  if (!snapshot || !message) return "";
+  const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
+  const text = previewMessageText(
+    { role: message.role, blocks: message.blocks as MessageBlock[] },
+    LABELS,
+  );
+  return `${authorName(message, members, botName, viewerId)}: ${text.replace(/\s+/gu, " ").slice(0, 120)}`;
+}
+
+export function threadView(
+  thread: OpenThread,
+  utcOffset: number,
+  viewerId: string,
+  botName: string,
+): Thread {
   const snapshot = thread.snapshot;
   if (!snapshot) return emptyThread();
   const reading: Reading = {
@@ -201,10 +294,31 @@ export function threadView(thread: OpenThread, utcOffset: number, viewerId: stri
   let day: number | null = null;
   let at = 0;
   let speaker = "";
-  for (const message of snapshot.messages) {
+  // An emoji-only reply is a reaction, counted under the message it answers.
+  const { visibleMessages, reactions } = projectMessageReactions(snapshot.messages);
+  for (const message of visibleMessages) {
     const messageAt = message.createdAt ? Date.parse(message.createdAt) : at || Date.now();
     const next = messageRows(message, messageAt, reading);
     if (next.length === 0) continue;
+    const last = next.at(-1);
+    // The message's reply line and actions sit on its first bubble, or on its first attachment
+    // when it has no words.
+    const actionable =
+      next.find((row) => row.kind === "mine" || row.kind === "bot") ??
+      next.find((row) => row.kind === "image" || row.kind === "file");
+    const replyRow = actionable ?? next.find((row) => row.kind !== "note") ?? next[0];
+    if (replyRow)
+      replyRow.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
+    if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
+      actionable.messageId = message.id;
+      actionable.reactable = canReactToThreadMessage(message);
+      actionable.copy = copyableMessageText({ blocks: message.blocks as MessageBlock[] });
+    }
+    const counts = reactions.get(message.id);
+    if (last && counts)
+      last.reactions = [...counts].map(([emoji, count]) =>
+        count > 1 ? `${emoji} ${count}` : emoji,
+      );
     at = messageAt;
     const messageDay = Math.floor((at + utcOffset * 60_000) / DAY_MS);
     if (messageDay !== day) {
