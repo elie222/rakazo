@@ -39,7 +39,15 @@ const CALLBACK = "/api/model-account/callback";
 const TTL = 5 * 60_000;
 const random = () => randomBytes(32).toString("base64url");
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-const cookieName = (id: string) => `__Host-model-${id}`;
+// The browser proof cookie binds the callback to the browser that launched the flow. A __Host-
+// prefix needs HTTPS, so a development host that reaches the app over plain HTTP (listed in
+// RAKAZO_DEV_PLAIN_HTTP_HOSTS) uses the unprefixed name instead; everywhere else is unchanged.
+const proofCookie = (authUrl: string) => {
+  const url = new URL(authUrl);
+  return url.protocol === "http:" && isDevPlainHttpHost(url.hostname)
+    ? { name: (id: string) => `model-${id}`, secure: false }
+    : { name: (id: string) => `__Host-model-${id}`, secure: true };
+};
 
 type Transaction = {
   sessionId: string;
@@ -595,8 +603,9 @@ export function modelAccountRoutes(deps: {
       data: { ciphertext: stored.ciphertext },
     });
     if (claimed.count !== 1) return c.text("Authorization expired", 400);
-    setCookie(c, cookieName(id), value.browserProof, {
-      secure: true,
+    const cookie = proofCookie(deps.authUrl);
+    setCookie(c, cookie.name(id), value.browserProof, {
+      secure: cookie.secure,
       httpOnly: true,
       sameSite: "Lax",
       path: "/",
@@ -621,11 +630,12 @@ export function modelAccountRoutes(deps: {
     });
     if (!row?.ciphertext) return c.text("Authorization expired", 400);
     const value = JSON.parse(await secrets.load(row.ciphertext, id)) as Transaction;
+    const cookie = proofCookie(deps.authUrl);
     if (
       value.credentialVersion !== connection.credentialVersion ||
       !value.launched ||
       value.phase !== "pending" ||
-      getCookie(c, cookieName(id)) !== value.browserProof
+      getCookie(c, cookie.name(id)) !== value.browserProof
     )
       return c.text("Invalid authorization", 400);
     const original = await prisma.session.findUnique({ where: { id: value.sessionId } });
@@ -654,7 +664,7 @@ export function modelAccountRoutes(deps: {
       data: { ciphertext: exchanging.ciphertext },
     });
     if (claimed.count !== 1) return c.text("Authorization expired", 400);
-    deleteCookie(c, cookieName(id), { secure: true, path: "/" });
+    deleteCookie(c, cookie.name(id), { secure: cookie.secure, path: "/" });
     let outcome: "authorization_required" | "result_unknown" | undefined;
     try {
       try {
