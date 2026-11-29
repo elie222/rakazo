@@ -24,9 +24,12 @@ function httpsOrigin(value: string): string | undefined {
   }
 }
 
+/** Short enough to be inside unrelated text, so it would corrupt every redacted result. */
+const MIN_CLIENT_SECRET_LENGTH = 8;
+
 const DefaultClient = z.strictObject({
   client_id: z.string().trim().min(1),
-  client_secret: z.string().min(1).optional(),
+  client_secret: z.string().min(MIN_CLIENT_SECRET_LENGTH).optional(),
   scope: z.string().trim().min(1).optional(),
   authorization_params: z
     .string()

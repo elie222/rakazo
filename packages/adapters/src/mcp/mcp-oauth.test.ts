@@ -3667,7 +3667,7 @@ describe("MCP OAuth", () => {
           JSON.stringify({
             "https://other.example": {
               client_id: "other",
-              client_secret: "s",
+              client_secret: "unused-secret",
               servers: ["https://mcp.example.test"],
             },
           }),
@@ -3904,7 +3904,7 @@ describe("MCP OAuth", () => {
           JSON.stringify({
             "https://other.example": {
               client_id: "other",
-              client_secret: "s",
+              client_secret: "unused-secret",
               servers: ["https://mcp.example.test"],
             },
           }),

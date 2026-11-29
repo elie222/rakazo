@@ -60,7 +60,7 @@ describe("parseMcpOAuthDefaultClients", () => {
     ["a non-https issuer", '{"http://issuer.example/":{"client_id":"c"}}'],
     ["a key that is not a URL", '{"issuer":{"client_id":"c"}}'],
     ["an issuer with credentials", '{"https://user:pass@issuer.example/":{"client_id":"c"}}'],
-    ["a missing client_id", entry({ client_id: undefined, client_secret: "s" })],
+    ["a missing client_id", entry({ client_id: undefined, client_secret: "unused-secret" })],
     ["an empty client_id", entry({ client_id: " " })],
     ["an unknown field", entry({ extra: 1 })],
     ["a reserved authorization parameter", entry({ authorization_params: "state=x" })],
