@@ -1478,6 +1478,7 @@ describe("computer provisioning", () => {
           state: "running",
           providerRef: next.providerRef,
           kind: next.kind,
+          ownConnection: false,
           restorePending: false,
           runningSince: expect.any(Date),
           ...(next.kind === "boat" && {
@@ -1749,6 +1750,7 @@ describe("computer provisioning", () => {
         kind: "e2b" as const,
         providerRef: "new-provider-1",
         fresh: true,
+        ownConnection: true,
       };
       const updateMany = vi.fn().mockResolvedValue({ count: 1 });
       const prisma = transactional({
@@ -1808,6 +1810,8 @@ describe("computer provisioning", () => {
             state: unsafeStop ? "quarantined" : "error",
             providerRef: "new-provider-1",
             kind: "e2b",
+            // Routing reads where the kept machine was made from this row.
+            ownConnection: true,
             restorePending: true,
           },
         });
@@ -2239,6 +2243,37 @@ describe("Team Computer wake", () => {
     expect(harness.sandbox.provision).not.toHaveBeenCalled();
   });
 
+  it("does not start on the deployment's account past the allowance when the owner disconnects mid-start", async () => {
+    // The deployment's connection cannot reach the owner's sandbox, so it makes a new one.
+    const harness = wakeHarness("stopped", undefined, { fresh: true });
+    Object.assign(harness.sandbox, {
+      billsWhileRunning: () => true,
+      // Checked as the owner's own account, then provisioned after they disconnected.
+      ownConnection: vi.fn().mockResolvedValue(true),
+      destroy: vi.fn().mockResolvedValue(undefined),
+    });
+    Object.assign(harness.prisma, {
+      space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
+      deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
+      organization: {
+        findUnique: vi.fn().mockResolvedValue({
+          modelCredits: { mode: "credits" },
+          billing: { creditAmountCents: 5000 },
+        }),
+      },
+      computerAllowanceGrant: {
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]),
+    });
+
+    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
+
+    expect(harness.sandbox.provision).toHaveBeenCalledOnce();
+    expect(harness.sandbox.destroy).toHaveBeenCalled();
+    expect(activation(harness)).toBeUndefined();
+  });
+
   it("starts the computer at the size its plan provides", async () => {
     const harness = wakeHarness("stopped");
     vi.mocked(planComputerSize).mockResolvedValueOnce("large");
@@ -2314,11 +2349,23 @@ describe("Team Computer wake", () => {
           userId: "user-1",
           kind: "e2b",
           providerRef: "sandbox-1",
+          ownConnection: false,
           startedAt,
         },
       ],
       skipDuplicates: true,
     });
+  });
+
+  it("records a run on the owner's own provider account as theirs", async () => {
+    const harness = wakeHarness("stopped", undefined, { ownConnection: true });
+
+    await boot(harness);
+
+    expect(activation(harness)).toMatchObject({ ownConnection: true });
+    expect(vi.mocked(harness.prisma.computerRun.createMany)).toHaveBeenCalledWith(
+      expect.objectContaining({ data: [expect.objectContaining({ ownConnection: true })] }),
+    );
   });
 
   it("records the sandbox the provider returned, not the one the computer had before", async () => {

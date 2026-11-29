@@ -295,6 +295,12 @@ export async function beginConnection(
             );
           }
         }
+        // A revoked hosted link may still be live. Keep its row and expiration
+        // until the new attempt has checked it.
+        const reusable =
+          organizationId && connector.listAccountsBeforeSignIn
+            ? undefined
+            : pickReusableConnection(existing);
         let displayName = input.displayName;
         if (organizationId) {
           // Deletion takes this lock before placing its claim and discovering providers.
@@ -304,7 +310,12 @@ export async function beginConnection(
           const names = new Set(
             (
               await tx.connection.findMany({
-                where: { organizationId, status: { not: "revoked" } },
+                // The row about to be reused must not take its own name away.
+                where: {
+                  organizationId,
+                  status: { not: "revoked" },
+                  ...(reusable ? { id: { not: reusable.id } } : {}),
+                },
                 select: { displayName: true },
               })
             ).map((row) => row.displayName.toLowerCase()),
@@ -313,12 +324,6 @@ export async function beginConnection(
             displayName = connectionLabelFrom(input.displayName, input.provider, ` ${number}`);
           }
         }
-        // A revoked hosted link may still be live. Keep its row and expiration
-        // until the new attempt has checked it.
-        const reusable =
-          organizationId && connector.listAccountsBeforeSignIn
-            ? undefined
-            : pickReusableConnection(existing);
         if (reusable) {
           return tx.connection.update({
             where: { id: reusable.id },

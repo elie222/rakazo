@@ -118,7 +118,7 @@ import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
-import { mountBotAccess } from "./bot-access/public-api-routes.js";
+import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
 import { mountVoiceHttpRoutes } from "./calls/voice.js";
 import { homeRetentionSweep } from "./computers/home-retention.js";
@@ -462,7 +462,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     devices: userDevices ?? new UserDevices({ prisma, forwardSecret: userDeviceSecret }),
   };
   const directory = await scimDirectory(prisma, env);
+  const mcpAuth = await prepareMcpAuthorization(env, prisma);
   const auth = createAuth(prisma, {
+    mcpOAuthPlugins: mcpAuth?.plugins,
     directoryProvisioning: Boolean(directory),
     analytics,
     partnerProgram,
@@ -667,8 +669,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
 
   const routerDeps: RouterDeps = {
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
-    // Only computers people paired: nothing clears a routine's "Use my computer" when this
-    // server's own screen is turned off and on again.
+    // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
     pageRevisions,
     meetings,
@@ -716,6 +717,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     integrationSettings,
     mcpOAuth,
     mcp,
+    mcpEvents: connectors.mcpEvents,
     connectors: stack.connector,
     remoteConnectors,
     modelConnectionFetch,
@@ -867,7 +869,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     });
   }
   mountRpcRoute(app, router, requestSession, env);
-  mountBotAccess(app, { prisma, auth, router, jobs, encryptionKey: env.encryptionKey });
+  mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
   mountAccountExportRoute(app, { prisma, auth, artifacts, home });
   mountAuditExportRoute(app, { prisma, sessionActor });
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);

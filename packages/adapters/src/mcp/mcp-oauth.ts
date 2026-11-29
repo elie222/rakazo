@@ -100,8 +100,9 @@ export function oauthMaterialSecrets(material: OAuthMaterial): string[] {
     add(client.client_secret);
   }
   for (const [key, value] of Object.entries(material.headers ?? {})) {
-    // Cookie / X-Session / Authorization always carry auth material, including short values.
-    if (isAuthHeaderKey(key) || isConfiguredSecret(key, value)) add(value);
+    // Custom key headers can carry credentials even when their values are short.
+    if (isAuthHeaderKey(key) || /(?:^|[-_])key$/i.test(key) || isConfiguredSecret(key, value))
+      add(value.trim());
   }
   for (const [key, value] of Object.entries(material.env ?? {})) {
     if (isConfiguredSecret(key, value)) add(value);
@@ -710,10 +711,29 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
    * expiry, so the SDK's 401-driven refresh does not run. Renew from the stored
    * expiry before returning a token that has lapsed.
    */
-  async tokens(): Promise<OAuthTokens | undefined> {
+  async tokens({
+    allowStale = true,
+  }: {
+    allowStale?: boolean;
+  } = {}): Promise<OAuthTokens | undefined> {
     if (this.options.refresh && accessTokenExpired(this.material.oauth)) {
       // Transient setup or transport failures must not discard a usable token.
-      await this.renew().catch(() => undefined);
+      const refresh = this.renew();
+      if (allowStale) {
+        await bestEffort(
+          "renew MCP access token",
+          refresh.catch((error: unknown) => {
+            if (error instanceof Error && error.name === "AbortError") throw error;
+            const reason =
+              error instanceof OAuthError
+                ? error.errorCode
+                : error instanceof Error
+                  ? error.name
+                  : "UnknownError";
+            throw new Error(`MCP token renewal failed (${reason})`);
+          }),
+        );
+      } else await refresh;
     }
     return this.material.oauth?.tokens;
   }

@@ -24,6 +24,13 @@ export const PENDING_UNTIL_SQL = `
     exists (select 1 from own) as own`;
 
 /**
+ * Transaction-scoped advisory lock for a named queue's ordering writes. Acquired before mutating
+ * jobs and releasing followers so concurrent settlement and follower hand-off serialize under
+ * READ COMMITTED instead of missing each other's uncommitted rows or deadlocking on them.
+ */
+export const LOCK_QUEUE_SQL = "select pg_advisory_xact_lock(hashtextextended($1::text, 0))";
+
+/**
  * Makes the followers at the head of queue $1 due now, a millisecond apart, up to the first job
  * that is not one or is running; the job keyed $2 is left out. The follower mark is read from the
  * stored payload, with or without its correlation wrapper, and a job without it is no follower.
