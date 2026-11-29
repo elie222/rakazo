@@ -259,6 +259,7 @@ export function createSerenityPrivateLanFetch(
   const transport = fetchPairedWithDispatcher(baseFetch);
   // Dispatchers whose reply is still being read; `close` destroys any left unread.
   const open = new Set<Agent>();
+  let closed = false;
   const privateFetch = async (input: string | URL | Request, init?: RequestInit) => {
     if (typeof input !== "string" && !(input instanceof URL)) {
       throw new Error("Serenity fetch requires a URL, not a Request");
@@ -266,6 +267,8 @@ export function createSerenityPrivateLanFetch(
     const url = new URL(String(input));
     const pinned = await resolve(hostnameOf(url));
     assertPrivateLanAddresses(pinned);
+    // A lookup still running when the session ended must not open a connection nothing closes.
+    if (closed) throw new Error("The Serenity connection is closed.");
     const dispatcher = new Agent({
       connect: {
         lookup: createAddressCheckedLookup(async () => pinned, assertPrivateLanAddresses),
@@ -301,6 +304,7 @@ export function createSerenityPrivateLanFetch(
   };
   const result = privateFetch as SafeRemoteFetch;
   result.close = async () => {
+    closed = true;
     const unread = [...open];
     open.clear();
     await Promise.all(

@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { deferred } from "@rakazo/core/test-async";
 import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -389,6 +390,17 @@ describe("serenity SSRF fetch path", () => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
     }
+  });
+
+  it("sends nothing for a private-hostname lookup that ends after the fetcher closed", async () => {
+    const lookup = deferred<Array<{ address: string; family: 4 }>>();
+    const send = vi.fn(async () => new Response(null, { status: 204 }));
+    const safeFetch = createSerenityPrivateLanFetch(send, () => lookup.promise);
+    const request = safeFetch("http://serenity.example.test:1/mcp");
+    await safeFetch.close();
+    lookup.resolve([{ address: "127.0.0.1", family: 4 }]);
+    await expect(request).rejects.toThrow("closed");
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("releases a large private-hostname rate-limit response before closing its dispatcher", async () => {
