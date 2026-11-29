@@ -210,18 +210,36 @@ export function expandCalendarObject(
       const iterator = event.iterator();
       const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS;
       const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS;
+      // A moved occurrence is kept by where it now starts, so overrides whose original slot the
+      // scan below skips are read on their own.
+      const scannedSlots = new Set<number>();
       for (let scanned = 0; scanned < MAX_OCCURRENCES_SCANNED; scanned++) {
         const next = iterator.next();
         if (!next) break;
         const original = toUtc(next).getTime();
         if (original > stopAfter) break;
         if (original < earliest) continue;
+        scannedSlots.add(original);
         const details = event.getOccurrenceDetails(next);
         const found = occurrence(
           details.item,
           details.startDate,
           details.endDate,
           details.recurrenceId,
+          true,
+          matches,
+          emails,
+        );
+        if (inWindow(found)) results.push(found);
+      }
+      for (const exception of exceptions) {
+        const moved = new ICAL.Event(exception);
+        if (!moved.recurrenceId || scannedSlots.has(toUtc(moved.recurrenceId).getTime())) continue;
+        const found = occurrence(
+          moved,
+          moved.startDate,
+          moved.endDate,
+          moved.recurrenceId,
           true,
           matches,
           emails,

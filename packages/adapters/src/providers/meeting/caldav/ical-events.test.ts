@@ -169,6 +169,36 @@ describe("expandCalendarObject", () => {
     expect(expandCalendarObject("BEGIN:VCALENDAR\r\nnot ical", window, isMeeting)).toEqual([]);
   });
 
+  it("keeps an occurrence moved into the window from a slot well before it", () => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:monthly@example.test",
+      "DTSTAMP:20261001T000000Z",
+      "DTSTART:20261002T090000Z",
+      "DTEND:20261002T093000Z",
+      "RRULE:FREQ=MONTHLY;BYMONTHDAY=2",
+      "SUMMARY:Review",
+      "URL:https://meet.google.com/abc-defg-hij",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:monthly@example.test",
+      "DTSTAMP:20261001T000000Z",
+      "RECURRENCE-ID:20261102T090000Z",
+      "DTSTART:20261120T090000Z",
+      "DTEND:20261120T093000Z",
+      "SUMMARY:Review (moved)",
+      "URL:https://meet.google.com/abc-defg-hij",
+      "END:VEVENT",
+    );
+    expect(expandCalendarObject(text, window, isMeeting)).toMatchObject([
+      {
+        title: "Review (moved)",
+        startsAt: new Date("2026-11-20T09:00:00Z"),
+        recurrenceId: "2026-11-02T09:00:00.000Z",
+      },
+    ]);
+  });
+
   it("keeps an occurrence invited without its series", () => {
     const text = calendar(
       "BEGIN:VEVENT",
