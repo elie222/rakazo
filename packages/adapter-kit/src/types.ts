@@ -140,6 +140,8 @@ export interface ComputerRef {
    * keeps the size it has, and without one a woken machine keeps it too.
    */
   startSize?: ComputerSize;
+  /** Runs on a provider account its owner connected, which pays for it instead of the deployment. */
+  ownConnection?: boolean;
 }
 
 export type WorkspaceDirectoryRequest =

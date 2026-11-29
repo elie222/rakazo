@@ -262,6 +262,8 @@ x-app-environment: &app-environment # Runtime
   DAYTONA_SNAPSHOT:
   BOAT_API_KEY:
   BOAT_API_URL:
+  BOAT_OAUTH_CLIENT_ID:
+  BOAT_OAUTH_CLIENT_SECRET:
   BOXD_API_KEY:
   BOXD_ORG:
   INSTABOX_API_KEY:
