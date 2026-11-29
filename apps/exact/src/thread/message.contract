@@ -22,6 +22,12 @@ component Message
     hoverMessage: action
     aimMessage: action
     replyTo: action
+    viewPicture: action
+    openFile: action
+    // Whether files are shared rather than saved, whether one is on its way to this device, and which.
+    shares: bool
+    filesBusy: bool
+    fetchingFile: string
   view
     column padding="2px 20px" align-items="center"
       // A wide window keeps the transcript a readable column, the composer's width.
@@ -62,9 +68,10 @@ component Message
             Avatar(avatar=row.avatar, initial="", size=20)
             text row.text font="-exact-subheadline" font-weight=600 color=row.avatar.color testId=`author-${row.id}`
         else if row.kind == "image"
-          PictureRow(row=row)
+          PictureRow(row=row, viewPicture=viewPicture)
         else if row.kind == "file"
-          FileRow(row=row)
+          FileRow(row=row, shares=shares, busy=filesBusy, fetching=(filesBusy and fetchingFile == row.artifactId),
+            openFile=openFile)
         else if row.kind == "working"
           row gap=8 align-items="center" align-self="flex-start" margin="3px 0" padding="8px 14px" border-radius="radius.bubble"
             background-color="card" testId="working"

@@ -7,6 +7,8 @@ use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
+use RoutinesScreen from "./src/routines/routine-list.contract"
+use NewRoutine, RoutineForm from "./src/routines/new-routine.contract"
 use SettingsScreen from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
@@ -20,6 +22,8 @@ routes nav
     apps "/apps"
     settingsPane "/settings/:pane"
     botSettings "/bot/:id"
+    botRoutines "/bot/:id/routines"
+    newRoutine "/bot/:id/routines/new"
 
 fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="") }
 
@@ -116,6 +120,7 @@ component App
     query = v
   action pick(id: string)
     picked = id
+    routineBot = ""
   action toggleSearch
     searching = not searching
     query = ""
@@ -133,6 +138,17 @@ component App
     nav = push(nav, "/new")
   action openBotSettings(id: string)
     nav = push(nav, path("botSettings", id))
+  state routineBot = ""
+  state routinesChanged = 0
+  derive routineRevision = signals.seq + signals.routines + routinesChanged
+  action openRoutine(id: string)
+    nav = push(nav, path("newRoutine", id))
+  action openRoutinePanel(id: string)
+    routineBot = id
+  action backFromRoutinePanel
+    routineBot = ""
+  action routineDidChange
+    routinesChanged = routinesChanged + 1
   // Moves when this device changes what is connected, for the chat list's stack of apps.
   state appsChanged = 0
   action openApps
@@ -149,6 +165,7 @@ component App
   action chooseSpace(id: string)
     send spaceChosen = chooseSpace(id)
   action afterChooseSpace
+    routineBot = ""
     again()
 
   view
@@ -185,8 +202,20 @@ component App
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
-                  if pickedChat.kind == "bot" and roomForPanel
-                    RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time)
+                  // A window too narrow for the routine panel hides it, keeping the routine being written.
+                  if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
+                    if routineBot == pickedChat.id
+                      column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
+                        padding-top="env(titlebar-area-height, 52px)"
+                        background-color="sidebar" border-left="1px solid sidebar-border"
+                        row align-items="center" gap=12 padding="8px 16px"
+                          button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
+                            image "symbol:back"
+                          text "Routine" role="heading" aria-level=2 testId="routine-title"
+                        RoutineForm(place="panel", botId=pickedChat.id, deviceZone=time.timeZone, changed=routineDidChange, back=backFromRoutinePanel)
+                    else
+                      RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time,
+                        routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id))
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             openBot=openBotSettings(e.params.id))
@@ -201,6 +230,11 @@ component App
             spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, done=goBack, changed=reload, removed=botRemoved)
+        if e.name == "botRoutines" and session.signedIn
+          RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, time=time,
+            openNew=openRoutine(e.params.id), back=goBack)
+        if e.name == "newRoutine" and session.signedIn
+          NewRoutine(entry=e, botId=e.params.id, deviceZone=time.timeZone, changed=routineDidChange, back=goBack)
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)

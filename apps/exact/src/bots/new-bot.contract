@@ -35,7 +35,7 @@ component NewBot
         column align-items="center" gap=20 padding="28px 24px 24px" box-sizing="border-box"
           Avatar(avatar=look.avatar, initial="", size=96)
           column width="100%" gap=8
-            TextField(value=name, label="Name", placeholder="Name your Bot", kind="text", align="start", limit=80, focus=true,
+            TextField(value=name, label="Name", placeholder="Name your Bot", kind="text", align="start", limit=80, focus=true, disabled=false,
               edit=edit, submit=submit, testId="new-bot-name")
             if error != ""
               text error role="alert" color="destructive" font="-exact-subheadline" text-align="center"

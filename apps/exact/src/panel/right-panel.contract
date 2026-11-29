@@ -1,6 +1,7 @@
 // Beside a bot's chat on a window: who it is, its computer's screen, and its routines.
 use Reply, Time, Chat from "../shapes.contract"
-use Computer, Routine from "./shapes.contract"
+use Computer from "./shapes.contract"
+use RoutineList from "../routines/routine-list.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use SmallButton from "../ui/buttons.contract"
 
@@ -11,8 +12,9 @@ component RightPanel
     // Moves when the server says something changed, so the panel reads again.
     revision: number
     time: Time
+    routineRevision: number
+    openRoutine: action
   resource computer = computer(botId) with revision as shape Computer else empty()
-  resource routines = routines(botId) with revision as shape Routine[] else empty()
   state targetRunning = false
   mutation switched as shape Reply refreshes computer
   derive switchError = match switched { case some(r) => r.error, case none => "" }
@@ -55,15 +57,8 @@ component RightPanel
             if switchError != "" and computer.running != targetRunning
               text switchError color="destructive" font="-exact-subheadline" padding="0 2px" testId="computer-error"
           column gap=8
-            text "Routines" font="-exact-subheadline" color="muted-foreground" padding="0 2px" min-height=22
-            if routines.length == 0 and not pending(routines)
-              row min-height="row.compact" padding="0 14px" border-radius="radius.row" background-color="card" align-items="center"
-                text "No routines" color="muted-foreground" testId="routines-empty"
-            for r in routines key=r.id
-              row padding="9px 14px 9px 12px" border-radius="radius.row" background-color="card" gap=10 align-items="center"
-                testId=`routine-${r.id}`
-                image "symbol:timer" color="muted-foreground" aria-hidden="true"
-                column flex=1 min-width=0 gap=2
-                  text r.name font-weight=500 line-clamp=1
-                  text (not r.active ? "Paused" : r.next == 0 ? "Runs on a trigger" : `${formatDay(r.next, time.epochAtZero, time.utcOffset, "section")} ${formatTime(r.next, time.utcOffset, "short")}`)
-                    font="-exact-subheadline" color="muted-foreground" line-clamp=1
+            row align-items="center" gap=8 min-height=22 padding="0 2px"
+              text "Routines" font="-exact-subheadline" color="muted-foreground" flex=1
+              SmallButton(label="New routine", height=22, inset=9, font="-exact-subheadline", fill="transparent",
+                busy=false, press=openRoutine, testId="panel-routine-new")
+            RoutineList(botId=botId, revision=routineRevision, time=time)

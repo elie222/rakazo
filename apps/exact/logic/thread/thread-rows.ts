@@ -49,6 +49,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     copy: "",
     reply: "",
     reactions: [],
+    artifactId: "",
   };
 }
 
@@ -140,6 +141,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           ...blankRow(id, "image", at),
           text: block.name,
           src: pictureAt(block.artifactId),
+          artifactId: block.artifactId,
           mine: message.role === "user",
         });
         break;
@@ -148,6 +150,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           ...blankRow(id, "file", at),
           text: block.name,
           note: formatFileSize(block.size),
+          artifactId: block.artifactId,
           mine: message.role === "user",
         });
         break;
