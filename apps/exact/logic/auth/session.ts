@@ -88,14 +88,19 @@ export const sessionSources: Pick<
       : signedOut(store),
 
   checkSession: async (_args, store, storage) => {
-    if (!store.get(KEPT.token)) return { changed: false };
+    const token = store.get(KEPT.token);
+    if (!token) return { changed: false };
     const kept = keptProfile(store);
     try {
-      const { name, email } = await readProfile(store);
-      return { changed: name !== kept.name || email !== kept.email };
+      const me = await rpc(store, "me", {}, { space: null, token });
+      // An answer about a session that has since been replaced says nothing about the new one.
+      if (store.get(KEPT.token) !== token) return { changed: false };
+      store.set(KEPT.profile, JSON.stringify({ name: me.name, email: me.email }));
+      return { changed: me.name !== kept.name || me.email !== kept.email };
     } catch (error) {
       rethrowBake(error);
-      if (!isUnauthorized(error)) return { changed: false };
+      // A refusal of a session that has since been replaced says nothing about the new one.
+      if (!isUnauthorized(error) || store.get(KEPT.token) !== token) return { changed: false };
       await forgetSession(store, storage);
       return { changed: true };
     }
