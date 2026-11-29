@@ -1096,6 +1096,9 @@ importers:
       d3-dsv:
         specifier: 3.0.2
         version: 3.0.2
+      eventsource-parser:
+        specifier: 3.1.1
+        version: 3.1.1
       graphile-worker:
         specifier: 0.18.0
         version: 0.18.0(supports-color@8.1.1)(typescript@7.0.2)
