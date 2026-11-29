@@ -224,12 +224,12 @@ async function findPersonalSkillName(prisma: PrismaClient, owner: SkillOwner, na
 
 /** The text files stored beside a skill's SKILL.md, keyed by relative path. */
 export function skillFiles(value: unknown): Record<string, string> {
-  const files: Record<string, string> = Object.create(null);
-  if (!value || typeof value !== "object" || Array.isArray(value)) return files;
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry === "string") files[key] = entry;
-  }
-  return files;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
 }
 
 export async function skillReadFromTool(
