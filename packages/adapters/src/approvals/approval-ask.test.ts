@@ -55,10 +55,12 @@ describe("buildApprovalAskBlock", () => {
       [],
     );
 
-    expect(block.detail?.split("\n").slice(0, 2)).toEqual([
-      "Create Invoices (category: Finance)",
-      "Patch Invoices (replace all matches)",
-    ]);
+    expect(block).toMatchObject({
+      kind: "ask",
+      detail: expect.stringMatching(
+        /^Create Invoices \(category: Finance\)\nPatch Invoices \(replace all matches\)\n/,
+      ),
+    });
   });
 
   it("shows an editable draft only when the full outgoing message fits on the card", () => {
