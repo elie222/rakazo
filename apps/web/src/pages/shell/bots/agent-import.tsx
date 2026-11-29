@@ -1,28 +1,42 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  BOT_COLOR_LIST,
+  BOT_DESCRIPTION_MAX_LENGTH,
+  GROK_BOT_EXPORT_PATH,
+  RAKAZO_BOT_EXPORT_PATH,
+} from "@rakazo/contracts";
 import type { AgentImportAssistant } from "@rakazo/core";
 import {
   AGENT_IMPORT_ASSISTANTS,
   AGENT_IMPORT_PROMPT,
   agentImportSelection,
   GROK_BOT_EXPORT_PROMPT,
+  grokBotExportJson,
 } from "@rakazo/core";
 import { Button, CopyTextFallback, Spinner, Textarea, useCopyText } from "@rakazo/ui-web";
 import { ArrowLeft, Check, Copy, MessagesSquare, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
+import {
+  grokBotErrorText,
+  rakazoExportErrorText,
+  rakazoImportErrorText,
+} from "../../../lib/bots/agent-import-errors";
 import { rpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { AgentImportPlanReview } from "./agent-import-plan";
 import { GrokBotPicker } from "./grok-bot-picker";
 import { useAgentImportSource } from "./use-agent-import-source";
 
-/** What the import comes from: a named assistant, or any other one that can answer a prompt. */
-type Origin = AgentImportAssistant["id"] | "another";
+/**
+ * What the import comes from: a named assistant, a bot's Export from another Rakazo server or
+ * account, or any other assistant that can answer a prompt.
+ */
+type Origin = AgentImportAssistant["id"] | "rakazo" | "another";
 
 /** One of the bot colours per card, so each origin is told apart at a glance. */
-const ORIGIN_COLORS = ["orange", "violet", "cyan", "blue"].map(
+const ORIGIN_COLORS = ["orange", "violet", "cyan", "green", "blue"].map(
   (id) => BOT_COLOR_LIST.find((color) => color.id === id)!.hex,
 );
 
@@ -228,8 +242,10 @@ export function AgentImportForm({
     pickDocument,
     grokBots,
     previewGrokReply,
-    previewGrokBot,
+    previewExport,
     pickGrokFiles,
+    rakazoBots,
+    pickRakazoFiles,
     grokBatch,
     setGrokBatch,
     grokKeys,
@@ -239,8 +255,17 @@ export function AgentImportForm({
     ready,
   } = source;
   const [archiveInput, setArchiveInput] = useState<HTMLInputElement | null>(null);
+  const [rakazoInput, setRakazoInput] = useState<HTMLInputElement | null>(null);
   useEventListener(folderInput, "cancel", stopReading);
   useEventListener(archiveInput, "cancel", stopReading);
+  const grokRows = useMemo(
+    () =>
+      grokBots.map((bot) => {
+        const content = grokBotExportJson(bot);
+        return { id: content, name: bot.name, content };
+      }),
+    [grokBots],
+  );
   const folderRef = useCallback((node: HTMLInputElement | null) => {
     node?.setAttribute("webkitdirectory", "");
     setFolderInput(node);
@@ -248,6 +273,8 @@ export function AgentImportForm({
   const [reply, setReply] = useState("");
   const [grokReply, setGrokReply] = useState("");
   const [creating, setCreatingState] = useState(false);
+  // The Rakazo export row a review was opened from.
+  const [reviewed, setReviewed] = useState<string | null>(null);
   function setCreating(next: boolean) {
     setCreatingState(next);
     onCreatingChange?.(next);
@@ -272,7 +299,24 @@ export function AgentImportForm({
         computerMode: "team",
         selection: agentImportSelection(plan, { unchecked, destinations, modelUsable }),
       });
-      onCreated(bot);
+      // A bot reviewed from a list of Rakazo exports goes back to it while others are left.
+      const left = rakazoBots.some(
+        (row) => row.id !== reviewed && row.refusal === undefined && !grokBatch.created.has(row.id),
+      );
+      if (
+        origin === "rakazo" &&
+        reviewed &&
+        left &&
+        rakazoBots.some((row) => row.id === reviewed)
+      ) {
+        setGrokBatch((current) => ({
+          ...current,
+          created: new Map(current.created).set(reviewed, bot),
+        }));
+        setPlan(null);
+        setCreating(false);
+        setBusy(false);
+      } else onCreated(bot);
     } catch (err) {
       failure(err, t`Could not create bot`);
       setCreating(false);
@@ -305,6 +349,11 @@ export function AgentImportForm({
               onClick={() => setOrigin(item.id)}
             />
           ))}
+          <OriginCard
+            name={t`Rakazo`}
+            color={ORIGIN_COLORS[AGENT_IMPORT_ASSISTANTS.length]!}
+            onClick={() => setOrigin("rakazo")}
+          />
           <OriginCard
             name={t`Another assistant`}
             color={ORIGIN_COLORS.at(-1)!}
@@ -353,6 +402,55 @@ export function AgentImportForm({
         </section>
       );
     }
+    if (origin === "rakazo")
+      return (
+        <section data-testid="agent-import-rakazo">
+          <p className="text-body text-foreground">
+            <Trans>Choose one or more bot exports.</Trans>
+          </p>
+          <input
+            ref={setRakazoInput}
+            type="file"
+            multiple
+            accept=".json,application/json"
+            data-testid="agent-import-rakazo-file"
+            className="hidden"
+            onChange={(event) => {
+              void pickRakazoFiles(event.target.files);
+              event.target.value = "";
+            }}
+          />
+          <div className="mt-3 flex items-center gap-2">
+            <Button disabled={busy || creating} onClick={() => rakazoInput?.click()}>
+              <Trans>Choose files</Trans>
+            </Button>
+            {busy ? <Reading /> : null}
+          </div>
+          {rakazoBots.length > 0 ? (
+            <GrokBotPicker
+              bots={rakazoBots}
+              path={RAKAZO_BOT_EXPORT_PATH}
+              notExport={rakazoExportErrorText("not_export")}
+              importLabel={(count) => (
+                <Plural value={count} one="Import # bot" other="Import # bots" />
+              )}
+              errorText={rakazoImportErrorText}
+              stayOpen
+              batch={grokBatch}
+              setBatch={setGrokBatch}
+              keys={grokKeys}
+              busy={busy}
+              onReview={(bot) => {
+                setReviewed(bot.id);
+                void previewExport(bot, RAKAZO_BOT_EXPORT_PATH);
+              }}
+              onCreatingChange={setCreating}
+              onImported={onCreated}
+              onError={(err) => failure(err, t`Could not create bots`)}
+            />
+          ) : null}
+        </section>
+      );
     if (origin === "another")
       return (
         <PromptReplySteps
@@ -393,12 +491,14 @@ export function AgentImportForm({
       >
         {grokBots.length > 1 ? (
           <GrokBotPicker
-            bots={grokBots}
+            bots={grokRows}
+            path={GROK_BOT_EXPORT_PATH}
+            notExport={grokBotErrorText("not_export")}
             batch={grokBatch}
             setBatch={setGrokBatch}
             keys={grokKeys}
             busy={busy}
-            onReview={(bot) => void previewGrokBot(bot)}
+            onReview={(bot) => void previewExport(bot, GROK_BOT_EXPORT_PATH)}
             onCreatingChange={setCreating}
             onImported={onCreated}
             onError={(err) => failure(err, t`Could not create bots`)}
@@ -426,6 +526,8 @@ export function AgentImportForm({
         <h2 className="min-w-0 flex-1 truncate text-body-lg font-medium text-foreground">
           {origin === "another" ? (
             <Trans>Another assistant</Trans>
+          ) : origin === "rakazo" ? (
+            <Trans>Rakazo</Trans>
           ) : (
             (assistantName ?? <Trans>Import an agent</Trans>)
           )}
