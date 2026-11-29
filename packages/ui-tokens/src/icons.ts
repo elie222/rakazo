@@ -9,6 +9,7 @@ export const iconRoles = {
   alert: { lucide: "circle-alert", sf: "exclamationmark.circle", exact: "alert" },
   appearance: { lucide: "moon", sf: "moon", exact: "moon" },
   attach: { lucide: "plus", sf: "plus", exact: "add" },
+  back: { lucide: "chevron-left", sf: "chevron.left", exact: "back" },
   check: { lucide: "check", sf: "checkmark", exact: "checkmark" },
   close: { lucide: "x", sf: "xmark", exact: "close" },
   document: { lucide: "file-text", sf: "doc", exact: "document" },
