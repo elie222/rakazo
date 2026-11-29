@@ -80,7 +80,15 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     modelProvider: z.string().nullable(),
     modelId: z.string().nullable(),
     thinkingLevel: z.string().nullable(),
-    disabledBuiltinTools: z.array(z.string()),
+    disabledBuiltinTools: z
+      .array(z.string())
+      .transform((tools) => [
+        ...new Set(
+          tools.map((tool) =>
+            tool === "skill_create" || tool === "skill_update" ? "skill_manage" : tool,
+          ),
+        ),
+      ]),
     teamChatAmbientEnabled: z.boolean(),
     teamChatRules: z.string(),
     crossSpaceCommunication: z.boolean(),
