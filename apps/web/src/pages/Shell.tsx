@@ -404,6 +404,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     bots,
     archivedBots,
     meId: userId,
+    phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
+    callBot,
   });
   const { activeSnapshot, transcript, composerRunning } = view;
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
@@ -806,11 +808,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             unreadAfterSeq={read.unreadAfterSeq}
             loadingOlder={loadingOlder}
             userBubble={userBubble}
-            onCallBack={
-              bootstrapMe?.phoneCallsEnabled && !inGroup && active
-                ? () => callBot(active)
-                : undefined
-            }
             onLoadOlder={loadOlder}
             onOpenBot={openBot}
             onAnswer={composer.answerMessage}

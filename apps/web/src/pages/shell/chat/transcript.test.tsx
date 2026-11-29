@@ -1,18 +1,43 @@
 // @vitest-environment jsdom
-import type { ThreadMessage } from "@rakazo/contracts";
-import { foldPeerReplies } from "@rakazo/core";
+import type { Bot, Space, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import { foldPeerReplies, groupVoiceChats } from "@rakazo/core";
 import type { ComponentProps, ReactNode, RefObject } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
+import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { useShellShortcuts } from "../shell-shortcuts";
+import { useShellNavigation } from "../use-shell-navigation";
+import { useShellSettings } from "../use-shell-settings";
 import { Transcript } from "./transcript";
+import { useTranscriptView } from "./use-transcript-view";
 
+const transcriptRenders = vi.hoisted(() => ({ count: 0 }));
 const stableT = (strings: TemplateStringsArray, ...values: unknown[]) =>
   String.raw(strings, ...values);
+
+vi.mock("@rakazo/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@rakazo/core")>();
+  return {
+    ...actual,
+    groupVoiceChats: vi.fn(actual.groupVoiceChats),
+  };
+});
+
+vi.mock("./image-gallery", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./image-gallery")>();
+  const CountingProvider = (props: ComponentProps<typeof actual.ImageGalleryProvider>) => {
+    // Counts Transcript's own renders: the provider wraps its whole output, so the count only
+    // grows when the memo boundary at the Shell lets a rerender through.
+    transcriptRenders.count += 1;
+    return <actual.ImageGalleryProvider {...props} />;
+  };
+  return { ...actual, ImageGalleryProvider: CountingProvider };
+});
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -44,6 +69,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   scrollRef = { current: container };
+  transcriptRenders.count = 0;
 });
 
 afterEach(() => {
@@ -658,4 +684,300 @@ it("announces the first reply in a thread that opened empty", () => {
   expect(liveRegion()).toBe("");
   render(baseProps([{ ...textMessage("m1", "bot", "Hello there"), botId: "bot" }]));
   expect(liveRegion()).toBe("Atlas: Hello there");
+});
+
+function missedCall(): ThreadMessage {
+  seq += 1;
+  return {
+    id: "call-request",
+    threadId: "thread",
+    seq,
+    role: "bot",
+    createdAt: at(seq),
+    callId: "call-1",
+    blocks: [
+      {
+        kind: "call_request",
+        callId: "call-1",
+        reason: "3 reminders without a reply",
+        opening: "Hi!",
+        status: "missed",
+        expiresAt: "2026-10-14T18:30:45Z",
+      },
+    ],
+  };
+}
+
+it("does not recompute the voice chat groups on an internal rerender from scrolling", () => {
+  render(baseProps([missedCall(), ...history()]));
+  const itemsCalls = vi.mocked(groupVoiceChats).mock.calls.length;
+  expect(itemsCalls).toBeGreaterThan(0);
+
+  // A scroll that only moves the reader off the end rerenders the transcript
+  // through its own state; the items memo must reuse the previous groups.
+  const { transcript } = measuredTranscript({});
+  transcript.scrollTop = 10;
+  act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
+
+  expect(vi.mocked(groupVoiceChats).mock.calls.length).toBe(itemsCalls);
+});
+
+it("holds the memo boundary across unrelated Shell rerenders and calls back the current bot", () => {
+  const botA = { id: "bot-a", name: "Atlas", color: "orange" } as Bot;
+  const botB = { id: "bot-b", name: "Nova", color: "blue" } as Bot;
+  const callBotA = vi.fn();
+  const callBotB = vi.fn();
+  const messages = [missedCall(), ...history()];
+  const snapshotA: ThreadSnapshot = {
+    threadId: "thread",
+    cursor: 0,
+    messages,
+    olderCursor: null,
+    botId: botA.id,
+    run: null,
+  };
+  // Every Transcript prop outside the hook's transcriptProps, built once like Shell's
+  // other props: across the host's rerenders only the hook's own inputs change.
+  const rest = baseProps(messages);
+  // Every committed call-back identity the host rendered, undefined once calls are off.
+  const seen: (CallBack | undefined)[] = [];
+  type CallBack = (bot: Bot) => void;
+  function Capture({ onCallBack }: { onCallBack: (() => void) | undefined }) {
+    seen.push(onCallBack);
+    return null;
+  }
+  // Stable rosters like Shell's: a fresh array per render would break the hook's
+  // resolveBot memo and reopen the boundary through workingBots.
+  const ARCHIVED: Bot[] = [];
+  const botsA = [botA];
+  const botsB = [botB];
+  function ShellHost({
+    bot,
+    bots,
+    callBot,
+    snapshot,
+    phoneCallsEnabled = true,
+    inGroup = false,
+    groupId,
+  }: {
+    bot: Bot | undefined;
+    bots: Bot[];
+    callBot: (bot: Bot) => void;
+    snapshot: ThreadSnapshot;
+    phoneCallsEnabled?: boolean;
+    inGroup?: boolean;
+    groupId?: string;
+  }) {
+    const [, setTick] = useState(0);
+    // The production hook, as Shell calls it, so the test fails when the memoized
+    // call-back prop or the ref behind it breaks.
+    const view = useTranscriptView({
+      snapshot,
+      inGroup,
+      groupId,
+      active: bot,
+      activeGroup: undefined,
+      bots,
+      archivedBots: ARCHIVED,
+      meId: undefined,
+      phoneCallsEnabled,
+      callBot,
+    });
+    return (
+      <>
+        <Transcript {...rest} {...view.transcriptProps} />
+        <Capture onCallBack={view.transcriptProps.onCallBack} />
+        <button type="button" data-testid="unrelated-tick" onClick={() => setTick((n) => n + 1)} />
+      </>
+    );
+  }
+  act(() =>
+    root.render(<ShellHost bot={botA} bots={botsA} callBot={callBotA} snapshot={snapshotA} />),
+  );
+  expect(container.textContent).toContain("Missed call");
+  const rendersAfterMount = transcriptRenders.count;
+  const callBackAfterMount = seen[0];
+
+  // Unrelated Shell state (search, sidebar) rerenders the host; the hook must hand back
+  // the same call-back so the memoized transcript skips the render entirely.
+  const tick = container.querySelector<HTMLButtonElement>('[data-testid="unrelated-tick"]');
+  act(() => tick?.click());
+  act(() => tick?.click());
+  expect(seen.length).toBe(3);
+  for (const identity of seen) expect(identity).toBe(callBackAfterMount);
+  expect(transcriptRenders.count).toBe(rendersAfterMount);
+
+  // A new call action for the same chat keeps the boundary closed and the next
+  // call-back dials the latest committed action.
+  act(() =>
+    root.render(<ShellHost bot={botA} bots={botsA} callBot={callBotB} snapshot={snapshotA} />),
+  );
+  expect(seen.length).toBe(4);
+  expect(seen[3]).toBe(callBackAfterMount);
+  expect(transcriptRenders.count).toBe(rendersAfterMount);
+  const callBack = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Call back",
+  );
+  act(() => callBack?.click());
+  expect(callBotB).toHaveBeenCalledExactlyOnceWith(botA);
+  expect(callBotA).not.toHaveBeenCalled();
+
+  // Switching chats rerenders the transcript once and the next call-back dials the
+  // bot the transcript now shows.
+  const snapshotB: ThreadSnapshot = { ...snapshotA, botId: botB.id };
+  act(() =>
+    root.render(<ShellHost bot={botB} bots={botsB} callBot={callBotB} snapshot={snapshotB} />),
+  );
+  expect(transcriptRenders.count).toBe(rendersAfterMount + 1);
+  act(() => callBack?.click());
+  expect(callBotB).toHaveBeenNthCalledWith(2, botB);
+
+  // With calls off the transcript receives no call-back at all.
+  act(() =>
+    root.render(
+      <ShellHost
+        bot={botA}
+        bots={botsA}
+        callBot={callBotB}
+        snapshot={snapshotA}
+        phoneCallsEnabled={false}
+      />,
+    ),
+  );
+  expect(seen[seen.length - 1]).toBeUndefined();
+  expect(
+    [...container.querySelectorAll("button")].some((button) => button.textContent === "Call back"),
+  ).toBe(false);
+
+  // Neither does a group chat: calling back is a bot-chat action.
+  act(() =>
+    root.render(
+      <ShellHost
+        bot={undefined}
+        bots={ARCHIVED}
+        callBot={callBotB}
+        snapshot={{ ...snapshotA, botId: undefined, groupId: "group-1" }}
+        inGroup
+        groupId="group-1"
+      />,
+    ),
+  );
+  expect(seen[seen.length - 1]).toBeUndefined();
+  expect(
+    [...container.querySelectorAll("button")].some((button) => button.textContent === "Call back"),
+  ).toBe(false);
+});
+
+it("keeps the import setup action stable when settings open and still routes it later", () => {
+  const messages = history();
+  const snapshot: ThreadSnapshot = {
+    threadId: "thread",
+    cursor: 0,
+    messages,
+    olderCursor: null,
+    botId: "bot-a",
+    run: null,
+  };
+  // Stable rosters like Shell's: a fresh array per render would break the hook's
+  // resolveBot memo and reopen the boundary through workingBots.
+  const ARCHIVED: Bot[] = [];
+  const bots = [{ id: "bot-a", name: "Atlas", color: "orange" } as Bot];
+  const SPACES: Space[] = [];
+  const callBot = vi.fn();
+  const refreshActiveThread = vi.fn(async () => undefined);
+  // Every Transcript prop outside the hooks, built once like Shell's other props.
+  const rest = baseProps(messages);
+  const seen: ((target: ImportSetupTarget) => void)[] = [];
+  const searches: string[] = [];
+  function Capture({
+    onOpenImportSetup,
+  }: {
+    onOpenImportSetup: (target: ImportSetupTarget) => void;
+  }) {
+    seen.push(onOpenImportSetup);
+    return null;
+  }
+  function TrackSearch() {
+    const location = useLocation();
+    searches.push(location.search);
+    return null;
+  }
+  // Shell's exact wiring: the production navigation and settings hooks feed the
+  // transcript view and the memoized transcript, so the test fails when an
+  // overlay-only URL change rerenders the transcript.
+  function ShellHost() {
+    const { overlay, setOverlay, searchParams, setSearchParams } = useShellNavigation();
+    const settings = useShellSettings({
+      overlay,
+      setOverlay,
+      searchParams,
+      setSearchParams,
+      spaces: SPACES,
+      currentSpaceId: null,
+      initialBotsLoaded: true,
+      refreshActiveThread,
+    });
+    const view = useTranscriptView({
+      snapshot,
+      inGroup: false,
+      groupId: undefined,
+      active: bots[0],
+      activeGroup: undefined,
+      bots,
+      archivedBots: ARCHIVED,
+      meId: undefined,
+      phoneCallsEnabled: false,
+      callBot,
+    });
+    return (
+      <>
+        <Transcript
+          {...rest}
+          {...view.transcriptProps}
+          onOpenImportSetup={settings.openImportSetup}
+          onOpenAgentImport={settings.openAgentImport}
+        />
+        <Capture onOpenImportSetup={settings.openImportSetup} />
+        <button
+          type="button"
+          data-testid="open-general-settings"
+          onClick={() => settings.openSettings()}
+        />
+        <button
+          type="button"
+          data-testid="open-routine-setup"
+          onClick={() => settings.openImportSetup({ kind: "routine", routineId: "r9" })}
+        />
+      </>
+    );
+  }
+  act(() =>
+    root.render(
+      <MemoryRouter initialEntries={["/app/bot-a"]}>
+        <TrackSearch />
+        <ShellHost />
+      </MemoryRouter>,
+    ),
+  );
+  expect(container.textContent).toContain("Book a weekend");
+  const rendersAfterMount = transcriptRenders.count;
+  const setupAfterMount = seen[0];
+
+  // Opening General settings only changes the URL's overlay params. The memoized
+  // transcript must skip the rerender and keep the action identity it holds.
+  act(() =>
+    container.querySelector<HTMLButtonElement>('[data-testid="open-general-settings"]')?.click(),
+  );
+  expect(searches[searches.length - 1]).toBe("?settings=general");
+  expect(seen.length).toBe(2);
+  expect(seen[1]).toBe(setupAfterMount);
+  expect(transcriptRenders.count).toBe(rendersAfterMount);
+
+  // The action the transcript still holds writes through the latest committed
+  // params: the routine opens beside the settings, not instead of them.
+  act(() =>
+    container.querySelector<HTMLButtonElement>('[data-testid="open-routine-setup"]')?.click(),
+  );
+  expect(searches[searches.length - 1]).toBe("?settings=general&routine=r9");
+  expect(refreshActiveThread).not.toHaveBeenCalled();
 });

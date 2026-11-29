@@ -56,27 +56,30 @@ export function useShellSettings({
     void refreshActiveThread();
   }, [overlay, searchParams, refreshActiveThread]);
   const setOverlayRef = useRef(setOverlay);
+  const setSearchParamsRef = useRef(setSearchParams);
+  // The layout effect, not a render write, keeps an uncommitted router update out of
+  // the refs when a suspended transition rerenders before the new location commits.
   useLayoutEffect(() => {
     setOverlayRef.current = setOverlay;
-  }, [setOverlay]);
+    setSearchParamsRef.current = setSearchParams;
+  }, [setOverlay, setSearchParams]);
   const openAgentImport = useCallback(() => setOverlayRef.current({ kind: "import" }), []);
-  const openImportSetup = useCallback(
-    (target: ImportSetupTarget) => {
-      importSetupOpen.current = true;
-      if (target.kind === "models")
-        setOverlayRef.current({ kind: "settings", section: "models", spaceId: null });
-      else if (target.kind === "mcp")
-        setOverlayRef.current({ kind: "mcp", serverId: target.serverId });
-      else {
-        setSearchParams((current) => {
-          const next = new URLSearchParams(current);
-          next.set("routine", target.routineId);
-          return next;
-        });
-      }
-    },
-    [setSearchParams],
-  );
+  // Transcript is memoized: setSearchParams gets a new identity on every overlay-only
+  // URL change, so openImportSetup must not list it as a dependency.
+  const openImportSetup = useCallback((target: ImportSetupTarget) => {
+    importSetupOpen.current = true;
+    if (target.kind === "models")
+      setOverlayRef.current({ kind: "settings", section: "models", spaceId: null });
+    else if (target.kind === "mcp")
+      setOverlayRef.current({ kind: "mcp", serverId: target.serverId });
+    else {
+      setSearchParamsRef.current((current) => {
+        const next = new URLSearchParams(current);
+        next.set("routine", target.routineId);
+        return next;
+      });
+    }
+  }, []);
 
   return {
     settingsSpaceId,

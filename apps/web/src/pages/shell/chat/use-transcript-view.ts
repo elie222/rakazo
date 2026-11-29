@@ -9,7 +9,7 @@ import {
   workingRoutineName,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { useCallback, useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { FALLBACK_BOT_COLOR } from "./chat-shared";
 import { resolveTranscriptMemberName as groupTranscriptMemberName } from "./transcript-member-name";
@@ -24,6 +24,8 @@ export function useTranscriptView({
   bots,
   archivedBots,
   meId,
+  phoneCallsEnabled,
+  callBot,
 }: {
   snapshot: ThreadSnapshot | null;
   inGroup: boolean;
@@ -33,6 +35,8 @@ export function useTranscriptView({
   bots: Bot[];
   archivedBots: Bot[];
   meId: string | undefined;
+  phoneCallsEnabled: boolean;
+  callBot: (bot: Bot) => void;
 }) {
   const activeSnapshot = inGroup
     ? snapshot?.groupId === groupId
@@ -41,7 +45,7 @@ export function useTranscriptView({
     : snapshot?.botId === active?.id
       ? snapshot
       : null;
-  const currentRuns = activeThreadRuns(activeSnapshot);
+  const currentRuns = useMemo(() => activeThreadRuns(activeSnapshot), [activeSnapshot]);
   const answerableAskIds = useMemo(
     () => answerableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
@@ -50,7 +54,10 @@ export function useTranscriptView({
     () => dismissableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
-  const workingRuns = currentRuns.filter((run) => isRunWorking(run.status));
+  const workingRuns = useMemo(
+    () => currentRuns.filter((run) => isRunWorking(run.status)),
+    [currentRuns],
+  );
   const transcript = useMemo(
     () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
     [activeSnapshot?.messages],
@@ -68,16 +75,22 @@ export function useTranscriptView({
     },
     [bots, transcriptMembers],
   );
-  const workingBots: GroupAvatarMember[] = workingRuns.map((run) => {
-    const bot = resolveBot(run.botId);
-    return {
-      botId: run.botId,
-      color: bot?.color ?? FALLBACK_BOT_COLOR,
-      avatarSet: bot?.avatarSet,
-      name: bot?.name,
-      status: run.status,
-    };
-  });
+  // A stable identity keeps Transcript memoized; unrelated Shell state (search, sidebar)
+  // must not rebuild the array and rerender the whole transcript.
+  const workingBots = useMemo<GroupAvatarMember[]>(
+    () =>
+      workingRuns.map((run) => {
+        const bot = resolveBot(run.botId);
+        return {
+          botId: run.botId,
+          color: bot?.color ?? FALLBACK_BOT_COLOR,
+          avatarSet: bot?.avatarSet,
+          name: bot?.name,
+          status: run.status,
+        };
+      }),
+    [workingRuns, resolveBot],
+  );
   const resolveMemberName = useCallback(
     (botId: string | undefined) =>
       groupTranscriptMemberName({
@@ -87,6 +100,18 @@ export function useTranscriptView({
         archivedBots,
       }),
     [archivedBots, bots, transcriptMembers],
+  );
+  // Transcript is memoized: an inline arrow here would rerender every row on each unrelated
+  // Shell tick, so the latest call action hides behind a ref under a memoized prop. The
+  // layout effect, not a render write, keeps an uncommitted callBot out of the ref when a
+  // suspended transition rerenders before the new voice state commits.
+  const callBotRef = useRef(callBot);
+  useLayoutEffect(() => {
+    callBotRef.current = callBot;
+  }, [callBot]);
+  const onCallBack = useMemo(
+    () => (phoneCallsEnabled && !inGroup && active ? () => callBotRef.current(active) : undefined),
+    [phoneCallsEnabled, inGroup, active],
   );
   return {
     activeSnapshot,
@@ -103,6 +128,7 @@ export function useTranscriptView({
       answerableAskIds,
       dismissableAskIds,
       running: workingRuns.length > 0,
+      onCallBack,
       workingBots,
       workingRoutine: workingRoutineName(workingRuns),
       memberName: resolveMemberName,
