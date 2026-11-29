@@ -13,7 +13,7 @@ component RoutineList
   view
     column gap=8
       if routines.length == 0
-        row min-height=40 padding="0 14px" border-radius=12 background-color="card" align-items="center" gap=8
+        row min-height="row.compact" padding="0 14px" border-radius="radius.row" background-color="card" align-items="center" gap=8
           if pending(routines)
             progress aria-label="Loading routines"
           else if failed(routines)
@@ -23,7 +23,7 @@ component RoutineList
           else
             text "No routines" color="muted-foreground" testId="routines-empty"
       for r in routines key=r.id
-        row padding="9px 14px 9px 12px" border-radius=12 background-color="card" gap=10 align-items="center"
+        row padding="9px 14px 9px 12px" border-radius="radius.row" background-color="card" gap=10 align-items="center"
           testId=`routine-${r.id}`
           image "symbol:timer" color="muted-foreground" aria-hidden="true"
           column flex=1 min-width=0 gap=2

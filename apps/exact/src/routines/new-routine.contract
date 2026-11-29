@@ -33,7 +33,7 @@ component RoutineSchedule
     unit: action
     cron: action
   view
-    column padding=12 gap=10 border-radius=12 border="1px solid border" testId=`routine-schedule-${schedule.id}`
+    column padding=12 gap=10 border-radius="radius.row" border="1px solid border" testId=`routine-schedule-${schedule.id}`
       row align-items="center" gap=8
         image "symbol:timer" color="muted-foreground" aria-hidden="true"
         text "On a schedule" flex=1
@@ -60,7 +60,7 @@ component RoutineSchedule
               option choice value=choice
         if schedule.freq == "Advanced"
           input type="text" value=schedule.cron input=cron disabled=busy placeholder="*/3 * * * *" aria-label="Cron expression"
-            testId=`routine-cron-${schedule.id}` min-height=32 min-width=120 flex=1 border="1px solid input" border-radius=8
+            testId=`routine-cron-${schedule.id}` min-height="control.default" min-width=120 flex=1 border="1px solid input" border-radius="radius.control"
             padding="0 8px" font-family="monospace"
 
 // The web's routine editor for a new routine: Active, Name, Instruction, its schedules, Save.
@@ -129,12 +129,12 @@ component RoutineForm
           column gap=8
             text "Name" color="muted-foreground"
             input type="text" value=name input=editName disabled=busy maxlength=options.nameLimit aria-label="Name" placeholder="Name this routine"
-              min-height=36 border="1px solid input" border-radius=8 padding="0 10px" background-color="transparent"
+              min-height="control.lg" border="1px solid input" border-radius="radius.control" padding="0 10px" background-color="transparent"
               color="foreground" testId="routine-name"
           column gap=8
             text "Instruction" color="muted-foreground"
             textarea value=prompt input=editPrompt disabled=busy rows=4 aria-label="Instruction" placeholder="What should this routine do each time it runs?"
-              padding="8px 10px" border="1px solid input" border-radius=8 background-color="transparent"
+              padding="8px 10px" border="1px solid input" border-radius="radius.control" background-color="transparent"
               color="foreground" testId="routine-instructions"
           column gap=8
             row align-items="center" gap=8
@@ -149,7 +149,7 @@ component RoutineForm
                 text "Ends" color="muted-foreground"
                 row align-items="center" gap=8
                   input type="date" value=endsOn min=zone.today change=editEnd disabled=busy aria-label="Ends" testId="routine-ends"
-                    min-height=32 border="1px solid input" border-radius=8 padding="0 8px" background-color="transparent"
+                    min-height="control.default" border="1px solid input" border-radius="radius.control" padding="0 8px" background-color="transparent"
                     color="foreground"
                   if endsOn != ""
                     button press=clearEnd disabled=busy appearance="none" background-color="transparent" color="muted-foreground"
@@ -157,7 +157,7 @@ component RoutineForm
                       image "symbol:close"
             // The web's Add trigger menu, with the schedule presets under "On a schedule".
             button popovertarget="routine-trigger-menu" disabled=(busy or options.frequencies.length == 0) appearance="none"
-              align-self="flex-start" min-height=32 padding="0 10px" border-radius=8 display="flex" align-items="center" gap=6
+              align-self="flex-start" min-height="control.default" padding="0 10px" border-radius="radius.control" display="flex" align-items="center" gap=6
               background-color="transparent" border="1px solid border" color="foreground" testId="routine-add-trigger"
               :hover
                 background-color = "accent"
@@ -168,7 +168,7 @@ component RoutineForm
                 button press=addSchedule(f.value, f.timed, options.defaultCron) popovertarget="routine-trigger-menu"
                   popovertargetaction="hide" testId=`routine-add-${i}`
                   text (f.value == "Advanced" ? "Advanced..." : f.label)
-          button press=save disabled=(not canSave) appearance="none" min-height=36 padding="0 14px" border-radius=8
+          button press=save disabled=(not canSave) appearance="none" min-height="control.lg" padding="0 14px" border-radius="radius.control"
             align-self="flex-start" background-color="primary" color="primary-foreground"
             opacity=(canSave ? 1 : 0.4) testId="routine-save"
             text (busy ? "Saving…" : "Save") font-weight=500
