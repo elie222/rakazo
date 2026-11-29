@@ -686,7 +686,7 @@ export const areas = [
       {
         id: "admin",
         name: "Server admin access",
-        web: ["/admin/access"],
+        web: ["/admin", "/admin/access"],
         mobile: [],
         mobileGap: "Web only.",
         exact: [],
