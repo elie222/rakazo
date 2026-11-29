@@ -19,7 +19,8 @@ describe("split view", () => {
     "/artifacts",
     "/artifact",
     "/routine",
-    "/routines",
+    "/bot-routines",
+    "/bot-pages",
     "/bot-profile",
   ])("closes %s when a heading selects a different or unknown space", (pathname) => {
     expect(closesSplitPane(pathname, "space-a", "space-b")).toBe(true);
@@ -27,10 +28,13 @@ describe("split view", () => {
     expect(closesSplitPane(pathname, "space-a", "space-a")).toBe(false);
   });
 
-  it("keeps the empty pane when a heading selects a space", () => {
-    expect(closesSplitPane("/", null, "space-b")).toBe(false);
-    expect(closesSplitPane("/", "space-a", "space-b")).toBe(false);
-  });
+  it.each(["/", "/activity", "/pages", "/routines", "/search"])(
+    "keeps the %s tab when a heading selects a space",
+    (pathname) => {
+      expect(closesSplitPane(pathname, null, "space-b")).toBe(false);
+      expect(closesSplitPane(pathname, "space-a", "space-b")).toBe(false);
+    },
+  );
 
   it("splits an unfolded foldable or a tablet, not a phone or a half-screen window", () => {
     expect(splitsWindow(412)).toBe(false);

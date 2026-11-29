@@ -10,6 +10,7 @@ import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
 import { formatActivityRelativeTime } from "../../lib/inbox/activity";
 import type { InboxRowAction } from "../../lib/inbox/inbox-swipe";
 import { inboxRowActionList } from "../../lib/inbox/inbox-swipe";
+import { useOpenDecisions } from "../../lib/inbox/open-decisions";
 import type { SpaceActivityStatus } from "../../lib/inbox/use-space-activity";
 import { useThemedStyles } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
@@ -53,12 +54,28 @@ export function ActivitySection({
   // Only chats in the inbox, so a chat archived from here leaves at once, like its inbox row.
   const inInbox = (run: RunActivityRow) =>
     run.groupId ? groupsById.has(run.groupId) : botsById.has(run.botId);
+  // A waiting run counts only while its question is still open: runs can be left waiting after
+  // the chat moved on. One read and found with nothing open is left out before the runs are
+  // grouped, so a chat's newer work takes its place; one not read yet, or unreadable, stays.
+  // Failed and stuck work keeps its place here.
+  const active = activity.active.filter(inInbox);
+  const check = useOpenDecisions(active);
+  const questions = new Map(check.decisions.map((decision) => [decision.run.runId, decision.text]));
   const sections = activitySections({
-    active: activity.active.filter(inInbox),
+    active: active.flatMap((run) => {
+      // A running tool's open question needs the person, like a bot's own ask.
+      if (run.status === "running" && questions.has(run.runId)) {
+        return [{ ...run, status: "waiting_input" as const }];
+      }
+      const stale =
+        run.status === "waiting_input" && !questions.has(run.runId) && check.settled.has(run.runId);
+      return stale ? [] : [run];
+    }),
     recent: activity.recent.filter(inInbox),
     bots,
     groups,
   });
+  const attention = sections.attention;
   // The inbox's swipe actions and menu.
   const swipeable = (target: SwipeTarget, row: (actions?: RowActions) => ReactElement) => {
     if (!swipe) return row();
@@ -104,6 +121,7 @@ export function ActivitySection({
           key={run.runId}
           run={run}
           bot={botsById.get(run.botId)}
+          question={questions.get(run.runId)}
           detailed={detailed}
           onPress={() => openRun(run)}
           {...actions}
@@ -118,10 +136,7 @@ export function ActivitySection({
   });
   const unreadCount = sections.unreadGroups.length + sections.unreadBots.length;
 
-  if (
-    sections.attention.length + sections.working.length + unreadCount + sections.recent.length ===
-    0
-  ) {
+  if (attention.length + sections.working.length + unreadCount + sections.recent.length === 0) {
     if (status === "loading") return null;
     return (
       <Text style={styles.empty}>
@@ -131,9 +146,9 @@ export function ActivitySection({
   }
   return (
     <View style={styles.activitySection}>
-      {sections.attention.length > 0 ? (
-        <Fold {...fold("attention", t`Needs attention`, sections.attention.length, true)}>
-          {runRows(sections.attention)}
+      {attention.length > 0 ? (
+        <Fold {...fold("attention", t`Needs attention`, attention.length, true)}>
+          {runRows(attention)}
         </Fold>
       ) : null}
       {sections.working.length > 0 ? (
@@ -223,6 +238,7 @@ function Fold({
 function ActivityRow({
   run,
   bot,
+  question,
   detailed,
   onPress,
   actions,
@@ -230,12 +246,14 @@ function ActivityRow({
 }: Partial<RowActions> & {
   run: RunActivityRow;
   bot?: MobileBot;
+  /** The open question a waiting run asks, shown in place of the last message. */
+  question?: string;
   /** Recent mixes outcomes, so its rows say how each run ended and when. */
   detailed: boolean;
   onPress: () => void;
 }) {
   const status = runStatusLabel(run.status);
-  const snippet = activityPreview(run);
+  const snippet = question || activityPreview(run);
   const preview = detailed ? (snippet ? `${status}: ${snippet}` : status) : snippet;
   // Compact rows hide tags, so the group stays in the title.
   const title = [run.botName, run.groupName].filter(Boolean).join(", ");
@@ -243,7 +261,7 @@ function ActivityRow({
     <ConversationRow
       title={title}
       preview={preview}
-      time={detailed ? formatActivityRelativeTime(run.updatedAt) : ""}
+      time={formatActivityRelativeTime(run.updatedAt)}
       accessibilityLabel={`${title}, ${status}`}
       onPress={onPress}
       actions={actions}

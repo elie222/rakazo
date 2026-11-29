@@ -21,12 +21,16 @@ function update(next: Partial<SplitState>) {
 }
 
 /** A space heading must not leave a pane making requests in another space. */
+/** The tab bar's own screens. */
+const TAB_ROOTS = new Set(["/", "/activity", "/pages", "/routines", "/search"]);
+
 export function closesSplitPane(
   pathname: string,
   paneSpaceId: string | null,
   selectedSpaceId: string,
 ): boolean {
-  return pathname !== "/" && paneSpaceId !== selectedSpaceId;
+  // Tabs follow the selected Space themselves, so only a screen opened over them closes.
+  return !TAB_ROOTS.has(pathname) && paneSpaceId !== selectedSpaceId;
 }
 
 export function splitsWindow(windowWidth: number): boolean {
