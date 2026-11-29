@@ -13,8 +13,8 @@ export const DESKTOP_STACK_PROOF_HEADER = "x-rakazo-desktop-stack-proof";
 
 const CHALLENGE = /^[0-9a-f]{32,128}$/;
 const PROOF = /^[0-9a-f]{64}$/;
-/** The IPv4 address under the prefix a dual-stack listener reports an IPv4 connection with. */
-const IPV4_MAPPED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
+/** The IPv4 address under the mapped prefix, written as two 16-bit hex groups: `::ffff:7f00:1`. */
+const IPV4_MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;
 
 /** A challenge as the desktop app generates it: 16 to 64 random bytes as lowercase hex. */
 export function isStackChallenge(value: unknown): value is string {
@@ -48,14 +48,29 @@ export function normalizeStackIdentityHost(
 
 /**
  * The loopback address `address` names, as `127.x.x.x` or `::1`, or null for any other address
- * or text. Brackets are dropped, and so is the IPv4-mapped prefix a dual-stack listener reports
- * an IPv4 connection with, so that every spelling of one address compares equal.
+ * or text. Brackets are dropped, and the address is written the way a URL writes it: the
+ * IPv4-mapped prefix a dual-stack listener reports an IPv4 connection with, dotted or hex,
+ * becomes the IPv4 address it carries, and an IPv6 address loses the zeros a shorter spelling
+ * writes away. Every spelling of one address compares equal.
  */
 export function loopbackIpAddress(address: unknown): string | null {
   if (typeof address !== "string") return null;
   const bare = address.replace(/^\[|\]$/g, "");
   if (!isLoopbackAddress(bare)) return null;
-  return IPV4_MAPPED.exec(bare)?.[1] ?? bare;
+  // A zone names an interface and is no part of the address; a URL would only escape it.
+  const zone = bare.indexOf("%");
+  const plain = zone === -1 ? bare : bare.slice(0, zone);
+  try {
+    if (!plain.includes(":")) return new URL(`http://${plain}`).hostname;
+    const canonical = new URL(`http://[${plain}]`).hostname.slice(1, -1);
+    const mapped = IPV4_MAPPED_HEX.exec(canonical);
+    if (mapped === null || mapped[1] === undefined || mapped[2] === undefined) return canonical;
+    const high = Number.parseInt(mapped[1], 16);
+    const low = Number.parseInt(mapped[2], 16);
+    return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+  } catch {
+    return null;
+  }
 }
 
 /** What a proof is for, besides the stack token it is derived from. */

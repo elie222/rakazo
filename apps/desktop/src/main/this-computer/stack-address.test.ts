@@ -190,6 +190,22 @@ describe.each(Object.entries(stacks))("%s stack at a loopback alias", (_name, cr
     expect(probe).not.toHaveBeenCalled();
   });
 
+  it("proves itself when the name's address comes back in the mapped IPv6 spelling", async () => {
+    // A resolver on a computer with both loopback stacks can report 127.0.0.1 as the
+    // IPv4-mapped IPv6 address, the way a URL writes it (`::ffff:7f00:1`). Both spellings name
+    // the one address the stack is bound to, so the question is asked there, the proof passes,
+    // and the stack stays this app's to keep running.
+    const { server, stack, alias } = await stackAt(create, stackWebServer(token, IMAGE_TAG), {
+      names: { localhost: ["::ffff:7f00:1", "::ffff:127.0.0.1"] },
+    });
+
+    await expect(stack.servesAddress(alias())).resolves.toBe(true);
+    expect(stack.managedStackRunning()).toBe(true);
+
+    expect(server.requests).toHaveLength(1);
+    expectChallengedOnly(server.requests[0]);
+  });
+
   it("answers at its own origin by its proof, with no token", async () => {
     const { server, probe, stack } = await stackAt(create);
 

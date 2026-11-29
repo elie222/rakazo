@@ -2,12 +2,7 @@
 // loopback, the database as the official Postgres image in a VM of its own, and bot computers as
 // VMs through the `local-vm` sandbox provider, all through the same computer runtime.
 // Drives the same state and events as the Docker controller, so the setup screen is unchanged.
-import type { ChildProcess } from "node:child_process";
-import { spawn } from "node:child_process";
-import type { WriteStream } from "node:fs";
-import { createWriteStream } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { connect } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import type {
@@ -52,23 +47,54 @@ import {
   RuntimeTooOldError,
   resolveContainerRuntime,
 } from "./mac-runtime.js";
+import type { NativePorts } from "./native-stack-database.js";
+import {
+  choosePort,
+  clearDatabaseRuntime,
+  DATABASE_CONTAINER,
+  DATABASE_RUNTIME_FILE,
+  databaseAttach,
+  ensureDatabase,
+  NATIVE_DATABASE,
+  NATIVE_OWNER,
+  NATIVE_PORTS_FILE,
+  postgresAnswers,
+  psql,
+  pullDatabaseImage,
+  readDatabaseRuntime,
+  recordDatabaseRuntime,
+  stopDatabaseThroughRuntime,
+  waitForDatabasePort,
+} from "./native-stack-database.js";
+import type { ServiceSpec, SpawnProcess, StopOutcome } from "./native-stack-processes.js";
+import {
+  commandOf,
+  downloadFailed,
+  killAndWait,
+  namesStackPath,
+  processGone,
+  Service,
+  StartFailure,
+  servicesFailed,
+  spawnProcess,
+  stopFailed,
+} from "./native-stack-processes.js";
 import type { StackIdentity } from "./stack-identity.js";
 import { runningStackImage, stackAnswersAt, stackImageAt } from "./stack-identity.js";
 
+export { POSTGRES_IMAGE } from "./native-stack-database.js";
+export type { SpawnProcess } from "./native-stack-processes.js";
+export { restartDelay } from "./native-stack-processes.js";
+export {
+  choosePort,
+  DATABASE_CONTAINER,
+  DATABASE_RUNTIME_FILE,
+  NATIVE_PORTS_FILE,
+  postgresAnswers,
+};
+
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);
-export const NATIVE_PORTS_FILE = ".native-ports";
-/** The attach process and VM identity, kept in `run` until the VM's stop is confirmed. */
-export const DATABASE_RUNTIME_FILE = "postgres-runtime.json";
-/** The database VM, its network and its volume; computers are `rakazo-<uuid>` with a bot label. */
-export const DATABASE_CONTAINER = "rakazo-postgres";
-/** The image and digest Compose runs, so both stacks run the same database. */
-export const POSTGRES_IMAGE =
-  "postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5";
-const POSTGRES_PLATFORM = "linux/arm64";
-/** The owner and database. Fixed, so the owner can never be the runtime login whatever the `.env` names. */
-const NATIVE_OWNER = "rakazo";
-const NATIVE_DATABASE = "rakazo";
 /** Written once a Docker move has copied everything, so a cut-short move reruns. */
 const DOCKER_IMPORTED = ".docker-imported";
 const COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer";
@@ -78,256 +104,8 @@ const HEALTH_POLL_INTERVAL_MS = 1_000;
 const POSTGRES_READY_TIMEOUT_MS = 120_000;
 /** The one loopback address the web server listens on, so the only one an alias is asked at. */
 const WEB_HOST = "127.0.0.1";
-/** The VM logs ready before its published port reliably carries connections, so the host asks too. */
-const DATABASE_ANSWER_ATTEMPTS = 30;
-const DATABASE_ANSWER_TIMEOUT_MS = 1_000;
-/** Postgres's SSLRequest: a length of 8 and the code 80877103, answered with one byte, S or N. */
-const SSL_REQUEST = Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]);
 const MIGRATE_TIMEOUT_MS = 10 * 60_000;
-const CLI_TIMEOUT_MS = 60_000;
 const IMAGE_PULL_TIMEOUT_MS = 60 * 60_000;
-const STOP_GRACE_MS = 10_000;
-/** A process that stayed up this long starts its next crash from the shortest delay again. */
-const STABLE_RUN_MS = 60_000;
-const LOG_TAIL_LINES = 12;
-
-/** Resolves once Postgres itself answers on the loopback port; a forwarder that only accepts is not enough. */
-export function postgresAnswers(port: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const socket = connect({ host: "127.0.0.1", port, signal });
-    const fail = (error: Error) => {
-      socket.destroy();
-      reject(error);
-    };
-    socket.setTimeout(DATABASE_ANSWER_TIMEOUT_MS, () => fail(new Error("Postgres did not answer")));
-    socket.once("connect", () => socket.write(SSL_REQUEST));
-    socket.once("data", (reply) => {
-      socket.destroy();
-      if (reply[0] === 0x4e || reply[0] === 0x53) resolve();
-      else reject(new Error("Postgres sent an unexpected reply"));
-    });
-    socket.once("error", fail);
-    socket.once("close", () => reject(new Error("Postgres closed the connection")));
-  });
-}
-
-/** Doubles from one second up to thirty, so a crash loop never spins. */
-export function restartDelay(attempt: number): number {
-  return Math.min(1_000 * 2 ** attempt, 30_000);
-}
-
-export type SpawnProcess = (
-  command: string,
-  args: string[],
-  options: { cwd: string; env: Record<string, string> },
-) => ChildProcess;
-
-const spawnProcess: SpawnProcess = (command, args, options) =>
-  spawn(command, args, { ...options, stdio: ["ignore", "pipe", "pipe"], shell: false });
-
-interface ServiceSpec {
-  name: string;
-  command: string;
-  args: string[];
-  cwd: string;
-  env: Record<string, string>;
-  /** The runtime CLI passes SIGINT to Postgres, which then shuts down fast and cleanly. */
-  stopSignal: NodeJS.Signals;
-}
-
-/** How a stop ended: the stop signal alone was enough ("clean"), SIGKILL had to finish it
- * ("forced"), or the process stayed up past the grace and its death was never seen ("stayed"). */
-type StopOutcome = "clean" | "forced" | "stayed";
-
-/** One supervised process: output to its log file, restarted with backoff while the stack is up. */
-class Service {
-  private child: ChildProcess | null = null;
-  private log: WriteStream | null = null;
-  private stopping = false;
-  private attempts = 0;
-  private restartTimer: NodeJS.Timeout | undefined;
-  private lineListeners = new Set<(line: string) => void>();
-  private exitListeners = new Set<() => void>();
-  readonly tail: string[] = [];
-
-  constructor(
-    readonly spec: ServiceSpec,
-    private readonly ctx: {
-      spawn: SpawnProcess;
-      logDir: string;
-      runDir: string;
-      sleep: (ms: number) => Promise<void>;
-      /** Called when the process exits unexpectedly; returns whether to restart it. */
-      onCrash: (service: Service) => boolean;
-    },
-  ) {}
-
-  get alive(): boolean {
-    return this.child !== null;
-  }
-
-  /** The process the last `start` spawned, or undefined when it could not be spawned. */
-  get pid(): number | undefined {
-    return this.child?.pid;
-  }
-
-  start() {
-    this.stopping = false;
-    const startedAt = Date.now();
-    this.log ??= createWriteStream(path.join(this.ctx.logDir, `${this.spec.name}.log`), {
-      flags: "a",
-      mode: 0o600,
-    });
-    const child = this.ctx.spawn(this.spec.command, this.spec.args, {
-      cwd: this.spec.cwd,
-      env: this.spec.env,
-    });
-    this.child = child;
-    if (child.pid)
-      void writeFile(this.pidFile(), `${child.pid}\n`, { mode: 0o600 }).catch(() => {});
-    for (const stream of [child.stdout, child.stderr]) {
-      let pending = "";
-      stream?.setEncoding("utf8");
-      stream?.on("data", (text: string) => {
-        this.log?.write(text);
-        const parts = (pending + text).split(/\r?\n/);
-        pending = parts.pop() ?? "";
-        for (const line of parts) this.line(line);
-      });
-    }
-    child.once("error", (error) => this.line(error.message));
-    // A process that fails to spawn emits `close` but never `exit`.
-    child.once("exit", () => this.settle(child, startedAt));
-    child.once("close", () => this.settle(child, startedAt));
-  }
-
-  /** Runs once per child, whichever of its exit events comes first. */
-  private settle(child: ChildProcess, startedAt: number) {
-    if (this.child !== child) return;
-    this.child = null;
-    for (const listener of this.exitListeners) listener();
-    if (this.stopping || !this.ctx.onCrash(this)) return;
-    if (Date.now() - startedAt >= STABLE_RUN_MS) this.attempts = 0;
-    const delay = restartDelay(this.attempts++);
-    this.line(`${this.spec.name} exited; restarting in ${delay / 1000}s`);
-    this.restartTimer = setTimeout(() => {
-      if (!this.stopping) this.start();
-    }, delay);
-  }
-
-  /** Resolves on the first line `matches` accepts; rejects if the process exits or time runs out. */
-  waitForLine(
-    matches: (line: string) => boolean,
-    timeoutMs: number,
-    signal: AbortSignal,
-  ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const done = (error?: Error) => {
-        clearTimeout(timer);
-        this.lineListeners.delete(onLine);
-        this.exitListeners.delete(onExit);
-        signal.removeEventListener("abort", onAbort);
-        if (error) reject(error);
-        else resolve();
-      };
-      const onLine = (line: string) => {
-        if (matches(line)) done();
-      };
-      const onExit = () => done(new Error(`${this.spec.name} exited while starting`));
-      const onAbort = () => done(new Error("aborted"));
-      const timer = setTimeout(() => done(new Error(`${this.spec.name} did not start`)), timeoutMs);
-      this.lineListeners.add(onLine);
-      this.exitListeners.add(onExit);
-      signal.addEventListener("abort", onAbort, { once: true });
-      if (!this.alive) onExit();
-    });
-  }
-
-  /**
-   * Stops the process. The pid file goes only once its exit was seen; when it stayed up past
-   * the grace, the file stays, so a later stop still reaches the process it names. `signaled`
-   * says whether this stop delivered its signal to a process that was up: only then does a
-   * clean outcome say the process took the signal, and passed on whatever it hands its own
-   * signal to.
-   */
-  async stop(graceMs = STOP_GRACE_MS): Promise<{ outcome: StopOutcome; signaled: boolean }> {
-    this.stopping = true;
-    clearTimeout(this.restartTimer);
-    const child = this.child;
-    // No child left means its exit was already seen, so the process is gone.
-    let outcome: StopOutcome = "clean";
-    let signaled = false;
-    if (
-      child &&
-      (child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
-    ) {
-      this.settle(child, 0);
-    } else if (child) {
-      // Only a signal the system accepted was this stop's to hand on: a refused kill leaves
-      // a later exit as the process's own, and nothing it was holding is claimed as stopped.
-      signaled = child.kill(this.spec.stopSignal);
-      let onExit: () => void;
-      const exitSeen = new Promise<void>((resolve) => {
-        onExit = () => resolve();
-        this.exitListeners.add(onExit);
-      });
-      let forced = false;
-      for (let waited = 250; ; waited += 250) {
-        const left = await Promise.race([
-          exitSeen.then(() => true),
-          this.ctx.sleep(250).then(() => false),
-        ]);
-        if (left) {
-          outcome = forced ? "forced" : "clean";
-          break;
-        }
-        if (waited === graceMs) {
-          forced = true;
-          child.kill("SIGKILL");
-        } else if (waited > graceMs * 2) {
-          // Past the second grace the exit is nobody's to wait for any longer.
-          this.exitListeners.delete(onExit!);
-          outcome = "stayed";
-          break;
-        }
-      }
-    }
-    if (outcome !== "stayed") await rm(this.pidFile(), { force: true });
-    await new Promise<void>((resolve) => (this.log ? this.log.end(resolve) : resolve()));
-    this.log = null;
-    return { outcome, signaled };
-  }
-
-  private line(line: string) {
-    this.tail.push(line);
-    if (this.tail.length > LOG_TAIL_LINES) this.tail.shift();
-    for (const listener of this.lineListeners) listener(line);
-  }
-
-  private pidFile() {
-    return path.join(this.ctx.runDir, `${this.spec.name}.pid`);
-  }
-}
-
-interface NativePorts {
-  postgres?: number;
-  api?: number;
-  /** Which runtime holds the database's volume: our own copy, or one the person runs. */
-  database?: "ours" | "theirs";
-}
-
-/**
- * The database attach process this stack started, and the VM behind it, recorded the way the
- * start ran it: the runtime CLI path verbatim, spaces included, and the pid. The record stays
- * in `run` until the VM's stop is confirmed, so a later stop, of this session or of one that
- * crashed since, can still stop the VM and tell its attach process apart from another
- * installation's.
- */
-interface DatabaseRuntime {
-  cli: string;
-  container: string;
-  pid: number | null;
-}
 
 export interface DockerImportTarget {
   /** The runtime CLI, which runs Postgres's own tools inside the database VM. */
@@ -410,44 +188,6 @@ const WEB_ENV = [
   "LOG_LEVEL",
   "LOG_FORMAT",
 ];
-
-/**
- * A saved port is kept while it is free, so the web origin (and its sign-in) survives relaunches.
- * `taken` holds ports already chosen for this start that nothing has bound yet.
- */
-export async function choosePort(
-  saved: number | undefined,
-  portFree: (port: number) => Promise<boolean>,
-  allocate: () => Promise<number>,
-  taken: number[] = [],
-): Promise<number> {
-  if (
-    saved !== undefined &&
-    saved >= 1024 &&
-    saved <= 65535 &&
-    !taken.includes(saved) &&
-    (await portFree(saved))
-  )
-    return saved;
-  let port = await allocate();
-  while (taken.includes(port)) port = await allocate();
-  return port;
-}
-
-class StartFailure extends Error {
-  constructor(
-    readonly userMessage: string,
-    readonly output: string[] = [],
-  ) {
-    super(userMessage);
-  }
-}
-
-const downloadFailed = () =>
-  t("Downloading Rakazo failed. Check the internet connection, then retry.");
-const servicesFailed = () =>
-  t("Rakazo services did not start. Check the output below, then retry.");
-const stopFailed = () => t("Could not stop the local stack. Try again.");
 
 export class NativeStackController extends StackLifecycle {
   private background: AbortController | null = null;
@@ -686,7 +426,15 @@ export class NativeStackController extends StackLifecycle {
         logRoot: this.dir("vm-logs"),
         keepOurs: ports.database === "ours",
       }).then(async (resolved) => {
-        await this.pullDatabaseImage(resolved.cli, runtimeDeps.signal);
+        await pullDatabaseImage({
+          run: this.deps.run,
+          stackDir: this.deps.stackDir,
+          env: this.baseEnv(),
+          cli: resolved.cli,
+          signal: runtimeDeps.signal,
+          timeoutMs: IMAGE_PULL_TIMEOUT_MS,
+          onLine: (line) => this.push({ type: "output", line }),
+        });
         return resolved;
       }),
     ] as const;
@@ -720,14 +468,18 @@ export class NativeStackController extends StackLifecycle {
     }
     const portFree = this.deps.portFree ?? portFreeOnLoopback;
     const allocate = this.deps.allocatePort ?? allocateLoopbackPort;
-    const databasePort = await this.ensureDatabase(
+    const databasePort = await ensureDatabase({
+      run: this.deps.run,
+      stackDir: this.deps.stackDir,
+      env: this.baseEnv(),
       runtime,
       ports,
+      portsFile: this.dir(NATIVE_PORTS_FILE),
       password,
       portFree,
       allocate,
       signal,
-    );
+    });
     const postgres = this.service({
       name: "postgres",
       command: runtime.cli,
@@ -756,23 +508,32 @@ export class NativeStackController extends StackLifecycle {
     // Recorded the way the start ran it, before anything can go wrong later: the exact CLI
     // path, spaces included, and the pid, so this VM stays stoppable and provable across a
     // crash until its stop is confirmed.
-    await this.recordDatabaseRuntime(runtime.cli, postgres.pid ?? null);
+    await recordDatabaseRuntime(this.databaseRuntimeFile(), runtime.cli, postgres.pid ?? null);
     await ready.catch((error: Error) => {
       throw new StartFailure(servicesFailed(), [...postgres.tail, error.message]);
     });
-    await this.waitForDatabasePort(databasePort, signal);
+    await waitForDatabasePort({
+      port: databasePort,
+      signal,
+      answers: this.deps.databaseAnswers ?? postgresAnswers,
+      sleep: this.deps.sleep ?? defaultSleep,
+      retryIntervalMs: HEALTH_POLL_INTERVAL_MS,
+    });
 
     const at = (login: string, secret: string) =>
       `postgres://${encodeURIComponent(login)}:${encodeURIComponent(secret)}@127.0.0.1:${databasePort}/${encodeURIComponent(database)}`;
     if (moving && this.deps.importFromDocker) {
       try {
         // A retry restores into an empty database again; the Docker stack is untouched.
-        await this.psql(
-          runtime.cli,
-          "postgres",
-          `DROP DATABASE IF EXISTS ${database} WITH (FORCE);\nCREATE DATABASE ${database};\n`,
+        await psql({
+          run: this.deps.run,
+          stackDir: this.deps.stackDir,
+          env: this.baseEnv(),
+          cli: runtime.cli,
+          database: "postgres",
+          sql: `DROP DATABASE IF EXISTS ${database} WITH (FORCE);\nCREATE DATABASE ${database};\n`,
           signal,
-        );
+        });
         await this.deps.importFromDocker({
           cli: runtime.cli,
           container: DATABASE_CONTAINER,
@@ -917,195 +678,6 @@ export class NativeStackController extends StackLifecycle {
     return (await isInside(this.dir("runtime"), root)) ? [path.basename(root)] : [];
   }
 
-  /**
-   * Leaves the database VM created and stopped, publishing the saved port while it is free. A VM
-   * left running by a launch that crashed is stopped first, since the runtime only attaches to a
-   * VM it starts. A taken port recreates the VM on a new one; the volume, and so the data, stays.
-   * Which runtime holds the database is recorded before anything is created in it, so a launch cut
-   * short part-way still points later launches at that runtime.
-   */
-  private async ensureDatabase(
-    runtime: ContainerRuntime,
-    ports: NativePorts,
-    password: string,
-    portFree: (port: number) => Promise<boolean>,
-    allocate: () => Promise<number>,
-    signal: AbortSignal,
-  ) {
-    const cli = runtime.cli;
-    const holder = runtime.ours ? "ours" : "theirs";
-    let existing = await this.inspectDatabase(cli, signal);
-    if (existing === null && ports.database !== undefined && ports.database !== holder) {
-      throw new StartFailure(
-        t("Your Rakazo data is in a different computer runtime. Quit the one running, then retry."),
-      );
-    }
-    if (ports.database === undefined) {
-      ports.database = holder;
-      await writePrivateFile(this.dir(NATIVE_PORTS_FILE), JSON.stringify(ports));
-    }
-    if (existing?.running)
-      await this.runtimeCommand(cli, ["stop", "--time", "30", DATABASE_CONTAINER], signal);
-    const port = await choosePort(existing?.port ?? ports.postgres, portFree, allocate);
-    ports.postgres = port;
-    if (existing && existing.port !== port) {
-      await this.runtimeCommand(cli, ["rm", DATABASE_CONTAINER], signal);
-      existing = null;
-    }
-    if (existing === null) {
-      for (const kind of ["network", "volume"]) {
-        await this.runtimeCommand(cli, [kind, "create", DATABASE_CONTAINER], signal, {
-          exists: true,
-        });
-      }
-      await this.runtimeCommand(
-        cli,
-        [
-          "create",
-          "--name",
-          DATABASE_CONTAINER,
-          "--platform",
-          POSTGRES_PLATFORM,
-          "--network",
-          DATABASE_CONTAINER,
-          "--volume",
-          `${DATABASE_CONTAINER}:/var/lib/postgresql/data`,
-          // The volume's root holds lost+found, which initdb refuses.
-          "--env",
-          "PGDATA=/var/lib/postgresql/data/pgdata",
-          "--env",
-          `POSTGRES_USER=${NATIVE_OWNER}`,
-          "--env",
-          `POSTGRES_DB=${NATIVE_DATABASE}`,
-          // Named only, so the value comes from the CLI's environment instead of its arguments.
-          "--env",
-          "POSTGRES_PASSWORD",
-          "--publish",
-          `127.0.0.1:${port}:5432`,
-          "--memory",
-          "1g",
-          POSTGRES_IMAGE,
-        ],
-        signal,
-        { env: { POSTGRES_PASSWORD: password } },
-      );
-    }
-    await writePrivateFile(this.dir(NATIVE_PORTS_FILE), JSON.stringify(ports));
-    return port;
-  }
-
-  private async inspectDatabase(
-    cli: string,
-    signal: AbortSignal,
-  ): Promise<{ running: boolean; port: number | undefined } | null> {
-    const result = await this.deps.run(cli, ["inspect", DATABASE_CONTAINER], {
-      cwd: this.deps.stackDir,
-      env: this.baseEnv(),
-      timeoutMs: CLI_TIMEOUT_MS,
-      signal,
-    });
-    if (result.code !== 0) {
-      if (/not found/i.test(result.stderr)) return null;
-      throw new Error(`container inspect exited with code ${result.code}: ${result.stderr.trim()}`);
-    }
-    const [record] = JSON.parse(result.stdout || "[]") as {
-      configuration?: { publishedPorts?: { containerPort?: number; hostPort?: number }[] };
-      status?: { state?: string };
-    }[];
-    if (!record) return null;
-    return {
-      running: record.status?.state === "running",
-      port: record.configuration?.publishedPorts?.find((entry) => entry.containerPort === 5432)
-        ?.hostPort,
-    };
-  }
-
-  /** Fetches only the image's Apple silicon variant; one already present is not fetched again. */
-  private async pullDatabaseImage(cli: string, signal: AbortSignal) {
-    const options = { cwd: this.deps.stackDir, env: this.baseEnv(), signal };
-    const present = await this.deps.run(cli, ["image", "inspect", POSTGRES_IMAGE], {
-      ...options,
-      timeoutMs: CLI_TIMEOUT_MS,
-    });
-    if (present.code === 0) return;
-    const pulled = await this.deps.run(
-      cli,
-      ["image", "pull", "--platform", POSTGRES_PLATFORM, "--progress", "plain", POSTGRES_IMAGE],
-      {
-        ...options,
-        timeoutMs: IMAGE_PULL_TIMEOUT_MS,
-        onLine: (line) => this.push({ type: "output", line }),
-      },
-    );
-    if (pulled.code !== 0 && !signal.aborted)
-      throw new DownloadError(`Pulling the database image exited with code ${pulled.code}`);
-  }
-
-  private async waitForDatabasePort(port: number, signal: AbortSignal) {
-    const answers = this.deps.databaseAnswers ?? postgresAnswers;
-    const sleep = this.deps.sleep ?? defaultSleep;
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await answers(port, signal);
-      } catch (error) {
-        if (signal.aborted) throw error;
-        if (attempt === DATABASE_ANSWER_ATTEMPTS)
-          throw new StartFailure(servicesFailed(), [
-            `Postgres did not answer on 127.0.0.1:${port}: ${error instanceof Error ? error.message : String(error)}`,
-          ]);
-        await sleep(HEALTH_POLL_INTERVAL_MS, signal);
-      }
-    }
-  }
-
-  private async runtimeCommand(
-    cli: string,
-    args: string[],
-    signal: AbortSignal,
-    options: { env?: Record<string, string>; exists?: boolean } = {},
-  ) {
-    const result = await this.deps.run(cli, args, {
-      cwd: this.deps.stackDir,
-      env: { ...this.baseEnv(), ...options.env },
-      timeoutMs: CLI_TIMEOUT_MS,
-      signal,
-    });
-    if (result.code === 0 || (options.exists && /already exists/i.test(result.stderr))) return;
-    throw new StartFailure(servicesFailed(), [
-      ...result.stderr.trim().split("\n").slice(-3),
-      `container ${args.slice(0, 2).join(" ")} exited with code ${result.code}`,
-    ]);
-  }
-
-  /** Runs SQL as the owner over the VM's own socket, so no password is needed or passed. */
-  private async psql(cli: string, database: string, sql: string, signal: AbortSignal) {
-    const result = await this.deps.run(
-      cli,
-      [
-        "exec",
-        "--interactive",
-        DATABASE_CONTAINER,
-        "psql",
-        "-v",
-        "ON_ERROR_STOP=1",
-        "-q",
-        "-U",
-        NATIVE_OWNER,
-        "-d",
-        database,
-      ],
-      {
-        cwd: this.deps.stackDir,
-        env: this.baseEnv(),
-        timeoutMs: CLI_TIMEOUT_MS,
-        signal,
-        input: sql,
-      },
-    );
-    if (result.code !== 0)
-      throw new Error(`psql exited with code ${result.code}: ${result.stderr.trim()}`);
-  }
-
   private async ports(): Promise<NativePorts> {
     const raw = await readPrivateFile(this.dir(NATIVE_PORTS_FILE), 256);
     try {
@@ -1187,48 +759,24 @@ export class NativeStackController extends StackLifecycle {
     signaled: boolean;
   }): Promise<boolean> {
     if (database.outcome === "clean" && database.signaled) {
-      await this.clearDatabaseRuntime();
+      await clearDatabaseRuntime(this.databaseRuntimeFile());
       return true;
     }
-    const record = await this.readDatabaseRuntime();
+    const record = await readDatabaseRuntime(this.databaseRuntimeFile());
     const cli = record?.cli ?? (database.outcome === null ? null : database.cli);
     if (cli === null || cli === "") return true;
-    const stopped = await this.stopDatabaseThroughRuntime(cli);
-    if (stopped) await this.clearDatabaseRuntime();
+    const stopped = await stopDatabaseThroughRuntime({
+      run: this.deps.run,
+      stackDir: this.deps.stackDir,
+      env: this.baseEnv(),
+      cli,
+    });
+    if (stopped) await clearDatabaseRuntime(this.databaseRuntimeFile());
     return stopped;
   }
 
   private databaseRuntimeFile() {
     return this.dir("run", DATABASE_RUNTIME_FILE);
-  }
-
-  /** The record of the database attach process and its VM, or null when there is none that reads. */
-  private async readDatabaseRuntime(): Promise<DatabaseRuntime | null> {
-    const raw = await readPrivateFile(this.databaseRuntimeFile(), 512);
-    if (raw === null) return null;
-    try {
-      const parsed = JSON.parse(raw) as Partial<DatabaseRuntime> | null;
-      if (
-        typeof parsed?.cli === "string" &&
-        parsed.cli !== "" &&
-        parsed.container === DATABASE_CONTAINER &&
-        (parsed.pid === null || typeof parsed.pid === "number")
-      )
-        return { cli: parsed.cli, container: parsed.container, pid: parsed.pid };
-    } catch {
-      // Not a record: nothing is known.
-    }
-    return null;
-  }
-
-  private async recordDatabaseRuntime(cli: string, pid: number | null) {
-    // `writePrivateFile` creates the record for this user alone.
-    const record: DatabaseRuntime = { cli, container: DATABASE_CONTAINER, pid };
-    await writePrivateFile(this.databaseRuntimeFile(), JSON.stringify(record));
-  }
-
-  private async clearDatabaseRuntime() {
-    await rm(this.databaseRuntimeFile(), { force: true });
   }
 
   /**
@@ -1244,15 +792,22 @@ export class NativeStackController extends StackLifecycle {
     );
     // As in a normal stop, the database goes last: a worker that loses it first stops slowly.
     files.sort((a, b) => Number(a === "postgres.pid") - Number(b === "postgres.pid"));
+    const recordFile = this.databaseRuntimeFile();
     let confirmed = true;
     for (const file of files) {
       const pidFile = this.dir("run", file);
       const pid = Number.parseInt((await readPrivateFile(pidFile, 32)) ?? "", 10);
-      if (!Number.isInteger(pid) || pid <= 1 || this.processGone(pid)) {
+      if (!Number.isInteger(pid) || pid <= 1 || processGone(pid)) {
         await rm(pidFile, { force: true });
         continue;
       }
-      const command = await this.commandOf(pid, signal);
+      const command = await commandOf({
+        run: this.deps.run,
+        stackDir: this.deps.stackDir,
+        env: this.baseEnv(),
+        pid,
+        signal,
+      });
       if (command === null) {
         // The process cannot be told apart from one of ours, so it is not written off.
         confirmed = false;
@@ -1262,17 +817,23 @@ export class NativeStackController extends StackLifecycle {
       // installation alone: the record of its start, or the runtime bundled inside this
       // stack's own directory. A command that merely carries the attach flag names another
       // installation's database just as well, and a CLI read out of a `ps` line is never run.
-      const database = await this.databaseAttach(command, pid);
-      if (database === null && !this.namesStackPath(command)) {
+      const database = await databaseAttach({
+        command,
+        pid,
+        recordFile,
+        runtimeDir: this.dir("runtime"),
+      });
+      if (database === null && !namesStackPath(command, this.deps.stackDir)) {
         // The pid now names a process of another program; the record is stale, not owned.
         await rm(pidFile, { force: true });
         continue;
       }
-      const outcome = await this.killAndWait(
+      const outcome = await killAndWait({
+        sleep: this.deps.sleep ?? defaultSleep,
         pid,
-        database !== null || file === "postgres.pid" ? "SIGINT" : "SIGTERM",
+        stopSignal: database !== null || file === "postgres.pid" ? "SIGINT" : "SIGTERM",
         signal,
-      );
+      });
       if (outcome === "stayed") {
         confirmed = false;
         continue;
@@ -1283,111 +844,24 @@ export class NativeStackController extends StackLifecycle {
       // is attempted, so a stop that cannot confirm it leaves the CLI behind for the stop
       // that retries. Until the VM's stop is confirmed, the record stays.
       if (database !== null) {
-        await this.recordDatabaseRuntime(database.cli, pid);
-        if (outcome === "forced" && !(await this.stopDatabaseThroughRuntime(database.cli))) {
+        await recordDatabaseRuntime(recordFile, database.cli, pid);
+        if (
+          outcome === "forced" &&
+          !(await stopDatabaseThroughRuntime({
+            run: this.deps.run,
+            stackDir: this.deps.stackDir,
+            env: this.baseEnv(),
+            cli: database.cli,
+          }))
+        ) {
           confirmed = false;
           continue;
         }
-        await this.clearDatabaseRuntime();
+        await clearDatabaseRuntime(recordFile);
       }
       await rm(pidFile, { force: true });
     }
     return { confirmed };
-  }
-
-  /**
-   * True when a command line names a path inside this stack's own directory: the directory is
-   * matched with a path separator behind it, so a sibling that merely shares its prefix, such
-   * as one named `stack-other`, never passes for this stack's.
-   */
-  private namesStackPath(command: string): boolean {
-    return command.includes(`${this.deps.stackDir}${path.sep}`);
-  }
-
-  /**
-   * Independent evidence that the command behind `pid` is this stack's own database attach
-   * process, together with the exact CLI to stop its VM through: the command line and pid
-   * this stack recorded when it started Postgres, or a command of the runtime bundled inside
-   * this stack's own directory, which no other installation keeps. Null for anything else,
-   * whatever the command carries.
-   */
-  private async databaseAttach(command: string, pid: number): Promise<{ cli: string } | null> {
-    const suffix = ` start --attach ${DATABASE_CONTAINER}`;
-    const line = command.trim();
-    if (!line.endsWith(suffix)) return null;
-    const cli = line.slice(0, line.length - suffix.length);
-    if (cli === "") return null;
-    const record = await this.readDatabaseRuntime();
-    if (record !== null && record.pid === pid && record.cli === cli) return { cli };
-    return (await isInside(this.dir("runtime"), cli)) ? { cli } : null;
-  }
-
-  /** True when nothing answers for `pid` any more: ESRCH is gone, and anything else is not. */
-  private processGone(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "ESRCH";
-    }
-  }
-
-  /** The command `pid` runs, or null when it could not be asked before the timeout. */
-  private async commandOf(pid: number, signal: AbortSignal): Promise<string | null> {
-    const command = await this.deps.run("/bin/ps", ["-ww", "-o", "command=", "-p", String(pid)], {
-      cwd: this.deps.stackDir,
-      env: this.baseEnv(),
-      timeoutMs: 5_000,
-      signal,
-    });
-    return command.code === 0 ? command.stdout : null;
-  }
-
-  /**
-   * Stops the database VM through its runtime CLI: exit 0 stops it, and an answer saying it is
-   * already gone is its being stopped. Anything else leaves the question open.
-   */
-  private async stopDatabaseThroughRuntime(cli: string): Promise<boolean> {
-    const result = await this.deps.run(cli, ["stop", "--time", "30", DATABASE_CONTAINER], {
-      cwd: this.deps.stackDir,
-      env: this.baseEnv(),
-      timeoutMs: CLI_TIMEOUT_MS,
-      signal: new AbortController().signal,
-    });
-    return result.code === 0 || /not found|not running|already stopped/i.test(result.stderr);
-  }
-
-  /**
-   * Signals a process this app does not hold, and waits for its death. The stop signal alone
-   * settling it is "clean"; SIGKILL finishing what it started is "forced"; a signal that was
-   * refused, or a process that outlived the grace, is "stayed", and nothing is claimed.
-   */
-  private async killAndWait(
-    pid: number,
-    stopSignal: NodeJS.Signals,
-    signal: AbortSignal,
-  ): Promise<StopOutcome> {
-    const sleep = this.deps.sleep ?? defaultSleep;
-    if (this.processGone(pid)) return "clean";
-    try {
-      process.kill(pid, stopSignal);
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "ESRCH" ? "clean" : "stayed";
-    }
-    let forced = false;
-    for (let waited = 0; waited < STOP_GRACE_MS * 2 && !signal.aborted; waited += 250) {
-      if (this.processGone(pid)) return forced ? "forced" : "clean";
-      if (waited === STOP_GRACE_MS && !forced) {
-        forced = true;
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // A kill that was refused leaves the process exactly as it was.
-        }
-      }
-      await sleep(250, signal);
-    }
-    return this.processGone(pid) ? (forced ? "forced" : "clean") : "stayed";
   }
 
   /**
@@ -1399,9 +873,15 @@ export class NativeStackController extends StackLifecycle {
    */
   private async ownWebProcessRunning(): Promise<boolean> {
     const pid = Number.parseInt((await readPrivateFile(this.dir("run", "web.pid"), 32)) ?? "", 10);
-    if (!Number.isInteger(pid) || pid <= 1 || this.processGone(pid)) return false;
-    const command = await this.commandOf(pid, new AbortController().signal);
-    return command !== null && this.namesStackPath(command);
+    if (!Number.isInteger(pid) || pid <= 1 || processGone(pid)) return false;
+    const command = await commandOf({
+      run: this.deps.run,
+      stackDir: this.deps.stackDir,
+      env: this.baseEnv(),
+      pid,
+      signal: new AbortController().signal,
+    });
+    return command !== null && namesStackPath(command, this.deps.stackDir);
   }
 
   private async rotateLogs() {

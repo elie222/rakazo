@@ -70,12 +70,27 @@ describe("loopbackIpAddress", () => {
     expect(loopbackIpAddress("127.0.0.1")).toBe("127.0.0.1");
     expect(loopbackIpAddress("127.0.0.2")).toBe("127.0.0.2");
     expect(loopbackIpAddress("[::1]")).toBe("::1");
-    // What a listener on both stacks reports for an IPv4 connection.
+    expect(loopbackIpAddress("::1")).toBe("::1");
+    expect(loopbackIpAddress("0:0:0:0:0:0:0:1")).toBe("::1");
+    // What a listener on both stacks reports for an IPv4 connection, dotted or hex.
     expect(loopbackIpAddress("::ffff:127.0.0.1")).toBe("127.0.0.1");
+    expect(loopbackIpAddress("::ffff:7f00:1")).toBe("127.0.0.1");
+    expect(loopbackIpAddress("[::ffff:7f00:1]")).toBe("127.0.0.1");
+    expect(loopbackIpAddress("0:0:0:0:0:ffff:7f00:2")).toBe("127.0.0.2");
   });
 
   it("rejects every other address and text", () => {
-    for (const address of ["10.0.0.8", "::", "::ffff:10.0.0.8", "localhost", "", undefined]) {
+    for (const address of [
+      "10.0.0.8",
+      "::",
+      "::ffff:10.0.0.8",
+      // Mapped forms of addresses that are not loopback.
+      "::ffff:7e00:1",
+      "::ffff:c0a8:1",
+      "localhost",
+      "",
+      undefined,
+    ]) {
       expect(loopbackIpAddress(address)).toBeNull();
     }
   });
