@@ -1157,7 +1157,7 @@ describe("Native stack an earlier session left running", () => {
 
 describe("identity request", () => {
   const challenge = "cd".repeat(32);
-  const asked = AbortSignal.timeout(2_000);
+  const asked = () => AbortSignal.timeout(2_000);
 
   /** A stack server on its own address, and what the app's question about `host` on its port resolves to. */
   async function askAbout(
@@ -1168,7 +1168,7 @@ describe("identity request", () => {
     const server = await listenLoopback("127.0.0.1", 0, answer);
     const answers = requestStackIdentity(
       { url: `http://${host}:${server.port}`, bindAddress: "127.0.0.1", challenge },
-      options.signal ?? asked,
+      options.signal ?? asked(),
       options.resolve,
     );
     return { server, answers };
@@ -1235,7 +1235,7 @@ describe("identity request", () => {
     // IPv6 one: the app window reaches both, so the name is refused and nothing is asked.
     const answers = requestStackIdentity(
       { url: `http://localhost:${own.port}`, bindAddress: "127.0.0.1", challenge },
-      asked,
+      asked(),
     );
 
     await expect(answers).resolves.toEqual([]);
