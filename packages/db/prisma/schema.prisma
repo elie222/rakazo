@@ -1436,6 +1436,7 @@ model Run {
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   attempts             Attempt[]
+  modelDispatch        RunModelDispatch?
   effects              ExternalEffect[]
   nativeCalendarRequests NativeCalendarRequest[]
   steeringMessages     SteeringMessage[]
@@ -1480,6 +1481,14 @@ model SteeringMessage {
   @@index([botId, runId, createdAt])
   @@index([runId])
   @@map("steering_messages")
+}
+
+/// A single irreversible outbound model dispatch reservation for an opted-in, pinned text run.
+model RunModelDispatch {
+  runId String @id
+  run   Run    @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("run_model_dispatches")
 }
 
 model Attempt {
