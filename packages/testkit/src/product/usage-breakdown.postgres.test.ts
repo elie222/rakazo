@@ -397,7 +397,7 @@ describeBreakdown("usage.breakdown", () => {
     expect(rows(await get({ range: "30d" }))).toEqual([[null, null, null, 6, 197]]);
   });
 
-  it("counts own-key media in cost and models without making token totals unknown", async () => {
+  it("counts own-key media in cost and models without making token or cost totals unknown", async () => {
     const cookie = await signup(app, `usage-media-${stamp}@rakazo.test`, "Media");
     const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
       name: "Painter",
@@ -407,7 +407,12 @@ describeBreakdown("usage.breakdown", () => {
       notifyOnFinish: false,
     });
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
-    const row = (operationKind: string, model: string, costUsd: number, tokens: number | null) => ({
+    const row = (
+      operationKind: string,
+      model: string,
+      costUsd: number | null,
+      tokens: number | null,
+    ) => ({
       spaceId: thread.spaceId,
       userId: thread.userId,
       botId: bot.id,
@@ -425,19 +430,30 @@ describeBreakdown("usage.breakdown", () => {
         row("answer", "lab/chat", 1, 500),
         row("image", "lab/draw", 0.04, null),
         row("video", "lab/clip", 0.2, null),
+        // An unpriced image leaves the cost total to the rest.
+        row("image", "lab/sketch", null, null),
       ],
     });
     const usage = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "all" });
-    expect(usage.totals).toMatchObject({ modelCalls: 3, totalTokens: 1000 });
+    expect(usage.totals).toMatchObject({ modelCalls: 4, totalTokens: 1000 });
     expect(usage.totals.costUsd).toBeCloseTo(1.24, 10);
     expect(usage.modelOptions.map((option) => option.model).sort()).toEqual([
       "lab/chat",
       "lab/clip",
       "lab/draw",
+      "lab/sketch",
     ]);
+    // Media has no token figures, and an unpriced model has no cost to show.
+    expect(usage.models.find((model) => model.model === "lab/draw")).toMatchObject({
+      inputTokens: null,
+      outputTokens: null,
+      cachedTokens: null,
+    });
+    expect(usage.models.find((model) => model.model === "lab/sketch")?.costUsd).toBeNull();
     const summary = await rpc<UsageSummary>(app, cookie, "usage/summary");
-    expect(summary).toMatchObject({ modelCalls: 3, totalTokens: 1000 });
+    expect(summary).toMatchObject({ modelCalls: 4, totalTokens: 1000 });
     expect(summary.costUsd).toBeCloseTo(1.24, 10);
+    expect(summary.models?.find((model) => model.model === "lab/draw")?.totalTokens).toBeNull();
     expect(summary.models?.find((model) => model.model === "lab/draw")?.costUsd).toBeCloseTo(
       0.04,
       10,
