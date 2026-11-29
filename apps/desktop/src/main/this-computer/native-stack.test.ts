@@ -659,6 +659,50 @@ describe("NativeStackController", () => {
     await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
   });
 
+  it("fails a start until a retained database VM record confirms its stop", async () => {
+    // A failed stop once left the record of the database VM behind, and its attach process
+    // is already gone: no pid file names anything, and only the recorded CLI can stop the VM.
+    const oldCli = "/previous/release/bin/container";
+    await leaveDatabaseRuntimeRecord(oldCli, 4212);
+    const { deps, children, runtime } = harness();
+    let oldVmStops = 0;
+    let refusesStop = true;
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) => {
+        if (binary === oldCli && args[0] === "stop") {
+          oldVmStops += 1;
+          return refusesStop
+            ? { code: 1, stdout: "", stderr: "the database did not stop" }
+            : { code: 0, stdout: "", stderr: "" };
+        }
+        return deps.run(binary, args, options);
+      },
+      sleep: async () => undefined,
+    });
+
+    // The runtime refuses the stop, so the start fails instead of running over the record:
+    // no new database was created, and no attach process was ever started.
+    const failed = await controller.start();
+    expect(failed.phase).toBe("failed");
+    expect(failed.message).toBe("Could not stop the local stack. Try again.");
+    expect(controller.managedStackRunning()).toBe(true);
+    expect(
+      JSON.parse(await readFile(path.join(stackDir, "run", DATABASE_RUNTIME_FILE), "utf8")),
+    ).toEqual({ cli: oldCli, container: DATABASE_CONTAINER, pid: 4212 });
+    expect(children).toEqual([]);
+    expect(runtime.database).toBeNull();
+
+    // Once the runtime accepts the stop, the retry stops the old VM through its recorded
+    // CLI, once per failed confirmation and once to succeed, and the start reaches it.
+    refusesStop = false;
+    expect((await controller.start()).phase).toBe("ready");
+    expect(oldVmStops).toBe(3);
+    await controller.stop();
+    expect(controller.managedStackRunning()).toBe(false);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+  });
+
   it("stops the database through its runtime when its attach process was never signaled", async () => {
     const { deps, byName } = harness();
     let runtimeStops = 0;

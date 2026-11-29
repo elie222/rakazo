@@ -382,7 +382,7 @@ export class NativeStackController extends StackLifecycle {
     // A start after an aborted quit owes the next quit its own stop attempt.
     this.quitStop = null;
     this.push({ type: "check-start" });
-    await this.stopServices();
+    const services = await this.stopServices();
     for (const sub of ["runtime", "logs", "run", "data"]) {
       await mkdir(this.dir(sub), { recursive: true, mode: 0o700 });
     }
@@ -392,9 +392,11 @@ export class NativeStackController extends StackLifecycle {
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     const stackEnv = parseStackEnv(await readFile(this.dir(STACK_ENV_FILE), "utf8"));
     const orphans = await this.stopOrphans(signal);
-    if (!orphans.confirmed) {
-      // A process of the stack could not be stopped or told apart, so it may still run: the
-      // stack stays this app's to stop, and the start waits for a try that can reach it.
+    const databaseStopped = await this.confirmDatabaseStopped(services.database);
+    if (!services.confirmed || !orphans.confirmed || !databaseStopped) {
+      // A process or database VM of the stack could not be stopped or told apart, so it may
+      // still run: the stack stays this app's to stop, and the start waits for a try that
+      // can reach it.
       this.managedStackMayRun = true;
       throw new StartFailure(stopFailed());
     }
