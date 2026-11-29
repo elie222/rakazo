@@ -411,6 +411,93 @@ test "opening a long chat after a short one shows its latest messages" on web, m
   clock data
   expect text "message-l150" == "Long message 150"
 
+test "switching chats keeps the previous title until the new transcript arrives" on web, macos
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "tb1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "old", "threadId": "tb1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "First transcript\n\n| Stage | Result |\n| --- | --- |\n| Begin | Ready |"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "message-old" == "First transcript"
+  expect text "th-old#0:table1-0" == "Stage"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "tb2", "botId": "b2", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "new", "threadId": "tb2", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Second transcript"}]}]}} after 1000
+  tap "chat-b2"
+  clock +100
+  expect text "thread-title" == "Research"
+  clock +1000
+  clock data
+  expect text "thread-title" == "Standup"
+  expect text "message-new" == "Second transcript"
+  expect tree missing "th-old#0:table1-0"
+
+test "an open chat keeps its transcript while it reads again" on web, macos
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "activeRuns": [], "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "failed", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": "Scripted run failure", "retryable": true, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Try it"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/retry" with 200 {"json": {"runId": "r2"}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 4, "olderCursor": null, "activeRuns": [], "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Try it"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r2", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Done."}]}]}} after 1000
+  tap "retry-run"
+  clock +100
+  expect text "message-m1" == "Try it"
+  expect text "thread-title" == "Research"
+  clock +1000
+  clock data
+  expect text "message-m2" == "Done."
+
+test "switching away from a renamed chat keeps its new name until the next one arrives" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Deep research", "instructions": "Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Deep research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
+  type "bot-name" "Deep research"
+  tap "bot-save"
+  clock data
+  clock settle
+  expect text "thread-title" == "Deep research"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "tb2", "botId": "b2", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "new", "threadId": "tb2", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Second transcript"}]}]}} after 1000
+  tap "chat-b2"
+  clock +100
+  expect text "thread-title" == "Deep research"
+  clock +1000
+  clock data
+  expect text "thread-title" == "Standup"
+
+test "a chat opened before says when it can no longer be read" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  clock +2000
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "tb2", "botId": "b2", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "new", "threadId": "tb2", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Second transcript"}]}]}}
+  tap "chat-b2"
+  clock data
+  expect text "message-new" == "Second transcript"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 503 {"json": {"message": "Unavailable"}}
+  tap "chat-b1"
+  clock data
+  expect tree has "retry-chat"
+  expect tree missing "message-new"
+  expect text "thread-title" == "Research"
+
 test "settings rename the account, and say why when the server refuses" on web, macos
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"

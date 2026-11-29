@@ -82,9 +82,9 @@ export const threadSources: Pick<
   | "missingPictures"
   | "keptPictures"
 > = {
-  // Asked again whenever the stream reports a change. It reads the server only after a lifecycle
-  // event or a gap: every other answer is the snapshot the stream source read, as events patched it.
-  thread: async ([kind, id, utcOffset, _picturesKept], store) => {
+  // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
+  // patch the cached snapshot in place.
+  thread: async ([kind, id, utcOffset], store) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
     return threadView(thread, utcOffset, viewer());
