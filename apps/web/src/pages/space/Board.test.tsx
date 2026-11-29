@@ -985,3 +985,57 @@ it("holds the comment box while a comment posts, and says when it fails", async 
     vi.unstubAllGlobals();
   }
 });
+
+it("preserves follow-up text typed while a comment post is in flight", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockReset().mockResolvedValue({
+    tickets: [ticket("Ship", "ticket-1", "todo", "RAK-1", "bot-1")],
+  });
+  const first = { id: "comment-1", body: "First note", createdAt: "2026-10-10T10:01:00Z" };
+  const second = { id: "comment-2", body: "Follow-up draft", createdAt: "2026-10-10T10:02:00Z" };
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  const firstPost = deferred<typeof first>();
+  const secondPost = deferred<typeof second>();
+  api.tickets.comment
+    .mockReset()
+    .mockImplementationOnce(async () => {
+      api.tickets.comments.mockResolvedValue([first]);
+      return await firstPost.promise;
+    })
+    .mockImplementationOnce(async () => {
+      api.tickets.comments.mockResolvedValue([first, second]);
+      return await secondPost.promise;
+    });
+  const page = await renderBoard();
+  try {
+    await openTicketAndComment(page, "First note");
+    const box = page.container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Comment"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        box,
+        "Follow-up draft",
+      );
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    await act(async () => firstPost.resolve(first));
+    await settle();
+    expect(commentsText(page)).toContain("First note");
+    expect(box.value).toBe("Follow-up draft");
+
+    // Submitting without further edits still clears the box once the post resolves.
+    await act(async () =>
+      box.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    await act(async () => secondPost.resolve(second));
+    await settle();
+    expect(commentsText(page)).toContain("Follow-up draft");
+    expect(box.value).toBe("");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
