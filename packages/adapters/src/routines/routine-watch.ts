@@ -737,18 +737,14 @@ export async function tickRoutineWatch(
       data: {
         active: false,
         nextRunAt: null,
-        ...(!corruptState
-          ? {
-              watchState: {
-                checkedAt: now.toISOString(),
-                outcome: "failed",
-                fingerprint: previous?.fingerprint ?? null,
-                ...(mcp ? { mcp } : {}),
-                ...(previous?.entries ? { entries: previous.entries } : {}),
-                detail: reason,
-              } satisfies StoredRoutineWatchState,
-            }
-          : {}),
+        watchState: {
+          checkedAt: now.toISOString(),
+          outcome: "failed",
+          fingerprint: corruptState ? null : (previous?.fingerprint ?? null),
+          ...(mcp ? { mcp } : {}),
+          ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
+          detail: reason,
+        } satisfies StoredRoutineWatchState,
       },
     });
     if (paused.count === 1) {

@@ -37,7 +37,7 @@ function success(result: unknown) {
   return Response.json({ jsonrpc: "2.0", id: 1, result });
 }
 
-function fixture(results: Response[], options: { authorized?: boolean } = {}) {
+function fixture(results: Array<Response | Error>, options: { authorized?: boolean } = {}) {
   const findFirst = vi.fn(async () => (options.authorized === false ? null : server));
   const prisma = {
     bot: { findFirst: vi.fn(async () => ({ id: scope.botId })) },
@@ -54,6 +54,7 @@ function fixture(results: Response[], options: { authorized?: boolean } = {}) {
     wire.push({ headers: new Headers(init?.headers), message });
     const response = results.shift();
     if (!response) throw new Error("Unexpected request");
+    if (response instanceof Error) throw response;
     return response;
   });
   const client = new McpEventClient(prisma, secretStore, oauth, {
@@ -125,6 +126,15 @@ describe("MCP Events over Streamable HTTP", () => {
     const { client, fetch } = fixture([success({ capabilities: {} })]);
     await expect(client.types(scope, server.id)).resolves.toEqual([]);
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("classifies a refused connection as a retryable MCP event error", async () => {
+    const refused = Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
+    const { client } = fixture([refused]);
+    await expect(client.types(scope, server.id)).rejects.toMatchObject({
+      retryable: true,
+      message: "Could not read MCP events.",
+    });
   });
 
   it("rejects a routine's invalid nested arguments before saving it", async () => {

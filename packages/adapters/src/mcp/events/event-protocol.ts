@@ -5,7 +5,7 @@ import {
   withAbort,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
-import { EventSourceParserStream } from "eventsource-parser/stream";
+import { EventSourceParserStream, ParseError } from "eventsource-parser/stream";
 import * as z from "zod";
 import { encodeMcpHeader } from "./event-headers.js";
 
@@ -160,10 +160,18 @@ export class EventProtocol {
     try {
       raw = await responseMessage(response, this.signal);
     } catch (error) {
-      if (method === "server/discover" && (response.status === 400 || response.status === 404)) {
+      if (
+        error instanceof SyntaxError &&
+        method === "server/discover" &&
+        (response.status === 400 || response.status === 404)
+      ) {
         return null;
       }
-      if (error instanceof SyntaxError || error instanceof ResponseBodyTooLargeError) {
+      if (
+        error instanceof SyntaxError ||
+        error instanceof ResponseBodyTooLargeError ||
+        error instanceof ParseError
+      ) {
         throw new McpEventRequestError("The MCP server returned an invalid event response.");
       }
       throw error;

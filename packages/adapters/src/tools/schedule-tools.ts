@@ -876,7 +876,7 @@ function scheduleWatch(
       };
     }
   }
-  const parsed = RoutineWatchSchema.safeParse(raw);
+  const parsed = ScheduleWatchSchema.safeParse(raw);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((issue) => issue.message).join("; ") };
   }
@@ -1488,6 +1488,11 @@ export async function cancelScheduleFromTool(
   return { ok: true as const, routineId: existing.id, name: existing.name };
 }
 
+// MCP event setup uses the routine editor's server discovery and validation.
+const ScheduleWatchSchema = RoutineWatchSchema.safeExtend({
+  kind: RoutineWatchSchema.shape.kind.exclude(["mcp"]),
+});
+
 /** The watch a `schedule_create` call asks for, including JSON tool input. */
 export function watchFromTool(value: unknown): RoutineWatch | undefined {
   if (typeof value === "string") {
@@ -1497,7 +1502,7 @@ export function watchFromTool(value: unknown): RoutineWatch | undefined {
       return undefined;
     }
   }
-  const parsed = RoutineWatchSchema.safeParse(value);
+  const parsed = ScheduleWatchSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 

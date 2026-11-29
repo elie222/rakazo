@@ -1,8 +1,14 @@
+import {
+  OAuthError,
+  ServerError,
+  TemporarilyUnavailableError,
+  TooManyRequestsError,
+} from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { McpRoutineEvent } from "@rakazo/contracts";
-import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
-import { cancelResponseBody, deadlineSignal, withAbort } from "@rakazo/core";
+import { ConnectionSetupError, isLocalhostOrLoopbackIp } from "@rakazo/contracts";
+import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
 import type { z } from "zod";
@@ -12,9 +18,10 @@ import { isPermanentDecryptFailure } from "../../secrets/secrets.js";
 import { closeMcpResource } from "../mcp-close.js";
 import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
 import { McpReauthorizationRequiredError, oauthMaterialSecrets } from "../mcp-oauth.js";
+import { McpResponseTooLargeError } from "../mcp-response-limit.js";
 import { secureFetch } from "../mcp-transport.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
-import { ConnectorRedirectError } from "../remote-mcp.js";
+import { ConnectorRedirectError, RemoteRequestSentError } from "../remote-mcp.js";
 import { eventArgumentHeaders, eventHeaderParams } from "./event-headers.js";
 import {
   EventProtocol,
@@ -284,15 +291,27 @@ export class McpEventClient {
       return await withAbort(use(client, secretValues), signal);
     } catch (error) {
       if (error instanceof McpEventRequestError) throw error;
-      if (error instanceof McpReauthorizationRequiredError) {
-        throw new McpEventRequestError("Reconnect the MCP server to receive events.");
-      }
       if (error instanceof ConnectorRedirectError) {
         throw new McpEventRequestError("Configure the final MCP server URL to receive events.");
       }
-      if (isEgressRefused(error))
+      if (isEgressRefused(error) || error instanceof ConnectionSetupError)
         throw new McpEventRequestError("This MCP server cannot be reached.");
-      throw new McpEventRequestError("Could not read MCP events.", true);
+      if (error instanceof McpResponseTooLargeError) {
+        throw new McpEventRequestError("MCP event response is too large.");
+      }
+      if (
+        isConnectionFailure(error) ||
+        error instanceof RemoteRequestSentError ||
+        error instanceof ServerError ||
+        error instanceof TemporarilyUnavailableError ||
+        error instanceof TooManyRequestsError
+      ) {
+        throw new McpEventRequestError("Could not read MCP events.", true);
+      }
+      if (error instanceof McpReauthorizationRequiredError || error instanceof OAuthError) {
+        throw new McpEventRequestError("Reconnect the MCP server to receive events.");
+      }
+      throw error;
     } finally {
       await closeMcpResource(() => fetch.close());
     }
