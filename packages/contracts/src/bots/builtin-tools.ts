@@ -137,6 +137,11 @@ function canonicalBuiltinToolName(name: string): string {
   return RETIRED_TOOL_ALIASES[name] ?? name;
 }
 
+/** Saved tool names that may include ones an older release wrote, as current names. */
+export function canonicalBuiltinToolNames(names: readonly string[]): string[] {
+  return [...new Set(names.map((name) => canonicalBuiltinToolName(name.trim())))];
+}
+
 export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
 }

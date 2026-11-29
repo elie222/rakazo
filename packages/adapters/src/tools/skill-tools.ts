@@ -17,6 +17,7 @@ import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
   availableInSpace,
+  isUniqueViolation,
   lockOwner,
   personalOrOrganizationItemIn,
   runAsSystemInTransaction,
@@ -286,40 +287,10 @@ async function findOwnedSkill(
   owner: SkillOwner,
   input: SkillLookup,
 ): Promise<(SkillRecord & { id: string }) | undefined> {
-  if (input.skillId) {
-    const row = await prisma.agentSkill.findFirst({
-      where: { id: input.skillId, ...personalOrOrganizationItemIn(owner) },
-      select: {
-        id: true,
-        name: true,
-        description: true,
-        content: true,
-        source: true,
-        organizationId: true,
-      },
-    });
-    return row ? toRecord(row) : undefined;
-  }
-  const name = input.name?.trim();
-  if (!name) return undefined;
-  const row = await prisma.agentSkill.findFirst({
-    where: {
-      name: { equals: name, mode: "insensitive" },
-      ...personalOrOrganizationItemIn(owner),
-    },
-    orderBy: [{ organizationId: { sort: "asc", nulls: "first" } }, { id: "asc" }],
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      content: true,
-      source: true,
-      organizationId: true,
-    },
-  });
+  // One owner-scoped lookup; builtins have no row, so they are matched by name here.
+  const row = await findOwnedSkillRow(prisma, owner, input);
   if (row) return toRecord(row);
-  const loose = matchSkill(await listVisibleSkillRecords(prisma, owner), { name });
-  return loose ?? builtinSkillByName(name);
+  return input.name ? builtinSkillByName(input.name) : undefined;
 }
 
 async function findPersonalSkillName(
@@ -485,8 +456,12 @@ export async function skillCreateFromTool(
       ...(category ? { category } : {}),
       hint: `Created skill. Mention /${row.name} so the user can open it.`,
     };
-  } catch {
-    return { error: "Could not create skill (name may already exist)." };
+  } catch (error) {
+    // A race on the name is the one failure here the caller can fix; anything else is ours.
+    if (isUniqueViolation(error)) {
+      return { error: "Could not create skill (name may already exist)." };
+    }
+    throw error;
   }
 }
 

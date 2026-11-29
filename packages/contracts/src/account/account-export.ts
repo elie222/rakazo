@@ -2,6 +2,7 @@ import * as z from "zod";
 import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
+import { canonicalBuiltinToolNames } from "../bots/builtin-tools.js";
 import { Id, IsoDate, ReplyModeSchema } from "../ids.js";
 import { RoutineSchema } from "../routines/routine.js";
 import { ThreadMessageSchema } from "../threads/thread-message.js";
@@ -80,15 +81,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     modelProvider: z.string().nullable(),
     modelId: z.string().nullable(),
     thinkingLevel: z.string().nullable(),
-    disabledBuiltinTools: z
-      .array(z.string())
-      .transform((tools) => [
-        ...new Set(
-          tools.map((tool) =>
-            tool === "skill_create" || tool === "skill_update" ? "skill_manage" : tool,
-          ),
-        ),
-      ]),
+    disabledBuiltinTools: z.array(z.string()).transform(canonicalBuiltinToolNames),
     teamChatAmbientEnabled: z.boolean(),
     teamChatRules: z.string(),
     crossSpaceCommunication: z.boolean(),
