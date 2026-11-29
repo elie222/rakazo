@@ -41,15 +41,21 @@ it("routes the actual hardware result and rejects a device change during executi
     expect(payload).toMatchObject({ deviceKey: key, turnId: turn, runId: "run" });
     return Response.json(
       url.pathname.endsWith("/list")
-        ? [tool, { ...tool, name: "pod_play_music" }, { ...tool, name: "pod_end_conversation" }]
+        ? [
+            tool,
+            { ...tool, name: "pod_play_music" },
+            { ...tool, name: "pod_end_conversation" },
+            { ...tool, name: "self_camera_take_photo" },
+          ]
         : { result: { volume: 30 } },
     );
   });
   vi.stubGlobal("fetch", http);
-  const [discovered, music, standby] = await connector!.discoverTools(context);
+  const [discovered, music, standby, camera] = await connector!.discoverTools(context);
   expect(discovered?.name).toBe("self_get_device_status");
   expect(music?.description).toContain("唱歌");
   expect(standby?.description).toContain("待机");
+  expect(camera?.description).toContain("拍照识图");
   const call = { tool: tool.name, executionId: "one", args: {}, route: discovered!.route };
   expect((await connector!.execute(call, context).next()).value).toEqual({
     type: "result",
