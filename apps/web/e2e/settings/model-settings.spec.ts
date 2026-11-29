@@ -306,6 +306,21 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
       LOCAL_MODEL_ID,
     );
     await captureScreenshot(page, testInfo, "openai-compatible-connected");
+    const computer = page.getByTestId("model-role-computer");
+    await computer.getByRole("button", { name: "Change Computer-use model" }).click();
+    const enableImages = page.getByRole("option", {
+      name: new RegExp(`${SECOND_MODEL_ID}.*Turn on images`),
+    });
+    await expect(enableImages).toBeVisible();
+    await captureScreenshot(page, testInfo, "computer-use-model-picker");
+    await enableImages.click();
+    await expect(computer.getByTestId("model-role-row-1")).toContainText(SECOND_MODEL_ID);
+    await expect
+      .poll(async () => {
+        const { primary } = await rpc<ModelRoleSettings>(page, "models/role", { role: "computer" });
+        return primary?.modelId;
+      })
+      .toBe(SECOND_MODEL_ID);
     // A model's own settings open from its row: this endpoint's model thinks.
     await page
       .getByTestId("model-role-main")
@@ -433,14 +448,17 @@ test("a rejected subscription sign-in asks to sign in again", async ({ page }, t
   await expect(apiKey).toContainText("Anthropic");
   await expect(apiKey).not.toContainText("Claude subscription");
   await captureScreenshot(page, testInfo, "model-settings-reconnect-required");
-  // The connection's page offers sign-in only because it expired; rename and disconnect end it.
+  // The connection's header shows its name and actions. Sign-in appears because it expired.
   await page.getByTestId("model-provider-cred-claude").getByRole("button").click();
   const connection = page.getByTestId("model-provider-page");
+  const header = connection.getByTestId("model-provider-header");
   await expect(
-    connection.getByRole("heading", { name: "Claude subscription", exact: true }),
+    header.getByRole("heading", { name: "Claude subscription", exact: true }),
   ).toBeVisible();
+  await expect(header.getByRole("button", { name: "Rename" })).toBeInViewport();
+  const disconnect = header.getByRole("button", { name: "Disconnect" });
+  await expect(disconnect).toBeInViewport();
   await expect(connection.getByRole("button", { name: "Sign in again" })).toBeVisible();
-  await expect(connection.getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(connection.getByRole("button", { name: "Test connection" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "model-connection-page");
   // Disconnecting says what goes with the connection before it asks.
@@ -456,7 +474,7 @@ test("a rejected subscription sign-in asks to sign in again", async ({ page }, t
       },
     }),
   );
-  await connection.getByRole("button", { name: "Disconnect" }).click();
+  await disconnect.click();
   const question = page.getByRole("alertdialog");
   await expect(question).toContainText(
     "Reconnecting will not restore the main model choice that uses this connection.",

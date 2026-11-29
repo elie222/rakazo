@@ -506,6 +506,7 @@ export function createRouterContext(deps: RouterDeps) {
     role: ModelRole,
     choices: ModelRoleChoice[],
     reads: CatalogReads = new Map(),
+    enableImages?: { credentialId: string; modelId: string },
   ): Promise<void> => {
     if (choices.length === 0) return;
     const catalog = await modelRoleCatalog(actor, role, reads);
@@ -571,6 +572,12 @@ export function createRouterContext(deps: RouterDeps) {
         });
       if (
         role === "computer" &&
+        !(
+          enableImages &&
+          choice.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+          choice.credentialId === enableImages.credentialId &&
+          choice.modelId === enableImages.modelId
+        ) &&
         !(await connectedModelSeesImages(
           { prisma: deps.prisma, secretStore: deps.secrets },
           actor.userId,

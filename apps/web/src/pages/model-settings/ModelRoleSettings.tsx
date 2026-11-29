@@ -14,6 +14,7 @@ import {
   modelConnectionNames,
   modelRoleChoiceKey,
 } from "@rakazo/contracts";
+import type { ModelRolePatch } from "@rakazo/core";
 import {
   catalogEntryFor,
   connectionForModelChoice,
@@ -80,8 +81,6 @@ type Props = {
   panel?: ReactNode;
   /** Sits at the end of the heading row. */
   headerAction?: ReactNode;
-  /** Extra items in the first row's menu. */
-  primaryMenuItems?: ReactNode;
 };
 
 let blankImage: HTMLImageElement | undefined;
@@ -135,7 +134,6 @@ export function ModelRoleSettings({
   onChanged,
   panel,
   headerAction,
-  primaryMenuItems,
 }: Props) {
   const rpc = useSpaceRpc();
   const queryClient = useQueryClient();
@@ -167,6 +165,15 @@ export function ModelRoleSettings({
         save: async (patch) => {
           const saved = await rpc.models.setRole({ ...input, ...patch }, { context: { spaceId } });
           queryClient.setQueryData(settingsKey, saved);
+          if (patch.enableImages) {
+            await Promise.allSettled([
+              queryClient.invalidateQueries({ queryKey: queries.models.credentials.key() }),
+              queryClient.invalidateQueries({ queryKey: queries.models.list.key() }),
+              queryClient.invalidateQueries({
+                queryKey: queries.models.role.queryKey({ input: { ...input, role: "main" } }),
+              }),
+            ]);
+          }
           return saved;
         },
       },
@@ -212,6 +219,7 @@ export function ModelRoleSettings({
     creditOfferingId: choice.creditOfferingId,
     providerName: choice.creditOfferingId ? t`Rakazo credits` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
+    ...(choice.needsImages ? { needsImages: true } : {}),
   }));
   // A pinned row runs on its connection; others on the provider's newest.
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
@@ -247,9 +255,7 @@ export function ModelRoleSettings({
   // does not lock them; moves and removals use the rows on screen and wait for it.
   const pickerLocked = state.stale || !settings;
 
-  async function save(
-    update: (current: ModelRoleSettingsValue) => Partial<ModelRoleSettingsValue>,
-  ) {
+  async function save(update: (current: ModelRoleSettingsValue) => ModelRolePatch) {
     await controller.save(update);
     onChanged?.();
   }
@@ -259,25 +265,41 @@ export function ModelRoleSettings({
   const canMove = (index: number, target: number) =>
     target >= 0 && target < rows.length && target !== index;
   // A replaced row is found by its model in the loaded list, since a reload may reorder it.
-  const place = (slot: ModelRoleChoice | "add", choice: ModelRoleChoice) =>
+  const place = (
+    slot: ModelRoleChoice | "add",
+    choice: ModelRoleChoice,
+    enableImages?: ModelRolePatch["enableImages"],
+  ) =>
     save((current) => {
       const list = current.primary ? [current.primary, ...current.backups] : current.backups;
       // A pick made from rows that were still catching up may already be in the loaded
       // list; it keeps its place rather than moving and displacing the main model.
-      if (list.some((item) => sameModelRoleChoice(item, choice))) return {};
+      if (list.some((item) => sameModelRoleChoice(item, choice))) {
+        if (!enableImages) return {};
+        return sameModelRoleChoice(current.primary ?? choice, choice) && current.primary
+          ? { primary: current.primary, enableImages }
+          : { backups: current.backups, enableImages };
+      }
       const at = slot === "add" ? -1 : list.findIndex((item) => sameModelRoleChoice(item, slot));
-      return modelRoleListPatch(
-        current,
-        at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)),
-      );
+      return {
+        ...modelRoleListPatch(
+          current,
+          at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)),
+        ),
+        enableImages,
+      };
     });
   const setThinking = (level: ThinkingLevel | null) =>
     save((current) => ({
       primary: current.primary && { ...current.primary, thinkingLevel: level },
     }));
-  const setPrimary = (choice: ModelRoleChoice | null) =>
+  const setPrimary = (
+    choice: ModelRoleChoice | null,
+    enableImages?: ModelRolePatch["enableImages"],
+  ) =>
     save((current) => ({
       primary: choice,
+      enableImages,
       backups: choice
         ? current.backups.filter((item) => !sameModelRoleChoice(item, choice))
         : current.backups,
@@ -306,6 +328,16 @@ export function ModelRoleSettings({
     setDrag(null);
   };
   const remove = (index: number) => void commit(rows.filter((_, item) => item !== index));
+  const pick = (slot: ModelRoleChoice | "primary" | "add", option: RoleModelOption) => {
+    const choice = choiceOf(option);
+    const enableImages =
+      option.needsImages && choice.credentialId
+        ? { credentialId: choice.credentialId, modelId: choice.modelId }
+        : undefined;
+    void (slot === "primary"
+      ? setPrimary(choice, enableImages)
+      : place(slot, choice, enableImages));
+  };
   const connectFor = (slot: "primary" | number | "add") => (provider: ConnectableProvider) =>
     onConnect(provider, {
       makeDefault: role === "main" && slot === "primary" && !primary,
@@ -353,31 +385,11 @@ export function ModelRoleSettings({
               current={deployment ?? undefined}
               providers={providers}
               disabled={pickerLocked}
-              onPick={(option) => (option ? void setPrimary(choiceOf(option)) : null)}
+              onPick={(option) => (option ? pick("primary", option) : null)}
               onConnect={connectFor("primary")}
               reopen={reopenFor("primary")}
               onReopened={() => setReopen(null)}
             />
-            {deployment && primaryMenuItems ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="shrink-0 text-muted-foreground"
-                      aria-label={optionsLabel(modelLabel(deployment))}
-                      disabled={busy}
-                    />
-                  }
-                >
-                  <MoreHorizontal />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-[200px]">
-                  {primaryMenuItems}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
           </li>
         )}
         {(drag?.order ?? rows).map((choice, index) => {
@@ -433,11 +445,7 @@ export function ModelRoleSettings({
                 providers={providers}
                 disabled={pickerLocked}
                 onPick={(option) =>
-                  option
-                    ? void (isPrimary
-                        ? setPrimary(choiceOf(option))
-                        : place(choice, choiceOf(option)))
-                    : void setPrimary(null)
+                  option ? pick(isPrimary ? "primary" : choice, option) : void setPrimary(null)
                 }
                 onConnect={connectFor(isPrimary ? "primary" : index)}
                 reopen={reopenFor(isPrimary ? "primary" : index)}
@@ -507,12 +515,6 @@ export function ModelRoleSettings({
                       <DropdownMenuSeparator />
                     </>
                   ) : null}
-                  {isPrimary && primaryMenuItems ? (
-                    <>
-                      {primaryMenuItems}
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
                   {connection &&
                   onManageModel &&
                   modelSettingsEditable(connection, entryFor(choice), choice.modelId) ? (
@@ -559,7 +561,7 @@ export function ModelRoleSettings({
               )}
               providers={providers}
               disabled={pickerLocked}
-              onPick={(option) => (option ? void place("add", choiceOf(option)) : null)}
+              onPick={(option) => (option ? pick("add", option) : null)}
               onConnect={connectFor("add")}
               reopen={reopenFor("add")}
               onReopened={() => setReopen(null)}

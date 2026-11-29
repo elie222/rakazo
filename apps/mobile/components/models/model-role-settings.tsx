@@ -21,6 +21,7 @@ import {
   modelRoleChoiceKey,
   withConnectionName,
 } from "@rakazo/contracts";
+import type { ModelRolePatch } from "@rakazo/core";
 import {
   catalogEntryFor,
   connectionForModelChoice,
@@ -103,7 +104,7 @@ export function ModelRoleSettings({
   onManage: (credential: ModelCredential) => void;
   /** Opens one model's settings on the connection that runs it. */
   onManageModel: (credential: ModelCredential, modelId: string) => void;
-  /** The main model's first slot is the space default, which other settings read. */
+  /** Other settings read it: the main model's first slot, and a model now reading images. */
   onChanged?: () => void;
 }) {
   const { t } = useLingui();
@@ -184,41 +185,61 @@ export function ModelRoleSettings({
       : [];
   const thinking = primary?.thinkingLevel ?? null;
 
-  async function save(update: (current: Settings) => Partial<Settings>) {
-    let primaryChanged = false;
+  async function save(update: (current: Settings) => ModelRolePatch) {
+    let refresh = false;
     await controller.save((current) => {
       const patch = update(current);
-      primaryChanged = "primary" in patch;
+      refresh = (role === "main" && "primary" in patch) || Boolean(patch.enableImages);
       return patch;
     });
-    if (role === "main" && primaryChanged) onChanged?.();
+    if (refresh) onChanged?.();
   }
-  const setPrimary = (choice: ModelRoleChoice | null) =>
+  const setPrimary = (
+    choice: ModelRoleChoice | null,
+    enableImages?: ModelRolePatch["enableImages"],
+  ) =>
     save((current) => ({
       primary: choice,
+      enableImages,
       backups: choice
         ? current.backups.filter((item) => !sameModelRoleChoice(item, choice))
         : current.backups,
     }));
-  const place = (slot: number | "add", choice: ModelRoleChoice) =>
+  const place = (
+    slot: number | "add",
+    choice: ModelRoleChoice,
+    enableImages?: ModelRolePatch["enableImages"],
+  ) =>
     save((current) => {
       const list = current.primary ? [current.primary, ...current.backups] : current.backups;
       if (slot === "add")
-        return modelRoleListPatch(current, [
-          ...list.filter((item) => !sameModelRoleChoice(item, choice)),
-          choice,
-        ]);
-      return modelRoleListPatch(
-        current,
-        list
-          .map((item, index) => (index === slot ? choice : item))
-          .filter((item, index) => index === slot || !sameModelRoleChoice(item, choice)),
-      );
+        return {
+          ...modelRoleListPatch(current, [
+            ...list.filter((item) => !sameModelRoleChoice(item, choice)),
+            choice,
+          ]),
+          enableImages,
+        };
+      return {
+        ...modelRoleListPatch(
+          current,
+          list
+            .map((item, index) => (index === slot ? choice : item))
+            .filter((item, index) => index === slot || !sameModelRoleChoice(item, choice)),
+        ),
+        enableImages,
+      };
     });
   // The first entry becomes the primary; with none, the deployment's default runs.
   const commit = (next: ModelRoleChoice[]) => save((current) => modelRoleListPatch(current, next));
-  const fill = (slot: Slot, choice: ModelRoleChoice) =>
-    slot === "empty" || isPrimarySlot(slot) ? setPrimary(choice) : place(slot, choice);
+  const fill = (
+    slot: Slot,
+    choice: ModelRoleChoice,
+    enableImages?: ModelRolePatch["enableImages"],
+  ) =>
+    slot === "empty" || isPrimarySlot(slot)
+      ? setPrimary(choice, enableImages)
+      : place(slot, choice, enableImages);
 
   const setThinking = (level: ThinkingLevel | null) =>
     save((current) => ({
@@ -303,6 +324,7 @@ export function ModelRoleSettings({
             providerLabel: option.creditOfferingId ? t`Rakazo credits` : option.connectionName,
             provider: option.provider,
             modelId: option.modelId,
+            ...(option.needsImages ? { needsImages: true } : {}),
           })),
       ],
       connectChoices: narrowed
@@ -344,7 +366,12 @@ export function ModelRoleSettings({
           ...(option.creditOfferingId ? { creditOfferingId: option.creditOfferingId } : {}),
           ...(option.credentialId ? { credentialId: option.credentialId } : {}),
         };
-        if (!current || !sameModelRoleChoice(current, picked)) void fill(slot, picked);
+        const enableImages =
+          option.needsImages && picked.credentialId
+            ? { credentialId: picked.credentialId, modelId: picked.modelId }
+            : undefined;
+        if (enableImages || !current || !sameModelRoleChoice(current, picked))
+          void fill(slot, picked, enableImages);
       },
     };
   }

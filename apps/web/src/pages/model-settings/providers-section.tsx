@@ -91,6 +91,7 @@ export function ConnectionNameField({
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
+  const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState<string | null>(null);
   const rename = useSave({
     save: (label: string, rpc) => rpc.models.rename({ credentialId: credential.id, label }),
@@ -98,58 +99,46 @@ export function ConnectionNameField({
     onSaved: () => setName(null),
   });
   const saving = rename.pending;
-  if (name === null)
-    return (
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={disabled}
-        onClick={() => setName(credential.label)}
-      >
-        <Trans>Rename</Trans>
-      </Button>
-    );
-  const trimmed = name.trim();
+  const trimmed = name?.trim();
   return (
-    <form
-      className="w-full"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!trimmed || trimmed === credential.label) return setName(null);
-        rename.run(trimmed);
-      }}
-    >
-      <div className="flex gap-2">
-        <Input
-          aria-label={t`Name`}
-          autoFocus
-          maxLength={MAX_MODEL_CONNECTION_LABEL}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            setName(null);
+    <Popover open={name !== null} onOpenChange={(open) => setName(open ? credential.label : null)}>
+      <PopoverTrigger
+        disabled={disabled}
+        render={
+          <Button type="button" variant="secondary" size="sm">
+            <Trans>Rename</Trans>
+          </Button>
+        }
+      />
+      <PopoverContent align="end" aria-label={t`Rename`} initialFocus={nameInput}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!trimmed || trimmed === credential.label) return setName(null);
+            rename.run(trimmed);
           }}
-          size="lg"
-          className="text-foreground"
-        />
-        <Button
-          type="submit"
-          variant="secondary"
-          size="lg"
-          disabled={saving || disabled || !trimmed}
         >
-          {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-        </Button>
-      </div>
-      {rename.error ? (
-        <p className="mt-2 text-body text-destructive">
-          {errorText(rename.error, t`Could not rename connection`)}
-        </p>
-      ) : null}
-    </form>
+          <div className="flex gap-2">
+            <Input
+              ref={nameInput}
+              aria-label={t`Name`}
+              maxLength={MAX_MODEL_CONNECTION_LABEL}
+              value={name ?? credential.label}
+              onChange={(event) => setName(event.target.value)}
+              className="min-w-0 text-foreground"
+            />
+            <Button type="submit" variant="secondary" disabled={saving || disabled || !trimmed}>
+              {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+            </Button>
+          </div>
+          {rename.error ? (
+            <p className="mt-2 text-body text-destructive">
+              {errorText(rename.error, t`Could not rename connection`)}
+            </p>
+          ) : null}
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }
 

@@ -25,11 +25,13 @@ import {
   validateModelAuthAvailability,
   verifyCatalogProviderApiKey,
   verifyOpenAiCompatibleApiKey,
+  withModelImages,
   withModelSettings,
 } from "@rakazo/adapters";
 import type {
   Actor,
   ModelConnectInput,
+  ModelRoleSettings,
   ModelSettingsSave,
   SettingsScope,
   ThinkingLevel,
@@ -43,6 +45,7 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import {
+  ClientError,
   catalogEntryFor,
   clampCatalogThinkingLevel,
   modelSettingsDefaults,
@@ -58,6 +61,7 @@ import {
   runAsSystem,
   saveModelPreference,
   withTransactionRetry,
+  writeLockedModelRole,
   writeModelRole,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -403,6 +407,57 @@ export async function saveConnectionModelSettings(
     },
   );
   if (!saved) throw new ORPCError("NOT_FOUND", { message: "Connection not found" });
+}
+
+/** Selects a model and enables image input on its connection in the same transaction. */
+export async function saveComputerModelWithImages(
+  deps: RouterDeps,
+  target: Actor & { scope?: SettingsScope },
+  patch: Partial<ModelRoleSettings>,
+  choice: { credentialId: string; modelId: string },
+): Promise<ModelRoleSettings> {
+  const credential = await deps.prisma.userModelCredential.findFirst({
+    where: {
+      id: choice.credentialId,
+      userId: target.userId,
+      provider: OPENAI_COMPATIBLE_PROVIDER_ID,
+    },
+    include: { userPreferences: { where: { userId: target.userId } } },
+  });
+  if (!credential) throw new ClientError("NOT_FOUND", "Connection not found");
+
+  const defaultModel = credential.userPreferences[0]?.modelId;
+  let settings: ModelRoleSettings | undefined;
+  const updated = await withTransactionRetry(() =>
+    updateStoredModelSecret(
+      deps.prisma,
+      deps.secrets,
+      target,
+      credential.secretId,
+      async (secret, tx) => {
+        if (
+          secret.kind !== "openai_compatible" ||
+          !enabledOpenAiCompatibleModelIds(secret, defaultModel).includes(choice.modelId)
+        ) {
+          throw new ClientError("BAD_REQUEST", "Unknown model for that connection");
+        }
+        const next = withModelImages(secret, choice.modelId, { ...credential, defaultModel });
+        if (
+          !secret.models?.[choice.modelId] &&
+          Object.keys(next.models ?? {}).length > MAX_MODEL_SETTINGS_PER_CONNECTION
+        ) {
+          throw new ClientError(
+            "BAD_REQUEST",
+            "Too many models on this connection have their own settings",
+          );
+        }
+        settings = await writeLockedModelRole(tx, target, "computer", patch);
+        return secret.models?.[choice.modelId]?.images === true ? null : next;
+      },
+    ),
+  );
+  if (!updated || !settings) throw new ClientError("NOT_FOUND", "Connection not found");
+  return settings;
 }
 
 /** Keep settings and their source together so a reconnect cannot overwrite a newer save. */

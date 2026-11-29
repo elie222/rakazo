@@ -324,12 +324,20 @@ export function ModelPickerList({
             <SettingsRow
               accessibilityRole="button"
               accessibilityLabel={item.label}
-              accessibilityHint={item.images === false ? t`Can't read images` : undefined}
+              accessibilityHint={
+                item.needsImages
+                  ? t`Turn on images`
+                  : item.images === false
+                    ? t`Can't read images`
+                    : undefined
+              }
               accessibilityState={{ selected }}
               onPress={() => onSelect(item)}
               title={item.title ?? item.label}
               detail={item.detail}
-              value={section.connect ? t`Connect` : undefined}
+              value={
+                section.connect ? t`Connect` : item.needsImages ? t`Turn on images` : undefined
+              }
               chevron={section.connect ? "right" : undefined}
               trailing={
                 item.images === false || selected ? (
