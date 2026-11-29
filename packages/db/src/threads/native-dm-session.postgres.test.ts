@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
 import { LocalKeyProvider } from "../encryption/content-keys.js";
+import { pruneChatHistory } from "../history/history-retention.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import { clearThread, finalizeRun } from "./events.js";
 import { createThreadMessage } from "./messages.js";
@@ -193,6 +194,46 @@ describePostgres("native DM snapshots (PostgreSQL)", () => {
     expect(await finish(late, candidate)).toBe(false);
     expect(await read()).toBeNull();
     expect(await read(thread2.id)).not.toBeNull();
+  });
+
+  it("does not resume an anchored native snapshot after earlier chat messages are pruned", async () => {
+    await clear();
+    try {
+      // A private historical cutoff avoids pruning other current PostgreSQL fixtures.
+      const original = await createThreadMessage(sys, {
+        threadId: ids.threadId,
+        role: "user",
+        authorUserId: ids.userId,
+        blocks: [{ kind: "text", text: "Deleted history marker" }],
+      });
+      await sys.message.update({
+        where: { id: original.id },
+        data: { createdAt: new Date("2001-01-01T00:00:00.000Z") },
+      });
+      const first = await start();
+      const pending = await prepare(first);
+      expect(pending).toBeDefined();
+      await finish(first, pending);
+      const saved = await read();
+      expect(saved).not.toBeNull();
+
+      const generation = async () =>
+        (await sys.thread.findUniqueOrThrow({ where: { id: ids.threadId } }))
+          .historyCompactionGeneration;
+      const before = await generation();
+      await pruneChatHistory(sys, 30, new Date("2001-03-01T00:00:00.000Z"));
+      expect(await sys.message.findUnique({ where: { id: original.id } })).toBeNull();
+      expect(await generation()).toBe(before + 1);
+      expect(await read()).toEqual(saved);
+
+      const next = await start();
+      const restarted = await prepare(next, profile, client().prisma);
+      expect(restarted).toBeDefined();
+      expect(restarted?.previous).toBeUndefined();
+      await finish(next);
+    } finally {
+      await clear();
+    }
   });
 
   it("invalidates a candidate on connection rotation and prunes expired snapshots", async () => {
