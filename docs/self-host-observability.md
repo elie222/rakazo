@@ -143,6 +143,9 @@ Traces are sent as JSON. For a collector that accepts only protobuf, set
 `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` to choose
 it for traces alone. gRPC is not supported.
 
+A worker that cannot deliver traces logs `OTLP trace export failed` once, and again only after an
+export has succeeded in between.
+
 ## Product analytics
 
 Product analytics is off by default. To enable the PostHog adapter, set
