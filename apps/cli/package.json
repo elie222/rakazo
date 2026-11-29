@@ -17,7 +17,8 @@
     "test": "vitest run --root ../.. apps/cli/src"
   },
   "dependencies": {
-    "@rakazo/contracts": "workspace:*"
+    "@rakazo/contracts": "workspace:*",
+    "@rakazo/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
