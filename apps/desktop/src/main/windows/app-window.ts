@@ -166,6 +166,22 @@ export async function resolveSessionForTarget(targetUrl: string) {
   }
   return { partition, value: session.fromPartition(partition) };
 }
+/**
+ * The session that resolves a host as the app window does for `url`: the one selected for the
+ * window that shows `url`, and until then the session of `url`'s own partition, which a window
+ * for `url` gets unless an older profile keeps it on the default session. It is a lookup alone.
+ * Selecting a session can also load `url` in a hidden window, to look for such a profile, and
+ * `url` may be an address the app is only asking about, so that is left to the window. No
+ * session here has resolver settings of its own, so any of them gives a host the addresses the
+ * app window sees.
+ */
+export function sessionLoading(url: string): Session {
+  const showing = desktop.mainWindow;
+  if (showing !== null && !showing.isDestroyed() && appWindowTargets.get(showing) === url)
+    return showing.webContents.session;
+  const partition = sessionPartitionForServerUrl(url);
+  return partition === null ? session.defaultSession : session.fromPartition(partition);
+}
 function defaultSessionProfileExists() {
   const root = app.getPath("userData");
   return (

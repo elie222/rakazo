@@ -3,10 +3,17 @@ import type { PathLike } from "node:fs";
 import path from "node:path";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import type { BrowserWindow, Session } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { desktop } from "../desktop-state.js";
+import { appWindowTargets, desktop } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
-import { PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
+import {
+  closeLoopbackListeners,
+  listenLoopback,
+  stackWebServer,
+} from "../this-computer/loopback-listener.test-support.js";
+import { stackIdentityRequestThrough } from "../this-computer/stack-identity-request.js";
+import { PROBE_TIMEOUT_MS, resolveSessionForTarget, sessionLoading } from "./app-window.js";
 
 /** A hidden probe window whose navigation never finishes. */
 type ProbeWindow = EventEmitter & {
@@ -27,6 +34,7 @@ const state = vi.hoisted(() => {
   const partitioned = {
     kind: "partition" as const,
     cookies: { get: vi.fn(async () => [] as { name: string }[]) },
+    resolveHost: vi.fn<Session["resolveHost"]>(),
   };
   return {
     probes: [] as ProbeWindow[],
@@ -104,9 +112,9 @@ async function openProbe() {
   return state.probes[0]!;
 }
 
-function serverPartition() {
-  const partition = sessionPartitionForServerUrl(TARGET);
-  if (partition === null) throw new Error("expected a partition for the target");
+function serverPartition(target = TARGET) {
+  const partition = sessionPartitionForServerUrl(target);
+  if (partition === null) throw new Error(`expected a partition for ${target}`);
   return partition;
 }
 
@@ -308,5 +316,82 @@ describe("legacy session probe", () => {
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("session that loads an address", () => {
+  const ALIAS = "http://localhost:45173";
+
+  /** The app window, on the session it was given, showing `url`. */
+  function appWindowShowing(url: string, value: object, destroyed = false) {
+    const win = {
+      isDestroyed: () => destroyed,
+      webContents: { session: value },
+    } as unknown as BrowserWindow;
+    desktop.mainWindow = win;
+    appWindowTargets.set(win, url);
+    return win;
+  }
+
+  beforeEach(() => {
+    state.probes.length = 0;
+    state.load = deferred<void>();
+    state.fromPartition.mockClear();
+    desktop.mainWindow = null;
+    desktop.liveProbeWindows = 0;
+  });
+  afterEach(async () => {
+    desktop.mainWindow = null;
+    state.partitioned.resolveHost.mockReset();
+    await closeLoopbackListeners();
+  });
+
+  it("is the one selected for the app window that shows the address", () => {
+    // An older profile kept this address on the default session, though its partition exists.
+    appWindowShowing(ALIAS, state.defaultSession);
+
+    expect(sessionLoading(ALIAS)).toBe(state.defaultSession);
+    // The selection is not made again: nothing is read, looked up, or opened for it.
+    expect(state.defaultSession.cookies.get).not.toHaveBeenCalled();
+    expect(state.fromPartition).not.toHaveBeenCalled();
+    expect(state.probes).toEqual([]);
+  });
+
+  it("is the session of the address's own partition while no window shows it", () => {
+    expect(sessionLoading(ALIAS)).toBe(state.partitioned);
+    expect(state.fromPartition).toHaveBeenCalledExactlyOnceWith(serverPartition(ALIAS));
+
+    // The window shows another server, or is gone.
+    appWindowShowing("https://app.example.com", state.defaultSession);
+    expect(sessionLoading(ALIAS)).toBe(state.partitioned);
+    appWindowShowing(ALIAS, state.defaultSession, true);
+    expect(sessionLoading(ALIAS)).toBe(state.partitioned);
+    expect(state.probes).toEqual([]);
+  });
+
+  it("asks about the address as the app window would resolve it, and loads nothing", async () => {
+    // The profile from before partitions makes the selection load an address in a hidden window.
+    // This one is only being asked about: another server could hold it.
+    const token = "ab".repeat(32);
+    const server = await listenLoopback("127.0.0.1", 0, stackWebServer(token, "v1.0.0"));
+    const url = `http://localhost:${server.port}`;
+    state.partitioned.resolveHost.mockResolvedValue({
+      endpoints: [
+        { address: "::1", family: "ipv6" as const },
+        { address: "127.0.0.1", family: "ipv4" as const },
+      ],
+    });
+    const ask = stackIdentityRequestThrough(sessionLoading);
+
+    await expect(
+      ask(
+        { url, bindAddress: "127.0.0.1", challenge: "cd".repeat(32) },
+        AbortSignal.timeout(2_000),
+      ),
+    ).resolves.toEqual([{ proof: expect.any(String), imageTag: "v1.0.0" }]);
+
+    expect(state.partitioned.resolveHost).toHaveBeenCalledExactlyOnceWith("localhost");
+    expect(server.requests[0]?.host).toBe(`localhost:${server.port}`);
+    expect(state.probes).toEqual([]);
   });
 });

@@ -184,6 +184,8 @@ export const NL_MESSAGES: Record<string, string> = {
     "De lokale stack kon niet worden voorbereid. Probeer het opnieuw.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "De lokale stack kon niet worden gestopt. Controleer of Docker draait en probeer het opnieuw.",
+  "Could not stop the local stack. Try again.":
+    "De lokale stack kon niet worden gestopt. Probeer het opnieuw.",
   "Settings…": "Instellingen…",
   "New…": "Nieuw…",
   Go: "Ga",

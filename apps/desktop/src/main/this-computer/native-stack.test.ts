@@ -1,12 +1,13 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo, Socket } from "node:net";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import { stackIdentityProof } from "@rakazo/core/node/desktop-stack-identity";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
@@ -16,12 +17,16 @@ import type { NativeStackDeps, SpawnProcess } from "./native-stack.js";
 import {
   choosePort,
   DATABASE_CONTAINER,
+  DATABASE_RUNTIME_FILE,
   NATIVE_PORTS_FILE,
   NativeStackController,
   POSTGRES_IMAGE,
   postgresAnswers,
   restartDelay,
 } from "./native-stack.js";
+import { watchKills } from "./process-kill.test-support.js";
+import { STACK_TOKEN_FILE } from "./stack-identity.js";
+import { stackStopAvailable } from "./stop-local-stack.js";
 
 const TEMPLATE = `POSTGRES_USER=rakazo
 POSTGRES_PASSWORD=
@@ -139,6 +144,9 @@ function harness(
       listening: runtime.listening,
     });
     const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
+    // The command a pid of this stack runs, as `ps` would name it to an orphan check.
+    if (binary === "/bin/ps")
+      return ok(` ${String(args.at(-1))} node ${stackDir}/apps/web/dist-server/index.js\n`);
     if (binary !== CLI) return ok();
     const command = args.join(" ");
     if (command === `inspect ${DATABASE_CONTAINER}`) {
@@ -179,6 +187,7 @@ function harness(
     fetch: async () => new Response("{}"),
     exists: existsSync,
     probe: async () => "v1.0.0",
+    proveIdentity: async () => [],
     randomHex: (bytes) => "cd".repeat(bytes),
     spawn,
     sleep: async () => undefined,
@@ -293,6 +302,608 @@ describe("NativeStackController", () => {
     const stopping = controller.stop();
     await expect(controller.matchesDesiredStack()).resolves.toBe(false);
     await stopping;
+  });
+
+  it("does not offer a stack on another image for reuse, though its address is still its own", async () => {
+    const { deps } = harness();
+    const controller = new NativeStackController(deps);
+    await controller.start();
+    const watch = watchKills();
+    try {
+      await expect(controller.matchesDesiredStack()).resolves.toBe(true);
+
+      // The server names the image of another release than the one the app wants.
+      deps.probe = async () => "v0.9.9";
+      await expect(controller.matchesDesiredStack()).resolves.toBe(false);
+      // Asked about its own origin, it proves itself by the challenge, and its own running
+      // web process stands behind the answer.
+      await expect(controller.servesAddress(deps.localWebUrl)).resolves.toBe(true);
+    } finally {
+      watch.restore();
+      await controller.stop();
+    }
+  });
+
+  /** The pid files of the processes a crashed session of the app leaves behind in `run`. */
+  const SURVIVORS: [string, number][] = [
+    ["api.pid", 4210],
+    ["worker.pid", 4211],
+    ["postgres.pid", 4212],
+    ["web.pid", 4213],
+  ];
+
+  async function leaveSurvivorPidFiles() {
+    await mkdir(path.join(stackDir, "run"), { recursive: true, mode: 0o700 });
+    for (const [name, pid] of SURVIVORS) {
+      await writeFile(path.join(stackDir, "run", name), `${pid}\n`, { mode: 0o600 });
+    }
+  }
+
+  /** The record of the database's attach process a crashed session of this app leaves in `run`. */
+  async function leaveDatabaseRuntimeRecord(cli: string, pid: number) {
+    await mkdir(path.join(stackDir, "run"), { recursive: true, mode: 0o700 });
+    await writeFile(
+      path.join(stackDir, "run", DATABASE_RUNTIME_FILE),
+      JSON.stringify({ cli, container: DATABASE_CONTAINER, pid }),
+      { mode: 0o600 },
+    );
+  }
+
+  /** Answers the `ps` question with the command of a process of this stack, so its pid may stop. */
+  const psSeesStackProcess: RunDocker = async (binary, args) => ({
+    code: 0,
+    stdout:
+      binary === "/bin/ps"
+        ? ` ${String(args.at(-1))} node ${stackDir}/apps/web/dist-server/index.js\n`
+        : "",
+    stderr: "",
+  });
+
+  it("takes a stack a crashed session left running back, and its stop reaches its processes", async () => {
+    const { deps } = harness({ probe: async () => "v0.9.9", run: psSeesStackProcess });
+    await leaveSurvivorPidFiles();
+    await writeFile(path.join(stackDir, STACK_TOKEN_FILE), `${"ab".repeat(32)}\n`, {
+      mode: 0o600,
+    });
+    const onReuseConfirmed = vi.fn();
+    const controller = new NativeStackController({
+      ...deps,
+      onReuseConfirmed,
+      sleep: async () => undefined,
+    });
+    expect(controller.managedStackRunning()).toBe(false);
+
+    const watch = watchKills();
+    try {
+      // The stack answers at its own origin by its challenge, behind its own running web
+      // process, so it is this app's again, whatever image of an earlier release it runs. The
+      // menu hears about the finding once.
+      await expect(controller.servesAddress(deps.localWebUrl)).resolves.toBe(true);
+      expect(controller.managedStackRunning()).toBe(true);
+      expect(onReuseConfirmed).toHaveBeenCalledOnce();
+      expect(stackStopAvailable("existing", controller.managedStackRunning())).toBe(true);
+      // Not the image the app wants, so This computer brings it up to date, not reuses it.
+      await expect(controller.matchesDesiredStack()).resolves.toBe(false);
+
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    } finally {
+      watch.restore();
+    }
+    // Every process of the crashed session was reached, the database last of all with its
+    // own signal, and the pid files went with them.
+    const firstSignal = new Map<number, string | number | undefined>();
+    for (const kill of watch.kills)
+      if (!firstSignal.has(kill.pid)) firstSignal.set(kill.pid, kill.signal);
+    expect(Object.fromEntries(firstSignal)).toEqual({
+      4210: "SIGTERM",
+      4211: "SIGTERM",
+      4213: "SIGTERM",
+      4212: "SIGINT",
+    });
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+    expect(controller.managedStackRunning()).toBe(false);
+    await expect(controller.matchesDesiredStack()).resolves.toBe(false);
+  });
+
+  it("owns nothing on its own origin where another installation's server answers", async () => {
+    // The pid files name pids another program holds now, so no process of this stack stands
+    // behind the answer, and the server there proves nothing by the challenge either.
+    const otherProgram: RunDocker = async (binary, args) => ({
+      code: 0,
+      stdout: binary === "/bin/ps" ? ` ${String(args.at(-1))} /bin/sh -c flip\n` : "",
+      stderr: "",
+    });
+    const { deps } = harness({ probe: async () => null, run: otherProgram });
+    await leaveSurvivorPidFiles();
+    await writeFile(path.join(stackDir, STACK_TOKEN_FILE), `${"ab".repeat(32)}\n`, {
+      mode: 0o600,
+    });
+    const onReuseConfirmed = vi.fn();
+    const controller = new NativeStackController({ ...deps, onReuseConfirmed });
+    const watch = watchKills();
+    try {
+      await expect(controller.servesAddress(deps.localWebUrl)).resolves.toBe(false);
+    } finally {
+      watch.restore();
+    }
+
+    expect(controller.managedStackRunning()).toBe(false);
+    expect(onReuseConfirmed).not.toHaveBeenCalled();
+    // Nothing was stopped: the pid files of the processes stand untouched.
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toHaveLength(SURVIVORS.length);
+  });
+
+  it("stops a reclaimed database through its runtime when SIGINT could not settle its process", async () => {
+    // The pid file names the database's own runtime command, which carries no stack directory:
+    // the case an orphan check that looks only for the directory skips, deleting the file over
+    // a VM left running. The record of the start is what says the command is this stack's.
+    const runtime = fakeRuntime();
+    runtime.database = { running: true, port: 41000, fresh: false };
+    const { deps, runs } = harness({ probe: async () => "v0.9.9" }, runtime);
+    await leaveSurvivorPidFiles();
+    await leaveDatabaseRuntimeRecord(CLI, 4212);
+    await writeFile(path.join(stackDir, STACK_TOKEN_FILE), `${"ab".repeat(32)}\n`, {
+      mode: 0o600,
+    });
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) =>
+        binary === "/bin/ps" && args.at(-1) === "4212"
+          ? { code: 0, stdout: ` ${CLI} start --attach ${DATABASE_CONTAINER}\n`, stderr: "" }
+          : deps.run(binary, args, options),
+      sleep: async () => undefined,
+    });
+    const watch = watchKills({ stubborn: [4212] });
+    try {
+      // The stack answers at its own origin behind its own processes, and is this app's again.
+      await expect(controller.servesAddress(deps.localWebUrl)).resolves.toBe(true);
+      expect(controller.managedStackRunning()).toBe(true);
+
+      // SIGINT alone cannot settle the runtime process, so SIGKILL finishes it, and the VM is
+      // then stopped through the very runtime the process was running.
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+      expect(watch.kills.filter((kill) => kill.pid === 4212).map((kill) => kill.signal)).toEqual([
+        "SIGINT",
+        "SIGKILL",
+      ]);
+      expect(
+        runs.some(
+          (call) =>
+            call.binary === CLI &&
+            call.args[0] === "stop" &&
+            call.args.at(-1) === DATABASE_CONTAINER,
+        ),
+      ).toBe(true);
+    } finally {
+      watch.restore();
+    }
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+    expect(controller.managedStackRunning()).toBe(false);
+  });
+
+  it("fails a stop and keeps the pid files while the processes cannot be asked about", async () => {
+    // A `ps` that does not answer in time cannot tell our processes from another program's.
+    const { deps } = harness();
+    await leaveSurvivorPidFiles();
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) =>
+        binary === "/bin/ps"
+          ? { code: 124, stdout: "", stderr: "" }
+          : deps.run(binary, args, options),
+      sleep: async () => undefined,
+    });
+    const watch = watchKills();
+    try {
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+    } finally {
+      watch.restore();
+    }
+
+    // The stack stays this app's to stop, and the files stay for the stop that can reach them.
+    expect(controller.managedStackRunning()).toBe(true);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toHaveLength(SURVIVORS.length);
+  });
+
+  it("fails a stop and keeps the pid files while every kill is refused", async () => {
+    const { deps } = harness();
+    await leaveSurvivorPidFiles();
+    const controller = new NativeStackController({
+      ...deps,
+      sleep: async () => undefined,
+    });
+    const watch = watchKills({
+      refused: SURVIVORS.map(([, pid]) => pid),
+    });
+    try {
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+    } finally {
+      watch.restore();
+    }
+    expect(controller.managedStackRunning()).toBe(true);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toHaveLength(SURVIVORS.length);
+  });
+
+  it("fails a stop and keeps the pid file while the runtime refuses to stop the database", async () => {
+    const runtime = fakeRuntime();
+    runtime.database = { running: true, port: 41000, fresh: false };
+    const { deps } = harness({}, runtime);
+    await leaveSurvivorPidFiles();
+    await leaveDatabaseRuntimeRecord(CLI, 4212);
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) =>
+        binary === CLI && args[0] === "stop"
+          ? { code: 1, stdout: "", stderr: "the database did not stop" }
+          : binary === "/bin/ps" && args.at(-1) === "4212"
+            ? { code: 0, stdout: ` ${CLI} start --attach ${DATABASE_CONTAINER}\n`, stderr: "" }
+            : deps.run(binary, args, options),
+      sleep: async () => undefined,
+    });
+    const watch = watchKills({ stubborn: [4212] });
+    try {
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+    } finally {
+      watch.restore();
+    }
+    expect(controller.managedStackRunning()).toBe(true);
+    // The processes that were confirmed gone went with their files; the database's file and
+    // the record of its VM stay for the stop that can reach them.
+    expect((await readdir(path.join(stackDir, "run"))).sort()).toEqual([
+      DATABASE_RUNTIME_FILE,
+      "postgres.pid",
+    ]);
+  });
+
+  it("retries the database VM stop on a second stop after a forced stop failed once", async () => {
+    const { deps, byName, runtime } = harness();
+    let runtimeStops = 0;
+    const stopCalls: string[][] = [];
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) => {
+        if (binary === CLI && args[0] === "stop") {
+          stopCalls.push(args);
+          runtimeStops += 1;
+          if (runtimeStops === 1)
+            return { code: 1, stdout: "", stderr: "the database did not stop" };
+          if (runtime.database) runtime.database.running = false;
+          return { code: 0, stdout: "", stderr: "" };
+        }
+        return deps.run(binary, args, options);
+      },
+      // SIGINT alone does not settle this attach process; SIGKILL has to finish it.
+      spawn: (command, args, options) => {
+        const child = deps.spawn!(command, args, options) as unknown as FakeChild;
+        if (args.join(" ") === `start --attach ${DATABASE_CONTAINER}`) {
+          child.kill = (signal: NodeJS.Signals = "SIGTERM") => {
+            child.signals.push(signal);
+            if (signal === "SIGKILL") child.exit();
+            return true;
+          };
+        }
+        return child as unknown as ChildProcess;
+      },
+      sleep: async () => undefined,
+    });
+    expect((await controller.start()).phase).toBe("ready");
+    // The identity of the running VM is on record from the moment it started.
+    await expect(readFile(path.join(stackDir, "run", DATABASE_RUNTIME_FILE), "utf8")).resolves.toBe(
+      JSON.stringify({
+        cli: CLI,
+        container: DATABASE_CONTAINER,
+        pid: byName(DATABASE_CONTAINER)[0]!.pid,
+      }),
+    );
+
+    await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+    // SIGKILL finished the attach process, and the runtime refused the VM stop once: the
+    // record stays, and so does the stack as this app's to stop.
+    expect(byName(DATABASE_CONTAINER)[0]!.signals).toEqual(["SIGINT", "SIGKILL"]);
+    expect(runtimeStops).toBe(1);
+    expect(controller.managedStackRunning()).toBe(true);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([DATABASE_RUNTIME_FILE]);
+
+    // The second stop has no attach process left to signal; the record alone names the VM,
+    // and the retry through it is what may call the stack idle.
+    await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    expect(runtimeStops).toBe(2);
+    expect(controller.managedStackRunning()).toBe(false);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+    // Both stops asked the same runtime, with the same bounded command.
+    expect(stopCalls).toEqual([
+      ["stop", "--time", "30", DATABASE_CONTAINER],
+      ["stop", "--time", "30", DATABASE_CONTAINER],
+    ]);
+  });
+
+  it("retries an orphaned database VM stop with the exact recorded CLI on a second stop", async () => {
+    // The runtime CLI sits under "Application Support", whose space a CLI parsed out of a
+    // `ps` line would cut in half; the record of the start names it verbatim.
+    const cli =
+      "/Users/test/Library/Application Support/Rakazo/stack/runtime/container-1.6.0/bin/container";
+    await mkdir(path.join(stackDir, "run"), { recursive: true, mode: 0o700 });
+    await writeFile(path.join(stackDir, "run", "postgres.pid"), "4212\n", { mode: 0o600 });
+    await leaveDatabaseRuntimeRecord(cli, 4212);
+    const { deps } = harness();
+    let runtimeStops = 0;
+    const stopBinaries: string[] = [];
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) => {
+        if (binary === "/bin/ps" && args.at(-1) === "4212")
+          return { code: 0, stdout: ` ${cli} start --attach ${DATABASE_CONTAINER}\n`, stderr: "" };
+        if (binary === cli && args[0] === "stop") {
+          stopBinaries.push(binary);
+          runtimeStops += 1;
+          return runtimeStops <= 2
+            ? { code: 1, stdout: "", stderr: "the database did not stop" }
+            : { code: 0, stdout: "", stderr: "" };
+        }
+        return deps.run(binary, args, options);
+      },
+      sleep: async () => undefined,
+    });
+    const watch = watchKills({ stubborn: [4212] });
+    try {
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+      expect(controller.managedStackRunning()).toBe(true);
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    } finally {
+      watch.restore();
+    }
+    expect(controller.managedStackRunning()).toBe(false);
+    // The forced orphan exit tried the VM stop once, the failed stop confirmed once more,
+    // and the second stop's retry succeeded, all through the exact recorded CLI path.
+    expect(stopBinaries).toEqual([cli, cli, cli]);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+  });
+
+  it("stops the database through its runtime when its attach process was never signaled", async () => {
+    const { deps, byName } = harness();
+    let runtimeStops = 0;
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) => {
+        if (binary === CLI && args[0] === "stop") {
+          runtimeStops += 1;
+          return runtimeStops === 1
+            ? { code: 1, stdout: "", stderr: "the database did not stop" }
+            : { code: 0, stdout: "", stderr: "" };
+        }
+        return deps.run(binary, args, options);
+      },
+      spawn: (command, args, options) => {
+        const child = deps.spawn!(command, args, options) as unknown as FakeChild;
+        if (args.join(" ") === `start --attach ${DATABASE_CONTAINER}`) {
+          // The stop signal is refused, and the attach process leaves on its own right after.
+          child.kill = (signal: NodeJS.Signals = "SIGTERM") => {
+            child.signals.push(signal);
+            queueMicrotask(() => child.exit());
+            return false;
+          };
+        }
+        return child as unknown as ChildProcess;
+      },
+      sleep: async () => undefined,
+    });
+    expect((await controller.start()).phase).toBe("ready");
+
+    await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+    // A refused signal proves nothing about a clean-looking exit, so the VM on record was
+    // asked to stop through its runtime, and the stack stays this app's to stop.
+    expect(byName(DATABASE_CONTAINER)[0]?.signals).toEqual(["SIGINT"]);
+    expect(runtimeStops).toBe(1);
+    expect(controller.managedStackRunning()).toBe(true);
+    await expect(readFile(path.join(stackDir, "run", DATABASE_RUNTIME_FILE), "utf8")).resolves.toBe(
+      JSON.stringify({
+        cli: CLI,
+        container: DATABASE_CONTAINER,
+        pid: byName(DATABASE_CONTAINER)[0]!.pid,
+      }),
+    );
+
+    // The record kept the VM's identity, so the retry reaches it without the dead attach
+    // process, and only a confirmed stop calls the stack idle.
+    await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    expect(runtimeStops).toBe(2);
+    expect(controller.managedStackRunning()).toBe(false);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+  });
+
+  it("keeps a legacy orphan's VM identity on record for the stop that retries it", async () => {
+    // No record of the start exists: the bundled CLI inside this stack's own runtime
+    // directory is the only evidence that the orphaned attach process is this stack's.
+    const cli = path.join(stackDir, "runtime", "container-1.6.0", "bin", "container");
+    await mkdir(path.join(stackDir, "run"), { recursive: true, mode: 0o700 });
+    await writeFile(path.join(stackDir, "run", "postgres.pid"), "4212\n", { mode: 0o600 });
+    const { deps } = harness();
+    let runtimeStops = 0;
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) => {
+        if (binary === "/bin/ps" && args.at(-1) === "4212")
+          return { code: 0, stdout: ` ${cli} start --attach ${DATABASE_CONTAINER}\n`, stderr: "" };
+        if (binary === cli && args[0] === "stop") {
+          runtimeStops += 1;
+          return runtimeStops <= 2
+            ? { code: 1, stdout: "", stderr: "the database did not stop" }
+            : { code: 0, stdout: "", stderr: "" };
+        }
+        return deps.run(binary, args, options);
+      },
+      sleep: async () => undefined,
+    });
+    const watch = watchKills({ stubborn: [4212] });
+    try {
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "failed" });
+    } finally {
+      watch.restore();
+    }
+    expect(watch.kills.filter((kill) => kill.pid === 4212).map((kill) => kill.signal)).toEqual([
+      "SIGINT",
+      "SIGKILL",
+    ]);
+    expect(runtimeStops).toBe(2);
+    expect(controller.managedStackRunning()).toBe(true);
+    // The identity the orphan check proved is on record, so the retry still has the CLI.
+    await expect(readFile(path.join(stackDir, "run", DATABASE_RUNTIME_FILE), "utf8")).resolves.toBe(
+      JSON.stringify({ cli, container: DATABASE_CONTAINER, pid: 4212 }),
+    );
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([
+      DATABASE_RUNTIME_FILE,
+      "postgres.pid",
+    ]);
+
+    await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    expect(runtimeStops).toBe(3);
+    expect(controller.managedStackRunning()).toBe(false);
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+  });
+
+  it("sends no signal to a database pid another installation now holds", async () => {
+    // The stale pid names a process whose command is another installation's attach command:
+    // evidence of nothing that is this stack's, so nothing is signaled and no CLI is run.
+    const other = "/other/install/container";
+    await mkdir(path.join(stackDir, "run"), { recursive: true, mode: 0o700 });
+    await writeFile(path.join(stackDir, "run", "postgres.pid"), "4299\n", { mode: 0o600 });
+    const { deps, runs } = harness();
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args) => ({
+        code: 0,
+        stdout:
+          binary === "/bin/ps" && args.at(-1) === "4299"
+            ? ` ${other} start --attach ${DATABASE_CONTAINER}\n`
+            : "",
+        stderr: "",
+      }),
+      sleep: async () => undefined,
+    });
+    const watch = watchKills();
+    try {
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    } finally {
+      watch.restore();
+    }
+    expect(watch.kills.filter((kill) => kill.pid === 4299)).toEqual([]);
+    expect(runs.some((call) => call.binary === other)).toBe(false);
+    // The stale record alone went, and nothing of another installation's was touched.
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+    expect(controller.managedStackRunning()).toBe(false);
+  });
+
+  it("signals nothing for a pid whose command names a sibling of the stack directory", async () => {
+    // Both commands carry the stack directory as a prefix, but name a directory beside it.
+    const sibling = `${stackDir}-other`;
+    const siblingCli = path.join(sibling, "runtime", "container-1.6.0", "bin", "container");
+    await mkdir(path.join(stackDir, "run"), { recursive: true, mode: 0o700 });
+    await writeFile(path.join(stackDir, "run", "web.pid"), "4213\n", { mode: 0o600 });
+    await writeFile(path.join(stackDir, "run", "postgres.pid"), "4299\n", { mode: 0o600 });
+    const { deps, runs } = harness();
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args) => ({
+        code: 0,
+        stdout:
+          binary === "/bin/ps" && args.at(-1) === "4213"
+            ? ` 4213 node ${sibling}/apps/web/dist-server/index.js\n`
+            : binary === "/bin/ps" && args.at(-1) === "4299"
+              ? ` 4299 ${siblingCli} start --attach ${DATABASE_CONTAINER}\n`
+              : "",
+        stderr: "",
+      }),
+      sleep: async () => undefined,
+    });
+    const watch = watchKills();
+    try {
+      await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    } finally {
+      watch.restore();
+    }
+    expect(watch.kills.filter((kill) => kill.pid === 4213 || kill.pid === 4299)).toEqual([]);
+    expect(runs.some((call) => call.binary === siblingCli)).toBe(false);
+    // The stale pid files of a foreign program went, and nothing beside the stack was touched.
+    await expect(readdir(path.join(stackDir, "run"))).resolves.toEqual([]);
+    expect(controller.managedStackRunning()).toBe(false);
+  });
+
+  it("takes a stack it proved by the challenge for reuse without sending the token", async () => {
+    const { deps } = harness();
+    const onReuseConfirmed = vi.fn();
+    const controller = new NativeStackController({ ...deps, onReuseConfirmed });
+    await controller.start();
+    const token = "cd".repeat(32);
+    const probed = vi.fn(deps.probe);
+    deps.probe = probed;
+    deps.proveIdentity = ({ url, challenge }) => {
+      const proof = stackIdentityProof(token, {
+        challenge,
+        imageTag: "v1.0.0",
+        host: new URL(url).host,
+      });
+      return Promise.resolve(proof === null ? [] : [{ proof, imageTag: "v1.0.0" }]);
+    };
+    const watch = watchKills();
+    try {
+      await expect(controller.matchesDesiredStack()).resolves.toBe(true);
+    } finally {
+      watch.restore();
+      await controller.stop();
+    }
+    expect(probed).not.toHaveBeenCalled();
+    expect(onReuseConfirmed).toHaveBeenCalledOnce();
+  });
+
+  it("takes no stack from a proof for another image, and sends no token for it", async () => {
+    const { deps } = harness();
+    const controller = new NativeStackController(deps);
+    await controller.start();
+    const token = "cd".repeat(32);
+    const order: string[] = [];
+    deps.probe = async (url) => {
+      order.push(`probe ${url}`);
+      return "v1.0.0";
+    };
+    deps.proveIdentity = ({ url, challenge }) => {
+      order.push(`challenge ${url}`);
+      const proof = stackIdentityProof(token, {
+        challenge,
+        imageTag: "v0.9.9",
+        host: new URL(url).host,
+      });
+      return Promise.resolve(proof === null ? [] : [{ proof, imageTag: "v0.9.9" }]);
+    };
+    const watch = watchKills();
+    try {
+      await expect(controller.matchesDesiredStack()).resolves.toBe(false);
+    } finally {
+      watch.restore();
+      await controller.stop();
+    }
+    // The challenge came first, and its proof for another image decided the question: the
+    // token never reached the listener.
+    expect(order).toEqual([`challenge ${deps.localWebUrl}`]);
+  });
+
+  it("sends no token when a stop finished while the challenge was still pending", async () => {
+    const { deps } = harness();
+    const controller = new NativeStackController(deps);
+    await controller.start();
+    const probed = vi.fn(deps.probe);
+    deps.probe = probed;
+    // The challenge stays pending until the test lets it answer without a proof.
+    const challenge = deferred<{ proof: string | null; imageTag: string | null }[]>();
+    deps.proveIdentity = () => challenge.promise;
+    const asked = controller.matchesDesiredStack();
+    // While the question hangs, a stop runs to completion and takes the stack down.
+    await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+    expect(await readdir(path.join(stackDir, "run"))).toEqual([]);
+    challenge.resolve([{ proof: null, imageTag: deps.imageTag }]);
+    await expect(asked).resolves.toBe(false);
+    // The stack the question would have addressed is gone, so the token went nowhere.
+    expect(probed).not.toHaveBeenCalled();
+    expect(controller.managedStackRunning()).toBe(false);
   });
 
   it("brings up the database, migrations and the three services on loopback", async () => {
@@ -765,6 +1376,33 @@ describe("NativeStackController", () => {
     );
     expect(state.output).toContain("postgres exited");
     expect(controller.hasProcesses()).toBe(false);
+    await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
+  });
+
+  it("reports an early Postgres exit without an unhandled rejection", async () => {
+    const base = harness();
+    // Postgres leaves while the start's record of it is still being written, so the
+    // readiness question is rejected with no listener attached yet.
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const controller = new NativeStackController({
+      ...base.deps,
+      spawn: (command, args, options) => {
+        const child = base.deps.spawn!(command, args, options) as unknown as FakeChild;
+        if (args.join(" ") === `start --attach ${DATABASE_CONTAINER}`)
+          queueMicrotask(() => child.exit());
+        return child as unknown as ChildProcess;
+      },
+    });
+    try {
+      const state = await controller.start();
+      expect(state.phase).toBe("failed");
+      expect(state.output).toContain("postgres exited while starting");
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
     await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
   });
 

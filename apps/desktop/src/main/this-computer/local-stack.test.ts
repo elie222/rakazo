@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { stackIdentityProof } from "@rakazo/core/node/desktop-stack-identity";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +15,6 @@ import {
   initialStackState,
   LocalStackController,
   parseStackEnv,
-  readStackToken,
   reduceStackState,
   renderStackEnv,
   resolveImageTag,
@@ -23,12 +23,14 @@ import {
   STACK_ENV_TEMPLATE,
   STACK_OUTPUT_LINES,
   STACK_PROJECT_NAME,
-  STACK_TOKEN_FILE,
   STACK_WEB_URL_FILE,
   stackDir,
   stackFailureMessage,
   stackResourceDir,
 } from "./local-stack.js";
+import { webBindAddress } from "./stack-env.js";
+import type { StackIdentityAnswer, StackIdentityRequest } from "./stack-identity.js";
+import { readStackToken, STACK_TOKEN_FILE } from "./stack-identity.js";
 
 const COMPOSE_DIR = path.resolve(
   import.meta.dirname,
@@ -245,6 +247,112 @@ describe("parseStackEnv", () => {
 
   it("keeps the last assignment of a name, as Compose does", () => {
     expect(parseStackEnv("KEY=first # c\nKEY= # later\n").get("KEY")).toBe("");
+  });
+});
+
+describe("webBindAddress", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "rakazo-stack-bind-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /** The address the app reads from a `.env` written as `env`. */
+  const readFrom = async (env: string) => {
+    await writeFile(path.join(dir, STACK_ENV_FILE), env);
+    return webBindAddress(dir);
+  };
+
+  it("reads 127.0.0.1 from the `.env` the app writes for a new stack", async () => {
+    // The address is read only from a `.env` of plain lines. A quoted value in the template would
+    // keep every loopback alias of every stack from being vouched for.
+    const template = await readFile(path.join(COMPOSE_DIR, STACK_ENV_TEMPLATE), "utf8");
+    await ensureStackEnv(dir, template, fakeHex);
+
+    await expect(webBindAddress(dir)).resolves.toBe("127.0.0.1");
+  });
+
+  it.each([
+    {
+      where: "a template that never closes",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE=\${BROKEN\n`,
+    },
+    {
+      where: "a template that never closes, in double quotes",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE="\${BROKEN"\n`,
+    },
+    {
+      where: "a backslash before a template in an unquoted value, which Compose rejects",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE=\\\${MISSING\n`,
+    },
+    {
+      where: "a required variable nothing sets",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE=\${BROKEN:?set it}\n`,
+    },
+    {
+      where: "a required variable resolved to an empty value",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nVALUE=\${MISSING:-}\nNOTE=\${VALUE:?set it}\n`,
+    },
+    {
+      where: "a required variable that is empty",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nBROKEN=\nNOTE=\${BROKEN:?set it}\n`,
+    },
+    {
+      where: "a required variable the file sets",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nBROKEN=x\nNOTE=\${BROKEN:?set it}\n`,
+    },
+    {
+      where: "an empty variable asked for with `?`",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nBROKEN=\nNOTE=\${BROKEN?set it}\n`,
+    },
+    {
+      where: "a plain template naming a variable set below it",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE=\${BROKEN}\nBROKEN=x\n`,
+    },
+    {
+      where: "a required variable inside another template's default",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nA=x\nNOTE=\${A:-\${B:?set it}}\n`,
+    },
+    {
+      where: "a template with no variable name",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE=\${}\n`,
+    },
+    {
+      where: "a template with a name Compose does not read",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE=\${A B}\n`,
+    },
+    {
+      where: "a bare variable nothing sets",
+      env: "RAKAZO_WEB_BIND=127.0.0.1\nNOTE=$BROKEN\n",
+    },
+    {
+      where: "an `export` with no name at the end of the file",
+      env: "RAKAZO_WEB_BIND=127.0.0.1\nexport ",
+    },
+  ])("reads no address from a `.env` that says an interpolation: $where", async ({ env }) => {
+    // What an interpolation resolves to is more than this file alone can answer for, so any
+    // value Compose would interpolate says nothing about the address the stack is published
+    // on, and no address is vouched for.
+    await expect(readFrom(env)).resolves.toBeNull();
+  });
+
+  it.each([
+    {
+      where: "a doubled dollar, which is a literal one",
+      env: "RAKAZO_WEB_BIND=127.0.0.1\nNOTE=$$5\n",
+    },
+    {
+      where: "an escaped dollar, in double quotes",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE="\\\${BROKEN}"\n`,
+    },
+    {
+      where: "a template in single quotes, which never interpolates",
+      env: `RAKAZO_WEB_BIND=127.0.0.1\nNOTE='\${BROKEN}'\n`,
+    },
+  ])("keeps 127.0.0.1 past $where, which Compose reads as a literal dollar", async ({ env }) => {
+    await expect(readFrom(env)).resolves.toBe("127.0.0.1");
   });
 });
 
@@ -471,6 +579,20 @@ describe("LocalStackController", () => {
       localWebUrl: "http://127.0.0.1:5173",
       imageTag: "v1.2.3",
       randomHex: fakeHex,
+      // The stack the fake Compose brought up answers the challenge the way the web server
+      // does: with the proof for the image it runs, for the host it was asked as.
+      proveIdentity:
+        overrides.proveIdentity ??
+        (async ({ url, challenge }) => {
+          const token = await readStackToken(path.join(root, "stack"));
+          if (token === null) return [];
+          const proof = stackIdentityProof(token, {
+            challenge,
+            imageTag: "v1.2.3",
+            host: new URL(url).host,
+          });
+          return proof === null ? [] : [{ proof, imageTag: "v1.2.3" }];
+        }),
       sleep: async () => undefined,
       healthTimeoutMs: 50,
       ...overrides,
@@ -674,10 +796,8 @@ describe("LocalStackController", () => {
   it("counts a reused managed stack as running until it is stopped", async () => {
     const stackPath = path.join(root, "stack");
     await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
-    const stack = controller({
-      probe: async (_url, _signal, supplied) => (supplied === token ? "v1.2.3" : null),
-    });
+    await ensureStackToken(stackPath, fakeHex);
+    const stack = controller();
 
     expect(stack.managedStackRunning()).toBe(false);
     await expect(stack.matchesDesiredStack()).resolves.toBe(true);
@@ -718,20 +838,29 @@ describe("LocalStackController", () => {
     expect(failedUp.managedStackRunning()).toBe(true);
   });
 
-  it("rejects a reuse response while a later stop is still pending", async () => {
+  it("rejects a reuse answer while a later stop is still pending", async () => {
     const stackPath = path.join(root, "stack");
     await mkdir(stackPath, { recursive: true });
-    await ensureStackToken(stackPath, fakeHex);
-    const probed = deferred<string>();
-    const probe = vi.fn(() => probed.promise);
+    const token = await ensureStackToken(stackPath, fakeHex);
+    let asked!: StackIdentityRequest;
+    const answered = deferred<StackIdentityAnswer[]>();
+    const proveIdentity = vi.fn<LocalStackDeps["proveIdentity"]>((request) => {
+      asked = request;
+      return answered.promise;
+    });
     const stopGate = deferred();
-    const stack = controller({ probe }, (args) =>
+    const stack = controller({ proveIdentity }, (args) =>
       args[7] === "stop" ? { wait: stopGate.promise } : ok(args),
     );
     const reuse = stack.matchesDesiredStack();
-    await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(proveIdentity).toHaveBeenCalledOnce());
     const stopping = stack.stop();
-    probed.resolve("v1.2.3");
+    const proof = stackIdentityProof(token, {
+      challenge: asked.challenge,
+      imageTag: "v1.2.3",
+      host: new URL(asked.url).host,
+    });
+    answered.resolve([{ proof, imageTag: "v1.2.3" }]);
     try {
       await expect(reuse).resolves.toBe(false);
     } finally {
@@ -740,26 +869,84 @@ describe("LocalStackController", () => {
     }
   });
 
-  it("does not resurrect a stopped stack from a probe that resolves after the stop", async () => {
+  it("does not resurrect a stopped stack from an answer that resolves after the stop", async () => {
     const stackPath = path.join(root, "stack");
     await mkdir(stackPath, { recursive: true });
     const token = await ensureStackToken(stackPath, fakeHex);
-    const probeStarted = deferred();
-    let probed!: Deferred<string | null>;
+    const askStarted = deferred();
+    let asked!: StackIdentityRequest;
+    let answer!: Deferred<StackIdentityAnswer[]>;
     const stack = controller({
-      probe: (_url, _signal, supplied) => {
-        if (supplied !== token) return Promise.resolve(null);
-        probeStarted.resolve();
-        probed = deferred<string | null>();
-        return probed.promise;
+      proveIdentity: (request) => {
+        asked = request;
+        answer = deferred();
+        void askStarted.resolve();
+        return answer.promise;
       },
     });
 
     const reuse = stack.matchesDesiredStack();
-    await probeStarted.promise;
+    await askStarted.promise;
     await stack.stop();
-    probed.resolve("v1.2.3");
+    const proof = stackIdentityProof(token, {
+      challenge: asked.challenge,
+      imageTag: "v1.2.3",
+      host: new URL(asked.url).host,
+    });
+    answer.resolve([{ proof, imageTag: "v1.2.3" }]);
     await expect(reuse).resolves.toBe(false);
+    expect(stack.managedStackRunning()).toBe(false);
+  });
+
+  it("asks nothing about a loopback alias while a stop is pending", async () => {
+    const stackPath = path.join(root, "stack");
+    await mkdir(stackPath, { recursive: true });
+    await ensureStackToken(stackPath, fakeHex);
+    await writeFile(path.join(stackPath, STACK_ENV_FILE), "RAKAZO_WEB_BIND=127.0.0.1\n");
+    const proveIdentity = vi.fn<LocalStackDeps["proveIdentity"]>(async () => []);
+    const stopGate = deferred();
+    const stack = controller({ proveIdentity }, (args) =>
+      args[7] === "stop" ? { wait: stopGate.promise } : ok(args),
+    );
+    await stack.start();
+    const stopping = stack.stop();
+    try {
+      // The stack is being stopped, so whatever answered there would already be stale.
+      await expect(stack.servesAddress("http://localhost:5173")).resolves.toBe(false);
+      expect(proveIdentity).not.toHaveBeenCalled();
+    } finally {
+      stopGate.resolve();
+      await stopping;
+    }
+  });
+
+  it("does not take a stack back from an alias question that a stop overtook", async () => {
+    const stackPath = path.join(root, "stack");
+    await mkdir(stackPath, { recursive: true });
+    const token = await ensureStackToken(stackPath, fakeHex);
+    await writeFile(path.join(stackPath, STACK_ENV_FILE), "RAKAZO_WEB_BIND=127.0.0.1\n");
+    const answering = deferred<void>();
+    let questions = 0;
+    const stack = controller({
+      proveIdentity: async ({ url, challenge }) => {
+        questions += 1;
+        // The stack answers only once the test lets it, after a stop has come through.
+        await answering.promise;
+        const proof = stackIdentityProof(token, {
+          challenge,
+          imageTag: "v1.2.3",
+          host: new URL(url).host,
+        });
+        return proof === null ? [] : [{ proof, imageTag: "v1.2.3" }];
+      },
+    });
+
+    const asked = stack.servesAddress("http://localhost:5173");
+    await vi.waitFor(() => expect(questions).toBe(1));
+    await stack.stop();
+    answering.resolve();
+
+    await expect(asked).resolves.toBe(false);
     expect(stack.managedStackRunning()).toBe(false);
   });
 
@@ -890,20 +1077,28 @@ describe("LocalStackController", () => {
     expect(stack.managedStackRunning()).toBe(false);
   });
 
-  it("records reuse from a probe that outlives a failed stop", async () => {
+  it("records reuse from an answer that outlives a failed stop", async () => {
     const stackPath = path.join(root, "stack");
     await mkdir(stackPath, { recursive: true });
     const token = await ensureStackToken(stackPath, fakeHex);
     const stopGate = deferred();
     let stopping: Promise<unknown> = Promise.resolve();
-    let probes = 0;
+    let asked = 0;
     const stack = controller(
       {
-        // The probe answers only after the stop settles, and it still sees the stack up.
-        probe: (_url, _signal, supplied) => {
-          if (supplied !== token) return Promise.resolve(null);
-          probes += 1;
-          return Promise.resolve(stopping).then(() => "v1.2.3" as string | null);
+        // The answer comes only after the stop settles, and it still proves the stack up.
+        proveIdentity: ({ url, challenge }) => {
+          asked += 1;
+          return Promise.resolve(stopping).then(() => [
+            {
+              proof: stackIdentityProof(token, {
+                challenge,
+                imageTag: "v1.2.3",
+                host: new URL(url).host,
+              }),
+              imageTag: "v1.2.3",
+            },
+          ]);
         },
       },
       (args) =>
@@ -914,8 +1109,8 @@ describe("LocalStackController", () => {
 
     const reuse = stack.matchesDesiredStack();
     stopping = stack.stop();
-    // Settle the stop only once the probe is pending; the token read can outlast a fixed delay.
-    await vi.waitFor(() => expect(probes).toBe(1));
+    // Settle the stop only once the question is pending; the token read can outlast a fixed delay.
+    await vi.waitFor(() => expect(asked).toBe(1));
     stopGate.resolve();
     await stopping;
     expect(stack.state().phase).toBe("failed");
@@ -923,14 +1118,13 @@ describe("LocalStackController", () => {
     expect(stack.managedStackRunning()).toBe(true);
   });
 
-  it("tells dependent UI when a reuse probe first records a running stack", async () => {
+  it("tells dependent UI when a reuse question first records a running stack", async () => {
     const stackPath = path.join(root, "stack");
     await mkdir(stackPath, { recursive: true });
-    const token = await ensureStackToken(stackPath, fakeHex);
+    await ensureStackToken(stackPath, fakeHex);
     const notifiedRunning: boolean[] = [];
     const stack = controller({
       onReuseConfirmed: () => notifiedRunning.push(stack.managedStackRunning()),
-      probe: (_url, _signal, supplied) => Promise.resolve(supplied === token ? "v1.2.3" : null),
     });
 
     await expect(stack.matchesDesiredStack()).resolves.toBe(true);
@@ -956,32 +1150,145 @@ describe("LocalStackController", () => {
     const stackPath = path.join(root, "stack");
     await mkdir(stackPath, { recursive: true });
     const token = await ensureStackToken(stackPath, fakeHex);
-    const probedUrls: string[] = [];
+    await writeFile(path.join(stackPath, STACK_ENV_FILE), "RAKAZO_WEB_BIND=127.0.0.1\n");
+    const askedUrls: string[] = [];
     const stack = controller({
-      probe: async (url, _signal, supplied) => {
-        probedUrls.push(url);
-        return supplied === token ? "v1.2.3" : null;
+      proveIdentity: ({ url, challenge }) => {
+        askedUrls.push(url);
+        const proof = stackIdentityProof(token, {
+          challenge,
+          imageTag: "v1.2.3",
+          host: new URL(url).host,
+        });
+        return Promise.resolve(proof === null ? [] : [{ proof, imageTag: "v1.2.3" }]);
       },
     });
 
     await expect(stack.matchesDesiredStack()).resolves.toBe(true);
-    expect(probedUrls).toEqual(["http://127.0.0.1:5173"]);
-    await expect(stack.matchesDesiredStack("http://127.0.0.1:5199")).resolves.toBe(true);
-    expect(probedUrls).toEqual(["http://127.0.0.1:5173", "http://127.0.0.1:5199"]);
+    expect(askedUrls).toEqual(["http://127.0.0.1:5173"]);
+    // A loopback spelling of the origin is asked the same way, as the host it names.
+    await expect(stack.matchesDesiredStack("http://localhost:5173")).resolves.toBe(true);
+    expect(askedUrls).toEqual(["http://127.0.0.1:5173", "http://localhost:5173"]);
+    // Another port is neither the origin nor a spelling of it, and nothing is asked there.
+    await expect(stack.matchesDesiredStack("http://127.0.0.1:5199")).resolves.toBe(false);
+    expect(askedUrls).toEqual(["http://127.0.0.1:5173", "http://localhost:5173"]);
     expect(calls).toEqual([]);
   });
 
   it("rejects another listener and a managed stack from an older release", async () => {
     const stackPath = path.join(root, "stack");
     await mkdir(stackPath, { recursive: true });
-    await ensureStackToken(stackPath, fakeHex);
+    const token = await ensureStackToken(stackPath, fakeHex);
+    const probedUrls: string[] = [];
+    const probe = async (url: string) => {
+      probedUrls.push(url);
+      return "v1.2.3";
+    };
 
-    await expect(controller({ probe: async () => null }).matchesDesiredStack()).resolves.toBe(
-      false,
+    // A listener that answers without a proof is not written down as running, and the token
+    // does not go to it.
+    await expect(
+      controller({ proveIdentity: async () => [], probe }).matchesDesiredStack(),
+    ).resolves.toBe(false);
+    expect(probedUrls).toEqual([]);
+    // A stack that proves itself for another image is the stack, but not the one to reuse.
+    await expect(
+      controller({
+        probe,
+        proveIdentity: ({ url, challenge }) => {
+          const proof = stackIdentityProof(token, {
+            challenge,
+            imageTag: "v1.2.2",
+            host: new URL(url).host,
+          });
+          return Promise.resolve(proof === null ? [] : [{ proof, imageTag: "v1.2.2" }]);
+        },
+      }).matchesDesiredStack(),
+    ).resolves.toBe(false);
+    expect(probedUrls).toEqual([]);
+  });
+
+  it("sends a replacement listener at the saved origin only the challenge", async () => {
+    const stackPath = path.join(root, "stack");
+    await mkdir(stackPath, { recursive: true });
+    await ensureStackToken(stackPath, fakeHex);
+    await writeFile(path.join(stackPath, STACK_ENV_FILE), "RAKAZO_WEB_BIND=127.0.0.1\n");
+    const asked: StackIdentityRequest[] = [];
+    const probed: { url: string; token: string | undefined }[] = [];
+    const stack = controller({
+      // A replacement listener answers, and proves nothing.
+      proveIdentity: (request) => {
+        asked.push(request);
+        return Promise.resolve([{ proof: null, imageTag: "v1.2.3" }]);
+      },
+      probe: async (url, _signal, supplied) => {
+        probed.push({ url, token: supplied });
+        return "v1.2.3";
+      },
+    });
+
+    await expect(stack.matchesDesiredStack()).resolves.toBe(false);
+    expect(asked).toEqual([
+      { url: "http://127.0.0.1:5173", bindAddress: "127.0.0.1", challenge: expect.any(String) },
+    ]);
+    expect(asked[0]?.challenge).toMatch(/^[0-9a-f]{64}$/);
+    // The token never reached the listener, and nothing was written down as running.
+    expect(probed).toEqual([]);
+    expect(stack.managedStackRunning()).toBe(false);
+  });
+
+  it("asks a stack from before the challenge for its image only behind its own container", async () => {
+    const stackPath = path.join(root, "stack");
+    await mkdir(stackPath, { recursive: true });
+    const token = await ensureStackToken(stackPath, fakeHex);
+    await writeFile(path.join(stackPath, STACK_ENV_FILE), "RAKAZO_WEB_BIND=127.0.0.1\n");
+    const probed: { url: string; token: string | undefined }[] = [];
+    const probe = async (url: string, _signal: AbortSignal, supplied: string) => {
+      probed.push({ url, token: supplied });
+      return supplied === token ? "v1.2.3" : null;
+    };
+    // Without a proof, nothing vouches for the listener yet, so the token stays: the compose
+    // question runs instead, and finds no web container of this project published there.
+    const unevidenced = controller({ proveIdentity: async () => [], probe });
+    await expect(unevidenced.matchesDesiredStack()).resolves.toBe(false);
+    expect(probed).toEqual([]);
+
+    // The container of this project is published on the origin this app recorded, so the
+    // listener there can only be the stack from before the challenge; its authenticated
+    // answer then decides what is reused.
+    const evidenced = controller({ proveIdentity: async () => [], probe }, (args) =>
+      args[7] === "port" ? { stdout: "127.0.0.1:5173\n" } : ok(args),
     );
-    await expect(controller({ probe: async () => "v1.2.2" }).matchesDesiredStack()).resolves.toBe(
-      false,
+    await expect(evidenced.matchesDesiredStack()).resolves.toBe(true);
+    expect(probed).toEqual([{ url: "http://127.0.0.1:5173", token }]);
+    expect(evidenced.managedStackRunning()).toBe(true);
+  });
+
+  it("vouches for no listener behind a published port a remote daemon reports", async () => {
+    const stackPath = path.join(root, "stack");
+    await mkdir(stackPath, { recursive: true });
+    await ensureStackToken(stackPath, fakeHex);
+    await writeFile(path.join(stackPath, STACK_ENV_FILE), "RAKAZO_WEB_BIND=127.0.0.1\n");
+    const probed: { url: string; token: string | undefined }[] = [];
+    const probe = async (url: string, _signal: AbortSignal, supplied: string) => {
+      probed.push({ url, token: supplied });
+      return "v1.2.3";
+    };
+    // The daemon answers for another machine, and reports its own loopback port: that says
+    // nothing about loopback here, so no listener at the saved origin is vouched for.
+    const stack = controller(
+      {
+        env: { PATH: "/usr/bin", HOME: "/home/me", DOCKER_HOST: "ssh://remote-host" },
+        proveIdentity: async () => [],
+        probe,
+      },
+      (args) => (args[7] === "port" ? { stdout: "127.0.0.1:5173\n" } : ok(args)),
     );
+
+    await expect(stack.matchesDesiredStack()).resolves.toBe(false);
+    await expect(stack.servesAddress("http://127.0.0.1:5173")).resolves.toBe(false);
+    expect(probed).toEqual([]);
+    expect(stack.managedStackRunning()).toBe(false);
   });
 
   it("uses a plain up -d for Compose plugins older than 2.17", async () => {
