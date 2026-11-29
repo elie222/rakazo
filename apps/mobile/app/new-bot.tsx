@@ -45,6 +45,7 @@ export default function NewBot() {
   const avatarSet = currentSet ?? resolveBotAvatarSet(params.avatarSet);
   const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
   const spaces = spacesRead.data?.spaces ?? NO_SPACES;
+  const spacesReady = !spacesRead.isLoading;
   const [spaceId, setSpaceId] = useState(() => params.spaceId ?? selectedSpaceId() ?? undefined);
   useEffect(() => {
     const available = spacesRead.data?.spaces ?? [];
@@ -143,7 +144,7 @@ export default function NewBot() {
   }, [pending]);
 
   function create() {
-    if (!trimmed) return;
+    if (!trimmed || !spacesReady) return;
     started.current = true;
     tappedIn.current = createdIn;
     creation.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
@@ -223,7 +224,7 @@ export default function NewBot() {
         <NativeActionButton
           fill
           label={pending ? t`Creating…` : t`Create`}
-          disabled={!trimmed || pending}
+          disabled={!trimmed || pending || !spacesReady}
           onPress={create}
           style={{ marginTop: 28, borderRadius: 28 }}
         />

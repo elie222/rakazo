@@ -26,7 +26,11 @@ export async function createBotInSpace(
   const bot = await client.bots.create({ ...createInput, notifyOnFinish: true });
   deps.closeDialog();
   if (otherSpace) {
-    const bots = deps.spaces.find((space) => space.id === targetSpaceId)?.bots ?? [];
+    const target = await bestEffort(
+      "read the target space before its focus prompt",
+      client.spaces.list().then((navigation) => navigation.current.bots),
+    );
+    const bots = target ?? deps.spaces.find((space) => space.id === targetSpaceId)?.bots ?? [];
     rememberFocusPrompt(
       bot.id,
       bots.every((entry) => entry.status === "archived"),
