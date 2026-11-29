@@ -1,5 +1,6 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
+import { connectionIn } from "@rakazo/db";
 import type { PluginConnectionRow } from "../providers/integration/composio/composio-connector.js";
 import {
   personalComposioConnections,
@@ -61,6 +62,26 @@ export function connectedContext(
       })),
     connectedProviders: personalComposioConnections(rows).map((row) => row.provider),
   };
+}
+
+/** The persisted connected rows a member's unattended work may use, as their own runs see them. */
+export async function ownerConnectionContext(
+  prisma: PrismaClient,
+  owner: { spaceId: string; userId: string },
+): Promise<Pick<AdapterContext, "connectedConnections" | "connectedProviders">> {
+  const rows = await prisma.connection.findMany({
+    where: connectionIn(owner),
+    select: {
+      id: true,
+      connectorId: true,
+      organizationId: true,
+      provider: true,
+      providerRef: true,
+      displayName: true,
+      status: true,
+    },
+  });
+  return connectedContext(selectRunConnections(rows, []));
 }
 
 /** A concrete saved account must still be active. A slug ref can be a no-auth app. */

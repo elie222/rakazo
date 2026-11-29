@@ -242,6 +242,38 @@ export class MessagingDelivery {
     return created.map(({ id }) => id);
   }
 
+  /** A note from a bot to its owner's linked chat, outside any run; `text` gets the bot's app link. */
+  async notifyOwner(note: {
+    botId: string;
+    userId: string;
+    idempotencyKey: string;
+    text: (appUrl: string | undefined) => string;
+  }): Promise<void> {
+    await runAsSystem("tell a bot's owner in their chat app", async () => {
+      const identity = await this.deps.prisma.messagingIdentity.findUnique({
+        where: { botId: note.botId },
+      });
+      if (!identity || identity.userId !== note.userId) return;
+      const body = note.text(this.botAppUrl(note.botId));
+      const parts = splitOutboundBody(this.platformFor(identity.provider)?.outbound, body);
+      await this.record(
+        { identityId: identity.id },
+        parts.map((part, index) => ({
+          idempotencyKey: index === 0 ? note.idempotencyKey : `${note.idempotencyKey}:${index + 1}`,
+          kind: "dm",
+          identityId: identity.id,
+          body: part,
+        })),
+      );
+    });
+  }
+
+  private botAppUrl(botId: string): string | undefined {
+    return (
+      this.deps.webOrigin && new URL(`/app/${encodeURIComponent(botId)}`, this.deps.webOrigin).href
+    );
+  }
+
   /** Records rows in a transaction of their own and sends them. */
   async record(
     lane: OutboundLane,
@@ -969,9 +1001,7 @@ export class MessagingDelivery {
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
-        appUrl:
-          this.deps.webOrigin &&
-          new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
+        appUrl: this.botAppUrl(run.botId),
       });
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
       return {

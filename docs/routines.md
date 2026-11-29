@@ -85,6 +85,13 @@ Runs when the bot receives a message in Slack. Needs [Slack connected](./messagi
 A recurring timer skips new runs while an earlier run from that timer is still active. If it is
 waiting for your input, answer in the chat where the question appeared to continue that run.
 
+If your run of a routine shows the reconnect card for an app you had signed in to yourself, the
+routine goes on hold; a teammate-shared sign-in never holds it. You get a notification, subject to
+your notification settings, and a message in the bot's linked chat app if you linked one. While on
+hold it skips its scheduled runs. It continues on its schedule once the app works again, or when
+you edit its instruction or change check, change its owner, or switch it off and on. One-time
+routines are not held, and webhook, Git event, email and Slack message runs still run.
+
 ## On mobile
 
 The mobile app lists a bot's routines from its profile. Tap **+** to create one. Tapping a routine

@@ -27,7 +27,6 @@ import {
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
-  connectionIn,
   createThreadMessageInTransaction,
   JsonColumnMismatchError,
   listApprovalRules,
@@ -43,7 +42,7 @@ import {
   resolveBotWorkspaceCwd,
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
-import { connectedContext, selectRunConnections } from "../integrations/connection-context.js";
+import { ownerConnectionContext } from "../integrations/connection-context.js";
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
@@ -319,19 +318,7 @@ async function toolContext(
   prisma: PrismaClient,
   routine: RoutineWatchTarget,
 ): Promise<AdapterContext> {
-  const rows = await prisma.connection.findMany({
-    where: connectionIn(routine),
-    select: {
-      id: true,
-      connectorId: true,
-      organizationId: true,
-      provider: true,
-      providerRef: true,
-      displayName: true,
-      status: true,
-    },
-  });
-  return { ...context(routine), ...connectedContext(selectRunConnections(rows, [])) };
+  return { ...context(routine), ...(await ownerConnectionContext(prisma, routine)) };
 }
 
 // Lists every file under each path as "path<TAB>size<TAB>mtime". A path that

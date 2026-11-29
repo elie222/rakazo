@@ -17,6 +17,7 @@ import {
 import {
   accountDeactivated,
   isUniqueViolation,
+  Prisma,
   SpaceDeletionInProgressError,
   spaceTakesWork,
 } from "@rakazo/db";
@@ -30,6 +31,7 @@ import {
   endRoutinePastItsEnd,
   runBeforeEnd,
 } from "../../routines/routine-end.js";
+import { routineWaitsForApp } from "../../routines/routine-reconnect.js";
 import { routineGroupThreadId } from "../../routines/routine-thread.js";
 import {
   nextRoutineWatchAt,
@@ -159,11 +161,11 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     await endRoutinePastItsEnd(deps, routine, scheduledAt);
     return;
   }
-  if (await accountDeactivated(deps.prisma, routine.userId)) {
-    // A deactivated owner's routine skips this occurrence without running. A recurring or
-    // watching one keeps its schedule, so it runs again once the owner is back; a one-time
-    // one is spent. A watch that no longer parses keeps the default interval, so the normal
-    // path reports it once the owner is back.
+  // A deactivated owner's routine, or one on hold for an app sign-in, skips this occurrence
+  // without running. A recurring or watching one keeps its schedule, so it runs again once
+  // the owner or the app is back; a one-time one is spent. A watch that no longer parses
+  // keeps the default interval, so the normal path reports it once the owner is back.
+  const skipOccurrence = async () => {
     const nextRunAt =
       routine.watch == null
         ? nextScheduledRunAt(routine, scheduledAt)
@@ -177,6 +179,12 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     });
     if (skipped.count && nextRunAt)
       await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
+  };
+  if (
+    (await accountDeactivated(deps.prisma, routine.userId)) ||
+    (await routineWaitsForApp(deps, routine))
+  ) {
+    await skipOccurrence();
     return;
   }
   const bot = await deps.prisma.bot.findUnique({
@@ -231,6 +239,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         nextRunAt: scheduledAt,
         endsAt: routine.endsAt,
         bot: { archivedAt: null },
+        reconnectApp: { equals: Prisma.DbNull },
       },
       data: {
         lastRunAt: new Date(),
@@ -239,7 +248,12 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         ...(watchTick?.run ? { watchState: watchTick.state } : {}),
       },
     });
-    if (updated.count !== 1) return null;
+    if (updated.count !== 1) {
+      const held = await tx.routine.count({
+        where: { id: routine.id, reconnectApp: { not: Prisma.DbNull } },
+      });
+      return held ? ("held" as const) : null;
+    }
     if (
       watchTick?.run &&
       watchTick.state.mcp &&
@@ -326,6 +340,10 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     return { ...run, coalesced: false };
   });
   if (!claimed) return;
+  if (claimed === "held") {
+    await skipOccurrence();
+    return;
+  }
   if (claimed === "skipped") {
     if (nextRunAt) await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
     else if (routine.endsAt) {
@@ -415,12 +433,13 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
       crons: true,
       nextRunAt: true,
       userId: true,
+      reconnectApp: true,
       bot: { select: { archivedAt: true } },
       space: { select: { deletingAt: true } },
     },
   });
-  // As in wakeRoutine: a Space being deleted runs nothing.
-  if (routine?.space?.deletingAt) return;
+  // As in wakeRoutine: a Space being deleted runs nothing, and one on hold for an app waits.
+  if (routine?.space?.deletingAt || routine?.reconnectApp != null) return;
   const laterRun = await deps.prisma.run.findFirst({
     where: { routineId: failed.routineId, createdAt: { gt: failed.createdAt } },
     select: { id: true },
@@ -453,7 +472,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
     await notifyAbandonedRetry();
     return;
   }
-  let retry: { id: string; taskId: string } | null;
+  let retry: { id: string; taskId: string } | "held" | null;
   try {
     retry = await deps.prisma.$transaction(async (tx) => {
       if (!(await spaceTakesWork(tx, failed.spaceId))) throw new SpaceDeletionInProgressError();
@@ -466,10 +485,16 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           active: routine.active,
           ...(!routine.active ? { crons: { equals: routine.crons } } : {}),
           bot: { archivedAt: null },
+          reconnectApp: { equals: Prisma.DbNull },
         },
         data: { active: routine.active },
       });
-      if (claimed.count !== 1) return null;
+      if (claimed.count !== 1) {
+        const held = await tx.routine.count({
+          where: { id: failed.routineId!, reconnectApp: { not: Prisma.DbNull } },
+        });
+        return held ? ("held" as const) : null;
+      }
       const laterRun = await tx.run.findFirst({
         where: { routineId: failed.routineId!, createdAt: { gt: failed.createdAt } },
         select: { id: true },
@@ -530,6 +555,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
     if (error instanceof SpaceDeletionInProgressError) return;
     throw error;
   }
+  if (retry === "held") return;
   if (!retry) {
     const laterRun = await deps.prisma.run.findFirst({
       where: { routineId: failed.routineId, createdAt: { gt: failed.createdAt } },

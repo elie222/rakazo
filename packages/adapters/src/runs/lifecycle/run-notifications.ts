@@ -60,7 +60,7 @@ async function runNotice(
 }
 
 export async function notifyRun(
-  deps: ExecutorDeps,
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
   run: {
     spaceId: string;
     userId: string;

@@ -1894,6 +1894,9 @@ model Routine {
   accountFailures Int      @default(0)
   /// When failing runs last paused it; only runs after this count toward the next pause.
   failurePausedAt DateTime?
+  /// The app whose expired sign-in holds its scheduled runs, and since when. A database trigger
+  /// clears it when the prompt, watch or owner changes, or the routine is switched back on.
+  reconnectApp   Json?
   resumeOnRestore Boolean  @default(false)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -2064,6 +2067,8 @@ model Connection {
   status         String
   secretId       String?
   providerRef    String?
+  /// When it first connected; set by a database trigger and never cleared.
+  signedInAt     DateTime?
   metadata       Json          @default("{}")
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt

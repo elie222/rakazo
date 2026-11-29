@@ -572,6 +572,28 @@ export class ComposioConnector implements ComposioProvider {
     return this.accountIds(composioOwner(context), [], ["ACTIVE"], { signal: context.signal });
   }
 
+  /** As a run's session decides: a personal app whose every concrete pinned account is inactive. */
+  async needsReconnect(context: AdapterContext, externalId: string): Promise<boolean> {
+    const key = composioSlugKey(externalId);
+    const pinned = (context.connectedConnections ?? []).flatMap((connection) => {
+      const ref = connection.providerRef?.trim();
+      return connection.connectorId === "composio" &&
+        !connection.organizationId &&
+        composioSlugKey(connection.externalId) === key &&
+        ref &&
+        composioSlugKey(ref) !== key
+        ? [ref]
+        : [];
+    });
+    if (pinned.length === 0) return false;
+    const active = new Set(
+      await this.accountIds(composioOwner(context), [externalId], ["ACTIVE"], {
+        signal: context.signal,
+      }),
+    );
+    return !pinned.some((ref) => active.has(ref));
+  }
+
   async listReconnectRefs(context: AdapterContext): Promise<string[]> {
     return this.accountIds(composioOwner(context), [], RECONNECT_STATUSES, {
       signal: context.signal,
@@ -671,6 +693,7 @@ export class ComposioConnector implements ComposioProvider {
         yield {
           type: "error",
           message: `The ${stale} connection is no longer active. Ask the user to reconnect ${stale}.`,
+          reconnect: stale.toLowerCase(),
         };
         return;
       }

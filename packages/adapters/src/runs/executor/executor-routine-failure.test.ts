@@ -7,7 +7,7 @@ import {
   TransientModelError,
 } from "@rakazo/adapter-kit";
 import type * as DbModule from "@rakazo/db";
-import { countUnreadInboxChats } from "@rakazo/db";
+import { countUnreadInboxChats, Prisma } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
@@ -693,6 +693,8 @@ interface RetryScenario {
   archivedBeforeCreate?: boolean;
   invalidDestination?: boolean;
   retryStartedBeforeCleanup?: boolean;
+  held?: boolean;
+  heldBeforeCreate?: boolean;
 }
 
 function retryHarness(scenario: RetryScenario = {}) {
@@ -721,8 +723,12 @@ function retryHarness(scenario: RetryScenario = {}) {
     space: { findUnique: vi.fn(async () => null) },
     routine: {
       updateMany: vi.fn(async () => ({
-        count: scenario.pausedBeforeCreate || scenario.archivedBeforeCreate ? 0 : 1,
+        count:
+          scenario.pausedBeforeCreate || scenario.archivedBeforeCreate || scenario.heldBeforeCreate
+            ? 0
+            : 1,
       })),
+      count: vi.fn(async () => (scenario.heldBeforeCreate ? 1 : 0)),
     },
     thread: {
       findFirst: vi.fn(async () => (scenario.invalidDestination ? null : { id: "thread-1" })),
@@ -778,6 +784,7 @@ function retryHarness(scenario: RetryScenario = {}) {
                 scenario.nextRunAt === undefined
                   ? new Date(NOW.getTime() + 24 * 60 * MINUTE)
                   : scenario.nextRunAt,
+              reconnectApp: scenario.held ? { connectorId: "fake", provider: "gmail" } : null,
               bot: { archivedAt: scenario.archived ? failedAt : null },
             },
       ),
@@ -813,6 +820,7 @@ describe("running a routine retry", () => {
           userId: "user-1",
           crons: ["0 9 * * *"],
           nextRunAt: null,
+          reconnectApp: null,
           bot: { archivedAt: null },
         });
         prisma.routine.findUnique.mockRejectedValueOnce(error);
@@ -856,6 +864,21 @@ describe("running a routine retry", () => {
       );
     },
   );
+
+  it("quietly starts no retry when the hold begins before its claim", async () => {
+    const { executor, tx, enqueue, send } = retryHarness({ heldBeforeCreate: true });
+    await executor.retryRoutineRun("run-1");
+    expect(tx.run.create).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("starts no retry while the routine is on hold for an app", async () => {
+    const { executor, prisma, tx } = retryHarness({ held: true });
+    await executor.retryRoutineRun("run-1");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.run.create).not.toHaveBeenCalled();
+  });
 
   it("respects the routine's notification preference when a paused retry is abandoned", async () => {
     const { executor, send } = retryHarness({ active: false, routineNotify: false });
@@ -906,7 +929,13 @@ describe("running a routine retry", () => {
       await executor.retryRoutineRun("run-1");
 
       expect(tx.routine.updateMany).toHaveBeenCalledWith({
-        where: { id: "routine-1", userId: "user-1", active: true, bot: { archivedAt: null } },
+        where: {
+          id: "routine-1",
+          userId: "user-1",
+          active: true,
+          bot: { archivedAt: null },
+          reconnectApp: { equals: Prisma.DbNull },
+        },
         data: { active: true },
       });
       expect(tx.task.create).not.toHaveBeenCalled();
@@ -1033,6 +1062,7 @@ describe("running a routine retry", () => {
         active: false,
         crons: { equals: ["@once"] },
         bot: { archivedAt: null },
+        reconnectApp: { equals: Prisma.DbNull },
       },
       data: { active: false },
     });
