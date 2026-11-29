@@ -5,6 +5,11 @@ import { threadTarget } from "./thread-store.ts";
 /** Where downloaded pictures are kept so an `image` can show them; emptied at sign-out. */
 const PICTURES = "app:/cache/artifacts";
 /**
+ * Where a file is kept to be saved or shared, one folder per artifact so the copy keeps the
+ * file's own name, which the save panel suggests and the share sheet passes on; emptied at sign-out.
+ */
+const FILES = "app:/cache/files";
+/**
  * A native request holds 4 MiB, and a file travels as base64 inside the call's JSON, which is a
  * third larger than the file.
  */
@@ -97,23 +102,69 @@ export async function keepPictures(
   return { count: kept.size };
 }
 
+/** Removes what a folder holds, and what the folders in it hold: `rm` takes one file or an empty folder. */
+async function emptyFolder(storage: Storage, folder: string): Promise<void> {
+  await storage.fs.mkdir(folder);
+  const removed = await Promise.allSettled(
+    (await storage.fs.readdir(folder)).map(async (name) => {
+      const path = `${folder}/${name}`;
+      if ((await storage.fs.stat(path)).isDirectory) await emptyFolder(storage, path);
+      await storage.fs.rm(path);
+    }),
+  );
+  for (const result of removed) {
+    if (result.status === "rejected") throw result.reason;
+  }
+}
+
 export async function forgetPictures(storage: Storage): Promise<void> {
   cacheGeneration += 1;
   kept.clear();
   await Promise.allSettled(writes);
   try {
-    await storage.fs.mkdir(PICTURES);
-    const files = await storage.fs.readdir(PICTURES);
-    const removed = await Promise.allSettled(
-      files.map((file) => storage.fs.rm(`${PICTURES}/${file}`)),
-    );
-    for (const result of removed) {
-      if (result.status === "rejected") throw result.reason;
-    }
+    await emptyFolder(storage, PICTURES);
+    await emptyFolder(storage, FILES);
   } catch (error) {
     rethrowBake(error);
-    console.warn("Could not clear cached pictures.", error);
+    console.warn("Could not clear cached pictures and files.", error);
   }
+}
+
+/** A file's name as a path segment: no folders, and never hidden or empty. */
+function fileName(name: string): string {
+  const plain = name
+    .replace(/[/\\:]/g, "-")
+    .replace(/^\.+/, "")
+    .trim();
+  return plain || "File";
+}
+
+/** Brings a chat's file onto this device and answers where it is, to save or share. */
+export async function keepFile(
+  store: Store,
+  storage: Storage,
+  kind: string,
+  id: string,
+  artifactId: string,
+  name: string,
+): Promise<string> {
+  const folder = `${FILES}/${artifactId}`;
+  const path = `${folder}/${fileName(name)}`;
+  try {
+    await storage.fs.stat(path);
+    return path;
+  } catch (error) {
+    rethrowBake(error);
+  }
+  const artifact = await rpc(
+    store,
+    "artifacts/get",
+    { ...threadTarget(kind, id), artifactId },
+    { timeout: TRANSFER_TIMEOUT_MS },
+  );
+  await storage.fs.mkdir(folder);
+  await storage.fs.atomicWriteFile(path, toBytes(artifact.contentBase64));
+  return path;
 }
 
 type PickedFile = { path: string; name: string; type: string };

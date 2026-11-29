@@ -16,6 +16,8 @@ import { threadOverlay, threadSources } from "./thread/thread.ts";
 export const grants = [
   "fs.read app:/cache/artifacts",
   "fs.write app:/cache/artifacts",
+  "fs.read app:/cache/files",
+  "fs.write app:/cache/files",
   "fs.read app:/tmp/picked",
   "device.window-management",
   "net.fetch https:",

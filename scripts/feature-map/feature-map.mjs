@@ -225,9 +225,8 @@ export const areas = [
         name: "Pictures and files in the transcript",
         web: ["/app/:botId", "pages/shell/chat/image-gallery.tsx"],
         mobile: ["thread", "image"],
-        exact: ["route:chat"],
-        status: "partial",
-        gap: "Shown in place. Cannot open a picture full size or open or save a file.",
+        exact: ["route:chat", "src/thread/attachments.contract"],
+        status: "done",
       },
       {
         id: "rich-cards",
