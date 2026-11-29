@@ -70,6 +70,7 @@ Contract rules that cost time:
 - Colours are tokens from `app.forma`, or platform roles. A literal colour is warned.
 - A `:hover` or `:active` row takes a literal value, not a computed one.
 - Padding on a box that shrinks to its text mis-measures on iOS at non-default text sizes. Put the inset on the text as `margin`.
+- A native launch draws each resource's kept answer in its first frame, then asks every source again once the data module loads, so `pending` turns true for a moment. Gate a loading view on the placeholder (`pending(session) and not session.signedIn`), never on `pending` alone, or the saved screen is torn down and rebuilt. Keep the network out of the sources the first screen waits on: `session` answers from the kept token, and `checkSession` asks the server afterwards.
 - A task whose action refreshes what its own gate or key reads is refused (`analyze-change-cycle`). To fetch what a resource lists and then show it, chain resources one way: the list, the fetch that takes the list, and the view that takes the fetch's count.
 - A row of a virtualized list must not search another list (`lower-row-lookup`): join in the data module and give the row the field.
 - A `table` has no `border-collapse`: use `border-spacing=0` and a border on each cell.

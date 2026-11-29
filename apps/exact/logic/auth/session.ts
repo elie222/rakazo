@@ -78,20 +78,26 @@ async function signInWith(
 
 export const sessionSources: Pick<
   Sources,
-  "session" | "signInOptions" | "signIn" | "signInDemo" | "signOut"
+  "session" | "checkSession" | "signInOptions" | "signIn" | "signInDemo" | "signOut"
 > = {
-  // A kept token is trusted until the server refuses it, so the app opens signed in while offline.
-  session: async (_args, store, storage) => {
-    if (!store.get(KEPT.token)) return signedOut(store);
+  // A kept token is trusted until the server refuses it, so the app opens signed in, with the
+  // saved chat list, without waiting for the network. `checkSession` asks the server afterwards.
+  session: (_args, store) =>
+    store.get(KEPT.token)
+      ? { signedIn: true, server: serverBase(store), ...keptProfile(store) }
+      : signedOut(store),
+
+  checkSession: async (_args, store, storage) => {
+    if (!store.get(KEPT.token)) return { changed: false };
+    const kept = keptProfile(store);
     try {
       const { name, email } = await readProfile(store);
-      return { signedIn: true, server: serverBase(store), name, email };
+      return { changed: name !== kept.name || email !== kept.email };
     } catch (error) {
       rethrowBake(error);
-      if (!isUnauthorized(error))
-        return { signedIn: true, server: serverBase(store), ...keptProfile(store) };
+      if (!isUnauthorized(error)) return { changed: false };
       await forgetSession(store, storage);
-      return signedOut(store);
+      return { changed: true };
     }
   },
 
