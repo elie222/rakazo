@@ -49,17 +49,17 @@ async function readSnapshot(
   thread.seq += 1;
 }
 
-const rereads = new Map<OpenThread, Promise<void>>();
+const snapshotReads = new Map<OpenThread, Promise<void>>();
 
-/** Reads a stale snapshot again, once for everything that asks while it is being read. */
+/** Share the snapshot read between the transcript, stream, and picture loader. */
 async function fresh(store: Store, kind: string, id: string, thread: OpenThread): Promise<void> {
-  if (!thread.snapshot || !thread.stale) return;
-  let reread = rereads.get(thread);
-  if (!reread) {
-    reread = readSnapshot(store, kind, id, thread).finally(() => rereads.delete(thread));
-    rereads.set(thread, reread);
+  if (thread.snapshot && !thread.stale) return;
+  let pending = snapshotReads.get(thread);
+  if (!pending) {
+    pending = readSnapshot(store, kind, id, thread).finally(() => snapshotReads.delete(thread));
+    snapshotReads.set(thread, pending);
   }
-  await reread;
+  await pending;
 }
 
 const live = (thread: OpenThread) => ({
@@ -82,9 +82,9 @@ export const threadSources: Pick<
   | "missingPictures"
   | "keptPictures"
 > = {
-  // Asked again whenever the stream reports a change. It reads the server only after a lifecycle
-  // event or a gap: every other answer is the snapshot the stream source read, as events patched it.
-  thread: async ([kind, id, utcOffset, _picturesKept], store) => {
+  // After the first snapshot, only a lifecycle event or a gap needs another read. Other events
+  // patch the cached snapshot in place.
+  thread: async ([kind, id, utcOffset], store) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
     return threadView(thread, utcOffset, viewer());
@@ -95,7 +95,7 @@ export const threadSources: Pick<
   threadLive: async ([kind, id, _attempt], store) => {
     const thread = openThread(kind, id);
     if (!thread.snapshot) {
-      await readSnapshot(store, kind, id, thread);
+      await fresh(store, kind, id, thread);
       thread.endStatus = READY_TO_OPEN;
       return live(thread);
     }
