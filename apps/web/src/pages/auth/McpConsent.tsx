@@ -1,4 +1,5 @@
 import { Trans } from "@lingui/react/macro";
+import { mcpClientLabel } from "@rakazo/contracts/mcp-paths";
 import { Button } from "@rakazo/ui-web";
 import { useSearchParams } from "react-router-dom";
 import { useSave } from "../../lib/query/query";
@@ -6,8 +7,7 @@ import { AuthFrame } from "./Auth";
 
 export default function McpConsentPage({ email }: { email: string }) {
   const [params] = useSearchParams();
-  const redirect = URL.parse(params.get("redirect_uri") ?? "");
-  const client = redirect?.hostname || redirect?.protocol.slice(0, -1);
+  const client = mcpClientLabel(params.get("redirect_uri"));
   const signed = Boolean(params.get("sig") && client);
   const save = useSave({
     closesScreen: true,

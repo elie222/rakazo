@@ -13,8 +13,11 @@ import {
   signup,
 } from "../helpers/helpers";
 
-async function mcpClientConsentUrl(page: Page, issuer: string) {
-  const redirectUri = "https://client.example.test/callback";
+async function mcpClientConsentUrl(
+  page: Page,
+  issuer: string,
+  redirectUri = "https://client.example.test/callback",
+) {
   await page.route(`${redirectUri}**`, (route) => route.fulfill({ body: "Returned to client" }));
   const registration = await page.request.post("/api/auth/oauth2/register", {
     data: { redirect_uris: [redirectUri], token_endpoint_auth_method: "none" },
@@ -46,18 +49,19 @@ test("shows the account and permissions before an MCP client gets access", async
   const email = `mcp-consent-${Date.now()}@example.test`;
   const password = "password12";
   const issuer = new URL(testInfo.project.use.baseURL!).origin;
-  const consent = await mcpClientConsentUrl(page, issuer);
+  const callbackOrigin = "http://127.0.0.1:45451";
+  const consent = await mcpClientConsentUrl(page, issuer, `${callbackOrigin}/callback`);
 
   await signup(page, email, password, "MCP Tester");
   await page.goto(consent);
   await expect(page.getByRole("heading", { name: "Connect an MCP client" })).toBeVisible();
-  await expect(page.getByText("client.example.test", { exact: false })).toBeVisible();
+  await expect(page.getByText("127.0.0.1:45451", { exact: false })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "mcp-client-consent");
   await page.getByRole("button", { name: "Deny" }).click();
   await page.waitForURL(
     (url) =>
-      url.origin === "https://client.example.test" &&
+      url.origin === callbackOrigin &&
       url.searchParams.get("error") === "access_denied" &&
       url.searchParams.get("state") === "test-state",
   );

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { createApp } from "@rakazo/api/app";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
 
@@ -276,6 +276,21 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
       }),
     });
     expect(refresh.status).toBe(400);
+  });
+
+  it("limits signed-in MCP requests per account and client", async () => {
+    const { authorize } = await connectMcpClient();
+    const { access_token: token } = await authorize();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      const first = await Promise.all(Array.from({ length: 60 }, () => mcp(token)));
+      expect(first.every((response) => response.status === 200)).toBe(true);
+      const limited = await mcp(token);
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("refuses a revoked key", async () => {

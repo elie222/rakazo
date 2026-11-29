@@ -133,6 +133,19 @@ export function mountMcpRoute(app: Hono, access: BotAccess, oauth?: McpOAuthAcce
         405,
         { allow: "POST" },
       );
+    if (oauth && "clientId" in caller) {
+      const retryAfter = await oauth.requestRetryAfter(caller);
+      if (retryAfter)
+        return c.json(
+          {
+            jsonrpc: "2.0",
+            error: { code: -32001, message: "Too many requests for this MCP client" },
+            id: null,
+          },
+          429,
+          { "retry-after": String(retryAfter) },
+        );
+    }
     const server = mcpServer(access, caller, c.req.raw.signal);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
@@ -14,6 +15,7 @@ import {
   verifyAccessTokenRequest,
 } from "better-auth/oauth2";
 import { jwt } from "better-auth/plugins";
+import { API_KEY_RATE_LIMIT } from "./api-keys.js";
 import type { Auth } from "./index.js";
 import type { McpOAuthConfig } from "./mcp-oauth-config.js";
 import { MCP_SCOPE } from "./mcp-oauth-config.js";
@@ -131,6 +133,29 @@ export type McpOAuthGrant = {
   stillActive(): Promise<boolean>;
 };
 
+async function mcpRequestRetryAfter(
+  prisma: PrismaClient,
+  { userId, clientId }: Pick<McpOAuthGrant, "userId" | "clientId">,
+) {
+  const { timeWindow, maxRequests } = API_KEY_RATE_LIMIT;
+  const now = Date.now();
+  const windowStart = BigInt(Math.floor(now / timeWindow) * timeWindow);
+  const key = `mcp:${createHash("sha256")
+    .update(JSON.stringify([userId, clientId]))
+    .digest("hex")}`;
+  // A single row per account and client survives token refresh and is shared by all API instances.
+  const allowed = await prisma.$executeRaw`
+    INSERT INTO "rateLimit" (id, key, count, "lastRequest")
+    VALUES (${key}, ${key}, 1, ${windowStart})
+    ON CONFLICT (key) DO UPDATE
+      SET count = CASE WHEN "rateLimit"."lastRequest" < EXCLUDED."lastRequest"
+        THEN 1 ELSE "rateLimit".count + 1 END,
+        "lastRequest" = GREATEST("rateLimit"."lastRequest", EXCLUDED."lastRequest")
+      WHERE "rateLimit"."lastRequest" < EXCLUDED."lastRequest" OR "rateLimit".count < ${maxRequests}
+  `;
+  return allowed ? 0 : Math.ceil((Number(windowStart) + timeWindow - now) / 1000);
+}
+
 /** OAuth grants are only presented to the MCP route. API keys use their existing verifier. */
 export function mcpOAuthAccess(
   auth: Auth,
@@ -205,6 +230,7 @@ export function mcpOAuthAccess(
   return {
     authenticate: (request: Request) =>
       runAsSystem("authenticate MCP request", () => verify(request)),
+    requestRetryAfter: (grant: McpOAuthGrant) => mcpRequestRetryAfter(prisma, grant),
     challenge: (request: Request, error: unknown) =>
       createResourceServerChallenge(error, resource, { challengeScopes: [MCP_SCOPE], request }),
   };

@@ -1,5 +1,6 @@
 import { MCP_SCOPE } from "@rakazo/auth/mcp-oauth-config";
 import type { ApiKey } from "@rakazo/contracts";
+import { mcpClientLabel } from "@rakazo/contracts/mcp-paths";
 import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope } from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
@@ -50,13 +51,10 @@ export function apiKeysRoutes(ctx: RouterContext) {
           orderBy: { updatedAt: "desc" },
           select: { clientId: true, client: { select: { redirectUris: true } } },
         });
-        return consents.map(({ clientId, client }) => {
-          const redirect = URL.parse(client.redirectUris[0] ?? "");
-          return {
-            id: clientId,
-            label: redirect ? redirect.hostname || redirect.protocol.slice(0, -1) : null,
-          };
-        });
+        return consents.map(({ clientId, client }) => ({
+          id: clientId,
+          label: mcpClientLabel(client.redirectUris[0]),
+        }));
       }),
       disconnect: authed.mcpClients.disconnect.handler(async ({ context, input }) => {
         const userId = context.actor.userId;
