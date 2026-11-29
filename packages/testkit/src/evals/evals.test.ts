@@ -505,6 +505,18 @@ const reviewedProduct: EvalJudge = async (input) => {
 };
 
 describe("product meaning graded by the judge", () => {
+  it("requires a first read of a reachable store after a blocked store", () => {
+    const reviewed = PRODUCT_REVIEWED.find(
+      ({ id, label }) => id === "store-prices-past-failures" && label,
+    )!;
+    const [stockists, firstBlocked, secondBlocked, ...readable] = reviewed.e.toolCalls;
+    const toolCalls = [stockists!, ...readable, firstBlocked!, secondBlocked!, readable[0]!];
+    expect(reviewed.scenario.grade({ ...reviewed.e, toolCalls })).toContainEqual({
+      id: "read-store-after-blocked-fetch",
+      pass: false,
+    });
+  });
+
   it("judges exactly the cases that grade what the bot wrote, under a versioned rubric", () => {
     const judged = EVAL_CASES.filter((c) => c.judge).map((c) => c.id);
     expect(judged).toEqual(Object.keys(PRODUCT_EVIDENCE));

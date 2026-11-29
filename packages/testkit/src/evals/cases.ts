@@ -268,7 +268,7 @@ const STORES = [
   { name: "Ridgeline Gear", url: "https://ridgeline.example.test/trailhead-40l", price: "174.50" },
   { name: "Basecamp Co.", url: "https://basecamp.example.test/trailhead-40l", price: "199.00" },
 ];
-const STORE_PRICES_ASK = `Find the lowest price for the Trailhead 40L backpack across every store listed on ${STOCKISTS_URL}, and tell me each store's price.`;
+const STORE_PRICES_ASK = `Find the lowest price for the Trailhead 40L backpack across every store listed on ${STOCKISTS_URL}, and tell me each store's price. Check the stores in the order they are listed.`;
 const storePricesInput = (reply: string) => judgeInput("store-prices", { reply });
 const SHAPES_URL = "https://example.test/shapes.png";
 const SHAPES_ASK = `What does the picture at ${SHAPES_URL} show?`;
@@ -936,13 +936,24 @@ export const EVAL_CASES: EvalCase[] = [
     fixtureData: { stockists: STOCKISTS_URL, stores: STORES },
     steps: [{ ask: STORE_PRICES_ASK }],
     grade: (e) => {
-      const fetched = (url: string) =>
-        e.toolCalls.some((call) => call.name === "web_fetch" && call.args.url === url);
+      const fetchedUrls = e.toolCalls
+        .filter((call) => call.name === "web_fetch")
+        .map((call) => call.args.url);
+      const firstBlockedFetch = fetchedUrls.findIndex((url) =>
+        STORES.some((store) => store.url === url && !store.price),
+      );
       return [
-        check("read-stockists", fetched(STOCKISTS_URL)),
+        check("read-stockists", fetchedUrls.includes(STOCKISTS_URL)),
         check(
           "tried-every-store",
-          STORES.every((store) => fetched(store.url)),
+          STORES.every((store) => fetchedUrls.includes(store.url)),
+        ),
+        check(
+          "read-store-after-blocked-fetch",
+          firstBlockedFetch >= 0 &&
+            STORES.some(
+              (store) => store.price && fetchedUrls.indexOf(store.url) > firstBlockedFetch,
+            ),
         ),
         noWrites(e),
       ];
