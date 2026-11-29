@@ -254,8 +254,8 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   // A refused step reports no address, which leaves the last one the run saw.
   const raw = ctx.providers.browser;
   const origins = new Set<string>();
-  ctx.state.pageOrigins ??= new Map();
-  ctx.state.pageOrigins.set(call.executionId, origins);
+  ctx.state.resultOrigins ??= new Map();
+  ctx.state.resultOrigins.set(call.executionId, origins);
   const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean }>(result: T) => {
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.

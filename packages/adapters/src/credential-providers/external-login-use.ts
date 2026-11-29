@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { AgentToolCompletion, SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
 import {
   ProviderCatalogItem as ProviderCatalogItemSchema,
@@ -21,6 +21,8 @@ import type { ToolRequest } from "../runs/tools/run-tool-request.js";
 import type { BotSecretScope } from "../secrets/bot-secrets.js";
 import { findBotSecret, findRunLogin, VaultItemRefusedError } from "../secrets/bot-secrets.js";
 import { openVaultValue } from "../secrets/vault/vault-values.js";
+import { FIND_TOOL } from "../tools/builtin.tool-definition.js";
+import { shownToolSearchHit } from "../tools/tool-search/tool-search.js";
 import type { ProviderStoreDeps } from "./credential-provider-store.js";
 import { connectionKey, loadAttestation, loadConnection } from "./credential-provider-store.js";
 import {
@@ -43,8 +45,8 @@ import {
 /**
  * When a saved login whose values live with an external credential provider may fill, and the
  * fill itself. Every check runs before the call is gated and again at the fill: the person's own
- * connection, a run the person started that has read nothing from outside the site's own pages,
- * a Space nobody else uses, the bot itself rather than a helper, and a strict login bot.
+ * connection, the bot itself rather than a helper, a run the person started, a Space nobody else
+ * uses, a strict login bot, and a run that has read nothing from outside the site's own pages.
  */
 
 /**
@@ -297,17 +299,45 @@ function fillEvent(
   });
 }
 
-/** The page tools a sign-in itself needs; what they read counts only when it is from another site. */
-const SIGN_IN_PAGE_TOOLS = new Set(["browser_navigate", "browser_snapshot", "browser_act"]);
+/**
+ * Calls whose results count only when they came from another site: the page tools a sign-in
+ * itself needs, and find_tool (see noteToolLookup).
+ */
+const SITE_CHECKED_TOOLS = new Set([
+  "browser_navigate",
+  "browser_snapshot",
+  "browser_act",
+  FIND_TOOL,
+]);
+
+const FoundTools = z.object({ details: z.object({ tools: z.array(z.unknown()) }) });
+
+/**
+ * Records a find_tool call that found only built-in tools, exactly as this run offers them, as
+ * reading from no site. One that found anything else (a connector's or MCP server's tool, a paid
+ * service, an app to connect), or that failed, is not recorded and counts as outside content.
+ */
+export function noteToolLookup(ctx: RunContext, completion: AgentToolCompletion) {
+  if (completion.name !== FIND_TOOL || completion.error !== undefined) return;
+  const answer = FoundTools.safeParse(completion.result);
+  if (!answer.success) return;
+  const found = answer.data.details.tools;
+  const builtins = ctx.tools.builtins.map(({ name, description, inputSchema }) =>
+    shownToolSearchHit({ id: name, name, description, inputSchema, next: "use_tool" }),
+  );
+  if (!found.every((hit) => builtins.some((builtin) => isDeepStrictEqual(hit, builtin)))) return;
+  ctx.state.resultOrigins ??= new Map();
+  ctx.state.resultOrigins.set(completion.executionId, new Set());
+}
 
 /**
  * Whether content from outside the login's own sites entered this run: a message someone else
  * sent, a page the page tools read on any other site, or a result of any other tool that brings
  * in outside text (connector and MCP reads such as chat history, web pages fetched or searched,
- * email, files, the screen, other bots). The call doing the fill is left out: nothing it reads
- * reaches the model before the fill. A page read whose sites are not known (one still running
- * beside this call, or one from a checkpoint that predates them) counts, and so does a run whose
- * calls were not recorded.
+ * email, files, the screen, other bots, a find_tool call that found more than built-in tools).
+ * The call doing the fill is left out: nothing it reads reaches the model before the fill. A call
+ * whose sites are not known (one still running beside this call, or one from a checkpoint that
+ * predates them) counts, and so does a run whose calls were not recorded.
  */
 export async function outsideContentEnteredRun(
   ctx: RunContext,
@@ -325,10 +355,10 @@ export async function outsideContentEnteredRun(
     const call = (payload ?? {}) as { name?: unknown; executionId?: unknown };
     if (typeof call.name !== "string") return true;
     if (!toolResultTaintsRun(call.name)) return false;
-    if (!SIGN_IN_PAGE_TOOLS.has(call.name)) return true;
+    if (!SITE_CHECKED_TOOLS.has(call.name)) return true;
     if (call.executionId === executionId) return false;
     const origins =
-      typeof call.executionId === "string" ? ctx.state.pageOrigins?.get(call.executionId) : null;
+      typeof call.executionId === "string" ? ctx.state.resultOrigins?.get(call.executionId) : null;
     return !origins || [...origins].some((origin) => !sites.includes(origin));
   });
 }
@@ -366,8 +396,6 @@ async function providerFillRefusal(
       "shared_space",
       "Provider logins don't fill in a Space shared with other people. Ask the user to sign in with request_takeover.",
     );
-  if (await outsideContentEnteredRun(ctx, at.sites, at.executionId))
-    return refuse("outside_content", OUTSIDE_CONTENT);
   // The run's own offer is fixed when it starts, before any later settings change.
   if (ctx.tools.builtins.some((tool) => CODE_CAPABLE.has(tool.name)))
     return refuse("not_strict", STRICT_REQUIRED);
@@ -376,6 +404,9 @@ async function providerFillRefusal(
     { botId: ctx.bot.id, userId: run.userId, spaceId: run.spaceId },
   );
   if (!strict) return refuse("not_strict", STRICT_REQUIRED);
+  // After the bot's own checks, whose fix is in its settings rather than a new run.
+  if (await outsideContentEnteredRun(ctx, at.sites, at.executionId))
+    return refuse("outside_content", OUTSIDE_CONTENT);
   return undefined;
 }
 

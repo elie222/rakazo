@@ -82,11 +82,15 @@ Before the call is gated and again at the fill, all of these must hold:
    no page the page tools read on another site, and no result of a tool that reads outside text
    (a connector or MCP read such as chat history, a fetched or searched page, email, files, the
    screen, another bot). Pages the page tools read on the login's site or one of its other sites
-   don't count, since every sign-in reads the site it signs in to. Which sites each page read
-   came from is kept with the run's paused turn, so an approved call that resumes later still
-   knows them; a page read whose sites are not known counts as outside content. Once outside
-   content entered the run, its fills are refused and the bot is told to ask the user to sign in
-   with `request_takeover` or to send the request again in a new run.
+   don't count, since every sign-in reads the site it signs in to. Nor does a `find_tool` call
+   that found only built-in tools, exactly as the run offers them; one that found anything else
+   (a connector's or MCP server's tool, a paid service, an app to connect) does. Which sites each
+   page read came from, and which `find_tool` calls found only built-in tools, is kept with the
+   run's paused turn, so an approved call that resumes later still knows them; a call whose
+   results are not known counts as outside content. Once outside content entered the run, its
+   fills are refused and the bot is told to ask the user to sign in with `request_takeover` or
+   to send the request again in a new run. A bot that is not a strict login bot is told that
+   instead, since a new run would not help it.
 
 A provider login asks for no approval of its own: the call is gated like any other `browser_act`
 call. A call fills one provider login, and a call that signs in and also completes a purchase or

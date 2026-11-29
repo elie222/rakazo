@@ -186,9 +186,9 @@ it("reports a pinned turn whose pending tool is offline as unavailable, not inco
 
 it("keeps the sites each page tool call read across a pause", async () => {
   const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
-  paused.state.pageOrigins = new Map([["call-1", new Set(["https://site.example.test"])]]);
+  paused.state.resultOrigins = new Map([["call-1", new Set(["https://site.example.test"])]]);
   await saveTurnCheckpoint(paused, checkpoint("browser_act"));
   const resumed = fixture([tool("browser_act")]);
   expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
-  expect(resumed.state.pageOrigins).toEqual(paused.state.pageOrigins);
+  expect(resumed.state.resultOrigins).toEqual(paused.state.resultOrigins);
 });
