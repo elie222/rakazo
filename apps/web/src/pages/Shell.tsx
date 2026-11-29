@@ -25,7 +25,7 @@ import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-de
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
 import { queryClient, spaceQueries } from "../lib/query/query";
 import type { RpcClient } from "../lib/query/rpc";
-import { createSpaceRpc, selectedSpaceId } from "../lib/query/rpc";
+import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
@@ -598,10 +598,14 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   }
 
   async function createBot(input: CreateBotDialogInput, client: RpcClient) {
+    const { spaceId: targetSpaceId, ...createInput } = input;
+    const sameSpace = !targetSpaceId || targetSpaceId === shellSpaceId;
+    const target = sameSpace ? client : rpcForSpace(targetSpaceId);
     const isFirstBot = botsRef.current.length === 0;
-    const bot = await client.bots.create({ ...input, notifyOnFinish: true });
-    openCreatedBot(bot);
+    const bot = await target.bots.create({ ...createInput, notifyOnFinish: true });
     dialogs.setCreateBotOpen(false);
+    if (!sameSpace) return openSpaceChat(targetSpaceId, `/app/${bot.id}`);
+    openCreatedBot(bot);
     await composer.startFocusPrompt(bot.id, isFirstBot);
     await bestEffort("refresh bots after creating one", refreshBots());
   }
@@ -900,6 +904,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           closeMobileSidebar={() => setMobileSidebarOpen(false)}
           createBot={createBot}
           botAvatarSet={bootstrapMe?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+          spaces={spaces}
+          spaceId={shellSpaceId}
           discardChatAttachments={composer.discardThreadAttachments}
           clearOpenThread={thread.clearOpenThread}
           deleteRoutineDialogProps={deleteRoutineDialogProps}

@@ -15,6 +15,7 @@ import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
+import { MenuPicker } from "../components/ui/menu-picker";
 import { selectedSpaceId } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import type { InboxBotOutcome } from "../lib/inbox/create-inbox-bot";
@@ -22,7 +23,7 @@ import { askForModelBeforeFirstBot, createInboxBot } from "../lib/inbox/create-i
 import { openChatFromInbox } from "../lib/inbox/inbox-changes";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
-import { accountRpcQuery, useSave } from "../lib/query/query";
+import { accountRpcQuery, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
@@ -39,6 +40,9 @@ export default function NewBot() {
   const meRead = useScreenQuery(accountRpcQuery("me"));
   const currentSet = meRead.data ? resolveBotAvatarSet(meRead.data.botAvatarSet) : undefined;
   const avatarSet = currentSet ?? resolveBotAvatarSet(params.avatarSet);
+  const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
+  const spaces = spacesRead.data?.spaces ?? [];
+  const [spaceId, setSpaceId] = useState(() => params.spaceId ?? selectedSpaceId() ?? undefined);
   const [name, setName] = useState("");
   const [look, setLook] = useState(newBotLook);
   // Once the screen is gone, a creation still in flight must not open the chat.
@@ -51,7 +55,7 @@ export default function NewBot() {
   const identity = newBotPreviewIdentity(avatarSet, look);
   // The Space the bot is created in, kept from the Create tap so a later switch leaves it shown.
   const tappedIn = useRef<string | undefined>(undefined);
-  const createdIn = tappedIn.current ?? params.spaceId ?? selectedSpaceId() ?? undefined;
+  const createdIn = tappedIn.current ?? spaceId ?? selectedSpaceId() ?? undefined;
   const creation = useSave({
     // The bot's onboarding and focus prompt still reach its Space after another is selected.
     target: createdIn ? { scope: "space", spaceId: createdIn } : undefined,
@@ -150,6 +154,16 @@ export default function NewBot() {
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
           <BotAvatar color={look.color} identity={identity} avatarSet={avatarSet} size={96} />
         </View>
+        {spaces.length > 1 ? (
+          <View style={{ marginBottom: 20 }}>
+            <MenuPicker
+              label={t`Space`}
+              choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
+              value={spaceId ?? ""}
+              onChange={setSpaceId}
+            />
+          </View>
+        ) : null}
         <TextInput
           autoFocus
           accessibilityLabel={t`Name`}
