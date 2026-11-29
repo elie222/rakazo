@@ -190,7 +190,6 @@ export function homeStructuredData(input: HomeStructuredDataInput) {
       "@type": "Organization",
       "@id": ORGANIZATION_ID,
       name: SITE_NAME,
-      legalName: LEGAL_NAME,
       url: `${SITE_URL}/`,
       logo: `${SITE_URL}/brand/rakazo-mark.png`,
       email: "hello@rakazo.com",
