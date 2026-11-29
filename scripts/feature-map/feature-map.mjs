@@ -83,7 +83,7 @@ export const areas = [
     features: [
       {
         id: "chat-list",
-        name: "Chats of a Space, newest first, kept live",
+        name: "Chats of a Space, pinned then newest, kept live",
         web: ["/app"],
         mobile: ["index"],
         exact: ["route:inbox"],
