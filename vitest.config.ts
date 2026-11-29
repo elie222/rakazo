@@ -17,6 +17,7 @@ const include = [
   "apps/harmony/contract/**/*.test.ts",
   "apps/api/src/**/*.test.ts",
   "apps/worker/src/**/*.test.ts",
+  "apps/cli/src/**/*.test.ts",
 ];
 
 // Package scripts run from their own folder, so paths resolve from the repo root, not the cwd.
@@ -32,11 +33,12 @@ const processes: string[] = JSON.parse(
 // graph; the rest share one per worker, which skips re-importing the same modules for every file.
 // Spies, stubbed envs and globals, and fake timers are undone before each test (see `test` below
 // and pin-test-env.ts), so files that only use those share too.
-// Files that replace prototype methods keep a fresh graph as well. The model catalog is built
-// once per process from the model env vars, so files that stub them stay isolated too.
-// Database runs give every file its own database, so they never share.
+// Files that replace prototype methods or reference `@hono/node-server` directly keep a fresh
+// graph too. By default, starting a Hono listener replaces the global Request and Response.
+// The model catalog is built once per process from the model env vars, so files that stub them
+// stay isolated too. Database runs give every file its own database, so they never share.
 const mutatesSharedState =
-  /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|@vitest-environment|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)/;
+  /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|@vitest-environment|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
 // The harmony contract fixtures encode localized dates for the shipped Chinese locales, so
 // their expected values are generated in a fixed zone. Pinning it here keeps the committed
 // fixtures valid on every host and on CI, which runs in UTC.

@@ -10,6 +10,7 @@
     "voice_call",
     "call_request",
     "meta",
+    "feedback_receipt",
     "routine_event",
     "delivery",
     "progress",

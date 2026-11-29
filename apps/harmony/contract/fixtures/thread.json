@@ -1121,6 +1121,172 @@
       ]
     },
     {
+      "name": "a feedback receipt posts above the run's growing reply",
+      "initial": {
+        "threadId": "thread-1",
+        "botId": "bot-1",
+        "cursor": 0,
+        "olderCursor": null,
+        "messages": [],
+        "run": null,
+        "activeRuns": []
+      },
+      "events": [
+        {
+          "createdAt": "2026-11-21T12:00:00.000Z",
+          "botId": "bot-1",
+          "threadId": "thread-1",
+          "type": "thread.progress",
+          "seq": 1,
+          "runId": "run-1",
+          "payload": {
+            "delta": "Working…"
+          }
+        },
+        {
+          "createdAt": "2026-11-21T12:00:00.000Z",
+          "botId": "bot-1",
+          "threadId": "thread-1",
+          "type": "thread.message.created",
+          "seq": 2,
+          "runId": "run-1",
+          "id": "evt-2",
+          "payload": {
+            "messageId": "msg-r",
+            "seq": 8,
+            "role": "bot",
+            "blocks": [
+              {
+                "kind": "feedback_receipt",
+                "reportId": "rep-1",
+                "reportKind": "bug",
+                "description": "Broken"
+              }
+            ]
+          }
+        },
+        {
+          "createdAt": "2026-11-21T12:00:00.000Z",
+          "botId": "bot-1",
+          "threadId": "thread-1",
+          "type": "thread.progress",
+          "seq": 3,
+          "runId": "run-1",
+          "payload": {
+            "delta": " done."
+          }
+        }
+      ],
+      "expected": [
+        {
+          "threadId": "thread-1",
+          "botId": "bot-1",
+          "cursor": 1,
+          "olderCursor": null,
+          "messages": [
+            {
+              "id": "progress:run-1",
+              "threadId": "thread-1",
+              "role": "bot",
+              "blocks": [
+                {
+                  "kind": "progress",
+                  "text": "Working…"
+                }
+              ],
+              "botId": "bot-1",
+              "runId": "run-1",
+              "createdAt": "2026-11-21T12:00:00.000Z"
+            }
+          ],
+          "run": null,
+          "activeRuns": []
+        },
+        {
+          "threadId": "thread-1",
+          "botId": "bot-1",
+          "cursor": 2,
+          "olderCursor": null,
+          "messages": [
+            {
+              "id": "msg-r",
+              "threadId": "thread-1",
+              "seq": 8,
+              "role": "bot",
+              "blocks": [
+                {
+                  "kind": "feedback_receipt",
+                  "reportId": "rep-1",
+                  "reportKind": "bug",
+                  "description": "Broken"
+                }
+              ],
+              "botId": "bot-1",
+              "runId": "run-1",
+              "createdAt": "2026-11-21T12:00:00.000Z"
+            },
+            {
+              "id": "progress:run-1",
+              "threadId": "thread-1",
+              "role": "bot",
+              "blocks": [
+                {
+                  "kind": "progress",
+                  "text": "Working…"
+                }
+              ],
+              "botId": "bot-1",
+              "runId": "run-1",
+              "createdAt": "2026-11-21T12:00:00.000Z"
+            }
+          ],
+          "run": null,
+          "activeRuns": []
+        },
+        {
+          "threadId": "thread-1",
+          "botId": "bot-1",
+          "cursor": 3,
+          "olderCursor": null,
+          "messages": [
+            {
+              "id": "msg-r",
+              "threadId": "thread-1",
+              "seq": 8,
+              "role": "bot",
+              "blocks": [
+                {
+                  "kind": "feedback_receipt",
+                  "reportId": "rep-1",
+                  "reportKind": "bug",
+                  "description": "Broken"
+                }
+              ],
+              "botId": "bot-1",
+              "runId": "run-1",
+              "createdAt": "2026-11-21T12:00:00.000Z"
+            },
+            {
+              "id": "progress:run-1",
+              "threadId": "thread-1",
+              "role": "bot",
+              "blocks": [
+                {
+                  "kind": "progress",
+                  "text": "Working… done."
+                }
+              ],
+              "botId": "bot-1",
+              "runId": "run-1",
+              "createdAt": "2026-11-21T12:00:00.000Z"
+            }
+          ],
+          "run": null,
+          "activeRuns": []
+        }
+      ]
+    },
+    {
       "name": "user echo keeps author and its own seq",
       "initial": {
         "threadId": "thread-1",

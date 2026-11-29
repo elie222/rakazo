@@ -237,4 +237,14 @@ export const HE_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "הפעלה מחדש של BotONE",
   "Not Now": "לא עכשיו",
   "Restart Rakazo to finish setup": "הפעילו מחדש את BotONE כדי להשלים את ההגדרה",
+  // Page apps
+  "Keep on Top": "השאר למעלה",
+  "Open in Rakazo": "פתח ב-BotONE",
+  "Uninstall…": "הסר התקנה…",
+  "Uninstall {name}?": "להסיר את {name}?",
+  Uninstall: "הסר התקנה",
+  "Allow {name} to ask its bot?": "לאפשר ל-{name} לשאול את הבוט שלו?",
+  "Allow {name} to show notifications?": "לאפשר ל-{name} להציג התראות?",
+  "{name} was removed.": "{name} הוסר.",
+  "Move to Trash": "העבר לפח",
 };

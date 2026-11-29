@@ -724,6 +724,9 @@
                     "name": {
                       "type": "string"
                     },
+                    "organizationConnectionId": {
+                      "type": "string"
+                    },
                     "provider": {
                       "type": "string"
                     },
@@ -842,6 +845,25 @@
                     }
                   },
                   "required": ["kind", "text"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "feedback_receipt",
+                      "type": "string"
+                    },
+                    "reportId": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "reportKind": {
+                      "enum": ["bug", "feedback"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["kind", "reportId", "reportKind", "description"],
                   "type": "object"
                 },
                 {

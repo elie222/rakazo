@@ -123,6 +123,16 @@ export function otelPiContext(
   };
 }
 
+/** The standard protocol variables pick the encoding, the traces one first. Unset stays JSON. */
+function loadOtlpTraceExporter() {
+  const protocol =
+    process.env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL?.trim() ||
+    process.env.OTEL_EXPORTER_OTLP_PROTOCOL?.trim();
+  return protocol === "http/protobuf"
+    ? import("@opentelemetry/exporter-trace-otlp-proto")
+    : import("@opentelemetry/exporter-trace-otlp-http");
+}
+
 export async function createPiTelemetryExporter() {
   const [
     { BatchSpanProcessor, TracerProvider },
@@ -130,7 +140,7 @@ export async function createPiTelemetryExporter() {
     { resourceFromAttributes },
   ] = await Promise.all([
     import("@opentelemetry/sdk-trace"),
-    import("@opentelemetry/exporter-trace-otlp-http"),
+    loadOtlpTraceExporter(),
     import("@opentelemetry/resources"),
   ]);
   const provider = new TracerProvider({

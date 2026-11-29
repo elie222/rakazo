@@ -650,9 +650,11 @@ test("model account navigation keeps ordinary memory and voice settings availabl
   await page.reload();
   const settings = await openUserSettings(page, "memory");
   await expect(settings.getByTestId("settings-nav-voice")).toBeVisible();
+  // Upstream's settings layout names the provider button "Connect" beside the "Memory provider" heading.
   await expect(
-    settings.getByRole("button", { name: "Connect memory provider", exact: true }),
+    settings.getByRole("heading", { name: "Memory provider", exact: true }),
   ).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
   await expect(settings.getByTestId("memory-settings")).toBeVisible();
   await captureScreenshot(page, testInfo, "model-account-local-memory");
 });

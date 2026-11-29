@@ -36,6 +36,7 @@ import { startDesktopHarness, stopDesktopHarnessBeforeQuit } from "./host-harnes
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -64,13 +65,11 @@ import {
 import { createBadgeHandler } from "./system/badge.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import {
-  configureDesktopMonitoring,
   desktopReportsErrors,
-  disableDesktopMonitoring,
   installDesktopEarlyErrorReporting,
-  refreshDesktopMonitoringUser,
   reportDesktopError,
 } from "./system/monitoring.js";
+import { activateDesktopMonitoring } from "./system/monitoring-session.js";
 import { createSystemSpeech } from "./system/system-speech.js";
 import {
   confirmRemoteComputerAccess,
@@ -129,7 +128,6 @@ import { applicationMenuInstaller, followUpdateState, installUpdate } from "./wi
 import { createAppOpener } from "./windows/app-opener.js";
 import {
   createWindow,
-  developmentIcon,
   installBundledRenderer,
   markOnce,
   PROBE_TIMEOUT_MS,
@@ -137,6 +135,7 @@ import {
   remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
+  startAppIcon,
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerDeepLinkHandlers } from "./windows/second-instance.js";
@@ -150,9 +149,6 @@ const PERFORMANCE_USER_DATA = process.env.RAKAZO_PERFORMANCE_USER_DATA;
 const LOCAL_WEB_URL = process.env.RAKAZO_LOCAL_WEB_URL?.trim() || DEFAULT_LOCAL_WEB_URL;
 const DESKTOP_STACK_PROBE_PATH = "/.well-known/rakazo-desktop-stack";
 const DESKTOP_STACK_TOKEN_HEADER = "x-rakazo-desktop-stack-token";
-let monitoringSession: Session | undefined;
-let monitoringTargetUrl: string | undefined;
-let stopMonitoringSession: (() => void) | undefined;
 const appOpener = createAppOpener(openAppOnce);
 const reportsErrors = desktopReportsErrors(app.isPackaged);
 const updaterEnvironment = {
@@ -327,33 +323,6 @@ async function probeManagedStack(
  */
 function openFailureDetail(error: unknown): string {
   return errorDetail(error) ?? probeFailureMessage(error);
-}
-function activateDesktopMonitoring(url: string | undefined, targetSession?: Session) {
-  if (monitoringTargetUrl === url && monitoringSession === targetSession) return;
-  stopMonitoringSession?.();
-  stopMonitoringSession = undefined;
-  monitoringTargetUrl = url;
-  monitoringSession = targetSession;
-  if (!url || !targetSession) {
-    disableDesktopMonitoring();
-    return;
-  }
-  const fetchMonitoringConfig = () =>
-    targetSession.fetch(new URL("/api/monitoring/config", url).href, {
-      signal: AbortSignal.timeout(8_000),
-    });
-  const refreshMonitoringUser = () => {
-    if (monitoringSession === targetSession && monitoringTargetUrl === url)
-      void refreshDesktopMonitoringUser(fetchMonitoringConfig);
-  };
-  targetSession.cookies.on("changed", refreshMonitoringUser);
-  stopMonitoringSession = () =>
-    targetSession.cookies.removeListener("changed", refreshMonitoringUser);
-  void configureDesktopMonitoring(fetchMonitoringConfig, {
-    version: app.getVersion(),
-    base: url,
-    reportsErrors,
-  });
 }
 let headerSession: Session | undefined;
 function configureHeaderSession(value: Session | undefined) {
@@ -816,8 +785,7 @@ app.whenReady().then(async () => {
     markOnce("rk:main:caches-cleared");
   }
 
-  const icon = developmentIcon();
-  if (process.platform === "darwin" && icon) app.dock?.setIcon(icon);
+  await startAppIcon(userDataDir);
   installApplicationMenu();
   const browserAuth = createBrowserAuthHandlers((target) => shell.openExternal(target));
   app.on("before-quit", browserAuth.cancelAll);
@@ -890,6 +858,7 @@ app.whenReady().then(async () => {
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
   handleIpc("desktop.server.change", () => {
     showSetupWindow();

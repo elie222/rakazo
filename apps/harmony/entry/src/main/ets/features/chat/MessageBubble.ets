@@ -16,13 +16,7 @@ import { parseMarkdown } from '../../thread/markdown-lite';
 import { inlineRuns } from './markdown-runs';
 import type { TextRun } from './markdown-runs';
 import type { MdNode } from '../../thread/markdown-types';
-import {
-  isPageOriginReply,
-  messageMenu,
-  otherAuthor,
-  previewMessageText,
-  replyLabel,
-} from '../../thread/message-text';
+import { isPageOriginReply, messageMenu, otherAuthor, previewMessageText, replyLabel } from '../../thread/message-text';
 import type { MessageLike, MessageMenu, PreviewLabels, ReplyAttachment, ReplyPreview } from '../../thread/message-text';
 import { userMentionTargets, userTextRuns } from '../../thread/message-mentions';
 import type { MemberLike, UserMentionTarget, UserTextRun } from '../../thread/message-mentions';
@@ -502,6 +496,11 @@ struct BlockContent {
   @Param groupId: string = '';
   @Event onAnswer: (answer: string) => void = (_answer: string): void => {};
 
+  private receiptValues(): Record<string, string | number> {
+    const values: Record<string, string | number> = { '0': this.view.lines[0]?.v ?? '' };
+    return values;
+  }
+
   build() {
     if (this.view.tier === 'attachment' && this.view.attachment !== null) {
       AttachmentBlock({
@@ -573,6 +572,26 @@ struct BlockContent {
             .fontColor(appearance.tokens().foreground)
             .maxLines(4)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+    } else if (this.view.kind === 'feedback_receipt') {
+      // lines[0]: k is the report kind (bug | feedback), v the receipt id (block-view).
+      Column({ space: 4 }) {
+        Text(this.view.lines[0]?.k === 'bug' ? t('Bug report sent') : t('Feedback sent'))
+          .fontSize(typeScale.secondary.fontSize)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(appearance.tokens().foreground)
+        if (this.view.text) {
+          Text(this.view.text)
+            .fontSize(typeScale.secondary.fontSize)
+            .fontColor(appearance.tokens().foreground)
+        }
+        if (this.view.lines.length > 0) {
+          Text(t('Receipt {0}', this.receiptValues()))
+            .fontSize(typeScale.caption.fontSize)
+            .fontColor(appearance.tokens().mutedForeground)
         }
       }
       .width('100%')

@@ -317,8 +317,8 @@ export function devPlainHttpHostSuffixes(env: NodeJS.ProcessEnv = process.env): 
   if (env.NODE_ENV !== "development") return [];
   return (env.RAKAZO_DEV_PLAIN_HTTP_HOSTS ?? "")
     .split(",")
-    .map((entry) => entry.trim().toLowerCase())
-    .filter((entry) => entry.startsWith("."));
+    .map((entry: string) => entry.trim().toLowerCase())
+    .filter((entry: string) => entry.startsWith("."));
 }
 
 /** Whether a hostname is a development plain-HTTP host (loopback or a listed tunnel suffix). */

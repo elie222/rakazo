@@ -239,4 +239,14 @@ export const TR_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "BotONE’yu yeniden başlat",
   "Not Now": "Şimdi değil",
   "Restart Rakazo to finish setup": "Kurulumu tamamlamak için BotONE’yu yeniden başlatın",
+  // Page apps
+  "Keep on Top": "Hep Üstte",
+  "Open in Rakazo": "BotONE'da Aç",
+  "Uninstall…": "Kaldır…",
+  "Uninstall {name}?": "{name} kaldırılsın mı?",
+  Uninstall: "Kaldır",
+  "Allow {name} to ask its bot?": "{name} botuna soru sorabilsin mi?",
+  "Allow {name} to show notifications?": "{name} bildirim gösterebilsin mi?",
+  "{name} was removed.": "{name} kaldırıldı.",
+  "Move to Trash": "Çöp Sepetine Taşı",
 };

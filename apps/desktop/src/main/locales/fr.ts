@@ -244,4 +244,14 @@ export const FR_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Redémarrer BotONE",
   "Not Now": "Pas maintenant",
   "Restart Rakazo to finish setup": "Redémarrez BotONE pour terminer la configuration",
+  // Page apps
+  "Keep on Top": "Garder au premier plan",
+  "Open in Rakazo": "Ouvrir dans BotONE",
+  "Uninstall…": "Désinstaller…",
+  "Uninstall {name}?": "Désinstaller {name} ?",
+  Uninstall: "Désinstaller",
+  "Allow {name} to ask its bot?": "Autoriser {name} à poser des questions à son bot ?",
+  "Allow {name} to show notifications?": "Autoriser {name} à afficher des notifications ?",
+  "{name} was removed.": "{name} a été supprimé.",
+  "Move to Trash": "Placer dans la corbeille",
 };

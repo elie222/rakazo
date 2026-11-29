@@ -45,6 +45,7 @@ export default function threadRenderTest() {
       expect(blockView(block('{"kind":"card","lines":[{"k":"a","v":"b"}]}')).tier).assertEqual(TIER_FULL);
       expect(blockView(block('{"kind":"steps","steps":[{"label":"Read","count":2}]}')).tier).assertEqual(TIER_FULL);
       expect(blockView(block('{"kind":"routine_event","change":"created","name":"Daily"}')).tier).assertEqual(TIER_FULL);
+      expect(blockView(block('{"kind":"feedback_receipt","reportId":"r1","reportKind":"feedback","description":"Nice"}')).tier).assertEqual(TIER_FULL);
       // T2 text extraction.
       expect(blockView(block('{"kind":"handoff","text":"over to you"}')).tier).assertEqual(TIER_TEXT);
       expect(blockView(block('{"kind":"channel_message","fromLabel":"IRC","text":"hi"}')).tier).assertEqual(TIER_TEXT);
@@ -107,6 +108,16 @@ export default function threadRenderTest() {
       expect(activity.text).assertEqual('Reading file');
       const narration = blockView(block('{"kind":"progress","text":"Here is the answer"}'));
       expect(narration.activity).assertEqual(false);
+    });
+
+    it('feedback_receipt_carries_description_and_report', 0, () => {
+      const view = blockView(block('{"kind":"feedback_receipt","reportId":"rep-1",'
+        + '"reportKind":"bug","description":"The composer froze"}'));
+      expect(view.tier).assertEqual(TIER_FULL);
+      expect(view.text).assertEqual('The composer froze');
+      expect(view.lines.length).assertEqual(1);
+      expect(view.lines[0].k).assertEqual('bug');
+      expect(view.lines[0].v).assertEqual('rep-1');
     });
 
     it('markdown_tree_blocks', 0, () => {

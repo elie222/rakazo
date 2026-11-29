@@ -139,6 +139,10 @@ best effort, and flushed when the worker shuts down; collector failures do not f
 The standard `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` are
 also passed through, for a collector that takes traces at a different address.
 
+Traces are sent as JSON. For a collector that accepts only protobuf, set
+`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` to choose
+it for traces alone. gRPC is not supported.
+
 ## Product analytics
 
 Product analytics is off by default. To enable the PostHog adapter, set
