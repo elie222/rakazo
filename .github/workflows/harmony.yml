@@ -64,30 +64,38 @@ jobs:
       github.event_name == 'push'
       || startsWith(github.head_ref, 'harmony/')
       || startsWith(github.head_ref, 't3/')
-    runs-on: [self-hosted, macOS, ARM64]
+    # HARMONY_CI_RUNNER (a JSON label array, e.g. `["self-hosted","Linux","X64"]`) moves the job
+    # to another self-hosted machine that holds a command-line-tools install; unset keeps the
+    # macOS runner with DevEco Studio.
+    runs-on: ${{ vars.HARMONY_CI_RUNNER && fromJSON(vars.HARMONY_CI_RUNNER) || fromJSON('["self-hosted","macOS","ARM64"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       # Fail at once, before the long dependency install, when the toolchain or the app is absent.
-      - name: Locate DevEco Studio and its bundled SDK
+      - name: Locate the HarmonyOS toolchain
         id: deveco
         env:
           STUDIO_PATH: ${{ vars.HARMONY_DEVECO_STUDIO_PATH }}
+          CLT_PATH: ${{ vars.HARMONY_CMDLINE_TOOLS_PATH }}
         run: |
           set -euo pipefail
-          studio="${STUDIO_PATH:-$HOME/Applications/DevEco-Studio.app}"
-          if [ ! -d "$studio/Contents/sdk" ]; then
-            echo "::error::DevEco Studio with its bundled SDK was not found at $studio. Install it there (a symlink to another volume works), or set the HARMONY_DEVECO_STUDIO_PATH repository variable."
-            exit 1
-          fi
           if [ ! -d apps/harmony ]; then
             echo "::error::This ref has no apps/harmony. Choose a branch that carries the HarmonyOS app."
             exit 1
           fi
-          # Resolve symlinks so every tool reports one toolchain root.
-          echo "path=$(cd "$studio" && pwd -P)" >> "$GITHUB_OUTPUT"
+          # macOS: DevEco Studio bundles the SDK. Linux: a command-line-tools install stands in.
+          studio="${STUDIO_PATH:-$HOME/Applications/DevEco-Studio.app}"
+          if [ -d "$studio/Contents/sdk" ]; then
+            # Resolve symlinks so every tool reports one toolchain root.
+            echo "path=$(cd "$studio" && pwd -P)" >> "$GITHUB_OUTPUT"
+          elif [ -n "$CLT_PATH" ] && [ -d "$CLT_PATH/sdk" ]; then
+            echo "clt=$(cd "$CLT_PATH" && pwd -P)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::No HarmonyOS toolchain: neither DevEco Studio at $studio nor command-line-tools at ${CLT_PATH:-<unset>}. Install one, or set HARMONY_DEVECO_STUDIO_PATH / HARMONY_CMDLINE_TOOLS_PATH."
+            exit 1
+          fi
       # Self-hosted runners have no node preinstalled, so every node step must come
       # after setup-node. No GitHub Actions cache: the machine keeps its own pnpm store.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -107,6 +115,7 @@ jobs:
       - name: Build unsigned HAP
         env:
           DEVECO_CLI_STUDIO_PATH: ${{ steps.deveco.outputs.path }}
+          DEVECO_CLI_CLT_PATH: ${{ steps.deveco.outputs.clt }}
           DEVECO_CLI_DISABLE_TELEMETRY: "1"
         run: |
           set -euo pipefail
