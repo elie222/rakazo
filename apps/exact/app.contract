@@ -1,0 +1,253 @@
+// The root file: the routes, who is signed in, and the signed-in app's navigation.
+use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
+use SignInOptions, SessionCheck from "./src/auth/shapes.contract"
+use Inbox, Signals from "./src/inbox/shapes.contract"
+use Created from "./src/bots/shapes.contract"
+use SignIn from "./src/auth/sign-in.contract"
+use ChatList, Sidebar from "./src/inbox/chat-list.contract"
+use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
+use RightPanel from "./src/panel/right-panel.contract"
+use RoutinesScreen from "./src/routines/routine-list.contract"
+use NewRoutine, RoutineForm from "./src/routines/new-routine.contract"
+use SettingsScreen from "./src/settings/settings.contract"
+use BotSettings from "./src/bots/bot-settings.contract"
+use NewBot from "./src/bots/new-bot.contract"
+use AppsScreen from "./src/apps/apps.contract"
+
+routes nav
+  inbox "/"
+    chat "/chat/:kind/:id"
+    newBot "/new"
+    settings "/settings"
+    apps "/apps"
+    settingsPane "/settings/:pane"
+    botSettings "/bot/:id"
+    botRoutines "/bot/:id/routines"
+    newRoutine "/bot/:id/routines/new"
+
+fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="") }
+
+// The root holds the routes: who is signed in decides between the sign-in screen and the app,
+// and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
+component App
+  state server = ""
+  state email = ""
+  state password = ""
+  resource time = exactTime() as shape Time
+  resource page = exactPage() as shape Page
+  // A phone gets the platform's navigation bars. A window draws its own pane headers.
+  resource viewport = exactViewport() as shape Viewport
+  // A window wide enough shows its panes side by side. A phone, or a narrow window, shows one
+  // screen at a time under the platform's navigation bar.
+  derive phone = page.platform == "ios" or page.platform == "android"
+  derive nativeBar = phone or viewport.width < 720
+  derive roomForPanel = viewport.width >= 1100
+  // The Mac opens settings in a window of their own, named for the route.
+  derive settingsWindow = page.name == "settings"
+  derive settingsWide = settingsWindow or viewport.width >= 640
+  state scheme = "system" persist
+  state searching = false
+  // The chat a window shows in its middle pane. A phone opens a chat as a route instead.
+  state picked = ""
+  // Windows share kept state, so session changes in one make the others read it again.
+  state sessionEpoch = 0 persist
+  resource session = session() with sessionEpoch as shape Session
+  resource options = signInOptions(serverText) as shape SignInOptions else empty()
+  mutation signedIn as shape Reply refreshes session then afterSignIn
+  mutation signedOut as shape Reply refreshes session then afterSignOut
+  derive serverText = server == "" ? session.server : server
+  derive signInError = match signedIn { case some(r) => r.error, case none => "" }
+
+  action editServer(v: string)
+    server = v
+  action editEmail(v: string)
+    email = v
+  action editPassword(v: string)
+    password = v
+  action signIn
+    if email.trim() != "" and password != "" and not pending(signedIn)
+      send signedIn = signIn(serverText, email, password)
+  action signInDemo
+    if not pending(signedIn)
+      send signedIn = signInDemo(serverText)
+  action afterSignIn
+    if signInError == ""
+      password = ""
+      sessionEpoch = sessionEpoch + 1
+  action signOut
+    picked = ""
+    send signedOut = signOut()
+  action afterSignOut
+    sessionEpoch = sessionEpoch + 1
+  // The server's word on a kept session, asked once it has opened: a revoked one signs out.
+  mutation checked as shape SessionCheck then afterCheck
+  task checkSession when session.signedIn and not pending(session) key=session.signedIn
+    after(1, verifySession)
+  action verifySession
+    send checked = checkSession()
+  action afterCheck
+    if match checked { case some(r) => r.changed, case none => false }
+      sessionEpoch = sessionEpoch + 1
+  task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
+    change(returnedToSignIn)
+  action returnedToSignIn
+    picked = ""
+    if settingsWindow
+      close()
+    else if top(nav).name != "inbox"
+      nav = go(nav, "/")
+  action chooseScheme(s: string)
+    scheme = s
+    setScheme(s)
+  action botRemoved
+    picked = ""
+    refresh inbox
+    nav = go(nav, "/")
+
+  state query = ""
+  state attempt = 0
+  resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
+  resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
+  mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
+  mutation created as shape Created refreshes inbox then afterCreate
+  derive pickedChat = chatOf(inbox.chats, picked)
+  derive createError = match created { case some(r) => r.error, case none => "" }
+  derive createdId = match created { case some(r) => r.id, case none => "" }
+
+  // The stream ended: ask for it again, which re-reads the list when it opens.
+  task reconnect when session.signedIn and signals.ended and not pending(signals) key=attempt
+    after(2000, reopenSignals)
+  action reopenSignals
+    if signals.status == 401
+      send checked = checkSession()
+      refresh inbox
+    again()
+  action again
+    attempt = attempt + 1
+
+  action search(v: string)
+    query = v
+  action pick(id: string)
+    picked = id
+    routineBot = ""
+  action toggleSearch
+    searching = not searching
+    query = ""
+  action endSearch
+    if query.trim() == ""
+      query = ""
+      searching = false
+  action reload
+    refresh inbox
+  // A window swaps the settings section shown; a phone pushes it over the list of sections.
+  derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane"
+  action follow(url: string)
+    nav = (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
+  action goBack
+    nav = back(nav)
+  state newBotOpenings = 0
+  action openNew
+    newBotOpenings = newBotOpenings + 1
+    nav = push(nav, "/new")
+  action openBotSettings(id: string)
+    nav = push(nav, path("botSettings", id))
+  state routineBot = ""
+  state routinesChanged = 0
+  derive routineRevision = signals.seq + signals.routines + routinesChanged
+  action openRoutine(id: string)
+    nav = push(nav, path("newRoutine", id))
+  action openRoutinePanel(id: string)
+    routineBot = id
+  action backFromRoutinePanel
+    routineBot = ""
+  action routineDidChange
+    routinesChanged = routinesChanged + 1
+  // Moves when this device changes what is connected, for the chat list's stack of apps.
+  state appsChanged = 0
+  action openApps
+    nav = push(nav, "/apps")
+  action appsDidChange
+    appsChanged = appsChanged + 1
+  action create(name: string, id: string, color: string)
+    if name != "" and id != "" and not pending(created)
+      send created = createBot(name, id, color)
+  action afterCreate
+    if createError == "" and createdId != "" and top(nav).name == "newBot"
+      picked = createdId
+      nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
+  action chooseSpace(id: string)
+    send spaceChosen = chooseSpace(id)
+  action afterChooseSpace
+    routineBot = ""
+    again()
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow interactive-widget="resizes-content"
+      viewport-fit="cover" width="100%" height="100%" testId="home"
+      for e in stack(nav) key=e.id
+        if e.name == "inbox"
+          if pending(session) and not session.signedIn
+            column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
+              justify-content="center"
+              progress aria-label="Loading"
+          else if not session.signedIn
+            SignIn(entry=e, server=serverText, email=email, password=password, demo=options.demo,
+              busy=pending(signedIn), error=signInError, editServer=editServer, editEmail=editEmail,
+              editPassword=editPassword, signIn=signIn, signInDemo=signInDemo)
+          else
+            if nativeBar
+              ChatList(entry=e, inbox=inbox, searching=searching,
+                loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
+                toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew,
+                chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
+                openApps=openApps)
+            else
+              // A window: the chats, the chat picked, and what belongs to its bot, side by side.
+              row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+                background-color="background" testId="window"
+                Sidebar(inbox=inbox, selected=picked, searching=searching, loading=pending(inbox),
+                  failed=failed(inbox), query=query, time=time,
+                  account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
+                  reload=reload, openNew=openNew, chooseSpace=chooseSpace, pick=pick,
+                  appsRevision=signals.integrations + appsChanged, openApps=openApps)
+                if pickedChat.name == ""
+                  column flex=1 min-width=0 align-items="center" justify-content="center"
+                    text "Choose a chat" color="faint-foreground" testId="no-chat"
+                else
+                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
+                  // A window too narrow for the routine panel hides it, keeping the routine being written.
+                  if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
+                    if routineBot == pickedChat.id
+                      column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
+                        padding-top="env(titlebar-area-height, 52px)"
+                        background-color="sidebar" border-left="1px solid sidebar-border"
+                        row align-items="center" gap=12 padding="8px 16px"
+                          button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
+                            image "symbol:back"
+                          text "Routine" role="heading" aria-level=2 testId="routine-title"
+                        RoutineForm(place="panel", botId=pickedChat.id, deviceZone=time.timeZone, changed=routineDidChange, back=backFromRoutinePanel)
+                    else
+                      RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time,
+                        routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id))
+        if e.name == "chat" and session.signedIn
+          ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
+            openBot=openBotSettings(e.params.id))
+        if e.name == "newBot" and session.signedIn
+          NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
+            opening=newBotOpenings, create=create, back=goBack)
+        if e.name == "settings" and session.signedIn
+          SettingsScreen(entry=e, pane="", wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
+        if e.name == "settingsPane" and session.signedIn
+          SettingsScreen(entry=e, pane=e.params.pane, wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
+        if e.name == "botSettings" and session.signedIn
+          BotSettings(entry=e, botId=e.params.id, done=goBack, changed=reload, removed=botRemoved)
+        if e.name == "botRoutines" and session.signedIn
+          RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, time=time,
+            openNew=openRoutine(e.params.id), back=goBack)
+        if e.name == "newRoutine" and session.signedIn
+          NewRoutine(entry=e, botId=e.params.id, deviceZone=time.timeZone, changed=routineDidChange, back=goBack)
+        if e.name == "apps" and session.signedIn
+          AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
+            sized=(not nativeBar), changed=appsDidChange, back=goBack)

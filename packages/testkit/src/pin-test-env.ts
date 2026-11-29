@@ -64,6 +64,8 @@ delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 delete process.env.OTEL_EXPORTER_OTLP_HEADERS;
 delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
 delete process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS;
+delete process.env.OTEL_EXPORTER_OTLP_PROTOCOL;
+delete process.env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL;
 delete process.env.OTEL_CAPTURE_CONTENT;
 delete process.env.AXIOM_TOKEN;
 delete process.env.AXIOM_DATASET;

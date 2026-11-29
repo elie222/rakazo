@@ -22,6 +22,10 @@ export type RoutineDraft = {
   endsOn: string;
 };
 
+/** What a routine saved with a blank name or instruction is given. */
+export const ROUTINE_DEFAULT_NAME = "Routine";
+export const ROUTINE_DEFAULT_PROMPT = "Check in.";
+
 export function emptyRoutineDraft(): RoutineDraft {
   return {
     name: "",
