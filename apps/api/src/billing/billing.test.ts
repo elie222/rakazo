@@ -143,21 +143,21 @@ describe("trial outcome", () => {
     expect(trialOutcome(trialing, { status: "trialing" })).toBeNull();
     expect(trialOutcome(trialing, { status: "active" })).toBeNull();
     expect(trialOutcome(chargePending, { status: "active" })).toBeNull();
-    expect(trialOutcome(trialing, { status: "active", paidAt })).toBe(true);
-    expect(trialOutcome(chargePending, { status: "active", paidAt })).toBe(true);
+    expect(trialOutcome(trialing, { status: "active", paidAt })).toBe("paid");
+    expect(trialOutcome(chargePending, { status: "active", paidAt })).toBe("paid");
   });
 
-  it("ends unconverted when the charge fails or the trial is cancelled", () => {
-    expect(trialOutcome(chargePending, { status: "past_due" })).toBe(false);
-    expect(trialOutcome(trialing, { status: "past_due" })).toBe(false);
-    expect(trialOutcome(trialing, { status: "canceled" })).toBe(false);
+  it("ends unconverted when the first charge fails, apart from a trial that stopped", () => {
+    expect(trialOutcome(chargePending, { status: "past_due" })).toBe("payment_failed");
+    expect(trialOutcome(trialing, { status: "incomplete" })).toBe("payment_failed");
+    expect(trialOutcome(trialing, { status: "canceled" })).toBe("cancelled");
   });
 
-  it("converts when a failed first charge is settled later", () => {
+  it("recovers, without ending the trial again, when a failed first charge is paid later", () => {
     const overdue = { status: "past_due", trialEndsAt, paidAt: null };
     expect(trialOutcome(overdue, { status: "past_due" })).toBeNull();
     expect(trialOutcome(overdue, { status: "canceled" })).toBeNull();
-    expect(trialOutcome(overdue, { status: "active", paidAt })).toBe(true);
+    expect(trialOutcome(overdue, { status: "active", paidAt })).toBe("recovered");
   });
 
   it("reports nothing once the trial's end is recorded", () => {
