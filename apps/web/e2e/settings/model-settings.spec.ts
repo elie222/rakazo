@@ -628,22 +628,44 @@ test("image and video models are chosen from the connections that make them", as
         option("google/gemini-2.5-flash-image", "Google: Gemini 2.5 Flash Image"),
       ],
       selected: { credentialId: "media-key", modelId: "openai/gpt-image-2" },
+      pinned: true,
+      primary: { credentialId: "media-key", modelId: "openai/gpt-image-2" },
+      backups: [],
     },
     video: {
       options: [option("openai/sora-2", "OpenAI: Sora 2")],
       selected: { credentialId: "media-key", modelId: "openai/sora-2" },
+      pinned: true,
+      primary: { credentialId: "media-key", modelId: "openai/sora-2" },
+      backups: [],
     },
   };
   await page.route("**/rpc/models/media", (route) => route.fulfill({ json: { json: view } }));
   await page.route("**/rpc/models/setMedia", async (route) => {
     const { json } = route.request().postDataJSON() as {
-      json: { role: "image" | "video"; credentialId: string; modelId: string };
+      json: {
+        role: "image" | "video";
+        credentialId?: string;
+        modelId?: string;
+        primary?: { credentialId: string; modelId: string } | null;
+        backups?: Array<{ credentialId: string; modelId: string }>;
+      };
     };
+    const nextPrimary =
+      json.primary !== undefined
+        ? json.primary
+        : json.credentialId && json.modelId
+          ? { credentialId: json.credentialId, modelId: json.modelId }
+          : null;
+    const nextBackups = json.backups ?? view[json.role].backups ?? [];
     view = {
       ...view,
       [json.role]: {
         ...view[json.role],
-        selected: { credentialId: json.credentialId, modelId: json.modelId },
+        primary: nextPrimary,
+        backups: nextBackups,
+        pinned: nextPrimary !== null,
+        selected: nextPrimary ?? nextBackups[0] ?? view[json.role].selected,
       },
     };
     await route.fulfill({ json: { json: view } });
