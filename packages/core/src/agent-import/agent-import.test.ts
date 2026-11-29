@@ -1276,6 +1276,21 @@ describe("a Rakazo bot's export", () => {
     expect(parsed.memory.map((item) => item.path)).toEqual(["Plans.MD"]);
   });
 
+  it("lists a memory document whose path an earlier one already used", () => {
+    const memory = [
+      { path: "beds.md", content: "Bed 3 gets afternoon shade.\n" },
+      { path: "beds.md", content: "Bed 4 gets morning sun.\n" },
+    ];
+    const parsed = plan([
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify({ ...exported, memory }))),
+      },
+    ]);
+    expect(parsed.memory.map((item) => item.content)).toEqual(["Bed 3 gets afternoon shade.\n"]);
+    expect(parsed.skipped).toContainEqual({ path: "beds.md", reason: "invalid_file" });
+  });
+
   it("never shows a key-shaped routine name, and lists a routine with nothing to do", () => {
     // Built from parts so no scanner mistakes this file for a leak.
     const keyName = ["sk", "-proj-", "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zAb3dE5gH7"].join("");

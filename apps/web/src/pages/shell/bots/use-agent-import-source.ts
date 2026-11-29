@@ -390,6 +390,32 @@ export function useAgentImportSource() {
     await previewOne(read, { path, content }, key);
   }
 
+  /** One chosen file as a bot, or, when it cannot come over, as a row saying why. */
+  async function readRakazoFile(file: File, alone: boolean): Promise<ExportedBot> {
+    const { archiveBytes } = AGENT_IMPORT_ARCHIVE_LIMITS;
+    // A file never read is only told apart by what the browser says about it.
+    let id = [file.name, file.size, file.lastModified].join("\n");
+    try {
+      if (file.size > archiveBytes) throw new GrokBotExportError("too_large");
+      const text = await file.text();
+      // Known by its name and whole text, so choosing it again keeps its import key.
+      id = `${file.name}\n${textHash(text)}`;
+      const exported = readRakazoBotExport(text);
+      const content = JSON.stringify(exported);
+      if (content.length > GROK_BOT_EXPORT_MAX_LENGTH) {
+        throw new GrokBotExportError("too_large");
+      }
+      return { id, name: exported.bot.name, content };
+    } catch (err) {
+      // One file that cannot come over is listed with why; the others still import.
+      const tooLarge = err instanceof GrokBotExportError && err.code === "too_large";
+      if (alone && !tooLarge) throw err;
+      const refusal =
+        err instanceof GrokBotExportError ? rakazoExportErrorText(err.code) : readError(err);
+      return { id, name: file.name, content: "", refusal };
+    }
+  }
+
   /**
    * Read on this device; only what the import uses is sent, never files or history. Each file is
    * its own bot, known by the file, so choosing it again keeps its import key.
@@ -417,31 +443,12 @@ export function useAgentImportSource() {
     }
     setBusy(true);
     try {
-      const bots = await Promise.all(
-        chosen.map(async (file): Promise<ExportedBot> => {
-          // A file never read is only told apart by what the browser says about it.
-          let id = [file.name, file.size, file.lastModified].join("\n");
-          try {
-            if (file.size > archiveBytes) throw new GrokBotExportError("too_large");
-            const text = await file.text();
-            // Known by its name and whole text, so choosing it again keeps its import key.
-            id = `${file.name}\n${textHash(text)}`;
-            const exported = readRakazoBotExport(text);
-            const content = JSON.stringify(exported);
-            if (content.length > GROK_BOT_EXPORT_MAX_LENGTH) {
-              throw new GrokBotExportError("too_large");
-            }
-            return { id, name: exported.bot.name, content };
-          } catch (err) {
-            // One file that cannot come over is listed with why; the others still import.
-            const tooLarge = err instanceof GrokBotExportError && err.code === "too_large";
-            if (chosen.length === 1 && !tooLarge) throw err;
-            const refusal =
-              err instanceof GrokBotExportError ? rakazoExportErrorText(err.code) : readError(err);
-            return { id, name: file.name, content: "", refusal };
-          }
-        }),
-      );
+      // One file at a time, so parsing a large export never blocks the page for all of them.
+      const bots: ExportedBot[] = [];
+      for (const file of chosen) {
+        bots.push(await readRakazoFile(file, chosen.length === 1));
+        if (read !== latestRead.current) return;
+      }
       if (read !== latestRead.current) return;
       const [only] = bots;
       if (only && bots.length === 1 && only.refusal === undefined)

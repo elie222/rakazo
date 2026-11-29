@@ -87,9 +87,10 @@ export function parseRakazoBot(exported: RakazoBotImport): AgentImportParse {
   const paths = new Set<string>();
   for (const document of exported.memory) {
     const { path, content } = document;
-    if (paths.has(path) || isEmptyBotMemory(document)) continue;
-    // The bot's own documents are whole, at any size its export holds.
+    if (isEmptyBotMemory(document)) continue;
+    // The bot's own documents are whole, at any size its export holds; a repeated path is reported.
     if (
+      paths.has(path) ||
       path.length > AGENT_IMPORT_MAX_PATH_LENGTH ||
       !path.toLowerCase().endsWith(".md") ||
       !isAgentImportPath(path)
