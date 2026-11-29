@@ -20,6 +20,7 @@ import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import type { ToolRequest } from "../runs/tools/run-tool-request.js";
 import type { BotSecretScope } from "../secrets/bot-secrets.js";
 import { findBotSecret, findRunLogin, VaultItemRefusedError } from "../secrets/bot-secrets.js";
+import { openVaultValue } from "../secrets/vault/vault-values.js";
 import type { ProviderStoreDeps } from "./credential-provider-store.js";
 import { connectionKey, loadAttestation, loadConnection } from "./credential-provider-store.js";
 import {
@@ -362,33 +363,38 @@ async function providerFillRefusal(
   return undefined;
 }
 
-type VaultRow = { id: string; ciphertext: string; origin: string };
+type ReaderDeps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
+
+/**
+ * The login saved under this name when its value is a provider reference (undefined when that
+ * reference no longer parses), read as the vault reads it, so a value under a vault key is seen
+ * too. A login saved at something that is not a site, or before today's rules, is never one.
+ */
+async function providerLoginRow(deps: ReaderDeps, scope: BotSecretScope, name: string) {
+  const found = await findBotSecret(deps.prisma, scope, name).catch((error: unknown) => {
+    if (error instanceof VaultItemRefusedError) return undefined;
+    throw error;
+  });
+  if (!found || "hidden" in found || found.destination.auth.type !== "login") return undefined;
+  const row = await deps.prisma.vaultCredential.findUnique({ where: { id: found.id } });
+  if (!row) return undefined;
+  const plaintext = await openVaultValue(deps.prisma, deps.secretStore, row);
+  if (!isExternalLoginValueText(plaintext)) return undefined;
+  return { row, reference: parseExternalLoginReference(plaintext) };
+}
 
 /**
  * The provider login a vault name holds for this run, read as the fill reads it: a login only this
  * run has comes first and is never a provider login.
  */
 async function providerLoginNamed(
-  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
+  deps: ReaderDeps,
   scope: BotSecretScope,
   runId: string,
   name: string,
-): Promise<{ row: VaultRow; reference: ExternalLoginReference | undefined } | undefined> {
+) {
   if (await findRunLogin(deps.prisma, deps.secretStore, scope, runId, name)) return undefined;
-  // A login saved at something that is not a site is never a provider login.
-  const found = await findBotSecret(deps.prisma, scope, name).catch((error: unknown) => {
-    if (error instanceof VaultItemRefusedError) return undefined;
-    throw error;
-  });
-  if (!found || "hidden" in found || found.destination.auth.type !== "login") return undefined;
-  const row = await deps.prisma.vaultCredential.findUnique({
-    where: { id: found.id },
-    select: { id: true, ciphertext: true, origin: true },
-  });
-  if (!row) return undefined;
-  const plaintext = await deps.secretStore.load(row.ciphertext, row.id);
-  if (!isExternalLoginValueText(plaintext)) return undefined;
-  return { row, reference: parseExternalLoginReference(plaintext) };
+  return providerLoginRow(deps, scope, name);
 }
 
 /**
@@ -415,7 +421,10 @@ export async function externalLoginUseRefusal(
   request: ToolRequest,
   args: Record<string, unknown>,
 ): Promise<{ error: string } | undefined> {
-  if (request.name !== "browser_act") return undefined;
+  // Nothing to check where the deployment names no provider for this person: a provider login
+  // there fails closed at the fill.
+  if (request.name !== "browser_act" || !credentialProviderOriginsFor(ctx.run.userId).length)
+    return undefined;
   const found = [];
   for (const [name, { code }] of filledLogins(args.actions)) {
     const login = await providerLoginNamed(ctx.deps, ctx.run, ctx.run.id, name);
@@ -616,19 +625,9 @@ export function providerCodeFor(ctx: RunContext, call: ToolCall): ProviderCode {
 }
 
 /** The provider login saved under this name in the scope's vault, with its reference. */
-export async function findProviderLogin(
-  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
-  scope: BotSecretScope,
-  name: string,
-) {
-  const found = await findBotSecret(deps.prisma, scope, name);
-  if (!found || "hidden" in found || found.destination.auth.type !== "login") return undefined;
-  const row = await deps.prisma.vaultCredential.findUnique({ where: { id: found.id } });
-  if (!row) return undefined;
-  const reference = parseExternalLoginReference(
-    await deps.secretStore.load(row.ciphertext, row.id),
-  );
-  return reference ? { row, reference } : undefined;
+export async function findProviderLogin(deps: ReaderDeps, scope: BotSecretScope, name: string) {
+  const login = await providerLoginRow(deps, scope, name);
+  return login?.reference ? { row: login.row, reference: login.reference } : undefined;
 }
 
 const CatalogAnswer = z.object({ items: z.array(z.unknown()).max(500) });

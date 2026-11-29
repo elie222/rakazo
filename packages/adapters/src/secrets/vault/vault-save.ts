@@ -161,12 +161,12 @@ export async function prepareBotSecret(input: {
     usernames && loginSaved(prisma, tx, secretStore, vault, destination, plaintext, usernames);
   if (await repeats(prisma)) throw new LoginAlreadySavedError();
   validate(existing, await prisma.vaultCredential.count({ where: vault }));
-  await refuseProviderLoginOverwrite(
-    secretStore,
-    existing,
-    input.credentialProvider,
-    existing ? async () => (await loadSavedValue(prisma, secretStore, existing)) ?? "" : undefined,
-  );
+  if (existing)
+    await refuseProviderLoginOverwrite(
+      existing,
+      input.credentialProvider,
+      async () => (await loadSavedValue(prisma, secretStore, existing)) ?? "",
+    );
   if (keepsKey) {
     const otp = await savedLoginKey(prisma, secretStore, existing);
     if (otp) plaintext = encodeLoginSecret({ ...decodeLoginSecret(plaintext), otp });

@@ -31,6 +31,7 @@ import { EncryptedSecretStore } from "../secrets/secrets.js";
 import { saveAttestation, saveConnection } from "./credential-provider-store.js";
 import {
   CODE_CAPABLE_TOOLS,
+  findProviderLogin,
   NOT_CODE_CAPABLE_TOOLS,
   parseProviderCatalog,
   providerCodeFor,
@@ -39,7 +40,11 @@ import {
   toolsHash,
 } from "./external-login-use.js";
 import type { ProviderBehavior } from "./external-login-use.test-support.js";
-import { fakeCredentialProvider, providerDatabase } from "./external-login-use.test-support.js";
+import {
+  fakeCredentialProvider,
+  providerDatabase,
+  sealVaultValues,
+} from "./external-login-use.test-support.js";
 import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login-value.js";
 
 // The gate's own storage and pause are stubbed: the gate's decision is real.
@@ -554,12 +559,6 @@ describe("a browser_act call that fills a provider login", () => {
       await refused(w, /shared/);
     });
 
-    it("refuses once the deployment no longer names the provider for this person", async () => {
-      const w = await world();
-      vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${w.provider.origin}@user_b`);
-      await refused(w);
-    });
-
     it("refuses a bot that is not a strict login bot, or a run that offers code tools", async () => {
       await refused(await world({ attested: false }), /strict login bot/);
       await refused(await world({ offered: ["shell"] }), /strict login bot/);
@@ -594,6 +593,67 @@ describe("a browser_act call that fills a provider login", () => {
       expect(w.ctx.source.ownerStartedRun).toBe(true);
       expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
     });
+  });
+});
+
+describe("a vault whose values are under its own key", () => {
+  const typed = encodeLoginSecret({
+    fields: [
+      { label: "Username", value: "someone", hidden: false },
+      { label: "Password", value: "typed-secret", hidden: true },
+    ],
+  });
+
+  async function sealedWorld() {
+    const w = await world();
+    await storeBotSecret({
+      prisma: w.db.prisma,
+      secretStore: w.secretStore,
+      scope: w.scope,
+      destination: { name: "typed", origin: SITE, auth: { type: "login" } },
+      plaintext: typed,
+    });
+    await sealVaultValues(w.db, w.secretStore, [w.db.prisma, w.ctx.deps.prisma]);
+    expect(w.db.vaultRows().every((row) => row.ciphertext.startsWith("rkz1:"))).toBe(true);
+    return w;
+  }
+
+  it("fills a typed login, read as the vault reads it", async () => {
+    const w = await sealedWorld();
+    const { result, gated } = await signInCall(w, signIn("typed"));
+    expect(gated).toBeUndefined();
+    expect(seen(w.acts)).toContain("typed-secret");
+    expect(seen(result)).not.toContain(PROVIDER_FILL_FAILED);
+    expect(w.provider.control.requests).toBe(0);
+  });
+
+  it("fills a provider login and finds it for the provider screens", async () => {
+    const w = await sealedWorld();
+    await signInCall(w);
+    expect(seen(w.acts)).toContain(CANARY);
+    expect((await findProviderLogin(w.store, w.scope, "tavor"))?.reference.item).toBe(ITEM);
+  });
+
+  it("keeps the checks that run only before the gate", async () => {
+    const w = await world({ code: false });
+    await w.saveReference("tavor2");
+    await sealVaultValues(w.db, w.secretStore, [w.db.prisma, w.ctx.deps.prisma]);
+    const refusal = async (actions: unknown[]) => (await prepare(w, { actions })).refusal;
+    expect(await refusal([...signIn(), ...signIn("tavor2")])).toEqual({
+      error: "Fill one provider login per browser_act call.",
+    });
+    expect(await refusal([{ kind: "fill_code", ref: "e1", secret: "tavor" }])).toEqual({
+      error: NO_AUTHENTICATOR_KEY,
+    });
+  });
+
+  it("reads no vault value before the gate where the deployment names no provider", async () => {
+    const w = await sealedWorld();
+    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "");
+    const findUnique = vi.mocked(w.db.prisma.vaultCredential.findUnique);
+    findUnique.mockClear();
+    expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
+    expect(findUnique).not.toHaveBeenCalled();
   });
 });
 

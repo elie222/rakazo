@@ -1,6 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { PrismaClient } from "@rakazo/db";
+import type { SecretStore } from "@rakazo/adapter-kit";
+import type { PrismaClient, SpaceKeyRecord } from "@rakazo/db";
+import { ContentKeyRing, encryptText, LocalKeyProvider } from "@rakazo/db";
 import { vi } from "vitest";
 import { fakeDatabase } from "../secrets/bot-secrets.test-support.js";
 import {
@@ -117,6 +120,39 @@ export function providerDatabase(options: { members?: number } = {}) {
     secretRows: secrets.rows,
     state,
   };
+}
+
+/**
+ * Moves every vault value under its vault's own key, as `content-encryption migrate` does, and
+ * gives each client the key ring that opens them.
+ */
+export async function sealVaultValues(
+  db: ReturnType<typeof providerDatabase>,
+  secretStore: Pick<SecretStore, "load">,
+  clients: object[],
+) {
+  const keys: SpaceKeyRecord[] = [];
+  const ring = new ContentKeyRing(
+    new LocalKeyProvider([{ id: "test", key: randomBytes(32) }]),
+    {
+      forSpace: async (spaceId) => keys.filter((key) => key.spaceId === spaceId),
+      byId: async (id) => keys.find((key) => key.id === id),
+      insert: async (record) => {
+        keys.push(record);
+        return record;
+      },
+      rowContext: async () => undefined,
+      sampleByMasterKey: async () => [],
+    },
+    { encryptWrites: true },
+  );
+  for (const client of clients) Object.assign(client, { $contentEncryption: () => ({ ring }) });
+  for (const row of db.vaultRows()) {
+    const plaintext = await secretStore.load(row.ciphertext, row.id);
+    const key = await ring.current(row.spaceId ? `vault:${row.spaceId}` : `user:${row.userId}`);
+    const location = { table: "vault_credentials", column: "ciphertext", rowId: row.id };
+    row.ciphertext = encryptText(key, { ...location, owner: row.userId }, plaintext);
+  }
 }
 
 export type ProviderBehavior =

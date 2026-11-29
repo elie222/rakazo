@@ -112,9 +112,8 @@ export async function listBotSecrets(
         ...view,
         ...loginHints(alsoOn, preview),
         // Read as the vault reads it, so a value under a vault key is seen too.
-        ...(await providerLoginListing(
-          { load: () => openVaultValue(prisma, secretStore, { id, userId, spaceId, ciphertext }) },
-          { id, ciphertext, auth: row.auth },
+        ...(await providerLoginListing(row.auth, () =>
+          openVaultValue(prisma, secretStore, { id, userId, spaceId, ciphertext }),
         )),
         ...(title ? { title } : {}),
         ...(note ? { note } : {}),

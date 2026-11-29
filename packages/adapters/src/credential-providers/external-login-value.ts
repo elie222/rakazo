@@ -1,4 +1,3 @@
-import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, LoginField } from "@rakazo/contracts";
 import {
   encodeExternalLoginReference,
@@ -130,22 +129,17 @@ export function canonicalProviderLoginValue(plaintext: string): string {
 /**
  * Keeps a provider login and a typed login from replacing each other under one name: the vault
  * editor, a bot's "Save to vault" card or a generated login never overwrite a provider login,
- * and the provider route never overwrites typed values.
+ * and the provider route never overwrites typed values. `read` reads the saved value the way the
+ * vault does: "" when it can no longer be decrypted.
  */
 export async function refuseProviderLoginOverwrite(
-  secretStore: Pick<SecretStore, "load">,
-  existing: { id: string; ciphertext: string; auth: unknown } | null | undefined,
+  existing: { auth: unknown } | null | undefined,
   fromProvider: boolean | undefined,
-  /** Reads the saved value the way the vault does: "" when it can no longer be decrypted. */
-  read?: () => Promise<string>,
+  read: () => Promise<string>,
 ): Promise<void> {
   if (!existing) return;
   const type = (existing.auth as { type?: unknown } | null)?.type;
-  const isProvider =
-    type === "login" &&
-    isExternalLoginValueText(
-      read ? await read() : await secretStore.load(existing.ciphertext, existing.id),
-    );
+  const isProvider = type === "login" && isExternalLoginValueText(await read());
   // A refusal the person can act on, answered as such (the vault's own refusals are typed alike).
   if (isProvider && !fromProvider)
     throw new ClientError(
@@ -161,17 +155,17 @@ export async function refuseProviderLoginOverwrite(
 
 /**
  * What list_secrets adds for a provider login: where it comes from, its field labels, and whether
- * the provider makes its authenticator codes.
+ * the provider makes its authenticator codes. `read` reads the saved value the way the vault does.
  */
 export async function providerLoginListing(
-  secretStore: Pick<SecretStore, "load">,
-  row: { id: string; ciphertext: string; auth: unknown },
+  auth: unknown,
+  read: () => Promise<string>,
 ): Promise<
   { source: "provider"; fields: string[]; authenticatorCode?: true } | Record<string, never>
 > {
-  if ((row.auth as { type?: unknown } | null)?.type !== "login") return {};
+  if ((auth as { type?: unknown } | null)?.type !== "login") return {};
   try {
-    const plaintext = await secretStore.load(row.ciphertext, row.id);
+    const plaintext = await read();
     if (!isExternalLoginValueText(plaintext)) return {};
     const reference = parseExternalLoginReference(plaintext);
     return {
