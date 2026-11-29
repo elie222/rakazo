@@ -35,6 +35,7 @@ import {
   attachmentSizeLabel,
   ComputerCommandSchema,
   foldComputerCommands,
+  hasLab,
 } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, scrollDirection } from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
@@ -47,6 +48,7 @@ import {
   recordComputerRunEnd,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { readComputerBrowserState } from "../computers/computer-browser-state.js";
 import {
   acquireBootLease,
   answerComputerRequest,
@@ -59,6 +61,7 @@ import {
   keepComputerAwake,
   releaseComputerControl,
   renewComputerControl,
+  reportComputerActivity,
   runComputerReplace,
   takeComputerControl,
   waitingTakeoverRun,
@@ -94,6 +97,13 @@ function callerWorkspacePath(resolve: () => string): string {
 }
 
 /** The server's file limit, lowered to what the computer's own transport can carry. */
+/** Whether this person has the side panel lab, from the deployment or their own Labs. */
+async function sidePanelLabOn(deps: RouterContext["deps"], userId: string): Promise<boolean> {
+  if (deps.env?.deploymentLabs?.includes("side-panel")) return true;
+  const user = await deps.prisma.user.findUnique({ where: { id: userId }, select: { labs: true } });
+  return hasLab(user?.labs, "side-panel");
+}
+
 function transferMaxBytes(deps: RouterContext["deps"], kind: string) {
   return Math.min(
     attachmentMaxBytes(deps.env),
@@ -390,9 +400,23 @@ export function computerRoutes(ctx: RouterContext) {
         getLogger().info("computer.home_version_restored", { "computer.id": computer.id });
         return { ok: true as const };
       }),
-      takeover: authed.computer.takeover.handler(async ({ context, input }) =>
-        takeComputerControl(deps, context.actor, input.botId),
-      ),
+      takeover: authed.computer.takeover.handler(async ({ context, input }) => {
+        // Shared control belongs to the side panel lab; without it a request stays exclusive.
+        const mode =
+          input.mode === "shared" && (await sidePanelLabOn(deps, context.actor.userId))
+            ? "shared"
+            : "exclusive";
+        return takeComputerControl(deps, context.actor, input.botId, mode);
+      }),
+      activity: authed.computer.activity.handler(async ({ context, input }) => {
+        if (!(await sidePanelLabOn(deps, context.actor.userId))) throw new ORPCError("NOT_FOUND");
+        const { activeUntil } = await reportComputerActivity(deps, context.actor, input.botId);
+        return { ok: true as const, activeUntil: activeUntil.toISOString() };
+      }),
+      browserState: authed.computer.browserState.handler(async ({ context, input }) => {
+        if (!(await sidePanelLabOn(deps, context.actor.userId))) throw new ORPCError("NOT_FOUND");
+        return readComputerBrowserState(deps, context.actor, input.botId);
+      }),
       release: authed.computer.release.handler(async ({ context, input }) => {
         // Handing back also ends a teaching recording made under this control, saved as a draft.
         const handBack = async () => {

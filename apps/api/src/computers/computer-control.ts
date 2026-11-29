@@ -21,8 +21,8 @@ import {
   scheduleComputerSleep,
   screenLeaseIdForRun,
 } from "@rakazo/adapters";
-import type { Actor, ComputerStatus } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import type { Actor, ComputerControlMode, ComputerStatus } from "@rakazo/contracts";
+import { ACTIVE_RUN_STATUSES, SHARED_CONTROL_ACTIVE_MS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createRepos, IsolationError, recordComputerRunEnd, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -356,13 +356,15 @@ export function withViewOnly(url: string, viewOnly: boolean) {
 
 /**
  * Give this person control of the bot's screen: one holder per computer, and a lease their page's
- * heartbeat renews.
+ * heartbeat renews. "shared" (side panel lab) lets the bot keep working between their input;
+ * exclusive control always wins: it upgrades a shared lease in place and is never downgraded.
  */
 export async function takeComputerControl(
   deps: ControlDeps,
   actor: Actor,
   botId: string,
-): Promise<{ leaseId: string; expiresAt: string }> {
+  mode: ComputerControlMode = "exclusive",
+): Promise<{ leaseId: string; expiresAt: string; mode: ComputerControlMode }> {
   const repos = createRepos(deps.prisma);
   let bot = await repos.getBot(actor, botId);
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
@@ -370,11 +372,14 @@ export async function takeComputerControl(
   }
   assertNotAnotherPersonsControl(bot.computer, actor);
   if (holdsComputerControl(bot.computer, bot.id, actor)) {
-    const expiresAt = controlLeaseExpiresAt();
-    const leaseId = bot.computer.controlLeaseId!;
-    if (await renewComputerControl(deps, bot.computer.id, leaseId, expiresAt)) {
-      return { leaseId, expiresAt: expiresAt.toISOString() };
-    }
+    const kept = await keepHeldControl(
+      deps,
+      bot.computer.id,
+      bot.computer.controlLeaseId!,
+      mode,
+      bot.computer.controlMode,
+    );
+    if (kept) return kept;
     // The lease lapsed or was handed back meanwhile: take control afresh.
     bot = await repos.getBot(actor, botId);
     if (!bot.computer) throw new IsolationError();
@@ -393,7 +398,8 @@ export async function takeComputerControl(
   const leaseId = randomUUID();
   const expiresAt = controlLeaseExpiresAt();
   // Granted at once: a bot action already running may finish, since it was based on what the
-  // screen showed before this person did anything, but every action after this is refused.
+  // screen showed before this person did anything, but every action after this is refused. A
+  // shared lease refuses nothing yet: the fence moves with the person's first input instead.
   const granted = await deps.prisma.computer.updateMany({
     where: {
       id: computerId,
@@ -408,17 +414,23 @@ export async function takeComputerControl(
       controlLeaseExpiresAt: expiresAt,
       controlBotId: bot.id,
       controlUserId: actor.userId,
-      controlFence: { increment: 1 },
+      controlMode: mode,
+      controlActiveUntil: null,
+      ...(mode === "exclusive" ? { controlFence: { increment: 1 } } : {}),
     },
   });
   if (granted.count !== 1) {
     const current = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // A second Take control from the holder, such as a double tap, keeps their lease.
     if (holdsComputerControl(current, bot.id, actor)) {
-      const renewed = controlLeaseExpiresAt();
-      if (await renewComputerControl(deps, computerId, current.controlLeaseId!, renewed)) {
-        return { leaseId: current.controlLeaseId!, expiresAt: renewed.toISOString() };
-      }
+      const kept = await keepHeldControl(
+        deps,
+        computerId,
+        current.controlLeaseId!,
+        mode,
+        current.controlMode,
+      );
+      if (kept) return kept;
     }
     assertNotAnotherPersonsControl(current, actor);
     throw new ORPCError("CONFLICT", { message: "Computer is busy" });
@@ -448,5 +460,91 @@ export async function takeComputerControl(
     });
   }
   scheduleComputerSleep(deps.jobs, computerId);
-  return { leaseId, expiresAt: expiresAt.toISOString() };
+  return { leaseId, expiresAt: expiresAt.toISOString(), mode };
+}
+
+/**
+ * Renew the lease this person already holds. Asking for exclusive control upgrades a shared lease
+ * in place (the same lease, so their screen keeps its input) and moves the fence like a new
+ * takeover; asking for shared never downgrades exclusive control.
+ */
+async function keepHeldControl(
+  deps: ControlDeps,
+  computerId: string,
+  leaseId: string,
+  mode: ComputerControlMode,
+  heldMode: string | null | undefined,
+): Promise<{ leaseId: string; expiresAt: string; mode: ComputerControlMode } | null> {
+  const expiresAt = controlLeaseExpiresAt();
+  // Without the lab nothing is ever shared, and an exclusive lease renews exactly as it always has.
+  if (heldMode !== "shared") {
+    if (!(await renewComputerControl(deps, computerId, leaseId, expiresAt))) return null;
+    return { leaseId, expiresAt: expiresAt.toISOString(), mode: "exclusive" };
+  }
+  if (mode === "exclusive") {
+    const upgraded = await deps.prisma.computer.updateMany({
+      where: {
+        id: computerId,
+        controlHolder: "user",
+        controlLeaseId: leaseId,
+        controlMode: "shared",
+        controlLeaseExpiresAt: { gt: new Date() },
+      },
+      data: {
+        controlMode: "exclusive",
+        controlActiveUntil: null,
+        controlLeaseExpiresAt: expiresAt,
+        controlFence: { increment: 1 },
+      },
+    });
+    if (upgraded.count === 1) {
+      return { leaseId, expiresAt: expiresAt.toISOString(), mode: "exclusive" };
+    }
+  }
+  if (!(await renewComputerControl(deps, computerId, leaseId, expiresAt))) return null;
+  const current = await deps.prisma.computer.findUnique({
+    where: { id: computerId },
+    select: { controlMode: true },
+  });
+  return {
+    leaseId,
+    expiresAt: expiresAt.toISOString(),
+    mode: current?.controlMode === "shared" ? "shared" : "exclusive",
+  };
+}
+
+/**
+ * Side panel lab: the holder of a shared lease just used the screen. The bot's next screen action
+ * waits until SHARED_CONTROL_ACTIVE_MS after the last report, measured by this server alone. The
+ * first report after a quiet spell moves the fence, so the bot looks at the screen again before
+ * acting on it. Exclusive control is left as it is: the bot already waits for it.
+ */
+export async function reportComputerActivity(
+  deps: Pick<ControlDeps, "prisma">,
+  actor: Actor,
+  botId: string,
+  now = new Date(),
+): Promise<{ activeUntil: Date }> {
+  const bot = await createRepos(deps.prisma).getBot(actor, botId);
+  const computer = bot.computer;
+  if (!computer || !holdsComputerControl(computer, bot.id, actor) || !computer.controlLeaseId) {
+    throw new ORPCError("CONFLICT", { message: "You don't hold this screen" });
+  }
+  const activeUntil = new Date(now.getTime() + SHARED_CONTROL_ACTIVE_MS);
+  const where = {
+    id: computer.id,
+    controlHolder: "user",
+    controlLeaseId: computer.controlLeaseId,
+    controlMode: "shared",
+    controlLeaseExpiresAt: { gt: now },
+  };
+  // A quiet screen becomes active: move the fence with it, in the same write.
+  const started = await deps.prisma.computer.updateMany({
+    where: { ...where, OR: [{ controlActiveUntil: null }, { controlActiveUntil: { lte: now } }] },
+    data: { controlActiveUntil: activeUntil, controlFence: { increment: 1 } },
+  });
+  if (started.count === 0) {
+    await deps.prisma.computer.updateMany({ where, data: { controlActiveUntil: activeUntil } });
+  }
+  return { activeUntil };
 }

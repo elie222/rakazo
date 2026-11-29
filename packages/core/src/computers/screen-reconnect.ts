@@ -216,3 +216,11 @@ export const COMPUTER_CONTROL_HEARTBEAT_MS = 15_000;
  * mobile apps check in every 60 seconds, so this leaves them a margin.
  */
 export const COMPUTER_CONTROL_LEASE_MS = 90_000;
+/**
+ * Side panel lab: with shared control the bot waits while the person used the screen within this
+ * window. Each input report pushes it ahead; the server alone lets it lapse, so a closed tab, a
+ * dropped network or a sleeping laptop frees the bot by itself.
+ */
+export const SHARED_CONTROL_ACTIVE_MS = 3_000;
+/** How often the panel reports input while the person keeps using the screen. */
+export const SHARED_CONTROL_REPORT_MS = 1_000;

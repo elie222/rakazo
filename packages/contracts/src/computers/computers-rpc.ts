@@ -4,6 +4,8 @@ import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
   CloudComputersSchema,
+  ComputerBrowserStateSchema,
+  ComputerControlModeSchema,
   ComputerHomeVersionSchema,
   ComputerProviderSettingsSchema,
   ComputerProviderUpdateSchema,
@@ -61,7 +63,24 @@ export const computersRpc = {
     restoreHomeVersion: oc
       .input(z.object({ botId: Id, versionId: Id }))
       .output(z.object({ ok: z.literal(true) })),
-    takeover: oc.input(botId).output(z.object({ leaseId: Id, expiresAt: z.string() })),
+    takeover: oc
+      .input(
+        botId.extend({
+          /**
+           * Side panel lab: "shared" lets the person drive the screen beside the bot, which only
+           * waits while they are actively using it. A person's exclusive control is never
+           * downgraded by it.
+           */
+          mode: ComputerControlModeSchema.optional(),
+        }),
+      )
+      .output(
+        z.object({
+          leaseId: Id,
+          expiresAt: z.string(),
+          mode: ComputerControlModeSchema.optional(),
+        }),
+      ),
     release: oc
       .input(
         z.object({
@@ -122,5 +141,12 @@ export const computersRpc = {
       )
       .output(z.object({ image: z.string().nullable() })),
     heartbeat: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    /**
+     * Side panel lab: the person who holds the screen just used it. The bot's next screen action
+     * waits until they have been idle for a few seconds; the server alone ends that window.
+     */
+    activity: oc.input(botId).output(z.object({ ok: z.literal(true), activeUntil: z.string() })),
+    /** Side panel lab: the tabs of the bot's browser and where its window sits, read-only. */
+    browserState: oc.input(botId).output(ComputerBrowserStateSchema),
   },
 };

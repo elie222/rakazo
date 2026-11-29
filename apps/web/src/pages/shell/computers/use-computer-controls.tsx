@@ -43,6 +43,7 @@ export function useComputerControls({
   refreshGroupThread,
   onUpgrade,
   onSendError,
+  sharedControl = false,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   state: ComputerState;
@@ -62,6 +63,11 @@ export function useComputerControls({
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   onUpgrade: () => void;
   onSendError: (message: string) => void;
+  /**
+   * Side panel lab: an open screen is held in shared control, so the person can use it at any
+   * time and the bot keeps working between their input. Off, nothing changes.
+   */
+  sharedControl?: boolean;
 }) {
   const { t } = useLingui();
   const {
@@ -289,6 +295,36 @@ export function useComputerControls({
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
+  // Side panel lab: an open, running screen nobody holds is taken in shared control, quietly. A
+  // refusal (another person holds it, or it stopped) leaves the screen watch-only; the next
+  // change of who holds it tries again.
+  const sharedBotId =
+    sharedControl &&
+    computerOpen &&
+    computerBot &&
+    computer?.botId === computerBot.id &&
+    computer.state === "running" &&
+    computer.controlHolder !== "user" &&
+    !computer.controlledByOther &&
+    !booting
+      ? computerBot.id
+      : undefined;
+  useEffect(() => {
+    if (!sharedBotId || controlRequests.current.has(sharedBotId)) return;
+    const botId = sharedBotId;
+    controlRequests.current.add(botId);
+    expectOwnControlEvent(botId, "computer.takeover.granted");
+    void rpc.computer
+      .takeover({ botId, mode: "shared" })
+      .then(async ({ leaseId }) => {
+        expectOwnControlEvent(botId, "computer.takeover.granted", leaseId);
+        if (computerBotIdRef.current === botId || activeBotId.current === botId) {
+          await refreshAfterControlChange(botId).catch(() => undefined);
+        }
+      })
+      .catch(() => forgetOwnControlEvent(botId))
+      .finally(() => controlRequests.current.delete(botId));
+  }, [sharedBotId]);
   useEffect(() => {
     const heartbeatBotId = computerBot?.id ?? active?.id;
     if (!computerOpen || !heartbeatBotId || computer?.state !== "running") return;
@@ -367,7 +403,10 @@ export function useComputerControls({
       if (!bootsInFlight.current.has(id)) await refreshComputerFor(id).catch(() => undefined);
       return true;
     }
-    const needsTakeover = takeControl && !userHoldsComputerControl(targetComputer, id);
+    // An explicit Take control (a bot's request for help) upgrades shared control to exclusive.
+    const needsTakeover =
+      takeControl &&
+      (!userHoldsComputerControl(targetComputer, id) || targetComputer?.controlMode === "shared");
     try {
       await bootComputer({
         botId: id,

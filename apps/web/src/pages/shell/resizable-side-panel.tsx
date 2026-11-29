@@ -14,21 +14,34 @@ const MD_BREAKPOINT = 768;
 const MOBILE_PANEL_MAX_WIDTH = 384; // Matches max-w-[384px] below.
 const MAX_VISIBLE_CHAT_WIDTH = 48;
 
-function maximumWidth(reservedLeadingPx: number, viewportWidth = window.innerWidth) {
+/** Where a panel keeps its width, and how wide it starts and may grow. */
+export type SidePanelSizing = { storageKey: string; defaultWidth: number; absoluteMax: number };
+
+const DEFAULT_SIZING: SidePanelSizing = {
+  storageKey: STORAGE_KEY,
+  defaultWidth: DEFAULT_WIDTH,
+  absoluteMax: ABSOLUTE_MAX,
+};
+
+function maximumWidth(
+  reservedLeadingPx: number,
+  viewportWidth = window.innerWidth,
+  absoluteMax = ABSOLUTE_MAX,
+) {
   return Math.max(
     MIN_WIDTH,
-    Math.min(ABSOLUTE_MAX, viewportWidth - reservedLeadingPx - MIN_CHAT_WIDTH),
+    Math.min(absoluteMax, viewportWidth - reservedLeadingPx - MIN_CHAT_WIDTH),
   );
 }
 
-function readPreferredWidth() {
+function readPreferredWidth(sizing: SidePanelSizing) {
   try {
-    const saved = Number(localStorage.getItem(STORAGE_KEY));
-    if (saved >= MIN_WIDTH) return Math.min(ABSOLUTE_MAX, saved);
+    const saved = Number(localStorage.getItem(sizing.storageKey));
+    if (saved >= MIN_WIDTH) return Math.min(sizing.absoluteMax, saved);
   } catch {
     /* Storage may be disabled. */
   }
-  return DEFAULT_WIDTH;
+  return sizing.defaultWidth;
 }
 
 export function ResizableSidePanel({
@@ -38,6 +51,7 @@ export function ResizableSidePanel({
   onCoversChat,
   onOverlays,
   onEscape,
+  sizing = DEFAULT_SIZING,
 }: {
   open: boolean;
   panel: string;
@@ -47,12 +61,14 @@ export function ResizableSidePanel({
   onOverlays?: (overlays: boolean) => void;
   /** Closes the panel on Escape; left out for panels that may hold unsaved input. */
   onEscape?: () => void;
+  /** A panel that keeps its own width, such as the side panel lab's computer. */
+  sizing?: SidePanelSizing;
   children: ReactNode;
 }) {
   const reservedLeadingPx = useBotsSidebarWidth();
-  const [preferredWidth, setPreferredWidth] = useState(readPreferredWidth);
+  const [preferredWidth, setPreferredWidth] = useState(() => readPreferredWidth(sizing));
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth);
+  const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth, sizing.absoluteMax);
   const overlay = viewportWidth - reservedLeadingPx < MIN_CHAT_WIDTH + MIN_WIDTH;
   const [dragging, setDragging] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
@@ -61,11 +77,11 @@ export function ResizableSidePanel({
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, String(preferredWidth));
+      localStorage.setItem(sizing.storageKey, String(preferredWidth));
     } catch {
       /* Storage may be disabled. */
     }
-  }, [preferredWidth]);
+  }, [preferredWidth, sizing.storageKey]);
 
   useEffect(() => {
     setViewportWidth(window.innerWidth);
@@ -131,7 +147,12 @@ export function ResizableSidePanel({
   }
 
   function setWidthFromUser(next: number) {
-    setPreferredWidth(Math.max(MIN_WIDTH, Math.min(maximumWidth(reservedLeadingPx), next)));
+    setPreferredWidth(
+      Math.max(
+        MIN_WIDTH,
+        Math.min(maximumWidth(reservedLeadingPx, window.innerWidth, sizing.absoluteMax), next),
+      ),
+    );
   }
 
   return (
@@ -186,7 +207,9 @@ export function ResizableSidePanel({
               setWidthFromUser(MIN_WIDTH);
             } else if (event.key === "End") {
               event.preventDefault();
-              setWidthFromUser(maximumWidth(reservedLeadingPx));
+              setWidthFromUser(
+                maximumWidth(reservedLeadingPx, window.innerWidth, sizing.absoluteMax),
+              );
             }
           }}
         />

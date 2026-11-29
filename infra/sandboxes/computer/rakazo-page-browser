@@ -2675,6 +2675,51 @@ def browser_health(tab_count: int | None) -> dict[str, Any]:
     return {"browserHealth": health}
 
 
+def xdotool_numbers(args: list[str]) -> list[int] | None:
+    try:
+        out = subprocess.check_output(["/usr/bin/xdotool", *args], stderr=subprocess.DEVNULL, timeout=0.35)
+        return [int(part) for part in out.split()]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def browser_tabs_state(port: int) -> dict[str, Any]:
+    """The side panel's view of the browser: its tabs and where its window is. Read-only.
+
+    Only Chromium's debugging list (an HTTP GET that changes nothing) and xdotool's geometry
+    queries are used: this never starts the browser, opens a tab or touches a page.
+    """
+    if browser_closed(port):
+        return {"ok": True, "available": False, "tabs": [], "window": None, "screen": None}
+    try:
+        tabs = [{"id": str(tab.get("id") or "")[:200], "title": str(tab.get("title") or "")[:500],
+                 "url": str(tab.get("url") or "")[:4096]} for tab in page_tabs(port)[:50]]
+    except Exception:  # noqa: BLE001
+        return {"ok": True, "available": False, "tabs": [], "window": None, "screen": None}
+    screen = xdotool_numbers(["getdisplaygeometry"])
+    window = None
+    try:
+        active = subprocess.check_output(["/usr/bin/xdotool", "getactivewindow"], stderr=subprocess.DEVNULL,
+                                         timeout=0.35).strip()
+        name = subprocess.check_output(["/usr/bin/xdotool", "getwindowclassname", active],
+                                       stderr=subprocess.DEVNULL, timeout=0.35).decode().lower()
+        if "chrom" in name:
+            geometry = subprocess.check_output(["/usr/bin/xdotool", "getwindowgeometry", "--shell", active],
+                                               stderr=subprocess.DEVNULL, timeout=0.35).decode()
+            values = dict(line.split("=", 1) for line in geometry.splitlines() if "=" in line)
+            window = {key: int(values[source]) for key, source in
+                      (("x", "X"), ("y", "Y"), ("width", "WIDTH"), ("height", "HEIGHT"))}
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        window = None
+    return {
+        "ok": True,
+        "available": True,
+        "tabs": tabs,
+        "window": window,
+        "screen": {"width": screen[0], "height": screen[1]} if screen and len(screen) == 2 else None,
+    }
+
+
 def run(argv: list[str]) -> int:
     stdin_args = read_stdin_line() if os.environ.get("RAKAZO_BROWSER_ARGS_STDIN") == "1" else None
     if os.environ.get("RAKAZO_BROWSER_WATCH_STDIN") == "1":
@@ -2684,6 +2729,9 @@ def run(argv: list[str]) -> int:
                           "fallback": "computer_act"}))
         return 2
     command = argv[1]
+    if command == "tabs":
+        print(json.dumps(browser_tabs_state(cdp_port())))
+        return 0
     if command not in ("navigate", "snapshot", "act", "finish", "purchase_check"):
         print(json.dumps({"ok": False, "error": f"unknown command: {command}", "fallback": "computer_act"}))
         return 2

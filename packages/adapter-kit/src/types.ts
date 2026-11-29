@@ -1782,6 +1782,8 @@ export interface BrowserPurchaseCheckResult {
 export type PageBrowserCommand =
   | { command: "navigate"; url: string; downloads?: string }
   | { command: "snapshot"; query?: string; downloads?: string }
+  /** Side panel lab: the browser's tabs and window geometry, read-only. */
+  | { command: "tabs" }
   | { command: "act"; actions: BrowserActStep[]; downloads?: string }
   | {
       command: "purchase_check";

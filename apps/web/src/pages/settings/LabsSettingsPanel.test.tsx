@@ -104,3 +104,17 @@ it("holds the switch while the save is in flight and sends one save for a double
   await act(async () => pending.resolve());
   expect(toggle?.disabled).toBe(false);
 });
+
+it("turns the side panel on beside Board", async () => {
+  const onLabsChange = vi.fn(async () => undefined);
+  const container = await render({
+    labs: ["board"],
+    available: ["board", "side-panel"],
+    onLabsChange,
+  });
+  expect(container.textContent).toContain("Side panel");
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="lab-side-panel-toggle"]')?.click(),
+  );
+  expect(onLabsChange).toHaveBeenCalledExactlyOnceWith(["board", "side-panel"], client);
+});

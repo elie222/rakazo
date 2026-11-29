@@ -556,6 +556,8 @@ app.post("/computers/:id/browser", async (c) => {
         query: z.string().max(200).optional(),
         downloads: downloadFolder,
       }),
+      // Side panel lab: the tabs and window, read-only; the helper never starts the browser for it.
+      z.object({ command: z.literal("tabs") }),
       z.object({
         command: z.literal("purchase_check"),
         // Only clicks are looked at; `desktop` asks about a click or key on the screen instead.
@@ -690,7 +692,12 @@ app.post("/computers/:id/browser", async (c) => {
     let result = await runHelper(reusable);
     // A reused screen skipped setup, so a browser that has since exited gets it before one retry. A
     // purchase check presses nothing and never starts the browser again: no browser has nothing to buy.
-    if (reusable.reused && body.command !== "purchase_check" && pageBrowserNotReady(result))
+    if (
+      reusable.reused &&
+      body.command !== "purchase_check" &&
+      body.command !== "tabs" &&
+      pageBrowserNotReady(result)
+    )
       result = await runHelper(await screen(false));
     // Exit 2 is the page browser refusing the command before touching the page (an older
     // computer image does not know it). Pass its reply on, as LinuxDesktop does, so a caller

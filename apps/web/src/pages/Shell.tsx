@@ -45,6 +45,12 @@ import { ChatComposerArea } from "./shell/composer/chat-composer-area";
 import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
+import {
+  ComputerDock,
+  computerDocksBesideChat,
+  useComputerAutoOpen,
+  useComputerToggleShortcut,
+} from "./shell/computers/computer-dock";
 import { ComputerOverlay } from "./shell/computers/computer-overlay";
 import { ComputerPanel } from "./shell/computers/computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
@@ -229,6 +235,17 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     redirectKeepingOverlay,
     openSpaceChat: openSpaceChatRef,
   });
+  // Side panel lab: the computer opens beside the chat when the bot starts using it.
+  const computerAutoOpenRef = useRef<(botId: string) => void>(() => undefined);
+  const computerAutoOpenState = useRef({
+    enabled: false,
+    activeBotId: undefined as string | undefined,
+    computerOpen: false,
+  });
+  const autoOpenComputer = useComputerAutoOpen(() => ({
+    ...computerAutoOpenState.current,
+    open: computerAutoOpenRef.current,
+  }));
   const { notifyBrowserForEvent, flushPendingBrowserNotifications } = useBrowserNotifications(
     bots,
     botsRef,
@@ -245,6 +262,13 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       groupsRef,
       roster: rosterSignals,
     },
+  );
+  const notifyForEvent = useCallback<typeof notifyBrowserForEvent>(
+    (event, threadId, initialCursor, ...rest) => {
+      autoOpenComputer(event, initialCursor);
+      return notifyBrowserForEvent(event, threadId, initialCursor, ...rest);
+    },
+    [notifyBrowserForEvent, autoOpenComputer],
   );
   const { speakingMessageId, speakMessage, callHoldsSpeaker } = useReadAloud({
     active,
@@ -289,7 +313,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     botsRef,
     searchParamsRef,
     refreshBots,
-    notifyBrowserForEvent,
+    notifyBrowserForEvent: notifyForEvent,
     markBotReadIfVisible: read.markBotReadIfVisible,
     markGroupReadOnReply: read.markGroupReadOnReply,
     meId: userId,
@@ -324,6 +348,18 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
         []);
   const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
+  // Side panel lab: the computer sits beside the chat instead of covering it.
+  const computerDocked = computerDocksBesideChat({
+    labs: bootstrapMe?.labs,
+    mobile: isMobileSidebar,
+    recording: Boolean(recordingSkill),
+  });
+  const computerCoversChat = computerOpen && !computerDocked;
+  computerAutoOpenState.current = {
+    enabled: computerDocked && !inGroup,
+    activeBotId: active?.id,
+    computerOpen,
+  };
   const modelShortcuts = useComposerModelShortcuts({
     botId: inGroup ? undefined : active?.id,
     enabled: chatPreferences.composerModelPicker && !recordingSkill,
@@ -354,7 +390,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     panel,
     setPanel,
     panelOverlays,
-    computerOpen,
+    computerOpen: computerCoversChat,
     isMobileSidebar,
     mobileSidebarOpen,
     setMobileSidebarOpen,
@@ -475,8 +511,15 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
     onUpgrade: () => openSettings("billing"),
     onSendError: (message) => composer.setSendError(message),
+    sharedControl: computerDocked,
   });
   const { computerBot, openComputer } = computerControls;
+  const toggleDockedComputer = () => {
+    if (computerOpen) setComputerOpen(false);
+    else if (active && !inGroup) void openComputer(active.id);
+  };
+  useComputerToggleShortcut(computerDocked && Boolean(active) && !inGroup, toggleDockedComputer);
+  computerAutoOpenRef.current = (botId) => void openComputer(botId);
   const composer = useComposerActions({
     rpc,
     pageSession: pages.session,
@@ -553,7 +596,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setReplyTarget: composer.setReplyTarget,
     setReplyQuote: composer.setReplyQuote,
     focusComposer,
-    quoteBlocked: computerOpen || mobileSidebarOpen || Boolean(isMobileSidebar && panel),
+    quoteBlocked: computerCoversChat || mobileSidebarOpen || Boolean(isMobileSidebar && panel),
     markBotUnread: read.markBotUnread,
     markGroupUnreadFrom: read.markGroupUnreadFrom,
   });
@@ -625,7 +668,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       collapsed={sidebar.collapsed}
       onCollapsedChange={sidebar.setCollapsedPref}
       onPreviewCollapsedChange={sidebar.setCollapsed}
-      computerOpen={computerOpen}
+      computerOpen={computerCoversChat}
       data-testid="shell-root"
       data-ready={shellReady}
       className="relative flex h-full min-h-0 min-w-0 overflow-hidden bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none"
@@ -751,6 +794,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             panelOpen={chatPanelOpen}
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
+            sidePanel={
+              computerDocked ? { open: computerOpen, onToggle: toggleDockedComputer } : undefined
+            }
             onCall={openCall}
           />
         }
@@ -845,9 +891,25 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
 
+      {computerDocked && computerOpen && computerBot ? (
+        <ComputerDock
+          rpc={rpc}
+          bot={computerBot}
+          screen={computerControls.screenProps}
+          hasControl={computerControls.hasControl}
+          onComment={(files) => {
+            composer.onAttachmentPick(files);
+            focusComposer();
+          }}
+          onStart={() => void openComputer(computerBot.id)}
+          onClose={() => setComputerOpen(false)}
+          onCoversChat={setPanelCoversChat}
+          onOverlays={setPanelOverlays}
+        />
+      ) : null}
       <ShellSidePanel
         rpc={rpc}
-        panel={panel}
+        panel={computerDocked && computerOpen ? null : panel}
         setPanel={setPanel}
         active={active}
         activeGroup={activeGroup}
@@ -861,7 +923,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         discardChatAttachments={composer.discardThreadAttachments}
         onCoversChat={setPanelCoversChat}
         onOverlays={setPanelOverlays}
-        computerOpen={computerOpen}
+        computerOpen={computerCoversChat}
         computerPanel={
           active ? (
             <ComputerPanel
@@ -955,7 +1017,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         modelPicker={chatPreferences.composerModelPicker}
       />
 
-      {computerOpen && computerBot ? (
+      {computerCoversChat && computerBot ? (
         <ComputerOverlay
           {...computerControls.screenProps}
           bot={computerBot}

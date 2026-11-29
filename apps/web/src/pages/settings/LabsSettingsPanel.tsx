@@ -22,6 +22,10 @@ export function LabsSettingsPanel({
   const save = useSave({ save: (next: LabFeature[], client) => onLabsChange(next, client) });
   const copy: Record<LabFeature, { title: string; description: string }> = {
     board: { title: t`Board`, description: t`A kanban board of tickets your bots can work on` },
+    "side-panel": {
+      title: t`Side panel`,
+      description: t`Your bot's computer beside the chat, for you and the bot to use together`,
+    },
   };
 
   return (

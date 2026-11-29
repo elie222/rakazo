@@ -126,6 +126,7 @@ export function reduceComputerStatus(
           controlBotId: null,
           controlledByOther: undefined,
           controlLeaseId: undefined,
+          controlMode: undefined,
         };
   }
   const status = event.payload.status;

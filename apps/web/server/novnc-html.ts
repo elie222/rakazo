@@ -114,8 +114,11 @@ export function injectNovncStorageShim(
       window.ReactNativeWebView?.postMessage(JSON.stringify({ rakazoScreen }));
     } catch {}
   };
+  // The side panel's requests, on a driving page only (set further down).
+  let panelMessage = () => false;
   // A reconnected screen takes the keyboard back when the app asks; nothing else is accepted.
   window.addEventListener("message", (event) => {
+    if (panelMessage(event)) return;
     const data = event.data;
     if (
       event.source !== window.parent ||
@@ -175,6 +178,85 @@ export function injectNovncStorageShim(
       },
     };
   };
+  // Side panel: the app sees no input inside this frame, so a driving page says when the person
+  // used it (never what they typed), takes the panel's keys, and crops a still of the screen for a
+  // comment. A watch-only page does none of this.
+  if (!${viewOnly}) {
+    let reported = 0;
+    const used = (event) => {
+      if (event.type === "pointermove" && !event.buttons) return;
+      const now = Date.now();
+      if (now - reported < 250) return;
+      reported = now;
+      try {
+        window.parent.postMessage({ rakazoScreenInput: true }, "*");
+      } catch {}
+    };
+    for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
+      window.addEventListener(type, used, { capture: true, passive: true });
+    }
+    const press = (step) => {
+      const canvas = canvasOf();
+      if (!canvas || !step || typeof step !== "object" || typeof step.key !== "string") return;
+      const mods = [["ctrl", "Control", "ControlLeft"], ["alt", "Alt", "AltLeft"], ["shift", "Shift", "ShiftLeft"]]
+        .filter(([flag]) => step[flag] === true);
+      const send = (type, key, code) =>
+        canvas.dispatchEvent(new window.KeyboardEvent(type, {
+          key, code, bubbles: true, cancelable: true,
+          ctrlKey: step.ctrl === true, altKey: step.alt === true, shiftKey: step.shift === true,
+        }));
+      for (const [, key, code] of mods) send("keydown", key, code);
+      send("keydown", step.key.slice(0, 20), typeof step.code === "string" ? step.code.slice(0, 20) : "");
+      send("keyup", step.key.slice(0, 20), typeof step.code === "string" ? step.code.slice(0, 20) : "");
+      for (const [, key, code] of mods.reverse()) send("keyup", key, code);
+    };
+    panelMessage = (event) => {
+      const data = event.data;
+      if (event.source !== window.parent || !data || typeof data !== "object") return false;
+      if (data.rakazoScreenPanelHello === true) {
+        try {
+          window.parent.postMessage({ rakazoScreenPanel: true }, "*");
+        } catch {}
+        return true;
+      }
+      if (Array.isArray(data.rakazoScreenKeys)) {
+        for (const step of data.rakazoScreenKeys.slice(0, 100)) {
+          if (step && typeof step.text === "string") {
+            for (const character of step.text.slice(0, 2048)) press({ key: character, code: "" });
+          } else press(step);
+        }
+        return true;
+      }
+      const crop = data.rakazoScreenCapture;
+      if (!crop || typeof crop !== "object" || typeof crop.id !== "string") return false;
+      const reply = (image) => {
+        try {
+          window.parent.postMessage({ rakazoScreenCaptured: { id: crop.id.slice(0, 64), image } }, "*");
+        } catch {}
+      };
+      const canvas = canvasOf();
+      const part = (value) => (typeof value === "number" && value >= 0 && value <= 1 ? value : null);
+      const [x, y, w, h] = [crop.x, crop.y, crop.width, crop.height].map(part);
+      if (!canvas || x === null || y === null || !w || !h) {
+        reply(null);
+        return true;
+      }
+      try {
+        const sx = Math.round(x * canvas.width), sy = Math.round(y * canvas.height);
+        const sw = Math.max(1, Math.round(w * canvas.width)), sh = Math.max(1, Math.round(h * canvas.height));
+        const scale = Math.min(1, 1600 / Math.max(sw, sh));
+        const out = document.createElement("canvas");
+        out.width = Math.max(1, Math.round(sw * scale));
+        out.height = Math.max(1, Math.round(sh * scale));
+        out.getContext("2d").drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+        const image = out.toDataURL("image/jpeg", 0.85);
+        reply(image.length <= 4 * 1024 * 1024 ? image : null);
+      } catch {
+        reply(null);
+      }
+      return true;
+    };
+  }
   let last = "";
   // Pages that never set noVNC's classes (older Rakazo embed images) still build their viewer
   // canvas, which is as far as they can be followed.

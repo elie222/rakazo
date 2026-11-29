@@ -68,6 +68,7 @@ import type { RunContext } from "../assembly/run-context.js";
 import { addRunSecrets, recordVaultUse } from "../assembly/run-context.js";
 import { builtinOffered } from "../assembly/run-instructions.prompt.js";
 import { computerScreenToolResult } from "../lifecycle/run-lifecycle.js";
+import type { ScreenControl } from "../turn/screen-turn.js";
 import { awaitScreenTurn } from "../turn/screen-turn.js";
 import { DESKTOP_HELD_FOR_TAKEOVER_MESSAGE } from "../turn/takeover-resume.prompt.js";
 import { settleMsArg } from "../turn/tool-text.js";
@@ -175,19 +176,61 @@ async function screenBlocked(ctx: RunContext, look = false): Promise<string | un
           controlLeaseId: true,
           controlBotId: true,
           controlFence: true,
+          controlMode: true,
+          controlActiveUntil: true,
         },
       });
       if (!computer) return null;
-      return {
-        held:
-          computer.controlHolder === "user" &&
-          Boolean(computer.controlLeaseId) &&
-          computer.controlBotId === ctx.bot.id,
-        fence: computer.controlFence,
-      };
+      return screenControlOf(computer, ctx.bot.id);
     },
     sleep: (ms) => sleep(ms, undefined, { signal }),
+    // The chat's status line says why the bot paused; the panel itself shows nothing.
+    onYield: () =>
+      ctx.deps.events
+        .append({
+          spaceId: ctx.run.spaceId,
+          threadId: ctx.thread.id,
+          botId: ctx.bot.id,
+          type: "thread.progress",
+          runId: ctx.runId,
+          payload: { text: `${ctx.bot.name} is waiting for you`, activity: true },
+        })
+        .then(
+          () => undefined,
+          () => undefined,
+        ),
   });
+}
+
+/**
+ * Whether a person holds this bot's screen. Exclusive control (Take control, a bot's request for
+ * help) holds it until handed back. Shared control (side panel lab) holds it only while the person
+ * used the screen within the last few seconds, by the server's clock alone, so a closed tab or a
+ * dropped connection never leaves the bot waiting.
+ */
+export function screenControlOf(
+  computer: {
+    controlHolder: string;
+    controlLeaseId: string | null;
+    controlBotId: string | null;
+    controlFence: number;
+    controlMode?: string | null;
+    controlActiveUntil?: Date | null;
+  },
+  botId: string,
+  now = new Date(),
+): ScreenControl {
+  const holds =
+    computer.controlHolder === "user" &&
+    Boolean(computer.controlLeaseId) &&
+    computer.controlBotId === botId;
+  if (!holds || computer.controlMode !== "shared") {
+    return { held: holds, fence: computer.controlFence };
+  }
+  const active = Boolean(
+    computer.controlActiveUntil && computer.controlActiveUntil.getTime() > now.getTime(),
+  );
+  return { held: active, fence: computer.controlFence, ...(active ? { yielding: true } : {}) };
 }
 
 /**

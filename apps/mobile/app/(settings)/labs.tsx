@@ -23,6 +23,10 @@ export default function Labs() {
   const stacked = useStackedSettings();
   const copy: Record<LabFeature, { title: string; detail: string }> = {
     board: { title: t`Board`, detail: t`A kanban board of tickets your bots can work on` },
+    "side-panel": {
+      title: t`Side panel`,
+      detail: t`Your bot's computer beside the chat, for you and the bot to use together`,
+    },
   };
   const meRead = accountRpcQuery("me");
   const me = useScreenQuery(meRead).data;
@@ -37,7 +41,8 @@ export default function Labs() {
   });
   // The switch shows the change being saved until the read after it is back.
   const labs = change.pending ? change.input : me?.labs;
-  const available = me?.labsAvailable ?? [];
+  // The side panel sits beside the chat on a wide screen; the phone has no room for it.
+  const available = (me?.labsAvailable ?? []).filter((feature) => feature !== "side-panel");
 
   function toggle(feature: LabFeature, enabled: boolean) {
     if (labs) change.run(withLab(labs, feature, enabled));

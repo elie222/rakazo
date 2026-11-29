@@ -69,6 +69,7 @@ export function toComputerStatus(
     diskDismissedPercent?: number | null;
     controlUserId?: string | null;
     controlLeaseId?: string | null;
+    controlMode?: string | null;
     userId?: string | null;
   } | null,
   work: ComputerWork = { busyBotName: null, takeoverRequested: false },
@@ -115,6 +116,7 @@ export function toComputerStatus(
     ...(shared ? { shared } : {}),
     ...(controlledByOther ? { controlledByOther } : {}),
     ...(ownLeaseId ? { controlLeaseId: ownLeaseId } : {}),
+    ...(ownLeaseId && computer?.controlMode === "shared" ? { controlMode: "shared" as const } : {}),
     mode: computer?.scope === "dedicated" ? "dedicated" : "team",
     kind,
     state,

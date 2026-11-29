@@ -2212,6 +2212,10 @@ model Computer {
   /// The person holding user control. A Space's members share its computers, never a lease.
   controlUserId           String?
   controlFence            Int                      @default(0)
+  /// "exclusive" (Take control) or "shared" (side panel lab): with shared, the bot waits only
+  /// until controlActiveUntil, which the holder's input pushes a few seconds ahead.
+  controlMode             String                   @default("exclusive")
+  controlActiveUntil      DateTime?
   screenUrl               String?
   runningSince            DateTime?
   size                    String                   @default("standard")
