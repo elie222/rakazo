@@ -546,7 +546,8 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   .logo-marquee__track {
     animation: none;
   }
-||||||| parent of b87e8f40fd (List every platform and the license under the homepage hero)
+}
+
 .hero__platforms {
   display: flex;
   flex-wrap: wrap;
