@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -37,11 +38,7 @@ let container: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
 
-async function flush() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
+const settle = () => act(flush);
 
 async function render() {
   await act(async () => {
@@ -52,8 +49,8 @@ async function render() {
     );
   });
   // The bot is read once the provider list says the feature is here.
-  await flush();
-  await flush();
+  await settle();
+  await settle();
 }
 
 const find = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -66,7 +63,7 @@ const confirmButton = () =>
 async function click(target: HTMLElement | null) {
   if (!target) throw new Error("Missing element");
   await act(async () => target.click());
-  await flush();
+  await settle();
 }
 
 beforeEach(() => {

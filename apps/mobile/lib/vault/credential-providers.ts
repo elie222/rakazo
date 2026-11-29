@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { CredentialProviderConnection } from "@rakazo/contracts";
+import { PROVIDER_UNREACHABLE } from "@rakazo/contracts";
 import { dateLocaleForUi } from "../i18n/i18n";
 
 /** Whether a sync failed because a paired provider that was never read did not answer. */
@@ -13,7 +14,7 @@ export function neverAnswered(
     typeof error === "object" &&
     error !== null &&
     "code" in error &&
-    error.code === "BAD_GATEWAY"
+    error.code === PROVIDER_UNREACHABLE
   );
 }
 
@@ -39,5 +40,5 @@ export function syncedText(connection: CredentialProviderConnection) {
     hour: "numeric",
     minute: "2-digit",
   });
-  return t`Connected · Last synced ${synced}`;
+  return t`Last synced ${synced}`;
 }

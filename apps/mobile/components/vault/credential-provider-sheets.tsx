@@ -9,15 +9,18 @@ import { useLingui } from "@lingui/react/macro";
 import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
 import { isIdentityConfirmationRequired } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Alert, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { rpc as apiRpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
+import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
+import type { SettingsTarget } from "../../lib/query/settings-target";
+import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { httpsSites, neverAnswered, syncedText } from "../../lib/vault/credential-providers";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
@@ -25,8 +28,10 @@ import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settin
 import { MenuPicker } from "../ui/menu-picker";
 import { useIdentityConfirmation } from "./confirm-identity";
 
-type Rpc = typeof apiRpc;
-type Scope = "account" | "space";
+/** The reads a provider change makes out of date. */
+const statusKey = () => accountRpcQuery("credentialProviders/status").queryKey;
+const loginsKey = (target: SettingsTarget) =>
+  targetRpcQuery(target, "credentialProviders/logins", { scope: target.scope }).queryKey;
 
 /** A page sheet with a leading and a trailing header button, like the vault's own sheets. */
 function Sheet({
@@ -77,84 +82,73 @@ function Sheet({
 }
 
 export function ConnectionSheet({
-  rpc,
   connection,
-  onChange,
   onClose,
   onDisconnected,
-  reload,
 }: {
-  rpc: Rpc;
   connection: CredentialProviderConnection;
-  onChange: (next: CredentialProviderConnection) => void;
   onClose: () => void;
   onDisconnected: () => void;
-  reload: () => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const colorScheme = useResolvedAppearance();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const connectionId = connection.id;
 
-  async function act(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (err) {
-      // Dismissing the confirmation prompt is the person's choice, not a failure.
-      if (!isIdentityConfirmationRequired(err)) setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const pair = () =>
-    void act(async () => {
-      const { pairing } = await withIdentityConfirmation(() =>
-        rpc("credentialProviders/createPairing", { connectionId }),
-      );
-      // The string lives only in the native alerts that show it, never in this screen's state.
-      const hint = t`Paste this into your provider's pairing command. It won't be shown again.`;
-      Alert.alert(connection.label, `${pairing}\n\n${hint}`, [
-        {
-          text: t`Copy`,
-          onPress: () => {
-            void Clipboard.setStringAsync(pairing).catch(() => undefined);
-            // A copy stays only until the person says they pasted it.
-            Alert.alert(
-              connection.label,
-              `${hint}\n\n${t`Done clears what you copied from the clipboard.`}`,
-              [
-                {
-                  text: t`Done`,
-                  onPress: () => void Clipboard.setStringAsync("").catch(() => undefined),
-                },
-              ],
-            );
-          },
-        },
-        { text: t`Done`, style: "cancel" },
-      ]);
-      reload();
-    });
-
-  const refresh = () =>
-    void act(async () => {
-      try {
-        onChange(await rpc("credentialProviders/sync", { connectionId }));
-      } catch (err) {
-        if (neverAnswered(connection, err))
-          throw new Error(
-            t`Your provider hasn't paired yet. Run the pairing command, then try again.`,
+  // The string lives only in the native alerts that show it, never in this screen's state.
+  const showPairing = (pairing: string) => {
+    const hint = t`Paste this into your provider's pairing command. It won't be shown again.`;
+    Alert.alert(connection.label, `${pairing}\n\n${hint}`, [
+      {
+        text: t`Copy`,
+        onPress: () => {
+          void bestEffort("copy pairing string", Clipboard.setStringAsync(pairing));
+          // A copy stays only until the person says they pasted it.
+          Alert.alert(
+            connection.label,
+            `${hint}\n\n${t`Done clears what you copied from the clipboard.`}`,
+            [
+              {
+                text: t`Done`,
+                onPress: () =>
+                  void bestEffort("clear pairing string", Clipboard.setStringAsync("")),
+              },
+            ],
           );
-        throw err;
-      }
-    });
+        },
+      },
+      { text: t`Done`, style: "cancel" },
+    ]);
+  };
+
+  const action = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: async (kind: "pair" | "refresh" | "disconnect", send) => {
+      if (kind === "refresh") await send("credentialProviders/sync", { connectionId });
+      if (kind === "disconnect") await send("credentialProviders/disconnect", { connectionId });
+      if (kind !== "pair") return null;
+      const { pairing } = await withIdentityConfirmation(() =>
+        send("credentialProviders/createPairing", { connectionId }),
+      );
+      return pairing;
+    },
+    stale: [statusKey()],
+    onSaved: (pairing, kind) => {
+      if (pairing) showPairing(pairing);
+      if (kind === "disconnect") onDisconnected();
+    },
+  });
+  const busy = action.pending;
+  // Dismissing the confirmation prompt is the person's choice, not a failure.
+  const error =
+    !action.error || isIdentityConfirmationRequired(action.error)
+      ? null
+      : action.input === "refresh" && neverAnswered(connection, action.error)
+        ? t`Your provider hasn't paired yet. Run the pairing command, then try again.`
+        : errorText(action.error);
+  const pair = () => action.run("pair");
+  const refresh = () => action.run("refresh");
 
   const disconnect = () =>
     Alert.alert(
@@ -165,11 +159,7 @@ export function ConnectionSheet({
         {
           text: t`Disconnect`,
           style: "destructive",
-          onPress: () =>
-            void act(async () => {
-              await rpc("credentialProviders/disconnect", { connectionId });
-              onDisconnected();
-            }),
+          onPress: () => action.run("disconnect"),
         },
       ],
     );
@@ -245,36 +235,32 @@ export function ConnectionSheet({
 }
 
 export function ConnectSheet({
-  rpc,
   origins,
   onClose,
   onConnected,
 }: {
-  rpc: Rpc;
   origins: string[];
   onClose: () => void;
-  onConnected: (connection: CredentialProviderConnection) => void;
+  onConnected: () => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const [name, setName] = useState("");
   const [origin, setOrigin] = useState(origins[0] ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const ready = name.trim().length > 0 && origin.length > 0;
-
-  async function connect() {
-    if (busy || !ready) return;
-    setBusy(true);
-    setError(null);
-    try {
-      onConnected(await rpc("credentialProviders/connect", { label: name.trim(), origin }));
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const connecting = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: (input: { label: string; origin: string }, send) =>
+      send("credentialProviders/connect", input),
+    stale: [statusKey()],
+    onSaved: onConnected,
+    closesScreen: true,
+  });
+  const busy = connecting.pending;
+  const error = connecting.error ? errorText(connecting.error) : null;
+  const connect = () => {
+    if (ready) connecting.run({ label: name.trim(), origin });
+  };
 
   return (
     <Sheet
@@ -294,7 +280,7 @@ export function ConnectSheet({
           busy={busy}
           fill={false}
           label={t`Connect`}
-          onPress={() => void connect()}
+          onPress={() => connect()}
           prominence={ready ? "primary" : "plain"}
         />
       }
@@ -309,7 +295,7 @@ export function ConnectSheet({
           editable={!busy}
           value={name}
           onChangeText={setName}
-          onSubmitEditing={() => void connect()}
+          onSubmitEditing={() => connect()}
         />
         {origins.length > 1 ? (
           <MenuPicker
@@ -333,44 +319,46 @@ export function ConnectSheet({
 }
 
 export function ProviderLoginSheet({
-  rpc,
-  scope,
+  target,
   login,
   providerLabel,
   onClose,
   onSaved,
-  onRemoved,
 }: {
-  rpc: Rpc;
-  scope: Scope;
+  target: SettingsTarget;
   login: ProviderLogin;
   providerLabel: string | undefined;
   onClose: () => void;
-  onSaved: (login: ProviderLogin) => void;
-  onRemoved: () => void;
+  /** It was renamed or removed. */
+  onSaved: () => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const [title, setTitle] = useState(login.title);
   const [note, setNote] = useState(login.note);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const edited = title.trim() !== login.title || note.trim() !== login.note;
-
-  async function save(change: { title: string; note: string }) {
-    if (busy) return false;
-    setBusy(true);
-    setError(null);
-    try {
-      onSaved(await rpc("credentialProviders/saveLogin", { scope, name: login.name, ...change }));
-      return true;
-    } catch (err) {
-      setError(errorText(err, t`Could not save`));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { scope } = target;
+  const editing = useSave({
+    target,
+    save: (change: { title: string; note: string }, send) =>
+      send("credentialProviders/saveLogin", { scope, name: login.name, ...change }),
+    stale: [loginsKey(target)],
+    onSaved,
+    closesScreen: true,
+  });
+  const removing = useSave({
+    target,
+    save: (_, send) => send("vault/remove", { scope, name: login.name }),
+    stale: [loginsKey(target)],
+    onSaved,
+    closesScreen: true,
+  });
+  const busy = editing.pending || removing.pending;
+  const error = editing.error
+    ? errorText(editing.error, t`Could not save`)
+    : removing.error
+      ? errorText(removing.error, t`Could not remove the item`)
+      : null;
 
   const remove = () =>
     Alert.alert(t`Remove ${ph({ name: login.title })}?`, undefined, [
@@ -379,13 +367,8 @@ export function ProviderLoginSheet({
         text: t`Remove`,
         style: "destructive",
         onPress: () => {
-          setBusy(true);
-          setError(null);
-          rpc("vault/remove", { scope, name: login.name })
-            .then(onRemoved, (err: unknown) =>
-              setError(errorText(err, t`Could not remove the item`)),
-            )
-            .finally(() => setBusy(false));
+          editing.reset();
+          removing.run();
         },
       },
     ]);
@@ -410,11 +393,10 @@ export function ProviderLoginSheet({
             busy={busy}
             fill={false}
             label={t`Save`}
-            onPress={() =>
-              void save({ title: title.trim(), note: note.trim() }).then(
-                (done) => done && onClose(),
-              )
-            }
+            onPress={() => {
+              removing.reset();
+              editing.run({ title: title.trim(), note: note.trim() });
+            }}
             prominence="primary"
           />
         ) : undefined
@@ -470,17 +452,13 @@ export function ProviderLoginSheet({
 }
 
 export function NewProviderLoginSheet({
-  rpc,
-  scope,
+  target,
   connection,
-  onConnection,
   onClose,
   onSaved,
 }: {
-  rpc: Rpc;
-  scope: Scope;
+  target: SettingsTarget;
   connection: CredentialProviderConnection | undefined;
-  onConnection: (next: CredentialProviderConnection) => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -494,51 +472,57 @@ export function NewProviderLoginSheet({
   const chosenSite = sites.includes(site) ? site : sites[0];
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const ready = Boolean(connection && item && chosenSite);
+  const creating = useSave({
+    target,
+    save: (
+      input: { connectionId: string; itemId: string; site: string; title: string; note: string },
+      send,
+    ) =>
+      send("credentialProviders/saveLogin", {
+        scope: target.scope,
+        connectionId: input.connectionId,
+        itemId: input.itemId,
+        site: input.site,
+        title: input.title,
+        ...(input.note ? { note: input.note } : {}),
+      }),
+    stale: [loginsKey(target)],
+    onSaved,
+    closesScreen: true,
+  });
+  const refreshing = useSave({
+    target,
+    save: (connectionId: string, send) => send("credentialProviders/sync", { connectionId }),
+    stale: [statusKey()],
+  });
+  const busy = creating.pending || refreshing.pending;
+  const error = creating.error
+    ? errorText(creating.error, t`Could not save`)
+    : refreshing.error
+      ? connection && neverAnswered(connection, refreshing.error)
+        ? t`Your provider hasn't paired yet. Run the pairing command, then try again.`
+        : errorText(refreshing.error)
+      : null;
 
-  async function run(action: () => Promise<void>, fallback?: string) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (err) {
-      setError(errorText(err, fallback));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const save = () =>
-    run(async () => {
-      if (!connection || !item || !chosenSite) return;
-      await rpc("credentialProviders/saveLogin", {
-        scope,
-        connectionId: connection.id,
-        itemId: item.id,
-        site: chosenSite,
-        // An empty name saves the item's title, as the field shows.
-        title: title.trim() || item.title.slice(0, 120),
-        ...(note.trim() ? { note: note.trim() } : {}),
-      });
-      onSaved();
-    }, t`Could not save`);
-
-  const refresh = () =>
-    run(async () => {
-      if (!connection) return;
-      try {
-        onConnection(await rpc("credentialProviders/sync", { connectionId: connection.id }));
-      } catch (err) {
-        if (neverAnswered(connection, err))
-          throw new Error(
-            t`Your provider hasn't paired yet. Run the pairing command, then try again.`,
-          );
-        throw err;
-      }
+  const save = () => {
+    if (!connection || !item || !chosenSite) return;
+    refreshing.reset();
+    creating.run({
+      connectionId: connection.id,
+      itemId: item.id,
+      site: chosenSite,
+      // An empty name saves the item's title, as the field shows.
+      title: title.trim() || item.title.slice(0, 120),
+      note: note.trim(),
     });
+  };
+
+  const refresh = () => {
+    if (!connection) return;
+    creating.reset();
+    refreshing.run(connection.id);
+  };
 
   return (
     <Sheet
@@ -559,7 +543,7 @@ export function NewProviderLoginSheet({
           busy={busy}
           fill={false}
           label={t`Save`}
-          onPress={() => void save()}
+          onPress={() => save()}
           prominence={ready ? "primary" : "plain"}
         />
       }
@@ -616,7 +600,7 @@ export function NewProviderLoginSheet({
               tinted
               disabled={busy || !connection}
               title={t`Refresh items`}
-              onPress={() => void refresh()}
+              onPress={refresh}
             />
           </SettingsGroup>
         </>

@@ -12,6 +12,7 @@ import {
   NewProviderLoginSheet,
   ProviderLoginSheet,
 } from "../../components/vault/credential-provider-sheets";
+import { queryClient } from "../query/query";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -26,6 +27,17 @@ const { element } = vi.hoisted(() => ({
       createElement(tag, null, children),
 }));
 
+vi.mock("../api/api", () => ({
+  rpc: state.rpc,
+  currentApiBase: () => "https://api.example",
+  selectedSpaceId: () => "space-a",
+  captureApiRequestContext: async (spaceId?: string) => ({
+    apiBase: "https://api.example",
+    headers: { "x-rakazo-space-id": spaceId ?? "space-a" },
+    sessionGeneration: 1,
+  }),
+}));
+vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
@@ -264,23 +276,19 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  queryClient.clear();
 });
+
+/** A write the sheet sent, with the request context its save pinned. */
+const sent = (procedure: string, input: unknown) =>
+  vi.waitFor(() => expect(state.rpc).toHaveBeenCalledWith(procedure, input, expect.anything()));
 
 describe("ConnectionSheet", () => {
   const sheet = (change: Partial<CredentialProviderConnection> = {}) => {
-    const props = {
-      onChange: vi.fn(),
-      onClose: vi.fn(),
-      onDisconnected: vi.fn(),
-      reload: vi.fn(),
-    };
+    const props = { onClose: vi.fn(), onDisconnected: vi.fn() };
     return {
       props,
-      node: createElement(ConnectionSheet, {
-        rpc: state.rpc as never,
-        connection: connection(change),
-        ...props,
-      }),
+      node: createElement(ConnectionSheet, { connection: connection(change), ...props }),
     };
   };
 
@@ -288,13 +296,15 @@ describe("ConnectionSheet", () => {
     state.rpc.mockRejectedValueOnce(confirmationRequired()).mockResolvedValueOnce({
       pairing: PAIRING,
     });
-    const { node, props } = sheet({ paired: false });
-    await render(node);
+    await render(sheet({ paired: false }).node);
     await press(row("Pair"));
+    await vi.waitFor(() => expect(state.alert).toHaveBeenCalled());
     expect(state.confirmIdentity).toHaveBeenCalledTimes(1);
-    expect(state.rpc).toHaveBeenLastCalledWith("credentialProviders/createPairing", {
-      connectionId: "conn-a",
-    });
+    expect(state.rpc).toHaveBeenLastCalledWith(
+      "credentialProviders/createPairing",
+      { connectionId: "conn-a" },
+      expect.anything(),
+    );
     const [title, message] = state.alert.mock.lastCall!;
     expect(title).toBe("Keyring");
     expect(message).toBe(
@@ -312,25 +322,20 @@ describe("ConnectionSheet", () => {
     expect(state.alert.mock.lastCall![1]).not.toContain("SENTINEL");
     await press(alertButton("Done").onPress);
     expect(state.copy).toHaveBeenLastCalledWith("");
-    expect(props.reload).toHaveBeenCalled();
   });
 
   it("offers Refresh items once paired, and pairing again only in its menu", async () => {
-    const synced = connection({ syncedAt: stamp });
-    state.rpc.mockResolvedValueOnce(synced);
-    const { node, props } = sheet();
-    await render(node);
+    state.rpc.mockResolvedValueOnce(connection({ syncedAt: stamp }));
+    await render(sheet().node);
     expect(rows()).toEqual(["Refresh items", "Disconnect"]);
     expect(container.querySelector('[data-menu-action="pair"]')?.textContent).toBe("Pair");
     await press(row("Refresh items"));
-    expect(state.rpc).toHaveBeenCalledWith("credentialProviders/sync", { connectionId: "conn-a" });
-    expect(props.onChange).toHaveBeenCalledWith(synced);
+    await sent("credentialProviders/sync", { connectionId: "conn-a" });
     state.rpc.mockResolvedValueOnce({ pairing: PAIRING });
+    await vi.waitFor(() => expect(row("Refresh items")).toBeTruthy());
     await press(container.querySelector<HTMLElement>('[data-menu-action="pair"]')!);
-    expect(state.rpc).toHaveBeenLastCalledWith("credentialProviders/createPairing", {
-      connectionId: "conn-a",
-    });
-    expect(state.alert.mock.lastCall![0]).toBe("Keyring");
+    await sent("credentialProviders/createPairing", { connectionId: "conn-a" });
+    await vi.waitFor(() => expect(state.alert.mock.lastCall?.[0]).toBe("Keyring"));
   });
 
   it("says the provider hasn't paired when a never-read provider doesn't answer", async () => {
@@ -338,18 +343,22 @@ describe("ConnectionSheet", () => {
       Object.assign(new Error("The provider didn't answer. Check that it is running and paired."), {
         code,
       });
-    state.rpc.mockRejectedValueOnce(failure("BAD_GATEWAY"));
+    state.rpc.mockRejectedValueOnce(failure("PROVIDER_UNREACHABLE"));
     await render(sheet().node);
     await press(row("Refresh items"));
-    expect(container.textContent).toContain(
-      "Your provider hasn't paired yet. Run the pairing command, then try again.",
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(
+        "Your provider hasn't paired yet. Run the pairing command, then try again.",
+      ),
     );
     // Once the provider has answered before, a failure says what the server said.
-    state.rpc.mockRejectedValueOnce(failure("BAD_GATEWAY"));
+    state.rpc.mockRejectedValueOnce(failure("PROVIDER_UNREACHABLE"));
     await render(sheet({ syncedAt: stamp }).node);
     await press(row("Refresh items"));
-    expect(container.textContent).toContain(
-      "The provider didn't answer. Check that it is running and paired.",
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(
+        "The provider didn't answer. Check that it is running and paired.",
+      ),
     );
   });
 
@@ -364,21 +373,17 @@ describe("ConnectionSheet", () => {
     );
     expect(state.rpc).not.toHaveBeenCalled();
     await press(alertButton("Disconnect").onPress);
-    expect(state.rpc).toHaveBeenCalledWith("credentialProviders/disconnect", {
-      connectionId: "conn-a",
-    });
-    expect(props.onDisconnected).toHaveBeenCalled();
+    await sent("credentialProviders/disconnect", { connectionId: "conn-a" });
+    await vi.waitFor(() => expect(props.onDisconnected).toHaveBeenCalled());
   });
 });
 
 describe("ConnectSheet", () => {
   it("connects a named provider at the one allowed address", async () => {
-    const added = connection({ paired: false });
-    state.rpc.mockResolvedValueOnce(added);
+    state.rpc.mockResolvedValueOnce(connection({ paired: false }));
     const onConnected = vi.fn();
     await render(
       createElement(ConnectSheet, {
-        rpc: state.rpc as never,
         origins: ["http://gateway.example.test:18184"],
         onClose: vi.fn(),
         onConnected,
@@ -387,20 +392,19 @@ describe("ConnectSheet", () => {
     expect(rows()).toEqual(["Address: http://gateway.example.test:18184"]);
     await type(control<HTMLInputElement>("Name"), " Keyring ");
     await press(button("Connect"));
-    expect(state.rpc).toHaveBeenCalledWith("credentialProviders/connect", {
+    await sent("credentialProviders/connect", {
       label: "Keyring",
       origin: "http://gateway.example.test:18184",
     });
-    expect(onConnected).toHaveBeenCalledWith(added);
+    await vi.waitFor(() => expect(onConnected).toHaveBeenCalled());
   });
 });
 
 describe("ProviderLoginSheet", () => {
-  const props = () => ({ onClose: vi.fn(), onSaved: vi.fn(), onRemoved: vi.fn() });
+  const props = () => ({ onClose: vi.fn(), onSaved: vi.fn() });
   const sheet = (callbacks: ReturnType<typeof props>, change: Partial<ProviderLogin> = {}) =>
     createElement(ProviderLoginSheet, {
-      rpc: state.rpc as never,
-      scope: "account",
+      target: { scope: "account" },
       login: login(change),
       providerLabel: "Keyring",
       ...callbacks,
@@ -423,7 +427,9 @@ describe("ProviderLoginSheet", () => {
     await render(sheet(props()));
     await type(control<HTMLInputElement>("Title"), "Tavor work");
     await press(button("Save"));
-    expect(container.textContent).toContain("Pick one of the item's sites.");
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Pick one of the item's sites."),
+    );
   });
 
   it("saves a new title and note, never a value", async () => {
@@ -434,14 +440,13 @@ describe("ProviderLoginSheet", () => {
     await type(control<HTMLInputElement>("Title"), "Tavor work");
     await type(control<HTMLInputElement>("When to use"), "Work");
     await press(button("Save"));
-    expect(state.rpc).toHaveBeenCalledWith("credentialProviders/saveLogin", {
+    await sent("credentialProviders/saveLogin", {
       scope: "account",
       name: "tavor",
       title: "Tavor work",
       note: "Work",
     });
-    expect(callbacks.onSaved).toHaveBeenCalled();
-    expect(callbacks.onClose).toHaveBeenCalled();
+    await vi.waitFor(() => expect(callbacks.onSaved).toHaveBeenCalled());
   });
 
   it("removes it after the usual alert", async () => {
@@ -451,8 +456,8 @@ describe("ProviderLoginSheet", () => {
     await press(row("Remove"));
     expect(state.alert.mock.lastCall![0]).toBe("Remove Tavor?");
     await press(alertButton("Remove").onPress);
-    expect(state.rpc).toHaveBeenCalledWith("vault/remove", { scope: "account", name: "tavor" });
-    expect(callbacks.onRemoved).toHaveBeenCalled();
+    await sent("vault/remove", { scope: "account", name: "tavor" });
+    await vi.waitFor(() => expect(callbacks.onSaved).toHaveBeenCalled());
   });
 });
 
@@ -462,10 +467,8 @@ describe("NewProviderLoginSheet", () => {
     state.rpc.mockResolvedValueOnce(login({ name: "tavor-2" }));
     await render(
       createElement(NewProviderLoginSheet, {
-        rpc: state.rpc as never,
-        scope: "space",
+        target: { scope: "space", spaceId: "space-b" },
         connection: connection(),
-        onConnection: vi.fn(),
         onClose: vi.fn(),
         onSaved,
       }),
@@ -480,7 +483,7 @@ describe("NewProviderLoginSheet", () => {
     await type(control<HTMLSelectElement>("Site"), "https://app.tavor.example.test");
     await type(control<HTMLInputElement>("When to use"), "Work account");
     await press(button("Save"));
-    expect(state.rpc).toHaveBeenCalledWith("credentialProviders/saveLogin", {
+    await sent("credentialProviders/saveLogin", {
       scope: "space",
       connectionId: "conn-a",
       itemId: "a".repeat(26),
@@ -488,18 +491,15 @@ describe("NewProviderLoginSheet", () => {
       title: "Tavor",
       note: "Work account",
     });
-    expect(onSaved).toHaveBeenCalled();
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
   it("refreshes a provider that has no items to offer yet", async () => {
-    const onConnection = vi.fn();
     state.rpc.mockResolvedValueOnce(connection());
     await render(
       createElement(NewProviderLoginSheet, {
-        rpc: state.rpc as never,
-        scope: "account",
+        target: { scope: "account" },
         connection: connection({ items: [] }),
-        onConnection,
         onClose: vi.fn(),
         onSaved: vi.fn(),
       }),
@@ -507,7 +507,6 @@ describe("NewProviderLoginSheet", () => {
     expect(container.textContent).toContain("No items yet.");
     expect(button("Save").disabled).toBe(true);
     await press(row("Refresh items"));
-    expect(state.rpc).toHaveBeenCalledWith("credentialProviders/sync", { connectionId: "conn-a" });
-    expect(onConnection).toHaveBeenCalledWith(connection());
+    await sent("credentialProviders/sync", { connectionId: "conn-a" });
   });
 });

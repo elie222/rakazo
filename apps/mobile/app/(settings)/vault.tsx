@@ -208,7 +208,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
     ownVault: Boolean(picker?.ownVault),
     otherSpaces: (picker?.spaces ?? 1) > 1,
   });
-  const ecp = useCredentialProviderVault({ rpc, scope, onChanged: () => void refetchList() });
+  const ecp = useCredentialProviderVault({ target, onChanged: () => void refetchList() });
 
   const startAdding = useCallback((kind: VaultKind) => {
     setOpened(null);

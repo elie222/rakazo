@@ -1,4 +1,4 @@
-import { createRouterClient } from "@orpc/server";
+import { createRouterClient, onError } from "@orpc/server";
 import { EncryptedSecretStore, loadConnection, saveConnection } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fakeCredentialProvider,
   providerDatabase,
-} from "../../../packages/adapters/src/credential-providers/external-login-use.test-support.js";
-import type { RouterDeps } from "./router.js";
-import { createRouter } from "./router.js";
+} from "../../../../packages/adapters/src/credential-providers/external-login-use.test-support.js";
+import type { RouterDeps } from "../router.js";
+import { createRouter } from "../router.js";
+import { handleRpcError } from "../rpc-errors.js";
 
 const actor: Actor = {
   spaceId: "space-1",
@@ -62,7 +63,11 @@ function setup(options: { confirmed?: boolean; origins?: string } = {}) {
       events: { append: vi.fn(async () => undefined), notify: vi.fn(async () => undefined) },
       jobs: { enqueue: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) },
     } as unknown as RouterDeps),
-    { context: { actor, sessionId: "session-1" } as never },
+    {
+      context: { actor, sessionId: "session-1" } as never,
+      // As the app does, so a domain error answers with its own status.
+      interceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    },
   );
   return { db, secrets, client, email, confirmation };
 }
@@ -157,7 +162,7 @@ describe("credential provider settings", () => {
     provider.control.behavior = "bad_signature";
     await expect(
       client.credentialProviders.sync({ connectionId: connection.id }),
-    ).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+    ).rejects.toMatchObject({ code: "PROVIDER_UNREACHABLE" });
     provider.control.behavior = "ok";
     const synced = await client.credentialProviders.sync({ connectionId: connection.id });
     expect(synced.items).toEqual(catalog);
@@ -171,7 +176,7 @@ describe("credential provider settings", () => {
     // The provider still holds the old key, so it can't answer until it is paired again.
     await expect(
       client.credentialProviders.sync({ connectionId: connection.id }),
-    ).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+    ).rejects.toMatchObject({ code: "PROVIDER_UNREACHABLE" });
     const repairedProvider = await fakeCredentialProvider({
       key: Buffer.from(rekeyed.key!, "base64url"),
       connectionId: connection.id,

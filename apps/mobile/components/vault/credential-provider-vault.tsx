@@ -1,17 +1,12 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type {
-  BotSecretMetadata,
-  CredentialProviderConnection,
-  CredentialProvidersStatus,
-  ProviderLogin,
-} from "@rakazo/contracts";
+import type { BotSecretMetadata, CredentialProvidersStatus } from "@rakazo/contracts";
 import { CREDENTIAL_PROVIDER_LIMIT } from "@rakazo/contracts";
-import { useFocusEffect, useIsFocused } from "expo-router";
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { Alert } from "react-native";
-import type { rpc as apiRpc } from "../../lib/api/api";
-import { useSpaceChanges } from "../../lib/api/roster-signals";
+import { accountRpcQuery, targetRpcQuery } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
+import type { SettingsTarget } from "../../lib/query/settings-target";
 import { syncedText } from "../../lib/vault/credential-providers";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
@@ -24,8 +19,6 @@ const NewProviderLoginSheet = lazy(() =>
   sheets().then((m) => ({ default: m.NewProviderLoginSheet })),
 );
 
-type Rpc = typeof apiRpc;
-type Scope = "account" | "space";
 type MenuAction = { id: string; title: string };
 type HeaderMenuItem = {
   type: "action";
@@ -42,55 +35,31 @@ const MENU_PREFIX = "provider-login:";
  * (no Show, no values to edit). Everything stays hidden where the deployment names no provider.
  */
 export function useCredentialProviderVault({
-  rpc,
-  scope,
+  target,
   onChanged,
 }: {
-  rpc: Rpc;
-  scope: Scope;
+  target: SettingsTarget;
   /** The vault list changed: a login was added, renamed or removed. */
   onChanged: () => void;
 }) {
   const { t } = useLingui();
+  const scope = target.scope;
+  // A server without these procedures shows nothing of them; provider logins are read only
+  // where providers are available.
+  const statusRead = useScreenQuery(accountRpcQuery("credentialProviders/status"));
   // Undefined while it is read; null where the deployment names no provider for this person.
-  const [status, setStatus] = useState<CredentialProvidersStatus | null>();
-  const [logins, setLogins] = useState<ProviderLogin[] | "loading" | "failed">("loading");
+  const status: CredentialProvidersStatus | null | undefined = statusRead.isPending
+    ? undefined
+    : statusRead.data?.available
+      ? statusRead.data
+      : null;
+  const loginsRead = useScreenQuery(
+    targetRpcQuery(target, "credentialProviders/logins", { scope }),
+    { enabled: Boolean(status) },
+  );
+  const logins = loginsRead.isError ? "failed" : (loginsRead.data ?? "loading");
   const [opened, setOpened] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
-  const reads = useRef(0);
-
-  const load = useCallback(() => {
-    const read = ++reads.current;
-    const current = () => read === reads.current;
-    // A server or screen without these procedures shows nothing of them; provider logins are
-    // read only where providers are available.
-    void rpc("credentialProviders/status")
-      .then((next) => (next?.available ? next : null))
-      .catch(() => null)
-      .then((next) => {
-        if (!current()) return;
-        setStatus(next);
-        if (!next) {
-          setLogins([]);
-          return;
-        }
-        setLogins("loading");
-        return rpc("credentialProviders/logins", { scope }).then(
-          (found) => {
-            if (current()) setLogins(Array.isArray(found) ? found : []);
-          },
-          () => {
-            if (current()) setLogins("failed");
-          },
-        );
-      });
-  }, [rpc, scope]);
-  useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [load]),
-  );
-  useSpaceChanges("vault", load, useIsFocused());
 
   const label = useCallback(
     (connectionId: string) =>
@@ -122,10 +91,6 @@ export function useCredentialProviderVault({
     [menuActions],
   );
   const openedLogin = known.find((login) => login.name === opened);
-  const changed = () => {
-    load();
-    onChanged();
-  };
 
   return {
     menuActions,
@@ -147,7 +112,7 @@ export function useCredentialProviderVault({
       if (logins === "failed") {
         Alert.alert(t`Something went wrong. Try again.`, undefined, [
           { text: t`Cancel`, style: "cancel" },
-          { text: t`Retry`, onPress: load },
+          { text: t`Retry`, onPress: () => void loginsRead.refetch() },
         ]);
         return true;
       }
@@ -162,52 +127,28 @@ export function useCredentialProviderVault({
     },
     view: (
       <>
-        {scope === "account" && status ? (
-          <ProvidersGroup rpc={rpc} status={status} onStatus={setStatus} reload={load} />
-        ) : null}
+        {scope === "account" && status ? <ProvidersGroup status={status} /> : null}
         <Suspense fallback={null}>
           {openedLogin ? (
             <ProviderLoginSheet
-              rpc={rpc}
-              scope={scope}
+              target={target}
               login={openedLogin}
               providerLabel={label(openedLogin.connectionId)}
               onClose={() => setOpened(null)}
-              onSaved={(saved) => {
-                setLogins((current) =>
-                  Array.isArray(current)
-                    ? current.map((entry) => (entry.name === saved.name ? saved : entry))
-                    : current,
-                );
-                onChanged();
-              }}
-              onRemoved={() => {
+              onSaved={() => {
                 setOpened(null);
-                changed();
+                onChanged();
               }}
             />
           ) : null}
           {adding ? (
             <NewProviderLoginSheet
-              rpc={rpc}
-              scope={scope}
+              target={target}
               connection={status?.connections.find((entry) => entry.id === adding)}
-              onConnection={(next) =>
-                setStatus((current) =>
-                  current
-                    ? {
-                        ...current,
-                        connections: current.connections.map((entry) =>
-                          entry.id === next.id ? next : entry,
-                        ),
-                      }
-                    : current,
-                )
-              }
               onClose={() => setAdding(null)}
               onSaved={() => {
                 setAdding(null);
-                changed();
+                onChanged();
               }}
             />
           ) : null}
@@ -218,28 +159,11 @@ export function useCredentialProviderVault({
 }
 
 /** Vault → Credential providers: each connection opens its own sheet; Connect adds one. */
-function ProvidersGroup({
-  rpc,
-  status,
-  onStatus,
-  reload,
-}: {
-  rpc: Rpc;
-  status: CredentialProvidersStatus;
-  onStatus: (next: CredentialProvidersStatus) => void;
-  reload: () => void;
-}) {
+function ProvidersGroup({ status }: { status: CredentialProvidersStatus }) {
   const { t } = useLingui();
   const [opened, setOpened] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const connection = status.connections.find((entry) => entry.id === opened);
-  const replace = (next: CredentialProviderConnection) =>
-    onStatus({
-      ...status,
-      connections: status.connections.some((entry) => entry.id === next.id)
-        ? status.connections.map((entry) => (entry.id === next.id ? next : entry))
-        : [...status.connections, next],
-    });
   return (
     <>
       <SettingsGroup label={t`Credential providers`}>
@@ -266,26 +190,16 @@ function ProvidersGroup({
       <Suspense fallback={null}>
         {connection ? (
           <ConnectionSheet
-            rpc={rpc}
             connection={connection}
-            onChange={replace}
             onClose={() => setOpened(null)}
-            onDisconnected={() => {
-              setOpened(null);
-              reload();
-            }}
-            reload={reload}
+            onDisconnected={() => setOpened(null)}
           />
         ) : null}
         {connecting ? (
           <ConnectSheet
-            rpc={rpc}
             origins={status.origins}
             onClose={() => setConnecting(false)}
-            onConnected={(next) => {
-              replace(next);
-              setConnecting(false);
-            }}
+            onConnected={() => setConnecting(false)}
           />
         ) : null}
       </Suspense>

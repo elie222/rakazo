@@ -5,6 +5,7 @@ import type {
   SettingsScope,
 } from "@rakazo/contracts";
 import { CREDENTIAL_PROVIDER_LIMIT, isIdentityConfirmationRequired } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   DropdownMenu,
@@ -19,7 +20,7 @@ import { Check, Copy, MoreHorizontal, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
-import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -36,64 +37,61 @@ export function CredentialProvidersSection({ scope }: { scope: SettingsScope }) 
   return <Providers status={status} />;
 }
 
+type Action =
+  | { kind: "connect"; label: string; origin: string }
+  | { kind: "pair" | "refresh" | "disconnect"; connection: CredentialProviderConnection };
+
 function Providers({ status }: { status: CredentialProvidersStatus }) {
   const { t } = useLingui();
-  const rpc = useSpaceRpc();
   const cache = useProviderCache();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const [adding, setAdding] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // Shown once, never cached or stored; it goes when the section does.
   const [pairing, setPairing] = useState<{ connectionId: string; text: string } | null>(null);
   const [disconnecting, setDisconnecting] = useState<CredentialProviderConnection | null>(null);
-
-  async function act(action: () => Promise<unknown>) {
-    if (busy) return false;
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-      return true;
-    } catch (err) {
-      // Closing the confirmation is a choice, not a failure.
-      if (!isIdentityConfirmationRequired(err)) setError(errorText(err));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const pair = (connection: CredentialProviderConnection) =>
-    void act(async () => {
-      const { pairing: text } = await withIdentityConfirmation(() =>
-        rpc.credentialProviders.createPairing({ connectionId: connection.id }),
-      );
-      setPairing({ connectionId: connection.id, text });
-      await cache.reload();
-    });
-
-  const refreshItems = (connection: CredentialProviderConnection) =>
-    void act(async () => {
-      try {
-        await cache.connection(await rpc.credentialProviders.sync({ connectionId: connection.id }));
-      } catch (err) {
-        if (neverAnswered(connection, err))
-          throw new Error(
-            t`Your provider hasn't paired yet. Run the pairing command, then try again.`,
-          );
-        throw err;
+  const action = useSave({
+    save: async (
+      input: Action,
+      rpc,
+    ): Promise<{ connection?: CredentialProviderConnection; pairing?: string }> => {
+      const { credentialProviders } = rpc;
+      if (input.kind === "connect") {
+        const { label, origin } = input;
+        return { connection: await credentialProviders.connect({ label, origin }) };
       }
-    });
-
-  async function disconnect(connection: CredentialProviderConnection) {
-    const done = await act(async () => {
-      await rpc.credentialProviders.disconnect({ connectionId: connection.id });
-      if (pairing?.connectionId === connection.id) setPairing(null);
-      await cache.reload();
-    });
-    if (done) setDisconnecting(null);
-  }
+      const connectionId = input.connection.id;
+      if (input.kind === "refresh")
+        return { connection: await credentialProviders.sync({ connectionId }) };
+      if (input.kind === "disconnect") {
+        await credentialProviders.disconnect({ connectionId });
+        return {};
+      }
+      const created = await withIdentityConfirmation(() =>
+        credentialProviders.createPairing({ connectionId }),
+      );
+      return { pairing: created.pairing };
+    },
+    stale: (input) => (input.kind === "pair" || input.kind === "disconnect" ? [cache.root] : []),
+    onSaved: async (saved, input) => {
+      if (saved.connection) await cache.connection(saved.connection);
+      if (input.kind === "connect") setAdding(false);
+      if (input.kind === "pair" && saved.pairing)
+        setPairing({ connectionId: input.connection.id, text: saved.pairing });
+      if (input.kind === "disconnect") {
+        if (pairing?.connectionId === input.connection.id) setPairing(null);
+        setDisconnecting(null);
+      }
+    },
+  });
+  const busy = action.pending;
+  const failed = action.error;
+  // Closing the confirmation is a choice, not a failure.
+  const error =
+    !failed || isIdentityConfirmationRequired(failed)
+      ? null
+      : action.input?.kind === "refresh" && neverAnswered(action.input.connection, failed)
+        ? t`Your provider hasn't paired yet. Run the pairing command, then try again.`
+        : errorText(failed);
 
   const name = disconnecting?.label ?? "";
   return (
@@ -111,7 +109,7 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
             className="text-muted-foreground"
             disabled={busy}
             onClick={() => {
-              setError(null);
+              action.reset();
               setAdding(true);
             }}
           >
@@ -125,12 +123,7 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
           origins={status.origins}
           busy={busy}
           onCancel={() => setAdding(false)}
-          onConnect={(label, origin) =>
-            void act(async () => {
-              await cache.connection(await rpc.credentialProviders.connect({ label, origin }));
-              setAdding(false);
-            })
-          }
+          onConnect={(label, origin) => action.run({ kind: "connect", label, origin })}
         />
       ) : null}
       {status.connections.map((connection) => (
@@ -139,11 +132,11 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
           connection={connection}
           busy={busy}
           pairing={pairing?.connectionId === connection.id ? pairing.text : null}
-          onPair={() => pair(connection)}
+          onPair={() => action.run({ kind: "pair", connection })}
           onPairingDone={() => setPairing(null)}
-          onRefresh={() => refreshItems(connection)}
+          onRefresh={() => action.run({ kind: "refresh", connection })}
           onDisconnect={() => {
-            setError(null);
+            action.reset();
             setDisconnecting(connection);
           }}
         />
@@ -157,13 +150,13 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
         <ConfirmDialog
           onCancel={() => {
             setDisconnecting(null);
-            setError(null);
+            action.reset();
           }}
           title={t`Disconnect ${name}?`}
           description={t`Its logins stop filling. Also run your provider's unpair command.`}
           busy={busy}
           error={error}
-          onConfirm={() => void disconnect(disconnecting)}
+          onConfirm={() => action.run({ kind: "disconnect", connection: disconnecting })}
           confirmLabel={<Trans>Disconnect</Trans>}
         />
       ) : null}
@@ -259,7 +252,7 @@ function ConnectionCard({
     ? t`Not available here`
     : connection.paired
       ? synced
-        ? t`Connected · Last synced ${synced}`
+        ? t`Last synced ${synced}`
         : // Paired here, but the provider has not answered yet (it may not have the string).
           t`Waiting for your provider`
       : t`Not connected`;
@@ -345,7 +338,8 @@ function PairingString({ text, onDone }: { text: string; onDone: () => void }) {
   const [copiedOnce, setCopiedOnce] = useState(false);
   useEffect(
     () => () => {
-      if (wrote.current) void navigator.clipboard?.writeText?.("").catch(() => undefined);
+      if (wrote.current)
+        void bestEffort("clear pairing string", navigator.clipboard?.writeText?.(""));
     },
     [],
   );

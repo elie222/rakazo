@@ -1,18 +1,32 @@
 // @vitest-environment jsdom
 
+import { flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LoginBotGroup } from "../../components/bots/login-bot-group";
+import { queryClient } from "../query/query";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   alert: vi.fn(),
+  loginBot: { botId: "bot-1", attested: false, at: null as string | null },
 }));
 
-vi.mock("../api/api", () => ({ rpc: state.rpc }));
+vi.mock("../api/api", () => ({
+  rpc: state.rpc,
+  currentApiBase: () => "https://api.example",
+  selectedSpaceId: () => "space-a",
+  captureApiRequestContext: async () => ({
+    apiBase: "https://api.example",
+    headers: { "x-rakazo-space-id": "space-a" },
+    sessionGeneration: 1,
+  }),
+}));
+vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../i18n/i18n", () => {
   const t = (text: string, values?: Record<string, string>) =>
     text.replace(/\{(\w+)\}/g, (_, key: string) => values?.[key] ?? key);
@@ -69,19 +83,17 @@ const alertButton = (text: string) =>
 
 async function render() {
   await act(async () => root.render(createElement(LoginBotGroup, { botId: "bot-1" })));
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  await act(flush);
 }
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.alert.mockReset();
+  state.loginBot = { botId: "bot-1", attested: false, at: null };
   state.rpc.mockReset().mockImplementation(async (proc: string) => {
     if (proc === "credentialProviders/status")
       return { available: true, origins: ["http://gw.example.test"], connections: [] };
-    if (proc === "credentialProviders/loginBot")
-      return { botId: "bot-1", attested: false, at: null };
+    if (proc === "credentialProviders/loginBot") return state.loginBot;
     throw new Error(`Unexpected RPC: ${proc}`);
   });
   container = document.createElement("div");
@@ -92,6 +104,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  queryClient.clear();
 });
 
 describe("LoginBotGroup", () => {
@@ -114,7 +127,7 @@ describe("LoginBotGroup", () => {
 
   it("makes the bot a login bot only after an alert that says what it turns off", async () => {
     await render();
-    expect(rows()).toEqual(["Make this a login bot"]);
+    await vi.waitFor(() => expect(rows()).toEqual(["Make this a login bot"]));
     expect(container.querySelector("section")?.getAttribute("data-footer")).toBe(
       "Needs its own Private computer in a Space you don't share, and no run in progress.",
     );
@@ -129,18 +142,26 @@ describe("LoginBotGroup", () => {
       expect.anything(),
     );
 
-    state.rpc.mockResolvedValueOnce({ botId: "bot-1", attested: true, at: "2026-11-06T10:00:00Z" });
+    state.loginBot = { botId: "bot-1", attested: true, at: "2026-11-06T10:00:00Z" };
+    state.rpc.mockResolvedValueOnce(state.loginBot);
     await act(async () => alertButton("Make this a login bot").onPress!());
-    expect(state.rpc).toHaveBeenCalledWith("credentialProviders/makeLoginBot", { botId: "bot-1" });
-    expect(rows()).toEqual(["Login bot: On since Nov 6"]);
+    await vi.waitFor(() => expect(rows()).toEqual(["Login bot: On since Nov 6"]));
+    expect(state.rpc).toHaveBeenCalledWith(
+      "credentialProviders/makeLoginBot",
+      { botId: "bot-1" },
+      expect.anything(),
+    );
   });
 
   it("says why the bot can't be made a login bot", async () => {
     await render();
+    await vi.waitFor(() => expect(rows()).toEqual(["Make this a login bot"]));
     await act(async () => (container.querySelector('[role="row"]') as HTMLElement).click());
     state.rpc.mockRejectedValueOnce(new Error("Give this bot its own Private computer first."));
     await act(async () => alertButton("Make this a login bot").onPress!());
-    expect(state.alert).toHaveBeenLastCalledWith("Give this bot its own Private computer first.");
+    await vi.waitFor(() =>
+      expect(state.alert).toHaveBeenLastCalledWith("Give this bot its own Private computer first."),
+    );
     expect(rows()).toEqual(["Make this a login bot"]);
   });
 });

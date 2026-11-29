@@ -3,8 +3,6 @@ import { ORPCError } from "@orpc/server";
 import type { StoredCatalog, StoredConnection } from "@rakazo/adapters";
 import {
   CODE_CAPABLE_TOOLS,
-  ComputerBusyError,
-  ConnectionLimitError,
   canonicalProviderOrigin,
   catalogKind,
   connectionKey,
@@ -25,7 +23,6 @@ import {
   pairableUserId,
   providerPairingString,
   refreshProviderLogins,
-  StrictLoginBotError,
   saveConnection,
   storeBotSecret,
   strictLoginBotAttested,
@@ -34,7 +31,6 @@ import type {
   Actor,
   CredentialProviderConnection,
   ExternalLoginReference,
-  ProviderCatalogItem,
   ProviderLogin,
   SettingsScope,
 } from "@rakazo/contracts";
@@ -146,13 +142,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
     };
   }
 
-  function storeError(error: unknown): unknown {
-    if (error instanceof ORPCError) return error;
-    if (error instanceof Error && error.message.startsWith("Invalid credential destination"))
-      return new ORPCError("BAD_REQUEST", { message: error.message });
-    return error;
-  }
-
   return {
     credentialProviders: {
       status: authed.credentialProviders.status.handler(async ({ context }) => {
@@ -182,14 +171,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           origin,
           createdAt: new Date().toISOString(),
         };
-        try {
-          await createConnection(store, actorScope(actor), connection, CREDENTIAL_PROVIDER_LIMIT);
-        } catch (error) {
-          if (!(error instanceof ConnectionLimitError)) throw error;
-          throw new ORPCError("BAD_REQUEST", {
-            message: `Disconnect a provider first; up to ${CREDENTIAL_PROVIDER_LIMIT} can be connected.`,
-          });
-        }
+        await createConnection(store, actorScope(actor), connection, CREDENTIAL_PROVIDER_LIMIT);
         await recordSecurityEvent({
           type: "credential.created",
           userId: actor.userId,
@@ -248,15 +230,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const key = connectionKey(connection);
         if (!key || !origins.includes(connection.origin))
           throw new ORPCError("BAD_REQUEST", { message: "Pair this provider first." });
-        let items: ProviderCatalogItem[];
-        try {
-          ({ items } = await fetchProviderCatalog(store, actorScope(actor), connection));
-        } catch {
-          // Logged where it failed, without the provider's answer.
-          throw new ORPCError("BAD_GATEWAY", {
-            message: "The provider didn't answer. Check that it is running and paired.",
-          });
-        }
+        const { items } = await fetchProviderCatalog(store, actorScope(actor), connection);
         await mirrorProviderLogins(store, vaultScope(actor), connection.id, items);
         return view(actor, connection);
       }),
@@ -348,14 +322,10 @@ export function credentialProviderRoutes(ctx: RouterContext) {
             credentialProvider: true,
           });
         let name = input.name;
-        try {
-          if (name) await save(name, false);
-          else {
-            name = await newVaultItemName(deps.prisma, scope, title, "login");
-            await save(name, true);
-          }
-        } catch (error) {
-          throw storeError(error);
+        if (name) await save(name, false);
+        else {
+          name = await newVaultItemName(deps.prisma, scope, title, "login");
+          await save(name, true);
         }
         const saved = await providerLogin(scope, name);
         if (!saved) throw new ORPCError("CONFLICT", { message: "The login was not saved." });
@@ -374,32 +344,24 @@ export function credentialProviderRoutes(ctx: RouterContext) {
       makeLoginBot: authed.credentialProviders.makeLoginBot.handler(async ({ context, input }) => {
         const { actor } = context;
         available(actor);
-        try {
-          const { at } = await makeStrictLoginBot(
-            { ...deps, secretStore: deps.secrets },
-            actor,
-            input.botId,
-            computerContext(actor, input.botId, "login-bot"),
-          );
-          await recordSecurityEvent({
-            type: "approval.policy.changed",
-            userId: actor.userId,
-            spaceId: actor.spaceId,
-            metadata: {
-              procedure: "credentialProviders.makeLoginBot",
-              kind: "strict_login_bot",
-              botId: input.botId,
-              tools: CODE_CAPABLE_TOOLS.length,
-            },
-          });
-          return { botId: input.botId, attested: true, at };
-        } catch (error) {
-          if (error instanceof StrictLoginBotError)
-            throw new ORPCError("BAD_REQUEST", { message: error.message });
-          if (error instanceof ComputerBusyError)
-            throw new ORPCError("CONFLICT", { message: "Computer is busy" });
-          throw error;
-        }
+        const { at } = await makeStrictLoginBot(
+          { ...deps, secretStore: deps.secrets },
+          actor,
+          input.botId,
+          computerContext(actor, input.botId, "login-bot"),
+        );
+        await recordSecurityEvent({
+          type: "approval.policy.changed",
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          metadata: {
+            procedure: "credentialProviders.makeLoginBot",
+            kind: "strict_login_bot",
+            botId: input.botId,
+            tools: CODE_CAPABLE_TOOLS.length,
+          },
+        });
+        return { botId: input.botId, attested: true, at };
       }),
     },
   };

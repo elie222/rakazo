@@ -5,7 +5,7 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   commitBotUpdate,
@@ -14,7 +14,7 @@ import {
   recordComputerRunEnd,
   spaceIsShared,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
 import { provisionComputer } from "../computers/computer-lifecycle.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
@@ -28,7 +28,12 @@ import {
 import { CODE_CAPABLE_TOOLS, strictLoginBotComputer, toolsHash } from "./external-login-use.js";
 
 /** Why a bot can't be made a strict login bot now; the message is for the person. */
-export class StrictLoginBotError extends Error {}
+export class StrictLoginBotError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+    this.name = "StrictLoginBotError";
+  }
+}
 
 export type StrictLoginBotDeps = {
   prisma: PrismaClient;
@@ -106,7 +111,7 @@ export async function makeStrictLoginBot(
     // Down first: nothing may run in the home while it is deleted, and no process survives it.
     if (computer.providerRef) {
       const ref = toComputerRef(computer);
-      await deps.sandbox.releaseScreen?.(ref, context).catch(() => undefined);
+      await bestEffort("release screen", deps.sandbox.releaseScreen?.(ref, context));
       try {
         await deps.sandbox.destroy(ref, context);
       } catch (error) {
@@ -165,8 +170,9 @@ export async function makeStrictLoginBot(
     getLogger().info("strict_login_bot.attested", { botId: bot.id, computerId: computer.id });
     return { at: at.toISOString() };
   } finally {
-    await deps.prisma.bot
-      .updateMany({ where: { id: bot.id }, data: { computerSwitching: false } })
-      .catch(() => undefined);
+    await bestEffort(
+      "end login bot switch",
+      deps.prisma.bot.updateMany({ where: { id: bot.id }, data: { computerSwitching: false } }),
+    );
   }
 }

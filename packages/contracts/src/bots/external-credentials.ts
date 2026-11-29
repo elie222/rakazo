@@ -10,6 +10,8 @@ import { settingsScopeInput } from "../settings-scope.js";
  * never stored. Nothing here imports bot-secrets.ts, which reads references through this module.
  */
 
+/** The code a sync answers with when the provider could not be read. */
+export const PROVIDER_UNREACHABLE = "PROVIDER_UNREACHABLE";
 /** Connections a person may keep at once. */
 export const CREDENTIAL_PROVIDER_LIMIT = 2;
 /** The provider's item ids. */

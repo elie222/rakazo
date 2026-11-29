@@ -5,6 +5,7 @@ import type {
   ProviderLogin,
   SettingsScope,
 } from "@rakazo/contracts";
+import { PROVIDER_UNREACHABLE } from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -80,6 +81,8 @@ export function useProviderCache(scope?: SettingsScope) {
     },
     loginBot: (next: LoginBotStatus) =>
       writeSaved(queryClient, keys.loginBot(next.botId).queryKey, () => next),
+    /** Every provider read, for a save to name as out of date. */
+    root: keys.root,
     reload: () => queryClient.invalidateQueries({ queryKey: keys.root }),
   };
 }
@@ -95,7 +98,7 @@ export function neverAnswered(
     typeof error === "object" &&
     error !== null &&
     "code" in error &&
-    error.code === "BAD_GATEWAY"
+    error.code === PROVIDER_UNREACHABLE
   );
 }
 

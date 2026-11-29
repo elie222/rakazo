@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ProviderCatalogItem } from "@rakazo/contracts";
 import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { decodeBase64Url } from "./external-credentials.js";
 
@@ -113,7 +114,8 @@ async function writeRow(
         where: { userId: scope.userId, spaceId: null, kind: { startsWith: limit.prefix } },
         select: { kind: true },
       });
-      if (new Set(kinds.map((row) => row.kind)).size >= limit.max) throw new ConnectionLimitError();
+      if (new Set(kinds.map((row) => row.kind)).size >= limit.max)
+        throw new ConnectionLimitError(limit.max);
     }
     const old = await tx.secret.findMany({
       where: { userId: scope.userId, spaceId: null, kind },
@@ -125,7 +127,11 @@ async function writeRow(
     });
     return old;
   });
-  for (const row of replaced) await deps.secretStore.delete(row.ciphertext, row.id).catch(() => {});
+  for (const row of replaced)
+    await bestEffort(
+      "delete replaced provider state",
+      deps.secretStore.delete(row.ciphertext, row.id),
+    );
 }
 
 export async function deleteProviderRows(
@@ -138,7 +144,8 @@ export async function deleteProviderRows(
     select: { id: true, ciphertext: true },
   });
   await deps.prisma.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-  for (const row of rows) await deps.secretStore.delete(row.ciphertext, row.id).catch(() => {});
+  for (const row of rows)
+    await bestEffort("delete provider state", deps.secretStore.delete(row.ciphertext, row.id));
 }
 
 export async function listConnections(
@@ -168,9 +175,9 @@ export async function loadConnection(
   return stored ? { ...stored, id } : undefined;
 }
 
-export class ConnectionLimitError extends Error {
-  constructor() {
-    super("Connection limit reached");
+export class ConnectionLimitError extends ClientError {
+  constructor(max: number) {
+    super("BAD_REQUEST", `Disconnect a provider first; up to ${max} can be connected.`);
     this.name = "ConnectionLimitError";
   }
 }

@@ -19,7 +19,7 @@ import { auditToolCall } from "../runs/tools/run-tool-audit.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import type { ToolRequest } from "../runs/tools/run-tool-request.js";
 import type { BotSecretScope } from "../secrets/bot-secrets.js";
-import { findBotSecret, findRunLogin } from "../secrets/bot-secrets.js";
+import { findBotSecret, findRunLogin, VaultItemRefusedError } from "../secrets/bot-secrets.js";
 import type { ProviderStoreDeps } from "./credential-provider-store.js";
 import { connectionKey, loadAttestation, loadConnection } from "./credential-provider-store.js";
 import {
@@ -376,7 +376,10 @@ async function providerLoginNamed(
 ): Promise<{ row: VaultRow; reference: ExternalLoginReference | undefined } | undefined> {
   if (await findRunLogin(deps.prisma, deps.secretStore, scope, runId, name)) return undefined;
   // A login saved at something that is not a site is never a provider login.
-  const found = await findBotSecret(deps.prisma, scope, name).catch(() => undefined);
+  const found = await findBotSecret(deps.prisma, scope, name).catch((error: unknown) => {
+    if (error instanceof VaultItemRefusedError) return undefined;
+    throw error;
+  });
   if (!found || "hidden" in found || found.destination.auth.type !== "login") return undefined;
   const row = await deps.prisma.vaultCredential.findUnique({
     where: { id: found.id },

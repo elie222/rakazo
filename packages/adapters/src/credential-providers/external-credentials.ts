@@ -7,6 +7,8 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
+import { PROVIDER_UNREACHABLE } from "@rakazo/contracts";
+import { ClientError, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { readBodyCapped } from "../web/web-ssrf.js";
 
@@ -187,6 +189,18 @@ export class CredentialProviderError extends Error {
   }
 }
 
+/** The provider could not be read: down, not paired, or its answer was not a catalog. */
+export class ProviderUnreachableError extends ClientError {
+  constructor(readonly reason: CredentialProviderError["reason"]) {
+    super(
+      "SERVICE_UNAVAILABLE",
+      "The provider didn't answer. Check that it is running and paired.",
+      PROVIDER_UNREACHABLE,
+    );
+    this.name = "ProviderUnreachableError";
+  }
+}
+
 function statusClass(status: number | undefined): string {
   if (status === undefined) return "network";
   if (status === 200) return "ok";
@@ -233,10 +247,7 @@ export async function callCredentialProvider(
   if (request.method === "POST") headers["content-type"] = "application/json";
   let status: number | undefined;
   try {
-    const signal = AbortSignal.any([
-      AbortSignal.timeout(TIMEOUT_MS),
-      ...(options.signal ? [options.signal] : []),
-    ]);
+    const signal = deadlineSignal(TIMEOUT_MS, options.signal);
     const response = await (options.fetch ?? fetch)(`${pairing.origin}${request.path}`, {
       method: request.method,
       headers,

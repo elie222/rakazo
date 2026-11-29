@@ -4,7 +4,7 @@ import { siteHost } from "@rakazo/core";
 import { Button, DropdownMenuItem, Input, Label, OptionSelect } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
-import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import { useVaultKindLabels, VaultTile } from "../vault/kinds";
@@ -197,35 +197,25 @@ function ProviderLoginPage({
 }: ProviderLoginPageProps & { login: ProviderLogin }) {
   const { t } = useLingui();
   const ids = useId();
-  const rpc = useSpaceRpc();
   const cache = useProviderCache(scope);
   const label = useProviderLabel()(login.connectionId);
   const { one } = useVaultKindLabels();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(login.title);
   const [note, setNote] = useState(login.note);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
-  const locked = busy || saving;
-
-  async function save(change: { title: string; note: string }) {
-    if (saving) return false;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      await cache.login(
-        await rpc.credentialProviders.saveLogin({ scope, name: login.name, ...change }),
-      );
+  const edit = useSave({
+    save: (change: { title: string; note: string }, rpc) =>
+      rpc.credentialProviders.saveLogin({ scope, name: login.name, ...change }),
+    onSaved: async (saved) => {
+      await cache.login(saved);
       await onSaved();
-      return true;
-    } catch (err) {
-      setSaveError(errorText(err, t`Could not save the credential`));
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }
+      setEditing(false);
+    },
+  });
+  const saving = edit.pending;
+  const saveError = edit.error ? errorText(edit.error, t`Could not save the credential`) : null;
+  const locked = busy || saving;
 
   const secretName = login.title;
   const shownError = saveError ?? error;
@@ -242,9 +232,7 @@ function ProviderLoginPage({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            void save({ title: title.trim(), note: note.trim() }).then(
-              (done) => done && setEditing(false),
-            );
+            edit.run({ title: title.trim(), note: note.trim() });
           }}
         >
           <div className="flex flex-col gap-1.5">
@@ -393,7 +381,6 @@ function ProviderLoginNewPage({
 }) {
   const { t } = useLingui();
   const ids = useId();
-  const rpc = useSpaceRpc();
   const cache = useProviderCache(scope);
   const connection = useCredentialProviders().data?.connections.find(
     (entry) => entry.id === connectionId,
@@ -407,52 +394,53 @@ function ProviderLoginNewPage({
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [noteShown, setNoteShown] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const label = connection?.label ?? "";
-
-  async function run(action: () => Promise<void>, fallback?: string) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (err) {
-      setError(errorText(err, fallback));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const save = () =>
-    run(async () => {
-      if (!item || !chosenSite) return;
-      const saved = await rpc.credentialProviders.saveLogin({
+  const create = useSave({
+    save: (input: { itemId: string; site: string; title: string; note: string }, rpc) =>
+      rpc.credentialProviders.saveLogin({
         scope,
         connectionId,
-        itemId: item.id,
-        site: chosenSite,
-        // An empty name saves the item's own title, as the field shows.
-        title: title.trim() || item.title.slice(0, 120),
-        ...(note.trim() ? { note: note.trim() } : {}),
-      });
+        itemId: input.itemId,
+        site: input.site,
+        title: input.title,
+        ...(input.note ? { note: input.note } : {}),
+      }),
+    onSaved: async (saved) => {
       await cache.login(saved);
       await onSaved();
       onBack();
-    }, t`Could not save the credential`);
+    },
+    closesScreen: true,
+  });
+  const refreshItems = useSave({
+    save: (_, rpc) => rpc.credentialProviders.sync({ connectionId }),
+    onSaved: (next) => cache.connection(next),
+  });
+  const busy = create.pending || refreshItems.pending;
+  const error = create.error
+    ? errorText(create.error, t`Could not save the credential`)
+    : refreshItems.error
+      ? connection && neverAnswered(connection, refreshItems.error)
+        ? t`Your provider hasn't paired yet. Run the pairing command, then try again.`
+        : errorText(refreshItems.error)
+      : null;
 
-  const refresh = () =>
-    run(async () => {
-      try {
-        await cache.connection(await rpc.credentialProviders.sync({ connectionId }));
-      } catch (err) {
-        if (connection && neverAnswered(connection, err))
-          throw new Error(
-            t`Your provider hasn't paired yet. Run the pairing command, then try again.`,
-          );
-        throw err;
-      }
+  const save = () => {
+    if (!item || !chosenSite) return;
+    refreshItems.reset();
+    create.run({
+      itemId: item.id,
+      site: chosenSite,
+      // An empty name saves the item's own title, as the field shows.
+      title: title.trim() || item.title.slice(0, 120),
+      note: note.trim(),
     });
+  };
+
+  const refresh = () => {
+    create.reset();
+    refreshItems.run();
+  };
 
   return (
     <form
@@ -460,7 +448,7 @@ function ProviderLoginNewPage({
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        save();
       }}
     >
       <SettingsPageHeader
@@ -559,7 +547,7 @@ function ProviderLoginNewPage({
             size="sm"
             data-testid="vault-provider-refresh"
             disabled={busy || !connection}
-            onClick={() => void refresh()}
+            onClick={refresh}
           >
             <Trans>Refresh items</Trans>
           </Button>

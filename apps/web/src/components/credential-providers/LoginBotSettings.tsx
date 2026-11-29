@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useState } from "react";
-import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useCredentialProviders, useLoginBot, useProviderCache } from "./queries";
@@ -12,33 +12,20 @@ import { useCredentialProviders, useLoginBot, useProviderCache } from "./queries
  */
 export function LoginBotSettings({ botId }: { botId: string }) {
   const { t, i18n } = useLingui();
-  const rpc = useSpaceRpc();
   const cache = useProviderCache();
   const available = useCredentialProviders().data?.available === true;
   const loginBot = useLoginBot(botId, available).data;
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!available || !loginBot) return null;
-
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const make = () =>
-    run(async () => {
-      await cache.loginBot(await rpc.credentialProviders.makeLoginBot({ botId }));
+  const make = useSave({
+    save: (_, rpc) => rpc.credentialProviders.makeLoginBot({ botId }),
+    onSaved: async (made) => {
+      await cache.loginBot(made);
       setConfirming(false);
-    });
+    },
+  });
+  if (!available || !loginBot) return null;
+  const busy = make.pending;
+  const error = make.error ? errorText(make.error) : null;
 
   const since = loginBot.at
     ? new Date(loginBot.at).toLocaleDateString(i18n.locale || "en", {
@@ -66,7 +53,7 @@ export function LoginBotSettings({ botId }: { botId: string }) {
                 data-testid="login-bot-make"
                 disabled={busy}
                 onClick={() => {
-                  setError(null);
+                  make.reset();
                   setConfirming(true);
                 }}
               >
@@ -93,7 +80,7 @@ export function LoginBotSettings({ botId }: { botId: string }) {
           description={t`This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it.`}
           busy={busy}
           error={error}
-          onConfirm={() => void make()}
+          onConfirm={() => make.run()}
           confirmLabel={<Trans>Make this a login bot</Trans>}
         />
       ) : null}

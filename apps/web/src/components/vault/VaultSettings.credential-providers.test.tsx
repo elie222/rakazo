@@ -6,6 +6,7 @@ import type {
   ProviderLogin,
   SettingsScope,
 } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -134,11 +135,7 @@ let container: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
 
-async function flush() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
+const settle = () => act(flush);
 
 async function render(scope: SettingsScope = "account") {
   await act(async () => {
@@ -149,8 +146,8 @@ async function render(scope: SettingsScope = "account") {
     );
   });
   // Provider logins are read once the provider list says providers are available.
-  await flush();
-  await flush();
+  await settle();
+  await settle();
 }
 
 function find<T extends HTMLElement = HTMLElement>(testId: string): T | null {
@@ -161,7 +158,7 @@ async function click(target: string | HTMLElement) {
   const element = typeof target === "string" ? find(target) : target;
   if (!element) throw new Error(`Missing element: ${String(target)}`);
   await act(async () => element.click());
-  await flush();
+  await settle();
 }
 
 function rowNamed(name: string) {
@@ -277,19 +274,15 @@ describe("VaultSettings with a credential provider", () => {
   });
 
   it("opens no login with Show while provider logins are still being read", async () => {
-    let answer!: (logins: ProviderLogin[]) => void;
-    credentialProviders.logins.mockReturnValueOnce(
-      new Promise<ProviderLogin[]>((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = deferred<ProviderLogin[]>();
+    credentialProviders.logins.mockReturnValueOnce(answer.promise);
     await render();
     await click(rowNamed("tavor"));
     expect(find("vault-item-detail")).toBeNull();
     expect(find("vault-item-show")).toBeNull();
     expect(find("vault-provider-pending")?.textContent).toContain("Loading…");
-    await act(async () => answer([login()]));
-    await flush();
+    await act(async () => answer.resolve([login()]));
+    await settle();
     expect(find("vault-provider-login")).not.toBeNull();
   });
 

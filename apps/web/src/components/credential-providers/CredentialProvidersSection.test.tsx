@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { CredentialProviderConnection, CredentialProvidersStatus } from "@rakazo/contracts";
+import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -83,11 +84,7 @@ let container: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
 
-async function flush() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
+const settle = () => act(flush);
 
 async function render(scope: "account" | "space" = "account") {
   await act(async () => {
@@ -97,7 +94,7 @@ async function render(scope: "account" | "space" = "account") {
       </QueryClientProvider>,
     );
   });
-  await flush();
+  await settle();
 }
 
 function find<T extends HTMLElement = HTMLElement>(testId: string, within: ParentNode = document) {
@@ -114,7 +111,7 @@ async function click(target: string | HTMLElement | null) {
   const element = typeof target === "string" ? find(target) : target;
   if (!element) throw new Error(`Missing element: ${String(target)}`);
   await act(async () => element.click());
-  await flush();
+  await settle();
 }
 
 function button(name: string) {
@@ -181,7 +178,7 @@ describe("CredentialProvidersSection", () => {
     current.origins = [ORIGIN, OTHER];
     await render();
     const state = (id: string) => find("credential-provider-state", card(id))?.textContent;
-    expect(state("conn-a")).toBe("Connected · Last synced just now");
+    expect(state("conn-a")).toBe("Last synced just now");
     expect(state("conn-b")).toBe("Not connected");
     expect(state("conn-c")).toBe("Not available here");
     expect(find("credential-provider-pair", card("conn-b"))).not.toBeNull();
@@ -272,14 +269,14 @@ describe("CredentialProvidersSection", () => {
     await click(find("credential-provider-refresh", card("conn-a")));
     expect(credentialProviders.sync).toHaveBeenCalledWith({ connectionId: "conn-a" });
     expect(find("credential-provider-state", card("conn-a"))?.textContent).toBe(
-      "Connected · Last synced just now",
+      "Last synced just now",
     );
   });
 
   it("says the provider hasn't paired when a never-read provider doesn't answer", async () => {
     credentialProviders.sync.mockRejectedValueOnce(
       Object.assign(new Error("The provider didn't answer. Check that it is running and paired."), {
-        code: "BAD_GATEWAY",
+        code: "PROVIDER_UNREACHABLE",
       }),
     );
     await render();

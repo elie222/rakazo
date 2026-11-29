@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Vault from "../../app/(settings)/vault";
+import { queryClient } from "../query/query";
 
 type Credential = {
   name: string;
@@ -76,19 +78,11 @@ vi.mock("../api/api", () => ({
   selectedSpaceId: () => "space-selected",
   captureApiRequestContext: async (spaceId: string) => ({ headers: { space: spaceId } }),
 }));
-// What a signal for each kind runs while the screen is focused.
-const spaceChanges = vi.hoisted(() => new Map<string, () => unknown>());
-vi.mock("../api/roster-signals", () => ({
-  useSpaceChanges: (kind: string, onChange: () => unknown, enabled: boolean) => {
-    if (enabled) spaceChanges.set(kind, onChange);
-    else spaceChanges.delete(kind);
-  },
-}));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => ({
   // Focus effects run while `state.focused` holds and clean up once a render clears it.
   useFocusEffect: (effect: () => undefined | (() => void)) =>
     useEffect(() => (state.focused ? effect() : undefined), [effect, state.focused]),
-  useIsFocused: () => state.focused,
   useLocalSearchParams: () => ({ spaceId: state.spaceId }),
   useNavigation: () => ({ setOptions: state.setOptions }),
 }));
@@ -342,9 +336,7 @@ const dialog = (name: string) => container.querySelector(`dialog[aria-label="${n
 async function render() {
   await act(async () => root.render(createElement(Vault)));
   // The provider sheets load lazily.
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  await act(flush);
 }
 
 beforeEach(() => {
@@ -374,11 +366,16 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  queryClient.clear();
 });
 
 it("says which provider a login fills from in the list", async () => {
   await render();
-  expect(state.rpc).toHaveBeenCalledWith("credentialProviders/logins", { scope: "account" });
+  expect(state.rpc).toHaveBeenCalledWith(
+    "credentialProviders/logins",
+    { scope: "account" },
+    expect.anything(),
+  );
   expect(rows()).toContain("Tavor: tavor.example.test [Keyring]");
   expect(rows()).toContain("github.com: octo@example.com");
 });
@@ -399,13 +396,6 @@ it("edits a provider login from its row menu in its own sheet, never revealing i
   expect(dialog("Provider login tavor")).not.toBeNull();
   expect(container.querySelector('dialog[aria-label^="Edit login"]')).toBeNull();
   expect(state.rpc).not.toHaveBeenCalledWith("vault/reveal", expect.anything());
-});
-
-it("reads provider logins again when the vault changes elsewhere", async () => {
-  await render();
-  state.rpc.mockClear();
-  await act(async () => spaceChanges.get("vault")?.());
-  expect(state.rpc).toHaveBeenCalledWith("credentialProviders/logins", { scope: "account" });
 });
 
 it("offers a login from each paired provider in New", async () => {
@@ -443,9 +433,7 @@ it("offers a login from a provider in the iOS 26 header menu too", async () => {
     "Login from Keyring",
   ]);
   await act(async () => items[6]!.onPress());
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  await act(flush);
   expect(dialog("New provider login conn-a")).not.toBeNull();
 });
 
@@ -453,9 +441,7 @@ it("shows the credential providers in the account's vault only", async () => {
   await render();
   expect(rows()).toContain("Keyring: Waiting for your provider");
   await act(async () => row("Keyring").click());
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  await act(flush);
   expect(dialog("Provider conn-a")).not.toBeNull();
 
   await act(async () => root.unmount());
@@ -493,14 +479,11 @@ it("shows nothing of providers where the deployment names none", async () => {
 });
 
 it("opens no login while provider logins are still being read", async () => {
-  let answer!: (logins: unknown) => void;
+  const answer = deferred<unknown>();
   state.rpc.mockImplementation(async (proc: string) => {
     if (proc === "vault/list") return state.credentials;
     if (proc === "credentialProviders/status") return status;
-    if (proc === "credentialProviders/logins")
-      return new Promise((resolve) => {
-        answer = resolve;
-      });
+    if (proc === "credentialProviders/logins") return answer.promise;
     if (proc === "spaces/list") return { spaces: [] };
     if (proc === "spaceSettings/overrides") return [];
     if (proc === "bots/list" || proc === "bots/listArchived") return [];
@@ -512,7 +495,8 @@ it("opens no login while provider logins are still being read", async () => {
   await act(async () => row("github.com").click());
   expect(container.querySelector("dialog")).toBeNull();
   expect(state.rpc).not.toHaveBeenCalledWith("vault/reveal", expect.anything());
-  await act(async () => answer([providerLogin]));
+  await act(async () => answer.resolve([providerLogin]));
+  await act(flush);
   await act(async () => row("Tavor").click());
   await render();
   expect(dialog("Provider login tavor")).not.toBeNull();

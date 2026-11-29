@@ -1,11 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LoginBotStatus } from "@rakazo/contracts";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
 import { Alert } from "react-native";
-import { rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { dateLocaleForUi } from "../../lib/i18n/i18n";
+import { accountRpcQuery, rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
 /**
@@ -14,38 +12,17 @@ import { SettingsGroup, SettingsRow } from "../settings/settings-group";
  */
 export function LoginBotGroup({ botId }: { botId: string }) {
   const { t } = useLingui();
-  const [loginBot, setLoginBot] = useState<LoginBotStatus | null>(null);
-  const [busy, setBusy] = useState(false);
+  // A server without these procedures shows nothing of them.
+  const status = useScreenQuery(accountRpcQuery("credentialProviders/status")).data;
+  const read = rpcQuery("credentialProviders/loginBot", { botId });
+  const loginBot = useScreenQuery(read, { enabled: status?.available === true }).data;
+  const make = useSave({
+    save: (_, send) => send("credentialProviders/makeLoginBot", { botId }),
+    stale: [read.queryKey],
+    onFailed: (error) => Alert.alert(errorText(error)),
+  });
 
-  useFocusEffect(
-    useCallback(() => {
-      let current = true;
-      // A server or screen without these procedures shows nothing of them.
-      void rpc("credentialProviders/status")
-        .then((status) => {
-          if (!status?.available) return null;
-          return rpc("credentialProviders/loginBot", { botId });
-        })
-        .then((next) => {
-          if (current) setLoginBot(next?.botId === botId ? next : null);
-        })
-        .catch(() => {
-          if (current) setLoginBot(null);
-        });
-      return () => {
-        current = false;
-      };
-    }, [botId]),
-  );
-
-  if (!loginBot) return null;
-
-  function make() {
-    setBusy(true);
-    rpc("credentialProviders/makeLoginBot", { botId })
-      .then(setLoginBot, (err: unknown) => Alert.alert(errorText(err)))
-      .finally(() => setBusy(false));
-  }
+  if (!status?.available || loginBot?.botId !== botId) return null;
 
   const since = loginBot.at
     ? new Date(loginBot.at).toLocaleDateString(dateLocaleForUi(), {
@@ -69,7 +46,7 @@ export function LoginBotGroup({ botId }: { botId: string }) {
           key="make"
           accessibilityRole="button"
           tinted
-          disabled={busy}
+          disabled={make.pending}
           title={t`Make this a login bot`}
           onPress={() =>
             Alert.alert(
@@ -77,7 +54,11 @@ export function LoginBotGroup({ botId }: { botId: string }) {
               t`This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it.`,
               [
                 { text: t`Cancel`, style: "cancel" },
-                { text: t`Make this a login bot`, style: "destructive", onPress: make },
+                {
+                  text: t`Make this a login bot`,
+                  style: "destructive",
+                  onPress: () => make.run(),
+                },
               ],
             )
           }

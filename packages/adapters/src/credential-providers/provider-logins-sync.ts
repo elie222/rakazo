@@ -5,7 +5,7 @@ import { encodeExternalLoginReference, parseExternalLoginReference } from "@raka
 import { deadlineSignal, mapConcurrent, retry, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, recordSecurityEvent, vaultChangesScope, withLease } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger, warnExpectedFailure } from "@rakazo/logging";
 import type { BotSecretScope } from "../secrets/vault/vault-access.js";
 import {
   SecretAlreadySavedError,
@@ -29,6 +29,7 @@ import {
   CredentialProviderError,
   callCredentialProvider,
   credentialProviderOriginsFor,
+  ProviderUnreachableError,
 } from "./external-credentials.js";
 import { parseProviderCatalog, strictLoginBotAttested } from "./external-login-use.js";
 
@@ -84,15 +85,15 @@ export function fetchProviderCatalog(
     { ...LEASE_TRIES, retryable: isLeaseHeld },
   )
     .catch((error: unknown) => {
-      getLogger().warn("credential provider catalog failed", {
-        connectionId: connection.id,
-        reason:
-          error instanceof CredentialProviderError
-            ? error.reason
-            : isLeaseHeld(error)
-              ? "busy"
-              : "invalid",
-      });
+      const message = "credential provider catalog failed";
+      // Value-free: the provider's answer is never logged.
+      if (error instanceof ProviderUnreachableError)
+        warnExpectedFailure(message, error, { connectionId: connection.id, reason: error.reason });
+      else
+        getLogger().warn(message, {
+          connectionId: connection.id,
+          reason: isLeaseHeld(error) ? "busy" : "unknown",
+        });
       throw error;
     })
     .finally(() => reading.delete(id));
@@ -121,7 +122,9 @@ async function readCatalog(
   } catch (error) {
     // Saved for every process, so a provider that is down is not asked again on each read.
     await bestEffort("save failed provider read", saveCatalogFailure(deps, scope, connection.id));
-    throw error;
+    throw new ProviderUnreachableError(
+      error instanceof CredentialProviderError ? error.reason : "invalid",
+    );
   }
   const catalog = await saveCatalog(deps, scope, connection.id, items);
   await vaultChanged(deps, scope.userId);

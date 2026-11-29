@@ -4,6 +4,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queryClient } from "../query/query";
 import { useLiveStream, useRosterSignals, useSpaceChanges } from "./roster-signals";
 
 const streams = vi.hoisted(
@@ -168,6 +169,16 @@ describe("useRosterSignals", () => {
     await act(async () => root.render(<Stream />));
     await act(async () => streams[0]!.organizations());
     expect(organizations.refreshOrganizationReads).toHaveBeenCalledOnce();
+  });
+
+  it("re-reads the vault and its provider logins on a vault signal", async () => {
+    const reads = ["vault/list", "credentialProviders/status", "credentialProviders/logins"];
+    for (const proc of reads) queryClient.setQueryData(["scope", proc, {}], []);
+    await act(async () => root.render(<Stream />));
+    await act(async () => streams[0]!.change("vault"));
+    for (const proc of reads)
+      expect(queryClient.getQueryState(["scope", proc, {}])?.isInvalidated, proc).toBe(true);
+    queryClient.clear();
   });
 
   it("holds the stream and reads on each change of its own kind", async () => {
