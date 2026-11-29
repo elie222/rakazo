@@ -264,13 +264,15 @@ it("keeps the linked pricing plan when onboarding takes a user with access to th
   const search = "?plans=pro&interval=month";
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={[`/onboarding${search}`]}>
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-          <Route path="/app/*" element={null} />
-        </Routes>
-        <Location />
-      </MemoryRouter>,
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/onboarding${search}`]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+            <Route path="/app/*" element={null} />
+          </Routes>
+          <Location />
+        </MemoryRouter>
+      </QueryClientProvider>,
     ),
   );
   await act(async () =>

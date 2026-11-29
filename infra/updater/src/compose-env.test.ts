@@ -53,6 +53,7 @@ const NOT_PASSED: Record<string, string> = {
   PM2_HOME: "restart-supervisor detection for PM2 hosts; Compose restarts containers",
   INVOCATION_ID: "restart-supervisor detection for systemd hosts; Compose restarts containers",
   RAKAZO_ALLOW_DEV_SECRETS: "development-only escape hatch for placeholder secrets",
+  RAKAZO_DEV_PLAIN_HTTP_HOSTS: "ignored outside NODE_ENV=development",
   RAKAZO_CLAUDE_CODE_SETUP_TOKEN:
     "the Claude Code CLI runs only from a source checkout; the images do not include it",
   EMAIL_EMULATOR: "ignored when NODE_ENV=production",
@@ -65,6 +66,7 @@ const NOT_PASSED: Record<string, string> = {
   AWS_KMS_PROFILE: "for maintainer laptops; servers use AWS_KMS_ACCESS_KEY_ID and its secret",
   GIT_SHA: "baked into the image at build time; a pass-through entry would unset it",
   SHELL: "host shell for the desktop computer, which only the Electron app runs",
+  SSH_AUTH_SOCK: "host SSH agent socket for desktop device agents, not server containers",
   APPDATA: "native agent discovery in the Electron app, not a server setting",
   PATH: "native agent discovery on the desktop; server images provide their own path",
   CODEX_HOME: "native agent account on the desktop, never used by server processes",

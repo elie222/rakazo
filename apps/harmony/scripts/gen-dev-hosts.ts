@@ -10,7 +10,8 @@ const env: NodeJS.ProcessEnv = { ...process.env };
 if (existsSync(rootEnv)) {
   for (const line of readFileSync(rootEnv, "utf8").split("\n")) {
     const match = /^[\s]*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
-    if (match && env[match[1]] === undefined) env[match[1]] = match[2].trim().replace(/^["']|["']$/g, "");
+    if (match && env[match[1]] === undefined)
+      env[match[1]] = match[2].trim().replace(/^["']|["']$/g, "");
   }
 }
 

@@ -125,6 +125,14 @@ patch:process.argv.includes('--patch')?JSON.parse(fs.readFileSync(process.argv[p
   };
 }
 
+/** The wrapper checks the app address when it is created, before any sandbox method runs. */
+function wrap(url: string) {
+  return withComputerModelInitialization({} as SandboxProvider, {} as PrismaClient, {
+    url,
+    signingKey: key,
+  });
+}
+
 describe("computer model initialization", () => {
   it("authenticates only the exact computer grant and rejects tampering", () => {
     const token = computerInitializationGrant(key, grant);
@@ -255,6 +263,35 @@ describe("computer model initialization", () => {
         }),
       }),
     });
+  });
+
+  // The wrapper reads the app address against the same list as the sign-in
+  // origins, so a tunnel domain that loops back to this machine can carry it.
+  const address = (url: string, hosts: string) => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("RAKAZO_DEV_PLAIN_HTTP_HOSTS", hosts);
+    try {
+      wrap(url);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  it.each([
+    ["https://app.example.test", ""],
+    ["http://127.0.0.1:3100", ""],
+    ["http://app.tunnel.example.test:3100", ".tunnel.example.test"],
+  ])("accepts the app address %s with hosts '%s'", (url, hosts) => {
+    expect(() => address(url, hosts)).not.toThrow();
+  });
+
+  it.each([
+    // Without the list the address stays on HTTPS or loopback.
+    ["http://app.tunnel.example.test:3100", ""],
+    // The suffix has to end the host, so a look-alike is not listed.
+    ["http://app-evil.example.test:3100", ".tunnel.example.test"],
+  ])("rejects the app address %s with hosts '%s'", (url, hosts) => {
+    expect(() => address(url, hosts)).toThrow("invalid_initialization_endpoint");
   });
 });
 

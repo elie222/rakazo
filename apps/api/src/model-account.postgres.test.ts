@@ -257,6 +257,48 @@ postgres("external model account isolated PostgreSQL", () => {
     ).rejects.toThrow();
   });
 
+  it("drops the __Host- prefix only for a listed plain-HTTP app origin", async () => {
+    // Each flow needs a pending authorization; completing one consumes it.
+    const proofCookieOf = async (authUrl: string) => {
+      authorized = false;
+      routeOptions.authUrl = authUrl;
+      app = modelAccountRoutes(routeOptions);
+      const connected = await request("/connect", { method: "POST", body: "{}" });
+      const launch = await request(`/launch${new URL((await connected.json()).url).search}`);
+      const setCookie = launch.headers.getSetCookie()[0]!;
+      const callback = `/callback?state=${authorizedState}&code=fixture-code`;
+      // Without the launching browser's proof the callback is refused and nothing is exchanged.
+      const exchanges = complete.mock.calls.length;
+      expect((await request(callback, { headers: { cookie: "model-forged=1" } })).status).toBe(400);
+      expect(complete.mock.calls.length).toBe(exchanges);
+      return { setCookie, callback };
+    };
+    // Without the development switch the prefix and the Secure flag stay, even over plain HTTP.
+    const kept = await proofCookieOf("http://app.example.test");
+    expect(kept.setCookie).toMatch(/^__Host-model-[a-f0-9]{64}=/);
+    expect(kept.setCookie).toMatch(/;\s*Secure/);
+    expect(
+      (await request(kept.callback, { headers: { cookie: kept.setCookie.split(";")[0]! } })).status,
+    ).toBe(302);
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("RAKAZO_DEV_PLAIN_HTTP_HOSTS", ".example.test");
+    try {
+      // A host outside the list keeps the prefix.
+      expect((await proofCookieOf("http://app.other.test")).setCookie).toMatch(/^__Host-model-/);
+      const dropped = await proofCookieOf("http://app.example.test");
+      // Set over plain HTTP, the proof cookie can carry neither the __Host- prefix nor Secure.
+      expect(dropped.setCookie).toMatch(/^model-[a-f0-9]{64}=/);
+      expect(dropped.setCookie).not.toMatch(/__Host-|;\s*[sS]ecure/);
+      expect(
+        (await request(dropped.callback, { headers: { cookie: dropped.setCookie.split(";")[0]! } }))
+          .status,
+      ).toBe(302);
+    } finally {
+      vi.unstubAllEnvs();
+      routeOptions.authUrl = "https://api.example.test";
+    }
+  });
+
   it("reconnects legacy reference-only credentials without replacing their ids or protocol", async () => {
     authorized = true;
     await request("/connect", { method: "POST", body: "{}" });

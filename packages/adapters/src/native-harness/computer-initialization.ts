@@ -1,4 +1,5 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
+import { isDevPlainHttpHost } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { computerInitializationProgram } from "@rakazo/native-runtime/initialization-program";
@@ -24,7 +25,8 @@ export function withComputerModelInitialization(
     url.hash ||
     !(
       url.protocol === "https:" ||
-      (url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname))
+      (url.protocol === "http:" &&
+        (["127.0.0.1", "localhost"].includes(url.hostname) || isDevPlainHttpHost(url.hostname)))
     )
   )
     throw new Error("invalid_initialization_endpoint");

@@ -434,7 +434,7 @@ it.each(["bot-2", "bot-1"])(
     const response = deferred<{ runId: string; taskId: string; seq: number }>();
     rpc.threads.send.mockReturnValueOnce(response.promise);
     let submitted!: Promise<boolean>;
-    act(() => {
+    await act(async () => {
       submitted = latest.sendMessage("@Team hi all", [team], "nonce-1");
     });
     expect(rpc.threads.send).toHaveBeenCalledWith(expect.objectContaining({ groupId: "group-2" }));

@@ -105,6 +105,10 @@ function match(row: Row, where: Row = {}): boolean {
       return actual instanceof Date && actual.getTime() === value.getTime();
     if (value && typeof value === "object" && !Array.isArray(value)) {
       const condition = value as Row;
+      if (condition.mode === "insensitive" && typeof condition.equals === "string")
+        return (
+          typeof actual === "string" && actual.toLowerCase() === condition.equals.toLowerCase()
+        );
       if ("in" in condition) return (condition.in as unknown[]).includes(actual);
       if ("not" in condition) return actual !== condition.not;
       if ("gt" in condition) return actual instanceof Date && actual > (condition.gt as Date);
