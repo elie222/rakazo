@@ -1,0 +1,4 @@
+// A sheet's size on a desktop, where the platform draws it as large as it says: `size` points, or
+// all the room on a phone and in a window too small for it. A narrow Mac window measures only its
+// list column as the viewport (under 400 points), so that reading is not taken for the window's.
+fn sheetSide(platform: string, viewportWidth: number, size: number): string = platform == "ios" or platform == "android" or (viewportWidth >= 400 and viewportWidth < 600) ? "100%" : `${size}px`

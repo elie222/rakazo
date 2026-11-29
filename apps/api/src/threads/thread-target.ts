@@ -32,10 +32,12 @@ import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
   clearEndedRunState,
+  connectionIn,
   createGroupRepos,
   createRepos,
   createThreadMessageInTransaction,
   eligibleWaitingTextAnswer,
+  findTextAnswerableAsks,
   IsolationError,
   loadMessageAuthor,
   lockSpaceGroup,
@@ -140,8 +142,7 @@ async function resolveOwnedConnectorDisplayNames(
   const rows = await tx.connection.findMany({
     where: {
       id: { in: connectionIds },
-      spaceId: actor.spaceId,
-      userId: actor.userId,
+      ...connectionIn(actor),
       status: "connected",
     },
     select: { id: true, displayName: true },
@@ -341,6 +342,25 @@ export function latestWaitingRun<T extends { id: string; status: string; updated
       (latest, run) => (!latest || later(run, latest) > 0 ? run : latest),
       undefined,
     );
+}
+
+/**
+ * The runs among `runs` whose waiting card a typed message can answer. A card that waits for a
+ * click, such as an approval or a request for a secret, is left out: it keeps waiting while the
+ * message answers a question or reaches every member. One batched read covers every waiting run,
+ * so the group and thread locks are not held for one message query per run.
+ */
+async function runsWaitingOnText<T extends { id: string; status: string; updatedAt: Date }>(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  runs: T[],
+): Promise<T[]> {
+  const waiting = runs.filter((run) => run.status === "waiting_input");
+  const answerable = await findTextAnswerableAsks(tx, {
+    threadId,
+    runIds: waiting.map((run) => run.id),
+  });
+  return waiting.filter((run) => answerable.has(run.id));
 }
 
 /** The bot whose message a send replies to, if any. */
@@ -887,8 +907,18 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
-      // A plain message while members wait on the user answers the latest question only.
-      const asking = namesNobody ? latestWaitingRun(activeRuns) : undefined;
+      // A plain message while members wait on the sender answers the sender's latest question
+      // only; questions waiting on someone else stay on their cards, and so does a card that
+      // waits for a click, which typed text cannot answer.
+      const asking = namesNobody
+        ? latestWaitingRun(
+            await runsWaitingOnText(
+              tx,
+              target.threadId,
+              activeRuns.filter((run) => run.userId === actor.userId),
+            ),
+          )
+        : undefined;
       if (asking) {
         targetBotIds = [asking.botId];
         namesNobody = false;

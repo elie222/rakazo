@@ -1798,6 +1798,10 @@ describe("answerRunInput", () => {
       opener: { trigger: string; clientNonce?: string } = { trigger: "created" },
     ) => {
       const tx = {
+        externalEffect: {
+          findMany: vi.fn().mockResolvedValue([]),
+          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
         $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
         message: {
           findFirst: vi.fn().mockResolvedValue({
@@ -1857,8 +1861,7 @@ describe("answerRunInput", () => {
       return tx;
     };
 
-    // The executor gives a "user" run the thread and every tool; the answer is its prompt,
-    // which the restored ask_user call receives as its result.
+    // The executor gives a "user" run the thread and every tool; the answer is its prompt.
     const chosen = await answerIntro("choice-2");
     expect(chosen.run.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -4213,6 +4216,7 @@ describe("sendUserMessage", () => {
     let committed = false;
     const analytics = {
       capture: vi.fn(() => expect(committed).toBe(true)),
+      setPersonProperties: vi.fn(),
       flush: async () => undefined,
     };
     const fanout = new TestFanout();
@@ -4333,7 +4337,11 @@ describe("sendUserMessage", () => {
       prunedMessageNonce: { findUnique: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn().mockRejectedValue(failure),
     } as unknown as PrismaClient;
-    const analytics = { capture: vi.fn(), flush: async () => undefined };
+    const analytics = {
+      capture: vi.fn(),
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    };
     await expect(
       sendUserMessage(
         prisma,
@@ -5577,7 +5585,11 @@ describe("appendEvent", () => {
       run: { findUnique: vi.fn().mockResolvedValue(run) },
       $queryRaw: vi.fn().mockResolvedValue([inserted(4)]),
     } as unknown as PrismaClient;
-    const analytics = { capture: vi.fn(), flush: async () => undefined };
+    const analytics = {
+      capture: vi.fn(),
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    };
     const input = {
       spaceId: "workspace-1",
       threadId: "thread-1",

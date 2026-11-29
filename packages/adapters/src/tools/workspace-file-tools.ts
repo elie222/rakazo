@@ -6,7 +6,6 @@ import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@rakazo/core/plot-catalog";
 import { getLogger } from "@rakazo/logging";
-import { JSDOM } from "jsdom";
 import {
   displayBotWorkspacePath,
   resolveBotWorkspacePath,
@@ -104,8 +103,9 @@ function readFileRangeResult(
   };
   // The full range with no continuation note can be shorter than one line less, so check it
   // apart; below `wanted` the note is always present and the length grows with every line.
-  if (JSON.stringify(rangeResult(wanted)).length <= TOOL_RESULT_TEXT_LIMIT) {
-    return rangeResult(wanted);
+  const requestedRange = rangeResult(wanted);
+  if (JSON.stringify(requestedRange).length <= TOOL_RESULT_TEXT_LIMIT) {
+    return requestedRange;
   }
   let lo = 0;
   let hi = wanted - 1;
@@ -281,6 +281,7 @@ export async function renderPlotFromTool(
   // everything else (reading the data file, rasterizing, attaching) is ours.
   let checkingSpec = false;
   try {
+    const { JSDOM } = await import("jsdom");
     let rows = Array.isArray(args.data) ? (args.data as unknown[]) : undefined;
     const dataPath =
       typeof args.data_path === "string" && args.data_path ? args.data_path : undefined;

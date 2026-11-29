@@ -1,0 +1,117 @@
+// The cards a transcript holds between its bubbles: a question or approval, and the tools a bot used.
+use Row from "./shapes.contract"
+
+// A question with its choices. Lettered choices stay in place once answered, the chosen one
+// marked; an approval's buttons give way to what was decided.
+component AskCard
+  props
+    row: Row
+    busy: bool
+    answer: action
+  view
+    column align-self="flex-start" margin="3px 0" padding="14px 14px 12px" gap=8 border-radius="radius.bubble" width="100%"
+      box-sizing="border-box" max-width="26.25rem" background-color="card" testId=`ask-${row.id}`
+      text row.text markup="markdown" overflow-wrap="break-word" color="card-foreground" user-select="text"
+        testId=`ask-text-${row.id}`
+      if row.detail != ""
+        if row.code
+          column padding="8px 10px" border-radius="radius.inset" background-color="background"
+            text row.detail font="-exact-footnote" font-family="ui-monospace" white-space="pre-wrap"
+              overflow-wrap="break-word" color="foreground" user-select="text"
+        else
+          text row.detail font="-exact-subheadline" white-space="pre-wrap" overflow-wrap="break-word"
+            color="muted-foreground" user-select="text"
+      if row.options.length > 0
+        column gap=4 flex-direction=(first(row.options.filter(o => o.letter == "")) == none ? "column" : "row")
+          flex-wrap="wrap"
+          for o in row.options key=o.id
+            if o.letter == ""
+              button press=answer(row.id, o.id) disabled=(busy or row.state != "open") appearance="none"
+                min-height=34 padding="0 14px" border-radius="radius.inset" display="flex" align-items="center"
+                background-color=(o.id == "allow" ? "primary" : "secondary")
+                color=(o.id == "allow" ? "primary-foreground" : "foreground") testId=`option-${row.id}-${o.id}`
+                text o.label font="-exact-subheadline" font-weight=500
+            else
+              button press=answer(row.id, o.id) disabled=(busy or row.state != "open") appearance="none"
+                display="flex" align-items="center" gap=10 min-height="row.compact" padding="0 10px" border-radius="radius.row"
+                text-align="start" color="foreground"
+                background-color=(o.chosen ? "secondary" : "transparent")
+                opacity=(row.state == "open" or o.chosen ? 1 : 0.45) testId=`option-${row.id}-${o.id}`
+                aria-pressed=o.chosen
+                column width="1.7rem" height="1.7rem" border-radius="radius.mark" flex-shrink=0 align-items="center" justify-content="center"
+                  box-sizing="border-box" border=(o.chosen ? "none" : "1px solid input")
+                  background-color=(o.chosen ? "primary" : "transparent")
+                  if o.chosen
+                    image "symbol:checkmark" font="-exact-caption1" color="primary-foreground" aria-hidden="true"
+                      testId=`chosen-${row.id}-${o.id}`
+                  else
+                    text o.letter font="-exact-caption1" font-weight=600 color="muted-foreground"
+                text o.label flex=1 min-width=0 overflow-wrap="break-word"
+      if row.note != ""
+        if row.state == "replied"
+          text row.note padding="0 0 0 10px" border-left="2px solid border" white-space="pre-wrap"
+            overflow-wrap="break-word" color="muted-foreground" testId=`ask-note-${row.id}`
+        else
+          row gap=6 align-items="center"
+            if row.state == "approved"
+              image "symbol:checkmark" font="-exact-footnote" color="muted-foreground" aria-hidden="true"
+            text row.note font="-exact-subheadline" font-weight=500 color="muted-foreground"
+              testId=`ask-note-${row.id}`
+
+// The tools behind a reply as one quiet line, which opens to list them.
+component StepsLine
+  props
+    row: Row
+    open: bool
+    toggle: action
+  view
+    column align-self="flex-start" margin="2px 0" padding="0 4px" gap=2 max-width="100%"
+      button press=toggle(row.id) appearance="none" display="flex" align-items="center" gap=8 min-height="control.xs"
+        padding="2px 6px 2px 0" border-radius="radius.mark" background-color="transparent" color="muted-foreground"
+        text-align="start" aria-expanded=open testId=`steps-${row.id}`
+        if row.state == "live"
+          progress aria-label="Working"
+        else
+          image "symbol:forward-chevron" font="-exact-caption2" transform=(open ? "rotate(90deg)" : "none")
+            aria-hidden="true"
+        text row.text font="-exact-footnote" font-weight=500
+        text row.detail font="-exact-footnote" font-weight=500 testId=`steps-summary-${row.id}`
+        if row.note != ""
+          text row.note font="-exact-footnote" font-weight=(row.state == "live" ? 400 : 500) line-clamp=1
+            min-width=0 testId=`steps-time-${row.id}`
+      if open
+        column margin="0 0 2px 6px" padding="0 0 0 12px" gap=2 border-left="1px solid border"
+          testId=`steps-list-${row.id}`
+          for s, i in row.steps key=i
+            row gap=8 align-items="center" min-height=20
+              if s.state == "current"
+                box width=6 height=6 border-radius="radius.full" flex-shrink=0 background-color="warning"
+              else if s.state == "failed"
+                image "symbol:close" font="-exact-caption2" color="destructive" aria-label="Failed"
+              else
+                image "symbol:checkmark" font="-exact-caption2" color="success" aria-hidden="true"
+              text s.label font="-exact-footnote" line-clamp=1 min-width=0 testId=`step-${row.id}-${i}`
+                color=(s.state == "current" ? "foreground" : "muted-foreground")
+
+// A Markdown table drawn as a table, on the card surface a bot's bubble uses.
+component TableCard
+  props
+    row: Row
+  view
+    column align-self="flex-start" margin="3px 0" max-width="100%" border-radius="radius.card" overflow-x="auto"
+      background-color="card" testId=`table-${row.id}`
+      table border-spacing=0
+        // A table's lines and cells have no identity but their place.
+        // exact-accept lower-key-position
+        for line, i in row.table key=i
+          tr
+            // exact-accept lower-key-position
+            for c, j in line.cells key=j
+              if i == 0
+                th scope="col" padding="9px 14px" text-align="start" border-bottom="1px solid border"
+                  text c markup="markdown" font="-exact-subheadline" font-weight=600 color="card-foreground"
+                    testId=`th-${row.id}-${j}`
+              else
+                td padding="8px 14px" border-top=(i > 1 ? "1px solid border" : "none")
+                  text c markup="markdown" font="-exact-subheadline" color="card-foreground" user-select="text"
+                    testId=`td-${row.id}-${i}-${j}`

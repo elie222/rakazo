@@ -201,7 +201,7 @@ describe("user device client", () => {
       id: "a",
       frame: {
         error:
-          'Not allowed on this computer. Turn on "Let bots use this computer" in Settings → Computers.',
+          'Not allowed on this computer. In the desktop app, open Settings → Computers and turn on "Let bots use this computer".',
       },
     });
 
@@ -257,13 +257,13 @@ describe("user device client", () => {
         request: { method: "provision", botId: "bot" },
       }),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await until(() => answer !== undefined);
     client!.cancelAll();
     await until(() => received.some((frame) => frame.id === "long" && "error" in frame.frame));
     await until(() => received.some((frame) => frame.id === "wait"));
     expect(received.find((frame) => frame.id === "wait")?.frame).toEqual({
       error:
-        'Not allowed on this computer. Turn on "Let bots use this computer" in Settings → Computers.',
+        'Not allowed on this computer. In the desktop app, open Settings → Computers and turn on "Let bots use this computer".',
     });
     answer?.resolve(true);
     ask = false;

@@ -1,0 +1,53 @@
+{
+  "host": {
+    "web": {},
+    "ios": {
+      "minimumOS": "17.0",
+      "deviceFamily": ["iphone", "ipad"],
+      "launchImage": {
+        "src": "assets/splash.png",
+        "width": 200
+      }
+    },
+    "macos": {
+      "minimumOS": "14.0",
+      "window": {
+        "width": 1180,
+        "height": 780,
+        "minWidth": 760,
+        "minHeight": 520
+      }
+    }
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "ios": "0",
+      "macos": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Rakazo Rust",
+  "short_name": "Rakazo Rust",
+  "id": "com.rakazo.exact",
+  "start_url": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay"],
+  "icons": [
+    {
+      "src": "assets/icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "background_color": "#fcfcfc",
+  "color_scheme_dark": {
+    "background_color": "#141414"
+  },
+  "app": {
+    "id": "com.rakazo.exact",
+    "name": "Rakazo Rust"
+  },
+  "env": ["RAKAZO_API_URL"]
+}

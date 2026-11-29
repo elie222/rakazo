@@ -167,10 +167,7 @@ export function SettingsOverlay({
     (requestedSection === "updates" && !showUpdates) ||
     (requestedSection === "labs" && labsAvailable.length === 0)
       ? "general"
-      : // A lone Space has no page of its own; Spaces shows what it has.
-        requestedSection === "space" && spaces.length <= 1
-        ? "spaces"
-        : requestedSection;
+      : requestedSection;
   const panelBusy = memoryBusy || voiceBusy;
   // Only a space's own page binds to it; every other section, memory included, acts on the
   // space the app is showing.
@@ -295,7 +292,7 @@ export function SettingsOverlay({
         initialFocus={() =>
           section === "usage" ? (usageRef.current ?? panelRef.current) : panelRef.current
         }
-        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(1080px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[1080px]"
+        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 md:contents">
@@ -428,19 +425,16 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "spaces" ? (
                     <SpacesSettingsPanel
-                      space={space ?? null}
                       spaces={spaces}
                       onOpenSpace={(spaceId) => onOpenSpace?.(spaceId)}
                       onNewSpace={onNewSpace && (() => leaveSettings(onNewSpace))}
-                      onLeft={(spaceId, activeSpaceId) => onLeftSpace?.(spaceId, activeSpaceId)}
-                      onClose={requestClose}
-                      onBusyChange={setVoiceBusy}
                     />
                   ) : null}
                   {section === "space" && space ? (
                     <SpaceSettingsPanel
                       key={space.id}
                       space={space}
+                      lone={spaces.length <= 1}
                       onRename={(name, client) =>
                         onRenameSpace?.(space.id, name, client) ?? Promise.resolve()
                       }

@@ -82,7 +82,7 @@ generated `*.js`/`*.mjs` catalog files or unrelated changes to existing catalogs
 
 Update the shared and platform locale tests, including normalization and plural rules, and a
 UI E2E scenario for each supported surface. The marketing homepage in `apps/www` and the
-native Electron setup window and menus (`apps/desktop/src/main/i18n.ts` and `apps/desktop/src/main/locales/`) have
+native Electron setup window and menus (`apps/desktop/src/main/locale-catalogs.ts` and `apps/desktop/src/main/locales/`) have
 separate localization paths; scope and test those changes explicitly instead of assuming the
 web catalog covers them.
 
@@ -125,7 +125,7 @@ capability config, fixtures, logs, or snapshots; use the encrypted secret store 
 
 - Keep PRs small and easy to review.
 - Target the `main` branch.
-- Describe why the change is needed, what changed, and **how you tested** (e.g. `pnpm test`, manual steps).
+- Title and describe it as [AGENTS.md](AGENTS.md) says: a plain-sentence title, then What, Why, Changes and Tested (the PR template has the headings).
 - Link related issues when applicable.
 
 ## Contact
