@@ -133,6 +133,9 @@ component App
   action toggleSearch
     searching = not searching
     query = ""
+  action endSearch
+    if query == ""
+      searching = false
   action reload
     refresh inbox
   // A window swaps the settings section shown; a phone pushes it over the list of sections.
@@ -194,7 +197,7 @@ component App
             if nativeBar
               ChatList(entry=e, inbox=inbox, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
-                toggleSearch=toggleSearch, reload=reload, openNew=openNew,
+                toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
                 openApps=openApps)
             else

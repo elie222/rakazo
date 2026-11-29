@@ -19,6 +19,7 @@ component ChatList
     time: Time
     search: action
     toggleSearch: action
+    endSearch: action
     reload: action
     openNew: action
     chooseSpace: action
@@ -35,14 +36,14 @@ component ChatList
           image "symbol:person"
         text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
           contextPopover="space-menu" testId="space-name"
-        if page.platform != "ios"
-          button press=toggleSearch aria-label="Search" testId="toggle-search"
-            image "symbol:search"
+        button press=toggleSearch aria-label="Search" testId="toggle-search"
+          image "symbol:search"
         button press=openNew aria-label="New bot" testId="new-bot"
           image "symbol:add"
-        if page.platform == "ios"
-          input type="search" value=query input=search placeholder="Search" aria-label="Search chats"
-            testId="search" width="100%"
+        // iOS shows its own search field only once asked for, and its Cancel puts it away.
+        if searching and page.platform == "ios"
+          input type="search" value=query input=search blur=endSearch placeholder="Search" aria-label="Search chats"
+            autofocus=true testId="search" width="100%"
       if searching and page.platform != "ios"
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true,
