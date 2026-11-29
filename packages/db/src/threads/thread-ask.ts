@@ -182,7 +182,7 @@ export interface RunSecretWriter {
  * schema rejects cannot hide the card. `entry` is the row's own object, so a write-back can replace
  * exactly that block with `changeMessageBlocks` and leave the rest as they were stored.
  */
-function pendingAskIn(message: { id: string; blocks: unknown }) {
+export function pendingAskIn(message: { id: string; blocks: unknown }) {
   for (const block of readMessageBlocks(message).blocks) {
     if (block.kind !== "ask" || block.status === "answered") continue;
     const parsed = MessageBlockSchema.safeParse(block);
@@ -191,6 +191,14 @@ function pendingAskIn(message: { id: string; blocks: unknown }) {
     }
   }
   return undefined;
+}
+
+/** How many of a run's newest bot messages a card lookup scans. */
+export const PENDING_ASK_SCAN = 50;
+
+/** True when typed text can answer the ask: a question, not an approval or a request for a secret. */
+export function isTextAnswerableAsk(ask: Extract<MessageBlock, { kind: "ask" }>) {
+  return !isApprovalAskBlock(ask) && !isSecretAskBlock(ask);
 }
 
 async function findPendingAsk(
@@ -204,7 +212,7 @@ async function findPendingAsk(
       role: "bot",
     },
     orderBy: { seq: "desc" },
-    take: 50,
+    take: PENDING_ASK_SCAN,
     select: { id: true, blocks: true },
   });
   for (const message of messages) {
@@ -710,6 +718,22 @@ export async function retireWaitingQuestionInTransaction(
   return true;
 }
 
+/**
+ * The card a waiting run waits on when a typed message can answer it: a question, never an
+ * approval or a request for a secret. Composer eligibility and a group's choice of the member a
+ * plain message answers read the same card, so a message never targets what its text cannot answer.
+ */
+export async function findTextAnswerableAsk(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; runId: string },
+) {
+  const found = await findPendingAsk(tx, input);
+  return found && isTextAnswerableAsk(found.pendingAsk) ? found : null;
+}
+
+/** A waiting run's card that typed text can answer, with the message row that stores it. */
+export type TextAnswerableAsk = NonNullable<Awaited<ReturnType<typeof findTextAnswerableAsk>>>;
+
 /** Read-only eligibility shared by image admission and composer free-text answers. */
 export async function eligibleWaitingTextAnswer(
   tx: Prisma.TransactionClient,
@@ -730,9 +754,8 @@ export async function eligibleWaitingTextAnswer(
 ): Promise<string | null> {
   const answer = input.answer.trim();
   if (!answer) return null;
-  const found = await findPendingAsk(tx, input);
+  const found = await findTextAnswerableAsk(tx, input);
   if (!found) return null;
-  if (isApprovalAskBlock(found.pendingAsk) || isSecretAskBlock(found.pendingAsk)) return null;
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
