@@ -536,7 +536,11 @@ export class McpSession {
     if (cached && this.open && !options?.refresh && Date.now() < cached.freshUntil)
       return { ...cached.result, cached: true };
     const version = this.toolListVersion;
-    const { tools, ttlMs } = await listMcpTools(this.client, { signal: options?.signal });
+    const { tools, ttlMs } = await listMcpTools(
+      this.client,
+      { signal: options?.signal },
+      this.clientOptions.elicitation === true,
+    );
     const result = { tools };
     if (version === this.toolListVersion)
       this.toolList = {
@@ -553,7 +557,8 @@ export class McpSession {
   ): Promise<CallToolResult> {
     this.assertConnected();
     const timeout = options?.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
-    return (await callMcpToolAsking(this.client, this.elicitation, name, args, {
+    const router = this.clientOptions.elicitation ? this.elicitation : undefined;
+    return (await callMcpToolAsking(this.client, router, name, args, {
       signal: options?.signal,
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),
