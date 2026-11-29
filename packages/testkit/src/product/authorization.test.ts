@@ -291,6 +291,15 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["meetingCalendar/status", { botId: "missing-bot" }],
       ["meetingCalendar/upcoming", { botId: "missing-bot" }],
       ["meetingCalendar/begin", { botId: "missing-bot", client: "web" }],
+      [
+        "meetingCalendar/connectAccount",
+        {
+          botId: "missing-bot",
+          serverUrl: "https://caldav.example.test",
+          username: "member@example.test",
+          password: "app-password",
+        },
+      ],
       ["meetingCalendar/complete", { code: "fake-code", state: "fake-state" }],
       ["meetingCalendar/select", { botId: "missing-bot", eventId: "missing-event", scope: "once" }],
       ["meetingCalendar/skip", { botId: "missing-bot", eventId: "missing-event" }],

@@ -211,13 +211,7 @@ async function main() {
     provider: meetingProvider,
     meetings,
     calendar: meetingCalendar,
-  } = await createMeetingServices({
-    prisma,
-    jobs,
-    events,
-    webOrigin: env.webOrigin,
-    encryptionKey: env.encryptionKey,
-  });
+  } = await createMeetingServices({ prisma, jobs, events, env });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,

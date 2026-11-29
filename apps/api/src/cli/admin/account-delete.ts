@@ -97,8 +97,7 @@ async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userI
       prisma,
       jobs,
       events,
-      webOrigin: env.webOrigin,
-      encryptionKey: env.encryptionKey,
+      env,
     });
     const { pushTokens, workActivities } = await createPushDelivery({
       prisma,
