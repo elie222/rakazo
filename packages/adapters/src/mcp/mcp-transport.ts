@@ -396,6 +396,7 @@ export class McpSession {
   private remoteFetch?: SafeRemoteFetch;
   private connected = false;
   private connecting?: Promise<void>;
+  private http?: ReturnType<typeof createMcpHttpConnection>;
   /** The session's last tool list, reused until the server's `ttlMs` runs out (for the life
    * of the session when it sends none) or it announces `tools/list_changed`. */
   private toolList?: { result: ListToolsResult; freshUntil: number };
@@ -407,6 +408,11 @@ export class McpSession {
   constructor(options: McpClientOptions = {}) {
     this.clientOptions = options;
     this.client = this.newClient();
+  }
+
+  /** Whether calls use request mode, which sends no session id for a server to expire. */
+  get requestMode(): boolean {
+    return this.http?.requestMode === true;
   }
 
   private get clientInfo() {
@@ -473,8 +479,9 @@ export class McpSession {
           eventSourceInit: { fetch: fetch as never },
         });
       this.transport = transport;
+      this.http = http;
       await this.client.connect(transport, { signal, timeout: options.timeoutMs ?? 15_000 });
-      await http?.discover(signal);
+      await http?.discover(options.signal);
       this.connected = true;
     };
     const requested = options.transport ?? "streamable-http";

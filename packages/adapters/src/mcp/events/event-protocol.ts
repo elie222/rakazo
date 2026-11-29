@@ -2,6 +2,7 @@ import { cancelResponseBody, ResponseBodyTooLargeError } from "@rakazo/core";
 import { ParseError } from "eventsource-parser/stream";
 import * as z from "zod";
 import {
+  MCP_REQUEST_ID,
   mcpDiscovery,
   mcpProtocolReply,
   mcpRequestDecoration,
@@ -92,7 +93,12 @@ export class EventProtocol {
         ...headers,
         ...routingHeaders,
       },
-      JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } }),
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: MCP_REQUEST_ID,
+        method,
+        params: { ...params, _meta: meta },
+      }),
     );
     if (response.status === 408 || response.status === 429 || response.status >= 500) {
       cancelResponseBody(response);
@@ -121,11 +127,9 @@ export class EventProtocol {
       ) {
         return null;
       }
-      if (
-        error instanceof SyntaxError ||
-        error instanceof ResponseBodyTooLargeError ||
-        error instanceof ParseError
-      ) {
+      if (error instanceof ResponseBodyTooLargeError)
+        throw new McpEventRequestError("MCP event response is too large.");
+      if (error instanceof SyntaxError || error instanceof ParseError) {
         throw new McpEventRequestError("The MCP server returned an invalid event response.");
       }
       throw error;
@@ -151,7 +155,7 @@ export class EventProtocol {
       !response.ok ||
       !message ||
       message.error ||
-      message.id !== 1 ||
+      message.id !== MCP_REQUEST_ID ||
       message.result === undefined
     ) {
       throw new McpEventRequestError("The MCP server returned an invalid event response.");

@@ -290,11 +290,15 @@ async function withRemoteMcpClient<T>(
     options.signal,
     deadlineMs === null ? undefined : AbortSignal.timeout(deadlineMs),
   );
-  const { client, transport, safeFetch, elicitation, discover } =
-    await remoteMcpConnection(options);
+  const {
+    client,
+    safeFetch,
+    elicitation,
+    connection: { transport, discover },
+  } = await remoteMcpConnection(options);
   try {
     await client.connect(transport, { signal, timeout: MCP_TIMEOUT_MS });
-    await discover(signal);
+    await discover(options.signal);
     return await run(client, signal, elicitation);
   } finally {
     await client.close().catch(() => undefined);
@@ -335,7 +339,7 @@ async function remoteMcpConnection(options: RemoteMcpOptions, reusable = false) 
     DEFAULT_MCP_CLIENT_INFO,
     capabilities,
   );
-  return { client, safeFetch, elicitation, ...connection };
+  return { client, safeFetch, elicitation, connection };
 }
 
 /** How long a run-scoped session survives its last call. Also the bound for a
@@ -352,6 +356,8 @@ type ScopedMcpSession = {
   lastUsedAt: number;
   inFlight: number;
   closed: boolean;
+  /** False in request mode, where no call carries a session id a server could expire. */
+  sendsSessionId: () => boolean;
   /** The client's own transport closed, unlike a server's JSON-RPC error response. */
   connectionClosed: boolean;
   /** The run this session belongs to, matched by `endRun`. */
@@ -405,7 +411,7 @@ export class RemoteMcpSessionCache {
         // fresh session can replay it once without doubling a write. Closing the
         // dead session (a bounded DELETE, then teardown) must not delay the
         // replay or the error, so it runs in the background.
-        if (attempt === 0 && isMcpSessionGoneError(error)) {
+        if (attempt === 0 && session.sendsSessionId() && isMcpSessionGoneError(error)) {
           void this.drop(session);
           continue;
         }
@@ -500,11 +506,10 @@ export class RemoteMcpSessionCache {
   }
 
   private async connectSession(key: string, options: RemoteMcpOptions): Promise<ScopedMcpSession> {
-    const { client, transport, safeFetch, elicitation, discover } = await remoteMcpConnection(
-      options,
-      true,
-    );
+    const { client, safeFetch, elicitation, connection } = await remoteMcpConnection(options, true);
+    const { transport, discover } = connection;
     const session: ScopedMcpSession = {
+      sendsSessionId: () => !connection.requestMode,
       elicitation,
       key,
       client,

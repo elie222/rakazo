@@ -4,6 +4,7 @@ import type { ClientCapabilities, Implementation } from "@modelcontextprotocol/s
 import { cancelResponseBody, deadlineSignal, isRecord, withAbort } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
+  MCP_REQUEST_ID,
   MCP_REQUEST_VERSION,
   mcpDiscovery,
   mcpProtocolReply,
@@ -73,7 +74,7 @@ export function createMcpHttpConnection(
     },
   });
 
-  async function supportsRequestMode(signal: AbortSignal): Promise<boolean> {
+  async function supportsRequestMode(signal: AbortSignal, caller?: AbortSignal): Promise<boolean> {
     try {
       signal.throwIfAborted();
       // The optional probe must not initiate SDK re-authorization on a legacy server
@@ -90,7 +91,12 @@ export function createMcpHttpConnection(
           method: "POST",
           headers,
           signal,
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "server/discover", params }),
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: MCP_REQUEST_ID,
+            method: "server/discover",
+            params,
+          }),
         }).then((response) => {
           if (signal.aborted) cancelResponseBody(response);
           return response;
@@ -104,7 +110,7 @@ export function createMcpHttpConnection(
       const reply = mcpProtocolReply.safeParse(
         await readMcpProtocolResponse(response, signal),
       ).data;
-      if (reply?.id !== 1 || reply.error) return false;
+      if (reply?.id !== MCP_REQUEST_ID || reply.error) return false;
       return (
         mcpDiscovery
           .pick({ supportedVersions: true })
@@ -112,16 +118,23 @@ export function createMcpHttpConnection(
           .data?.supportedVersions?.includes(MCP_REQUEST_VERSION) === true
       );
     } catch {
-      // Discovery is optional; a timeout, network failure or invalid reply leaves the SDK mode alone.
+      // A caller abort is the caller's, not a legacy server. Discovery itself is optional:
+      // a timeout, network failure or invalid reply leaves the SDK mode alone.
+      caller?.throwIfAborted();
       return false;
     }
   }
 
   return {
     transport,
+    get requestMode() {
+      return requestMode;
+    },
     async discover(signal?: AbortSignal) {
-      requestMode = await supportsRequestMode(deadlineSignal(DISCOVERY_TIMEOUT_MS, signal));
+      requestMode = await supportsRequestMode(deadlineSignal(DISCOVERY_TIMEOUT_MS, signal), signal);
+      // The log context carries the user; the mode line names neither user nor endpoint.
       getLogger().info("mcp.protocol.mode", {
+        "user.id": undefined,
         mode: requestMode ? "request" : "negotiated",
         protocolVersion: requestMode ? MCP_REQUEST_VERSION : transport.protocolVersion,
       });

@@ -598,4 +598,31 @@ describe("run-scoped remote MCP sessions", () => {
     expect(server.initializations()).toBe(3);
     await pool.close();
   });
+
+  it("does not replay a request-mode tool 404 on a fresh session", async () => {
+    const server = mcpServer(({ message, respond }) => {
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      return respond({ result: {} });
+    });
+    const requestModeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const message = JSON.parse(await request.clone().text()) as JsonRpc;
+      if (message.method === "server/discover")
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { supportedVersions: ["2026-07-28"] },
+        });
+      return server.fetch(input, init);
+    }) as unknown as typeof globalThis.fetch;
+    const pool = new RemoteMcpSessionCache();
+
+    await expect(
+      scopedCall(pool, "run-1 srv", { ...server, fetch: requestModeFetch } as typeof server),
+    ).rejects.toThrow(/404|Error POSTing/);
+
+    expect(server.toolCalls).toHaveLength(1);
+    expect(server.initializations()).toBe(1);
+    await pool.close();
+  });
 });

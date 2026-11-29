@@ -5,6 +5,7 @@ import { EventSourceParserStream } from "eventsource-parser/stream";
 import * as z from "zod";
 
 export const MCP_REQUEST_VERSION = "2026-07-28";
+export const MCP_REQUEST_ID = 1;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
 export const mcpDiscovery = z.object({
@@ -66,7 +67,7 @@ export async function readMcpProtocolResponse(response: Response, signal: AbortS
       if (size > MAX_RESPONSE_BYTES) throw new ResponseBodyTooLargeError(MAX_RESPONSE_BYTES);
       if (!frame.value.data) continue;
       const value: unknown = JSON.parse(frame.value.data);
-      if (mcpProtocolReply.safeParse(value).data?.id === 1) return value;
+      if (mcpProtocolReply.safeParse(value).data?.id === MCP_REQUEST_ID) return value;
     }
   } finally {
     void bestEffort("mcp.protocol.stream_close", reader.cancel());

@@ -1067,7 +1067,7 @@ export class McpConnector implements ConnectorProvider {
         return await use(session);
       } catch (error) {
         context.signal.throwIfAborted();
-        if (retriedSessionLoss || !isMcpSessionGoneError(error)) throw error;
+        if (retriedSessionLoss || session.requestMode || !isMcpSessionGoneError(error)) throw error;
         retriedSessionLoss = true;
         // Stop reusing the expired session immediately, but let its other requests
         // receive their own responses before closing the shared SDK client.

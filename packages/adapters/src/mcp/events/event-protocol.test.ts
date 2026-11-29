@@ -25,3 +25,13 @@ it("does not mistake a server message with the same ID for the reply", async () 
 
   await expect(client.discover()).resolves.toBe(true);
 });
+
+it("reports a stream over the size limit as too large", async () => {
+  const frame = `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { text: "x".repeat(100 * 1024) } })}\n\n`;
+  const response = new Response(frame.repeat(3), {
+    headers: { "content-type": "text/event-stream" },
+  });
+  const client = new EventProtocol(async () => response, new AbortController().signal);
+
+  await expect(client.discover()).rejects.toThrow("MCP event response is too large.");
+});
