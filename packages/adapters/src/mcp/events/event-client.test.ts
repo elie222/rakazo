@@ -95,7 +95,7 @@ describe("MCP Events over Streamable HTTP", () => {
     ).resolves.toMatchObject({
       revision: 3,
       cursor: "cursor-2",
-      hasMore: true,
+      nextPollMs: 0,
       events: [{ eventId: "event-1", data: '{"status":"passed","echoed":"[redacted]"}' }],
     });
     expect(wire.map(({ message }) => message.method)).toEqual([
@@ -125,6 +125,24 @@ describe("MCP Events over Streamable HTTP", () => {
     const { client, fetch } = fixture([success({ capabilities: {} })]);
     await expect(client.types(scope, server.id)).resolves.toEqual([]);
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a routine's invalid nested arguments before saving it", async () => {
+    const { client, wire } = fixture([
+      discover(),
+      success({
+        resultType: "complete",
+        events: [{ name: occurrence.name, delivery: ["poll"], inputSchema }],
+      }),
+      Response.json(
+        { jsonrpc: "2.0", id: 1, error: { code: -32602, message: "region is required" } },
+        { status: 400 },
+      ),
+    ]);
+    await expect(
+      client.validate(scope, { ...selection, arguments: { location: {} } }),
+    ).rejects.toThrow("The MCP server rejected these event arguments.");
+    expect(wire[2]?.message).toMatchObject({ method: "events/poll", params: { cursor: null } });
   });
 
   it("refuses to save a subscription without its required arguments", async () => {

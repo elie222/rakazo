@@ -1,10 +1,30 @@
 import { createHash } from "node:crypto";
-import type { StoredRoutineWatchState } from "@rakazo/contracts";
+import type { McpRoutineEvent, StoredRoutineWatchState } from "@rakazo/contracts";
 import { StoredRoutineWatchStateSchema } from "@rakazo/contracts";
 import { readJsonColumn } from "@rakazo/db";
 import type { McpEventClient } from "../mcp/events/event-client.js";
+import { isMcpEventRetryable, McpEventRequestError } from "../mcp/events/event-client.js";
+import type { RoutineWatchTarget } from "./routine-watch.js";
+import { RoutineWatchError, RoutineWatchRetry } from "./routine-watch-errors.js";
 
 export type RoutineMcpEvents = Pick<McpEventClient, "poll" | "stillAuthorized">;
+
+export async function checkRoutineMcpWatch(
+  client: RoutineMcpEvents | undefined,
+  routine: RoutineWatchTarget,
+  event: McpRoutineEvent | undefined,
+  now: Date,
+) {
+  if (!client || !event) throw new RoutineWatchError("MCP events are unavailable.");
+  const previous = storedMcpWatchState(routine);
+  try {
+    return mcpWatchOutcome(await client.poll(routine, event, previous?.mcp), previous, now);
+  } catch (error) {
+    if (isMcpEventRetryable(error)) throw new RoutineWatchRetry("Could not check for MCP events.");
+    if (error instanceof McpEventRequestError) throw new RoutineWatchError(error.message);
+    throw error;
+  }
+}
 
 export function storedMcpWatchState(routine: { id: string; watchState: unknown }) {
   return readJsonColumn(
@@ -45,7 +65,6 @@ export function mcpWatchOutcome(poll: Poll, previous: StoredRoutineWatchState | 
     changed,
     state,
     batch: { events, gap },
-    hasMore: poll.hasMore,
     delayMs: poll.nextPollMs,
   };
 }

@@ -7,7 +7,6 @@ const empty = {
   revision: 1,
   cursor: "current",
   truncated: false,
-  hasMore: false,
   nextPollMs: 0,
   events: [],
 };

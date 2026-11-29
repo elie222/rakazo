@@ -126,8 +126,9 @@ export class McpEventClient {
   }
 
   async validate(scope: Scope, event: McpRoutineEvent) {
-    const server = await this.requireServer(scope, event.serverId);
-    await this.withProtocol(server, scope, (client) => this.pollHeaders(client, event));
+    // The server owns the argument schema, including nested fields and custom constraints.
+    // A poll without a cursor validates it without creating a server-side subscription.
+    await this.poll(scope, event);
   }
 
   async poll(scope: Scope, event: McpRoutineEvent, previous?: EventState) {
@@ -157,8 +158,7 @@ export class McpEventClient {
         revision: server.revision,
         cursor: result.cursor ?? null,
         truncated: cursor !== null && result.truncated === true,
-        hasMore: cursor !== (result.cursor ?? null) && result.hasMore,
-        nextPollMs: Math.min(result.nextPollMs ?? 0, DAY_MS),
+        nextPollMs: result.hasMore ? 0 : Math.min(result.nextPollMs ?? 0, DAY_MS),
         events: result.events.map(({ eventId, timestamp, data }) => ({
           eventId,
           timestamp,

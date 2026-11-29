@@ -232,6 +232,42 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     });
   });
 
+  it("leaves the MCP wakeup retryable when access changes during a poll", async () => {
+    const due = new Date(Date.now() - 60_000);
+    const routine = await system.routine.create({
+      data: {
+        ...identity,
+        name: "Build report",
+        prompt: "Summarize the build",
+        crons: [],
+        active: true,
+        watch: { kind: "mcp", mcpEvent: { serverId: "server-1", name: "build.completed" } },
+        nextRunAt: due,
+      },
+    });
+    const executor = createRunExecutor({
+      prisma: system,
+      mcpEvents: {
+        poll: async () => ({
+          revision: 1,
+          cursor: "next",
+          truncated: false,
+          nextPollMs: 0,
+          events: [{ eventId: "one", timestamp: due.toISOString(), data: "{}" }],
+        }),
+        stillAuthorized: async () => false,
+      },
+    } as unknown as Parameters<typeof createRunExecutor>[0]);
+    await expect(executor.wakeRoutine(routine.id, due.toISOString())).rejects.toThrow(
+      "MCP event access changed during the routine check.",
+    );
+    expect(await system.run.count({ where: { routineId: routine.id } })).toBe(0);
+    expect(await system.routine.findUniqueOrThrow({ where: { id: routine.id } })).toMatchObject({
+      nextRunAt: due,
+      watchState: null,
+    });
+  });
+
   it("deletes only a spent routine and keeps its run history", async () => {
     const spent = { crons: ["@once"], active: false, nextRunAt: null, lastRunAt: new Date() };
     const create = (data: Partial<Prisma.RoutineUncheckedCreateInput>) =>

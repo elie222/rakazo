@@ -233,8 +233,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         watchTick.state.mcp.revision,
       ))
     ) {
-      // Let the scheduled check re-read the new connection or report lost access.
-      return null;
+      // Retry the same wakeup so it reads the new connection or reports lost access.
+      throw new Error("MCP event access changed during the routine check.");
     }
     // The owner is part of the claim: a routine taken over mid-check runs as no one stale.
     const updated = await tx.routine.updateMany({
