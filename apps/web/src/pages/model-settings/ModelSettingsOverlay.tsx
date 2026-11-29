@@ -375,7 +375,6 @@ export function ModelSettingsOverlay({
       ) : null}
       {me && !loading ? (
         <>
-          <OrganizationModelSettings providers={allProviders} />
           <ModelRoleSettings
             userId={me.userId}
             spaceId={me.spaceId}
@@ -467,6 +466,7 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "providers:add" ? panelFor(true) : null}
             />
           )}
+          <OrganizationModelSettings providers={allProviders} />
           {scope === "account" && me.isAdmin ? <DeploymentModelSettings /> : null}
         </>
       ) : loading ? (

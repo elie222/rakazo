@@ -16,8 +16,10 @@ import {
   FieldLabel,
   Input,
   OptionSelect,
+  SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import { MoreHorizontal, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -60,9 +62,10 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
   if (view.selectedId && !options.some((option) => option.value === view.selectedId))
     options.push({ value: view.selectedId, label: t`Unavailable organization model` });
   return (
-    <FieldGroup className="mb-6">
+    <section className="mb-8" data-testid="organization-models">
+      <SectionHeading className="mb-2.5">{t`Organization models`}</SectionHeading>
       {view.connections.length || view.selectedId ? (
-        <Field>
+        <Field className="mb-3">
           <FieldLabel htmlFor={field}>{t`Organization override for this Space`}</FieldLabel>
           <OptionSelect
             id={field}
@@ -73,29 +76,53 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
           />
         </Field>
       ) : null}
-      {view.canManage && !adding ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button size="sm" variant="ghost" className="self-start" disabled={save.pending} />
-            }
-          >
-            {t`Manage organization models`}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem onClick={() => setAdding(true)}>
-              {t`Add organization model`}
-            </DropdownMenuItem>
-            {view.connections.map((entry) => (
-              <DropdownMenuItem key={entry.id} onClick={() => setRemoving(entry)}>
-                {t`Remove ${entry.label}`}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+      {view.canManage && (view.connections.length || !adding) ? (
+        <ul className="divide-y divide-border rounded-xl border border-border">
+          {view.connections.map((entry) => (
+            <li key={entry.id} className="flex min-h-[52px] items-center gap-2.5 py-2 ps-3 pe-2">
+              <span className="min-w-0 flex-1 truncate text-body-lg text-foreground">
+                {entry.label}
+              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="shrink-0 text-muted-foreground"
+                      aria-label={t`${entry.label} options`}
+                      disabled={save.pending}
+                    />
+                  }
+                >
+                  <MoreHorizontal />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem variant="destructive" onClick={() => setRemoving(entry)}>
+                    {t`Remove`}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </li>
+          ))}
+          {adding ? null : (
+            <li>
+              <button
+                type="button"
+                disabled={save.pending}
+                onClick={() => setAdding(true)}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-3 text-start text-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <Plus className="size-4" aria-hidden />
+                {t`Add model`}
+              </button>
+            </li>
+          )}
+        </ul>
       ) : null}
       {view.canManage && adding ? (
         <form
+          className="mt-3 rounded-xl border border-border p-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (!provider) return;
@@ -177,10 +204,10 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
         />
       ) : null}
       {save.error ? (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="mt-3 text-body-sm text-destructive">
           {errorText(save.error, t`Could not save organization model`)}
         </p>
       ) : null}
-    </FieldGroup>
+    </section>
   );
 }
