@@ -285,7 +285,13 @@ describe("MCP server health", () => {
     const listed = async (defaultClient: boolean) => {
       const h = harness({
         row,
-        oauth: { status: "none", clientId: null, credential: false, hasBearerToken: false, defaultClient },
+        oauth: {
+          status: "none",
+          clientId: null,
+          credential: false,
+          hasBearerToken: false,
+          defaultClient,
+        },
       });
       (h.deps.prisma.mcpServer as unknown as { findMany: unknown }).findMany = vi.fn(async () => [
         h.row(),
