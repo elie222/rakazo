@@ -137,12 +137,16 @@ export async function pruneChatHistory(
   let removed = 0;
   let after = "";
   for (;;) {
-    // Only chats whose oldest message is past the window; one index probe per chat.
+    // Chats whose oldest message or oldest event is past the window; one index probe per table.
     const page = await prisma.$queryRaw<Array<{ id: string }>>`
       SELECT t.id FROM threads t
       WHERE t.id > ${after}
-        AND (SELECT m."createdAt" FROM messages m WHERE m."threadId" = t.id
-             ORDER BY m.seq ASC LIMIT 1) < ${cutoff}::timestamp(3)
+        AND (
+          (SELECT m."createdAt" FROM messages m WHERE m."threadId" = t.id
+           ORDER BY m.seq ASC LIMIT 1) < ${cutoff}::timestamp(3)
+          OR (SELECT e."createdAt" FROM events e WHERE e."threadId" = t.id
+              ORDER BY e.seq ASC LIMIT 1) < ${cutoff}::timestamp(3)
+        )
       ORDER BY t.id LIMIT ${THREAD_PAGE_SIZE}`;
     for (const { id } of page) {
       for (;;) {

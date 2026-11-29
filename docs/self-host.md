@@ -116,6 +116,13 @@ secrets: `docker compose exec api sh /run/rakazo-secrets/start node dist/cli/adm
 If the installer, Compose downloads, or image pulls are blocked, use the
 [restricted-network guide](./self-host-restricted-network.md) for mirror settings and local files.
 
+## Hosting platforms
+
+To run Rakazo without managing a server, [deploy on Railway](https://railway.com/new/template/rakazo-template)
+([setup guide](../infra/railway/README.md)) or
+[deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)
+([setup guide](../infra/render/README.md)).
+
 ## Any VPS: paste user data
 
 Hosts such as DigitalOcean, Vultr, Akamai (Linode), Hetzner and Hostinger take a cloud-init
@@ -178,6 +185,8 @@ On Apple silicon Macs with macOS 26 or later, builds that include a server bundl
 
 Other builds and platforms use Docker Compose and the published images (see [Published images](#published-images-no-checkout)); their managed API gets a Docker-assigned loopback port. These Docker containers keep running after the app quits. **Quit and Stop Bots** in the application menu stops the managed stack and quits, for either runtime; switching to another server also stops it. Unpackaged development builds normally have no server bundle; use **Existing instance** for the source development stack.
 
+On headless Linux hosts running the API and worker directly, install Fontconfig and a Latin font for PNG chart labels. On Debian and Ubuntu, install `fontconfig` and `fonts-dejavu-core`.
+
 For source development in WSL, keep the checkout and `data` directory in the Linux filesystem (for example, `~/rakazo`), and run `pnpm dev` as your normal user. The host-run supervisor matches bot container UID/GID to that user. If Docker Desktop container IPs are unreachable, set `SANDBOX_CONTROL_VIA_LOOPBACK=true` in `.env`; this publishes the token-protected control service on a random loopback port. Leave this unset for the Compose-hosted supervisor.
 
 Compose bot homes mount only their own subdirectory of the application volume using Docker volume semantics. Docker's internal volume paths are never used as host bind mounts.
@@ -236,6 +245,13 @@ out of chat and logs. Each new key is recorded as a `credential.changed`
 
 ### Account deletion and billing
 
+Grant complimentary own-key access with `node dist/cli/admin.js access grant <email> <free-months> [standard|pro|max|ultra]`.
+For example, `node dist/cli/admin.js access grant person@example.test 6 max` gives Max benefits for
+six 30-day months without creating a subscription. Grants of the same named tier extend its expiry.
+The highest unexpired named tier applies while the organization uses its own API key and has no
+active subscription or subscription awaiting billing recovery. Omitting the tier uses the original
+Standard access grant.
+
 Run these from the API container. Omit `--confirm` to preview the target and action.
 
 ```sh
@@ -262,8 +278,14 @@ Attach a diagnostics report to a [self-host issue](https://github.com/elie222/ra
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js
 ```
 
-From a checkout, use `-f infra/compose/docker-compose.yml` (or the production file) instead. The
-report lists the revision, which features are on, migration status, each bot's MCP servers with
+From a checkout, run this from the repository root instead, with
+`infra/compose/docker-compose.prod.yml` for a production deployment:
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
+```
+
+The report lists the revision, which features are on, migration status, each bot's MCP servers with
 their health, and the latest runs. It prints no secrets, settings values, names, addresses,
 paths or message content; servers, bots and runs appear only as short hashes.
 

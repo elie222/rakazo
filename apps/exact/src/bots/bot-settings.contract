@@ -1,0 +1,110 @@
+// A bot's settings, over its chat: its name, its instructions, and the ways to put it away.
+use Page, Viewport, Reply from "../shapes.contract"
+use BotDetails from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
+use sheetSide from "../ui/sheet.contract"
+
+component BotSettings
+  props
+    entry: Entry
+    botId: string
+    done: action
+    // The bot changed, so the chat list reads again.
+    changed: action
+    // The bot is archived or deleted: its chat closes.
+    removed: action
+  state nameDraft = ""
+  state nameEdited = false
+  state instructionsDraft = ""
+  state instructionsEdited = false
+  resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
+  resource bot = botSettings(botId) as shape BotDetails else empty()
+  mutation saved as shape Reply refreshes bot then afterSave
+  mutation archived as shape Reply then afterGone
+  mutation deleted as shape Reply then afterGone
+  derive name = nameEdited ? nameDraft : bot.name
+  derive instructions = instructionsEdited ? instructionsDraft : bot.instructions
+  derive loaded = bot.id != ""
+  derive dirty = name.trim() != bot.name or instructions.trim() != bot.instructions.trim()
+  derive busy = pending(saved) or pending(archived) or pending(deleted)
+  derive canSave = loaded and dirty and name.trim() != "" and not busy
+  derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
+  action editName(v: string)
+    nameDraft = v
+    nameEdited = true
+  action editInstructions(v: string)
+    instructionsDraft = v
+    instructionsEdited = true
+  action save
+    if canSave
+      send saved = saveBot(botId, name.trim(), instructions, bot.instructions)
+  action afterSave
+    if saveError == ""
+      changed()
+      done()
+  action archive
+    if not busy
+      send archived = archiveBot(botId)
+  action askDelete
+    showModal("delete-bot")
+  action keepMemories
+    send deleted = deleteBot(botId, false)
+  action deleteMemories
+    send deleted = deleteBot(botId, true)
+  action afterGone
+    if goneError == ""
+      removed()
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="bot-form"
+      position="absolute" inset=0 width=sheetSide(page.platform, viewport.width, 560)
+      height=sheetSide(page.platform, viewport.width, 500)
+      background-color="background" testId="bot-settings"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        text (bot.name == "" ? "Bot" : bot.name) role="heading" testId="bot-settings-title"
+        button id="back" press=done aria-label=(dirty and loaded ? "Cancel" : "Done") testId="bot-done"
+          image "symbol:close"
+      SettingsPage(inset=20, testId="bot-form")
+        if failed(bot)
+          row justify-content="center" padding="48px 0"
+            text "Can’t load this bot." color="muted-foreground" testId="bot-error"
+        else if not loaded
+          row justify-content="center" padding="48px 0"
+            progress aria-label="Loading"
+        else
+          SettingsSection(title="")
+            SettingsRow(label="Name", first=true)
+              SettingsInput(value=name, label="Name", limit=80, edit=editName, submit=save, testId="bot-name")
+          column gap=8
+            text "Instructions" font-size="1rem" font-weight=500 margin="0 16px"
+            textarea value=instructions input=editInstructions rows=9 aria-label="Instructions" padding="10px 14px"
+              box-sizing="border-box" border="1px solid input" border-radius="radius.card" background-color="dialog"
+              color="foreground" testId="bot-instructions"
+          SettingsSection(title="")
+            link href=path("botRoutines", botId) display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="bot-routines"
+              text "Routines" flex=1
+              image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
+          if saveError != "" and not pending(saved)
+            SettingsError(message=saveError, testId="bot-error")
+          row gap=8 align-items="center"
+            SettingsButton(label=(pending(archived) ? "Archiving…" : "Archive"), kind="secondary", enabled=(not busy),
+              press=archive, testId="bot-archive")
+            SettingsButton(label=(pending(deleted) ? "Deleting…" : "Delete"), kind="destructive", enabled=(not busy),
+              press=askDelete, testId="bot-delete")
+            box flex=1
+            SettingsButton(label=(pending(saved) ? "Saving…" : "Save"), kind="primary", enabled=canSave, press=save,
+              testId="bot-save")
+          if goneError != "" and not busy
+            SettingsError(message=goneError, testId="bot-gone-error")
+      dialog id="delete-bot" role="alertdialog" aria-label=`Delete ${bot.name}?`
+        text "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
+        button press=keepMemories destructive=true commandfor="delete-bot" command="close"
+          testId="bot-delete-keep"
+          text "Keep memories"
+        button press=deleteMemories destructive=true commandfor="delete-bot" command="close"
+          testId="bot-delete-all"
+          text "Delete memories too"
+        button commandfor="delete-bot" command="close"
+          text "Cancel"

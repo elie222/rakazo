@@ -2557,7 +2557,7 @@ describe("sendThreadMessage", () => {
             runId: null,
             createdAt: new Date(),
           }),
-          findMany: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([]),
           findFirst: vi.fn(),
           update: vi.fn(),
         },

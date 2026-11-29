@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RoutineWatchSchema } from "./routine-watch.js";
+import { McpRoutineEventSchema, RoutineWatchSchema } from "./routine-watch.js";
 
 describe("watch intervals", () => {
   it.each([
@@ -40,5 +40,24 @@ describe("HTTP watches", () => {
       url: "https://example.com/status?filter=ready",
       track: ["id", "updatedAt"],
     });
+  });
+});
+
+describe("MCP event arguments", () => {
+  const event = { serverId: "server-1", name: "build.completed" };
+
+  it("rejects deeply nested arguments", () => {
+    const nested = Array.from({ length: 40 }).reduce<unknown>((child) => [child], "ready");
+    expect(McpRoutineEventSchema.safeParse({ ...event, arguments: { nested } }).success).toBe(
+      false,
+    );
+  });
+
+  it("measures the JSON limit in UTF-8 bytes", () => {
+    const limit = McpRoutineEventSchema.safeParse({
+      ...event,
+      arguments: { label: "é".repeat(8_192) },
+    });
+    expect(limit.success).toBe(false);
   });
 });
