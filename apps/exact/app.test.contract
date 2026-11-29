@@ -349,6 +349,23 @@ test "a file that cannot be fetched says why"
   clock data
   expect text "file-error" == "File not found"
 
+test "a picture the server refuses to save says why inside its viewer"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Here they are."}, {"kind": "image", "artifactId": "a1", "mimeType": "image/png", "name": "chart.png"}, {"kind": "file", "artifactId": "a2", "mimeType": "text/plain", "name": "notes.txt", "size": 2048}]}]}}
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json": {"id": "a1", "botId": "b1", "groupId": null, "runId": null, "name": "chart.png", "description": null, "mimeType": "image/png", "size": 68, "version": 1, "createdAt": "2026-01-01T09:00:00.000Z", "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-picture-m1#1"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/artifacts/get" with 404 {"json": {"message": "File not found"}}
+  tap "keep-picture"
+  clock data
+  expect text "picture-file-error" == "File not found"
+
 test "a file kept on the device is handed over only while the server still gives it"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Here they are."}, {"kind": "image", "artifactId": "a1", "mimeType": "image/png", "name": "chart.png"}, {"kind": "file", "artifactId": "a2", "mimeType": "text/plain", "name": "notes.txt", "size": 2048}]}]}}
   answer fetch "https://rakazo.test/rpc/artifacts/get" with 200 {"json": {"id": "a1", "botId": "b1", "groupId": null, "runId": null, "name": "chart.png", "description": null, "mimeType": "image/png", "size": 68, "version": 1, "createdAt": "2026-01-01T09:00:00.000Z", "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}

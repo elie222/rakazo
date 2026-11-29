@@ -75,6 +75,8 @@ component ThreadPane
   state viewingName = ""
   state viewingFile = ""
   state fetchingFile = ""
+  // The file the last finished fetch was for, so a refusal shows beside what asked for it.
+  state fetchedId = ""
   state fetchingName = ""
   // The chat a file was asked for in, so the window's pane hands over none after it moves on.
   state fetchingChat = ""
@@ -161,6 +163,7 @@ component ThreadPane
       send fetchedFile = keptFile(kind, id, artifactId, name)
   action handOver
     let path = match fetchedFile { case some(r) => r.path, case none => "" }
+    fetchedId = fetchingFile
     fetchingFile = ""
     if path != "" and fetchingChat == chatKey
       keep(path, fetchingName)
@@ -201,9 +204,15 @@ component ThreadPane
         column gap=8 padding=12 min-width=0
           row align-items="center" gap=8
             text viewingName font-weight=500 line-clamp=1 flex=1 min-width=0
-            IconButton(symbol=(shares ? "symbol:share" : "symbol:download"), label=(shares ? "Share" : "Download"),
-              fill="transparent", press=keepPicture, testId="keep-picture")
+            // The viewer covers the pane, so its own fetch shows its progress and refusal here.
+            if pending(fetchedFile) and fetchingFile == viewingFile
+              progress aria-label="Loading" testId="keep-picture-progress"
+            else
+              IconButton(symbol=(shares ? "symbol:share" : "symbol:download"), label=(shares ? "Share" : "Download"),
+                fill="transparent", press=keepPicture, testId="keep-picture")
             IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closePicture, testId="close-picture")
+          if fileError != "" and not pending(fetchedFile) and fetchedId == viewingFile
+            Refusal(message=fileError, testId="picture-file-error")
           if viewing != ""
             image viewing alt=viewingName max-width="100%" max-height="80vh" object-fit="contain" align-self="center"
               border-radius="radius.card" testId="picture-full"
