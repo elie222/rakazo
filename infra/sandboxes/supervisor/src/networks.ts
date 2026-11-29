@@ -7,6 +7,7 @@ import {
   computerNetworkNamesForCleanup,
   computerNetworkOwnerFor,
   containerNameFor,
+  containerNetworkName,
   isIpv6NetworkUnavailable,
   legacyNetworkOwnedSolelyBy,
   screenPeerNetworkConnectOptions,
@@ -29,7 +30,7 @@ let dockerApiVersion: string | undefined;
 export async function rejoinComputerNetwork(info: Docker.ContainerInspectInfo) {
   if (screenNetworkMode !== "isolated") return;
   const runtime = supervisorInfo ?? (await inspectSupervisorContainer());
-  const networkName = info.HostConfig.NetworkMode;
+  const networkName = containerNetworkName(info);
   if (runtime && networkName) await connectComposeScreenPeers(networkName, runtime);
 }
 

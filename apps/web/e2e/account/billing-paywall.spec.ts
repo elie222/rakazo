@@ -9,6 +9,7 @@ import {
 import {
   captureScreenshot,
   completeOnboarding,
+  openEmailSignIn,
   openUserSettings,
   rpc,
   signup,
@@ -396,6 +397,44 @@ test("start a bigger own-key plan billed yearly", async ({ page }, testInfo) => 
   // The checkout is mocked, so the paywall returns; waiting lets the reload's requests settle.
   await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
   expect(selected).toEqual({ funding: "byok", interval: "year", tier: "pro" });
+});
+
+test("start a trial with the tier and billing period chosen before sign-up", async ({
+  page,
+}, testInfo) => {
+  await page.route("**/api/auth/capabilities", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), billing: true } });
+  });
+  await page.route("**/rpc/me", (route) => enableBilling(route, "me"));
+  await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
+  const status = billingStatus({
+    funding: null,
+    byokPriceCents: 1500,
+    byokAnnualPriceCents: 14400,
+    byokTiers: tiers,
+  });
+  await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
+  await page.route("**/rpc/billing/selectFunding", (route) =>
+    route.fulfill({ json: { json: { url: new URL("/app?paid", page.url()).href } } }),
+  );
+
+  await page.goto("/app?plans=pro&interval=month");
+  await openEmailSignIn(page);
+  await page.getByPlaceholder("Your name").fill("Demo Customer");
+  await page.getByPlaceholder("Your email address").fill(`pricing-trial-${Date.now()}@rakazo.test`);
+  await page.getByPlaceholder("Password").fill("password12");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  const plan = page.getByRole("combobox", { name: "Plan" });
+  await expect(plan).toContainText("Pro");
+  await expect(plan).toContainText("$49 / month");
+  await captureScreenshot(page, testInfo, "billing-pricing-trial-selection");
+  const [checkout] = await Promise.all([
+    page.waitForRequest("**/rpc/billing/selectFunding"),
+    page.getByRole("button", { name: "Start 7-day free trial", exact: true }).click(),
+  ]);
+  expect(checkout.postDataJSON().json).toEqual({ funding: "byok", interval: "month", tier: "pro" });
 });
 
 test("an early user whose free period ended can still self-host", async ({ page }, testInfo) => {

@@ -1769,7 +1769,11 @@ describe("sendThreadMessage", () => {
         bot: { computer: null },
       } as ThreadTarget;
       const enqueue = vi.fn().mockResolvedValue(undefined);
-      const analytics = { capture: vi.fn(), flush: async () => undefined };
+      const analytics = {
+        capture: vi.fn(),
+        setPersonProperties: vi.fn(),
+        flush: async () => undefined,
+      };
 
       await expect(
         sendThreadMessage(
@@ -2346,7 +2350,11 @@ describe("sendThreadMessage", () => {
       threadId: "thread-1",
       bot: { computer: null },
     } as ThreadTarget;
-    const analytics = { capture: vi.fn(), flush: async () => undefined };
+    const analytics = {
+      capture: vi.fn(),
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    };
 
     await expect(
       sendThreadMessage(
@@ -3968,7 +3976,7 @@ describe("sendThreadMessage", () => {
             runId: null,
             createdAt: new Date(),
           }),
-          findMany: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([]),
           findFirst: vi.fn(),
           update: vi.fn(),
         },

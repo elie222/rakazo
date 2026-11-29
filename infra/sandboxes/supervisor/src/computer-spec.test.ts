@@ -36,6 +36,7 @@ import {
   computerNetworkOwnerFor,
   containerCreateOptions,
   containerNameFor,
+  containerNetworkName,
   controlPortPublicationMatches,
   homeVolumeMatches,
   hostComputerUser,
@@ -61,6 +62,24 @@ import {
   screenUrlWithToken,
   xdotoolCommand,
 } from "./computer-spec.js";
+
+describe("the network a computer is on", () => {
+  const network = computerNetworkNameFor("bot_podman");
+  const inspect = (mode: string, joined: string[]) => ({
+    HostConfig: { NetworkMode: mode },
+    NetworkSettings: { Networks: Object.fromEntries(joined.map((name) => [name, {}])) },
+  });
+
+  it("reads the one joined network when Podman reports bridge for it", () => {
+    expect(containerNetworkName(inspect("bridge", [network]))).toBe(network);
+  });
+
+  it("keeps bridge when the container really is on it or its network cannot be told", () => {
+    expect(containerNetworkName(inspect("bridge", ["bridge", network]))).toBe("bridge");
+    expect(containerNetworkName(inspect("bridge", []))).toBe("bridge");
+    expect(containerNetworkName(inspect("bridge", [network, `${network}-other`]))).toBe("bridge");
+  });
+});
 
 describe("graphical computer spec", () => {
   it("binds the embed WebSocket path to the current screen capability", () => {

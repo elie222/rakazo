@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { deferred } from "@rakazo/core/test-async";
 import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -359,6 +360,47 @@ describe("serenity SSRF fetch path", () => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
     }
+  });
+
+  it("delivers a large private-hostname reply to the caller", async () => {
+    // Larger than undici buffers, so the body is still arriving when the headers are returned.
+    const reply = "x".repeat(1_000_000);
+    const server = createServer((_request, response) => {
+      response.writeHead(200).end(reply);
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const address = server.address();
+    if (address == null || typeof address === "string") {
+      throw new Error("Missing test server address");
+    }
+    const safeFetch = createSerenityPrivateLanFetch(undefined, async () => [
+      { address: "127.0.0.1", family: 4 as const },
+    ]);
+    try {
+      const response = await safeFetch(`http://serenity.example.test:${address.port}/mcp`, {
+        signal: AbortSignal.timeout(2_000),
+      });
+      await expect(response.text()).resolves.toHaveLength(reply.length);
+    } finally {
+      await safeFetch.close();
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+  });
+
+  it("sends nothing for a private-hostname lookup that ends after the fetcher closed", async () => {
+    const lookup = deferred<Array<{ address: string; family: 4 }>>();
+    const send = vi.fn(async () => new Response(null, { status: 204 }));
+    const safeFetch = createSerenityPrivateLanFetch(send, () => lookup.promise);
+    const request = safeFetch("http://serenity.example.test:1/mcp");
+    await safeFetch.close();
+    lookup.resolve([{ address: "127.0.0.1", family: 4 }]);
+    await expect(request).rejects.toThrow("closed");
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("releases a large private-hostname rate-limit response before closing its dispatcher", async () => {

@@ -1,0 +1,46 @@
+import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
+import { appsSources } from "./apps/apps.ts";
+import { sessionSources } from "./auth/session.ts";
+import { botSettingsSources } from "./bots/bot-settings.ts";
+import { newBotSources } from "./bots/new-bot.ts";
+import { inboxSources } from "./inbox/inbox.ts";
+import { panelSources } from "./panel/panel.ts";
+import { routineSources } from "./routines/routines.ts";
+import { settingsSources } from "./settings/settings.ts";
+import { threadOverlay, threadSources } from "./thread/thread.ts";
+
+// A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
+// to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
+// A chat's pictures are kept in the cache to show them, and a picked file is read to send it.
+// The displays are read to centre the Mac's Settings window.
+export const grants = [
+  "fs.read app:/cache/artifacts",
+  "fs.write app:/cache/artifacts",
+  "fs.read app:/cache/files",
+  "fs.write app:/cache/files",
+  "fs.read app:/tmp/picked",
+  "device.window-management",
+  "net.fetch https:",
+  "net.fetch loopback",
+  "secret.keep session.token",
+  "secret.keep session.server",
+  "secret.keep session.profile",
+  "secret.keep session.space",
+].join("\n");
+
+const sources: Sources = {
+  ...sessionSources,
+  ...inboxSources,
+  ...newBotSources,
+  ...threadSources,
+  ...panelSources,
+  ...routineSources,
+  ...appsSources,
+  ...settingsSources,
+  ...botSettingsSources,
+};
+
+export const answer: Answer = (source, args, store, storage, native) =>
+  sources[source](args, store, storage, native);
+
+export const overlay: Overlay = threadOverlay;

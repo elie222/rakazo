@@ -32,6 +32,7 @@ import {
   createRepos,
   createThreadMessageInTransaction,
   eligibleWaitingTextAnswer,
+  findTextAnswerableAsks,
   IsolationError,
   loadMessageAuthor,
   lockSpaceGroup,
@@ -264,6 +265,25 @@ export function latestWaitingRun<T extends { id: string; status: string; updated
       (latest, run) => (!latest || later(run, latest) > 0 ? run : latest),
       undefined,
     );
+}
+
+/**
+ * The runs among `runs` whose waiting card a typed message can answer. A card that waits for a
+ * click, such as an approval or a request for a secret, is left out: it keeps waiting while the
+ * message answers a question or reaches every member. One batched read covers every waiting run,
+ * so the group and thread locks are not held for one message query per run.
+ */
+async function runsWaitingOnText<T extends { id: string; status: string; updatedAt: Date }>(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  runs: T[],
+): Promise<T[]> {
+  const waiting = runs.filter((run) => run.status === "waiting_input");
+  const answerable = await findTextAnswerableAsks(tx, {
+    threadId,
+    runIds: waiting.map((run) => run.id),
+  });
+  return waiting.filter((run) => answerable.has(run.id));
 }
 
 /** The bot whose message a send replies to, if any. */
@@ -849,10 +869,12 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
-      // A plain message while members wait on the user answers the latest question only.
+      // A plain message while members wait on the user answers the latest question only; a card
+      // that waits for a click stays: typed text cannot answer it. A reply to a question card is
+      // not a plain message: it targets that card's run below.
       const asking =
         namesNobody && repliedQuestionRunId === undefined
-          ? latestWaitingRun(activeRuns)
+          ? latestWaitingRun(await runsWaitingOnText(tx, target.threadId, activeRuns))
           : undefined;
       if (asking) {
         targetBotIds = [asking.botId];
