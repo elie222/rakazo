@@ -3850,6 +3850,19 @@ describe("MCP OAuth", () => {
         expect(broker.defaultClientSecrets()).toEqual(["default-secret"]);
       });
 
+      it("refreshes through the client a grant was registered with, not a later default", async () => {
+        const server = rotatingAuthServer();
+        const registered = expiringMaterial(EXPIRED()).oauth;
+        const shared = sharedCredentials({
+          oauth: { ...registered, clientInformation: { client_id: "registered-client" } },
+        });
+        const { provider } = await shared.startProcess(server.fetch, false, defaults);
+
+        await expect(provider.tokens()).resolves.toMatchObject({ access_token: "access-1" });
+
+        expect(server.requests[0]?.get("client_id")).toBe("registered-client");
+      });
+
       it("refreshes a grant the default client obtained, without storing the default", async () => {
         const server = rotatingAuthServer();
         const authorizations: Array<string | null> = [];

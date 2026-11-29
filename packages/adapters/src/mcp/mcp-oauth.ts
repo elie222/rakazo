@@ -424,8 +424,11 @@ function resolveClientInformation(
       material.oauthClient,
       material.oauth?.discoveryState?.authorizationServerUrl,
     );
+  // The client that began this authorization finishes it, even if the operator replaced the
+  // default while the person was away at their provider.
+  if (material.oauth?.clientInformation) return material.oauth.clientInformation;
   const fallback = deploymentClient(material, defaults, mcpEndpoint);
-  if (!fallback) return material.oauth?.clientInformation;
+  if (!fallback) return undefined;
   return {
     client_id: fallback.client_id,
     ...(fallback.client_secret ? { client_secret: fallback.client_secret } : {}),
