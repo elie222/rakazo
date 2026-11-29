@@ -202,9 +202,11 @@ component App
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
-                  if pickedChat.kind == "bot" and roomForPanel
+                  // A window too narrow for the routine panel hides it, keeping the routine being written.
+                  if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
-                      column width="24rem" flex-shrink=0 min-height=0 padding-top="env(titlebar-area-height, 52px)"
+                      column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
+                        padding-top="env(titlebar-area-height, 52px)"
                         background-color="sidebar" border-left="1px solid sidebar-border"
                         row align-items="center" gap=12 padding="8px 16px"
                           button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"

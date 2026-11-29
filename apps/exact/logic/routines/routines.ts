@@ -1,9 +1,13 @@
-import type { CronFreq, CronPresetInput } from "@rakazo/core/routine-presets";
+import type { CronPresetInput, CronUnit } from "@rakazo/core/routine-presets";
 import {
+  CRON_FREQ_LABELS,
   CRON_FREQS,
+  clampIntervalAmount,
   cronFromPreset,
   cronIntervalAmounts,
   defaultCronPreset,
+  ROUTINE_DEFAULT_NAME,
+  ROUTINE_DEFAULT_PROMPT,
   ROUTINE_NAME_MAX_LENGTH,
   ROUTINE_SCHEDULE_TIMES,
   routineDraftEndsAt,
@@ -12,33 +16,66 @@ import {
   wallClock,
 } from "@rakazo/core/routine-presets";
 import type { Sources } from "../../app.contract.d.ts";
-import { reply, rethrowBake, rpc } from "../api/client.ts";
-
-// The web's labels, where the value alone does not say which day.
-const FREQUENCY_LABELS: Record<CronFreq, string> = {
-  "Every hour": "Every hour",
-  "Every day": "Every day",
-  Weekdays: "Weekdays",
-  "Every week": "Every Monday",
-  "Every month": "Monthly on the 1st",
-  Interval: "Interval",
-  Advanced: "Advanced",
-};
+import { Refusal, reply, rpc } from "../api/client.ts";
 
 type ScheduleDraft = { freq: string; time: string; amount: string; unit: string; cron: string };
+
+const UNITS: CronUnit[] = ["minutes", "hours", "days"];
+// Every amount a select can hold: each unit's choices, and one kept from another unit.
+const AMOUNTS = cronIntervalAmounts("minutes");
 
 function preset(schedule: ScheduleDraft): CronPresetInput | null {
   const freq = CRON_FREQS.find((value) => value === schedule.freq);
   if (freq === undefined) return null;
-  const unit = schedule.unit === "hours" || schedule.unit === "days" ? schedule.unit : "minutes";
+  const unit = UNITS.find((value) => value === schedule.unit) ?? "minutes";
   return { freq, time: schedule.time, n: Number(schedule.amount), unit, cron: schedule.cron };
 }
 
-const amounts = (unit: "minutes" | "hours" | "days") => cronIntervalAmounts(unit).map(String);
+// Every expression a preset can write, so switching to Advanced starts from the schedule as drafted.
+type PresetCron = { freq: string; time: string; amount: string; unit: string; cron: string };
+
+function presetCrons(): PresetCron[] {
+  const base = { time: "", amount: "", unit: "" };
+  return CRON_FREQS.filter((freq) => freq !== "Advanced").flatMap((freq): PresetCron[] => {
+    if (freq === "Interval") {
+      return UNITS.flatMap((unit) =>
+        AMOUNTS.map((n) => ({
+          ...base,
+          freq,
+          amount: String(n),
+          unit,
+          cron: cronFromPreset({ freq, n, unit }),
+        })),
+      );
+    }
+    if (!routineScheduleUsesTime(freq)) return [{ ...base, freq, cron: cronFromPreset({ freq }) }];
+    return ROUTINE_SCHEDULE_TIMES.map((time) => ({
+      ...base,
+      freq,
+      time,
+      cron: cronFromPreset({ freq, time }),
+    }));
+  });
+}
+
+// What changing an interval's unit makes of each amount, as the web's unit select does.
+function intervals() {
+  return UNITS.flatMap((unit) =>
+    AMOUNTS.map((from) => {
+      const amount = clampIntervalAmount(from, unit);
+      return {
+        unit,
+        from: String(from),
+        amount: String(amount),
+        amounts: cronIntervalAmounts(unit, amount).map(String),
+      };
+    }),
+  );
+}
 
 export const routineSources: Pick<
   Sources,
-  "routines" | "routineTimezone" | "routineScheduleOptions" | "routinePresetCrons" | "createRoutine"
+  "routines" | "routineTimezone" | "routineScheduleOptions" | "createRoutine"
 > = {
   routines: async ([botId], store) => {
     const routines = await rpc(store, "routines/list", { botId });
@@ -50,15 +87,15 @@ export const routineSources: Pick<
     }));
   },
 
+  // The account's zone, or this device's when the account names none.
   routineTimezone: async ([deviceZone], store) => {
-    let timezone = deviceZone;
-    try {
+    let timezone = "";
+    const { error } = await reply(async () => {
       const me = await rpc(store, "me", {}, { space: null });
-      timezone = me.timezone ?? timezone;
-    } catch (error) {
-      rethrowBake(error);
-    }
-    return { timezone, today: wallClock(new Date(), timezone).slice(0, 10) };
+      timezone = me.timezone ?? deviceZone;
+    });
+    const today = timezone ? wallClock(new Date(), timezone).slice(0, 10) : "";
+    return { timezone, today, error };
   },
 
   routineScheduleOptions: () => {
@@ -67,13 +104,12 @@ export const routineSources: Pick<
       nameLimit: ROUTINE_NAME_MAX_LENGTH,
       frequencies: CRON_FREQS.map((value) => ({
         value,
-        label: FREQUENCY_LABELS[value],
+        label: CRON_FREQ_LABELS[value],
         timed: routineScheduleUsesTime(value),
       })),
       times: [...ROUTINE_SCHEDULE_TIMES],
-      minuteAmounts: amounts("minutes"),
-      hourAmounts: amounts("hours"),
-      dayAmounts: amounts("days"),
+      intervals: intervals(),
+      presetCrons: presetCrons(),
       defaultTime: base.time,
       defaultAmount: String(base.n),
       defaultUnit: base.unit,
@@ -81,22 +117,19 @@ export const routineSources: Pick<
     };
   },
 
-  routinePresetCrons: ([schedules]) =>
-    schedules.map((schedule) => {
-      const input = preset(schedule);
-      return { id: schedule.id, cron: input ? cronFromPreset({ ...input, cron: "" }) : "" };
-    }),
-
   createRoutine: ([botId, name, prompt, active, schedules, endsOn, timezone], store) =>
     reply(async () => {
+      if (schedules.some((schedule) => schedule.freq === "Advanced" && !schedule.cron.trim())) {
+        throw new Refusal("Enter a cron expression.");
+      }
       const crons = schedules.flatMap((schedule) => {
         const input = preset(schedule);
         return input ? [cronFromPreset(input)] : [];
       });
       await rpc(store, "routines/create", {
         botId,
-        name: name.trim() || "Routine",
-        prompt: prompt.trim() || "Check in.",
+        name: name.trim() || ROUTINE_DEFAULT_NAME,
+        prompt: prompt.trim() || ROUTINE_DEFAULT_PROMPT,
         crons,
         timezone,
         active,

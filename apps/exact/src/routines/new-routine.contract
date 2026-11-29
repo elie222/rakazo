@@ -1,5 +1,5 @@
 use Reply from "../shapes.contract"
-use RoutineTimezone, RoutineScheduleOptions, RoutineScheduleDraft, RoutinePresetCron from "./shapes.contract"
+use RoutineTimezone, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval from "./shapes.contract"
 
 component NewRoutine
   props
@@ -17,7 +17,9 @@ component NewRoutine
         text "Routine" role="heading" aria-level=2
       RoutineForm(botId=botId, deviceZone=deviceZone, changed=changed, back=back)
 
-fn amountsFor(options: RoutineScheduleOptions, unit: string): string[] = unit == "days" ? options.dayAmounts : unit == "hours" ? options.hourAmounts : options.minuteAmounts
+fn intervalFor(options: RoutineScheduleOptions, unit: string, amount: string): RoutineInterval = match first(options.intervals.filter(i => i.unit == unit and i.from == amount)) { case some(i) => i, case none => RoutineInterval(unit=unit, from=amount, amount=amount, amounts=[amount]) }
+
+fn presetCronOf(options: RoutineScheduleOptions, s: RoutineScheduleDraft): string = match first(options.presetCrons.filter(p => p.freq == s.freq and (p.time == "" or p.time == s.time) && (p.unit == "" or (p.unit == s.unit and p.amount == s.amount)))) { case some(p) => p.cron, case none => "" }
 
 // One schedule, as the web's schedule card draws it: how often, then its interval, time or expression.
 component RoutineSchedule
@@ -39,25 +41,25 @@ component RoutineSchedule
           aria-label="Remove schedule" testId=`routine-remove-schedule-${schedule.id}`
           image "symbol:close"
       row align-items="center" gap=8 flex-wrap="wrap"
-        select value=schedule.freq change=frequency aria-label="How often" testId=`routine-frequency-${schedule.id}`
+        select value=schedule.freq change=frequency disabled=busy aria-label="How often" testId=`routine-frequency-${schedule.id}`
           for f in schedule.frequencies key=f.value
             option f.label value=f.value
         if schedule.freq == "Interval"
           text "every" color="muted-foreground"
-          select value=schedule.amount change=amount aria-label="Interval amount" testId=`routine-amount-${schedule.id}`
+          select value=schedule.amount change=amount disabled=busy aria-label="Interval amount" testId=`routine-amount-${schedule.id}`
             for choice in schedule.amounts key=choice
               option choice value=choice
-          select value=schedule.unit change=unit aria-label="Interval unit" testId=`routine-unit-${schedule.id}`
+          select value=schedule.unit change=unit disabled=busy aria-label="Interval unit" testId=`routine-unit-${schedule.id}`
             option "minutes" value="minutes"
             option "hours" value="hours"
             option "days" value="days"
         if schedule.timed
           text "at" color="muted-foreground"
-          select value=schedule.time change=time aria-label="Time of day" testId=`routine-time-${schedule.id}`
+          select value=schedule.time change=time disabled=busy aria-label="Time of day" testId=`routine-time-${schedule.id}`
             for choice in schedule.times key=choice
               option choice value=choice
         if schedule.freq == "Advanced"
-          input type="text" value=schedule.cron input=cron placeholder="*/3 * * * *" aria-label="Cron expression"
+          input type="text" value=schedule.cron input=cron disabled=busy placeholder="*/3 * * * *" aria-label="Cron expression"
             testId=`routine-cron-${schedule.id}` min-height=32 min-width=120 flex=1 border="1px solid input" border-radius=8
             padding="0 8px" font-family="monospace"
 
@@ -77,9 +79,9 @@ component RoutineForm
   state endsOn = ""
   resource zone = routineTimezone(deviceZone) as shape RoutineTimezone else empty()
   resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
-  resource presetCrons = routinePresetCrons(schedules) as shape RoutinePresetCron[] else empty()
   mutation saved as shape Reply then afterSave
   derive saveError = match saved { case some(r) => r.error, case none => "" }
+  derive formError = zone.error != "" ? zone.error : saveError
   derive busy = pending(saved)
   derive canSave = not busy and schedules.length > 0 and zone.timezone != ""
   action editName(value: string)
@@ -91,23 +93,19 @@ component RoutineForm
   action addSchedule(freq: string, timed: bool, cron: string)
     schedules = schedules.concat([RoutineScheduleDraft(id=nextSchedule, freq=freq, timed=timed, time=options.defaultTime,
       amount=options.defaultAmount, unit=options.defaultUnit, cron=(freq == "Advanced" ? cron : ""),
-      frequencies=options.frequencies, times=options.times, amounts=amountsFor(options, options.defaultUnit))])
+      frequencies=options.frequencies, times=options.times, amounts=intervalFor(options, options.defaultUnit, options.defaultAmount).amounts)])
     nextSchedule = nextSchedule + 1
   action removeSchedule(id: number)
     schedules = schedules.filter(s => s.id != id)
   action editFrequency(id: number, value: string)
     let timed = options.frequencies.filter(f => f.value == value && f.timed).length > 0
-    let cron = match first(presetCrons.filter(c => c.id == id)) { case some(c) => c.cron, case none => "" }
-    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, freq=value, timed=timed, cron=(value == "Advanced" ? cron : s.cron)) : s)
+    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, freq=value, timed=timed, cron=(value == "Advanced" ? presetCronOf(options, s) : s.cron)) : s)
   action editTime(id: number, value: string)
     schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, time=value) : s)
   action editAmount(id: number, value: string)
     schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, amount=value) : s)
-  // As on the web, an amount the new unit cannot hold becomes its largest.
   action editUnit(id: number, value: string)
-    let amounts = amountsFor(options, value)
-    let largest = match amounts.at(-1) { case some(a) => a, case none => options.defaultAmount }
-    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, unit=value, amounts=amounts, amount=(amounts.includes(s.amount) ? s.amount : largest)) : s)
+    schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, unit=value, amounts=intervalFor(options, value, s.amount).amounts, amount=intervalFor(options, value, s.amount).amount) : s)
   action editCron(id: number, value: string)
     schedules = schedules.map(s => s.id == id ? RoutineScheduleDraft(s, cron=value) : s)
   action editEnd(value: string)
@@ -126,16 +124,16 @@ component RoutineForm
       scroll id="routine-form" flex=1 min-height=0
         column padding="8px 16px 20px" gap=20
           row align-items="center" gap=10
-            input type="checkbox" role="switch" checked=active change=toggleActive aria-label="Active" testId="routine-active"
+            input type="checkbox" role="switch" checked=active change=toggleActive disabled=busy aria-label="Active" testId="routine-active"
             text "Active"
           column gap=8
             text "Name" color="muted-foreground"
-            input type="text" value=name input=editName maxlength=options.nameLimit aria-label="Name" placeholder="Name this routine"
+            input type="text" value=name input=editName disabled=busy maxlength=options.nameLimit aria-label="Name" placeholder="Name this routine"
               min-height=36 border="1px solid input" border-radius=8 padding="0 10px" background-color="transparent"
               color="foreground" testId="routine-name"
           column gap=8
             text "Instruction" color="muted-foreground"
-            textarea value=prompt input=editPrompt rows=4 aria-label="Instruction" placeholder="What should this routine do each time it runs?"
+            textarea value=prompt input=editPrompt disabled=busy rows=4 aria-label="Instruction" placeholder="What should this routine do each time it runs?"
               padding="8px 10px" border="1px solid input" border-radius=8 background-color="transparent"
               color="foreground" testId="routine-instructions"
           column gap=8
@@ -150,11 +148,11 @@ component RoutineForm
               column gap=8
                 text "Ends" color="muted-foreground"
                 row align-items="center" gap=8
-                  input type="date" value=endsOn min=zone.today change=editEnd aria-label="Ends" testId="routine-ends"
+                  input type="date" value=endsOn min=zone.today change=editEnd disabled=busy aria-label="Ends" testId="routine-ends"
                     min-height=32 border="1px solid input" border-radius=8 padding="0 8px" background-color="transparent"
                     color="foreground"
                   if endsOn != ""
-                    button press=clearEnd appearance="none" background-color="transparent" color="muted-foreground"
+                    button press=clearEnd disabled=busy appearance="none" background-color="transparent" color="muted-foreground"
                       aria-label="Remove end date" testId="routine-clear-end"
                       image "symbol:close"
             // The web's Add trigger menu, with the schedule presets under "On a schedule".
@@ -174,5 +172,5 @@ component RoutineForm
             align-self="flex-start" background-color="primary" color="primary-foreground"
             opacity=(canSave ? 1 : 0.4) testId="routine-save"
             text (busy ? "Saving…" : "Save") font-weight=500
-          if saveError != "" and not busy
-            text saveError color="destructive" role="alert" testId="routine-error"
+          if formError != "" and not busy
+            text formError color="destructive" role="alert" testId="routine-error"

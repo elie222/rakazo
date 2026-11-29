@@ -43,6 +43,17 @@ export const CRON_FREQS = [
 ] as const;
 
 export type CronFreq = (typeof CRON_FREQS)[number];
+
+/** How schedule menus name each frequency; a fixed day goes in the label. */
+export const CRON_FREQ_LABELS: Record<CronFreq, string> = {
+  "Every hour": "Every hour",
+  "Every day": "Every day",
+  Weekdays: "Weekdays",
+  "Every week": "Every Monday",
+  "Every month": "Monthly on the 1st",
+  Interval: "Interval",
+  Advanced: "Advanced",
+};
 export type CronUnit = "minutes" | "hours" | "days";
 
 export type CronPreset = {

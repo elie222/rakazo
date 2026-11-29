@@ -589,3 +589,49 @@ test "routines are reachable from narrow bot settings" on web
   clock settle
   expect tree has "new-routine-screen"
   expect tree has "routine-add-trigger"
+
+test "a routine schedule keeps its interval across units and starts Advanced from it" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "panel-routine-new"
+  clock settle
+  clock data
+  tap "routine-add-trigger"
+  tap "routine-add-5"
+  type "routine-amount-0" "30"
+  type "routine-unit-0" "days"
+  expect text "routine-amount-0" == "30"
+  type "routine-unit-0" "hours"
+  expect text "routine-amount-0" == "15"
+  type "routine-amount-0" "2"
+  type "routine-frequency-0" "Advanced"
+  expect text "routine-cron-0" == "0 */2 * * *"
+  type "routine-cron-0" ""
+  tap "routine-save"
+  clock data
+  expect text "routine-error" == "Enter a cron expression."
+
+test "a routine is not saved on the device's clock when the account cannot be read" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  answer fetch "https://rakazo.test/rpc/me" with 500 {"json": {"message": "The account is unavailable."}}
+  answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
+  tap "chat-b1"
+  clock data
+  tap "panel-routine-new"
+  clock settle
+  clock data
+  tap "routine-add-trigger"
+  tap "routine-add-1"
+  expect text "routine-error" == "The account is unavailable."
+  expect disabled "routine-save"
