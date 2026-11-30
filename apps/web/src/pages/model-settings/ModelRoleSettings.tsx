@@ -262,9 +262,7 @@ export function ModelRoleSettings({
     void setPrimary(
       choice,
       choice && option ? modelRoleImageEnablement(choice, option.needsImages) : undefined,
-    ).then(() =>
-      organizationId ? organizationQuery.refetch() : undefined,
-    );
+    ).then(() => (organizationId ? organizationQuery.refetch() : undefined));
   };
   // A pinned row runs on its connection; others on the provider's newest.
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
