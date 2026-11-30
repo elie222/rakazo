@@ -82,6 +82,7 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
   function runContext(
     source: { ownerStartedRun: boolean; messagingChannelRun: boolean },
     signal = new AbortController().signal,
+    own: { trigger?: string; runUserId?: string } = {},
   ) {
     const deps = withRunLease(
       // A slow safety-net re-read: only the realtime signal can wake the wait in time.
@@ -94,9 +95,9 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     );
     return {
       deps,
-      run: { ...run, trigger: "user" },
+      run: { ...run, trigger: own.trigger ?? "user", userId: own.runUserId ?? run.userId },
       runId: run.id,
-      bot: { id: run.botId, name: "Asker" },
+      bot: { id: run.botId, name: "Asker", userId },
       thread: { id: run.threadId, groupId: null },
       context: { spaceId, userId, runId: run.id, signal },
       source,
@@ -168,5 +169,73 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     expect(toolAskFor(runContext({ ownerStartedRun: true, messagingChannelRun: true }))).toBe(
       undefined,
     );
+  });
+
+  it("asks the person whose request another of their bots passed on", async () => {
+    const ask = toolAskFor(
+      runContext({ ownerStartedRun: false, messagingChannelRun: false }, undefined, {
+        trigger: "bot_message",
+      }),
+    )!;
+    expect(ask).toBeTypeOf("function");
+    const stop = new AbortController();
+    const answer = runAsSystem("agent run tool call", () => ask(QUESTION, stop.signal));
+    const posted = await vi.waitFor(async () => {
+      const message = await pendingCard();
+      if (!message) throw new Error("no card yet");
+      return message;
+    });
+    const committed = await fixture(() =>
+      answerToolQuestion(prisma, {
+        spaceId,
+        threadId: run.threadId,
+        messageId: posted.id,
+        userId,
+        action: "accept",
+        values: { approve: true },
+      }),
+    );
+    await createThreadEvents(prisma, realtime).notify(committed!.threadId, committed!.seq);
+    expect(await answer).toEqual({ action: "accept", values: { approve: true } });
+  });
+
+  it("has nobody to ask in a bot message run of someone else's bot", () => {
+    expect(
+      toolAskFor(
+        runContext({ ownerStartedRun: false, messagingChannelRun: false }, undefined, {
+          trigger: "bot_message",
+          runUserId: `${userId}-other`,
+        }),
+      ),
+    ).toBe(undefined);
+  });
+
+  it("refuses an answer from anyone but the run's user", async () => {
+    const stop = new AbortController();
+    const ask = toolAskFor(
+      runContext({ ownerStartedRun: false, messagingChannelRun: false }, undefined, {
+        trigger: "bot_message",
+      }),
+    )!;
+    const answer = runAsSystem("agent run tool call", () => ask(QUESTION, stop.signal));
+    const posted = await vi.waitFor(async () => {
+      const message = await pendingCard();
+      if (!message) throw new Error("no card yet");
+      return message;
+    });
+    await expect(
+      fixture(() =>
+        answerToolQuestion(prisma, {
+          spaceId,
+          threadId: run.threadId,
+          messageId: posted.id,
+          userId: `${userId}-other`,
+          action: "accept",
+          values: { approve: true },
+        }),
+      ),
+    ).rejects.toThrow("no longer open");
+    stop.abort();
+    expect(await answer).toEqual({ action: "cancel" });
   });
 });
