@@ -30,7 +30,7 @@ export function OptionRow({
       className={cn(
         "-mx-2 h-auto w-[calc(100%+1rem)] min-w-0 justify-start gap-3 whitespace-normal px-2 py-2 text-start text-body-lg font-normal",
         selected && !state && "bg-accent disabled:opacity-100",
-        state && "disabled:opacity-100",
+        state && state !== "open" && "disabled:opacity-100",
         selected && state && "bg-transparent",
         state === "dismissed" && "text-foreground/40",
       )}
