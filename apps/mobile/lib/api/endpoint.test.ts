@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   API_PROBE_TIMEOUT_MS,
   apiBaseWarning,
@@ -14,6 +14,12 @@ import {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+// Pin the build-time list to empty so the default-deny cases cannot inherit a
+// value from the surrounding shell.
+beforeEach(() => {
+  vi.stubEnv("EXPO_PUBLIC_DEV_PLAIN_HTTP_HOSTS", "");
 });
 
 describe("normalizeApiBase", () => {
@@ -49,6 +55,33 @@ describe("normalizeApiBase", () => {
       ok: true,
       url: "https://app.example.com",
     });
+  });
+
+  it("allows public http in dev builds", () => {
+    vi.stubGlobal("__DEV__", true);
+    expect(normalizeApiBase("http://app.example.com")).toEqual({
+      ok: true,
+      url: "http://app.example.com",
+    });
+    expect(apiBaseWarning("http://app.example.com")).toBeNull();
+  });
+
+  it("allows public http on hosts listed at build time", () => {
+    vi.stubEnv("EXPO_PUBLIC_DEV_PLAIN_HTTP_HOSTS", ".nat100.top");
+    expect(normalizeApiBase("http://bot.macmini.nat100.top")).toEqual({
+      ok: true,
+      url: "http://bot.macmini.nat100.top",
+    });
+    expect(apiBaseWarning("http://bot.macmini.nat100.top")).toBeNull();
+    const unlisted = normalizeApiBase("http://app.example.com");
+    expect(unlisted).toMatchObject({ ok: false });
+    expect(unlisted.ok === false && unlisted.error).toMatch(/https/i);
+  });
+
+  it("ignores a bare-dot list entry and trailing-dot hosts", () => {
+    vi.stubEnv("EXPO_PUBLIC_DEV_PLAIN_HTTP_HOSTS", ".");
+    expect(normalizeApiBase("http://app.example.com.")).toMatchObject({ ok: false });
+    expect(apiBaseWarning("http://unrelated.example.")).toMatch(/https/i);
   });
 });
 

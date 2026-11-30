@@ -4,7 +4,7 @@ import { parseServerHeaders } from "@rakazo/contracts";
 import {
   isDesktopPlainHttpHost,
   isLoopbackHost,
-  isPrivateNetworkHost,
+  normalizeServerUrl,
 } from "@rakazo/contracts/network-host";
 import { t } from "../i18n.js";
 import { readPackagedServer } from "./packaged-server.js";
@@ -15,53 +15,13 @@ export const DEFAULT_LOCAL_WEB_URL = "http://127.0.0.1:45173";
 export const RAKAZO_CLOUD_URL = "https://app.rakazo.com";
 export const PROBE_RESPONSE_LIMIT_BYTES = 64 * 1024;
 
+export { normalizeServerUrl } from "@rakazo/contracts/network-host";
+
 export const SETUP_FILE_NAME = "setup.json";
 
 export type StartupTarget =
   | { kind: "app"; url: string; source: "env" | "saved" | "default" | "cloud" | "fixed" }
   | { kind: "setup" };
-
-const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
-
-/**
- * Accepts what a person would actually type ("localhost:5173", "rakazo.example.com")
- * and returns a canonical http(s) origin, or null when the input can never
- * securely address a Rakazo server.
- */
-export function normalizeServerUrl(input: string): string | null {
-  const trimmed = input.trim();
-  if (trimmed === "") return null;
-
-  let url: URL;
-  try {
-    if (SCHEME.test(trimmed)) {
-      url = new URL(trimmed);
-    } else {
-      const candidate = new URL(`http://${trimmed}`);
-      url = isPrivateNetworkHost(candidate.hostname) ? candidate : new URL(`https://${trimmed}`);
-    }
-  } catch {
-    return null;
-  }
-
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (url.hostname === "") return null;
-  // Embedded credentials would be written to disk in cleartext.
-  if (url.username !== "" || url.password !== "") return null;
-  // Public login cookies and API traffic must never cross a cleartext connection.
-  // A build-time listed tunnel host may take explicit cleartext HTTP.
-  if (
-    url.protocol === "http:" &&
-    !isPrivateNetworkHost(url.hostname) &&
-    !isDesktopPlainHttpHost(url.hostname)
-  ) {
-    return null;
-  }
-
-  // Rakazo serves its renderer, RPC, and auth routes from one origin. Keeping a
-  // user-supplied path would make the setup probe and the loaded app disagree.
-  return url.origin;
-}
 
 /**
  * Managed ("new") setups may only open the configured local stack origin.
@@ -72,6 +32,32 @@ export function managedLocalOpenUrl(requestedUrl: string, localWebUrl: string): 
   const requested = normalizeServerUrl(requestedUrl);
   if (managed === null || requested === null || requested !== managed) return null;
   return managed;
+}
+
+/**
+ * A loopback spelling of the managed origin: the same scheme and effective port on a loopback
+ * host, while the managed origin is loopback too. It is only a candidate. Another server can
+ * listen on another loopback address, so the stack itself must confirm that it answers there.
+ * The managed origin is not its own alias; `managedLocalOpenUrl` matches that exactly.
+ */
+export function isLoopbackAliasOfManagedStack(requestedUrl: string, localWebUrl: string): boolean {
+  const managed = normalizeServerUrl(localWebUrl);
+  const requested = normalizeServerUrl(requestedUrl);
+  if (managed === null || requested === null || requested === managed) return false;
+  const managedUrl = new URL(managed);
+  const targetUrl = new URL(requested);
+  return (
+    targetUrl.protocol === managedUrl.protocol &&
+    effectivePort(targetUrl) === effectivePort(managedUrl) &&
+    isLoopbackHost(targetUrl.hostname) &&
+    isLoopbackHost(managedUrl.hostname)
+  );
+}
+
+/** Explicit port, or the scheme's default when the URL omits one. */
+function effectivePort(url: URL): string {
+  if (url.port !== "") return url.port;
+  return url.protocol === "https:" ? "443" : "80";
 }
 
 /**
@@ -175,6 +161,8 @@ export function resolveStartupTarget(input: {
   saved?: DesktopSetup | null;
   defaultUrl?: unknown;
   startAtDefaultServer?: boolean;
+  /** A setup file exists, whether or not it could be read into `saved`. */
+  hasSetupFile?: boolean;
   forceSetup?: boolean;
 }): StartupTarget {
   if (input.forceSetup === true) return { kind: "setup" };
@@ -189,6 +177,9 @@ export function resolveStartupTarget(input: {
     }
     return { kind: "app", url, source: "fixed" };
   }
+
+  // An earlier choice that cannot be read must be made again, never replaced by a default.
+  if (input.saved == null && input.hasSetupFile === true) return { kind: "setup" };
 
   if (input.saved != null) {
     const saved = parseSetupInput(input.saved);

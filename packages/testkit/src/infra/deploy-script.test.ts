@@ -289,6 +289,20 @@ describe("production deploy script", () => {
     ]);
   });
 
+  it("reads quoted and commented .env settings as Compose does", () => {
+    const deploy = fixture();
+    write(
+      path.join(deploy.checkout, ".env"),
+      "RAKAZO_HOST=\"app.example.test\"\r\nRAKAZO_API_REPLICAS='1' # one\nRAKAZO_WORKER_REPLICAS=1 # one\n",
+    );
+    write(path.join(deploy.checkout, ".last-deployed-revision"), `${deploy.first}\n`);
+
+    const result = deploy.run();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(deploy.commands()).toContain("curl https://app.example.test/health");
+  });
+
   it("deploys when the checkout matches but that revision was never recorded", () => {
     const deploy = fixture();
     const result = deploy.run();

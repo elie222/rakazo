@@ -109,6 +109,8 @@ test("BotONE credits are chosen like a provider, with nothing else to fill in", 
     timeout: 20_000,
   });
   await page.getByRole("combobox", { name: "Provider" }).click();
+  await expect(page.getByRole("option", { name: "BotONE credits", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "onboarding-provider-choices");
   await page.getByRole("option", { name: "BotONE credits", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
   await expect(page.getByLabel(/API key/)).toHaveCount(0);

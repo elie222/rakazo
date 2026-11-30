@@ -41,7 +41,7 @@ jobs:
       # scripts are needed. Include build/release dependencies as well as production ones.
       - name: Audit workspace dependencies
         run: |
-          pnpm audit --audit-level high --json > dependency-audit.json
+          pnpm audit --audit-level high --json --registry=https://registry.npmjs.org/ > dependency-audit.json
           node scripts/checks/dependency-audit.mjs dependency-audit.json
       - name: Retain complete audit
         if: always()
@@ -63,7 +63,7 @@ jobs:
           node-version: 24
       - name: Audit the browser image's npm lockfile
         working-directory: infra/sandboxes/protected-browser
-        run: npm audit --audit-level high
+        run: npm audit --audit-level high --registry=https://registry.npmjs.org/
 
   image-tags:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

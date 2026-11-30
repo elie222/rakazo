@@ -51,8 +51,22 @@ if [[ -z "${RAKAZO_DEPLOY_IMAGE+set}" ]]; then
     RAKAZO_DEPLOY_IMAGE="ghcr.io/${repository}/app"
   fi
 fi
+# The last value .env gives NAME, read as Compose reads it: without surrounding quotes, a trailing
+# comment or a Windows line ending.
+setting() {
+  local value
+  value="$(sed -n "s/^$1=//p" .env | tail -n 1)"
+  value="${value%$'\r'}"
+  case "${value}" in
+    \"*) value="${value#\"}"; value="${value%%\"*}" ;;
+    \'*) value="${value#\'}"; value="${value%%\'*}" ;;
+    *) value="${value%%[[:space:]]#*}"; value="${value%"${value##*[![:space:]]}"}" ;;
+  esac
+  printf '%s' "${value}"
+}
+
 if [[ -z "${RAKAZO_HEALTH_URL:-}" ]]; then
-  host="$(sed -n 's/^RAKAZO_HOST=//p' .env | tail -n 1)"
+  host="$(setting RAKAZO_HOST)"
   [[ -n "${host}" ]] || { echo "Set RAKAZO_HOST in .env or RAKAZO_HEALTH_URL" >&2; exit 1; }
   RAKAZO_HEALTH_URL="https://${host}/health"
 fi
@@ -60,7 +74,7 @@ fi
 # How many API and worker containers to run, the same .env settings Compose reads.
 replicas() {
   local count
-  count="$(sed -n "s/^$1=//p" .env | tail -n 1)"
+  count="$(setting "$1")"
   echo "${count:-1}"
 }
 API_REPLICAS="$(replicas RAKAZO_API_REPLICAS)"

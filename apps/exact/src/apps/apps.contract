@@ -1,0 +1,218 @@
+// The app catalog: what is connected, what can be, and the way to change either.
+use openBrowser, BrowserResult from "@exact/in-app-browser"
+use EmptyState from "exact:content"
+use Reply, Viewport from "../shapes.contract"
+use Apps, AppRow, Connecting, AppCheck from "./shapes.contract"
+use AppIcon from "./app-icon.contract"
+use SmallButton from "../ui/buttons.contract"
+use SearchBox from "../ui/fields.contract"
+
+component AppsScreen
+  props
+    entry: Entry
+    signedIn: bool
+    spaceId: string
+    // Moves when the server says the connected apps changed.
+    revision: number
+    // A window gives the sheet a size of its own. A phone's sheet fills the screen.
+    sized: bool
+    // Tells the rest of the app that this screen changed what is connected.
+    changed: action
+    back: action
+  resource viewport = exactViewport() as shape Viewport
+  // A wide dialog, as the other clients show: the window less a margin, up to 960 by 560, under the sheet's own title and button rows.
+  derive sheetWidth = viewport.width - 96 > 960 ? 960 : viewport.width - 96
+  derive sheetHeight = viewport.height - 240 > 560 ? 560 : viewport.height - 240
+  derive tileWidth = sized and sheetWidth >= 640 ? "50%" : "100%"
+  state query = ""
+  // The app a disconnect is being confirmed for.
+  state aimed = ""
+  state aimedName = ""
+  state aimedConnections = []
+  // The app whose connection is being started, and the connection whose sign-in is open.
+  state starting = ""
+  state waiting = ""
+  state connectingSpace = ""
+  state aimedSpace = ""
+  state checks = 0
+  state checkFailure = ""
+  resource apps = apps(signedIn, spaceId) with revision as shape Apps else empty()
+  mutation started as shape Connecting refreshes apps then afterStart
+  mutation browser as shape BrowserResult then check
+  mutation checked as shape AppCheck then afterCheck
+  mutation removed as shape Reply refreshes apps then afterRemove
+  derive needle = query.trim().toLowerCase()
+  derive currentApps = apps.loaded and apps.spaceId == spaceId
+  derive shown = apps.rows.filter(a => needle == "" or a.name.toLowerCase().includes(needle))
+  derive connected = shown.filter(a => a.connected)
+  derive available = shown.filter(a => not a.connected)
+  derive startedUrl = match started { case some(r) => r.url, case none => "" }
+  derive startedId = match started { case some(r) => r.connectionId, case none => "" }
+  derive checkStatus = match checked { case some(r) => r.status, case none => "" }
+  derive checkedId = match checked { case some(r) => r.connectionId, case none => "" }
+  derive checkedError = match checked { case some(r) => r.error, case none => "" }
+  derive failure = match started { case some(r) => r.error, case none => "" }
+  derive removeFailure = match removed { case some(r) => r.error, case none => "" }
+
+  // The active browser sign-in has a short completion window. This asks the server to finish
+  // the third-party exchange; catalog reads still follow the server signal.
+  task waitForSignIn when waiting != "" and connectingSpace == spaceId and not pending(checked) key=checks
+    after(2000, check)
+
+  action search(v: string)
+    query = v
+  action connect(key: string)
+    if currentApps and not pending(started)
+      starting = key
+      waiting = ""
+      checkFailure = ""
+      connectingSpace = spaceId
+      send started = connectApp(spaceId, key)
+  action afterStart
+    if startedUrl == "" or connectingSpace != spaceId
+      starting = ""
+      changed()
+    else
+      waiting = startedId
+      checks = 0
+      send browser = openBrowser(url=startedUrl)
+  action check
+    if waiting != "" and connectingSpace == spaceId and not pending(checked)
+      send checked = checkApp(connectingSpace, waiting)
+  action afterCheck
+    if checkedId == waiting and connectingSpace == spaceId
+      let asked = checks + 1
+      checks = asked
+      if checkStatus != "pending" or asked >= 45
+        checkFailure = checkedError
+        waiting = ""
+        starting = ""
+        refresh apps
+        changed()
+  action stopWaiting
+    waiting = ""
+    starting = ""
+  action ask(key: string, name: string, connectionIds: string[])
+    aimed = key
+    aimedSpace = spaceId
+    aimedName = name
+    aimedConnections = connectionIds
+    showModal("disconnect-app")
+  action disconnect
+    if aimedSpace == spaceId
+      send removed = disconnectApp(aimedSpace, aimedConnections)
+  action afterRemove
+    changed()
+  action reload
+    refresh apps
+
+  view
+    column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="apps-list"
+      position="absolute" inset=0 width=(sized ? sheetWidth : "100%") height=(sized ? sheetHeight : "100%")
+      background-color="background" testId="apps-screen"
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+        text "Integrations" role="heading"
+        button id="back" press=back testId="apps-done"
+          text "Done"
+      // A window draws the product's own field; a phone keeps its platform's, which the list scrolls under.
+      if sized
+        column padding="12px 20px 8px" flex-shrink=0
+          SearchBox(query=query, placeholder="Search apps", label="Search apps", focus=false, search=search,
+            testId="apps-search")
+      else
+        input type="search" value=query input=search placeholder="Search apps" aria-label="Search apps"
+          margin="12px 20px 8px" flex-shrink=0 testId="apps-search"
+      if failure != ""
+        Refusal(message=failure, testId="apps-error")
+      if checkFailure != "" and connectingSpace == spaceId
+        Refusal(message=checkFailure, testId="apps-check-error")
+      if removeFailure != ""
+        Refusal(message=removeFailure, testId="apps-remove-error")
+      if failed(apps) and not currentApps
+        column flex=1 min-height=0 align-items="center" justify-content="center"
+          EmptyState(symbol="symbol:alert", title="Can’t load apps", message="Check your connection.")
+            button press=reload testId="apps-retry"
+              text "Try again"
+      else if not currentApps
+        column flex=1 min-height=0 align-items="center" justify-content="center"
+          progress aria-label="Loading"
+      else if apps.rows.length == 0
+        column flex=1 min-height=0 align-items="center" justify-content="center" padding="0 24px"
+          text "Apps haven’t been enabled on this server." color="muted-foreground" text-align="center"
+            testId="apps-none"
+      else if shown.length == 0
+        column flex=1 min-height=0 align-items="center" justify-content="center" padding="0 24px"
+          text "No apps match your search." role="status" color="muted-foreground" text-align="center"
+            testId="apps-no-match"
+      else
+        scroll id="apps-list" flex=1 min-height=0 testId="apps"
+          column padding="4px 12px 20px" box-sizing="border-box"
+            if connected.length > 0
+              SectionTitle(title="Your apps")
+              row flex-wrap="wrap"
+                for a in connected key=a.key
+                  AppTile(app=a, width=tileWidth, note="Connected")
+                    if a.connectionIds.length > 0
+                      SmallAction(label=(pending(removed) and aimed == a.key ? "Removing…" : "Disconnect"),
+                        busy=(pending(removed) and aimed == a.key), press=ask(a.key, a.name, a.connectionIds),
+                        testId=`app-disconnect-${a.key}`)
+            if available.length > 0
+              if connected.length > 0
+                SectionTitle(title="More apps")
+              row flex-wrap="wrap"
+                for a in available key=a.key
+                  AppTile(app=a, width=tileWidth, note=(starting == a.key and waiting != "" ? "Waiting for sign-in" : ""))
+                    if starting == a.key and waiting != ""
+                      SmallAction(label="Cancel", busy=false, press=stopWaiting, testId=`app-cancel-${a.key}`)
+                    else
+                      SmallAction(label=(starting == a.key ? "Connecting…" : "Connect"), busy=(starting == a.key),
+                        press=connect(a.key), testId=`app-connect-${a.key}`)
+      dialog id="disconnect-app" role="alertdialog" aria-label=`Disconnect ${aimedName}?`
+        text "Your bots will no longer have access to it."
+        button press=disconnect destructive=true commandfor="disconnect-app" command="close"
+          testId="app-disconnect-confirm"
+          text "Disconnect"
+        button commandfor="disconnect-app" command="close"
+          text "Cancel"
+
+// The heading over a group of apps.
+component SectionTitle
+  props
+    title: string
+  view
+    text title role="heading" aria-level=2 font="-exact-body" font-weight=600 margin="14px 10px 6px"
+
+// One app: its artwork, its name over a note on its state, and the action the caller indents under it.
+component AppTile
+  props
+    app: AppRow
+    width: string
+    note: string
+  slot
+  view
+    row width=width box-sizing="border-box" padding="8px 10px" gap=12 align-items="center" min-height=54
+      testId=`app-${app.key}`
+      AppIcon(logo=app.logo, initial=app.initial, size=36)
+      column flex=1 min-width=0 gap=1
+        text app.name font-weight=500 line-clamp=1
+        if note != ""
+          text note font="-exact-subheadline" color="muted-foreground" line-clamp=1 testId=`app-state-${app.key}`
+      children
+
+component SmallAction
+  props
+    label: string
+    busy: bool
+    press: action
+    testId: string
+  view
+    SmallButton(label=label, height=28, inset=11, font="-exact-subheadline", fill="transparent",
+      busy=busy, press=press, testId=testId)
+
+// Why a connect or a disconnect was refused, over the list.
+component Refusal
+  props
+    message: string
+    testId: string
+  view
+    text message role="alert" color="destructive" font="-exact-subheadline" margin="0 22px 8px" testId=testId

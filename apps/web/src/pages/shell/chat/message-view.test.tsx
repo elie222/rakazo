@@ -234,12 +234,15 @@ it("keeps an edit made after a save when the saved status arrives late", async (
       />,
     );
   act(() => render(draft));
-  const card = container.querySelector('[data-testid="skill-draft-card"]')!;
-  const button = () => card.querySelector("button")!;
+  const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
+  const button = () =>
+    [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
   await act(async () => button().click());
   expect(button().textContent).toBe("Saved");
 
-  const input = card.querySelector("input")!;
+  const edit = () => [...card().querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
+  act(() => edit().click());
+  let input = card().querySelector("input")!;
   const type = (value: string) =>
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -249,11 +252,14 @@ it("keeps an edit made after a save when the saved status arrives late", async (
   act(() => render({ ...draft, status: "saved" }));
 
   expect(input.value).toBe("Edited");
-  expect(button().textContent).toBe("Save");
+  expect(button().textContent).toBe("Save skill");
 
-  // A different skill always loads its own fields.
+  // A different skill loads its own fields and opens as its summary, not in the editor.
   act(() => render({ ...draft, skillId: "other", name: "Other" }));
-  expect(card.querySelector("input")!.value).toBe("Other");
+  expect(card().querySelector("input")).toBeNull();
+  act(() => edit().click());
+  input = card().querySelector("input")!;
+  expect(input.value).toBe("Other");
 
   // A second save is not undone when the first save's status arrives after it.
   await act(async () => button().click());
