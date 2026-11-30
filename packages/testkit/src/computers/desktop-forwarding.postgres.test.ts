@@ -201,6 +201,71 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     await vi.waitFor(async () => expect(await remote.connected(userId, deviceId)).toBeNull());
   }, 60_000);
 
+  it("forwards file bytes and command events through the paired Desktop runner", async () => {
+    if (!first) throw new Error("Expected the first API");
+    const { handles, url, dataDir } = first;
+    const { userId, deviceId, token } = await pairDesktop(url);
+    const authorize = vi.fn(async () => true);
+    desktop = startUserDeviceClient({
+      serverUrl: url,
+      token,
+      root: dataDir,
+      authorize,
+      onRevoked: vi.fn(),
+    });
+    const remote = new UserDevices({
+      prisma: handles.prisma,
+      forwardSecret: userDeviceForwardSecret(encryptionKey),
+    });
+    await vi.waitFor(async () =>
+      expect(await remote.connected(userId, deviceId)).toMatchObject({ deviceId }),
+    );
+    const request = async <T>(input: Parameters<UserDevices["request"]>[1]) => {
+      const results: T[] = [];
+      for await (const value of remote.request<T>(
+        userId,
+        input,
+        AbortSignal.timeout(15_000),
+        deviceId,
+      ))
+        results.push(value);
+      return results;
+    };
+    const botId = "test-bot";
+    await request({ method: "provision", botId });
+    const content = Buffer.from([0, 7, 128, 255]).toString("base64");
+    expect(
+      await request({ method: "writeFile", botId, file: { path: "fixture.bin", content } }),
+    ).toEqual([null]);
+    expect(await request({ method: "readFile", botId, path: "fixture.bin" })).toEqual([content]);
+    const events = await request<{ type: string; data?: string }>({
+      method: "execute",
+      botId,
+      command: {
+        argv: [
+          process.execPath,
+          "-e",
+          "process.stdout.write(String(123)); process.stderr.write(String(456))",
+        ],
+        timeoutMs: 5_000,
+      },
+    });
+    expect(
+      events
+        .filter((event) => event.type === "stdout")
+        .map((event) => event.data)
+        .join(""),
+    ).toBe("123");
+    expect(
+      events
+        .filter((event) => event.type === "stderr")
+        .map((event) => event.data)
+        .join(""),
+    ).toBe("456");
+    expect(events.at(-1)).toEqual({ type: "exit", code: 0 });
+    expect(authorize).toHaveBeenCalledTimes(4);
+  }, 60_000);
+
   it("routes to the new socket owner after a paired Desktop reconnects and the old API stops", async () => {
     if (!first) throw new Error("Expected the first API");
     const next = await startForwardingApi();
