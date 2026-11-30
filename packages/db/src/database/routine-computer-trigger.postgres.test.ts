@@ -175,6 +175,69 @@ describePostgres("a routine's computer approval (PostgreSQL)", () => {
     );
   });
 
+  it("uses the computer default and still clears approval for an older pairing INSERT and active delete", async () => {
+    const id = `legacy-device-${suffix}`;
+    expect(
+      await afterDeviceChange(async () => {
+        // An old writer does not know about kind; the database supplies it.
+        const [paired] = await prisma.$queryRaw<{ kind: string }[]>`
+          INSERT INTO "user_devices" ("id", "userId", "name", "platform", "tokenHash", "createdAt")
+          VALUES (${id}, ${ids.userId}, 'Laptop', 'darwin', ${id}, CURRENT_TIMESTAMP)
+          RETURNING "kind"
+        `;
+        expect(paired?.kind).toBe("computer");
+      }),
+    ).toBeNull();
+    expect(await afterDeviceChange(() => prisma.userDevice.delete({ where: { id } }))).toBeNull();
+  });
+
+  type DeviceState = { kind: "computer" | "mobile"; revokedAt: Date | null };
+  const activeComputer: DeviceState = { kind: "computer", revokedAt: null };
+  const activeMobile: DeviceState = { kind: "mobile", revokedAt: null };
+  const revokedAt = new Date("2026-11-01T00:00:00Z");
+  const revokedComputer: DeviceState = { kind: "computer", revokedAt };
+  const revokedMobile: DeviceState = { kind: "mobile", revokedAt };
+
+  it.each<[string, DeviceState, Partial<DeviceState>, string | null]>([
+    ["reclassifies an active computer as mobile", activeComputer, { kind: "mobile" }, null],
+    ["reclassifies an active mobile as computer", activeMobile, { kind: "computer" }, null],
+    ["restores a revoked computer", revokedComputer, { revokedAt: null }, null],
+    [
+      "leaves the active set through two columns",
+      activeComputer,
+      { kind: "mobile", revokedAt },
+      null,
+    ],
+    ["enters the active set through two columns", revokedMobile, activeComputer, null],
+    ["updates the kind of a revoked record", revokedComputer, { kind: "mobile" }, "approved"],
+    ["revokes a mobile while changing it to computer", activeMobile, revokedComputer, "approved"],
+    ["restores a revoked computer as mobile", revokedComputer, activeMobile, "approved"],
+    ["leaves both membership fields unchanged", activeComputer, activeComputer, "approved"],
+    [
+      "updates the timestamp of an already revoked computer",
+      revokedComputer,
+      { revokedAt: new Date("2026-11-02T00:00:00Z") },
+      "approved",
+    ],
+  ])("tracks active computer membership when it %s", async (label, initial, change, approval) => {
+    const paired = await runAsSystem("test fixture", () =>
+      prisma.userDevice.create({
+        data: {
+          ...initial,
+          userId: ids.userId,
+          name: "Fixture",
+          platform: initial.kind === "computer" ? "darwin" : "android",
+          tokenHash: `membership-${label}-${suffix}`,
+        },
+      }),
+    );
+    expect(
+      await afterDeviceChange(() =>
+        prisma.userDevice.update({ where: { id: paired.id }, data: change }),
+      ),
+    ).toBe(approval);
+  });
+
   const revoke = (tokenHash: string) =>
     prisma.userDevice.updateMany({
       where: { tokenHash },
@@ -242,8 +305,14 @@ describePostgres("a routine's computer approval (PostgreSQL)", () => {
   it.each<{ label: string; paired: boolean; change: (tokenHash: string) => Promise<unknown> }>([
     { label: "pairs a computer", paired: false, change: device.bind(null, ids.userId) },
     { label: "unpairs one", paired: true, change: revoke },
-  ])("clears an approval written while the owner $label", async ({ paired, change }) => {
-    const tokenHash = `race-${paired}-${suffix}`;
+    {
+      label: "reclassifies one as mobile",
+      paired: true,
+      change: (tokenHash) =>
+        prisma.userDevice.update({ where: { tokenHash }, data: { kind: "mobile" } }),
+    },
+  ])("clears an approval written while the owner $label", async ({ label, paired, change }) => {
+    const tokenHash = `race-${label}-${suffix}`;
     await afterChange({ computerPromptHash: null });
     if (paired) await runAsSystem("test", () => device(ids.userId, tokenHash));
     let deviceChange: Promise<unknown> | undefined;
