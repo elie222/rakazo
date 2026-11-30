@@ -2,9 +2,11 @@ import path from "node:path";
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
 import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets, repeatsDeniedAction } from "@rakazo/core";
+import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { resolveDuplicateEffectGate } from "../../approvals/approval-effect.js";
 import { HOST_COMPUTER_DEVICE_ID } from "../../computers/host/host-computer-device.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
 import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
@@ -34,6 +36,7 @@ import { HOST_SCREEN_MAX_ACTIONS, hostScreenAction } from "../../computers/scree
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
+import { restoreTurnCheckpoint, resumingTurnCheckpointCalls } from "../turn/turn-checkpoint.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 export {
@@ -277,13 +280,55 @@ export async function savedUserComputerDenial(ctx: RunContext, kind: string): Pr
     where: { runId: ctx.runId, status: "denied", kind },
     select: { request: true, result: true },
   });
-  // A stored refusal carries a result, so only a real denial matches. The same check the gate uses
-  // once it has recorded the call.
+  // A stored refusal carries a result, so only a real denial matches. An expired card carries a
+  // result too, and a later call of the same action may ask again (see savedUserComputerCallOutcome).
   return repeatsDeniedAction({
     toolName: kind,
     args: {},
     denied: denied.flatMap((effect) => (effect.result == null ? [effect.request] : [])),
   });
+}
+
+/**
+ * The outcome already stored for the exact call a saved turn replays. An expired approval is a
+ * denial that carries a result, so it is not a standing denial. Only this call, matched by the
+ * id the saved turn waits on, is answered from that result.
+ */
+export async function savedUserComputerCallOutcome(
+  ctx: RunContext,
+  kind: string,
+  args: Record<string, unknown>,
+  executionId: string,
+): Promise<unknown | undefined> {
+  const pending = ctx.state.effects.restoredPending;
+  if (pending?.executionId !== executionId) return undefined;
+  const fingerprint = toolEffectIdempotencyKey(ctx.runId, kind, args);
+  if (pending.fingerprint !== fingerprint) return undefined;
+  const effect = await ctx.deps.prisma.externalEffect.findUnique({
+    where: {
+      idempotencyKey: toolEffectIdempotencyKey(ctx.runId, kind, args, pending.occurrence),
+    },
+  });
+  if (!effect || effect.runId !== ctx.runId || effect.kind !== kind || effect.result == null)
+    return undefined;
+  const gate = resolveDuplicateEffectGate(effect, kind);
+  return gate.action === "return" ? gate.result : undefined;
+}
+
+/** A call as the tool it runs: a use_tool call stands for the tool it names. */
+function userComputerCall(call: { id: string; name: string; arguments: Record<string, unknown> }): {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+} {
+  const inner = call.arguments.arguments;
+  if (call.name === USE_TOOL && inner && typeof inner === "object")
+    return {
+      id: call.id,
+      name: String(call.arguments.name),
+      arguments: inner as Record<string, unknown>,
+    };
+  return call;
 }
 
 /**
@@ -322,17 +367,7 @@ export async function offlineUserComputerCalls(
 ): Promise<Set<string>> {
   const offline = new Set<string>();
   // Screen tools are deferred, so the model reaches them through use_tool.
-  const unwrapped = calls.map((call) =>
-    call.name === USE_TOOL &&
-    call.arguments.arguments &&
-    typeof call.arguments.arguments === "object"
-      ? {
-          id: call.id,
-          name: String(call.arguments.name),
-          arguments: call.arguments.arguments as Record<string, unknown>,
-        }
-      : call,
-  );
+  const unwrapped = calls.map(userComputerCall);
   if (!unwrapped.some((call) => USER_COMPUTER_TOOLS.has(call.name))) return offline;
   const computers = await bestEffort("list the paused call's computers", devices.list(owner));
   if (!computers) return callsWaitingOnUnverifiedComputer(devices, owner, unwrapped);
@@ -352,6 +387,38 @@ export async function offlineUserComputerCalls(
     if (able.length && !able.some((computer) => computer.connected)) offline.add(call.id);
   }
   return offline;
+}
+
+/**
+ * The computer a paused call names, when that computer is online. Read when the list of computers
+ * cannot be read: the default computer is not this one, and its screen or shell decides whether
+ * the saved call's tool is offered. An offline computer, or one that cannot be checked, is omitted.
+ */
+export async function onlineNamedPausedComputer(
+  devices: UserDeviceGateway,
+  owner: string,
+  turnCheckpoint: string,
+  model: { provider: string; id: string },
+): Promise<UserDevice | undefined> {
+  let pending: { name: string; arguments: Record<string, unknown> } | undefined;
+  try {
+    const saved = restoreTurnCheckpoint(turnCheckpoint, model);
+    const call = resumingTurnCheckpointCalls(saved).find(
+      (entry) => entry.id === saved.pendingToolCallId,
+    );
+    pending = call ? userComputerCall(call) : undefined;
+  } catch (error) {
+    getLogger().warn("run.turn_checkpoint_unreadable", { error });
+    return undefined;
+  }
+  if (!pending || !USER_COMPUTER_TOOLS.has(pending.name)) return undefined;
+  const target = requestedComputer(pending.arguments);
+  if (!target.computerId || target.error) return undefined;
+  const device = await bestEffort(
+    "check the paused call's computer",
+    devices.connected(owner, target.computerId),
+  );
+  return device ?? undefined;
 }
 
 export async function userComputerList(ctx: RunContext, call: ToolCall) {

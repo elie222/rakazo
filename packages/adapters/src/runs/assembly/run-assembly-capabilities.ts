@@ -78,6 +78,7 @@ import type { PairedUserComputers, UserComputerState } from "../tools/run-tools-
 import {
   goneUserComputerTools,
   hasScreenControl,
+  onlineNamedPausedComputer,
   pairedUserComputers,
   USER_COMPUTER_SHELL_TOOL,
   userComputerOwner,
@@ -572,8 +573,9 @@ export async function resolveRunCapabilities(
     // Connected or not: a call can wait for a computer that is only offline (see goneUserComputerTools).
     // A list that cannot be read says no computer is gone, so an approved call waits for the computer.
     // The offer otherwise follows the list alone. This connected check is only that failure's
-    // fallback, so a computer that answers still runs the call the owner already approved. A paused
-    // call still checks its own target before that replay (see offlineUserComputerCalls).
+    // fallback, so a computer that answers still runs the call the owner already approved. The
+    // computer a paused call names is checked too: it can be online while another computer is the
+    // default. A paused call still checks its own target before that replay (see offlineUserComputerCalls).
     if (parts.records.ownerComputerRoutine) {
       userComputerPaired = computers
         ? pairedUserComputers(computers)
@@ -583,13 +585,22 @@ export async function resolveRunCapabilities(
           "check the user's computer",
           deps.userDevices.connected(userComputerOwnerId),
         );
-        if (device) {
-          userComputerShell = !device.screenOnly;
-          userComputerScreen = hasScreenControl(device.platform);
-          if (userComputerShell || userComputerScreen) {
-            userComputer = "paired";
-            userComputerConnected = true;
-          }
+        const named = parts.saved.turnCheckpoint
+          ? await onlineNamedPausedComputer(
+              deps.userDevices,
+              userComputerOwnerId,
+              parts.saved.turnCheckpoint,
+              { provider: runModelProvider, id: runModelId },
+            )
+          : undefined;
+        for (const computer of [device, named]) {
+          if (!computer) continue;
+          if (!computer.screenOnly) userComputerShell = true;
+          if (hasScreenControl(computer.platform)) userComputerScreen = true;
+        }
+        if (userComputerShell || userComputerScreen) {
+          userComputer = "paired";
+          userComputerConnected = true;
         }
       }
     }

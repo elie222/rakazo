@@ -5,6 +5,7 @@ import type { AssistantMessage, Context, Model, ToolCall } from "@earendil-works
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
+import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DENIED_ACTION_ERROR } from "../../approvals/approval-effect.js";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
@@ -185,16 +186,22 @@ function fixture({
     thisComputerAllowed: Boolean(thisComputer),
     /** Whether the owner's computers can be listed. */
     listUnavailable: false,
+    /**
+     * Computers that answer a lookup by id while another computer is the default. Empty unless a
+     * test says a named computer is online at the same time as `online`.
+     */
+    alsoOnline: [] as UserDevice[],
   };
   const deviceRequests: HostComputerRequest[] = [];
   const gateway = {
     // The computer the call names, or the one connected now when the call names none. An id that
-    // is not that computer is offline, as a lookup of a disconnected paired computer is.
-    connected: vi.fn(async (_userId: string, deviceId?: string) =>
-      !world.online || (deviceId !== undefined && deviceId !== world.online.deviceId)
-        ? null
-        : world.online,
-    ),
+    // is not that computer is offline, as a lookup of a disconnected paired computer is, unless
+    // `alsoOnline` says that named computer answers too.
+    connected: vi.fn(async (_userId: string, deviceId?: string) => {
+      if (deviceId === undefined) return world.online;
+      if (world.online?.deviceId === deviceId) return world.online;
+      return world.alsoOnline.find((computer) => computer.deviceId === deviceId) ?? null;
+    }),
     list: async () => {
       if (world.listUnavailable) throw new Error("The database does not answer.");
       return world.paired.map((computer) => ({
@@ -649,6 +656,36 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
     expect(f.deviceRequests).toEqual([]);
   });
 
+  it("answers an expired screen approval with that expiry when the Mac is offline and a Linux computer is connected", async () => {
+    const f = fixture();
+    const effect = await askForScreenAction(f);
+    // The card expired: a denial that already carries its result, so a later call may ask again.
+    effect.status = "denied";
+    effect.result = APPROVAL_EXPIRED_RESULT;
+    // The Mac that could run the action is offline. A paired Linux computer stays connected.
+    f.world.online = linux;
+    const again: ToolCall = { ...act, id: "again" };
+    const resumed = script([[again]], (turn) => {
+      // The saved call has been answered. The Mac is back before the model's next call runs.
+      if (turn === 1) f.world.online = mac;
+    });
+    await f.run();
+    expect(resumed).toHaveLength(1);
+    expect(results(resumed[0]!)).toEqual([
+      ["enter", "Click in Finder"],
+      ["act", expect.stringContaining(APPROVAL_EXPIRED_RESULT.error)],
+    ]);
+    // The same action in a new call asks again. It does not reuse the expired card.
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
+    expect(f.effects.map((entry) => [entry.kind, entry.status])).toEqual([
+      ["user_computer_act", "denied"],
+      ["user_computer_act", "intended"],
+    ]);
+    expect(f.effects[0]!.result).toEqual(APPROVAL_EXPIRED_RESULT);
+    expect(f.finalizeRun).not.toHaveBeenCalled();
+    expect(f.deviceRequests).toEqual([]);
+  });
+
   it("answers a denied screen action with that denial when the Mac is offline and a Linux computer is connected", async () => {
     const f = fixture();
     const effect = await askForScreenAction(f);
@@ -1003,6 +1040,66 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
     expect(effect.status).toBe("completed");
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     expect(f.finalizeRun).toHaveBeenLastCalledWith(completed);
+  });
+
+  it("runs an approved screen action that names an online Mac when the list cannot be read and a Linux computer is the default", async () => {
+    const f = fixture({ computerModel: false });
+    const named: ToolCall = {
+      ...act,
+      arguments: { name: "user_computer_act", arguments: { ...action, computerId: mac.deviceId } },
+    };
+    script([[named]]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    const effect = f.effects.find((entry) => entry.kind === "user_computer_act")!;
+    effect.status = "approved";
+
+    // The list cannot be read. Linux is the default and has no screen. The named Mac is online.
+    f.world.online = linux;
+    f.world.alsoOnline = [mac];
+    f.world.listUnavailable = true;
+    script([[]]);
+    await f.run();
+    expect(f.deviceRequests).toEqual([
+      {
+        method: "screenAct",
+        app: "Finder",
+        actions: action.actions,
+        botId: "bot-1",
+        runId: f.turns[0]!.runId,
+      },
+    ]);
+    expect(effect.status).toBe("completed");
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.finalizeRun).toHaveBeenLastCalledWith(completed);
+  });
+
+  it("does not run an approved screen action that names an online Linux computer when the list cannot be read", async () => {
+    const f = fixture({ computerModel: false });
+    const named: ToolCall = {
+      ...act,
+      arguments: {
+        name: "user_computer_act",
+        arguments: { ...action, computerId: linux.deviceId },
+      },
+    };
+    script([[named]]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    const effect = f.effects.find((entry) => entry.kind === "user_computer_act")!;
+    effect.status = "approved";
+
+    // The computer the call names is online, and it has no screen. The list cannot be read.
+    f.world.online = linux;
+    f.world.listUnavailable = true;
+    script([[]]);
+    await expect(f.run()).rejects.toMatchObject({
+      cause: { name: "PausedTurnToolsUnavailableError" },
+    });
+    expect(fake.stream).toHaveBeenCalledTimes(1);
+    expect(effect.status).toBe("approved");
+    expect(effect.result).toBeUndefined();
+    expect(f.deviceRequests).toEqual([]);
   });
 
   it("runs an approved screen action that names no computer when the list cannot be read and the default Mac is online", async () => {

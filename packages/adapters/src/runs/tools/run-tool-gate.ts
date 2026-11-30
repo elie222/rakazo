@@ -82,6 +82,7 @@ import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-sele
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
+  savedUserComputerCallOutcome,
   savedUserComputerDenial,
   USER_COMPUTER_TOOLS,
   userComputerCallRefusal,
@@ -419,19 +420,24 @@ export async function gateToolCall(
     };
   }
   // Refused before its card and before any effect, which a later call would count as approval.
-  // A resumed approval skips this; the call checks again when it runs. A saved denial is answered
-  // first, including one this call repeats, so a computer that cannot run it does not hide that.
+  // A resumed approval skips this; the call checks again when it runs. The exact call a saved
+  // turn replays is answered from its stored outcome first, including an expired card, so a
+  // computer that cannot run it does not hide that. A real denial is answered the same way. A
+  // later call of the same action is not that call, and may ask again.
   if (
     plan === "ask" &&
     USER_COMPUTER_TOOLS.has(name) &&
     nextApprovedTool !== name &&
-    !approvedEffectKey &&
-    !(await savedUserComputerDenial(ctx, replayEffectToolName))
+    !approvedEffectKey
   ) {
-    const mismatch = await userComputerCallRefusal(ctx, name, args);
-    if (mismatch) {
-      await auditToolCall(ctx, name, "denied", { reason: "user_computer_unsupported" });
-      return { result: refusal("user_computer_unsupported", mismatch) };
+    const saved = await savedUserComputerCallOutcome(ctx, replayEffectToolName, args, executionId);
+    if (saved !== undefined) return { result: saved, replayed: true };
+    if (!(await savedUserComputerDenial(ctx, replayEffectToolName))) {
+      const mismatch = await userComputerCallRefusal(ctx, name, args);
+      if (mismatch) {
+        await auditToolCall(ctx, name, "denied", { reason: "user_computer_unsupported" });
+        return { result: refusal("user_computer_unsupported", mismatch) };
+      }
     }
   }
   // A pay click counts against the user's spending limit, unless it pays with a wallet purchase,
