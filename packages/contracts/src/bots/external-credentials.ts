@@ -84,6 +84,16 @@ export const ProviderCatalogItem = z.object({
 });
 export type ProviderCatalogItem = z.infer<typeof ProviderCatalogItem>;
 
+/** A provider item's HTTPS sites, as origins, each once, in the item's order. */
+export function itemHttpsSites(urls: readonly string[]): string[] {
+  const sites = urls.flatMap((url) => {
+    if (!URL.canParse(url)) return [];
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" ? [parsed.origin] : [];
+  });
+  return [...new Set(sites)];
+}
+
 export const CredentialProviderConnection = z.object({
   id: ProviderConnectionId,
   label: z.string(),
@@ -97,6 +107,21 @@ export const CredentialProviderConnection = z.object({
   items: z.array(ProviderCatalogItem),
 });
 export type CredentialProviderConnection = z.infer<typeof CredentialProviderConnection>;
+
+/** Whether a sync failed because a paired provider that was never read did not answer. */
+export function neverAnswered(
+  connection: Pick<CredentialProviderConnection, "paired" | "syncedAt">,
+  error: unknown,
+): boolean {
+  return (
+    connection.paired &&
+    !connection.syncedAt &&
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === PROVIDER_UNREACHABLE
+  );
+}
 
 export const CredentialProvidersStatus = z.object({
   /** The deployment names a provider for this person; otherwise the feature is hidden. */

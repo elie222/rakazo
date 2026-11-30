@@ -4,7 +4,11 @@ import type {
   CredentialProvidersStatus,
   SettingsScope,
 } from "@rakazo/contracts";
-import { CREDENTIAL_PROVIDER_LIMIT, isIdentityConfirmationRequired } from "@rakazo/contracts";
+import {
+  CREDENTIAL_PROVIDER_LIMIT,
+  isIdentityConfirmationRequired,
+  neverAnswered,
+} from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -24,7 +28,7 @@ import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { neverAnswered, useCredentialProviders, useProviderCache } from "./queries";
+import { useCredentialProviders, useProviderCache } from "./queries";
 
 /**
  * Vault → Credential providers: password managers the person runs themselves, which bots may

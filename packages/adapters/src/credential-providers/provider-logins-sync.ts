@@ -1,7 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
-import { encodeExternalLoginReference, parseExternalLoginReference } from "@rakazo/contracts";
+import {
+  encodeExternalLoginReference,
+  itemHttpsSites,
+  parseExternalLoginReference,
+} from "@rakazo/contracts";
 import { deadlineSignal, mapConcurrent, retry, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, recordSecurityEvent, vaultChangesScope, withLease } from "@rakazo/db";
@@ -281,16 +285,6 @@ async function mirrorVault(
     { ...LEASE_TRIES, retryable: isLeaseHeld },
   );
   if (changed) await vaultChanged(deps, scope.userId);
-}
-
-/** An HTTPS item's sites, as origins, in the item's order. */
-export function itemHttpsSites(urls: readonly string[]): string[] {
-  const sites = urls.flatMap((url) => {
-    if (!URL.canParse(url)) return [];
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" ? [parsed.origin] : [];
-  });
-  return [...new Set(sites)];
 }
 
 type ProviderLoginRow = {

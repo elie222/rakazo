@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotSecretMetadata, ProviderLogin, SettingsScope } from "@rakazo/contracts";
+import { itemHttpsSites, neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import {
   Button,
@@ -16,13 +17,7 @@ import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import { useVaultKindLabels, VaultTile } from "../vault/kinds";
-import {
-  httpsSites,
-  neverAnswered,
-  useCredentialProviders,
-  useProviderCache,
-  useProviderLogins,
-} from "./queries";
+import { useCredentialProviders, useProviderCache, useProviderLogins } from "./queries";
 
 /** The provider a login fills from, by the name the person gave it, while it is connected. */
 function useProviderLabel() {
@@ -391,10 +386,10 @@ function ProviderLoginNewPage({
   const connection = useCredentialProviders().data?.connections.find(
     (entry) => entry.id === connectionId,
   );
-  const items = (connection?.items ?? []).filter((item) => httpsSites(item.urls).length > 0);
+  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
   const [itemId, setItemId] = useState("");
   const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? httpsSites(item.urls) : [];
+  const sites = item ? itemHttpsSites(item.urls) : [];
   const [site, setSite] = useState("");
   const chosenSite = sites.includes(site) ? site : sites[0];
   const [title, setTitle] = useState("");

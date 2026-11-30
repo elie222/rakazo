@@ -5,7 +5,6 @@ import type {
   ProviderLogin,
   SettingsScope,
 } from "@rakazo/contracts";
-import { PROVIDER_UNREACHABLE } from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -85,29 +84,4 @@ export function useProviderCache(scope?: SettingsScope) {
     root: keys.root,
     reload: () => queryClient.invalidateQueries({ queryKey: keys.root }),
   };
-}
-
-/** Whether a sync failed because a paired provider that was never read did not answer. */
-export function neverAnswered(
-  connection: Pick<CredentialProviderConnection, "paired" | "syncedAt">,
-  error: unknown,
-): boolean {
-  return (
-    connection.paired &&
-    !connection.syncedAt &&
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === PROVIDER_UNREACHABLE
-  );
-}
-
-/** A provider item's HTTPS sites, as the origins a login may be saved for. */
-export function httpsSites(urls: readonly string[]): string[] {
-  const sites = urls.flatMap((url) => {
-    if (!URL.canParse(url)) return [];
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" ? [parsed.origin] : [];
-  });
-  return [...new Set(sites)];
 }

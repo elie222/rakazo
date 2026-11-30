@@ -7,7 +7,7 @@ import { ph } from "@lingui/core/macro";
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
-import { isIdentityConfirmationRequired } from "@rakazo/contracts";
+import { isIdentityConfirmationRequired, itemHttpsSites, neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
@@ -21,7 +21,7 @@ import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native
 import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
-import { httpsSites, neverAnswered, syncedText } from "../../lib/vault/credential-providers";
+import { syncedText } from "../../lib/vault/credential-providers";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
@@ -468,10 +468,10 @@ export function NewProviderLoginSheet({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const items = (connection?.items ?? []).filter((item) => httpsSites(item.urls).length > 0);
+  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
   const [itemId, setItemId] = useState("");
   const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? httpsSites(item.urls) : [];
+  const sites = item ? itemHttpsSites(item.urls) : [];
   const [site, setSite] = useState("");
   const chosenSite = sites.includes(site) ? site : sites[0];
   const [title, setTitle] = useState("");
