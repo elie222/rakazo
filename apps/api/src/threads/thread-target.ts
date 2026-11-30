@@ -445,7 +445,7 @@ async function assertImageRecipients(
   tx: Prisma.TransactionClient,
   actor: Actor,
   target: { threadId: string },
-  text: string | undefined,
+  input: { text?: string; replyToMessageId?: string },
   attachmentBlocks: MessageBlock[],
   recipient: {
     botId: string;
@@ -456,20 +456,19 @@ async function assertImageRecipients(
   if (!attachmentBlocks.some((block) => block.kind === "image")) return;
   const { botId, runs } = recipient;
   const answered = [];
-  for (const run of runs.filter(
-    (run) => run.status === "waiting_input" && run.userId === actor.userId,
-  )) {
+  for (const run of runs) {
+    if (run.status !== "waiting_input" || run.userId !== actor.userId) continue;
     const eligible = await eligibleWaitingTextAnswer(tx, {
       spaceId: actor.spaceId,
       threadId: target.threadId,
       runId: run.id,
       answeredByUserId: actor.userId,
-      answer: text ?? "",
+      answer: input.text ?? "",
+      replyToMessageId: input.replyToMessageId,
     });
     if (eligible) answered.push(run);
   }
-  // Another person's run never takes this message: it starts or steers the sender's own run,
-  // so only their runs can decide which model the image must suit.
+  // Another person's run never takes this message: only the sender's runs pick the image model.
   const own = runs.filter((run) => run.userId === actor.userId);
   const current =
     own.find(steersUserMessage) ?? own.find((run) => STEERABLE_RUN_STATUSES.has(run.status));
@@ -625,6 +624,7 @@ export async function sendThreadMessage(
         }
       }
 
+      const admissionInput = { ...input, replyToMessageId }; // input with the reply target resolved
       const composerAnswerInput = (message: { id: string; seq: number }) => ({
         spaceId: actor.spaceId,
         threadId: target.threadId,
@@ -680,7 +680,7 @@ export async function sendThreadMessage(
           },
         });
         if (input.imageHandling === "confirm") {
-          await assertImageRecipients(tx, actor, target, input.text, attachmentBlocks, {
+          await assertImageRecipients(tx, actor, target, admissionInput, attachmentBlocks, {
             botId: target.botId,
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
@@ -926,7 +926,7 @@ export async function sendThreadMessage(
       }
       if (input.imageHandling === "confirm") {
         for (const botId of targetBotIds) {
-          await assertImageRecipients(tx, actor, target, input.text, attachmentBlocks, {
+          await assertImageRecipients(tx, actor, target, admissionInput, attachmentBlocks, {
             botId,
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,

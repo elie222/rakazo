@@ -545,7 +545,8 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       data: { updatedAt: new Date(mine.run.updatedAt.getTime() + 1_000) },
     });
     const result = await sendPlainToGroup("Paris");
-    // Only the sender's question takes the answer; the newer one waits on someone else.
+    // Only the sender's question takes the answer, as the option its text names; the newer one
+    // waits on someone else.
     const runs = await system.run.findMany({
       where: { id: { in: result.runIds } },
       select: { botId: true, userId: true },
@@ -553,7 +554,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(runs).toEqual([{ botId, userId: actor.userId }]);
     const card = await system.message.findUniqueOrThrow({ where: { id: mine.message.id } });
     expect(card.blocks).toEqual([
-      expect.objectContaining({ kind: "ask", status: "answered", answer: "Paris" }),
+      expect.objectContaining({ kind: "ask", status: "answered", answer: "choice-2" }),
     ]);
     expect(await system.run.findUniqueOrThrow({ where: { id: theirs.run.id } })).toMatchObject({
       status: "waiting_input",
@@ -724,6 +725,371 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(
       await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
     ).toBe(1);
+  });
+
+  /** A card that still waits on a second person, newer than everything posted before it. */
+  async function anotherMembersCard() {
+    const memberId = `typed-reply-other-${randomUUID()}`;
+    const fixture = await waitingCard(question, groupTarget.threadId, peerBotId, "user", memberId);
+    return { ...fixture, memberId };
+  }
+  /** The sender's question took the text, and the run that asked was cancelled for a new one. */
+  async function expectRetired(fixture: Awaited<ReturnType<typeof waitingCard>>) {
+    expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+      status: "cancelled",
+      checkpoint: null,
+      completedAt: expect.any(Date),
+    });
+    expect(
+      await system.message.findUniqueOrThrow({ where: { id: fixture.message.id } }),
+    ).toMatchObject({
+      blocks: [expect.objectContaining({ status: "answered", answer: "Paris" })],
+    });
+  }
+
+  it("resumes the sender's waiting run past a newer question that waits on another member", async () => {
+    const mine = await waitingCard(
+      { kind: "ask", text: "Which city?", status: "pending" },
+      groupTarget.threadId,
+      botId,
+    );
+    // The turn the run paused on. A cancelled run loses it; a resumed run continues from it.
+    const transcript = JSON.stringify({
+      version: 1,
+      provider: "fake",
+      model: "test-model",
+      systemPrompt: "",
+      pendingToolCallId: "ask-1",
+      messages: [
+        {
+          role: "assistant",
+          content: [{ type: "toolCall", name: "ask_user", id: "ask-1", arguments: {} }],
+          stopReason: "toolUse",
+          timestamp: 1,
+        },
+      ],
+    });
+    await system.externalEffect.create({
+      data: {
+        runId: mine.run.id,
+        spaceId: actor.spaceId,
+        kind: RUN_TURN_CHECKPOINT_KIND,
+        status: RUN_TURN_CHECKPOINT_KIND,
+        idempotencyKey: JSON.stringify([RUN_TURN_CHECKPOINT_KIND, mine.run.id]),
+        request: {},
+        result: transcript,
+      },
+    });
+    const theirs = await anotherMembersCard();
+    const result = await sendPlainToGroup("Paris");
+    // The newer card waits on someone else, so the answer continues the run that asked.
+    expect(result.runIds).toEqual([mine.run.id]);
+    expect(await system.run.findUniqueOrThrow({ where: { id: mine.run.id } })).toMatchObject({
+      status: "queued",
+      completedAt: null,
+      checkpoint: mine.run.checkpoint,
+    });
+    expect(await loadRunTurnCheckpoint(system, mine.run)).toBe(transcript);
+    const answer = await system.message.findFirstOrThrow({
+      where: { threadId: groupTarget.threadId, seq: result.seq },
+    });
+    expect(answer).toMatchObject({ role: "user", runId: mine.run.id });
+    expect(
+      await system.message.findUniqueOrThrow({ where: { id: mine.message.id } }),
+    ).toMatchObject({
+      blocks: [
+        expect.objectContaining({
+          status: "answered",
+          answer: "Paris",
+          answerMessageId: answer.id,
+        }),
+      ],
+    });
+    await expectPending(theirs);
+    expect(await system.run.count({ where: { threadId: groupTarget.threadId } })).toBe(2);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "run.continue", payload: { runId: mine.run.id } }),
+    );
+  });
+
+  it("passes over the cards of several other members", async () => {
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    await anotherMembersCard();
+    // A third person's question, put to the bot that asked the sender.
+    await waitingCard(
+      question,
+      groupTarget.threadId,
+      botId,
+      "user",
+      `typed-reply-other-${randomUUID()}`,
+    );
+    const result = await sendPlainToGroup("Paris");
+    expect(result.runIds).toEqual([mine.run.id]);
+    expect(await system.run.findUniqueOrThrow({ where: { id: mine.run.id } })).toMatchObject({
+      status: "queued",
+    });
+  });
+
+  it.each(["approval", "secret"] as const)(
+    "still retires the sender's question under a newer click-only %s card of another member",
+    async (kind) => {
+      const mine = await waitingCard(question, groupTarget.threadId, botId);
+      const theirs = await waitingCard(
+        clickOnlyCard(kind),
+        groupTarget.threadId,
+        peerBotId,
+        "user",
+        `typed-reply-other-${randomUUID()}`,
+      );
+      const result = await sendPlainToGroup("Paris");
+      // A card typed text cannot answer still shows the thread moved on for the sender.
+      expect(result.runIds).toHaveLength(1);
+      expect(result.runIds).not.toContain(mine.run.id);
+      await expectRetired(mine);
+      await expectPending(theirs);
+    },
+  );
+
+  it("does not answer the sender's question with a reply that quotes another message", async () => {
+    const forecast = await createThreadMessage(system, {
+      threadId: groupTarget.threadId,
+      botId,
+      role: "bot",
+      blocks: [{ kind: "text", text: "Forecast: rain tomorrow" }],
+    });
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    const theirs = await anotherMembersCard();
+    const result = await runAsTenant(actor, () =>
+      sendThreadMessage(
+        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        actor,
+        groupTarget,
+        {
+          text: "Thanks for the forecast!",
+          mentions: [],
+          replyToMessageId: forecast.id,
+          clientNonce: randomUUID(),
+        },
+      ),
+    );
+    // The quote answers the forecast, so the question is no longer the newest thing said here.
+    expect(result.runIds).toHaveLength(1);
+    expect(result.runIds).not.toContain(mine.run.id);
+    expect(await system.run.findUniqueOrThrow({ where: { id: mine.run.id } })).toMatchObject({
+      status: "cancelled",
+      checkpoint: null,
+      completedAt: expect.any(Date),
+    });
+    expect(
+      await system.message.findUniqueOrThrow({ where: { id: mine.message.id } }),
+    ).toMatchObject({
+      blocks: [expect.objectContaining({ status: "answered", answer: "Thanks for the forecast!" })],
+    });
+    await expectPending(theirs);
+  });
+
+  /**
+   * A quoted reply that carries a confirmed image, sent while the sender's own waiting question
+   * sits under another member's newer card. The pinned waiting run runs on the openrouter
+   * connection, so image admission can read the pinned model.
+   */
+  async function quotedImageReply(pinnedModelId: string) {
+    await system.userModelCredential.create({
+      data: { userId: actor.userId, provider: "openrouter", label: "Key", secretId: "fixture" },
+    });
+    const forecast = await createThreadMessage(system, {
+      threadId: groupTarget.threadId,
+      botId,
+      role: "bot",
+      blocks: [{ kind: "text", text: "Forecast: rain tomorrow" }],
+    });
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    await system.run.update({
+      where: { id: mine.run.id },
+      data: { modelProvider: "openrouter", modelId: pinnedModelId, modelPinned: true },
+    });
+    const theirs = await anotherMembersCard();
+    const artifact = await system.artifact.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        groupId: groupTarget.groupId,
+        name: "reply.png",
+        mimeType: "image/png",
+        size: 4,
+        hash: "fixture",
+        storageKey: "fixture",
+      },
+    });
+    const sendQuotedImage = () =>
+      runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          groupTarget,
+          {
+            text: "Here is the radar shot",
+            mentions: [],
+            replyToMessageId: forecast.id,
+            artifactIds: [artifact.id],
+            imageHandling: "confirm",
+            clientNonce: randomUUID(),
+          },
+        ),
+      );
+    return { mine, theirs, forecast, sendQuotedImage };
+  }
+
+  it("refuses a deleted quote's image whose resumed waiting run cannot read images", async () => {
+    // The quoted message is gone, so the send resumes the sender's waiting run like a plain
+    // message: its text-only pinned model must refuse the image the bot's default would admit.
+    const { mine, theirs, forecast, sendQuotedImage } = await quotedImageReply(
+      "deepseek/deepseek-v4-pro",
+    );
+    await system.bot.update({
+      where: { id: botId },
+      data: { modelProvider: "openrouter", modelId: "openai/gpt-4o" },
+    });
+    await system.message.delete({ where: { id: forecast.id } });
+    await expect(sendQuotedImage()).rejects.toMatchObject({
+      code: "CONFLICT",
+      data: { reason: "model_image_input_unsupported" },
+    });
+    // The refused send saved nothing.
+    expect(
+      await system.message.count({ where: { threadId: groupTarget.threadId, role: "user" } }),
+    ).toBe(0);
+    expect(await system.run.findUniqueOrThrow({ where: { id: mine.run.id } })).toMatchObject({
+      status: "waiting_input",
+    });
+    await expectPending(theirs);
+  });
+
+  it("admits a deleted quote's image against the waiting run it resumes", async () => {
+    // The quoted message is gone, so the send resumes the sender's waiting run like a plain
+    // message: its vision-capable pinned model must admit the image the bot's default refuses.
+    const { mine, theirs, forecast, sendQuotedImage } = await quotedImageReply("openai/gpt-4o");
+    await system.bot.update({
+      where: { id: botId },
+      data: { modelProvider: "openrouter", modelId: "deepseek/deepseek-v4-pro" },
+    });
+    await system.message.delete({ where: { id: forecast.id } });
+    const result = await sendQuotedImage();
+    expect(result.runIds).toEqual([mine.run.id]);
+    const message = await system.message.findFirstOrThrow({
+      where: { threadId: groupTarget.threadId, seq: result.seq },
+    });
+    expect(message.blocks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "image", imageHandling: "confirm" }),
+      ]),
+    );
+    expect(await system.run.findUniqueOrThrow({ where: { id: mine.run.id } })).toMatchObject({
+      status: "queued",
+    });
+    await expectPending(theirs);
+  });
+
+  it("admits a quoted reply's image against the fresh run, not the waiting run it passes over", async () => {
+    // The quote starts a fresh run on the bot's default, so the waiting run's text-only pinned
+    // model must not refuse the image.
+    const { mine, theirs, sendQuotedImage } = await quotedImageReply("deepseek/deepseek-v4-pro");
+    const result = await sendQuotedImage();
+    expect(result.runIds).toHaveLength(1);
+    expect(result.runIds).not.toContain(mine.run.id);
+    const message = await system.message.findFirstOrThrow({
+      where: { threadId: groupTarget.threadId, seq: result.seq },
+    });
+    expect(message.blocks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "image", imageHandling: "confirm" }),
+      ]),
+    );
+    expect(await system.run.findUniqueOrThrow({ where: { id: mine.run.id } })).toMatchObject({
+      status: "cancelled",
+    });
+    await expectPending(theirs);
+  });
+
+  it("refuses a quoted reply's image whose fresh run cannot read images", async () => {
+    // The waiting run's pinned model reads images, but the quote passes it over and the fresh
+    // run would use the bot's text-only model, so admission must refuse.
+    const { mine, sendQuotedImage } = await quotedImageReply("openai/gpt-4o");
+    await system.bot.update({
+      where: { id: botId },
+      data: { modelProvider: "openrouter", modelId: "deepseek/deepseek-v4-pro" },
+    });
+    await expect(sendQuotedImage()).rejects.toMatchObject({
+      code: "CONFLICT",
+      data: { reason: "model_image_input_unsupported" },
+    });
+    // The refused send saved nothing.
+    expect(
+      await system.message.count({ where: { threadId: groupTarget.threadId, role: "user" } }),
+    ).toBe(0);
+    expect(await system.run.findUniqueOrThrow({ where: { id: mine.run.id } })).toMatchObject({
+      status: "waiting_input",
+    });
+  });
+
+  it.each(["bot", "member"] as const)(
+    "still retires the sender's question under a newer %s message posted after another member's card",
+    async (author) => {
+      const mine = await waitingCard(question, groupTarget.threadId, botId);
+      const theirs = await anotherMembersCard();
+      // The bot's message comes from the run that waits on the other member, but is no card.
+      await createThreadMessage(system, {
+        threadId: groupTarget.threadId,
+        role: author === "bot" ? "bot" : "user",
+        blocks: [{ kind: "text", text: "One more note" }],
+        ...(author === "bot"
+          ? { botId: peerBotId, runId: theirs.run.id }
+          : { authorUserId: theirs.memberId }),
+      });
+      const result = await sendPlainToGroup("Paris");
+      // Only the card is passed over. The message after it shows that the thread moved on.
+      expect(result.runIds).toHaveLength(1);
+      expect(result.runIds).not.toContain(mine.run.id);
+      await expectRetired(mine);
+      await expectPending(theirs);
+    },
+  );
+
+  it("still retires the sender's question under another member's card once its run no longer waits", async () => {
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    // Stopped with its card still open: nothing waits on it any more.
+    const theirs = await anotherMembersCard();
+    await system.run.update({
+      where: { id: theirs.run.id },
+      data: { status: "cancelled", completedAt: new Date() },
+    });
+    const result = await sendPlainToGroup("Paris");
+    expect(result.runIds).toHaveLength(1);
+    expect(result.runIds).not.toContain(mine.run.id);
+    await expectRetired(mine);
+  });
+
+  it("still retires the sender's question under another member's card followed by the sender's own", async () => {
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    await anotherMembersCard();
+    const own = await waitingCard(clickOnlyCard("secret"), groupTarget.threadId, peerBotId);
+    const result = await sendPlainToGroup("Paris");
+    // A card of the sender's own is newer than the question, so the thread moved on for them.
+    expect(result.runIds).toHaveLength(1);
+    expect(result.runIds).not.toContain(mine.run.id);
+    await expectRetired(mine);
+    await expectPending(own);
+  });
+
+  it("keeps retiring the sender's question in a bot chat under another member's newer card", async () => {
+    const mine = await waitingCard(question);
+    await waitingCard(question, threadId, botId, "user", `typed-reply-other-${randomUUID()}`);
+    const result = await send(privateTarget());
+    // Only a group passes over another member's card.
+    expect(result.runIds).toHaveLength(1);
+    expect(result.runIds).not.toContain(mine.run.id);
+    await expectRetired(mine);
   });
 
   function privateImage() {

@@ -47,6 +47,7 @@ import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
+import { allWaitOnOtherMembers } from "./thread-ask-recency.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -742,7 +743,11 @@ export async function findTextAnswerableAsk(
 /** A waiting run's card that typed text can answer, with the message row that stores it. */
 export type TextAnswerableAsk = NonNullable<Awaited<ReturnType<typeof findTextAnswerableAsk>>>;
 
-/** Read-only eligibility shared by image admission and composer free-text answers. */
+/**
+ * Read-only eligibility shared by image admission and composer free-text answers. Without a
+ * quote or a reaction target, the question must be the newest message that says something new:
+ * a group's card that waits on another member does not count, as a reaction does not.
+ */
 export async function eligibleWaitingTextAnswer(
   tx: Prisma.TransactionClient,
   input: {
@@ -769,6 +774,9 @@ export async function eligibleWaitingTextAnswer(
   } else if (input.replyToMessageId !== found.messageId) {
     // Reactions are projected beneath their target, not new transcript messages.
     let beforeSeq = input.beforeMessageSeq;
+    // Runs whose cards were met on the way to the question. They are read once at the end,
+    // so passing over several cards costs no query per card.
+    const passed: string[] = [];
     while (true) {
       const latest = await tx.message.findFirst({
         where: {
@@ -776,17 +784,36 @@ export async function eligibleWaitingTextAnswer(
           ...(beforeSeq === undefined ? {} : { seq: { lt: beforeSeq } }),
         },
         orderBy: { seq: "desc" },
-        select: { id: true, seq: true, role: true, blocks: true, replyToMessageId: true },
+        select: {
+          id: true,
+          seq: true,
+          role: true,
+          runId: true,
+          blocks: true,
+          replyToMessageId: true,
+        },
       });
       if (!latest) return null;
       // A row that lost entries held more than the one emoji a reaction is.
       const { blocks, intact } = readMessageBlocks(latest);
       if (!intact || !messageReaction({ ...latest, blocks })) {
-        if (latest.id !== found.messageId) return null;
-        break;
+        if (latest.id === found.messageId) break;
+        // A quote answers the message it names, so it never passes over a card.
+        if (input.replyToMessageId !== undefined) return null;
+        // Only a bare question card passes: an approval, a secret or a bigger message does not.
+        if (!intact || !latest.runId || blocks.length !== 1) return null;
+        const pending = pendingAskIn({ id: latest.id, blocks });
+        if (!pending || !isTextAnswerableAsk(pending.ask)) return null;
+        passed.push(latest.runId);
       }
       beforeSeq = latest.seq;
     }
+    const others = await allWaitOnOtherMembers(tx, {
+      threadId: input.threadId,
+      runIds: passed,
+      answeredByUserId: input.answeredByUserId,
+    });
+    if (!others) return null;
   }
   return found.messageId;
 }
