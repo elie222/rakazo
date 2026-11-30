@@ -79,7 +79,10 @@ export function captureTurnTranscript(
   if (start < 0) return undefined;
   const promptAt = start;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
-  const messages = [...sent.slice(start), reply].map(sentForm);
+  // Mid-turn system notes apply only to the running turn and are never replayed into later turns.
+  const turnMessages = sent.slice(start).filter((message) => (message.role as string) !== "system");
+  const promptIndex = turnMessages.indexOf(sent[promptAt]!);
+  const messages = [...turnMessages, reply].map(sentForm);
   const hasImage = messages.some(
     (message) =>
       typeof message.content !== "string" && message.content.some((part) => part.type === "image"),
@@ -89,7 +92,7 @@ export function captureTurnTranscript(
     version: 1,
     represents: [...represents],
     messages,
-    ...(promptId ? { prompt: { at: promptAt - start, id: promptId } } : {}),
+    ...(promptId && promptIndex >= 0 ? { prompt: { at: promptIndex, id: promptId } } : {}),
   };
   const serialized = JSON.stringify(transcript);
   return serialized.length > MAX_TRANSCRIPT_CHARS ? undefined : serialized;

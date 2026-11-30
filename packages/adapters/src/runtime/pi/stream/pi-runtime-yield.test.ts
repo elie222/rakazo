@@ -43,7 +43,9 @@ vi.mock("../models/pi-openai-compatible-provider.js", () => ({
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
 }));
 
+import { keptTurnTranscript } from "../../../runs/turn/tool-step-calls.js";
 import { PiAgentRuntime } from "../pi-runtime.js";
+import { readTurnTranscript } from "../pi-runtime-transcript.js";
 import * as toolParameters from "../tools/pi-runtime-tool-parameters.js";
 import { releaseToolCallBudget } from "../tools/pi-runtime-tools.js";
 
@@ -174,8 +176,19 @@ describe("search_history scope declarations", () => {
         restricted = true;
         return [{ id: "steering", messageId: "incoming", origin: "webhook", text: "Update" }];
       };
+      let transcript: string | undefined;
+      input.sourceMessageId = "prompt-1";
+      input.onTranscript = (value) => {
+        transcript = value;
+      };
       script(["a", "b", undefined]);
       await run(input);
+      expect(transcript).toBeDefined();
+      const kept = keptTurnTranscript(transcript!, []);
+      const stored = readTurnTranscript(kept);
+      expect(stored).toBeDefined();
+      expect(stored?.messages.some((message) => (message.role as string) === "system")).toBe(false);
+      expect(JSON.stringify(stored?.messages)).not.toContain(scopeNote);
 
       if (index === 1) {
         expect(currentSearch(0)?.parameters).toMatchObject({
