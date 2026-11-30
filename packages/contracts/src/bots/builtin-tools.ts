@@ -133,7 +133,8 @@ const RETIRED_TOOL_ALIASES: Readonly<Record<string, string>> = {
   skill_update: "skill_manage",
 };
 
-function canonicalBuiltinToolName(name: string): string {
+/** The current name for a saved tool name an older release wrote. Other names are unchanged. */
+export function canonicalBuiltinToolName(name: string): string {
   return RETIRED_TOOL_ALIASES[name] ?? name;
 }
 

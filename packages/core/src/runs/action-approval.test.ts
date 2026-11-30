@@ -61,6 +61,23 @@ describe("toolRequiresApproval", () => {
     ).toBe("deny");
   });
 
+  it("keeps a rule saved for a tool the skill merge retired", () => {
+    for (const retired of ["skill_create", "skill_update"]) {
+      expect(
+        resolveActionApprovalForTools({
+          tools: [{ name: "skill_manage" }],
+          rules: [{ effect: "deny", matchKind: "tool", matchValue: retired }],
+        }).decision,
+      ).toBe("deny");
+    }
+    expect(
+      resolveActionApprovalForTools({
+        tools: [{ name: "skill_manage" }],
+        rules: [{ effect: "deny", matchKind: "tool", matchValue: "skill_delete" }],
+      }).decision,
+    ).toBe("allow");
+  });
+
   it("requires approval for consequential builtins and connector writes", () => {
     expect(toolRequiresApproval("destination.write", true)).toBe(true);
     expect(toolRequiresApproval("secret_request", false)).toBe(true);

@@ -4,7 +4,7 @@ import type {
   RpcOutput,
   ActionApprovalRule as StoredActionApprovalRule,
 } from "@rakazo/contracts";
-import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
+import { BUILTIN_TOOL_NAMES, canonicalBuiltinToolName } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
@@ -569,7 +569,8 @@ function ruleMatches(
     case "site":
       return site === value;
     case "tool":
-      return toolName.toLowerCase() === value;
+      // A rule saved for a tool an earlier release shipped still matches its replacement.
+      return canonicalBuiltinToolName(toolName.toLowerCase()) === canonicalBuiltinToolName(value);
     case "connector":
       return connectorKind.toLowerCase() === value;
     case "category":
