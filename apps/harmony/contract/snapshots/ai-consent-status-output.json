@@ -12,6 +12,9 @@
           "allowed": {
             "type": "boolean"
           },
+          "declined": {
+            "type": "boolean"
+          },
           "detail": {
             "type": "string"
           },
@@ -20,6 +23,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "optional": {
+            "type": "boolean"
           },
           "privacyUrl": {
             "format": "uri",
