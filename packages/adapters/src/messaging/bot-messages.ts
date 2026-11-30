@@ -97,6 +97,9 @@ export async function requestPassedOnByOwner(
         )
       : undefined;
     if (!context?.returnToMessageId) return false;
+    // A result, status or note passes nothing on: only a request or a question hands work over.
+    const intent = context.intent ?? "request";
+    if (intent !== "request" && intent !== "question") return false;
     const sent = await prisma.message.findUnique({
       where: { id: context.returnToMessageId },
       select: { role: true, botId: true, runId: true },

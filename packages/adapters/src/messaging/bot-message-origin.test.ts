@@ -33,7 +33,7 @@ function world(runs: FakeRun[], messages: Record<string, unknown>) {
   return prisma as unknown as PrismaClient;
 }
 
-const received = (fromBotId: string, returnToMessageId?: string) => ({
+const received = (fromBotId: string, returnToMessageId?: string, intent?: string) => ({
   blocks: [
     {
       kind: "bot_message_received",
@@ -41,6 +41,7 @@ const received = (fromBotId: string, returnToMessageId?: string) => ({
       fromBotName: "A",
       text: "do it",
       hop: 1,
+      ...(intent ? { intent } : {}),
       returnToMessageId,
     },
   ],
@@ -99,6 +100,21 @@ describe("requestPassedOnByOwner", () => {
     const receiving = { trigger: "bot_message", userId: OWNER, sourceMessageId: "m-bc" };
     expect(await requestPassedOnByOwner(world(runs, messages), receiving, OWNER)).toBe(true);
   });
+
+  it("is true for a question, as for a request", async () => {
+    const w = handoff("user");
+    const messages = { ...w.messages, "m-in": received("bot-a", "m-out", "question") };
+    expect(await requestPassedOnByOwner(world(w.runs, messages), w.receiving, OWNER)).toBe(true);
+  });
+
+  it.each(["result", "status", "fyi"])(
+    "is false for a %s, which hands no work over",
+    async (intent) => {
+      const w = handoff("user");
+      const messages = { ...w.messages, "m-in": received("bot-a", "m-out", intent) };
+      expect(await requestPassedOnByOwner(world(w.runs, messages), w.receiving, OWNER)).toBe(false);
+    },
+  );
 
   it.each(["routine", "webhook", "messaging", "tickets", "spawn"])(
     "is false for a hand-off from a %s run",
