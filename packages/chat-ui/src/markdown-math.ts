@@ -8,6 +8,8 @@ declare module "micromark-util-types" {
   interface TokenTypeMap {
     chatInlineMath: "chatInlineMath";
     chatDisplayMath: "chatDisplayMath";
+    chatMathLineEnding: "chatMathLineEnding";
+    chatMathData: "chatMathData";
   }
 }
 
@@ -20,6 +22,11 @@ const closeBracket = 93;
 
 function space(code: Code) {
   return code === null || code < 0 || code === 32;
+}
+
+function lineBoundary(code: Code) {
+  // Micromark uses -5 through -3 for line endings, and -2 and -1 for tabs and padding.
+  return code === null || code < -2;
 }
 
 function digit(code: Code) {
@@ -83,12 +90,14 @@ const tokenizer: Extension = {
         let open: number;
         let close: number;
         let token: "chatInlineMath" | "chatDisplayMath";
+        let hasContent = false;
+        const atLineStart = lineBoundary(this.previous);
         return (code) => {
           // Include the backslash in the token so the raw text can be recovered.
           const opener = effects.enter("chatInlineMath");
           effects.consume(code);
           return (code) => {
-            if (code !== openParen && code !== openBracket) return nok(code);
+            if (code !== openParen && (code !== openBracket || !atLineStart)) return nok(code);
             open = code;
             close = code === openParen ? closeParen : closeBracket;
             token = code === openParen ? "chatInlineMath" : "chatDisplayMath";
@@ -100,21 +109,53 @@ const tokenizer: Extension = {
 
         function body(code: Code) {
           if (code === null) return nok(code);
+          if (lineBoundary(code)) {
+            effects.enter("chatMathLineEnding");
+            effects.consume(code);
+            effects.exit("chatMathLineEnding");
+            return body;
+          }
+          effects.enter("chatMathData");
+          return data(code);
+        }
+
+        function data(code: Code): State | undefined {
+          if (lineBoundary(code)) {
+            effects.exit("chatMathData");
+            return body(code);
+          }
           effects.consume(code);
-          return code === backslash ? escaped : body;
+          if (code === backslash) return escaped;
+          if (!space(code)) hasContent = true;
+          return data;
         }
 
         function escaped(code: Code): State | undefined {
           if (code === close) {
+            if (open === openBracket && !hasContent) return nok(code);
             effects.consume(code);
+            if (open === openBracket) return afterDisplay;
+            effects.exit("chatMathData");
             effects.exit(token);
             return ok;
           }
+          hasContent = true;
           // A new opener of the same kind supersedes an unmatched one.
           if (code === open) return nok(code);
-          if (code !== backslash) return body(code);
+          if (code !== backslash) return data(code);
           effects.consume(code);
-          return body;
+          return data;
+        }
+
+        function afterDisplay(code: Code): State | undefined {
+          if (lineBoundary(code)) {
+            effects.exit("chatMathData");
+            effects.exit(token);
+            return ok(code);
+          }
+          if (!space(code)) return nok(code);
+          effects.consume(code);
+          return afterDisplay;
         }
       },
     },
@@ -129,7 +170,7 @@ const fromMarkdown: MarkdownExtension = {
 };
 
 function writeMath(this: CompileContext, token: Token) {
-  const source = this.sliceSerialize(token);
+  const source = this.sliceSerialize(token).trimEnd();
   const delimiterLength = source.startsWith("$") ? 1 : 2;
   const value = source.slice(delimiterLength, -delimiterLength);
   this.enter(
@@ -176,11 +217,15 @@ export function rehypeDisplayMath() {
       ) {
         const start = node.position?.start?.offset;
         const end = node.position?.end?.offset;
-        const raw = start === undefined || end === undefined ? "" : source.slice(start, end);
+        let raw = start === undefined || end === undefined ? "" : source.slice(start, end);
         if (node.tagName === "pre") {
-          const opening = raw.match(/^\$+/)?.[0].length ?? 0;
-          const closing = raw.match(/\n[\t >]*(\$+)[\t ]*$/)?.[1]?.length ?? 0;
-          if (closing < opening || !opening) {
+          const openingLine = raw.match(/^[^\r\n]*/)?.[0] ?? "";
+          const opening = openingLine.match(/^\$+/)?.[0].length ?? 0;
+          const closing = raw.match(/[\r\n][\t >]*(\$+)[\t ]*$/)?.[1] ?? "";
+          const complete = opening > 0 && closing.length >= opening;
+          const body = code?.children?.[0]?.value?.replace(/\n$/, "");
+          raw = [openingLine, body, complete ? closing : undefined].filter(Boolean).join("\n");
+          if (!complete) {
             Object.assign(node, { type: "text", value: raw });
             return;
           }

@@ -34,6 +34,7 @@ it.each([
   [String.raw`$$\frac{1}{2}$$`, "block"],
   ["$$\n\\frac{1}{2}\n$$", "block"],
   [String.raw`\[\frac{1}{2}\]`, "block"],
+  ["\\[\nx^2\n\\]  ", "block"],
   [String.raw`\[a\ \]`, "block"],
 ])("typesets %s as %s math", async (source, display) => {
   await withMarkdown(async ({ container, render }) => {
@@ -104,4 +105,27 @@ it("leaves a display math fence on its own line when adding a mention", () => {
   expect(withBlockMentions([{ kind: "text", text: equation }], [bot])).toEqual([
     { kind: "text", text: `[x](rakazo-mention:bot-x#added)\n\n${equation}` },
   ]);
+});
+
+it.each([
+  ["> $$\n> x^2", "$$\nx^2"],
+  ["> $$\n> \\unknowncommand{a}\n> $$", "$$\n\\unknowncommand{a}\n$$"],
+])("shows quoted equation source without quote prefixes", async (text, source) => {
+  await withMarkdown(async ({ container, render }) => {
+    await render(text);
+    expect(container.querySelector("blockquote")?.textContent).toContain(source);
+  });
+});
+
+it("keeps escaped brackets in prose, links, and an empty list item", async () => {
+  await withMarkdown(async ({ container, render }) => {
+    await render(
+      String.raw`See \[1\] and [\[2\]](https://example.test).
+
+- \[ \]`,
+    );
+    expect(container.querySelector("p")?.textContent).toBe("See [1] and [2].");
+    expect(container.querySelector("a")?.textContent).toBe("[2]");
+    expect(container.querySelector("li")?.textContent).toBe("[ ]");
+  });
 });
