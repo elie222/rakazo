@@ -19,6 +19,7 @@ import {
 } from "../api/client.ts";
 import { forgetInbox } from "../inbox/inbox.ts";
 import { forgetPictures } from "../thread/attachments.ts";
+import { forgetDrafts } from "../thread/drafts.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
 
 type Session = Result<"session">;
@@ -74,6 +75,7 @@ async function forgetSession(store: Store, storage: Storage): Promise<void> {
   forgetInbox();
   forgetThreads();
   await forgetPictures(storage);
+  await forgetDrafts(storage);
 }
 
 function reportAuthFailure(message: string, error: unknown): void {
