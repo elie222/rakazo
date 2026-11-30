@@ -22,20 +22,31 @@ function space(code: Code) {
   return code === null || code < 0 || code === 32;
 }
 
+function digit(code: Code) {
+  return code !== null && code >= 48 && code <= 57;
+}
+
+function wordCharacter(code: Code) {
+  return (
+    digit(code) ||
+    (code !== null && ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95))
+  );
+}
+
 const tokenizer: Extension = {
   text: {
     [dollar]: {
-      previous: (code) => code !== dollar,
       tokenize(effects, ok, nok) {
         let previous: Code;
         return (code) => {
+          if (this.previous === dollar || digit(this.previous)) return nok(code);
           effects.enter("chatInlineMath");
           effects.consume(code);
           return first;
         };
 
-        // Spaces directly inside the delimiters and digits after the closing
-        // dollar are excluded so prices such as "$5 and $10" stay ordinary text.
+        // Tight delimiters and the adjacent characters distinguish formulas from prices
+        // and shell variables.
         function first(code: Code) {
           if (space(code) || code === dollar) return nok(code);
           return body(code);
@@ -61,7 +72,7 @@ const tokenizer: Extension = {
         }
 
         function after(code: Code) {
-          if (code === dollar || (code !== null && code >= 48 && code <= 57)) return nok(code);
+          if (code === dollar || wordCharacter(code)) return nok(code);
           effects.exit("chatInlineMath");
           return ok(code);
         }

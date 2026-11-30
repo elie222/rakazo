@@ -1,3 +1,4 @@
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type katex from "katex";
 import { useEffect, useMemo, useState } from "react";
 
@@ -7,17 +8,11 @@ let loaded: Katex | undefined;
 let loading: Promise<Katex | undefined> | undefined;
 
 function loadMath() {
-  loading ??= import("katex").then(
-    ({ default: renderer }) => {
-      loaded = renderer;
-      return renderer;
-    },
-    () => {
-      // Keep the source readable and let a later equation retry the chunk.
-      loading = undefined;
-      return undefined;
-    },
-  );
+  loading ??= bestEffort("load chat math renderer", import("katex")).then((module) => {
+    if (module) loaded = module.default;
+    else loading = undefined;
+    return loaded;
+  });
   return loading;
 }
 

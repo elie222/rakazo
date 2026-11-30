@@ -52,6 +52,15 @@ it("preserves ordinary currency between formulas", async () => {
   });
 });
 
+it.each(["5$, 10$", "$HOME/$USER"])("keeps %s literal next to a formula", async (literal) => {
+  await withMarkdown(async ({ container, render }) => {
+    await render(`${literal}. Use $x^2$ here.`);
+    await vi.waitFor(() => expect(container.querySelector("math")).not.toBeNull());
+    expect(container.querySelectorAll("math")).toHaveLength(1);
+    expect(container.textContent).toContain(literal);
+  });
+});
+
 it("keeps a display equation as source until the closing delimiter arrives", async () => {
   await withMarkdown(async ({ container, render }) => {
     const partial = "Previous paragraph.\n\n$$\n\\frac{1}{2}\n";
