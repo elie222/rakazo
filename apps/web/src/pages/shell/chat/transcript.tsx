@@ -318,7 +318,12 @@ export const Transcript = memo(function Transcript({
     showToolActivity,
     { separatorIds, unreadDividerId },
   );
-  const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  const continuedSenderIds = continuedSenderMessageIds(
+    shownItems,
+    separatorIds,
+    unreadDividerId,
+    (message) => !groupedAnchorOf.has(message.id),
+  );
   const workingLabel =
     liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{

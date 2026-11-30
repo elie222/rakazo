@@ -160,7 +160,7 @@ describe("groupTranscriptItems & HandoffGroupRow", () => {
     });
   });
 
-  it("keeps mixed attachment receipts ungrouped, respects boundaries, and labels incoming receipts truthfully", () => {
+  it("keeps receipts with attachments out of the collapsed peer group", () => {
     const messages = [
       makeMessage("r1", [
         {
@@ -193,14 +193,55 @@ describe("groupTranscriptItems & HandoffGroupRow", () => {
     const exchanges = peerExchangeLines(foldPeerReplies(messages, { includePeerReceipts: true }));
     const grouped = groupTranscriptItems(items, exchanges, false);
     expect(grouped.items.map((entry) => entry.kind)).toEqual(["peerReceiptGroup", "message"]);
+  });
 
+  it("splits peer receipt groups across an unread divider boundary", () => {
+    const messages = [
+      makeMessage("r1", [
+        {
+          kind: "bot_message_received",
+          fromBotId: "linkedin",
+          fromBotName: "LinkedIn Manager",
+          text: "Hi",
+        },
+      ]),
+      makeMessage("r2", [
+        {
+          kind: "bot_message_received",
+          fromBotId: "reddit",
+          fromBotName: "Reddit Manager",
+          text: "Hi",
+        },
+      ]),
+    ];
+    const items = messages.map((message) => ({ kind: "message" as const, message }));
+    const exchanges = peerExchangeLines(foldPeerReplies(messages, { includePeerReceipts: true }));
     const splitByUnread = groupTranscriptItems(items, exchanges, false, { unreadDividerId: "r2" });
-    expect(splitByUnread.items.map((entry) => entry.kind)).toEqual([
-      "message",
-      "message",
-      "message",
-    ]);
+    expect(splitByUnread.items.map((entry) => entry.kind)).toEqual(["message", "message"]);
+  });
 
+  it("labels incoming peer receipt groups as Messages from N Bots", () => {
+    const messages = [
+      makeMessage("r1", [
+        {
+          kind: "bot_message_received",
+          fromBotId: "linkedin",
+          fromBotName: "LinkedIn Manager",
+          text: "Hi",
+        },
+      ]),
+      makeMessage("r2", [
+        {
+          kind: "bot_message_received",
+          fromBotId: "reddit",
+          fromBotName: "Reddit Manager",
+          text: "Hi",
+        },
+      ]),
+    ];
+    const items = messages.map((message) => ({ kind: "message" as const, message }));
+    const exchanges = peerExchangeLines(foldPeerReplies(messages, { includePeerReceipts: true }));
+    const grouped = groupTranscriptItems(items, exchanges, false);
     const group = grouped.items[0];
     if (group?.kind !== "peerReceiptGroup") throw new Error("expected peerReceiptGroup");
     act(() =>
