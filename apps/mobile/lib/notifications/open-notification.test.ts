@@ -84,10 +84,17 @@ function settingsSheet(
   };
 }
 
-function tap(id: string, data: Record<string, unknown> = { botId: "bot-1", threadId: "thread-1" }) {
+function tap(
+  id: string,
+  data: Record<string, unknown> = { botId: "bot-1", threadId: "thread-1" },
+  date?: number,
+) {
   return {
     actionIdentifier: DEFAULT_ACTION,
-    notification: { request: { identifier: id, content: { data } } },
+    notification: {
+      ...(date === undefined ? {} : { date }),
+      request: { identifier: id, content: { data } },
+    },
   } as Notifications.NotificationResponse;
 }
 
@@ -302,6 +309,60 @@ describe("opening a notification tap", () => {
     },
   );
 
+  const legacyDate = 1_700_000_000.25;
+  it.each([
+    { label: "later legacy delivery", data: {}, date: legacyDate + 0.25 },
+    { label: "modern delivery", data: { deliveryId: String(legacyDate) }, date: legacyDate },
+  ])(
+    "keeps a $label tappable when the prior legacy tap spans a session change",
+    async ({ data, date }) => {
+      const id = `thread-reused-${date}`;
+      const target = { botId: "bot-1", threadId: id };
+      const older = tap(id, target, legacyDate);
+      const newer = tap(id, { ...target, ...data }, date);
+      const token = deferred<string>();
+      vi.mocked(loadSessionToken).mockReturnValueOnce(token.promise);
+      const pending = openNotificationResponse(older);
+      vi.mocked(currentSessionGeneration).mockReturnValue(2);
+      vi.mocked(Notifications.getLastNotificationResponse).mockReturnValue(newer);
+      token.resolve("old-session");
+
+      await expect(pending).resolves.toBe(false);
+      await expect(openNotificationResponse(tap(id, target, legacyDate))).resolves.toBe(false);
+      expect(Notifications.clearLastNotificationResponse).not.toHaveBeenCalled();
+      expect(router.push).not.toHaveBeenCalled();
+
+      vi.mocked(loadSessionToken).mockResolvedValue("new-session");
+      await expect(openNotificationResponse(newer)).resolves.toBe(true);
+      expect(router.push).toHaveBeenCalledExactlyOnceWith(
+        { pathname: "/thread", params: target },
+        { dangerouslySingular: threadRouteId, withAnchor: true },
+      );
+      expect(Notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+      await expect(openNotificationResponse(newer)).resolves.toBe(false);
+    },
+  );
+
+  it.each([
+    ["missing and zero dates", undefined, 0],
+    ["negative and infinite dates", -1, Number.POSITIVE_INFINITY],
+    ["equal positive dates", 42, 42],
+  ] as const)("suppresses an interrupted legacy delivery with %s", async (label, first, next) => {
+    const id = `ambiguous-${label}`;
+    const token = deferred<string>();
+    vi.mocked(loadSessionToken).mockReturnValueOnce(token.promise);
+    const pending = openNotificationResponse(tap(id, undefined, first));
+    vi.mocked(currentSessionGeneration).mockReturnValue(2);
+    const repeated = tap(id, undefined, next);
+    vi.mocked(Notifications.getLastNotificationResponse).mockReturnValue(repeated);
+    token.resolve("old-session");
+
+    await expect(pending).resolves.toBe(false);
+    await expect(openNotificationResponse(repeated)).resolves.toBe(false);
+    expect(loadSessionToken).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("leaves the last response in place when the tap cannot be opened or the session read fails", async () => {
     vi.mocked(loadSessionToken).mockResolvedValue("");
     await expect(openNotificationResponse(null)).resolves.toBe(false);
@@ -397,8 +458,10 @@ describe("opening a notification tap", () => {
   it("opens one shared-identifier delivery only once", async () => {
     vi.mocked(loadSessionToken).mockResolvedValue("token");
     const data = { botId: "bot-1", threadId: "thread-1", deliveryId: "delivery-once" };
-    await expect(openNotificationResponse(tap("thread-shared-once", data))).resolves.toBe(true);
-    await expect(openNotificationResponse(tap("thread-shared-once", data))).resolves.toBe(false);
+    await expect(openNotificationResponse(tap("thread-shared-once", data, 10))).resolves.toBe(true);
+    await expect(openNotificationResponse(tap("thread-shared-once", data, 11))).resolves.toBe(
+      false,
+    );
     expect(router.push).toHaveBeenCalledTimes(1);
   });
 });

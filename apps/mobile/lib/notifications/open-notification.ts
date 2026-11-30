@@ -59,7 +59,7 @@ function openNotificationThread(navigation: NotificationNavigation, target: Noti
 
 /** Expo's request identifier is the scheduled request. These pushes use the
  * thread id for that value, so a later delivery of the same thread shares it.
- * The payload delivery id is the occurrence. */
+ * Legacy pushes without a delivery id can still be distinguished by their Expo delivery date. */
 function occurrenceKey(response: Notifications.NotificationResponse): string | null {
   const identifier = response.notification.request.identifier;
   if (!identifier) return null;
@@ -69,13 +69,15 @@ function occurrenceKey(response: Notifications.NotificationResponse): string | n
       ? (data as Record<string, unknown>).deliveryId
       : undefined;
   const occurrence = typeof deliveryId === "string" ? deliveryId.trim() : "";
-  return occurrence ? `${identifier}\0${occurrence}` : identifier;
+  if (occurrence) return JSON.stringify([identifier, "deliveryId", occurrence]);
+  const { date } = response.notification;
+  if (Number.isFinite(date) && date > 0) return JSON.stringify([identifier, "date", date]);
+  return JSON.stringify([identifier]);
 }
 
-function clearNotificationResponseIfCurrent(response: Notifications.NotificationResponse): void {
+function clearNotificationResponseIfCurrent(key: string): void {
   const last = Notifications.getLastNotificationResponse();
-  const key = occurrenceKey(response);
-  if (last && key && key === occurrenceKey(last)) Notifications.clearLastNotificationResponse();
+  if (last && key === occurrenceKey(last)) Notifications.clearLastNotificationResponse();
 }
 
 export async function openNotificationResponse(
@@ -95,17 +97,17 @@ export async function openNotificationResponse(
     const token = await loadSessionToken().catch(() => undefined);
     if (generation !== currentSessionGeneration()) {
       // Consume this delivery so a second callback cannot open it in the replacement session.
-      clearNotificationResponseIfCurrent(response);
+      clearNotificationResponseIfCurrent(key);
       return false;
     }
     if (!token) {
       // Clear a signed-out tap before a later sign-in. A rejected read can retry.
-      if (token === "") clearNotificationResponseIfCurrent(response);
+      if (token === "") clearNotificationResponseIfCurrent(key);
       openedResponses.delete(key);
       return false;
     }
     openNotificationThread(navigation, target);
-    clearNotificationResponseIfCurrent(response);
+    clearNotificationResponseIfCurrent(key);
     return true;
   } catch {
     if (generation === currentSessionGeneration()) openedResponses.delete(key);
