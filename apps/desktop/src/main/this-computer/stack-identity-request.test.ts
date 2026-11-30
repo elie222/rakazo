@@ -11,8 +11,8 @@ import {
 } from "@rakazo/core/node/desktop-stack-identity";
 import type { ResolvedEndpoint } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STACK_TOKEN_FILE } from "./local-stack.js";
-import { stackAliasVerifier } from "./stack-identity-request.js";
+import { STACK_TOKEN_FILE, STACK_WEB_URL_FILE } from "./local-stack.js";
+import { stackAddressVerifier } from "./stack-identity-request.js";
 
 const TOKEN = "ab".repeat(32);
 const IMAGE = "v1.2.3";
@@ -22,7 +22,7 @@ function session(endpoints: ResolvedEndpoint[], proxy = "DIRECT") {
   return { resolveProxy: async () => proxy, resolveHost: async () => ({ endpoints }) };
 }
 
-describe("stackAliasVerifier", () => {
+describe("stackAddressVerifier", () => {
   let dir: string;
   let server: ReturnType<typeof createServer>;
   let port: number;
@@ -54,15 +54,31 @@ describe("stackAliasVerifier", () => {
   });
 
   it("verifies the managed listener without transmitting the stack token", async () => {
-    const verify = stackAliasVerifier(dir, () => session([{ address: IP, family: "ipv4" }]));
+    const verify = stackAddressVerifier(dir, () => session([{ address: IP, family: "ipv4" }]));
 
     expect(await verify(`http://localhost:${port}`, `http://${IP}:${port}`)).toBe(true);
     expect(received).toHaveBeenCalledOnce();
     expect(received.mock.calls[0]?.[0]).not.toHaveProperty("x-rakazo-desktop-stack-token");
   });
 
+  it("verifies the recorded exact managed address on relaunch", async () => {
+    const origin = `http://${IP}:${port}`;
+    await writeFile(path.join(dir, STACK_WEB_URL_FILE), origin);
+    const verify = stackAddressVerifier(dir, () => session([]));
+
+    expect(await verify(origin, origin)).toBe(true);
+  });
+
+  it("leaves an existing server at the default managed address alone without a saved origin", async () => {
+    const origin = `http://${IP}:${port}`;
+    const verify = stackAddressVerifier(dir, () => session([]));
+
+    expect(await verify(origin, origin)).toBe(false);
+    expect(received).not.toHaveBeenCalled();
+  });
+
   it("rejects a differently resolved address without sending it a probe", async () => {
-    const verify = stackAliasVerifier(dir, () => session([{ address: "::1", family: "ipv6" }]));
+    const verify = stackAddressVerifier(dir, () => session([{ address: "::1", family: "ipv6" }]));
 
     expect(await verify(`http://localhost:${port}`, `http://${IP}:${port}`)).toBe(false);
     expect(received).not.toHaveBeenCalled();
@@ -80,7 +96,7 @@ describe("stackAliasVerifier", () => {
       throw error;
     }
     try {
-      const verify = stackAliasVerifier(dir, () =>
+      const verify = stackAddressVerifier(dir, () =>
         session([
           { address: IP, family: "ipv4" },
           { address: "::1", family: "ipv6" },
@@ -95,7 +111,7 @@ describe("stackAliasVerifier", () => {
   });
 
   it("rejects a proxied alias even if a direct probe would pass", async () => {
-    const verify = stackAliasVerifier(dir, () =>
+    const verify = stackAddressVerifier(dir, () =>
       session([{ address: IP, family: "ipv4" }], "PROXY localhost:32123"),
     );
 
@@ -105,7 +121,7 @@ describe("stackAliasVerifier", () => {
 
   it("rejects a listener that answers without a valid proof", async () => {
     await writeFile(path.join(dir, STACK_TOKEN_FILE), "cd".repeat(32));
-    const verify = stackAliasVerifier(dir, () => session([{ address: IP, family: "ipv4" }]));
+    const verify = stackAddressVerifier(dir, () => session([{ address: IP, family: "ipv4" }]));
 
     expect(await verify(`http://localhost:${port}`, `http://${IP}:${port}`)).toBe(false);
   });

@@ -13,22 +13,29 @@ import type { Session } from "electron";
 import {
   desktopStackImageTag,
   isLoopbackAliasOfManagedStack,
+  managedLocalOpenUrl,
+  normalizeServerUrl,
   PROBE_RESPONSE_LIMIT_BYTES,
 } from "../setup/setup-config.js";
-import { readStackToken } from "./local-stack.js";
+import { readStackToken, readStackWebUrl } from "./local-stack.js";
 
 const PROBE_PATH = "/.well-known/rakazo-desktop-stack";
 
 type AliasSession = Pick<Session, "resolveHost" | "resolveProxy">;
 
-/** Verifies an alias through the managed origin's literal address without sending the token. */
-export function stackAliasVerifier(stackDir: string, sessionFor: (url: string) => AliasSession) {
+/** Verifies the managed address or its alias without sending the token. */
+export function stackAddressVerifier(stackDir: string, sessionFor: (url: string) => AliasSession) {
   return async (url: string, origin: string): Promise<boolean> => {
-    if (!isLoopbackAliasOfManagedStack(url, origin)) return false;
-    const target = new URL(url);
+    const targetOrigin = normalizeServerUrl(url);
+    if (targetOrigin === null) return false;
+    const exact = managedLocalOpenUrl(targetOrigin, origin);
+    if (exact === null && !isLoopbackAliasOfManagedStack(targetOrigin, origin)) return false;
+    const target = new URL(targetOrigin);
     const pinned = loopbackIpAddress(new URL(origin).hostname);
     if (pinned === null) return false;
     try {
+      // A default fallback origin alone is no reason to probe an existing server.
+      if (exact !== null && (await readStackWebUrl(stackDir, "")) !== exact) return false;
       const token = await readStackToken(stackDir);
       if (token === null) return false;
       const signal = AbortSignal.timeout(2_000);

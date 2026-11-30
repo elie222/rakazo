@@ -118,7 +118,7 @@ import {
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
 import { NativeStackController, prefetchForUpdate } from "./this-computer/native-stack.js";
-import { stackAliasVerifier } from "./this-computer/stack-identity-request.js";
+import { stackAddressVerifier } from "./this-computer/stack-identity-request.js";
 import {
   StackStopMenuAvailability,
   stopStackLeftBehind,
@@ -756,7 +756,7 @@ app.whenReady().then(async () => {
     run: runDocker,
     exists: existsSync,
     probe,
-    verifyAlias: stackAliasVerifier(userStackDir, sessionLoading),
+    verifyAlias: stackAddressVerifier(userStackDir, sessionLoading),
     randomHex,
     onState,
     // A confirmed reuse changes no phase; the menu must hear about it separately.
@@ -976,11 +976,10 @@ app.on("quit", (_event, exitCode) => {
 });
 app.on("before-quit", (event) => {
   desktop.quitting = true;
-  // A ready update, a stack stop a switch left behind, or the server processes this app
-  // runs itself settles before the app quits; it stays hidden meanwhile.
+  // A stop from a server switch must settle before the updater can take over the quit.
   const waiting =
-    desktop.desktopUpdater?.installBeforeQuit() ??
     leftBehindStopSettled() ??
+    desktop.desktopUpdater?.installBeforeQuit() ??
     (desktop.localStack instanceof NativeStackController
       ? desktop.localStack.stopBeforeQuit()
       : null);
