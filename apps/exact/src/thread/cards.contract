@@ -12,6 +12,8 @@ component AskCard
   props
     row: Row
     busy: bool
+    // Whether this host's own switch is drawn (iOS's), not the app's.
+    nativeSwitch: bool
     answer: action
   state typed = row.fields.map(f => f.value)
   // A card drawn before its question opened starts its fields when they arrive. A form holds at most
@@ -64,7 +66,7 @@ component AskCard
                 row align-items="center" gap=10 justify-content="space-between"
                   text f.label font="-exact-subheadline" color="card-foreground"
                   Switch(checked=(shown.at(i) == some("true")), label=f.label, enabled=(not busy),
-                    toggle=flip(i, shown.at(i) != some("true")), testId=`field-${row.id}-${f.key}`)
+                    native=nativeSwitch, toggle=flip(i), testId=`field-${row.id}-${f.key}`)
               else if f.kind == "choice"
                 column
                   FieldLabel(label=f.label)

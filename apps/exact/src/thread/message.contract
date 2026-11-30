@@ -27,6 +27,7 @@ component Message
     openFile: action
     // Whether files are shared rather than saved, whether one is on its way to this device, and which.
     shares: bool
+    nativeSwitch: bool
     filesBusy: bool
     fetchingFile: string
   view
@@ -66,7 +67,7 @@ component Message
             // A question card takes the width it would beside nothing, which its own 100% cannot say here.
             column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
               if row.kind == "ask" or row.kind == "form"
-                AskCard(row=row, busy=busy, answer=answer)
+                AskCard(row=row, busy=busy, nativeSwitch=nativeSwitch, answer=answer)
               else if row.kind == "steps"
                 StepsLine(row=row, open=open, toggle=toggle)
               else

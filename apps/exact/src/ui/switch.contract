@@ -1,19 +1,25 @@
-// An on/off switch drawn the web's way: an ink track when on. The platform's switch takes the
-// system accent on macOS, which leaves an ink design's track grey whether on or off.
+// An on/off switch. iOS draws its own, tinted ink. Elsewhere it is drawn the web's way: the
+// platform's switch takes the system accent on macOS, which leaves an ink design's track grey
+// whether on or off.
 component Switch
   props
     checked: bool
     label: string
     enabled: bool
+    native: bool
     toggle: action
     testId: string
   view
-    button role="switch" aria-checked=checked aria-label=label press=toggle disabled=(not enabled) appearance="none"
-      width=32 height=18 padding=2 box-sizing="border-box" border-radius="radius.full" flex-shrink=0 display="flex"
-      align-items="center" justify-content=(checked ? "flex-end" : "flex-start")
-      background-color=(checked ? "primary" : "input") opacity=(enabled ? 1 : 0.5) testId=testId
-      if checked
-        box width=14 height=14 border-radius="radius.full" background-color="primary-foreground"
-      else
-        // The off knob is light in both schemes, as the platform's is.
-        box width=14 height=14 border-radius="radius.full" color-scheme="light" background-color="background"
+    if native
+      input type="checkbox" switch checked=checked change=toggle disabled=(not enabled)
+        accent-color="primary" aria-label=label testId=testId
+    else
+      button role="switch" aria-checked=checked aria-label=label press=toggle(not checked) disabled=(not enabled)
+        appearance="none" width=32 height=18 padding=2 box-sizing="border-box" border-radius="radius.full" flex-shrink=0
+        display="flex" align-items="center" justify-content=(checked ? "flex-end" : "flex-start")
+        background-color=(checked ? "primary" : "input") opacity=(enabled ? 1 : 0.5) testId=testId
+        if checked
+          box width=14 height=14 border-radius="radius.full" background-color="primary-foreground"
+        else
+          // The off knob is light in both schemes, as the platform's is.
+          box width=14 height=14 border-radius="radius.full" color-scheme="light" background-color="background"
