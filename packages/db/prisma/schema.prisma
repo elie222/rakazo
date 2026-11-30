@@ -1302,6 +1302,8 @@ model Bot {
   thinkingLevel     String?
   disabledBuiltinTools String[] @default([])
   webhookSecretId   String?
+  /// A chat hub may wake the bot with a mention through POST /api/v1/bots/:id/wake (webhook key).
+  agentWakeEnabled  Boolean @default(false)
   teamChatAmbientEnabled Boolean @default(false)
   teamChatRules          String  @default("")
   crossSpaceCommunication Boolean @default(true)

@@ -1,0 +1,1 @@
+ALTER TABLE "bots" ADD COLUMN "agentWakeEnabled" BOOLEAN NOT NULL DEFAULT false;

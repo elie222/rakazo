@@ -100,6 +100,7 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    agentWakeEnabled?: boolean;
     voiceId?: string | null;
     modelProvider?: string | null;
     modelId?: string | null;
@@ -149,6 +150,8 @@ export function BotSettings({
   );
   const [dailyCheckIns, setDailyCheckIns] = useState(bot.dailyCheckIns ?? true);
   useEffect(() => setDailyCheckIns(bot.dailyCheckIns ?? true), [bot.dailyCheckIns]);
+  const [agentWakeEnabled, setAgentWakeEnabled] = useState(bot.agentWakeEnabled ?? false);
+  useEffect(() => setAgentWakeEnabled(bot.agentWakeEnabled ?? false), [bot.agentWakeEnabled]);
   const [fleetManagement, setFleetManagement] = useState(bot.fleetManagement);
   useEffect(() => setFleetManagement(bot.fleetManagement), [bot.fleetManagement]);
   // A setting this panel no longer offers still shows while the bot has it changed from the
@@ -239,6 +242,7 @@ export function BotSettings({
         fleetManagement?: boolean;
         crossSpaceCommunication?: boolean;
         dailyCheckIns?: boolean;
+        agentWakeEnabled?: boolean;
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
       },
@@ -302,6 +306,7 @@ export function BotSettings({
       fleetManagement?: boolean;
       crossSpaceCommunication?: boolean;
       dailyCheckIns?: boolean;
+      agentWakeEnabled?: boolean;
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
     },
@@ -316,6 +321,10 @@ export function BotSettings({
       }
       if (patchOverrides?.dailyCheckIns !== undefined) {
         await onSave({ dailyCheckIns: patchOverrides.dailyCheckIns });
+        return;
+      }
+      if (patchOverrides?.agentWakeEnabled !== undefined) {
+        await onSave({ agentWakeEnabled: patchOverrides.agentWakeEnabled });
         return;
       }
       if (patchOverrides?.fleetManagement !== undefined) {
@@ -423,6 +432,8 @@ export function BotSettings({
         setCrossSpaceCommunication(!patchOverrides.crossSpaceCommunication);
       if (patchOverrides?.dailyCheckIns !== undefined)
         setDailyCheckIns(!patchOverrides.dailyCheckIns);
+      if (patchOverrides?.agentWakeEnabled !== undefined)
+        setAgentWakeEnabled(!patchOverrides.agentWakeEnabled);
       if (patchOverrides?.fleetManagement !== undefined)
         setFleetManagement(!patchOverrides.fleetManagement);
       // A refused model, computer or voice change goes back to what the server still holds.
@@ -465,6 +476,7 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    agentWakeEnabled?: boolean;
     disabledBuiltinTools?: string[];
   }) {
     // Serialize full-object auto-saves so an older in-flight request cannot
@@ -706,6 +718,17 @@ export function BotSettings({
                   onVoiceIdChange={setVoiceId}
                 />
               ) : null}
+              {/* Lets a chat hub wake this bot with a mention (POST /api/v1/bots/:id/wake, webhook key). */}
+              <SwitchRow
+                id={`${ids}-agent-wake`}
+                label={<Trans>Agent wake from a chat hub</Trans>}
+                checked={agentWakeEnabled}
+                disabled={saving}
+                onChange={(checked) => {
+                  setAgentWakeEnabled(checked);
+                  void enqueueSave({ agentWakeEnabled: checked });
+                }}
+              />
               {changed.dailyCheckIns ? (
                 <SwitchRow
                   id={`${ids}-daily-check-ins`}

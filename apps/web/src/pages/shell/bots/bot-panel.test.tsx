@@ -318,7 +318,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Agent wake from a chat hub"]);
 });
 
 describe("BotSettings model choices", () => {
@@ -550,6 +550,17 @@ describe("BotSettings bot management saves", () => {
       exportButton.click();
     });
     expect(container.textContent).toContain("Could not reach the server");
+  });
+
+  it("saves only the agent wake toggle, off by default", async () => {
+    await render();
+    const toggle = container.querySelector<HTMLButtonElement>('button[id$="-agent-wake"]');
+    if (!toggle) throw new Error("Missing switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await act(async () => toggle.click());
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ agentWakeEnabled: true });
+    await act(async () => toggle.click());
+    expect(onSave).toHaveBeenLastCalledWith({ agentWakeEnabled: false });
   });
 
   it("saves only the bot management toggle, both ways", async () => {

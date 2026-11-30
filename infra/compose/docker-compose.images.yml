@@ -529,6 +529,9 @@ services:
       API_HOST: "0.0.0.0"
       API_PORT:
       BETTER_AUTH_SECRET:
+      # Agent wake from a chat hub (docs/agent-wake.md).
+      AGENT_WAKE_MAX_PER_HOUR:
+      AGENT_WAKE_CALLBACK_HOSTS:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://127.0.0.1:5173}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:5173}
       RAKAZO_EXTRA_AUTH_ORIGINS:

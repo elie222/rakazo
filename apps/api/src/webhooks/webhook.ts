@@ -3,6 +3,7 @@ import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
+import { mountAgentWakeRoutes } from "./agent-wake.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
@@ -126,4 +127,5 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
   });
 
   mountGithubWebhookRoute(app, deps, secretCache);
+  mountAgentWakeRoutes(app, deps);
 }
