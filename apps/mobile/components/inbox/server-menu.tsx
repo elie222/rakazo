@@ -13,6 +13,7 @@ import {
   SERVER_ACTION_PREFIX,
   serverMenuActions,
   serverMenuEntries,
+  serverMenuTarget,
 } from "../../lib/api/server-menu";
 import { currentSessionGeneration } from "../../lib/api/session";
 import { organizationSwitchActions, organizationSwitchEpoch } from "../../lib/spaces/organizations";
@@ -45,7 +46,7 @@ export function ServerTitleMenu({
       currentApiBase() === current &&
       currentSessionGeneration() === generation &&
       organizationSwitchEpoch() === organizationEpoch &&
-      savedServers().includes(target);
+      serverMenuTarget(target.apiBase, savedServers()) === target;
     busy.current = true;
     setSwitching(true);
     try {
@@ -89,7 +90,7 @@ export function ServerTitleMenu({
           return;
         }
         const apiBase = action.slice(SERVER_ACTION_PREFIX.length);
-        const target = savedServers().find((entry) => entry.apiBase === apiBase);
+        const target = serverMenuTarget(apiBase, savedServers());
         if (target && apiBase !== current) void switchTo(target);
       }}
     />

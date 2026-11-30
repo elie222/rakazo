@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { defaultApiBase } from "./endpoint";
+import { defaultApiBase, displaySavedServer } from "./endpoint";
 import type { SavedServer } from "./saved-servers";
-import { serverMenuActions, serverMenuEntries, showsServerTitle } from "./server-menu";
+import {
+  serverMenuActions,
+  serverMenuEntries,
+  serverMenuTarget,
+  showsServerTitle,
+} from "./server-menu";
 
 describe("server menu", () => {
   const saved: SavedServer[] = [
@@ -13,13 +18,14 @@ describe("server menu", () => {
     expect(serverMenuEntries("https://other.example.net", saved).map((s) => s.apiBase)).toEqual([
       "https://other.example.net",
       "https://rakazo.example.com",
+      defaultApiBase(),
     ]);
   });
 
   it("lists a current server that is not saved yet", () => {
     const entries = serverMenuEntries("https://new.example.org", saved, { "x-b": "2" });
     expect(entries[0]).toEqual({ apiBase: "https://new.example.org", headers: { "x-b": "2" } });
-    expect(entries).toHaveLength(3);
+    expect(entries).toHaveLength(4);
   });
 
   it("keeps the organization title for someone on the default server alone", () => {
@@ -40,8 +46,16 @@ describe("server menu", () => {
     expect(actions[0]?.subactions?.map((a) => [a.title, a.state])).toEqual([
       ["rakazo.example.com", "on"],
       ["other.example.net", "off"],
+      [displaySavedServer(defaultApiBase()), "off"],
     ]);
     expect(actions[1]?.subactions).toEqual(organizations);
     expect(actions[2]).toMatchObject({ id: "add-server", title: "Add server…" });
+  });
+
+  it("resolves the default server as a switch target without stored headers", () => {
+    expect(serverMenuTarget(defaultApiBase(), saved)).toEqual({
+      apiBase: defaultApiBase(),
+      headers: {},
+    });
   });
 });

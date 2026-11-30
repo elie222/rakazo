@@ -1,9 +1,17 @@
 import type { MenuAction } from "@expo/ui/community/menu";
-import { displaySavedServer, usesCustomApiBase } from "./endpoint";
+import { defaultApiBase, displaySavedServer, usesCustomApiBase } from "./endpoint";
 import type { SavedServer } from "./saved-servers";
 
 export const SERVER_ACTION_PREFIX = "server:";
 export const ADD_SERVER = "add-server";
+
+const defaultServer: SavedServer = { apiBase: defaultApiBase(), headers: {} };
+
+export function serverMenuTarget(apiBase: string, saved: readonly SavedServer[]) {
+  return apiBase === defaultServer.apiBase
+    ? defaultServer
+    : saved.find((entry) => entry.apiBase === apiBase);
+}
 
 export function serverMenuEntries(
   current: string,
@@ -13,7 +21,10 @@ export function serverMenuEntries(
   const known = saved.find((entry) => entry.apiBase === current);
   return [
     known ?? { apiBase: current, headers: currentHeaders },
-    ...saved.filter((entry) => entry.apiBase !== current),
+    ...saved.filter(
+      (entry) => entry.apiBase !== current && entry.apiBase !== defaultServer.apiBase,
+    ),
+    ...(current === defaultServer.apiBase ? [] : [defaultServer]),
   ];
 }
 
