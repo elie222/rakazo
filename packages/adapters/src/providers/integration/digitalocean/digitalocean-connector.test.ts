@@ -287,4 +287,12 @@ describe("DigitalOceanConnector", () => {
     await connector.revoke("conn-missing", context);
     expect(gateway.connections.map(({ status }) => status)).toEqual(["revoked", "revoked"]);
   });
+
+  it("marks a revoke that failed before deleting anything", async () => {
+    const { gateway, connector } = setup();
+    gateway.fetch.mockRejectedValueOnce(new Error("network down"));
+    await expect(connector.revoke("linear", context)).rejects.toMatchObject({
+      remoteRevokePreDelete: true,
+    });
+  });
 });

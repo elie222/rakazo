@@ -220,7 +220,16 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
   }
 
   async revoke(ref: string, context: AdapterContext): Promise<void> {
-    const connections = await this.connections(context);
+    let connections: GatewayConnection[];
+    try {
+      connections = await this.connections(context);
+    } catch (error) {
+      // Nothing was deleted yet, so callers can keep the local connection to retry.
+      if (error && typeof error === "object") {
+        (error as { remoteRevokePreDelete?: boolean }).remoteRevokePreDelete = true;
+      }
+      throw error;
+    }
     const targets = connections.filter(({ id, provider }) => id === ref || provider === ref);
     await Promise.all(targets.map(({ id }) => this.deleteConnection(id, context.signal)));
   }
