@@ -34,6 +34,13 @@ describe("EncryptedSecretStore", () => {
     expect(crypto.scrypt).toHaveBeenCalledTimes(3);
   });
 
+  it("redacts an sk- key but not a word that contains sk-", () => {
+    const store = new EncryptedSecretStore("test-only-encryption-key");
+    expect(store.redact("sk-abcdef123456 and ask-first-always")).toBe(
+      "[redacted] and ask-first-always",
+    );
+  });
+
   it("still authenticates the record a cached key opens", async () => {
     const store = new EncryptedSecretStore("test-only-encryption-key");
     const record = await store.put("value", context, { recordId: "record" });
