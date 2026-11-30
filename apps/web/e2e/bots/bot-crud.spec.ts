@@ -189,6 +189,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(backups).not.toBeChecked();
   await backups.click();
   await expect(backups).toBeChecked();
+  await expect(backups).toBeEnabled();
   await captureScreenshot(page, testInfo, "bot-settings-sections-advanced");
   await rpc(page, "scratchpad/create", {
     botId: deletedBotPath.split("/").at(-1),
