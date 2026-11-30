@@ -1027,6 +1027,18 @@ export function desktopWorkCommand(
   ].join("\n");
 }
 
+/**
+ * Side panel lab: print the display index already assigned to `screenId`, or nothing. Reads the
+ * assignment only: no lock, no slot, no setup, so a read never claims or starts a screen.
+ */
+export function existingDesktopIndexCommand(screenId: string) {
+  const slot = `${REGISTRY}/${browserKeyForScreen(screenId)}.slot`;
+  return [
+    `index=$(sed -n 1p ${shellQuote(slot)} 2>/dev/null || true)`,
+    `case "$index" in ''|*[!0-9]*) ;; *) printf 'RAKAZO_DESKTOP_INDEX=%s\\n' "$index" ;; esac`,
+  ].join("\n");
+}
+
 /** Allocate a live slot while keeping the durable profile keyed by bot identity. */
 export function managedDesktopCommand(
   screenId: string,

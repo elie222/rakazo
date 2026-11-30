@@ -87,6 +87,7 @@ import {
   computerScreenBoots,
   computerScreens,
   ensureManagedScreen,
+  existingManagedScreen,
   managedScreen,
   setInteractiveScreen,
   withComputerScreenLock,
@@ -531,6 +532,9 @@ app.post("/computers/:id/exec", async (c) => {
 // The bot's folder in the computer's home that files its page downloads, and PDFs its tabs show, are saved to.
 const downloadFolder = z.string().min(1).max(1024).optional();
 
+/** Side panel lab: what the tabs read answers when no screen or browser is up to read. */
+const NO_PAGE_BROWSER_TABS = { available: false, tabs: [], window: null, screen: null };
+
 app.post("/computers/:id/browser", async (c) => {
   const headers = identityHeaders(c);
   // Read eagerly so the Node HTTP adapter observes disconnects during screen setup too.
@@ -658,7 +662,10 @@ app.post("/computers/:id/browser", async (c) => {
       true,
       reuseRecent,
     );
-  const runHelper = ({ container, layout }: Awaited<ReturnType<typeof screen>>) =>
+  const runHelper = ({
+    container,
+    layout,
+  }: Pick<Awaited<ReturnType<typeof screen>>, "container" | "layout">) =>
     runContainerCommand(
       container,
       // Arguments go over stdin: origin-bound fills carry saved logins and cards, and argv is
@@ -688,16 +695,26 @@ app.post("/computers/:id/browser", async (c) => {
       },
     );
   try {
+    // Side panel lab: the tabs are read from a screen that is already up, never one set up for it.
+    if (body.command === "tabs") {
+      const existing = await existingManagedScreen(
+        c.req.param("id"),
+        headers.botId,
+        headers.spaceId,
+        headers.screenId,
+      );
+      if (!existing) return c.json({ ok: true, ...NO_PAGE_BROWSER_TABS });
+      const result = await runHelper(existing);
+      if (result.code !== 0 || Buffer.byteLength(result.stdout) > 512 * 1024) {
+        return c.json({ ok: true, ...NO_PAGE_BROWSER_TABS });
+      }
+      return c.json(JSON.parse(result.stdout));
+    }
     const reusable = await screen(true);
     let result = await runHelper(reusable);
     // A reused screen skipped setup, so a browser that has since exited gets it before one retry. A
     // purchase check presses nothing and never starts the browser again: no browser has nothing to buy.
-    if (
-      reusable.reused &&
-      body.command !== "purchase_check" &&
-      body.command !== "tabs" &&
-      pageBrowserNotReady(result)
-    )
+    if (reusable.reused && body.command !== "purchase_check" && pageBrowserNotReady(result))
       result = await runHelper(await screen(false));
     // Exit 2 is the page browser refusing the command before touching the page (an older
     // computer image does not know it). Pass its reply on, as LinuxDesktop does, so a caller

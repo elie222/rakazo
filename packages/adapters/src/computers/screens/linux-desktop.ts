@@ -26,6 +26,7 @@ import {
   desktopTerminalCommand,
   desktopUrl,
   desktopWorkCommand,
+  existingDesktopIndexCommand,
   managedDesktopCommand,
   releaseDesktopCommand,
   SCREEN_NOT_READY_EXIT,
@@ -165,6 +166,22 @@ export class LinuxDesktop {
     return { env, key, layout, token: match[2]! };
   }
 
+  /** The screen already assigned to this session, without claiming or setting one up. */
+  private async existing(computer: ComputerRef, context: AdapterContext) {
+    const env = await this.host.environment(computer, context);
+    const key = screenSessionKey(context);
+    const output = await this.run(computer, existingDesktopIndexCommand(key), context);
+    const match = output.match(/RAKAZO_DESKTOP_INDEX=(\d+)/);
+    if (!match) return undefined;
+    const ports = screenPorts(Number(match[1]), env);
+    const layout = {
+      ...ports,
+      viewPort: Number(ports.viewPort),
+      controlPort: Number(ports.controlPort),
+    };
+    return { env, key, layout };
+  }
+
   async connectScreen(
     computer: ComputerRef,
     request: ScreenRequest,
@@ -287,12 +304,23 @@ export class LinuxDesktop {
     context: AdapterContext,
   ): Promise<PageBrowserResult> {
     if (!this.host.runWithInput) throw new Error("This computer has no page browser.");
-    const { layout, env, key } = await this.ensure(computer, context);
+    // Side panel lab: the tabs are read from a screen that is already up, never one set up for it.
+    const screen =
+      request.command === "tabs"
+        ? await this.existing(computer, context)
+        : await this.ensure(computer, context);
+    if (!screen) {
+      // The helper's own answer when no browser runs.
+      const none = { ok: true, available: false, tabs: [], window: null, screen: null };
+      return none as PageBrowserResult;
+    }
+    const { layout, env, key } = screen;
     const result = await this.host.runWithInput(
       computer,
       desktopWorkCommand(
         key,
-        context.screenLeaseId,
+        // A tabs read changes nothing, so it needs no run's fence on the screen.
+        request.command === "tabs" ? undefined : context.screenLeaseId,
         layout.displayNumber - env.displayStart,
         [
           `DISPLAY=${layout.display}`,

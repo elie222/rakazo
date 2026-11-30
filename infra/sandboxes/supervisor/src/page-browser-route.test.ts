@@ -549,6 +549,47 @@ describe("screen setup reuse", () => {
     expect(commands()).toEqual(["helper"]);
   });
 
+  describe("side panel lab: the tabs read", () => {
+    const tabs = (id: string, screen: string) =>
+      supervisorApp.request(`/computers/${id}/browser`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${resolveSupervisorToken(process.env)}`,
+          "content-type": "application/json",
+          "x-rakazo-bot-id": "home",
+          "x-rakazo-space-id": "space",
+          "x-rakazo-screen-id": screen,
+          "x-rakazo-screen-lease-id": "panel:1",
+        },
+        body: JSON.stringify({ command: "tabs" }),
+      });
+
+    it("never sets a screen up: with none up, it answers no browser and runs nothing", async () => {
+      expect(await (await tabs("computer-tabs-none", "none")).json()).toEqual({
+        ok: true,
+        available: false,
+        tabs: [],
+        window: null,
+        screen: null,
+      });
+      expect(mock.exec).not.toHaveBeenCalled();
+    });
+
+    it("runs only the helper on a screen that is up, even once its setup is old", async () => {
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      await snapshot("computer-tabs-up", "up", "run:1");
+      clock.mockReturnValue(now + SCREEN_REUSE_MS * 10);
+      mock.exec.mockClear();
+      expect(await (await tabs("computer-tabs-up", "up")).json()).toMatchObject({ ok: true });
+      expect(commands()).toEqual(["helper"]);
+      // A run's next call still sees the old setup time: the read did not mark the screen used.
+      mock.exec.mockClear();
+      await snapshot("computer-tabs-up", "up", "run:1");
+      expect(commands().at(0)).toBe("setup");
+    });
+  });
+
   it("sets the screen up again once its last setup is 30 seconds old", async () => {
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);

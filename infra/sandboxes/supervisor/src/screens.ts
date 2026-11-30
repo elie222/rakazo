@@ -165,6 +165,26 @@ export async function managedScreen(
   });
 }
 
+/**
+ * Side panel lab: the screen already set up for this bot on the current boot, or undefined. It
+ * never sets one up, assigns or evicts a slot, runs the setup script, or marks the screen as
+ * used, so a panel reading its tabs every few seconds changes nothing on the computer.
+ */
+export async function existingManagedScreen(
+  id: string,
+  botId: string | undefined,
+  spaceId: string | undefined,
+  screenId: string | undefined,
+) {
+  const { container, info } = await managedContainer(id, botId, spaceId);
+  const startedAt = info.State?.StartedAt;
+  const assigned = computerScreens.get(id);
+  if (!assigned || !startedAt || computerScreenBoots.get(id) !== startedAt) return undefined;
+  const slot = assigned.get(screenId || botId || id);
+  if (!slot || slot.releasing) return undefined;
+  return { container, layout: screenPorts(slot.index) };
+}
+
 /** Skip the setup script for a screen set up moments ago on this boot; callers hold the screen lock. */
 async function recentManagedScreen(
   id: string,
