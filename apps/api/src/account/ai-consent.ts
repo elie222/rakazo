@@ -149,7 +149,8 @@ export async function aiConsentStatus(
   const add = (recipient: ReturnType<typeof aiRecipient>, optional = false) => {
     if (!recipient) return;
     // A recipient the request needs anywhere is needed, whatever else can also use it.
-    const required = !optional || recipients.get(recipient.key)?.optional === false;
+    const existing = recipients.get(recipient.key);
+    const required = !optional || (existing !== undefined && !existing.optional);
     recipients.set(recipient.key, {
       ...recipient,
       allowed: allowed.has(recipient.key),

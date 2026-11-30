@@ -1,6 +1,10 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { AiRecipient } from "@rakazo/contracts";
-import { AI_DISCLOSURE_VERSION, modelRoleConnectionId } from "@rakazo/contracts";
+import {
+  AI_DISCLOSURE_VERSION,
+  creditOfferingFromConnectionId,
+  modelRoleConnectionId,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { findModelCredential, findModelCredentialById } from "@rakazo/db";
 import { aiRecipient } from "./ai-consent.js";
@@ -9,7 +13,7 @@ import {
   selectedOrganizationModelConnection,
 } from "./model-roles.js";
 import { parseModelSecret } from "./model-secret.js";
-import { loadStoredModelSecret } from "./model-selection.js";
+import { findConnectedModelCredential } from "./model-selection.js";
 
 type Deps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
 type Scope = { userId: string; spaceId: string };
@@ -36,31 +40,36 @@ export async function modelAiRecipient(
   },
 ): Promise<Omit<AiRecipient, "allowed"> | null> {
   let baseUrl: string | undefined;
-  try {
-    if (model.id && model.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX)) {
-      const row = await selectedOrganizationModelConnection(
-        deps.prisma,
-        scope,
-        model.connectionId,
-        model.provider,
-        model.id,
-      );
-      if (!row) return null;
-      baseUrl = baseUrlOf(await deps.secretStore.load(row.ciphertext, row.secretId));
-    }
-    if (model.credential) {
-      const secret = await loadStoredModelSecret(
-        deps.prisma,
-        deps.secretStore,
-        scope.userId,
-        model.credential.secretId,
-      );
-      if (secret.status === "loaded") baseUrl = baseUrlOf(secret.plaintext);
-    }
-  } catch {
-    // Unreadable credentials still disclose by provider; the base URL is unknown.
+  if (model.id && model.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX)) {
+    const row = await selectedOrganizationModelConnection(
+      deps.prisma,
+      scope,
+      model.connectionId,
+      model.provider,
+      model.id,
+    );
+    if (!row) return null;
+    baseUrl = await readBaseUrl(() => deps.secretStore.load(row.ciphertext, row.secretId));
+  }
+  if (model.credential) {
+    const { secretId } = model.credential;
+    const secret = await deps.prisma.secret.findFirst({
+      where: { id: secretId, userId: scope.userId, spaceId: null },
+      select: { ciphertext: true },
+    });
+    if (secret)
+      baseUrl = await readBaseUrl(() => deps.secretStore.load(secret.ciphertext, secretId));
   }
   return aiRecipient({ provider: model.provider, baseUrl, use: "model" });
+}
+
+async function readBaseUrl(load: () => Promise<string>) {
+  try {
+    return baseUrlOf(await load());
+  } catch {
+    // Unreadable credentials still disclose by provider; the base URL is unknown.
+    return undefined;
+  }
 }
 
 /** The recipients this member declined in the Space; helpers and backups never use them. */
@@ -74,23 +83,45 @@ export async function declinedAiRecipientKeys(prisma: PrismaClient, scope: Scope
 
 /** Leaves out the models whose recipient this member declined in the Space. */
 export async function withoutDeclinedModels<
-  T extends { provider: string; modelId: string; credentialId?: string | null },
+  T extends {
+    provider: string;
+    modelId: string;
+    credentialId?: string | null;
+    creditOfferingId?: string | null;
+  },
 >(deps: Deps, scope: Scope, choices: T[]): Promise<T[]> {
   if (!choices.length) return choices;
   const declined = await declinedAiRecipientKeys(deps.prisma, scope);
   if (!declined.size) return choices;
   const kept = await Promise.all(
     choices.map(async (choice) => {
-      const credential = choice.credentialId
-        ? await findModelCredentialById(deps.prisma, scope, choice.credentialId)
-        : await findModelCredential(deps.prisma, scope, choice.provider, choice.modelId);
-      const recipient = await modelAiRecipient(deps, scope, {
-        provider: choice.provider,
-        id: choice.modelId,
-        credential,
-        connectionId: modelRoleConnectionId(choice),
-      });
-      return recipient && declined.has(recipient.key) ? null : choice;
+      const connectionId = modelRoleConnectionId(choice);
+      // The connection the consent check showed, and the one a run resolves, can differ.
+      const credentials = creditOfferingFromConnectionId(connectionId)
+        ? [null]
+        : [
+            choice.credentialId
+              ? await findModelCredentialById(deps.prisma, scope, choice.credentialId)
+              : await findModelCredential(deps.prisma, scope, choice.provider, choice.modelId),
+            await findConnectedModelCredential(
+              deps.prisma,
+              deps.secretStore,
+              scope,
+              choice.provider,
+              choice.modelId,
+              { credentialId: choice.credentialId },
+            ),
+          ];
+      for (const credential of credentials) {
+        const recipient = await modelAiRecipient(deps, scope, {
+          provider: choice.provider,
+          id: choice.modelId,
+          credential,
+          connectionId,
+        });
+        if (recipient && declined.has(recipient.key)) return null;
+      }
+      return choice;
     }),
   );
   return kept.filter((choice) => choice !== null);
