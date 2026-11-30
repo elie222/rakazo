@@ -92,6 +92,7 @@ const VENDORS = [
   // Connectors
   "composio",
   "pipedream",
+  "digitalocean",
   // Memory
   "supermemory",
   "honcho",

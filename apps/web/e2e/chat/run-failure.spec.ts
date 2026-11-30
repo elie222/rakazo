@@ -194,5 +194,40 @@ test("a retryable failure offers Try again on the original message", async ({ pa
   await retry.click();
   expect((await request).postDataJSON()).toMatchObject({ json: { runId: failedRunId } });
   await expect(page.getByTestId("composer-error")).toBeHidden();
-  await expect(page.getByText(prompt, { exact: true })).toHaveCount(1);
+  // The chat list previews the prompt too, so count only the messages in the thread.
+  await expect(page.getByTestId("message-user-bubble").filter({ hasText: prompt })).toHaveCount(1);
+});
+
+test("a model server Rakazo cannot reach says so, with what the check found", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `run-unreachable-${Date.now()}@rakazo.test`, "password12", "Run Unreachable");
+  await completeOnboarding(page);
+  // What the worker records when the user's own server never took the connection.
+  const runError = [
+    "Request timed out.: Connect Timeout Error (attempted address: 192.168.1.20:8000, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)",
+    "Checked again from inside Rakazo: no answer within 8 seconds.",
+  ].join("\n");
+  await page.route("**/rpc/threads/get", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      json?: { run?: { status: string; error: string | null; retryable?: boolean } };
+    };
+    const run = body.json?.run;
+    if (run?.status === "failed") {
+      run.error = runError;
+      run.retryable = true;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.getByPlaceholder(/^Message /).fill("fail this run");
+  await page.getByRole("button", { name: "Send" }).click();
+  const error = page.getByTestId("composer-error");
+  await expect(error).toContainText(
+    "Your model provider couldn't be reached. Check that it's running.",
+    { timeout: 30_000 },
+  );
+  await error.locator("summary").click();
+  await expect(error.locator("pre")).toHaveText(runError);
+  await captureScreenshot(page, testInfo, "model-server-unreachable-details");
 });
