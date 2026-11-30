@@ -54,6 +54,8 @@ type ComputerSidePanelProps = {
   /** The screen page takes the panel's keys and crops stills. */
   panelReady: boolean;
   pressKeys: (keys: ScreenKey[]) => boolean;
+  /** A fresh read: whether the bot's browser is the active window on the screen right now. */
+  browserActive: () => Promise<boolean>;
   capture: (region: ScreenRegion) => Promise<string | null>;
   onComment: (comment: ScreenComment) => void;
   onStart: () => void;
@@ -90,6 +92,7 @@ export function ComputerSidePanelBody({
   browser,
   panelReady,
   pressKeys,
+  browserActive,
   capture,
   onComment,
   onStart,
@@ -111,9 +114,13 @@ export function ComputerSidePanelBody({
     [screenFrameRef, onFrame],
   );
 
-  function go(url: string) {
+  // Typing an address presses Ctrl+L, the text and Enter into whatever window has the focus, so
+  // it is only offered while the browser is the active window, and checked again just before.
+  const addressable = canDrive && Boolean(front) && Boolean(browser?.window);
+  async function go(url: string) {
     const target = url.trim();
-    if (!target) return;
+    if (!target || !addressable) return;
+    if (!(await browserActive())) return;
     pressKeys([
       { key: "l", code: "KeyL", ctrl: true },
       { text: target },
@@ -163,7 +170,7 @@ export function ComputerSidePanelBody({
           className="min-w-0 flex-1"
           onSubmit={(event) => {
             event.preventDefault();
-            if (editingUrl !== null) go(editingUrl);
+            if (editingUrl !== null) void go(editingUrl);
           }}
         >
           <input
@@ -171,7 +178,7 @@ export function ComputerSidePanelBody({
             aria-label={t`Address`}
             title={front?.title || undefined}
             spellCheck={false}
-            readOnly={!canDrive || !front}
+            readOnly={!addressable}
             placeholder={front ? undefined : t`${bot.name}'s computer`}
             value={editingUrl ?? front?.url ?? ""}
             onChange={(event) => setEditingUrl(event.target.value)}

@@ -65,6 +65,14 @@ export function ComputerDock({
       browser={browser}
       panelReady={panelReady}
       pressKeys={pressKeys}
+      browserActive={async () => {
+        try {
+          const now = await rpc.computer.browserState({ botId: bot.id });
+          return now.available && now.window !== null;
+        } catch {
+          return false;
+        }
+      }}
       capture={capture}
       onComment={(comment: ScreenComment) => onComment(screenCommentFiles(comment))}
       onStart={() => void controls.openComputer(bot.id)}

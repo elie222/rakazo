@@ -76,6 +76,7 @@ function render(overrides: Partial<ComponentProps<typeof ComputerSidePanelBody>>
     browser,
     panelReady: true,
     pressKeys: vi.fn(() => true),
+    browserActive: vi.fn(async () => true),
     capture: vi.fn(async () => null),
     onComment: vi.fn(),
     onStart: vi.fn(),
@@ -119,6 +120,46 @@ describe("ComputerSidePanelBody", () => {
       { key: "ArrowRight", code: "ArrowRight", alt: true },
     ]);
     expect(props.pressKeys).toHaveBeenNthCalledWith(3, [{ key: "F5", code: "F5" }]);
+  });
+
+  describe("a typed address", () => {
+    const urlInput = () =>
+      container.querySelector<HTMLInputElement>('[data-testid="computer-side-panel-url"]')!;
+    async function type(value: string) {
+      const input = urlInput();
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+    }
+
+    it("goes there through the browser's address bar while the browser is the active window", async () => {
+      const props = render();
+      await type("example.org");
+      expect(props.browserActive).toHaveBeenCalled();
+      expect(props.pressKeys).toHaveBeenCalledWith([
+        { key: "l", code: "KeyL", ctrl: true },
+        { text: "example.org" },
+        { key: "Enter", code: "Enter" },
+      ]);
+    });
+
+    it("is refused when another window, such as a terminal, has the focus", async () => {
+      // The last read already says so: the field cannot be edited.
+      render({ browser: { ...browser, window: null } });
+      expect(urlInput().readOnly).toBe(true);
+      // The read is a couple of seconds old: a fresh check just before typing refuses too.
+      const props = render({ browserActive: vi.fn(async () => false) });
+      await type("example.org");
+      expect(props.browserActive).toHaveBeenCalled();
+      expect(props.pressKeys).not.toHaveBeenCalled();
+    });
   });
 
   it("only opens web addresses in a new tab", () => {
