@@ -1,11 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerProviderSettings as Settings } from "@rakazo/contracts";
 import { Button, Field, FieldLabel, Input, OptionSelect } from "@rakazo/ui-web";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@rakazo/ui-web/components/ui/collapsible";
 import { Unplug } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -135,7 +130,11 @@ export function ComputerProviderSettings({
         <fieldset className="contents" disabled={pending}>
           <Field>
             <FieldLabel htmlFor={selectId}>
-              <Trans>New computers run on</Trans>
+              {scope === "deployment" ? (
+                <Trans>Everyone's computers run on</Trans>
+              ) : (
+                <Trans>My computers run on</Trans>
+              )}
             </FieldLabel>
             <OptionSelect
               id={selectId}
@@ -247,14 +246,7 @@ export function ComputerProviderSettings({
       </form>
       {scope === "deployment" &&
       settings.providers.some((provider) => provider.capabilities.perAccount) ? (
-        <Collapsible className="mt-4">
-          <CollapsibleTrigger className="text-body-sm text-muted-foreground">
-            <Trans>My computers</Trans>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <ComputerProviderSettings scope="account" />
-          </CollapsibleContent>
-        </Collapsible>
+        <ComputerProviderSettings scope="account" />
       ) : null}
     </>
   );
