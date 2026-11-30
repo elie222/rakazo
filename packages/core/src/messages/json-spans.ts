@@ -1,6 +1,5 @@
 import { REDACTED_MARKER } from "./events.js";
 
-const MAX_JSON_SPAN_DEPTH = 256;
 const MAX_GAP_PROBES = 8;
 
 export type JsonStringNode = { kind: "string"; start: number; end: number };
@@ -19,6 +18,11 @@ export function isJsonWhitespace(ch: string | undefined): boolean {
   return ch === " " || ch === "\t" || ch === "\r" || ch === "\n";
 }
 
+/**
+ * The values of the JSON document that is the whole of `raw`, as JSON reads it: where each value
+ * begins and ends, and what it holds. Nothing unless `raw` is one whole value. A document is read
+ * as deep as it is long: the containers still open wait on a stack, not on the call stack.
+ */
 export function parseJsonSpans(
   raw: string,
 ): { root: JsonNode; nodesByStart: Map<number, JsonNode> } | undefined {
@@ -94,68 +98,78 @@ export function parseJsonSpans(
     }
     return record({ kind: "primitive", start, end: pos });
   };
-  const parseValue = (depth: number): JsonNode | undefined => {
-    if (depth > MAX_JSON_SPAN_DEPTH) return undefined;
+  type Container = Extract<JsonNode, { kind: "object" | "array" }>;
+  /** An object or array still being read, and for an object the key of the member being read. */
+  type Open = { node: Container; key: JsonStringNode | undefined };
+  // The containers still open, the innermost last. They are kept here, not on the call stack, so
+  // a document is read as deep as it is long.
+  const open: Open[] = [];
+  // The value just read whole, which the container around it takes: a string or another literal,
+  // or a container that has just closed.
+  let value: JsonNode | undefined;
+  for (;;) {
+    if (!value) {
+      // A container is only opened here. It is a value once it closes.
+      skipWs();
+      if (pos >= raw.length) return undefined;
+      const start = pos;
+      const ch = raw[pos];
+      if (ch === '"') {
+        const string = parseString();
+        if (!string) return undefined;
+        value = string;
+      } else if (ch === "{" || ch === "[") {
+        pos += 1;
+        open.push({
+          node:
+            ch === "{"
+              ? record({ kind: "object", start, end: start, entries: [] })
+              : record({ kind: "array", start, end: start, items: [] }),
+          key: undefined,
+        });
+      } else {
+        const primitive = parsePrimitive();
+        if (!primitive) return undefined;
+        value = primitive;
+      }
+    }
+    if (value) {
+      const around = open.at(-1);
+      if (!around) {
+        skipWs();
+        return pos === raw.length ? { root: value, nodesByStart } : undefined;
+      }
+      if (around.node.kind === "object") around.node.entries.push({ key: around.key!, value });
+      else around.node.items.push(value);
+      value = undefined;
+    }
+    // The innermost container still open closes, which makes it the value just read, or it takes
+    // its next member.
+    const innermost = open.at(-1)!;
+    const node = innermost.node;
     skipWs();
-    if (pos >= raw.length) return undefined;
-    const ch = raw[pos];
-    if (ch === '"') return parseString();
-    if (ch === "{") {
-      const start = pos;
+    if (raw[pos] === (node.kind === "object" ? "}" : "]")) {
+      pos += 1;
+      node.end = pos;
+      value = node;
+      open.pop();
+      continue;
+    }
+    const members = node.kind === "object" ? node.entries.length : node.items.length;
+    if (members > 0) {
+      if (raw[pos] !== ",") return undefined;
       pos += 1;
       skipWs();
-      const entries: Array<{ key: JsonStringNode; value: JsonNode }> = [];
-      if (raw[pos] === "}") {
-        pos += 1;
-        return record({ kind: "object", start, end: pos, entries });
-      }
-      while (true) {
-        skipWs();
-        const key = parseString();
-        if (!key) return undefined;
-        skipWs();
-        if (raw[pos] !== ":") return undefined;
-        pos += 1;
-        const value = parseValue(depth + 1);
-        if (!value) return undefined;
-        entries.push({ key, value });
-        skipWs();
-        if (raw[pos] === "}") {
-          pos += 1;
-          return record({ kind: "object", start, end: pos, entries });
-        }
-        if (raw[pos] !== ",") return undefined;
-        pos += 1;
-      }
     }
-    if (ch === "[") {
-      const start = pos;
-      pos += 1;
+    if (node.kind === "object") {
+      const key = parseString();
+      if (!key) return undefined;
       skipWs();
-      const items: JsonNode[] = [];
-      if (raw[pos] === "]") {
-        pos += 1;
-        return record({ kind: "array", start, end: pos, items });
-      }
-      while (true) {
-        const item = parseValue(depth + 1);
-        if (!item) return undefined;
-        items.push(item);
-        skipWs();
-        if (raw[pos] === "]") {
-          pos += 1;
-          return record({ kind: "array", start, end: pos, items });
-        }
-        if (raw[pos] !== ",") return undefined;
-        pos += 1;
-      }
+      if (raw[pos] !== ":") return undefined;
+      pos += 1;
+      innermost.key = key;
     }
-    return parsePrimitive();
-  };
-  const root = parseValue(0);
-  if (!root) return undefined;
-  skipWs();
-  return pos === raw.length ? { root, nodesByStart } : undefined;
+  }
 }
 
 export function hasExactSortedRange(

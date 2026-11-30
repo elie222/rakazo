@@ -1126,6 +1126,40 @@ describe("tool step history", () => {
     ]);
   });
 
+  it("reads a document nested past any depth by its structure, so a whole hidden value keeps its quotes", () => {
+    // A document is read as one document however deep it is. Read as cut text instead, the
+    // marker for a whole object or array stood bare, where the document quotes it.
+    const depth = 1_000;
+    const nested = (inner: string) => `${`{"a":`.repeat(depth)}${inner}${"}".repeat(depth)}`;
+    expect(
+      redactJsonText(
+        nested('{"value":{"mode":"opaque-123"},"next":"ok"}'),
+        secretRedactor(['{"mode":"opaque-123"}']),
+      ),
+    ).toBe(nested('{"value":"[redacted]","next":"ok"}'));
+    // Every other value hides where it sits, as in a shallow document.
+    expect(
+      redactJsonText(
+        nested('{"pin":731428,"s":"note opaque-123 here"}'),
+        secretRedactor(["731428", "opaque-123"]),
+      ),
+    ).toBe(nested('{"pin":"[redacted]","s":"note [redacted] here"}'));
+    // Far deeper still: reading spends no call stack frame per level, only time that grows with
+    // the text.
+    const far = 100_000;
+    const pin = secretRedactor(["731428"]);
+    const deepArrays = `${"[".repeat(far)}731428${"]".repeat(far)}`;
+    const deepObjects = `${`{"a":`.repeat(far)}731428${"}".repeat(far)}`;
+    expectLinearTime(() => {
+      expect(redactJsonText(deepArrays, pin)).toBe(
+        `${"[".repeat(far)}"[redacted]"${"]".repeat(far)}`,
+      );
+      expect(redactJsonText(deepObjects, pin)).toBe(
+        `${`{"a":`.repeat(far)}"[redacted]"${"}".repeat(far)}`,
+      );
+    });
+  });
+
   it("redacts escaped and unicode-escaped raw secrets inside valid and truncated JSON strings", () => {
     const segments = blocksToAgentHistorySegments(
       [

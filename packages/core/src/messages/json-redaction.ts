@@ -281,7 +281,13 @@ function redactValidJsonDocument(
   const leafSpans: Array<readonly [number, number]> = [];
   const rawMatches = options.rawMatches;
 
-  const visit = (node: JsonNode, isRoot: boolean): void => {
+  // The nodes still to visit, the next one last, so each is reached as it stands in the text. A
+  // container's members wait here, not on the call stack, so a document is redacted as deep as
+  // it is long.
+  const pending: JsonNode[] = [parsed.root];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    const isRoot = node === parsed.root;
     if (
       rawMatches &&
       rawMatches.length > 0 &&
@@ -296,18 +302,14 @@ function redactValidJsonDocument(
             ? REDACTED_MARKER
             : JSON.stringify(REDACTED_MARKER),
       });
-      return;
+      continue;
     }
-    if (node.kind === "array") {
-      for (const item of node.items) visit(item, false);
-      return;
-    }
-    if (node.kind === "object") {
-      for (const entry of node.entries) {
-        visit(entry.key, false);
-        visit(entry.value, false);
-      }
-      return;
+    if (node.kind === "array" || node.kind === "object") {
+      // An object's keys are values too. Members go on last first, so the first is visited first.
+      const members: JsonNode[] =
+        node.kind === "array" ? node.items : node.entries.flatMap(({ key, value }) => [key, value]);
+      for (let index = members.length - 1; index >= 0; index -= 1) pending.push(members[index]!);
+      continue;
     }
     leafSpans.push([node.start, node.end]);
     const token = raw.slice(node.start, node.end);
@@ -338,7 +340,7 @@ function redactValidJsonDocument(
           replacements.push({ start: node.start, end: node.end, text: candidate });
         }
       }
-      return;
+      continue;
     }
     const next = options.redactPrimitive(token);
     if (next !== token) {
@@ -348,9 +350,7 @@ function redactValidJsonDocument(
         text: isRoot && !options.quoteRootPrimitive ? next : JSON.stringify(next),
       });
     }
-  };
-
-  visit(parsed.root, true);
+  }
 
   // If a raw registered secret crosses a JSON node boundary (neither an exact node match nor
   // contained within a single leaf token), fall back so it cannot survive unredacted.
