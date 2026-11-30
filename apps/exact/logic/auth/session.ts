@@ -1,4 +1,8 @@
-import type { AuthCapabilities } from "@rakazo/contracts";
+import type {
+  AuthCapabilities,
+  SignupAttribution,
+  SIGNUP_SURFACE_HEADER as SignupSurfaceHeader,
+} from "@rakazo/contracts";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
 import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
@@ -81,8 +85,11 @@ async function startSession(
   return true;
 }
 
+// Exact bundles only types from @rakazo/contracts; typing the literal against it keeps them in step.
+const SIGNUP_SURFACE_HEADER: typeof SignupSurfaceHeader = "x-rakazo-signup-surface";
+
 /** The sign-up surface the server records, as web and mobile send it. */
-function signupSurface(platform: string): "web" | "desktop" | "ios" | "android" {
+function signupSurface(platform: string): NonNullable<SignupAttribution["surface"]> {
   if (platform === "macos") return "desktop";
   if (platform === "ios" || platform === "android") return platform;
   return "web";
@@ -200,7 +207,7 @@ export const sessionSources: Pick<
           password,
           name: name.trim() || address.split("@")[0] || "User",
         },
-        { "x-rakazo-signup-surface": signupSurface(platform) },
+        { [SIGNUP_SURFACE_HEADER]: signupSurface(platform) },
       );
     }),
 
