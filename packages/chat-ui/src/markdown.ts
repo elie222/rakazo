@@ -10,7 +10,6 @@ import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } f
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { chatMathSyntax } from "./markdown-math";
 
 export type ChatMarkdownProps = {
   children: string;
@@ -57,7 +56,9 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const mentionParser = unified().use(remarkParse).use(remarkGfm).use(chatMathSyntax);
+const mentionParser = unified().use(remarkParse).use(remarkGfm);
+
+type MentionParser = Pick<typeof mentionParser, "parse">;
 
 type MentionTrees = Map<string, ReturnType<typeof mentionParser.parse> | null>;
 
@@ -65,11 +66,12 @@ function rewriteProse(
   text: string,
   rewrite: (part: string) => string,
   trees: MentionTrees,
+  parser: MentionParser,
   skipLinks = false,
 ) {
   if (trees.get(text) === null) return text;
   try {
-    const tree = trees.get(text) ?? mentionParser.parse(text);
+    const tree = trees.get(text) ?? parser.parse(text);
     trees.set(text, tree);
     let result = "";
     let offset = 0;
@@ -115,6 +117,7 @@ function linkFirstName(
   name: string,
   link: string,
   trees: MentionTrees,
+  parser: MentionParser,
 ): string | undefined {
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, "u");
   if (!pattern.test(text)) return undefined;
@@ -129,6 +132,7 @@ function linkFirstName(
       });
     },
     trees,
+    parser,
     true,
   );
   return placed ? result : undefined;
@@ -141,11 +145,12 @@ function linkFirstName(
 export function withMentions(
   texts: readonly string[],
   mentions: readonly { id: string; name: string }[],
+  parser: MentionParser = mentionParser,
 ): string[] {
   const trees: MentionTrees = new Map();
   // Only links placed here draw as mentions; ones already in the text keep just their name.
   const result = texts.map((text) =>
-    rewriteProse(text, (part) => part.replace(MODEL_MENTION_LINK, "$1"), trees),
+    rewriteProse(text, (part) => part.replace(MODEL_MENTION_LINK, "$1"), trees, parser),
   );
   if (result.length === 0) return result;
   for (const mention of mentions) {
@@ -153,7 +158,7 @@ export function withMentions(
     if (!name) continue;
     const link = `[${name.replace(/[\\[\]*_`<>]/g, "\\$&")}](${MENTION_URL_PREFIX}${encodeURIComponent(mention.id)})`;
     const placed = result.some((text, index) => {
-      const linked = linkFirstName(text, name, link, trees);
+      const linked = linkFirstName(text, name, link, trees, parser);
       if (linked !== undefined) result[index] = linked;
       return linked !== undefined;
     });
@@ -173,6 +178,7 @@ export function withMentions(
 export function withBlockMentions(
   blocks: readonly MessageBlock[],
   mentions: readonly { id: string; name: string }[],
+  parser?: MentionParser,
 ): MessageBlock[] {
   const prose = blocks.flatMap((block, index) =>
     block.kind === "text" || (block.kind === "progress" && !block.activity) ? [index] : [],
@@ -180,6 +186,7 @@ export function withBlockMentions(
   const texts = withMentions(
     prose.map((index) => (blocks[index] as { text: string }).text),
     mentions,
+    parser,
   );
   return blocks.map((block, index) => {
     const prosePosition = prose.indexOf(index);

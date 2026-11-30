@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { ChatMarkdown } from "./markdown.web";
+import { ChatMarkdown, withBlockMentions } from "./markdown.web";
 
 async function withMarkdown(
   run: (options: {
@@ -34,6 +34,7 @@ it.each([
   [String.raw`$$\frac{1}{2}$$`, "block"],
   ["$$\n\\frac{1}{2}\n$$", "block"],
   [String.raw`\[\frac{1}{2}\]`, "block"],
+  [String.raw`\[a\ \]`, "block"],
 ])("typesets %s as %s math", async (source, display) => {
   await withMarkdown(async ({ container, render }) => {
     await render(source);
@@ -87,4 +88,20 @@ it("shows the source of unsupported TeX alongside valid equations", async () => 
     await vi.waitFor(() => expect(container.querySelectorAll("math")).toHaveLength(1));
     expect(container.textContent).toContain(String.raw`$\unknowncommand{a}$`);
   });
+});
+
+it("keeps math source intact and links a bot name in prose", () => {
+  const equations = String.raw`Use $x$ or \(x\), then compare $$x^2$$.`;
+  const bot = { id: "bot-x", name: "x" };
+  expect(withBlockMentions([{ kind: "text", text: `${equations} Ask x.` }], [bot])).toEqual([
+    { kind: "text", text: `${equations} Ask [x](rakazo-mention:bot-x).` },
+  ]);
+});
+
+it("leaves a display math fence on its own line when adding a mention", () => {
+  const equation = "$$\nx^2\n$$";
+  const bot = { id: "bot-x", name: "x" };
+  expect(withBlockMentions([{ kind: "text", text: equation }], [bot])).toEqual([
+    { kind: "text", text: `[x](rakazo-mention:bot-x#added)\n\n${equation}` },
+  ]);
 });

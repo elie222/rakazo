@@ -54,6 +54,7 @@ import {
   RemoteImagesContext,
   remoteImageRenders,
   remoteMarkdownImage,
+  withBlockMentions as rewriteBlockMentions,
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
@@ -686,9 +687,7 @@ const components: Components = {
     const display = node?.properties["data-math"];
     const source = node?.properties["data-math-source"];
     if ((display === "inline" || display === "block") && typeof source === "string") {
-      return (
-        <MarkdownMath tex={codeText(node).trim()} source={source} display={display === "block"} />
-      );
+      return <MarkdownMath tex={codeText(node)} source={source} display={display === "block"} />;
     }
     return <span {...props}>{children}</span>;
   },
@@ -758,6 +757,14 @@ export function LinkifiedText({
 
 const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
 const blockParser = unified().use(remarkParse).use(remarkPlugins);
+
+export function withBlockMentions(
+  blocks: Parameters<typeof rewriteBlockMentions>[0],
+  mentions: Parameters<typeof rewriteBlockMentions>[1],
+) {
+  return rewriteBlockMentions(blocks, mentions, blockParser);
+}
+
 const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath];
 
 // MarkdownImage decides what an image source may do, so it receives the source as written.
@@ -924,7 +931,6 @@ export {
   LinkFaviconsContext,
   RemoteImagesContext,
   useLinkFavicon,
-  withBlockMentions,
 } from "./markdown";
 export type { MarkdownCopy } from "./markdown-copy";
 export { defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown-copy";
