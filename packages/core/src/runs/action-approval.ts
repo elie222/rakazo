@@ -569,7 +569,6 @@ function ruleMatches(
     case "site":
       return site === value;
     case "tool":
-      // A rule saved for a tool an earlier release shipped still matches its replacement.
       return canonicalBuiltinToolName(toolName.toLowerCase()) === canonicalBuiltinToolName(value);
     case "connector":
       return connectorKind.toLowerCase() === value;
