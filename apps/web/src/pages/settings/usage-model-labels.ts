@@ -7,19 +7,10 @@ type CatalogName = Pick<ModelCatalogEntry, "provider" | "id" | "label" | "provid
 export const usageModelKey = ({ provider, model }: ModelIdentity) =>
   JSON.stringify([provider, model]);
 
-const GATEWAY_MODEL_PREFIX = /^(?:bedrock|vertex|azure|openai|anthropic|google)\//;
-const REGIONAL_MODEL_PREFIX = /^(?:global|us|eu|ap|au|in|jp|ca|sa)\./;
-const BEDROCK_VENDOR_PREFIX =
-  /^(?:anthropic|amazon|meta|mistral|cohere|deepseek|openai|ai21|stability|writer|twelvelabs|qwen)\./;
-
 function normalizedModelSlug(id: string): string {
-  return id
-    .trim()
-    .toLowerCase()
-    .replace(GATEWAY_MODEL_PREFIX, "")
-    .replace(REGIONAL_MODEL_PREFIX, "")
-    .replace(BEDROCK_VENDOR_PREFIX, "")
-    .replace(/(?:-v\d+)?(?::\d+)?$/, "");
+  const lastPath = id.trim().toLowerCase().split("/").at(-1) ?? "";
+  const lastSegment = lastPath.split(/(?<!\d)\.(?!\d)/).at(-1) ?? "";
+  return lastSegment.replace(/(?:-v\d+)?(?::\d+)?$/, "");
 }
 
 function recordUniqueSlug(map: Map<string, CatalogName | null>, key: string, entry: CatalogName) {

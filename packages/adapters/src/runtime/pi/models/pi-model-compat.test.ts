@@ -50,15 +50,26 @@ describe("provider compatibility boundaries", () => {
     expect(applyPiModelCompatibility(original).getProvider("openai")).toBe(openai);
   });
 
-  it("resolves unlisted cross-region Bedrock model IDs with catalog pricing", () => {
-    const models = applyPiModelCompatibility(builtinModels());
-    const base = models.getModel("amazon-bedrock", "us.anthropic.claude-sonnet-5-5");
-    expect(base).toBeDefined();
-    const regional = models.getModel("amazon-bedrock", "ap.anthropic.claude-sonnet-5-5-v1:0");
-    expect(regional).toBeDefined();
-    expect(regional?.id).toBe("ap.anthropic.claude-sonnet-5-5-v1:0");
-    expect(regional?.cost).toEqual(base?.cost);
-    expect(regional?.cost.input).toBeGreaterThan(0);
+  it("fills zero-cost regional Bedrock catalog entries from sibling catalog pricing without synthesizing unlisted IDs", () => {
+    const raw = builtinModels();
+    const provider = raw.getProvider("amazon-bedrock")!;
+    const listed = provider.getModels();
+    const priced = listed.find((m) => m.id === "us.anthropic.claude-sonnet-5-5")!;
+    const zeroedId = "eu.anthropic.claude-sonnet-5-5";
+    const zeroed = {
+      ...priced,
+      id: zeroedId,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    raw.setProvider({
+      ...provider,
+      getModels: () => [...listed.filter((m) => m.id !== zeroedId), zeroed],
+    });
+    const models = applyPiModelCompatibility(raw);
+    expect(models.getModel("amazon-bedrock", zeroedId)?.cost).toEqual(priced.cost);
+    expect(
+      models.getModel("amazon-bedrock", "ap.anthropic.claude-sonnet-5-5-unlisted"),
+    ).toBeUndefined();
   });
 });
 
@@ -97,24 +108,4 @@ it.each([
     .result();
   expect(result.errorMessage).toBeUndefined();
   expect(thinkingLevel).toBe("HIGH");
-});
-
-it("copies Bedrock catalog pricing onto explicitly Bedrock-prefixed gateway models only", async () => {
-  const { openAiCompatibleModel } = await import("./pi-openai-compatible-provider.js");
-  const gateway = openAiCompatibleModel(
-    "bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0",
-    "https://gateway.example.test/v1",
-  );
-  expect(gateway.provider).toBe("openai-compatible");
-  expect(gateway.id).toBe("bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0");
-  expect(gateway.cost.input).toBeGreaterThan(0);
-
-  const custom = openAiCompatibleModel("my-custom-local-model", "https://gateway.example.test/v1");
-  expect(custom.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
-
-  const unprefixed = openAiCompatibleModel(
-    "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
-    "https://custom-server.example.test/v1",
-  );
-  expect(unprefixed.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 });

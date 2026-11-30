@@ -24,7 +24,6 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
     models.setProvider({ ...provider, getModels: () => sendable });
   }
   const provider = models.getProvider?.("amazon-bedrock");
-  const bedrockModelsByBase = new Map<string, Model<Api>>();
   if (provider) {
     const guardedId = "in.anthropic.claude-haiku-4-5-20251001-v1:0";
     const providerCostByVendorSlug = new Map<string, Model<Api>["cost"]>();
@@ -54,13 +53,6 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
         bedrockCostByBase.get(base) ?? vendorCostForBedrockBase(base, providerCostByVendorSlug);
       return fallbackCost ? { ...withGuard, cost: fallbackCost } : withGuard;
     });
-    for (const model of guardedModels) {
-      const base = bedrockBaseModelId(model.id);
-      const existing = bedrockModelsByBase.get(base);
-      if (!existing || (!hasPositiveCost(existing.cost) && hasPositiveCost(model.cost))) {
-        bedrockModelsByBase.set(base, model);
-      }
-    }
     models.setProvider({ ...provider, getModels: () => guardedModels });
   }
   // Only OpenAI's own endpoints, and OpenRouter (which translates per model), accept the
@@ -78,25 +70,7 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
     models.setProvider({ ...compatible, getModels: () => systemModels });
   }
   const getModel = models.getModel.bind(models);
-  models.getModel = (providerId, id) => {
-    const canonical = canonicalPiProviderId(providerId);
-    const exact = getModel(canonical, id);
-    if (exact) return exact;
-    if (canonical === "amazon-bedrock" && id) {
-      const sibling = bedrockModelsByBase.get(bedrockBaseModelId(id));
-      if (sibling) {
-        return {
-          ...sibling,
-          id,
-          compat:
-            id === "in.anthropic.claude-haiku-4-5-20251001-v1:0"
-              ? { ...sibling.compat, supportsStrictMode: false }
-              : sibling.compat,
-        };
-      }
-    }
-    return undefined;
-  };
+  models.getModel = (providerId, id) => getModel(canonicalPiProviderId(providerId), id);
   const getProvider = models.getProvider?.bind(models);
   if (getProvider)
     models.getProvider = (providerId) => getProvider(canonicalPiProviderId(providerId));
