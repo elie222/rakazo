@@ -110,7 +110,11 @@ export function composioAccountTools(
       }
       const ref = accountRef(account);
       if (!ref && !(await isNoAuth(account.externalId))) {
-        yield { type: "error", message: "The selected account needs to be reconnected." };
+        yield {
+          type: "error",
+          message: "The selected account needs to be reconnected.",
+          reconnect: account.externalId.toLowerCase(),
+        };
         return;
       }
       const { session, connectedAccounts } = await sessionFor(
@@ -118,7 +122,11 @@ export function composioAccountTools(
         account,
       );
       if (!session || (ref && !Object.values(connectedAccounts).some((ids) => ids.includes(ref)))) {
-        yield { type: "error", message: "The selected account needs to be reconnected." };
+        yield {
+          type: "error",
+          message: "The selected account needs to be reconnected.",
+          reconnect: account.externalId.toLowerCase(),
+        };
         return;
       }
       const result = await session.execute(route.toolName, call.args);

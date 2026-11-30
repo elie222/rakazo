@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import {
   appToolApprovalKey,
@@ -33,15 +34,24 @@ const FAKE_CONFIG = {
 
 const TEST_NETWORK = { resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] };
 
-/** Serve the token endpoint plus one MCP server per app slug, keyed on `x-pd-app-slug`. */
+/**
+ * Serve the token endpoint, the account list, and one MCP server per app slug, keyed on
+ * `x-pd-app-slug`. `call` makes a tool call fail by throwing or by returning an error result.
+ */
 function pipedreamMcpFetch(
   toolsByApp: Record<string, string[]>,
   calls: Array<{ app: string | null; name: string; args: unknown }> = [],
+  options: { accounts?: unknown[]; call?: "throw" | "isError" } = {},
 ) {
   return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
     if (new URL(request.url).pathname === "/v1/oauth/token") {
       return Response.json({ access_token: "fake-access-token", expires_in: 3_600 });
+    }
+    if (new URL(request.url).pathname.endsWith("/accounts")) {
+      return options.accounts
+        ? Response.json({ data: options.accounts })
+        : new Response(null, { status: 503 });
     }
     const app = request.headers.get("x-pd-app-slug");
     const message = JSON.parse(await request.text()) as {
@@ -79,10 +89,14 @@ function pipedreamMcpFetch(
     }
     if (message.method === "tools/call") {
       calls.push({ app, name: message.params?.name ?? "", args: message.params?.arguments });
+      if (options.call === "throw") return new Response("unavailable", { status: 500 });
       return Response.json({
         jsonrpc: "2.0",
         id: message.id,
-        result: { content: [{ type: "text", text: "ok" }] },
+        result: {
+          content: [{ type: "text", text: options.call === "isError" ? "expired" : "ok" }],
+          ...(options.call === "isError" ? { isError: true } : {}),
+        },
       });
     }
     return new Response(null, { status: 202 });
@@ -150,16 +164,59 @@ describe("PipedreamConnector", () => {
       providerRef,
     });
     it.each([
-      ["a row names the account", [row("apn_1")], false],
-      ["a row holds only the app slug", [row("gmail")], true],
-      ["a row has no reference", [row()], true],
-      ["no row at all", [], true],
-      ["only another app has an account", [row("apn_2", "slack")], true],
-    ])("%s", async (_name, connectedConnections, expected) => {
-      const connector = new PipedreamConnector(FAKE_CONFIG);
+      ["a row names a healthy account", [row("apn_1")], [{ id: "apn_1" }], false],
+      ["a row saves the app in another case", [row("apn_1", "Gmail")], [{ id: "apn_1" }], false],
+      ["a row names an unhealthy account", [row("apn_1")], [{ id: "apn_1", healthy: false }], true],
+      ["a row names a dead account", [row("apn_1")], [{ id: "apn_1", dead: true }], true],
+      ["a row holds only the app slug", [row("gmail")], [], true],
+      ["a row has no reference", [row()], [], true],
+      ["no row at all", [], [], true],
+      ["only another app has an account", [row("apn_2", "slack")], [{ id: "apn_2" }], true],
+    ])("%s", async (_name, connectedConnections, accounts, expected) => {
+      const fetch = pipedreamMcpFetch({}, [], { accounts });
+      const connector = new PipedreamConnector(FAKE_CONFIG, { ...TEST_NETWORK, fetch });
       expect(await connector.needsReconnect({ ...context, connectedConnections }, "gmail")).toBe(
         expected,
       );
+    });
+
+    it.each([
+      ["a personal account is live", [{ id: "apn_1" }], false],
+      ["no personal account is live", [{ id: "apn_1", dead: true }], "rejects"],
+      ["only the shared ref is listed in the personal scope", [{ id: "apn_org" }], "rejects"],
+    ])(
+      "checks each scope on its own when the organization's list fails: %s",
+      async (_name, personal, expected) => {
+        const organizationScope = `rkz_${createHmac("sha256", FAKE_CONFIG.identitySecret).update("organization:org-1").digest("hex")}`;
+        const listing = pipedreamMcpFetch({}, [], { accounts: personal });
+        const fetch = (async (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: RequestInit,
+        ) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          return url.pathname.endsWith("/accounts") &&
+            url.searchParams.get("external_user_id") === organizationScope
+            ? new Response(null, { status: 503 })
+            : listing(input, init);
+        }) as typeof globalThis.fetch;
+        const connector = new PipedreamConnector(FAKE_CONFIG, { ...TEST_NETWORK, fetch });
+        const connectedConnections = [
+          row("apn_1"),
+          { ...row("apn_org"), id: "shared", organizationId: "org-1" },
+        ];
+        const checked = connector.needsReconnect({ ...context, connectedConnections }, "gmail");
+        if (expected === "rejects") await expect(checked).rejects.toThrow();
+        else expect(await checked).toBe(expected);
+      },
+    );
+
+    it("rejects when the account list cannot be read", async () => {
+      const fetch = pipedreamMcpFetch({});
+      const connector = new PipedreamConnector(FAKE_CONFIG, { ...TEST_NETWORK, fetch });
+      const connectedConnections = [row("apn_1")];
+      await expect(
+        connector.needsReconnect({ ...context, connectedConnections }, "gmail"),
+      ).rejects.toThrow();
     });
   });
 
@@ -884,6 +941,18 @@ describe("PipedreamConnector", () => {
     return { tools, events, accounts };
   }
 
+  it.each([
+    ["a thrown failure on a dead account", "throw", { dead: true }, "error", "gmail"],
+    ["a thrown failure on a healthy account", "throw", {}, "error", undefined],
+    ["an error result on a dead account", "isError", { dead: true }, "result", "gmail"],
+  ] as const)("reports %s", async (_case, call, health, type, reconnect) => {
+    const accounts = [{ id: "apn_work", ...health }];
+    const fetch = pipedreamMcpFetch({ gmail: ["send_email"] }, [], { accounts, call });
+    const { events } = await runGmail(fetch, gmailContext("apn_work"), { text: "hello" });
+    expect(events).toEqual([expect.objectContaining({ type })]);
+    expect((events[0] as { reconnect?: string }).reconnect).toBe(reconnect);
+  });
+
   it("pins a single approved account without asking the model to choose", async () => {
     const calls: Array<{ app: string | null; name: string; args: unknown }> = [];
     const { tools, events, accounts } = await runGmail(
@@ -945,6 +1014,7 @@ describe("PipedreamConnector", () => {
       "removed-connection",
     );
     expect(events).toEqual([expect.objectContaining({ type: "error" })]);
+    expect(events[0]).not.toHaveProperty("reconnect");
     expect(calls).toEqual([]);
   });
 
@@ -984,7 +1054,7 @@ describe("PipedreamConnector", () => {
     );
 
     expect(tools).toEqual([]);
-    expect(events).toEqual([expect.objectContaining({ type: "error" })]);
+    expect(events).toEqual([expect.objectContaining({ type: "error", reconnect: "gmail" })]);
     expect(calls).toEqual([]);
     expect(accounts).toEqual([]);
   });

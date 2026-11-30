@@ -524,7 +524,9 @@ describe("Composio connected-account lifecycle", () => {
           { tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: {} }] },
           ctx,
         ),
-      ).resolves.toEqual([{ type: "error", message: expect.stringContaining("reconnect GMAIL") }]);
+      ).resolves.toEqual([
+        { type: "error", message: expect.stringContaining("reconnect GMAIL"), reconnect: "gmail" },
+      ]);
       expect(fake.executions).toEqual([]);
     },
   );

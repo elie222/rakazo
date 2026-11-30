@@ -412,10 +412,12 @@ export interface ConnectorApp {
 
 export type ConnectorEvent =
   | { type: "log"; message: string }
-  | { type: "result"; data: unknown }
+  /** `reconnect`: the call reached the app, but the app's saved sign-in no longer works. */
+  | { type: "result"; data: unknown; reconnect?: string }
   /** Follows the call's `result` when its tool has an app. */
   | { type: "app"; app: ConnectorApp }
-  | { type: "error"; message: string; logIds?: string[] };
+  /** `reconnect` names the app whose saved sign-in no longer works. */
+  | { type: "error"; message: string; logIds?: string[]; reconnect?: string };
 
 export interface ConnectorCapabilities {
   discover: boolean;
@@ -1085,6 +1087,13 @@ export interface BackgroundJobPayloads {
   "routine.wakeup": { routineId: string; scheduledFor: string };
   /** Run a failed routine run once more; the payload names the failed run. */
   "routine.retry": { runId: string };
+  /** Tell a routine's owner that an expired app sign-in holds it; retried until delivered. */
+  "routine.hold-alert": {
+    routineId: string;
+    appName: string;
+    threadId: string;
+    since: string;
+  };
   "computer.sleep": { computerId: string };
   /** Tell an API caller's callback address that its task settled; rechecks until it does. */
   "task.callback": { taskId: string };

@@ -17,6 +17,7 @@ import {
 import {
   accountDeactivated,
   isUniqueViolation,
+  Prisma,
   SpaceDeletionInProgressError,
   spaceTakesWork,
 } from "@rakazo/db";
@@ -30,6 +31,7 @@ import {
   endRoutinePastItsEnd,
   runBeforeEnd,
 } from "../../routines/routine-end.js";
+import { routineWaitsForApp } from "../../routines/routine-reconnect.js";
 import { routineGroupThreadId } from "../../routines/routine-thread.js";
 import {
   nextRoutineWatchAt,
@@ -159,24 +161,38 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     await endRoutinePastItsEnd(deps, routine, scheduledAt);
     return;
   }
-  if (await accountDeactivated(deps.prisma, routine.userId)) {
-    // A deactivated owner's routine skips this occurrence without running. A recurring or
-    // watching one keeps its schedule, so it runs again once the owner is back; a one-time
-    // one is spent. A watch that no longer parses keeps the default interval, so the normal
-    // path reports it once the owner is back.
-    const nextRunAt =
+  // A deactivated owner's routine, or one on hold for an app sign-in, skips this occurrence
+  // without running. A recurring or watching one keeps its schedule, so it runs again once
+  // the owner or the app is back; a one-time one is spent. A watch that no longer parses
+  // keeps the default interval, so the normal path reports it once the owner is back.
+  const skipOccurrence = async () => {
+    const nextRunAt = runBeforeEnd(
       routine.watch == null
         ? nextScheduledRunAt(routine, scheduledAt)
         : nextRoutineWatchAt(
             parseRoutineWatch(routine.watch) ?? { everyMinutes: ROUTINE_WATCH_DEFAULT_MINUTES },
             new Date(Math.max(Date.now(), scheduledAt.getTime())),
-          );
+          ),
+      routine.endsAt,
+    );
+    // A repeating routine whose next occurrence falls after its end ends here, as its last run
+    // before the end would, instead of waiting for a wake that never comes.
+    if (!nextRunAt && routine.endsAt && !isOneShotRoutineCrons(routine.crons)) {
+      await endRoutinePastItsEnd(deps, routine, scheduledAt);
+      return;
+    }
     const skipped = await deps.prisma.routine.updateMany({
       where: { id: routine.id, active: true, nextRunAt: scheduledAt },
       data: { nextRunAt, ...(nextRunAt ? {} : { active: false }) },
     });
     if (skipped.count && nextRunAt)
       await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
+  };
+  if (
+    (await accountDeactivated(deps.prisma, routine.userId)) ||
+    (await routineWaitsForApp(deps, routine))
+  ) {
+    await skipOccurrence();
     return;
   }
   const bot = await deps.prisma.bot.findUnique({
@@ -231,6 +247,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         nextRunAt: scheduledAt,
         endsAt: routine.endsAt,
         bot: { archivedAt: null },
+        reconnectApp: { equals: Prisma.DbNull },
       },
       data: {
         lastRunAt: new Date(),
@@ -239,7 +256,12 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         ...(watchTick?.run ? { watchState: watchTick.state } : {}),
       },
     });
-    if (updated.count !== 1) return null;
+    if (updated.count !== 1) {
+      const held = await tx.routine.count({
+        where: { id: routine.id, reconnectApp: { not: Prisma.DbNull } },
+      });
+      return held ? ("held" as const) : null;
+    }
     if (
       watchTick?.run &&
       watchTick.state.mcp &&
@@ -326,6 +348,10 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     return { ...run, coalesced: false };
   });
   if (!claimed) return;
+  if (claimed === "held") {
+    await skipOccurrence();
+    return;
+  }
   if (claimed === "skipped") {
     if (nextRunAt) await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
     else if (routine.endsAt) {
@@ -411,10 +437,14 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   const routine = await deps.prisma.routine.findUnique({
     where: { id: failed.routineId },
     select: {
+      id: true,
+      spaceId: true,
+      botId: true,
       active: true,
       crons: true,
       nextRunAt: true,
       userId: true,
+      reconnectApp: true,
       bot: { select: { archivedAt: true } },
       space: { select: { deletingAt: true } },
     },
@@ -430,6 +460,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
     await notifyFailedRoutineRun(deps, failed, { retryOnFailure: true });
     await deleteEndedRoutine(deps, failed);
   };
+  // An active hold skips the retry too. Checking it here also clears one that has lifted, so the
+  // retry runs instead of being dropped for a hold no scheduled wake has revisited yet.
+  if (routine && (await routineWaitsForApp(deps, routine))) {
+    await notifyAbandonedRetry();
+    return;
+  }
   if (routine && routineNextRunIsNear(routine.nextRunAt, Date.now())) {
     await notifyAbandonedRetry();
     return;
@@ -453,7 +489,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
     await notifyAbandonedRetry();
     return;
   }
-  let retry: { id: string; taskId: string } | null;
+  let retry: { id: string; taskId: string } | "held" | null;
   try {
     retry = await deps.prisma.$transaction(async (tx) => {
       if (!(await spaceTakesWork(tx, failed.spaceId))) throw new SpaceDeletionInProgressError();
@@ -466,10 +502,16 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           active: routine.active,
           ...(!routine.active ? { crons: { equals: routine.crons } } : {}),
           bot: { archivedAt: null },
+          reconnectApp: { equals: Prisma.DbNull },
         },
         data: { active: routine.active },
       });
-      if (claimed.count !== 1) return null;
+      if (claimed.count !== 1) {
+        const held = await tx.routine.count({
+          where: { id: failed.routineId!, reconnectApp: { not: Prisma.DbNull } },
+        });
+        return held ? ("held" as const) : null;
+      }
       const laterRun = await tx.run.findFirst({
         where: { routineId: failed.routineId!, createdAt: { gt: failed.createdAt } },
         select: { id: true },
@@ -529,6 +571,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
     if (isUniqueViolation(error)) return;
     if (error instanceof SpaceDeletionInProgressError) return;
     throw error;
+  }
+  if (retry === "held") {
+    // The hold claimed the routine before this retry could, so the retry is abandoned with its
+    // failure notice rather than left for a wake that would only skip it again.
+    await notifyAbandonedRetry();
+    return;
   }
   if (!retry) {
     const laterRun = await deps.prisma.run.findFirst({

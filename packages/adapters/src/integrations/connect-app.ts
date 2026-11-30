@@ -13,18 +13,16 @@ import { DEFAULT_CONNECTOR_ID } from "./connector-registry.js";
 
 const RECENT_MESSAGES = 50;
 
-/** Catalog data is the only source of card content; serialize dedupe with the message write. */
-export async function connectApp(
-  deps: { prisma: PrismaClient; events: ThreadEvents },
+/**
+ * The catalog's entry for an app, and whether its saved sign-in gives it tools: `works` is
+ * undefined when the organization's shared sign-in or the member's own account could not be
+ * checked.
+ */
+export async function appSignIn(
   providers: ManagedConnectorProvider[],
   context: AdapterContext,
-  target: { id: string; spaceId: string; threadId: string; botId: string },
-  app: unknown,
-  effectId: string,
+  app: string,
 ) {
-  if (typeof app !== "string" || !app.trim() || app.length > 100) {
-    return { error: "Provide an app name or slug of at most 100 characters." };
-  }
   const catalog = (
     await Promise.all(
       providers.map(async (provider) => {
@@ -55,7 +53,7 @@ export async function connectApp(
       catalog.filter((item) => item.connected),
       app,
     ) ?? matchAppCatalog(catalog, app);
-  if (!entry) return { error: "No such app is available in the connector catalog." };
+  if (!entry) return null;
   const provider = providers.find((provider) => provider.describe().id === entry.connectorId);
   const matching = context.connectedConnections?.filter(
     (row) =>
@@ -75,20 +73,61 @@ export async function connectApp(
           }),
         )
       : undefined;
+  const needsReconnect =
+    !orgOnly && entry.connected && provider?.needsReconnect
+      ? await bestEffort("check app sign-in", provider.needsReconnect(context, entry.slug))
+      : false;
   const reconnect = orgOnly
     ? checkShared &&
       sharedAccounts.every((row) =>
         checkShared({ provider: entry.slug, providerRef: row.providerRef ?? null }),
       )
-    : entry.connected && ((await provider?.needsReconnect?.(context, entry.slug)) ?? false);
-  if (entry.connected && !reconnect)
+    : needsReconnect;
+  const unknown = orgOnly ? !checkShared : needsReconnect === undefined;
+  return {
+    entry,
+    reconnect: Boolean(reconnect),
+    works: unknown ? undefined : entry.connected && !reconnect,
+    organizationConnectionId: orgOnly ? shared.id : undefined,
+  };
+}
+
+/**
+ * Catalog data is the only source of card content; serialize dedupe with the message write.
+ * `acrossRuns` reuses a pending card the same person already has among the chat's recent
+ * messages, from any of their runs.
+ */
+export async function connectApp(
+  deps: { prisma: PrismaClient; events: ThreadEvents },
+  providers: ManagedConnectorProvider[],
+  context: AdapterContext,
+  target: { id: string; spaceId: string; threadId: string; botId: string },
+  app: unknown,
+  effectId: string,
+  options: {
+    onCard?: (app: {
+      connectorId: string;
+      slug: string;
+      name: string;
+      organizationConnectionId?: string;
+    }) => Promise<void>;
+    acrossRuns?: boolean;
+  } = {},
+) {
+  if (typeof app !== "string" || !app.trim() || app.length > 100) {
+    return { error: "Provide an app name or slug of at most 100 characters." };
+  }
+  const signIn = await appSignIn(providers, context, app);
+  if (!signIn) return { error: "No such app is available in the connector catalog." };
+  const { entry, reconnect, organizationConnectionId } = signIn;
+  if (signIn.works !== false)
     return {
       status: "connected",
       message: "This app is already connected and its tools are available.",
     };
   const block = {
     ...appConnectCard({ ...entry, connected: false }),
-    ...(orgOnly ? { organizationConnectionId: shared.id } : {}),
+    ...(organizationConnectionId ? { organizationConnectionId } : {}),
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
@@ -100,13 +139,13 @@ export async function connectApp(
     if (replayed) return null;
     // A later request needs a card tied to its own run, even when the app is the same.
     const recent = await tx.message.findMany({
-      where: { threadId: target.threadId, runId: target.id },
-      select: { id: true, blocks: true },
+      where: { threadId: target.threadId, ...(options.acrossRuns ? {} : { runId: target.id }) },
+      select: { id: true, blocks: true, runId: true },
       orderBy: { createdAt: "desc" },
       take: RECENT_MESSAGES,
     });
-    if (
-      recent.some((message) =>
+    const pendingRunIds = recent
+      .filter((message) =>
         storedMessageBlocks(message).some(
           (candidate) =>
             matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
@@ -114,8 +153,13 @@ export async function connectApp(
             candidate.organizationConnectionId === block.organizationConnectionId,
         ),
       )
-    )
-      return null;
+      .flatMap((message) => (message.runId ? [message.runId] : []));
+    // Another member's card in a shared chat is theirs to act on.
+    const shown = options.acrossRuns
+      ? pendingRunIds.length > 0 &&
+        (await tx.run.count({ where: { id: { in: pendingRunIds }, userId: context.userId } })) > 0
+      : pendingRunIds.length > 0;
+    if (shown) return null;
     const message = await createThreadMessageInTransaction(tx, {
       threadId: target.threadId,
       botId: target.botId,
@@ -134,11 +178,23 @@ export async function connectApp(
     });
     return event;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
+  // The card is saved, so open chats catch up on their next read and its follow-up still runs.
   if (committed)
-    await deps.events.notify(
-      target.threadId,
-      committed.seq,
-      committed.firstResponse ? target.id : undefined,
+    await bestEffort(
+      "app card notify",
+      deps.events.notify(
+        target.threadId,
+        committed.seq,
+        committed.firstResponse ? target.id : undefined,
+      ),
+    );
+  if (options.onCard)
+    await bestEffort(
+      "app card follow-up",
+      options.onCard({
+        ...entry,
+        ...(organizationConnectionId ? { organizationConnectionId } : {}),
+      }),
     );
   const shown = committed ? "Connection card shown." : "Connection card already shown.";
   return {

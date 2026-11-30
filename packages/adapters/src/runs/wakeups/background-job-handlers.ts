@@ -58,6 +58,7 @@ import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
+import { deliverRoutineHoldAlert } from "../../routines/routine-reconnect.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
@@ -269,6 +270,18 @@ export function createBackgroundJobHandlers(deps: {
       } finally {
         await deps.events.publishSpaceChange?.(spaceId, "runs");
       }
+    }),
+    "routine.hold-alert": asOwner(routine, async (payload) => {
+      await deliverRoutineHoldAlert(
+        {
+          prisma: deps.prisma,
+          events: deps.events,
+          notifications: deps.notifications,
+          messagingDelivery: delivery,
+        },
+        payload,
+        { retryOnFailure: true },
+      );
     }),
     "computer.update": asOwner(updatedComputer, async ({ updateId }) => {
       await performComputerUpdate(deps, updateId);
