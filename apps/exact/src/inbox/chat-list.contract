@@ -34,7 +34,7 @@ component ChatList
       header display="flex" align-items="center" gap=8 padding="8px 16px"
         link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+," aria-label="Settings" testId="open-settings"
           image "symbol:person"
-        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) role="heading" aria-level=2 flex=1
+        text (inbox.spaceName == "" ? "BotONE" : inbox.spaceName) role="heading" aria-level=2 flex=1
           contextPopover="space-menu" testId="space-name"
         button press=toggleSearch aria-label="Search" testId="toggle-search"
           image "symbol:search"
@@ -83,7 +83,7 @@ component Sidebar
       button popovertarget="space-menu" appearance="none" display="flex" align-items="center" gap=4
         align-self="flex-start" margin="2px 10px 4px" padding="4px 8px" border-radius="radius.control" background-color="transparent"
         color="muted-foreground" aria-label="Spaces" testId="spaces"
-        text (inbox.spaceName == "" ? "Rakazo" : inbox.spaceName) font="-exact-subheadline" testId="space-name"
+        text (inbox.spaceName == "" ? "BotONE" : inbox.spaceName) font="-exact-subheadline" testId="space-name"
       if searching
         SearchField(query=query, search=search)
       column flex=1 min-height=0 position="relative"

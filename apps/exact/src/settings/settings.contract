@@ -178,7 +178,7 @@ component AccountPane
         SettingsError(message=renameError, testId="account-error")
       row
         SettingsButton(label="Sign out", kind="secondary", enabled=true, press=askSignOut, testId="sign-out")
-    dialog id="sign-out" role="alertdialog" aria-label="Sign out of Rakazo?"
+    dialog id="sign-out" role="alertdialog" aria-label="Sign out of BotONE?"
       text known.email
       button press=signOut destructive=true commandfor="sign-out" command="close" testId="sign-out-confirm"
         text "Sign out"

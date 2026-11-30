@@ -1,4 +1,4 @@
-// Buttons drawn the Rakazo way: primary is ink, never a hue.
+// Buttons drawn the BotONE way: primary is ink, never a hue.
 
 // The one strong action of a surface, a round button holding a symbol. It is ink, or the
 // colour `tint` names (a bot's own, in its chat); with nothing to act on it is a quiet fill.
