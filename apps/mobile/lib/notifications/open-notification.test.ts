@@ -391,7 +391,9 @@ describe("opening a notification tap", () => {
 
       await expect(openNotificationResponse(response)).resolves.toBe(false);
       expect(warn).toHaveBeenCalledExactlyOnceWith(
-        "Could not read the session for a notification tap",
+        scenario === "unreadable store"
+          ? "Could not read the session for a notification tap"
+          : "The session read unexpectedly failed for a notification tap",
       );
       expect(router.push).not.toHaveBeenCalled();
       expect(Notifications.clearLastNotificationResponse).not.toHaveBeenCalled();

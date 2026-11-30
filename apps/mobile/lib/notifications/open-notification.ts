@@ -94,10 +94,15 @@ export async function openNotificationResponse(
   openedResponses.add(key);
   const generation = currentSessionGeneration();
   try {
-    const session = await snapshotSessionToken().catch(() => ({ ok: false as const }));
+    const session = await snapshotSessionToken().catch(() => "rejected" as const);
     if (generation !== currentSessionGeneration()) {
       // Consume this delivery so a second callback cannot open it in the replacement session.
       clearNotificationResponseIfCurrent(key);
+      return false;
+    }
+    if (session === "rejected") {
+      console.warn("The session read unexpectedly failed for a notification tap");
+      openedResponses.delete(key);
       return false;
     }
     if (!session.ok || !session.value) {
