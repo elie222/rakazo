@@ -277,7 +277,8 @@ export const fleetTools: ConnectorTool[] = [
         },
         bot_id: {
           type: "string",
-          description: "A bot in this space, to change it instead of yourself.",
+          description:
+            "A bot in this space, to change it instead of yourself. Read its settings with list_fleet.",
         },
       },
     },
