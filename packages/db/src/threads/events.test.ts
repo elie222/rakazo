@@ -2979,7 +2979,7 @@ describe("answerRunInput approvals", () => {
     ).toEqual(saved);
   });
 
-  it("never saves an always-allow rule when answering always on an older MCP resume card", async () => {
+  it("records one-time approval when answering always on an older MCP resume card", async () => {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
       message: {
@@ -3056,6 +3056,10 @@ describe("answerRunInput approvals", () => {
     expect(tx.externalEffect.update).toHaveBeenCalledWith({
       where: { id: "effect-1" },
       data: { status: "approved" },
+    });
+    expect(tx.message.update).toHaveBeenCalledWith({
+      where: { id: "message-1" },
+      data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
     });
     expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
     expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();

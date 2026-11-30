@@ -330,7 +330,7 @@ async function commitAnswerRunInput(
       return null;
     }
   }
-  let approvalUserId: string | null = null;
+  let standingApproval: { site: string | undefined; tools: string[] } | undefined;
 
   if (approvalAsk) {
     if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
@@ -359,7 +359,17 @@ async function commitAnswerRunInput(
     }
     if (input.answer === "always") {
       if (run.userId !== input.answeredByUserId) return null;
-      approvalUserId = input.answeredByUserId;
+      // A request to a site allows only that site. A batch allows its individual actions.
+      const site = alwaysAllowedSite(approvalEffect);
+      const tools =
+        site || approvalEffect.kind === "web_fetch"
+          ? []
+          : (storedBatchActions(approvalEffect.batchActions) ?? [approvalEffect.kind]).filter(
+              toolAllowsStandingApproval,
+            );
+      standingApproval = { site, tools };
+      // A legacy card can still acknowledge one call. Show what was actually approved.
+      if (!site && tools.length === 0) approvalAnswer = "allow";
     }
   }
 
@@ -464,17 +474,13 @@ async function commitAnswerRunInput(
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
     });
-    // "Always" on a card for a request to a site allows that site, never every site the tool can
-    // reach, and on a batch allows each action in it, never every action the batch tool can run.
-    const site = alwaysAllowedSite(approvalEffect!);
-    const tools = storedBatchActions(approvalEffect!.batchActions) ?? [approvalEffect!.kind];
-    if (input.answer === "always" && (site || approvalEffect!.kind !== "web_fetch")) {
+    if (standingApproval) {
+      const { site, tools } = standingApproval;
       // Saved where the member's confirmations apply in this Space: the account or its override.
       for (const tool of site ? [site] : tools) {
-        if (!site && !toolAllowsStandingApproval(tool)) continue;
         await saveApprovalRule(
           tx,
-          { userId: approvalUserId!, spaceId: input.spaceId },
+          { userId: input.answeredByUserId, spaceId: input.spaceId },
           { effect: "always_allow", matchKind: site ? "site" : "tool", matchValue: tool },
         );
       }
