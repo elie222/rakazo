@@ -41,7 +41,7 @@ jobs:
       # scripts are needed. Include build/release dependencies as well as production ones.
       - name: Audit workspace dependencies
         run: |
-          pnpm audit --audit-level high --json > dependency-audit.json
+          pnpm audit --audit-level high --json --registry=https://registry.npmjs.org/ > dependency-audit.json
           node scripts/checks/dependency-audit.mjs dependency-audit.json
       - name: Retain complete audit
         if: always()
