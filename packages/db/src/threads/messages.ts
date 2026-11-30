@@ -147,28 +147,24 @@ export async function loadRunHistoryMessages(
 }
 
 /**
+ * How many messages one page of `newestRepliesInChat` holds, the routine's replies and the rest
+ * of the chat alike.
+ */
+const EARLIER_RESULTS_PAGE = 1_000;
+
+/**
  * The last reply of each of the routine's latest completed runs, by its owner, that posted one.
- * Each run costs one index lookup, so a long history of quiet runs stays cheap.
+ *
+ * The replies are ranked by their place in the chat, which is also the order of their runs unless
+ * one run outlived a later one.
  */
 async function earlierRoutineResults(
   prisma: PrismaClient,
   run: { id: string; threadId: string; botId: string; userId: string },
   earlier: { routineId: string; limit: number; includeToolHistory: boolean },
 ) {
-  const latest = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT last_reply.id FROM runs r
-    CROSS JOIN LATERAL (
-      SELECT m.id FROM messages m
-      WHERE m."runId" = r.id AND m."threadId" = ${run.threadId} AND m.role = 'bot'
-      ORDER BY m.seq DESC
-      LIMIT 1
-    ) last_reply
-    WHERE r."routineId" = ${earlier.routineId} AND r."threadId" = ${run.threadId}
-      AND r.id <> ${run.id} AND r.status = 'completed' AND r."userId" = ${run.userId}
-    ORDER BY r."createdAt" DESC
-    LIMIT ${earlier.limit}`;
-  if (!latest.length) return [];
-  const ids = latest.map(({ id }) => id);
+  const ids = await newestRepliesInChat(prisma, run, earlier);
+  if (!ids.length) return [];
   if (earlier.includeToolHistory) {
     return prisma.message.findMany({
       where: { id: { in: ids } },
@@ -183,6 +179,77 @@ async function earlierRoutineResults(
       select: HISTORY_MESSAGE_SELECT_BASE(run.botId),
     })
   ).map((message) => ({ ...message, toolHistory: null as string | null }));
+}
+
+/**
+ * Where the next page of the chat starts and ends: the `seq` of its newest and oldest message,
+ * and how many messages it holds. The page holds up to `EARLIER_RESULTS_PAGE` messages, the newest
+ * below `below`, or of the whole chat when nothing was read yet. No row comes back when nothing
+ * is left below it.
+ */
+async function chatPageBounds(prisma: PrismaClient, threadId: string, below: number | null) {
+  return (
+    await prisma.$queryRaw<Array<{ highSeq: number; lowSeq: number; count: number }>>`
+    SELECT MAX(seq) AS "highSeq", MIN(seq) AS "lowSeq", COUNT(*)::int AS "count"
+    FROM (
+      SELECT seq FROM messages
+      WHERE "threadId" = ${threadId} ${below === null ? Prisma.empty : Prisma.sql`AND seq < ${below}`}
+      ORDER BY seq DESC
+      LIMIT ${EARLIER_RESULTS_PAGE}
+    ) page
+    HAVING COUNT(*) > 0`
+  )[0];
+}
+
+/**
+ * The routine's last replies in the chat, newest first.
+ *
+ * The chat is read back from its newest message to its oldest, a page of messages at a time.
+ * Each page runs from the newest message below the page before down to the thousandth below it,
+ * and both ends are read from the chat itself: nothing counts places in the numbering, which an
+ * account import fills with gaps and may start at the smallest `seq` there is. A quiet run left
+ * nothing in the chat, so the work grows with the chat down to the replies and with nothing else.
+ * Each page bounds the `seq` it reads, so Postgres reads it through `messages_threadId_seq_key`
+ * and looks up one run per bot message; asked for the routine's runs at once, it reads every
+ * quiet run to find the ones that replied. A run counts through its last reply only, so a run
+ * that posted again since a page above was read is left out, not reported by an older reply.
+ */
+async function newestRepliesInChat(
+  prisma: PrismaClient,
+  run: { id: string; threadId: string; userId: string },
+  earlier: { routineId: string; limit: number },
+) {
+  const ids: string[] = [];
+  // The oldest message of the page read last. The first page starts at the chat's newest.
+  let below: number | null = null;
+  while (ids.length < earlier.limit) {
+    const bounds = await chatPageBounds(prisma, run.threadId, below);
+    // Nothing of the chat is left below the pages read.
+    if (!bounds) break;
+    const page = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT m.id FROM messages m
+      JOIN LATERAL (
+        SELECT r.id, r."routineId", r."threadId", r.status, r."userId" FROM runs r
+        WHERE r.id = m."runId"
+        LIMIT 1
+      ) r ON r."routineId" = ${earlier.routineId} AND r."threadId" = ${run.threadId}
+        AND r.id <> ${run.id} AND r.status = 'completed' AND r."userId" = ${run.userId}
+      JOIN LATERAL (
+        SELECT n.id FROM messages n
+        WHERE n."runId" = r.id AND n."threadId" = ${run.threadId} AND n.role = 'bot'
+        ORDER BY n.seq DESC
+        LIMIT 1
+      ) last_reply ON last_reply.id = m.id
+      WHERE m."threadId" = ${run.threadId} AND m.role = 'bot'
+        AND m.seq >= ${bounds.lowSeq} AND m.seq <= ${bounds.highSeq}
+      ORDER BY m.seq DESC
+      LIMIT ${earlier.limit - ids.length}`;
+    ids.push(...page.map(({ id }) => id));
+    // A page short of the whole holds the chat's oldest message.
+    if (bounds.count < EARLIER_RESULTS_PAGE) break;
+    below = bounds.lowSeq;
+  }
+  return ids;
 }
 
 /**

@@ -278,6 +278,7 @@ describe("loadRunHistoryMessages", () => {
     const queryRaw = vi
       .fn()
       .mockResolvedValueOnce([{ id: "m-2" }])
+      .mockResolvedValueOnce([{ highSeq: 2, lowSeq: 1, count: 2 }])
       .mockResolvedValueOnce([{ id: "m-1" }]);
     const prisma = {
       $queryRaw: queryRaw,
