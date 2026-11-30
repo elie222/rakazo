@@ -109,7 +109,7 @@ function rewriteProse(
   }
 }
 const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?rakazo-mention:[^)\n]*\)/gi;
-const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[$]{2,}|[-*+]\s|\d+[.)]\s)/;
+const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[$]{2,}|\\\[|[-*+]\s|\d+[.)]\s)/;
 
 function linkFirstName(
   text: string,

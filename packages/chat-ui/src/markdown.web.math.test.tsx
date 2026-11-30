@@ -36,6 +36,7 @@ it.each([
   [String.raw`\[\frac{1}{2}\]`, "block"],
   ["\\[\nx^2\n\\]  ", "block"],
   [String.raw`\[a\ \]`, "block"],
+  ["See this:\n  \\[x^2\\]", "block"],
 ])("typesets %s as %s math", async (source, display) => {
   await withMarkdown(async ({ container, render }) => {
     await render(source);
@@ -105,6 +106,21 @@ it("leaves a display math fence on its own line when adding a mention", () => {
   expect(withBlockMentions([{ kind: "text", text: equation }], [bot])).toEqual([
     { kind: "text", text: `[x](rakazo-mention:bot-x#added)\n\n${equation}` },
   ]);
+});
+
+it("preserves a leading bracket display equation after adding a mention", async () => {
+  const equation = "\\[\nx^2\n\\]";
+  const bot = { id: "bot-x", name: "x" };
+  const [block] = withBlockMentions([{ kind: "text", text: equation }], [bot]);
+  expect(block).toEqual({
+    kind: "text",
+    text: `[x](rakazo-mention:bot-x#added)\n\n${equation}`,
+  });
+  await withMarkdown(async ({ container, render }) => {
+    if (block?.kind !== "text") throw new Error("Expected a text block");
+    await render(block.text);
+    await vi.waitFor(() => expect(container.querySelector("math[display=block]")).not.toBeNull());
+  });
 });
 
 it.each([

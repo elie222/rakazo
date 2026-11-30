@@ -91,7 +91,8 @@ const tokenizer: Extension = {
         let close: number;
         let token: "chatInlineMath" | "chatDisplayMath";
         let hasContent = false;
-        const atLineStart = lineBoundary(this.previous);
+        const atLineStart =
+          lineBoundary(this.previous) || this.events.at(-1)?.[1].type === "linePrefix";
         return (code) => {
           // Include the backslash in the token so the raw text can be recovered.
           const opener = effects.enter("chatInlineMath");
