@@ -89,7 +89,8 @@ Before the call is gated and again at the fill, all of these must hold:
    a sign-in's own pages included), no page the page tools read
    on another site, and no result of a tool that reads outside text
    (a connector or MCP read such as chat history, a fetched or searched page, email, files, the
-   screen, another bot). Pages the page tools read on the login's site or one of its other sites
+   screen, another bot), and no read of earlier messages with `read_history` or `search_history`,
+   which return what replay would and reach past a cleared conversation. Pages the page tools read on the login's site or one of its other sites
    don't count, since every sign-in reads the site it signs in to. Nor does a `find_tool` call
    that found only built-in tools, exactly as the run offers them; one that found anything else
    (a connector's or MCP server's tool, a paid service, an app to connect) does. Which sites each

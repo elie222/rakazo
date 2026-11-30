@@ -311,6 +311,13 @@ const SITE_CHECKED_TOOLS = new Set([
   FIND_TOOL,
 ]);
 
+/**
+ * Reads of earlier messages: they return the thread's history as replay would, including helpers'
+ * results and other people's and bots' messages, and reach past a cleared conversation, so they
+ * count as outside content though `toolResultTaintsRun` counts them as the bot's own state.
+ */
+const HISTORY_TOOLS = new Set(["read_history", "search_history"]);
+
 const FoundTools = z.object({ details: z.object({ tools: z.array(z.unknown()) }) });
 
 /**
@@ -334,7 +341,8 @@ export function noteToolLookup(ctx: RunContext, completion: AgentToolCompletion)
 /**
  * Whether content from outside the login's own sites entered this run: a message someone else
  * sent, what a routine's change trigger read (an MCP event, a changed page), any tool result the
- * replayed thread history carries (which tells no site apart), a page the page tools
+ * replayed thread history carries (which tells no site apart), earlier messages read with the
+ * history tools, a page the page tools
  * read on any other site, or a result of any other tool that brings in outside text (connector and
  * MCP reads such as chat history, web pages fetched or searched, email, files, the screen, other
  * bots, a find_tool call that found more than built-in tools).
@@ -351,15 +359,17 @@ export async function outsideContentEnteredRun(
   const { prompt } = ctx.task;
   if (ctx.run.trigger === "routine" && routineTaskInstructions(prompt) !== prompt) return true;
   if (ctx.source.replaysOutsideContent) return true;
+  const calls = (
+    await ctx.deps.prisma.event.findMany({
+      where: { runId: ctx.runId, type: "agent.tool.called" },
+      select: { payload: true },
+    })
+  ).map(({ payload }) => (payload ?? {}) as { name?: unknown; executionId?: unknown });
+  if (calls.some((call) => HISTORY_TOOLS.has(String(call.name)))) return true;
   if (!(await isRunTainted(ctx))) return false;
   if (await ctx.trust.receivedOutsideMessage()) return true;
-  const calls = await ctx.deps.prisma.event.findMany({
-    where: { runId: ctx.runId, type: "agent.tool.called" },
-    select: { payload: true },
-  });
   if (calls.length === 0) return true;
-  return calls.some(({ payload }) => {
-    const call = (payload ?? {}) as { name?: unknown; executionId?: unknown };
+  return calls.some((call) => {
     if (typeof call.name !== "string") return true;
     if (!toolResultTaintsRun(call.name)) return false;
     if (!SITE_CHECKED_TOOLS.has(call.name)) return true;

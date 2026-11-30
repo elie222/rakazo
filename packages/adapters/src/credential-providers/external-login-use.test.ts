@@ -631,6 +631,11 @@ describe("a browser_act call that fills a provider login", () => {
       await refused(w, /clear this conversation/);
     });
 
+    it("counts reading earlier messages as outside content, as replaying them would", async () => {
+      for (const name of ["read_history", "search_history"])
+        await refused(await world({ calledTools: ["browser_navigate", name] }), /outside content/);
+    });
+
     it("counts a find_tool call as outside content unless it found only built-in tools", async () => {
       const lookup = JSON.stringify(["pi-tool", "main", "call-0"]);
       const builtin = {
