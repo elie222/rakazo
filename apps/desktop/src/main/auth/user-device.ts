@@ -14,7 +14,7 @@ import {
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
 } from "@rakazo/contracts";
-import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { desktopDeviceOrigin } from "@rakazo/contracts/network-host";
 import { isRetryableError, parseRetryAfter } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
@@ -427,7 +427,7 @@ export function createUserDeviceAccess(deps: {
   return {
     /** Switches to a server origin (or none), connecting or pairing unless this computer declined it. */
     async select(origin: string | null) {
-      origin = secureHttpOrigin(origin ?? undefined);
+      origin = desktopDeviceOrigin(origin ?? undefined);
       if (origin === current) return;
       const selection = ++generation;
       disconnect();

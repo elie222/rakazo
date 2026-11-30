@@ -354,3 +354,23 @@ export function isDesktopPlainHttpHost(hostname: string, env?: NodeJS.ProcessEnv
   const host = canonical(hostname);
   return desktopPlainHttpHostSuffixes(env).some((suffix) => host.endsWith(suffix));
 }
+
+/**
+ * The origin a desktop build pairs and connects over: secure origins, plus a build-time
+ * plain-HTTP tunnel host. Native permissions and credentials still require `secureHttpOrigin`.
+ */
+export function desktopDeviceOrigin(
+  value: string | undefined,
+  env?: NodeJS.ProcessEnv,
+): string | null {
+  const secure = secureHttpOrigin(value);
+  if (secure !== null) return secure;
+  try {
+    const url = new URL(value ?? "");
+    return url.protocol === "http:" && isDesktopPlainHttpHost(url.hostname, env)
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}

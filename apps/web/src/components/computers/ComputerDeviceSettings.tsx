@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RakazoDesktop, UserDeviceSummary } from "@rakazo/contracts";
-import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { desktopDeviceOrigin } from "@rakazo/contracts/network-host";
 import { Button, Label, Switch } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
@@ -36,7 +36,7 @@ async function thisComputerAccess(
  */
 function plainHttpDesktop(desktop: RakazoDesktop | undefined): boolean {
   if (!desktop?.device || typeof window === "undefined") return false;
-  return secureHttpOrigin(window.location.origin) === null;
+  return desktopDeviceOrigin(window.location.origin) === null;
 }
 
 /** The computers paired to this account; devices belong to the user, not to a Space. */
@@ -63,9 +63,11 @@ function thisComputerQuery(userId: string | null) {
 export function useThisComputer() {
   const userId = useQueryUserId();
   const query = thisComputerQuery(userId);
+  const read = useQuery(query);
   return {
-    thisComputer: useQuery(query).data ?? null,
-    plainHttp: plainHttpDesktop(desktopBridge()),
+    thisComputer: read.data ?? null,
+    // A read that answers null means the desktop will not pair this server.
+    plainHttp: read.data === null && plainHttpDesktop(desktopBridge()),
     queryKey: query.queryKey,
   };
 }

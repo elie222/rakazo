@@ -65,6 +65,7 @@ describe("user device client", () => {
     serverUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     client?.close();
     client = undefined;
     for (const ws of wss.clients) ws.terminate();
@@ -105,6 +106,18 @@ describe("user device client", () => {
     serverUrl = remote.href;
     expect(() => start()).toThrow("Local computer access requires HTTPS or loopback");
     expect(upgrades).toHaveLength(0);
+  });
+
+  it("connects over plain HTTP to a build-time listed tunnel host", async () => {
+    vi.stubEnv("RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS", ".0.0.0");
+    const remote = new URL(serverUrl);
+    // A listed suffix ending in .0.0.0 keeps the failing name off real DNS.
+    remote.hostname = "0.0.0.0";
+    serverUrl = remote.href;
+    expect(() => start()).not.toThrow();
+    const ws = await connection();
+    expect(upgrades).toHaveLength(1);
+    ws.close();
   });
 
   it("authenticates outbound and streams request frames back by id", async () => {

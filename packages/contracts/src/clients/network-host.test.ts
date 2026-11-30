@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { describe, expect, it } from "vitest";
 import {
+  desktopDeviceOrigin,
   desktopPlainHttpHostSuffixes,
   devPlainHttpHostSuffixes,
   ipVersion,
@@ -391,5 +392,17 @@ describe("desktop plain-HTTP hosts", () => {
         NODE_ENV: "production",
       }),
     ).toBe(true);
+  });
+
+  it("lets desktopDeviceOrigin pass secure and listed hosts through and fail everything else", () => {
+    const env = { RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS: ".example-tunnel.net" };
+    expect(desktopDeviceOrigin("https://app.example.com", env)).toBe("https://app.example.com");
+    expect(desktopDeviceOrigin("http://127.0.0.1:3100", env)).toBe("http://127.0.0.1:3100");
+    expect(desktopDeviceOrigin("http://app.example-tunnel.net:3100", env)).toBe(
+      "http://app.example-tunnel.net:3100",
+    );
+    expect(desktopDeviceOrigin("http://app.example-tunnel.net:3100", {})).toBeNull();
+    expect(desktopDeviceOrigin("http://192.168.1.20:3100", env)).toBeNull();
+    expect(desktopDeviceOrigin(undefined, env)).toBeNull();
   });
 });
