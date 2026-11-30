@@ -285,7 +285,7 @@ const sent = (procedure: string, input: unknown) =>
 
 describe("ConnectionSheet", () => {
   const sheet = (change: Partial<CredentialProviderConnection> = {}) => {
-    const props = { onClose: vi.fn(), onDisconnected: vi.fn() };
+    const props = { onClose: vi.fn(), onChanged: vi.fn(), onDisconnected: vi.fn() };
     return {
       props,
       node: createElement(ConnectionSheet, { connection: connection(change), ...props }),
@@ -336,6 +336,14 @@ describe("ConnectionSheet", () => {
     await press(container.querySelector<HTMLElement>('[data-menu-action="pair"]')!);
     await sent("credentialProviders/createPairing", { connectionId: "conn-a" });
     await vi.waitFor(() => expect(state.alert.mock.lastCall?.[0]).toBe("Keyring"));
+  });
+
+  it("tells the vault its list changed once a refresh is saved", async () => {
+    state.rpc.mockResolvedValueOnce(connection({ syncedAt: stamp }));
+    const { node, props } = sheet();
+    await render(node);
+    await press(row("Refresh items"));
+    await vi.waitFor(() => expect(props.onChanged).toHaveBeenCalled());
   });
 
   it("says the provider hasn't paired when a never-read provider doesn't answer", async () => {

@@ -84,10 +84,13 @@ function Sheet({
 export function ConnectionSheet({
   connection,
   onClose,
+  onChanged,
   onDisconnected,
 }: {
   connection: CredentialProviderConnection;
   onClose: () => void;
+  /** The vault list changed: a refresh or disconnect added or removed provider logins. */
+  onChanged: () => void;
   onDisconnected: () => void;
 }) {
   const { t } = useLingui();
@@ -133,9 +136,10 @@ export function ConnectionSheet({
       );
       return pairing;
     },
-    stale: [statusKey()],
+    stale: [statusKey(), loginsKey(ACCOUNT_SETTINGS)],
     onSaved: (pairing, kind) => {
       if (pairing) showPairing(pairing);
+      if (kind !== "pair") onChanged();
       if (kind === "disconnect") onDisconnected();
     },
   });

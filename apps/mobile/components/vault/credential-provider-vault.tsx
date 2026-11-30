@@ -127,7 +127,9 @@ export function useCredentialProviderVault({
     },
     view: (
       <>
-        {scope === "account" && status ? <ProvidersGroup status={status} /> : null}
+        {scope === "account" && status ? (
+          <ProvidersGroup status={status} onChanged={onChanged} />
+        ) : null}
         <Suspense fallback={null}>
           {openedLogin ? (
             <ProviderLoginSheet
@@ -159,7 +161,13 @@ export function useCredentialProviderVault({
 }
 
 /** Vault → Credential providers: each connection opens its own sheet; Connect adds one. */
-function ProvidersGroup({ status }: { status: CredentialProvidersStatus }) {
+function ProvidersGroup({
+  status,
+  onChanged,
+}: {
+  status: CredentialProvidersStatus;
+  onChanged: () => void;
+}) {
   const { t } = useLingui();
   const [opened, setOpened] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -192,6 +200,7 @@ function ProvidersGroup({ status }: { status: CredentialProvidersStatus }) {
           <ConnectionSheet
             connection={connection}
             onClose={() => setOpened(null)}
+            onChanged={onChanged}
             onDisconnected={() => setOpened(null)}
           />
         ) : null}
