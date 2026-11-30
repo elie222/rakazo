@@ -221,7 +221,9 @@ function onPointerMove(event: PointerEvent) {
 /**
  * The page's listeners live while any avatar is mounted, not only while one turns: an avatar
  * that stops working must find the pointer where it rests, and a lone one has no neighbour to
- * remember it.
+ * remember it. They are one counted set for the whole page, like the visibility hook beside
+ * this one, and not a listener per avatar: a list of bots would otherwise handle every pointer
+ * move once for each row.
  */
 function track() {
   if (mounted++ === 0) {
