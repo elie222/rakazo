@@ -40,6 +40,8 @@ import {
   runAsSystem,
   runAsTenant,
   SpaceLimitError,
+  setBotNotifyFor,
+  setThreadMuteFor,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
@@ -636,6 +638,9 @@ class AccountImporter implements ArchiveSink {
           });
         const thread = await prisma.thread.create({ data: { spaceId, groupId: id, userId } });
         space.groupThreads.set(record.id, thread.id);
+        if (record.muted !== null && record.muted !== undefined) {
+          await setThreadMuteFor(prisma, { threadId: thread.id, spaceId, userId }, record.muted);
+        }
         return;
       }
       case "thread": {
@@ -928,6 +933,14 @@ class AccountImporter implements ArchiveSink {
         });
       },
     });
+    // The exporter's own mute, which lives on their read state rather than the shared bot.
+    if (record.muted !== null && record.muted !== undefined) {
+      await setBotNotifyFor(
+        this.deps.prisma,
+        { botId: bot.id, spaceId: space.actor.spaceId, userId: space.actor.userId },
+        !record.muted,
+      );
+    }
     const { computer, thread } = await this.deps.prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
       select: {
