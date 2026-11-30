@@ -691,6 +691,31 @@ describe("saved logins in a later run", () => {
     }
   });
 
+  it("hides saved values from the event note of a resumed run's prompt", async () => {
+    // A run that asked a card resumes with the question and its answer appended after the prompt
+    // (thread-ask.ts resumePrompt), so the note's events are no longer on its last line.
+    const token = 'zk7"cred\nwqential-0123456789abcd';
+    const note = (data: string) =>
+      routineMcpEventNote({
+        events: [{ eventId: "event-1", timestamp: "2026-11-29T09:00:00Z", data }],
+        gap: true,
+      });
+    const answer = "\n\nWhich site?\nAnswer: the staging one";
+    const { capturedRequest } = await runAfterFill([], {
+      taskPrompt: `Check the site${note(JSON.stringify({ status: "passed", token }))}${answer}`,
+      extraCommandSecret: token,
+    });
+
+    // The note's payloads are redacted and the answer after them stays as saved.
+    const prompt = capturedRequest?.prompt ?? "";
+    expect(prompt).toContain(
+      `Check the site${note(JSON.stringify({ status: "passed", token: "[redacted]" }))}${answer}`,
+    );
+    for (const leaked of ["zk7", "wqential", "0123456789abcd"]) {
+      expect(prompt).not.toContain(leaked);
+    }
+  });
+
   it("hides from the run's prompt a value an event field's JSON wrote with non-ASCII escapes", async () => {
     // Python's json.dumps writes each character outside ASCII as `\uXXXX`. A field of the event
     // carries the JSON it wrote, and the payload keeps that behind a second layer of escapes.
