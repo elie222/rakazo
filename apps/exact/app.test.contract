@@ -452,6 +452,21 @@ test "a code request is typed into its card and refused until it is a code"
   expect tree missing "ask-fields-m2#0"
   expect tree missing "answer-error"
 
+test "a key pasted in lines keeps them, locks its field, and clears"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Paste the deploy key", "input": "secret", "status": "pending", "credential": {"name": "DEPLOY_KEY", "origin": "", "auth": {"type": "command"}}}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "field-m2#0-value" paste "-----BEGIN KEY-----\nabc\n-----END KEY-----"
+  expect disabled "field-m2#0-value"
+  expect enabled "option-m2#0-submit"
+  tap "clear-m2#0-value"
+  expect enabled "field-m2#0-value"
+  expect disabled "option-m2#0-submit"
 test "a login request asks for each field and can be used without saving it"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Sign in to the shop", "input": "secret", "status": "pending", "credential": {"name": "shop", "origin": "https://www.shop.example", "auth": {"type": "login"}}}]}]}}
   type "server" "rakazo.test"

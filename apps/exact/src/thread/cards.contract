@@ -1,10 +1,12 @@
 // The cards a transcript holds between its bubbles: a question or approval, and the tools a bot used.
 use Row from "./shapes.contract"
 use TextField, FieldLabel from "../ui/fields.contract"
+use SmallButton from "../ui/buttons.contract"
 
-// A question with its choices, or a tool's form, whose words are its server's and never read as Markdown. Lettered choices stay in place once answered, the chosen one
-// marked; an approval's buttons give way to what was decided. A request for something typed holds
-// its fields, sent with the button pressed; a secret is cleared from the card once it is sent.
+// A question with its choices, or a tool's form, whose words are its server's and never read as
+// Markdown. Lettered choices stay in place once answered, the chosen one marked; an approval's
+// buttons give way to what was decided. A request for something typed holds its fields, sent with
+// the button pressed; a secret is cleared from the card once it is sent, as the other clients do.
 component AskCard
   props
     row: Row
@@ -19,11 +21,24 @@ component AskCard
   derive ready = row.fields.filter((f, i) => f.required and f.kind != "toggle" and shown.at(i) == some("")).length == 0
   action type(at: number, v: string)
     typed = shown.map((old, i) => i == at ? v : old)
+  // The fields holding pasted lines: a masked field would join them, so they are kept as pasted and
+  // the field locks until cleared.
+  state pasted: string[] = []
+  action pasteLines(at: number, key: string, e: ClipboardEvent)
+    let text = e.text.replaceAll("\u{d}\n", "\n")
+    if text.trim().includes("\n")
+      preventDefault()
+      type(at, text)
+      pasted = pasted.concat([key])
+  action clearPasted(at: number, key: string)
+    type(at, "")
+    pasted = pasted.filter(k => k != key)
   action flip(at: number, on: bool)
     type(at, on ? "true" : "")
   action choose(optionId: string)
     answer(row.id, optionId, shown)
-    typed = row.fields.map((f, i) => f.kind == "secret" ? "" : match shown.at(i) { case some(v) => v, case none => "" })
+    typed = row.fields.map((f, i) => f.kind == "secret" or f.kind == "lines" ? "" : match shown.at(i) { case some(v) => v, case none => "" })
+    pasted = []
   action submit
     if ready and not busy and row.options.filter(o => o.id == "submit").length > 0
       choose("submit")
@@ -55,6 +70,15 @@ component AskCard
                   aria-label=f.label testId=`field-${row.id}-${f.key}`
                   for c in f.choices key=c.id
                     option c.label value=c.id
+            else if f.kind == "lines"
+              column gap=6 paste=pasteLines(i, f.key)
+                TextField(value=(match shown.at(i) { case some(v) => v.replaceAll("\n", " "), case none => "" }), label=f.label,
+                  placeholder=f.label, kind="password", align="start", limit=4096, focus=false,
+                  disabled=(busy or pasted.includes(f.key)), edit=type(i), submit=submit, testId=`field-${row.id}-${f.key}`)
+                if pasted.includes(f.key)
+                  row
+                    SmallButton(label="Clear", height=28, inset=12, font="-exact-subheadline", fill="secondary",
+                      busy=false, press=clearPasted(i, f.key), testId=`clear-${row.id}-${f.key}`)
             else
               column
                 if row.fields.length > 1

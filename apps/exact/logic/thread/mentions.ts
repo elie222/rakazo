@@ -22,10 +22,12 @@ const SHOWN = 6;
 const CLOSED: Picker = { start: 0, end: 0, options: [] };
 
 /**
- * The Space's bots, read once each time a picker opens, so one opened later names a new bot. They
- * are kept for the server, account and Space they were read in.
+ * The Space's bots, read again each time a picker opens, so one opened later names a new bot. They
+ * are kept for the server, account and Space they were read in, so a send names the bot picked
+ * without reading them again.
  */
 let roster: { key: string; bots: Promise<readonly Bot[]> } | null = null;
+let pickerOpen = false;
 
 const rosterKey = (store: Store) =>
   [serverBase(store), store.get(KEPT.token), store.get(KEPT.space)].join("\n");
@@ -80,8 +82,10 @@ export async function messageMentions(
     const named = splitMentionText(text, known).flatMap((part) => part.target ?? []);
     return toThreadMentionPayload(named);
   } catch (error) {
-    // Without the roster the words still go; the server reads a group's mentions from them too.
+    // A bot picked from the list must be named, so its send fails and can be tried again. Without
+    // one picked, the words still go; the server reads a group's mentions from them too.
     rethrowBake(error);
+    if (picked.length > 0) throw error;
     return [];
   }
 }
@@ -91,9 +95,11 @@ export const mentionSources: Pick<Sources, "mentionPicker"> = {
   mentionPicker: async ([kind, id, draft], store) => {
     const query = composerMentionQuery(draft);
     if (!query) {
-      roster = null;
+      pickerOpen = false;
       return CLOSED;
     }
+    if (!pickerOpen) roster = null;
+    pickerOpen = true;
     const known = await targets(store, kind, id);
     return {
       start: query.start,

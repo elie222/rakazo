@@ -143,16 +143,22 @@ component ThreadPane
 
   action edit(v: string)
     if draft != v
+      // A pick whose name left the draft names nothing.
+      mentioned = mentioned.filter((m, i) => match mentionedNames.at(i) { case some(n) => v.includes(`@${n}`), case none => false })
+      mentionedNames = mentionedNames.filter(n => v.includes(`@${n}`))
       draft = v
       changeDraft()
   action changeDraft
     draftRevision = draftRevision + 1
   // The bots picked by name, so a name two bots share sends the one picked.
-  state mentioned = []
+  state mentioned: string[] = []
+  state mentionedNames: string[] = []
   action mentionPicked(optionId: string, name: string)
     mentioned = mentioned.concat([optionId])
+    mentionedNames = mentionedNames.concat([name])
     let suffix = draft.slice(mention.end)
-    edit(`${draft.slice(0, mention.start)}@${name}${suffix == "" ? " " : ""}${suffix}`)
+    draft = `${draft.slice(0, mention.start)}@${name}${suffix == "" ? " " : ""}${suffix}`
+    changeDraft()
     focus("composer")
   action post
     if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
@@ -166,6 +172,7 @@ component ThreadPane
       attachedNames = []
       attachedTypes = []
       mentioned = []
+      mentionedNames = []
       if replyId == sentReplyId
         replyId = ""
       changeDraft()

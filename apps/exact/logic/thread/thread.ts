@@ -343,7 +343,7 @@ export const threadOverlay: Overlay = (source, args, answer, writes) => {
         const optionId = picked.get(entry.id);
         if (optionId === undefined || entry.state !== "open") return entry;
         // A form's card says what was done with it until the server's copy says so.
-        if (entry.fields.length > 0) {
+        if (entry.kind === "form" || entry.fields.length > 0) {
           const declined = optionId === DISMISS || optionId === DECLINE;
           return {
             ...entry,

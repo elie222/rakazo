@@ -18,8 +18,9 @@ shape RowOption
   label: string
   chosen: bool
 
-// One field of what a question asks for. `kind` is "text", "secret", "number", "toggle" ("true" when on)
-// or "choice", whose options are `choices`; `value` is what it starts with.
+// One field of what a question asks for. `kind` is "text", "secret", "lines" (a secret that keeps a
+// pasted value's line breaks), "number", "toggle" ("true" when on) or "choice", whose options are
+// `choices`; `value` is what it starts with.
 shape RowField
   key: string
   label: string

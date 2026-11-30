@@ -18,7 +18,7 @@ import {
   toolQuestionSentValues,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
-import { Refusal } from "../api/client.ts";
+import { ApiError, Refusal } from "../api/client.ts";
 
 type Row = Result<"thread">["rows"][number];
 type Field = Row["fields"][number];
@@ -83,7 +83,8 @@ export function secretFields(block: AskBlock): Field[] {
   }
   const label =
     block.purpose === "password" ? "Password" : block.purpose === "api_key" ? "API key" : "Code";
-  return [field("value", label, "secret")];
+  // A command variable can be a pasted key of many lines.
+  return [field("value", label, block.credential?.auth.type === "command" ? "lines" : "secret")];
 }
 
 export function secretSubmitLabel(block: AskBlock): string {
@@ -190,6 +191,11 @@ export function secretRefusal(error: unknown): Refusal {
     case "full":
       return new Refusal("Your Vault is full. Remove items you no longer need, then try again.");
     default:
+      // Only the status: the server's words could hold what was typed.
+      console.warn(
+        "Could not submit a secret answer.",
+        error instanceof ApiError ? error.status : "Unexpected error",
+      );
       return new Refusal("Could not submit this answer.");
   }
 }
