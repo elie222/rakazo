@@ -21,19 +21,20 @@ type LockedInvocation = {
 };
 
 function matchesStoredRequest(row: LockedInvocation): boolean {
+  const column = { table: "external_effects", column: "request", id: row.effectId };
   try {
-    const request = readJsonColumn(
-      boundRequest,
-      row.request,
-      { table: "external_effects", column: "request", id: row.effectId },
-      "reject",
-    );
-    return (
+    const request = readJsonColumn(boundRequest, row.request, column, "reject");
+    const matches =
       request.action === row.action &&
       request.version === row.actionVersion &&
       request.deviceId === row.deviceId &&
-      request.input.packageName === row.packageName
-    );
+      request.input.packageName === row.packageName;
+    if (!matches) {
+      reportJsonColumnOnce("Device invocation request differs from its receipt", column, {
+        reason: "binding_mismatch",
+      });
+    }
+    return matches;
   } catch (error) {
     if (!(error instanceof JsonColumnMismatchError)) throw error;
     // A retry cannot repair a stored operation. Leave both records intact.
