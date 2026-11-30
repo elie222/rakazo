@@ -73,11 +73,17 @@ export async function makeStrictLoginBot(
     );
   if (await spaceIsShared(deps.prisma, actor.spaceId))
     throw new StrictLoginBotError("Login bots work only in a Space you don't share.");
-  // The same claim as switching computers, so neither runs while the other does.
+  // The same claim as switching computers, so neither runs while the other does. A switch that
+  // finished since the bot was read left it on another computer, so the claim fails.
   const claimed = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
     return tx.bot.updateMany({
-      where: { id: bot.id, computerSwitching: false, computer: { maintenanceId: null } },
+      where: {
+        id: bot.id,
+        computerId: computer.id,
+        computerSwitching: false,
+        computer: { maintenanceId: null },
+      },
       data: { computerSwitching: true },
     });
   });

@@ -190,6 +190,25 @@ describe("making a bot a strict login bot", () => {
     await expect(make("user")).rejects.toThrow("Stop the bot first.");
   });
 
+  it("refuses when the bot moved to another computer since it was read, leaving the home", async () => {
+    const w = await setup();
+    const bots = (w.deps.prisma as unknown as { bot: { updateMany: ReturnType<typeof vi.fn> } })
+      .bot;
+    bots.updateMany.mockImplementation(async ({ where }: { where: { computerId?: string } }) => ({
+      count: where.computerId === "comp-1" ? 0 : 1,
+    }));
+    await expect(
+      makeStrictLoginBot(
+        w.deps as never,
+        { userId: "user_a", spaceId: "space-1" },
+        "bot-1",
+        context,
+      ),
+    ).rejects.toThrow("The computer is busy.");
+    expect(w.sandbox.destroy).not.toHaveBeenCalled();
+    expect(await readdir(w.homeDir)).toContain("planted.pth");
+  });
+
   it("refuses a Team computer, a desktop, a busy bot or a shared Space, leaving the home", async () => {
     for (const [computer, before] of [
       [{ scope: "team" }, undefined],
