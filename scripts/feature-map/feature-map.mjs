@@ -257,8 +257,9 @@ export const areas = [
         name: "Pick the model for a chat",
         web: ["pages/shell/composer/composer-model-picker.tsx"],
         mobile: ["chat-model"],
-        exact: [],
-        status: "missing",
+        exact: ["src/thread/thread.contract"],
+        status: "partial",
+        gap: "Shown once the model picker in chat is turned on, which only another client can do. No offer to connect a model when none is.",
       },
       {
         id: "clear-export",
@@ -304,8 +305,8 @@ export const areas = [
         name: "Bot model",
         web: ["panel:settings"],
         mobile: ["bot-model"],
-        exact: [],
-        status: "missing",
+        exact: ["route:botSettings"],
+        status: "done",
       },
       {
         id: "bot-options",
