@@ -177,6 +177,20 @@ describe("BotAvatar", () => {
     expect(latestEye()).toMatchObject({ cx: 40.5, cy: 49 });
   });
 
+  const CLOCK_MS = 24 * 60 * 60 * 1000;
+
+  it("keeps a resting lazy Rakazo logo avatar at the header size without a clock", () => {
+    nativeMotion.reduced = false;
+    render("#10B981", "rakazo", { size: 28, motion: "lazy" });
+    expect(nativeMotion.timings).not.toContain(CLOCK_MS);
+  });
+
+  it("starts the idle loop of a resting live Rakazo logo avatar, which is why the header avoids live", () => {
+    nativeMotion.reduced = false;
+    render("#10B981", "rakazo", { size: 28, motion: "live" });
+    expect(nativeMotion.timings).toContain(CLOCK_MS);
+  });
+
   it("uses the same shared seed colour as SSR for a bot without a saved colour", () => {
     const node = render("", "rakazo");
     expect(

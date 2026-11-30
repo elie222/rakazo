@@ -53,6 +53,8 @@ vi.mock("../../bots/bot-avatar", () => ({
       "data-status": status,
     }),
 }));
+const reduced = vi.hoisted(() => ({ on: false }));
+vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => reduced.on }));
 vi.mock("../../../lib/native/native", () => ({
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));
@@ -84,6 +86,7 @@ let renders: boolean[];
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   session.generation = 1;
+  reduced.on = false;
   renders = [];
   setSearchInbox([]);
   container = document.createElement("div");
@@ -123,8 +126,22 @@ it("draws the bot's avatar on the very first render when the inbox already loade
   expect(avatar()?.getAttribute("data-muted")).toBe("true");
 });
 
-it("draws the avatar lazy: still at rest, moving while its bot works", () => {
+it("draws a shape avatar live: blinking at rest, moving while its bot works", () => {
   setSearchInbox([space("space-1", [helper], true)]);
+  render();
+  expect(avatar()?.getAttribute("data-motion")).toBe("live");
+});
+
+it("draws the avatar lazy under Reduce Motion, so it stays a picture at rest", () => {
+  reduced.on = true;
+  setSearchInbox([space("space-1", [helper], true)]);
+  render();
+  expect(avatar()?.getAttribute("data-motion")).toBe("lazy");
+});
+
+it("draws a Rakazo logo avatar lazy, so it does not start its idle loop at rest", () => {
+  const logoBot = { ...helper, color: "#10B981", avatarSet: "rakazo" } as MobileBot;
+  setSearchInbox([space("space-1", [logoBot], true)]);
   render();
   expect(avatar()?.getAttribute("data-motion")).toBe("lazy");
 });
