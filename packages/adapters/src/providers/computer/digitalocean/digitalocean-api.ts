@@ -8,6 +8,8 @@ import { readBodyCapped } from "../../../web/web-ssrf.js";
 const API_ORIGIN = "https://api.digitalocean.com";
 const API_PATH = "/v2/harness-runtime";
 const REQUEST_TIMEOUT_MS = 30_000;
+/** A refusal's body only names it; a stream's long deadline must not hold the caller for it. */
+const ERROR_BODY_TIMEOUT_MS = 5_000;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 /** DigitalOcean ends a streamed command after 15 minutes whatever it is asked for. */
 export const DIGITALOCEAN_MAX_EXEC_SECONDS = 900;
@@ -273,7 +275,7 @@ async function apiError(response: Response, signal?: AbortSignal): Promise<Digit
   // The status alone still says what failed.
   const id = await bestEffort(
     "read a DigitalOcean error reply",
-    readBodyCapped(response, 64 * 1024, signal).then(
+    readBodyCapped(response, 64 * 1024, deadlineSignal(ERROR_BODY_TIMEOUT_MS, signal)).then(
       (bytes) => ErrorReply.parse(JSON.parse(new TextDecoder().decode(bytes))).id,
     ),
   );
