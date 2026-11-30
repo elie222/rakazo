@@ -95,7 +95,8 @@ export function MessageReactionChips({
       );
     }
     spots.current = seen;
-  });
+    // Only a chip change moves a chip, so the row is measured then and not on every render.
+  }, [chips]);
 
   if (chips.length === 0) return null;
   // The margin follows the live chips, so it does not drop when the last exiting chip unmounts.
