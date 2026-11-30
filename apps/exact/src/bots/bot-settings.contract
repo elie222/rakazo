@@ -104,16 +104,16 @@ component BotSettings
           if model.groups.length > 0
             SettingsSection(title="")
               SettingsRow(label="Model", first=true)
-                ModelMenu(model=model, menuId="bot-model-menu", thinking=false, enabled=(not modelBusy),
+                ModelMenu(model=model, menuId="bot-model-menu", models=true, thinking=false, enabled=(not modelBusy),
                   pickModel=pickModel, pickThinking=pickThinking, testId="bot-model")
                   text model.name line-clamp=1 min-width=0 testId="bot-model-name"
                   image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
               if model.levels.length > 0
                 SettingsRow(label="Thinking", first=false)
-                  select value=model.thinking change=pickThinking disabled=modelBusy aria-label="Thinking" min-width=0
-                    testId="bot-thinking"
-                    for level in model.levels key=level.key
-                      option level.title value=level.key
+                  ModelMenu(model=model, menuId="bot-thinking-menu", models=false, thinking=true, enabled=(not modelBusy),
+                    pickModel=pickModel, pickThinking=pickThinking, testId="bot-thinking")
+                    text model.thinkingTitle line-clamp=1 min-width=0 testId="bot-thinking-name"
+                    image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
           if modelError != "" and not modelBusy
             SettingsError(message=modelError, testId="bot-model-error")
           SettingsSection(title="")

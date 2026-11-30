@@ -9,6 +9,7 @@
 //   routine-presets.js  the routine schedule presets of `@rakazo/core`, with routine-presets.d.ts
 //   bot-model.js     a bot's model and thinking choices from `@rakazo/core`, with bot-model.d.ts
 //   model-providers.js how `@rakazo/core` groups model choices by provider, with model-providers.d.ts
+//   signup-policy.js  whether a sign-up of `@rakazo/core` waits for the person to confirm their email, with signup-policy.d.ts
 //   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
@@ -35,6 +36,7 @@ const CODE = {
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
   "model-providers": "core/src/models/model-providers",
+  "signup-policy": "core/src/account/signup-policy",
   "chat-snooze": "core/src/threads/chat-snooze",
   "bot-sections": "core/src/bots/bot-sections",
 };

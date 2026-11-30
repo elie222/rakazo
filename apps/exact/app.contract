@@ -1,6 +1,6 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
-use SignInOptions, SessionCheck from "./src/auth/shapes.contract"
+use SignInOptions, SignInReply, SessionCheck from "./src/auth/shapes.contract"
 use Inbox, Signals from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
@@ -31,8 +31,15 @@ fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id 
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
   state server = ""
+  state name = ""
   state email = ""
   state password = ""
+  // The sign-in form's mode ("in", "up" or "forgot"), and whether it sent an email.
+  state authMode = "in"
+  state emailSent = false
+  state formEpoch = 0
+  state sentEpoch = 0
+  state authError = ""
   resource time = exactTime() as shape Time
   resource page = exactPage() as shape Page
   // A phone gets the platform's navigation bars. A window draws its own pane headers.
@@ -53,27 +60,59 @@ component App
   state sessionEpoch = 0 persist
   resource session = session() with sessionEpoch as shape Session
   resource options = signInOptions(serverText) as shape SignInOptions else empty()
-  mutation signedIn as shape Reply refreshes session then afterSignIn
+  mutation signedIn as shape SignInReply refreshes session then afterSignIn
+  mutation resetRequested as shape Reply then afterReset
   mutation signedOut as shape Reply refreshes session then afterSignOut
   derive serverText = server == "" ? session.server : server
-  derive signInError = match signedIn { case some(r) => r.error, case none => "" }
+  derive authBusy = pending(signedIn) or pending(resetRequested)
 
   action editServer(v: string)
     server = v
+    formEpoch = formEpoch + 1
+    authMode = "in"
+    authError = ""
+    emailSent = false
+  action editName(v: string)
+    name = v
   action editEmail(v: string)
     email = v
   action editPassword(v: string)
     password = v
-  action signIn
-    if email.trim() != "" and password != "" and not pending(signedIn)
-      send signedIn = signIn(serverText, email, password)
+  action switchAuthMode(m: string)
+    authMode = m
+    authError = ""
+    emailSent = false
+  action submitAuth
+    if email.trim() != "" and not authBusy
+      sentEpoch = formEpoch
+      if authMode == "forgot"
+        send resetRequested = requestPasswordReset(serverText, email)
+      else if password != "" and authMode == "up"
+        send signedIn = signUp(serverText, name, email, password, page.platform)
+      else if password != ""
+        send signedIn = signIn(serverText, email, password)
   action signInDemo
-    if not pending(signedIn)
+    if not authBusy
+      sentEpoch = formEpoch
       send signedIn = signInDemo(serverText)
   action afterSignIn
-    if signInError == ""
+    let failure = match signedIn { case some(r) => r.error, case none => "" }
+    let checkEmail = match signedIn { case some(r) => r.checkEmail, case none => false }
+    if failure == "" and not checkEmail
       password = ""
+      authMode = "in"
       sessionEpoch = sessionEpoch + 1
+    else if sentEpoch == formEpoch
+      authError = failure
+      if failure == ""
+        password = ""
+        emailSent = true
+  action afterReset
+    if sentEpoch == formEpoch
+      let failure = match resetRequested { case some(r) => r.error, case none => "" }
+      authError = failure
+      if failure == ""
+        emailSent = true
   action signOut
     picked = ""
     send signedOut = signOut()
@@ -221,9 +260,10 @@ component App
               justify-content="center"
               progress aria-label="Loading"
           else if not session.signedIn
-            SignIn(entry=e, server=serverText, email=email, password=password, demo=options.demo,
-              busy=pending(signedIn), error=signInError, editServer=editServer, editEmail=editEmail,
-              editPassword=editPassword, signIn=signIn, signInDemo=signInDemo)
+            SignIn(entry=e, mode=authMode, sent=emailSent, server=serverText, name=name, email=email,
+              password=password, demo=options.demo, canSignUp=options.signUp, canReset=options.reset,
+              busy=authBusy, error=authError, editServer=editServer, editName=editName, editEmail=editEmail,
+              editPassword=editPassword, submit=submitAuth, signInDemo=signInDemo, switchMode=switchAuthMode)
           else
             if nativeBar
               ChatList(entry=e, inbox=inbox, searching=searching,

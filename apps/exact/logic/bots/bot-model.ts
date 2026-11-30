@@ -38,7 +38,11 @@ export const botModelSources: Pick<Sources, "botModel" | "saveBotModel" | "saveB
         title: choice.title ?? choice.label,
       })),
     }));
-    const thinking = bot.thinkingLevel ?? state.defaultThinkingLevel;
+    // A saved level the model in effect does not offer runs at the model's default.
+    const thinking =
+      bot.thinkingLevel && state.thinkingLevels.includes(bot.thinkingLevel)
+        ? bot.thinkingLevel
+        : state.defaultThinkingLevel;
     return {
       name: state.selectedName ?? "Choose a model",
       shownKey: state.shownKey,

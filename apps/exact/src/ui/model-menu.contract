@@ -1,5 +1,5 @@
-// A bot's model and thinking, picked from the platform's menu: the models by connection, then the
-// thinking levels when `thinking` is true and the model offers them.
+// A bot's model and thinking, picked from the platform's menu: the models by connection when
+// `models` is true, then the thinking levels when `thinking` is true and the model offers them.
 use BotModel from "../shapes.contract"
 
 component ModelMenu
@@ -7,7 +7,7 @@ component ModelMenu
     model: BotModel
     // The popover's id, unique on the page.
     menuId: string
-    // Whether the thinking levels are listed under the models.
+    models: bool
     thinking: bool
     enabled: bool
     pickModel: action
@@ -17,10 +17,10 @@ component ModelMenu
   view
     button popovertarget=menuId disabled=(not enabled) appearance="none" min-width=0 display="flex"
       align-items="center" gap=6 background-color="transparent" color="muted-foreground" opacity=(enabled ? 1 : 0.4)
-      aria-label=`Model, ${model.name}` testId=testId
+      aria-label=(models ? `Model, ${model.name}` : `Thinking, ${model.thinkingTitle}`) testId=testId
       children
-    column id=menuId popover="auto" role="menu" aria-label="Model"
-      for group in model.groups key=group.key
+    column id=menuId popover="auto" role="menu" aria-label=(models ? "Model" : "Thinking")
+      for group in (models ? model.groups : []) key=group.key
         // The title is written inside so the web shows it too; native menus take it as the section's.
         column role="group" aria-labelledby=`${menuId}-${group.key}`
           if group.heading != ""

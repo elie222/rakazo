@@ -40,8 +40,8 @@ export const areas = [
         name: "Create an account",
         web: ["/sign-up", "/sign-up/email"],
         mobile: ["sign-in"],
-        exact: [],
-        status: "missing",
+        exact: ["src/auth/sign-in.contract"],
+        status: "done",
       },
       {
         id: "password-reset",
@@ -49,8 +49,8 @@ export const areas = [
         web: ["/forgot-password", "/reset-password"],
         mobile: ["sign-in"],
         mobileGap: "Sends the reset email; the new password is set on the web.",
-        exact: [],
-        status: "missing",
+        exact: ["src/auth/sign-in.contract"],
+        status: "done",
       },
       {
         id: "onboarding",

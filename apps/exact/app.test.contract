@@ -4,7 +4,7 @@
 // Wide enough for a window's side-by-side panes. A phone keeps its own size.
 size 1100x760
 fail fetch "http://127.0.0.1"
-answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"demoAccount": null}
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
 answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
 answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
@@ -45,6 +45,49 @@ test "signing in opens the chats of the current Space"
   expect tree has "chat-b1"
   expect tree has "chat-b2"
   expect tree missing "sign-in"
+
+test "creating an account opens the chats of the new Space"
+  answer fetch "https://rakazo.test/api/auth/sign-up/email" with 200 {"token": "fixture-token.signature"}
+  type "server" "rakazo.test"
+  tap "email"
+  clock data
+  tap "to-sign-up"
+  expect text "sign-in-title" == "Create your account"
+  type "name" "Ada"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "chat-b1"
+  expect tree missing "sign-in"
+
+test "a new account that waits for its email says to check it"
+  answer fetch "https://rakazo.test/api/auth/sign-up/email" with 200 {"token": null}
+  type "server" "rakazo.test"
+  tap "email"
+  clock data
+  tap "to-sign-up"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect text "sign-in-title" == "Check your email"
+  tap "back-to-sign-in"
+  expect text "sign-in-title" == "Welcome back"
+
+test "a forgotten password sends the reset email"
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": true, "resetUrl": "https://rakazo.test/reset-password", "demoAccount": null}
+  answer fetch "https://rakazo.test/api/auth/request-password-reset" with 200 {"status": true}
+  type "server" "rakazo.test"
+  tap "email"
+  clock data
+  tap "forgot-password"
+  expect text "sign-in-title" == "Reset your password"
+  expect tree missing "password"
+  type "email" "ada@rakazo.test"
+  tap "sign-in-submit"
+  clock data
+  expect text "sign-in-title" == "Check your email"
 
 test "native iPhone search opens from its button and filters the chat list" on ios
   type "server" "rakazo.test"
@@ -1202,7 +1245,8 @@ test "a bot's settings pick its model and thinking, and each saves at once" on w
   expect text "bot-model-name" == "Deep 1"
   expect tree has "bot-thinking"
   answer fetch "https://rakazo.test/rpc/bots/update" with 400 {"json": {"message": "That level is not available"}}
-  type "bot-thinking" "high"
+  tap "bot-thinking"
+  tap "thinking-high"
   clock data
   expect text "bot-model-error" == "That level is not available"
   expect tree has "bot-settings"
@@ -1252,3 +1296,37 @@ test "a bot pinned to the model that is now the default can go back to following
   tap "model-acme::acme-swift"
   clock data
   expect text "bot-model-error" == "The bot changed elsewhere"
+
+test "a refused model pick shows in its own bot's chat only" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json": {"message": "The bot changed elsewhere"}}
+  tap "composer-model"
+  tap "model-acme::acme-deep"
+  clock data
+  expect text "composer-model-error" == "The bot changed elsewhere"
+  tap "chat-b2"
+  clock data
+  expect tree missing "composer-model-error"
+
+test "a saved thinking level the model does not offer shows the model's default"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep", "thinkingLevel": "max"}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer-thinking" == "Medium"
