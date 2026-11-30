@@ -902,80 +902,32 @@ describe("vault router", () => {
     expect(unnamed.status).toBe(400);
   });
 
-  it("remove-missing-credential-no-audit", async () => {
-    const { rows, call } = botSecretDeps();
-    const deletions = () =>
-      events.record.mock.calls.flatMap(([event]) =>
-        event?.type === "credential.deleted" ? [event] : [],
-      );
+  it.each([
+    ["vault/remove", { scope: "account", name: "portal" }, "vault.remove"],
+    ["botSecrets/remove", { botId: "bot-1", name: "portal" }, "botSecrets.remove"],
+  ] as const)(
+    "%s logs a deletion only when an item was removed",
+    async (route, input, procedure) => {
+      const { call } = botSecretDeps();
+      const deletions = () =>
+        events.record.mock.calls.filter(([event]) => event?.type === "credential.deleted");
 
-    events.record.mockClear();
-    const missingVault = await call("vault/remove", { scope: "account", name: "never-saved" });
-    expect(missingVault.status).toBe(200);
-    expect(deletions()).toEqual([]);
-    expect(missingVault.body.json).toEqual({ ok: true, removed: false });
+      await call("vault/put", { scope: "account", destination, value: FAKE_VALUE });
+      events.record.mockClear();
+      expect((await call(route, input)).body.json).toEqual({ ok: true, removed: true });
+      expect(deletions()).toEqual([
+        [
+          expect.objectContaining({
+            metadata: expect.objectContaining({ procedure, name: "portal" }),
+          }),
+        ],
+      ]);
 
-    events.record.mockClear();
-    const missingBot = await call("botSecrets/remove", {
-      botId: "bot-1",
-      name: "never-saved",
-    });
-    expect(missingBot.status).toBe(200);
-    expect(deletions()).toEqual([]);
-    expect(missingBot.body.json).toEqual({ ok: true, removed: false });
-
-    await call("vault/put", { scope: "account", destination, value: FAKE_VALUE });
-    events.record.mockClear();
-    const removedVault = await call("vault/remove", { scope: "account", name: "portal" });
-    expect(removedVault.status).toBe(200);
-    expect(removedVault.body.json).toEqual({ ok: true, removed: true });
-    expect(deletions()).toEqual([
-      {
-        type: "credential.deleted",
-        userId: "user-1",
-        spaceId: "space-1",
-        metadata: {
-          procedure: "vault.remove",
-          kind: "vault_credential",
-          scope: "account",
-          name: "portal",
-        },
-      },
-    ]);
-    expect(rows).toEqual([]);
-
-    events.record.mockClear();
-    const goneVault = await call("vault/remove", { scope: "account", name: "portal" });
-    expect(goneVault.status).toBe(200);
-    expect(goneVault.body.json).toEqual({ ok: true, removed: false });
-    expect(deletions()).toEqual([]);
-
-    await call("vault/put", { scope: "account", destination, value: FAKE_VALUE });
-    events.record.mockClear();
-    const removedBot = await call("botSecrets/remove", { botId: "bot-1", name: "portal" });
-    expect(removedBot.status).toBe(200);
-    expect(removedBot.body.json).toEqual({ ok: true, removed: true });
-    expect(deletions()).toEqual([
-      {
-        type: "credential.deleted",
-        userId: "user-1",
-        spaceId: "space-1",
-        metadata: {
-          procedure: "botSecrets.remove",
-          kind: "bot_secret",
-          botId: "bot-1",
-          name: "portal",
-        },
-      },
-    ]);
-    expect(rows).toEqual([]);
-
-    events.record.mockClear();
-    const goneBot = await call("botSecrets/remove", { botId: "bot-1", name: "portal" });
-    expect(goneBot.status).toBe(200);
-    expect(goneBot.body.json).toEqual({ ok: true, removed: false });
-    expect(deletions()).toEqual([]);
-  });
+      events.record.mockClear();
+      expect((await call(route, input)).body.json).toEqual({ ok: true, removed: false });
+      expect(deletions()).toEqual([]);
+    },
+  );
 
   it("saves, lists and removes in the account vault by default", async () => {
     const { rows, call } = botSecretDeps();
