@@ -23,7 +23,12 @@ import {
 import { isSandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
 import type { DigitalOceanFetch } from "./digitalocean-api.js";
-import { DigitalOceanApi, SESSION_PAUSED, SESSION_READY } from "./digitalocean-api.js";
+import {
+  DIGITALOCEAN_MAX_EXEC_SECONDS,
+  DigitalOceanApi,
+  SESSION_PAUSED,
+  SESSION_READY,
+} from "./digitalocean-api.js";
 
 /** DigitalOcean's sizes for the plan sizes it offers. It has none with 8 vCPUs. */
 const SIZES: Record<ComputerSize, string | undefined> = {
@@ -235,7 +240,9 @@ async function runCommand(
   };
   if ("exitCode" in outcome) return { ...output, exitCode: outcome.exitCode };
   const message =
-    "aborted" in outcome ? "command aborted\n" : `command timed out after ${timeoutMs} ms\n`;
+    "aborted" in outcome
+      ? "command aborted\n"
+      : `command timed out after ${Math.min(timeoutMs, DIGITALOCEAN_MAX_EXEC_SECONDS * 1_000)} ms\n`;
   return {
     stdout: output.stdout,
     stderr: `${output.stderr}${message}`,
