@@ -436,7 +436,8 @@ export function userTurnInstructions(parts: {
   /** The run can set its own follow-ups (see followUpsOffered). */
   followUpsOffered?: boolean;
   /** Whether this turn may start a background helper (only in the bot's own app chat). */
-  backgroundHelpersAllowed?: boolean;
+  /** "routine": a scheduled run, whose helpers report to its later runs instead of this chat. */
+  backgroundHelpersAllowed?: boolean | "routine";
   userComputer?: UserComputerState;
 }): (string | undefined)[] {
   return [
@@ -466,9 +467,11 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "run_subagent",
-      parts.backgroundHelpersAllowed
-        ? "run_subagent delegates work independently and returns immediately. Use it for work another agent can complete. Its result comes back later; end your turn when nothing else needs doing, and remain available for new user messages. Wait for the needed results before giving a final answer, combine related results, and honor newer instructions or cancellation. Subagents can act under the applicable permissions and request approval in this chat."
-        : "Subagent delegation is unavailable in this conversation. Complete the work yourself; do not claim to have delegated it.",
+      parts.backgroundHelpersAllowed === "routine"
+        ? "run_subagent delegates work independently and returns immediately; no result comes back to this run. Give each assignment a stable key so no later run of this routine starts it twice. Each run, read subagent_status first: act on finished results (send a finished piece to a different subagent for review when your instructions ask for one), restart only failed assignments, and start the next assignments while fewer than four are working. Leave accepted, running, resuming, unknown and waiting_on_user ones alone, and never restart a stopped one: a person stopped it. Subagents act under the applicable permissions and request approval in this chat."
+        : parts.backgroundHelpersAllowed
+          ? "run_subagent delegates work independently and returns immediately. Use it for work another agent can complete. Its result comes back later; end your turn when nothing else needs doing, and remain available for new user messages. Wait for the needed results before giving a final answer, combine related results, and honor newer instructions or cancellation. Subagents can act under the applicable permissions and request approval in this chat."
+          : "Subagent delegation is unavailable in this conversation. Complete the work yourself; do not claim to have delegated it.",
     ),
     parts.botDirectory,
     offeredBuiltinClause(

@@ -8,7 +8,7 @@ import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { messagingTools } from "../runs/tools/run-tools-messaging.js";
 import { fleetTools } from "../tools/builtin-fleet.tool-definition.js";
-import { returnHelperOutcome, startBackgroundHelper } from "./background-helpers.js";
+import { helperState, returnHelperOutcome, startBackgroundHelper } from "./background-helpers.js";
 import { HELPER_MODEL_DECLINED, startedNote } from "./background-helpers.prompt.js";
 
 vi.mock("@rakazo/db", async (original) => ({
@@ -38,7 +38,12 @@ function providerIds(provider: unknown): string[] | null {
 }
 
 function harness(
-  overrides: { trigger?: string; threadBotId?: string | null; providers?: string[] } = {},
+  overrides: {
+    trigger?: string;
+    threadBotId?: string | null;
+    providers?: string[];
+    offered?: string[];
+  } = {},
 ) {
   const createRun = vi.fn(async (_args: unknown) => ({ id: "helper-run" }));
   const credentials = (overrides.providers ?? []).map((provider) => ({
@@ -69,6 +74,18 @@ function harness(
     task: { create: vi.fn(async () => ({ id: "helper-task" })) },
     run: {
       findFirst: vi.fn(async () => null),
+      findMany: vi.fn(
+        async (
+          _args: unknown,
+        ): Promise<
+          {
+            id: string;
+            status: string;
+            startedAt: Date | null;
+            leaseExpiresAt: Date | null;
+          }[]
+        > => [],
+      ),
       count: vi.fn(async () => 0),
       create: createRun,
     },
@@ -114,6 +131,7 @@ function harness(
     runId: "run-1",
     bot: { id: "bot" },
     secrets: [],
+    tools: { builtins: (overrides.offered ?? ["run_subagent"]).map((name) => ({ name })) },
     thread: {
       id: "chat",
       botId: overrides.threadBotId === undefined ? "bot" : overrides.threadBotId,
@@ -212,8 +230,21 @@ describe("starting a background helper", () => {
     },
   );
 
+  it("starts one from a scheduled routine run, which later runs follow with subagent_status", async () => {
+    const h = harness({ trigger: "routine" });
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toMatchObject({
+      ok: true,
+      id: "helper-run",
+    });
+    expect(h.createRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ trigger: "helper", delegatedFromRunId: "run-1" }),
+      }),
+    );
+  });
+
   it.each([
-    ["a routine", { trigger: "routine" }],
+    ["a routine it was not offered to", { trigger: "routine", offered: [] }],
     ["another bot's request", { trigger: "bot_message" }],
     ["a helper's result coming back", { trigger: "helper_result" }],
   ])("refuses to start one from %s", async (_label, overrides) => {
@@ -261,7 +292,7 @@ describe("starting a background helper", () => {
         modelProvider: "opencode-go",
         modelId: "claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ ok: true, name: "scout", note: startedNote("scout") });
+    ).resolves.toEqual({ ok: true, id: "helper-run", name: "scout", note: startedNote("scout") });
     expect(h.createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
         modelProvider: "opencode-go",
@@ -286,7 +317,7 @@ describe("starting a background helper", () => {
         modelProvider: "OpenCode Go",
         modelId: "opencode-go/claude-haiku-5-5",
       }),
-    ).resolves.toEqual({ ok: true, name: "scout", note: startedNote("scout") });
+    ).resolves.toEqual({ ok: true, id: "helper-run", name: "scout", note: startedNote("scout") });
     expect(h.createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
         modelProvider: "opencode-go",
@@ -316,6 +347,7 @@ describe("starting a background helper", () => {
     } as unknown as ToolCall;
     await expect(messagingTools.run_subagent!(h.ctx, call)).resolves.toEqual({
       ok: true,
+      id: "helper-run",
       name: "scout",
       note: startedNote("scout"),
     });
@@ -394,12 +426,26 @@ describe("returning a helper's outcome", () => {
 describe("passing a helper's result back in a shared space", () => {
   // The bot was made by "creator"; "member" shares the space and started the helper.
   function shared(
-    overrides: { member?: boolean; archived?: boolean; attachments?: unknown[] } = {},
+    overrides: {
+      member?: boolean;
+      archived?: boolean;
+      attachments?: unknown[];
+      originTrigger?: string;
+    } = {},
   ) {
     const createRun = vi.fn(async (_args: unknown) => ({ id: "wake" }));
     const tx = {
       $queryRaw: vi.fn(async () => []),
-      run: { updateMany: vi.fn(async () => ({ count: 1 })), create: createRun },
+      run: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        create: createRun,
+        // The helper names the run that started it; that run's trigger decides the return.
+        findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === "parent"
+            ? { trigger: overrides.originTrigger ?? "user" }
+            : { delegatedFromRunId: "parent" },
+        ),
+      },
       message: {
         findMany: vi.fn(async () =>
           overrides.attachments ? [{ id: "helper-file", blocks: overrides.attachments }] : [],
@@ -481,10 +527,85 @@ describe("passing a helper's result back in a shared space", () => {
   it.each([
     ["the member has left the space", { member: false }],
     ["the bot is archived", { archived: true }],
+    // The routine's next run reads it with subagent_status; a result turn would race that run.
+    ["a routine started it", { originTrigger: "routine" }],
   ])("only settles the card when %s", async (_label, overrides) => {
     const h = shared(overrides);
     await h.returned;
     expect(h.createRun).not.toHaveBeenCalled();
     expect(h.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("an assignment key", () => {
+  const attempt = (status: string) => ({
+    id: `earlier-${status}`,
+    status,
+    startedAt: new Date(0),
+    leaseExpiresAt: new Date(Date.now() + 60_000),
+  });
+
+  it.each(["queued", "running", "waiting_input", "completed", "cancelled"])(
+    "starts nothing while an earlier attempt is %s",
+    async (status) => {
+      const h = harness({ trigger: "routine" });
+      h.tx.run.findMany.mockResolvedValueOnce([attempt(status)]);
+      await expect(
+        startBackgroundHelper(h.ctx, { ...START, key: "book-1" }),
+      ).resolves.toMatchObject({
+        ok: true,
+        duplicate: true,
+        id: `earlier-${status}`,
+        key: "book-1",
+      });
+      expect(h.createRun).not.toHaveBeenCalled();
+      expect(h.enqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["failed"])("starts the next attempt after a %s one", async (status) => {
+    const h = harness({ trigger: "routine" });
+    h.tx.run.findMany.mockResolvedValueOnce([attempt(status)]);
+    await expect(
+      startBackgroundHelper(h.ctx, { ...START, key: "book 1/a:b" }),
+    ).resolves.toMatchObject({ ok: true, id: "helper-run", key: "book 1/a:b" });
+    expect(h.tx.run.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          clientNonce: { startsWith: "background-helper:assignment:chat:book%201%2Fa%3Ab:" },
+        }),
+      }),
+    );
+    expect(h.createRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          clientNonce: "background-helper:assignment:chat:book%201%2Fa%3Ab:2",
+        }),
+      }),
+    );
+  });
+});
+
+describe("a helper's state", () => {
+  const now = new Date("2026-11-30T12:00:00Z");
+  const later = new Date("2026-11-30T12:05:00Z");
+  const earlier = new Date("2026-11-30T11:55:00Z");
+  it.each([
+    ["accepted", { status: "queued", startedAt: null, leaseExpiresAt: null }],
+    ["resuming", { status: "queued", startedAt: earlier, leaseExpiresAt: null }],
+    ["running", { status: "running", startedAt: earlier, leaseExpiresAt: later }],
+    ["running", { status: "leased", startedAt: null, leaseExpiresAt: later }],
+    ["unknown", { status: "running", startedAt: earlier, leaseExpiresAt: earlier }],
+    ["waiting_on_user", { status: "waiting_input", startedAt: earlier, leaseExpiresAt: null }],
+    ["finished", { status: "completed", startedAt: earlier, leaseExpiresAt: null }],
+    ["stopped", { status: "cancelled", startedAt: earlier, leaseExpiresAt: null }],
+    ["failed", { status: "failed", startedAt: earlier, leaseExpiresAt: null }],
+  ] as const)("reads %s from %o", (state, run) => {
+    expect(helperState(run, undefined, now)).toBe(state);
+  });
+
+  it("reads a helper the user stopped as stopped, not failed", () => {
+    const run = { status: "failed", startedAt: earlier, leaseExpiresAt: null };
+    expect(helperState(run, { status: "failed", result: "stopped" }, now)).toBe("stopped");
   });
 });

@@ -147,6 +147,14 @@ export function createRunTrustLoaders(
           botId,
           delegatedFromRunId: run.delegatedFromRunId ?? null,
         });
+        // A routine's helper is judged on the routine's own instructions, as the routine run is.
+        if (origin?.trigger === "routine") {
+          const task = await deps.prisma.task.findUnique({
+            where: { id: origin.taskId },
+            select: { prompt: true },
+          });
+          return task ? routineTaskInstructions(task.prompt) : "";
+        }
         const message = origin?.sourceMessage;
         if (
           message?.role !== "user" ||
