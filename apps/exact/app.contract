@@ -218,9 +218,6 @@ component App
   action moveChosen(kind: string, id: string, sectionId: string)
     send organized = moveChat(inbox.spaceId, kind, id, sectionId)
   action archiveChosen(kind: string, id: string)
-    if picked == id
-      picked = ""
-      send kept = keepChat(inbox.spaceId, "")
     send organized = archiveChat(inbox.spaceId, kind, id)
   // A snoozed chat returns to the list when its time comes.
   task wakeSnoozed when inbox.nextWake > 0 key=inbox.nextWake

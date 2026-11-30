@@ -115,7 +115,12 @@ function chats(space: Space, now: number): Chat[] {
 function keptChats(store: Store): Record<string, string> {
   try {
     const kept: unknown = JSON.parse(store.get(KEPT.chats) ?? "{}");
-    return kept && typeof kept === "object" ? (kept as Record<string, string>) : {};
+    if (!kept || typeof kept !== "object" || Array.isArray(kept)) return {};
+    return Object.fromEntries(
+      Object.entries(kept).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
   } catch {
     return {};
   }
