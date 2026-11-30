@@ -178,6 +178,27 @@ it("leaves a turned avatar alone when another mounts, and poses the new one at o
   expect(eyes.style.transitionProperty).toBe("");
 });
 
+it("eases the first turn of an avatar that registered while no pointer was held", () => {
+  const [svg] = render(eachSet[0]);
+  const eyes = svg!.querySelector<SVGElement>('[data-avatar-gaze="eyes"]')!;
+  // The pointer already sat near it on load: the first move turns it with its easing.
+  movePointer(120, 18);
+  expect(eyes.style.transform).not.toBe("");
+  expect(eyes.style.transitionProperty).toBe("");
+  // After the pointer left the window, an avatar that registers again eases the same way.
+  document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
+  const [again] = render(
+    <>
+      {eachSet[0]}
+      <BotAvatar color="#14B8A6" identity="bot-d" />
+    </>,
+  ).slice(1);
+  const late = again!.querySelector<SVGElement>('[data-avatar-gaze="eyes"]')!;
+  movePointer(120, 18);
+  expect(late.style.transform).not.toBe("");
+  expect(late.style.transitionProperty).toBe("");
+});
+
 it("poses a new logo layer under a resting pointer, and only the newest layer", () => {
   // Another idle avatar keeps the page's pointer listener, and so the pointer's place, alive.
   const logo = (activity: "reading" | "idle") => (

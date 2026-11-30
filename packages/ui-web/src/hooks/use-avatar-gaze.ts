@@ -160,6 +160,8 @@ function release() {
     window.removeEventListener("resize", schedule);
   }
   pointer = undefined;
+  // No pointer to pose under any more: the next turn of every avatar eases.
+  for (const gazer of gazers.values()) gazer.fresh = false;
 }
 
 function turn() {
@@ -205,7 +207,13 @@ function watch(element: SVGSVGElement, viewBoxWidth: number) {
     document.documentElement.addEventListener("pointerleave", faceFront);
   }
   const parts = [...element.querySelectorAll<SVGElement>("[data-avatar-gaze]")];
-  const gazer: Gazer = { element, viewBoxWidth, parts, turned: false, fresh: true };
+  const gazer: Gazer = {
+    element,
+    viewBoxWidth,
+    parts,
+    turned: false,
+    fresh: pointer !== undefined,
+  };
   gazers.set(element, gazer);
   if (pointer) schedule();
   return () => {
