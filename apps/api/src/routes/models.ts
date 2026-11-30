@@ -46,7 +46,6 @@ import {
   modelCredentialProviderFilter,
   modelRoleTarget,
   Prisma,
-  runAsSystem,
   runAsSystemInTransaction,
   saveModelPreference,
   updateModelRole,
@@ -216,25 +215,12 @@ export function modelsRoutes(ctx: RouterContext) {
           role,
           { primary, backups },
         );
-        // Choosing a main model replaces an organization model selected for this Space.
-        if (role === "main" && primary !== undefined) {
-          const { userId, spaceId } = context.actor;
-          const cleared = await runAsSystem("replace a Space's organization model", () =>
-            deps.prisma.spaceMember.updateMany({
-              where: { spaceId, userId, organizationModelConnectionId: { not: null } },
-              data: {
-                organizationModelConnectionId: null,
-                organizationModelProvider: null,
-                organizationModelId: null,
-              },
-            }),
+        // The save may have replaced this Space's organization model.
+        if (role === "main" && primary !== undefined)
+          await deps.events?.publishSpaceChange?.(
+            accountPreferencesChangesScope(context.actor.userId),
+            "preferences",
           );
-          if (cleared.count)
-            await deps.events?.publishSpaceChange?.(
-              accountPreferencesChangesScope(userId),
-              "preferences",
-            );
-        }
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
       }),
       media: authed.models.media.handler(async ({ context, input }) => {

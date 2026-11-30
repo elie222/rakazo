@@ -66,6 +66,16 @@ describe("model backup settings API", () => {
     );
   });
 
+  it("keeps the organization model when the saved list is not the one the Space runs", async () => {
+    const { call, prisma } = setup({
+      overrides: [{ userId: owner.userId, spaceId: owner.spaceId }],
+    });
+    const primary = { provider: availableModel.provider, modelId: availableModel.id };
+    const save = await call("models/setRole", { role: "main", primary, scope: "account" });
+    expect(save.response.status).toBe(200);
+    expect(prisma.spaceMember.updateMany).not.toHaveBeenCalled();
+  });
+
   it("rejects a compatible catalog placeholder outside the enabled list", async () => {
     const { call, userModelRoleChoice } = setup({
       compatible: { enabledModelIds: ["enabled"], defaultModel: "enabled" },
