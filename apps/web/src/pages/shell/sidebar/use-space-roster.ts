@@ -48,21 +48,27 @@ import { createRosterSignals } from "./roster-signals";
 type Navigation = ReturnType<typeof useShellNavigation>;
 type ChatRoute = NonNullable<ReturnType<typeof initialBootstrapTarget>>;
 
-/** Which of the two orders a re-read replaces even while that order has a save on its way. */
-type ReplacedOrder = { bots?: boolean; sections?: boolean };
+type OrderQueueHooks = {
+  /** After a refused save with nothing newer queued; the saving flag is still set. */
+  rollback?: () => Promise<unknown> | void;
+  /** Once the queue is empty and the flag is clear, with whether any save was refused. */
+  onDrained?: (refused: boolean) => Promise<unknown>;
+};
 
 /**
  * Saves the newest queued order, one request at a time, so a slow answer cannot land after a
- * later one. A refused save puts the server's order back, but only once nothing newer is queued.
+ * later one. A refused save runs `rollback` only once nothing newer is queued.
  */
 async function saveOrderQueue(
   pending: { current: string[] | null },
   saving: { current: boolean },
   save: (ids: string[]) => Promise<unknown>,
-  rollback: () => Promise<unknown>,
+  hooks: OrderQueueHooks,
+  refusedBefore = false,
 ): Promise<void> {
   if (saving.current) return;
   saving.current = true;
+  let refused = refusedBefore;
   try {
     while (pending.current) {
       const ids = pending.current;
@@ -70,14 +76,16 @@ async function saveOrderQueue(
       try {
         await save(ids);
       } catch {
-        if (pending.current === null) await rollback();
+        refused = true;
+        if (pending.current === null) await hooks.rollback?.();
       }
     }
   } finally {
     saving.current = false;
-    // A reorder may have arrived while saving and returned early.
-    if (pending.current) void saveOrderQueue(pending, saving, save, rollback);
   }
+  // A reorder may have arrived while saving and returned early; its own drain reports.
+  if (pending.current) return saveOrderQueue(pending, saving, save, hooks, refused);
+  await hooks.onDrained?.(refused);
 }
 
 function routeChatListed(route: ChatRoute, bots: readonly Bot[], groups: readonly Group[]) {
@@ -130,6 +138,9 @@ export function useSpaceRoster({
   const sectionOrderEpochRef = useRef(0);
   const pendingSectionOrderRef = useRef<string[] | null>(null);
   const savingSectionOrderRef = useRef(false);
+  const confirmedSectionsRef = useRef<BotSection[]>(botSections);
+  /** Set when a re-read left the sections alone because a save was on its way. */
+  const sectionsSkippedRef = useRef(false);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
   // Until the server says otherwise, an account with nothing in sight is treated as new.
   const [firstBotDue, setFirstBotDue] = useState(true);
@@ -179,7 +190,7 @@ export function useSpaceRoster({
   }, []);
 
   const refreshBots = useCallback(
-    async (includeArchived = false, replace: ReplacedOrder = {}) => {
+    async (includeArchived = false, replaceBotOrder = false) => {
       markOnce("rk:renderer:bots-request-start");
       const request = ++botsRefreshEpoch.current;
       const botOrderEpoch = botOrderEpochRef.current;
@@ -224,15 +235,17 @@ export function useSpaceRoster({
       if (!botsFresh) return;
       if (
         botOrderEpoch === botOrderEpochRef.current &&
-        (replace.bots || (!preserveBotOrder && !savingBotOrderRef.current))
+        (replaceBotOrder || (!preserveBotOrder && !savingBotOrderRef.current))
       ) {
         setBots((previous) => replaceEqualDeep(previous, list));
       }
-      if (
-        sectionOrderEpoch === sectionOrderEpochRef.current &&
-        (replace.sections || !preserveSectionOrder)
-      ) {
+      if (sectionOrderEpoch === sectionOrderEpochRef.current && !preserveSectionOrder) {
+        sectionsSkippedRef.current = false;
         setBotSections((previous) => replaceEqualDeep(previous, sections));
+      } else {
+        // The drain of the section saves reads again, or this answer's names and membership
+        // would not show until some other refresh.
+        sectionsSkippedRef.current = true;
       }
       setGroups((previous) => replaceEqualDeep(previous, groupList));
       setSpaces((previous) => replaceEqualDeep(previous, navigation.spaces));
@@ -290,7 +303,7 @@ export function useSpaceRoster({
         pendingBotOrderRef,
         savingBotOrderRef,
         (botIds) => rpc.bots.reorder({ botIds }),
-        () => refreshBots(false, { bots: true }).catch(() => undefined),
+        { rollback: () => refreshBots(false, true).catch(() => undefined) },
       ),
     [refreshBots],
   );
@@ -315,12 +328,26 @@ export function useSpaceRoster({
       saveOrderQueue(
         pendingSectionOrderRef,
         savingSectionOrderRef,
-        (sectionIds) => rpc.botSections.reorder({ sectionIds }),
-        () =>
-          bestEffort(
-            "re-read the roster after a refused section order",
-            refreshBots(false, { sections: true }),
-          ),
+        async (sectionIds) => {
+          await rpc.botSections.reorder({ sectionIds });
+          const byId = new Map(
+            confirmedSectionsRef.current.map((section) => [section.id, section]),
+          );
+          confirmedSectionsRef.current = sectionIds.flatMap((id) => byId.get(id) ?? []);
+        },
+        {
+          // At once, so a read that fails cannot leave the refused order on screen.
+          rollback: () => {
+            botSectionsRef.current = confirmedSectionsRef.current;
+            setBotSections(confirmedSectionsRef.current);
+          },
+          // After the flag is clear, so this read, or any refresh that supersedes it, applies
+          // the sections itself unless the user has moved again (the epoch check).
+          onDrained: async (refused) => {
+            if (!refused && !sectionsSkippedRef.current) return;
+            await bestEffort("re-read the roster after a section order save", refreshBots());
+          },
+        },
       ),
     [refreshBots],
   );
@@ -331,6 +358,10 @@ export function useSpaceRoster({
       const reordered = reorderBotTo(current, sourceId, targetId);
       if (reordered === current) return;
       const next = [...reordered];
+      // Shown with nothing queued is what the server has: the order a refused save returns to.
+      if (!savingSectionOrderRef.current && pendingSectionOrderRef.current === null) {
+        confirmedSectionsRef.current = current;
+      }
       sectionOrderEpochRef.current += 1;
       botSectionsRef.current = next;
       setBotSections(next);
