@@ -616,3 +616,102 @@ describe("approval card arguments", () => {
     );
   });
 });
+
+describe("connector approval titles", () => {
+  const title = (tool: string, args: Record<string, unknown>, connectorName?: string) => {
+    const block = buildApprovalAskBlock("effect-1", tool, args, [], { connectorName });
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    return block.text;
+  };
+
+  it("names the connector as its owner named it and the tool in words", () => {
+    expect(title("mcp__integration-3d2438f4__search_tickets", {}, "Acme")).toBe(
+      "Allow Acme: search tickets?",
+    );
+  });
+
+  it("drops the slug's id when the connector has no name", () => {
+    expect(title("mcp__acme-3d2438f4__searchTickets", {})).toBe("Allow Acme: search tickets?");
+    expect(title("mcp__3d2438f4__searchTickets", {})).toBe("Allow Integration: search tickets?");
+  });
+
+  it("keeps the target an argument names after the action", () => {
+    expect(title("mcp__integration-3d2438f4__send_note", { to: "Sam" }, "Acme")).toBe(
+      "Allow Acme: send note → Sam?",
+    );
+  });
+
+  it("reads a connector's code runner as running code, with no argument target", () => {
+    expect(
+      title("mcp__integration-3d2438f4__execute", { code: "return 1", to: "Sam" }, "Acme"),
+    ).toBe("Allow Acme: run code?");
+  });
+
+  it("names each tool a call tool runs, changes first, and counts the rest", () => {
+    const call = (path: string) => ({ path, input: {} });
+    expect(
+      title(
+        "mcp__integration-3d2438f4__call",
+        { calls: [call("tools.acme.searchTickets"), call("tools.acme.deleteTicket")] },
+        "Acme",
+      ),
+    ).toBe("Allow Acme: acme delete ticket + acme search tickets?");
+    expect(
+      title(
+        "mcp__integration-3d2438f4__call",
+        {
+          calls: [
+            call("tools.acme.getTicket"),
+            call("tools.acme.listTickets"),
+            call("tools.acme.deleteTicket"),
+          ],
+        },
+        "Acme",
+      ),
+    ).toBe("Allow Acme: acme delete ticket + acme get ticket +1?");
+    expect(
+      title("mcp__integration-3d2438f4__call", { calls: { path: "tools.integration-3d2438f4" } }),
+    ).toBe("Allow Integration: call tool?");
+  });
+
+  it("falls back to the plain tool name for an empty call list", () => {
+    expect(title("mcp__integration-3d2438f4__call", { calls: [] }, "Acme")).toBe(
+      "Allow Acme: call?",
+    );
+  });
+
+  it("escapes the connector's name for the card and redacts a secret in it", () => {
+    expect(title("mcp__integration-3d2438f4__search", {}, "Acme_*Desk*")).toBe(
+      "Allow Acme\\_\\*Desk\\*: search?",
+    );
+    const block = buildApprovalAskBlock("effect-1", "mcp__s__search", {}, ["hunter2"], {
+      connectorName: "Acme hunter2",
+    });
+    expect(JSON.stringify(block)).not.toContain("hunter2");
+  });
+
+  it("gives the approval alert the same connector and action, unescaped", () => {
+    expect(
+      approvalActionName(
+        "mcp__integration-3d2438f4__search_tickets",
+        {},
+        undefined,
+        [],
+        "Acme_Desk",
+      ),
+    ).toBe("Acme_Desk: search tickets");
+    expect(
+      approvalActionName(
+        "mcp__integration-3d2438f4__execute",
+        { code: "1" },
+        undefined,
+        [],
+        "Acme",
+      ),
+    ).toBe("Acme: run code");
+  });
+
+  it("leaves a tool that is not a connector's as it was", () => {
+    expect(title("gmail_send_email", {}, "Acme")).toBe("Allow Gmail send email?");
+  });
+});

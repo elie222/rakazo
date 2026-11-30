@@ -67,6 +67,8 @@ export type ApprovalCardOptions = {
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
+  /** The connector's name as its owner gave it, for a tool named `mcp__<slug>__<tool>`. */
+  connectorName?: string;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
@@ -239,7 +241,13 @@ export function buildApprovalAskBlock(
     };
   }
   const fetchSite = webFetchSite(toolName, args);
-  const summary = describeApprovalAction(toolName, args, options?.batch, secrets);
+  const summary = describeApprovalAction(
+    toolName,
+    args,
+    options?.batch,
+    secrets,
+    options?.connectorName,
+  );
   const detail = formatApprovalDetail(
     toolName,
     args,
@@ -309,10 +317,156 @@ export function approvalActionName(
   args: Record<string, unknown>,
   batch: ToolBatch | undefined,
   secrets: string[],
+  connectorName?: string,
 ): string {
   return (
-    batchActionNames(args, batch, secrets) ?? readableToolName(redactSecrets(toolName, secrets))
+    batchActionNames(args, batch, secrets) ??
+    connectorApprovalAction(toolName, connectorName, args, secrets, false)?.text ??
+    readableToolName(redactSecrets(toolName, secrets))
   );
+}
+
+const CONNECTOR_TOOL = /^mcp__(.+?)__(.+)$/;
+/** An id on its own, or as the tail of a name (`integration-3d2438f4`), means nothing to the reader. */
+const ID_ONLY =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{12,}|\d{6,})$/i;
+const READ_WORDS = new Set([
+  "get",
+  "list",
+  "search",
+  "read",
+  "find",
+  "fetch",
+  "show",
+  "count",
+  "check",
+  "view",
+  "describe",
+  "lookup",
+]);
+/** A read-looking name with one of these after it (`getOrCreate`) still changes something. */
+const CHANGING_WORDS = new Set([
+  "create",
+  "update",
+  "delete",
+  "remove",
+  "send",
+  "post",
+  "write",
+  "set",
+  "add",
+  "edit",
+  "move",
+  "run",
+  "execute",
+  "reset",
+  "clear",
+  "drop",
+  "cancel",
+  "submit",
+  "pay",
+  "upload",
+  "import",
+  "merge",
+  "close",
+  "archive",
+  "assign",
+  "transfer",
+  "deploy",
+  "trigger",
+  "make",
+  "save",
+]);
+
+/** A name without the characters a card title would read as its own syntax. */
+function titleWords(text: string, secrets: string[], limit: number): string {
+  const flat = redactSecrets(text, secrets)
+    .replace(/[:?→(),…"\\]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return flat.length > limit ? `${sliceWellFormed(flat, limit).trimEnd()}…` : flat;
+}
+
+/** A path member without its id: `integration-3d2438f4` reads `integration`, a bare id reads nothing. */
+function withoutId(member: string): string {
+  if (ID_ONLY.test(member)) return "";
+  const suffix = /[-_.]?[0-9a-f]{8}$/i.exec(member);
+  const stripped = suffix && /\d/.test(suffix[0]) ? member.slice(0, -suffix[0].length) : member;
+  return /^integration$/i.test(stripped) ? "" : stripped;
+}
+
+/** One entry of a `call` tool's `calls`, named by its path (`tools.crm.searchTickets`). */
+function callTargetName(entry: unknown, secrets: string[]): { text: string; changes: boolean } {
+  const path =
+    entry && typeof entry === "object" && typeof (entry as { path?: unknown }).path === "string"
+      ? (entry as { path: string }).path
+      : "";
+  const members = path
+    .replace(/\[/g, ".")
+    .replace(/[\]"'\\]/g, "")
+    .split(".")
+    .map((member) => withoutId(member.trim()))
+    .filter(Boolean)
+    .filter((member, index) => index > 0 || member !== "tools");
+  const leaf = members.at(-1);
+  if (!leaf) return { text: "call tool", changes: true };
+  const name = readableToolName(redactSecrets(leaf, secrets)).toLowerCase();
+  const app = members.length > 1 ? readableToolName(members[0] ?? "").toLowerCase() : "";
+  const [verb, ...rest] = name.split(" ");
+  return {
+    text: titleWords(app && !name.startsWith(app) ? `${app} ${name}` : name, secrets, 30),
+    changes: !(READ_WORDS.has(verb ?? "") && !rest.some((word) => CHANGING_WORDS.has(word))),
+  };
+}
+
+/**
+ * A connector tool's approval, as the connector's name and what the call does. A tool is named
+ * `mcp__<slug>__<tool>` and its slug can be an internal id (`integration-3d2438f4`), so the
+ * connector is named as its owner named it. `names` is set for a runner (`execute` with code,
+ * `call` with calls), whose action is its code or the tools it calls rather than its own name.
+ */
+function connectorApprovalAction(
+  toolName: string,
+  connectorName: string | undefined,
+  args: Record<string, unknown>,
+  secrets: string[],
+  escapeMarkdown: boolean,
+): { text: string; names: boolean } | undefined {
+  const named = CONNECTOR_TOOL.exec(redactSecrets(toolName, secrets));
+  if (!named?.[1] || !named[2]) return undefined;
+  const slug = named[1];
+  const own = named[2].toLowerCase().startsWith(`${slug.toLowerCase()}_`)
+    ? named[2].slice(slug.length + 1)
+    : named[2];
+  const connector =
+    titleWords(connectorName ?? "", secrets, 40) ||
+    titleWords(readableToolName(slug.replace(/[-_]?[0-9a-f]{8}$/i, "")), secrets, 40) ||
+    "Integration";
+  let action: string;
+  let names = true;
+  const calls = args.calls;
+  if (/^execute$/i.test(own) && typeof args.code === "string") {
+    action = "run code";
+  } else if (
+    /^call$/i.test(own) &&
+    (Array.isArray(calls) ? calls.length > 0 : typeof calls === "object" && calls !== null)
+  ) {
+    // Calls that change something go first, so one never hides behind "+N" in the title.
+    const targets = (Array.isArray(calls) ? calls : [calls])
+      .map((entry) => callTargetName(entry, secrets))
+      .sort((a, b) => Number(b.changes) - Number(a.changes));
+    action =
+      targets
+        .slice(0, 2)
+        .map((target) => target.text)
+        .join(" + ") + (targets.length > 2 ? ` +${targets.length - 2}` : "");
+  } else {
+    names = false;
+    action = titleWords(readableToolName(own).toLowerCase(), secrets, 40);
+  }
+  const mark = (text: string) =>
+    escapeMarkdown ? text.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&") : text;
+  return { text: `${mark(connector)}: ${mark(action)}`, names };
 }
 
 function describeApprovalAction(
@@ -320,6 +474,7 @@ function describeApprovalAction(
   args: Record<string, unknown>,
   batchShape: ToolBatch | undefined,
   secrets: string[],
+  connectorName?: string,
 ): string {
   const batchName = batchActionNames(args, batchShape, secrets);
   if (batchName) return batchName;
@@ -331,8 +486,12 @@ function describeApprovalAction(
     const name = args.name ? String(args.name) : "Untitled";
     return `Create space “${name}”`;
   }
-  const target = webFetchSite(toolName, args) ?? pickScopeLabel(args);
-  const action = readableToolName(redactSecrets(toolName, secrets));
+  const connector = connectorApprovalAction(toolName, connectorName, args, secrets, true);
+  // A runner's code and calls are already named in its action, so no argument is picked on top.
+  const target = connector?.names
+    ? undefined
+    : (webFetchSite(toolName, args) ?? pickScopeLabel(args));
+  const action = connector?.text ?? readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
 }
 
