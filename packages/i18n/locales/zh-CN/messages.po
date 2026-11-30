@@ -12228,7 +12228,7 @@ msgstr "这看起来不像 URL"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
-msgstr "这不是 Rakazo 的 Bot 导出文件。"
+msgstr "这不是 BotONE 的 Bot 导出文件。"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12725,7 +12725,7 @@ msgstr "此服务器未请求浏览器授权。"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "This server has no events Rakazo can watch"
-msgstr "此服务器没有 Rakazo 可监听的事件"
+msgstr "此服务器没有 BotONE 可监听的事件"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."

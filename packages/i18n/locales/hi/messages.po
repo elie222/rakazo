@@ -12228,7 +12228,7 @@ msgstr "यह URL जैसा नहीं दिखता"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
-msgstr "यह Rakazo का बॉट एक्सपोर्ट नहीं है।"
+msgstr "यह BotONE का बॉट एक्सपोर्ट नहीं है।"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12725,7 +12725,7 @@ msgstr "इस सर्वर ने ब्राउज़र ऑथराइ�
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "This server has no events Rakazo can watch"
-msgstr "इस सर्वर में ऐसे कोई इवेंट नहीं हैं जिन पर Rakazo नज़र रख सके"
+msgstr "इस सर्वर में ऐसे कोई इवेंट नहीं हैं जिन पर BotONE नज़र रख सके"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."

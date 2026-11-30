@@ -12228,7 +12228,7 @@ msgstr "URL 형식이 아닌 것 같습니다"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
-msgstr "Rakazo의 봇 내보내기 파일이 아닙니다."
+msgstr "BotONE의 봇 내보내기 파일이 아닙니다."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12725,7 +12725,7 @@ msgstr "이 서버는 브라우저 인증을 요청하지 않았습니다."
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "This server has no events Rakazo can watch"
-msgstr "이 서버에는 Rakazo가 감시할 수 있는 이벤트가 없습니다"
+msgstr "이 서버에는 BotONE가 감시할 수 있는 이벤트가 없습니다"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."

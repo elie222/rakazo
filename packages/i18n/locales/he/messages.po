@@ -12228,7 +12228,7 @@ msgstr "זה לא נראה כמו כתובת URL"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
-msgstr "זה לא ייצוא בוט מ-Rakazo."
+msgstr "זה לא ייצוא בוט מ-BotONE."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12725,7 +12725,7 @@ msgstr "השרת הזה לא ביקש הרשאה דרך הדפדפן."
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "This server has no events Rakazo can watch"
-msgstr "לשרת הזה אין אירועים ש-Rakazo יכול לעקוב אחריהם"
+msgstr "לשרת הזה אין אירועים ש-BotONE יכול לעקוב אחריהם"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."

@@ -12228,7 +12228,7 @@ msgstr "Das sieht nicht nach einer URL aus"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
-msgstr "Das ist kein Bot-Export aus Rakazo."
+msgstr "Das ist kein Bot-Export aus BotONE."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12725,7 +12725,7 @@ msgstr "Dieser Server hat keine Browserautorisierung angefordert."
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "This server has no events Rakazo can watch"
-msgstr "Dieser Server hat keine Ereignisse, die Rakazo beobachten kann"
+msgstr "Dieser Server hat keine Ereignisse, die BotONE beobachten kann"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."
