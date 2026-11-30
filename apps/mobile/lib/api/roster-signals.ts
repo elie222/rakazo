@@ -83,17 +83,17 @@ async function follow(signal: AbortSignal) {
     } catch (error) {
       failure = error;
     }
-    // Keep observing this connection's identity while it waits to reconnect.
-    if (!connection.signal.aborted) {
-      if (failure !== undefined && !isRetryableError(failure)) {
+    const refused = failure !== undefined && !isRetryableError(failure);
+    // The server wait still applies if the identity changed before the rejection resumed here.
+    const waitSignal = !refused && retryDelayMs(failure, 0) > 0 ? signal : connection.signal;
+    if (!waitSignal.aborted) {
+      if (refused) {
         // A refusal lasts until the identity changes or the last foreground holder leaves.
         await new Promise<void>((resolve) => {
           connection.signal.addEventListener("abort", () => resolve(), { once: true });
         });
       } else {
         if (opened) retry = 1_000;
-        // Keep an explicit server Retry-After across identity changes on the shared stream.
-        const waitSignal = retryDelayMs(failure, 0) > 0 ? signal : connection.signal;
         await abortableDelay(
           opened ? reconnectDelayMs(failure) : retryDelayMs(failure, retry),
           waitSignal,

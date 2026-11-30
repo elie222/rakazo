@@ -308,6 +308,38 @@ describe("useRosterSignals", () => {
     expect(streams).toHaveLength(2);
   });
 
+  it("honors a Retry-After received in the same turn as a Space switch", async () => {
+    await act(async () => root.render(<Stream />));
+    await act(async () => {
+      streams[0]!.fail(
+        Object.assign(new Error("Service unavailable"), { status: 503, retryAfterMs: 5_000 }),
+      );
+      for (const listener of spaceSelection) listener();
+    });
+    expect(streams).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(4_999));
+    expect(streams).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(streams).toHaveLength(2);
+  });
+
+  it("releases a pending server wait when the last foreground holder leaves", async () => {
+    await act(async () => root.render(<Stream />));
+    await act(async () => {
+      streams[0]!.fail(
+        Object.assign(new Error("Service unavailable"), { status: 503, retryAfterMs: 5_000 }),
+      );
+      for (const listener of spaceSelection) listener();
+    });
+    await act(async () => appState.set("background"));
+    expect(sessionChanges.size).toBe(0);
+    expect(spaceSelection.size).toBe(0);
+    await act(async () => appState.set("active"));
+    expect(streams).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(streams).toHaveLength(2);
+  });
+
   it("stays closed while disabled", async () => {
     await act(async () => root.render(<Harness enabled={false} onChange={vi.fn()} />));
     expect(streams).toHaveLength(0);
