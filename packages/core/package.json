@@ -30,6 +30,11 @@
       "development": "./src/routines/routine-presets.ts",
       "default": "./src/routines/routine-presets.ts"
     },
+    "./signup-policy": {
+      "types": "./src/account/signup-policy.ts",
+      "development": "./src/account/signup-policy.ts",
+      "default": "./src/account/signup-policy.ts"
+    },
     "./thread-cards": {
       "types": "./src/threads/thread-cards.ts",
       "development": "./src/threads/thread-cards.ts",
