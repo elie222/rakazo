@@ -51,6 +51,8 @@ export interface ExecOptions {
   stdin?: Uint8Array;
   workdir?: string;
   timeoutMs: number;
+  /** Output kept in memory past this fails the command. */
+  maxOutputBytes: number;
   signal?: AbortSignal;
   onOutput(stream: "stdout" | "stderr", data: Buffer): void;
 }
@@ -138,11 +140,14 @@ export class DigitalOceanApi {
       DIGITALOCEAN_MAX_EXEC_SECONDS,
       Math.max(1, Math.ceil(options.timeoutMs / 1_000)),
     );
-    const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), timeoutSeconds * 1_000 + EXEC_GRACE_MS);
-    const signal = options.signal
-      ? AbortSignal.any([options.signal, deadline.signal])
-      : deadline.signal;
+    const signal = deadlineSignal(timeoutSeconds * 1_000 + EXEC_GRACE_MS, options.signal);
+    let outputBytes = 0;
+    const onOutput: ExecOptions["onOutput"] = (stream, data) => {
+      outputBytes += data.byteLength;
+      if (outputBytes > options.maxOutputBytes)
+        throw new Error(`DigitalOcean command output exceeds ${options.maxOutputBytes} bytes`);
+      options.onOutput(stream, data);
+    };
     try {
       let response: Response;
       try {
@@ -164,15 +169,13 @@ export class DigitalOceanApi {
           return { timedOut: true };
         throw error;
       }
-      const exitCode = await readExecStream(response, options.onOutput);
+      const exitCode = await readExecStream(response, onOutput);
       if (exitCode === undefined) throw new Error("DigitalOcean command stream ended early");
       return { exitCode };
     } catch (error) {
       if (options.signal?.aborted) return { aborted: true };
-      if (deadline.signal.aborted) return { timedOut: true };
+      if (signal.aborted) return { timedOut: true };
       throw sessionGone(error, sessionId);
-    } finally {
-      clearTimeout(timer);
     }
   }
 

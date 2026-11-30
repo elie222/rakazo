@@ -4,7 +4,6 @@ import { SandboxRateLimitError, SandboxSizeUnavailableError } from "@rakazo/adap
 import type { ComputerSize } from "@rakazo/contracts";
 import { pollUntil } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
-import { computerIdleSleepEnabled, sandboxIdleMs } from "../../../computers/computer-idle.js";
 import { encodeTarEntry } from "../../../computers/sandbox/exec-computer.js";
 import type {
   CommandResult,
@@ -37,6 +36,9 @@ const RUNNING = new Set([SESSION_READY, "SESSION_STATUS_DETACHED"]);
 const START_TIMEOUT_MS = 5 * 60_000;
 const DEFAULT_COMMAND_TIMEOUT_MS = 60_000;
 const FILE_TIMEOUT_MS = 15 * 60_000;
+const MAX_COMMAND_OUTPUT_BYTES = 16 * 1024 * 1024;
+const MAX_FILE_BYTES = 1024 ** 3;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Each stdin chunk travels base64 inside one JSON request, which DigitalOcean caps at 1 MiB. */
 const STDIN_CHUNK_BYTES = 512 * 1024;
 const TAR_END = Buffer.alloc(1024);
@@ -126,11 +128,9 @@ export function digitalOceanSdk(
 export function environmentConfig(size: ComputerSize | undefined) {
   const sandboxSize = SIZES[size ?? "standard"];
   if (!sandboxSize) throw new SandboxSizeUnavailableError("not_offered");
-  // DigitalOcean pauses an idle sandbox itself; it resumes on the next command or screen.
-  const idle = computerIdleSleepEnabled()
-    ? `idle_timeout: ${Math.max(1, Math.ceil(sandboxIdleMs() / 60_000))}m`
-    : "keep_warm: true";
-  const spec = ["harness: none", `size: ${sandboxSize}`, idle].join("\n");
+  // Rakazo's own idle sleep pauses computers: DigitalOcean's would also pause one Rakazo keeps
+  // awake, since nothing Rakazo does to keep a computer awake counts as activity there.
+  const spec = ["harness: none", `size: ${sandboxSize}`, "keep_warm: true"].join("\n");
   const name = `rakazo-computer-${createHash("sha256").update(spec).digest("hex").slice(0, 16)}`;
   return { name, manifest: `name: ${name}\n${spec}\n` };
 }
@@ -196,7 +196,10 @@ async function runCommand(
   { cwd, envs, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS, signal }: CommandStartOpts,
 ): Promise<CommandResult> {
   const assignments = Object.entries(envs ?? {})
-    .map(([name, value]) => `${name}=${shellQuote(value)}\n`)
+    .map(([name, value]) => {
+      if (!ENV_NAME.test(name)) throw new Error(`Invalid environment variable name: ${name}`);
+      return `${name}=${shellQuote(value)}\n`;
+    })
     .join("");
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
@@ -207,6 +210,7 @@ async function runCommand(
     ...(assignments && { stdin: Buffer.from(assignments) }),
     ...(cwd && { workdir: cwd }),
     timeoutMs,
+    maxOutputBytes: MAX_COMMAND_OUTPUT_BYTES,
     signal,
     onOutput: (stream, data) => (stream === "stdout" ? stdout : stderr).push(data),
   });
@@ -238,6 +242,7 @@ async function exactly(
     argv,
     ...(stdin && { stdin }),
     timeoutMs: FILE_TIMEOUT_MS,
+    maxOutputBytes: MAX_FILE_BYTES,
     signal,
     onOutput: (stream, data) => (stream === "stdout" ? stdout : stderr).push(data),
   });

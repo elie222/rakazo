@@ -139,19 +139,17 @@ export function openScreenUpstream(target: ScreenProxyTarget): Duplex {
 /** Whether the screen's computer accepts a connection at all; nothing is sent to it. */
 export function screenUpstreamReachable(target: ScreenProxyTarget, timeoutMs = 1_000) {
   return new Promise<boolean>((resolve) => {
+    // A tunnel's handshake has its own timeout and fails the stream with an error.
     const socket = target.tunnel
       ? openScreenUpstream(target)
-      : connect({ host: target.hostname, port: target.port });
+      : connect({ host: target.hostname, port: target.port }).setTimeout(timeoutMs, () =>
+          done(false),
+        );
     const done = (reachable: boolean) => {
       socket.destroy();
       resolve(reachable);
     };
-    const timer = setTimeout(
-      () => done(false),
-      target.tunnel ? TUNNEL_HANDSHAKE_TIMEOUT_MS : timeoutMs,
-    );
-    socket.once("close", () => clearTimeout(timer));
-    socket.once(target.tunnel ? "ready" : "connect", () => done(true));
+    socket.once("ready", () => done(true));
     socket.once("error", () => done(false));
   });
 }

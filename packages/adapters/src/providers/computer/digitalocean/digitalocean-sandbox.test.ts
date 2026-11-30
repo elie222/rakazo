@@ -133,6 +133,7 @@ describe("DigitalOcean command stream", () => {
       .exec("session", {
         argv: ["true"],
         timeoutMs: 1_000,
+        maxOutputBytes: 1024,
         onOutput: (_, data) => output.push(data),
       })
       .then((outcome) => ({ outcome, output: Buffer.concat(output) }));
