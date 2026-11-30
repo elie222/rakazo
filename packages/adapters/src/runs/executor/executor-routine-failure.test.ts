@@ -180,6 +180,7 @@ async function failRun(scenario: Scenario) {
         nextMessageSeq: 1,
       })),
     },
+    threadRead: { findMany: vi.fn(async () => []) },
     steeringMessage: {
       findMany: vi.fn(async () => []),
     },
@@ -728,6 +729,7 @@ function retryHarness(scenario: RetryScenario = {}) {
     thread: {
       findFirst: vi.fn(async () => (scenario.invalidDestination ? null : { id: "thread-1" })),
     },
+    threadRead: { findMany: vi.fn(async () => []) },
     task: {
       create: vi.fn(async () => ({ id: "task-2" })),
       deleteMany: vi.fn(async () => ({ count: 1 })),
@@ -746,6 +748,7 @@ function retryHarness(scenario: RetryScenario = {}) {
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
+    threadRead: { findMany: vi.fn(async () => []) },
     run: {
       findUnique: vi.fn(async () => failed),
       findFirst: vi.fn(async ({ select }: { select: { id?: boolean } }) =>

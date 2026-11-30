@@ -36,6 +36,8 @@ export const GroupSchema = z.object({
   unread: z.boolean(),
   /** Hidden from the viewer's chat list until then; past, the chat has just woken. */
   snoozedUntil: z.string().nullable().optional(),
+  /** The viewer muted this chat: no pushes or alerts for its news. */
+  muted: z.boolean().optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });
