@@ -92,6 +92,7 @@ export function ComputerDeviceSettings() {
   const proxyQuery = desktopProxyQuery(userId);
   const proxyRead = useQuery(proxyQuery);
   const proxyState = proxyRead.data ?? null;
+  const proxyFailed = Boolean(proxyBridge && proxyRead.isError);
   const switchId = useId();
   const proxySwitchId = useId();
 
@@ -111,7 +112,14 @@ export function ComputerDeviceSettings() {
   });
   const pending = change.pending;
 
-  if (devices.length === 0 && !devicesFailed && !thisComputer && !plainHttp && !proxyState)
+  if (
+    devices.length === 0 &&
+    !devicesFailed &&
+    !thisComputer &&
+    !plainHttp &&
+    !proxyState &&
+    !proxyFailed
+  )
     return null;
 
   return (
@@ -148,7 +156,7 @@ export function ComputerDeviceSettings() {
           label={
             <div className="min-w-0">
               <Label htmlFor={proxySwitchId} className="text-body font-normal text-foreground">
-                <Trans>Route web traffic through this computer</Trans>
+                <Trans>Local web proxy on this computer</Trans>
               </Label>
               {proxyState.enabled && proxyState.url ? (
                 <p className="truncate font-mono text-caption text-muted-foreground">
@@ -170,6 +178,24 @@ export function ComputerDeviceSettings() {
                 })
               }
             />
+          }
+        />
+      ) : proxyFailed ? (
+        <SettingsRow
+          label={
+            <p className="text-destructive" role="alert">
+              <Trans>Could not load local web proxy</Trans>
+            </p>
+          }
+          control={
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={proxyRead.isFetching}
+              onClick={() => void proxyRead.refetch()}
+            >
+              <Trans>Retry</Trans>
+            </Button>
           }
         />
       ) : null}

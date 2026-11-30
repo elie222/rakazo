@@ -232,6 +232,7 @@ export async function createLocalWebProxy(options: {
             timeout: connectTimeoutMs,
           },
           (upstreamRes) => {
+            upstream.setTimeout(0);
             res.writeHead(upstreamRes.statusCode ?? 502, stripHopByHopHeaders(upstreamRes.headers));
             upstreamRes.pipe(res);
           },
@@ -242,8 +243,12 @@ export async function createLocalWebProxy(options: {
           upstream.destroy(new Error("Upstream timed out"));
         });
         upstream.on("error", () => {
-          if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" });
-          if (!res.writableEnded) res.end("Upstream connection failed");
+          if (!res.headersSent) {
+            res.writeHead(502, { "Content-Type": "text/plain" });
+            if (!res.writableEnded) res.end("Upstream connection failed");
+          } else if (!res.destroyed) {
+            res.destroy();
+          }
         });
         res.once("close", () => {
           if (!res.writableEnded) upstream.destroy();
@@ -282,11 +287,14 @@ export async function createLocalWebProxy(options: {
           clientSocket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
           return;
         }
+        let established = false;
         const upstream = net.connect(target.port, resolved.ip, () => {
+          upstream.setTimeout(0);
           if (currentAbort.signal.aborted || clientSocket.destroyed) {
             upstream.destroy();
             return;
           }
+          established = true;
           clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
           if (head.length > 0) upstream.write(head);
           upstream.pipe(clientSocket);
@@ -298,11 +306,16 @@ export async function createLocalWebProxy(options: {
           upstream.destroy();
           if (!clientSocket.destroyed) clientSocket.destroy();
         });
-        upstream.once("close", () => {
-          if (!clientSocket.destroyed) clientSocket.destroy();
+        upstream.once("close", (hadError) => {
+          if ((hadError || !established) && !clientSocket.destroyed) clientSocket.destroy();
         });
         upstream.on("error", () => {
-          if (!clientSocket.destroyed) clientSocket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+          if (clientSocket.destroyed) return;
+          if (!established) {
+            clientSocket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+          } else {
+            clientSocket.destroy();
+          }
         });
       })();
     });

@@ -338,7 +338,7 @@ it("toggles the desktop local web proxy when exposed by the desktop bridge", asy
   window.rakazoDesktop = { platform: "darwin", proxy } as unknown as RakazoDesktop;
   await renderSettings();
   const toggle = host.querySelector<HTMLInputElement>('[data-testid="local-proxy-toggle"]')!;
-  expect(host.textContent).toContain("Route web traffic through this computer");
+  expect(host.textContent).toContain("Local web proxy on this computer");
   expect(toggle.checked).toBe(false);
 
   await act(async () => toggle.click());
