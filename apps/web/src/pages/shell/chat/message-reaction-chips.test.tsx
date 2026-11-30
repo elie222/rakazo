@@ -107,4 +107,46 @@ describe("MessageReactionChips", () => {
       "motion-reduce:animate-none",
     );
   });
+
+  it("gives each exiting chip its own full exit", async () => {
+    await render(reactions(["👍", 1], ["🎉", 1], ["❤️", 1]));
+    await render(reactions(["🎉", 1], ["❤️", 1]));
+    await act(async () => vi.advanceTimersByTime(100));
+    await render(reactions(["❤️", 1]));
+    await act(async () => vi.advanceTimersByTime(50));
+    expect(chips()).toEqual([
+      ["🎉", "exit"],
+      ["❤️", "still"],
+    ]);
+    await act(async () => vi.advanceTimersByTime(100));
+    expect(chips()).toEqual([["❤️", "still"]]);
+  });
+
+  it("keeps one chip when an emoji comes back while it is leaving", async () => {
+    await render(reactions(["👍", 1]));
+    await render(undefined);
+    await act(async () => vi.advanceTimersByTime(100));
+    await render(reactions(["👍", 1]));
+    expect(chips()).toEqual([["👍", "enter"]]);
+    expect(container.querySelector("[data-motion]")?.getAttribute("style")).toBeNull();
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(chips()).toEqual([["👍", "enter"]]);
+  });
+
+  it("pins an exiting chip out of the flow and keeps the row's margin off it", async () => {
+    await render(reactions(["👍", 1]));
+    const row = () => container.querySelector('[data-testid="message-reactions"]');
+    expect(row()?.className).toContain("mt-1");
+    await render(undefined);
+    expect(container.querySelector<HTMLElement>("[data-motion]")?.style.position).toBe("absolute");
+    expect(row()?.className).not.toContain("mt-1");
+  });
+
+  it("leaves no timer behind when the row unmounts during an exit", async () => {
+    await render(reactions(["👍", 1]));
+    await render(undefined);
+    expect(vi.getTimerCount()).toBe(1);
+    await act(async () => root.render(<div />));
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

@@ -1,6 +1,6 @@
 import type { MessageReaction } from "@rakazo/contracts";
 import { cn } from "@rakazo/ui-web";
-import { useEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 /** How long a removed chip stays mounted for its exit; the exit animation lasts the same. */
 export const REACTION_CHIP_EXIT_MS = 150;
@@ -65,40 +65,107 @@ export function MessageReactionChips({
   );
   // Derived during render, so a new chip's first paint already carries its animation.
   if (!sameReactions(chips, next)) setChips(advanceChips(chips, next));
-  const leaving = chips.some((chip) => chip.motion === "exit");
-  useEffect(() => {
-    if (!leaving) return;
-    const timer = setTimeout(
-      () => setChips((current) => current.filter((chip) => chip.motion !== "exit")),
-      REACTION_CHIP_EXIT_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [leaving]);
+  const removeChip = useCallback(
+    (emoji: MessageReaction) =>
+      setChips((current) =>
+        current.filter((chip) => !(chip.emoji === emoji && chip.motion === "exit")),
+      ),
+    [],
+  );
+
+  // A chip that is pushed to a new spot (a sibling left the flow, or one arrived) slides there from
+  // its old spot with a transform, so no layout is animated.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const spots = useRef(new Map<string, { left: number; top: number }>());
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const seen = new Map<string, { left: number; top: number }>();
+    const still =
+      typeof matchMedia !== "function" ||
+      !matchMedia("(prefers-reduced-motion: no-preference)").matches;
+    for (const node of row?.querySelectorAll<HTMLElement>("[data-emoji]") ?? []) {
+      if (node.dataset.motion === "exit") continue;
+      const spot = { left: node.offsetLeft, top: node.offsetTop };
+      const old = spots.current.get(node.dataset.emoji ?? "");
+      seen.set(node.dataset.emoji ?? "", spot);
+      if (!old || still || (old.left === spot.left && old.top === spot.top)) continue;
+      node.animate(
+        [{ translate: `${old.left - spot.left}px ${old.top - spot.top}px` }, { translate: "0 0" }],
+        { duration: REACTION_CHIP_EXIT_MS, easing: "ease-out" },
+      );
+    }
+    spots.current = seen;
+  });
 
   if (chips.length === 0) return null;
+  // The margin follows the live chips, so it does not drop when the last exiting chip unmounts.
+  const hasLive = chips.some((chip) => chip.motion !== "exit");
   return (
     <div
+      ref={rowRef}
       data-testid="message-reactions"
-      className={cn("mt-1 flex flex-wrap gap-1", align === "end" && "justify-end")}
+      className={cn(
+        "relative flex flex-wrap gap-1",
+        hasLive && "mt-1",
+        align === "end" && "justify-end",
+      )}
     >
       {chips.map((chip) => (
-        <span
-          key={`${chip.emoji}:${chip.bumps}`}
-          data-motion={chip.motion}
-          aria-hidden={chip.motion === "exit" || undefined}
-          className={cn(
-            "rounded-full border border-border bg-muted px-2 py-0.5 text-label",
-            chip.motion === "enter" &&
-              "animate-in fade-in-0 zoom-in-50 duration-200 ease-out motion-reduce:animate-none",
-            chip.motion === "bump" && "motion-safe:animate-[rk-reaction-bump_200ms_ease-out]",
-            chip.motion === "exit" &&
-              "animate-out fade-out-0 zoom-out-50 fill-mode-forwards duration-150 ease-in motion-reduce:hidden",
-          )}
-        >
-          {chip.emoji}
-          {chip.count > 1 ? ` ${chip.count}` : ""}
-        </span>
+        <ReactionChipView key={`${chip.emoji}:${chip.bumps}`} chip={chip} onExited={removeChip} />
       ))}
     </div>
+  );
+}
+
+/**
+ * One chip. An exiting chip leaves the flow at its measured spot, so its siblings settle at once
+ * while it fades, and it unmounts on its own deadline.
+ */
+function ReactionChipView({
+  chip,
+  onExited,
+}: {
+  chip: ReactionChip;
+  onExited: (emoji: MessageReaction) => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const exiting = chip.motion === "exit";
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!exiting || !node) return;
+    // Before paint: pin the chip where it is, then the row reflows without it.
+    Object.assign(node.style, {
+      position: "absolute",
+      left: `${node.offsetLeft}px`,
+      top: `${node.offsetTop}px`,
+      width: `${node.offsetWidth}px`,
+      height: `${node.offsetHeight}px`,
+    });
+    const timer = setTimeout(() => onExited(chip.emoji), REACTION_CHIP_EXIT_MS);
+    return () => {
+      clearTimeout(timer);
+      // Re-added while leaving: the same node goes back into the flow.
+      node.removeAttribute("style");
+    };
+  }, [exiting, chip.emoji, onExited]);
+
+  return (
+    <span
+      ref={ref}
+      data-emoji={chip.emoji}
+      data-motion={chip.motion}
+      aria-hidden={exiting || undefined}
+      className={cn(
+        "rounded-full border border-border bg-muted px-2 py-0.5 text-label",
+        chip.motion === "enter" &&
+          "animate-in fade-in-0 zoom-in-50 duration-200 ease-out motion-reduce:animate-none",
+        chip.motion === "bump" && "motion-safe:animate-[rk-reaction-bump_200ms_ease-out]",
+        exiting &&
+          "animate-out fade-out-0 zoom-out-50 fill-mode-forwards duration-150 ease-in motion-reduce:hidden",
+      )}
+    >
+      {chip.emoji}
+      {chip.count > 1 ? ` ${chip.count}` : ""}
+    </span>
   );
 }
