@@ -3,6 +3,7 @@ import { getCACertificates } from "node:tls";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import type { ResolveHostname } from "../../../network/network-address.js";
+import type { captureProxySettings } from "../../../network/proxy-dispatcher.js";
 
 const MAX_TRANSPORTS = 32;
 
@@ -11,13 +12,19 @@ export const GATEWAY_KEEP_ALIVE = {
   keepAliveMaxTimeout: 60_000,
 };
 
-type Transport = { dispatcher: Dispatcher; starting: number; retired: boolean };
+type Transport = {
+  dispatcher: Dispatcher;
+  starting: number;
+  retired: boolean;
+  followsProxySettings: boolean;
+};
 
 const transports = new Map<string, Transport>();
 const resolverIds = new WeakMap<ResolveHostname, number>();
 let nextResolverId = 0;
 let trustedCertificates: readonly string[] | undefined;
 let verifiesCertificates: boolean | undefined;
+let proxySettingsKey: string | undefined;
 
 function resolverId(resolve: ResolveHostname): number {
   let id = resolverIds.get(resolve);
@@ -57,17 +64,32 @@ export function compatibleTransportTls(): {
 export async function withCompatibleTransport(
   resolve: ResolveHostname,
   policy: readonly unknown[],
+  proxy: ReturnType<typeof captureProxySettings> | undefined,
   create: () => Dispatcher,
   send: (dispatcher: Dispatcher) => Promise<Response>,
   signal?: AbortSignal | null,
 ): Promise<Response> {
-  const key = JSON.stringify([resolverId(resolve), ...policy]);
+  if (proxy) {
+    const key = JSON.stringify(proxy);
+    if (proxySettingsKey !== key) {
+      proxySettingsKey = key;
+      for (const [transportKey, transport] of transports) {
+        if (transport.followsProxySettings) retire(transportKey, transport);
+      }
+    }
+  }
+  const key = JSON.stringify([resolverId(resolve), proxy !== undefined, ...policy]);
   let transport = transports.get(key);
   const reused = transport !== undefined;
   if (transport) {
     transports.delete(key);
   } else {
-    transport = { dispatcher: create(), starting: 0, retired: false };
+    transport = {
+      dispatcher: create(),
+      starting: 0,
+      retired: false,
+      followsProxySettings: proxy !== undefined,
+    };
   }
   transports.set(key, transport);
   const oldest = transports.entries().next().value;

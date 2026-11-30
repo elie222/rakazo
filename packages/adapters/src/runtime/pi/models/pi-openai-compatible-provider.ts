@@ -372,13 +372,8 @@ export function createOpenAiCompatibleFetch(
         init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
       return withCompatibleTransport(
         resolve,
-        [
-          url.origin,
-          opts?.allowPrivate === true,
-          opts?.modelStream === true,
-          connectTimeout,
-          proxy,
-        ],
+        [url.origin, opts?.allowPrivate === true, opts?.modelStream === true, connectTimeout],
+        proxy,
         () => createDispatcher(tls),
         send,
         signal,
