@@ -109,6 +109,7 @@ async function handlers(
       lists[key] = typeof next === "function" ? next(lists[key]) : next;
     };
   const sectionSaves = { current: new Set<string>() };
+  const sectionTruth = { current: { confirmed: new Map<string, MobileBotSection[]>(), moves: 0 } };
   const loadBots = vi.fn<() => Promise<unknown>>(async () => {});
   let actions: Actions | undefined;
   function Harness() {
@@ -121,6 +122,7 @@ async function handlers(
       botSections: lists.sections,
       setBotSections: update("sections"),
       sectionSaves,
+      sectionTruth,
     });
     return null;
   }
@@ -768,4 +770,34 @@ it("marks a space's section order as being saved until its last save is done", a
   // The reload that follows is not held back, and nothing else read the roster before it.
   expect(seen).toEqual([[]]);
   expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+it("puts the confirmed order back when a move is refused and the reload fails too", async () => {
+  const h = await handlers(async () => {
+    throw new Error("offline");
+  });
+  h.loadBots.mockRejectedValue(new Error("offline"));
+  await h.moveSection("s1", 1, "space-a");
+  expect(h.state.sections.map((section) => section.id)).toEqual(["s1", "s2", "s3"]);
+  // The next move builds on the confirmed order, not on the refused one.
+  await h.moveSection("s3", -1, "space-a");
+  expect(vi.mocked(rpc).mock.calls.map(sent)[1]).toEqual([
+    "botSections/reorder",
+    { sectionIds: ["s1", "s3", "s2"] },
+  ]);
+});
+
+it("keeps a newer move when the one before it is refused, and saves it", async () => {
+  const first = deferred<unknown>();
+  const server = sectionServer();
+  const h = await handlers(async (procedure, input, options) => {
+    const ids = (input as { sectionIds: string[] }).sectionIds.join();
+    if (ids === "s2,s1,s3") return first.promise;
+    return server.respond(procedure, input, options);
+  });
+  const moves = [h.moveSection("s1", 1, "space-a"), h.moveSection("s1", 1, "space-a")];
+  first.reject(new Error("refused"));
+  await Promise.all(moves);
+  expect(server.saves.map((save) => save.ids)).toEqual([["s2", "s3", "s1"]]);
+  expect(h.state.sections.map((section) => section.id)).toEqual(["s2", "s3", "s1"]);
 });

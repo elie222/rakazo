@@ -31,6 +31,7 @@ import type { InboxChatKind, InboxRowAction } from "./inbox-swipe";
 import { chatTarget, createLatestQueue, unreadOverrideKey } from "./inbox-swipe";
 import { confirmDeleteSection } from "./sections/confirm-delete-section";
 import { promptSectionName } from "./sections/section-name-prompt";
+import type { SectionTruth } from "./use-inbox";
 
 type ListUpdate<T> = Dispatch<SetStateAction<T[]>>;
 
@@ -44,6 +45,7 @@ export function useInboxChatActions({
   botSections,
   setBotSections,
   sectionSaves,
+  sectionTruth,
 }: {
   confirmationActive?: boolean;
   loadBots: () => Promise<unknown>;
@@ -54,6 +56,7 @@ export function useInboxChatActions({
   setBotSections: ListUpdate<MobileBotSection>;
   /** Spaces whose section order has a save queued or on its way; shared with the inbox load. */
   sectionSaves: RefObject<Set<string>>;
+  sectionTruth: RefObject<SectionTruth>;
 }) {
   const { t } = useLingui();
   const leaveDeletedChat = useLeaveDeletedChat();
@@ -380,7 +383,24 @@ export function useInboxChatActions({
             { sectionIds },
             { requestContext, skipSpaceAuthRecovery: spaceKey !== (selectedSpaceId() ?? "") },
           );
+          const known = sectionTruth.current.confirmed.get(spaceKey) ?? [];
+          const byId = new Map(known.map((section) => [section.id, section]));
+          sectionTruth.current.confirmed.set(
+            spaceKey,
+            sectionIds.flatMap((id) => byId.get(id) ?? []),
+          );
         } catch (err) {
+          // Back to what the server last confirmed at once, so a read that fails cannot leave
+          // the refused order on screen; a newer move queued meanwhile is kept and saved.
+          const confirmed = sectionTruth.current.confirmed.get(spaceKey);
+          if (
+            confirmed &&
+            !pendingSectionOrder.current.has(spaceKey) &&
+            spaceKey === (selectedSpaceId() ?? "")
+          ) {
+            sectionOrder.current = confirmed;
+            setBotSections(confirmed);
+          }
           Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
         } finally {
           if (!pendingSectionOrder.current.has(spaceKey)) sectionSaves.current.delete(spaceKey);
@@ -391,7 +411,7 @@ export function useInboxChatActions({
     }
     // A read while a save is on its way would undo that move; the last save settles the list.
     await bestEffort("re-read the roster after a section move", loadBots());
-  }, [loadBots, sectionSaves, t]);
+  }, [loadBots, sectionSaves, sectionTruth, setBotSections, t]);
   /** Moves a section of a space one place up or down; the list changes at once. */
   const moveSection = useCallback(
     (sectionId: string, offset: -1 | 1, spaceId?: string) => {
@@ -403,6 +423,11 @@ export function useInboxChatActions({
       sectionOrder.current = next;
       setBotSections(next);
       const spaceKey = spaceId ?? selectedSpaceId() ?? "";
+      // A list that came from the device's saved inbox, not a load, is what the server had then.
+      if (!sectionTruth.current.confirmed.has(spaceKey)) {
+        sectionTruth.current.confirmed.set(spaceKey, current);
+      }
+      sectionTruth.current.moves += 1;
       sectionSaves.current.add(spaceKey);
       pendingSectionOrder.current.set(
         spaceKey,
@@ -410,7 +435,7 @@ export function useInboxChatActions({
       );
       return flushSectionOrder();
     },
-    [flushSectionOrder, sectionSaves, setBotSections],
+    [flushSectionOrder, sectionSaves, sectionTruth, setBotSections],
   );
   return {
     unreadOverrides,

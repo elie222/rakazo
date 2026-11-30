@@ -200,6 +200,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     inboxLoaded,
     creatingFirstBot,
     sectionSaves,
+    sectionTruth,
     loadBots,
     refreshBots,
   } = useInbox(spaceActionRef);
@@ -322,6 +323,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     botSections,
     setBotSections,
     sectionSaves,
+    sectionTruth,
   });
 
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =

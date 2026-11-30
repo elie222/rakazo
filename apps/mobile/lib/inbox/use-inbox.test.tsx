@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -87,4 +88,28 @@ it("still reloads the sections of a space that has no save on its way", async ()
   inbox().sectionSaves.current.add("space-b");
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s1", "s2", "s3"]));
+});
+
+it("does not apply a read that began before a move, even when the reload after the saves was skipped", async () => {
+  const inbox = await mounted();
+  const held = deferred<void>();
+  vi.mocked(rpc).mockImplementation((async (proc: string) => {
+    if (proc === "spaces/list") {
+      const sections = session.server.map((id) => ({ id }));
+      // The read answers with what the server had when it started, after the held wait.
+      await held.promise;
+      return {
+        current: { id: "space-a", bots: [], groups: [], botSections: sections },
+        spaces: [],
+      };
+    }
+    return { userId: "u", spaceId: "space-a", billingEnabled: false };
+  }) as typeof rpc);
+  const reading = inbox().loadBots();
+  // A move is made and saved while that read is on its way; no read follows it.
+  inbox().sectionTruth.current.moves += 1;
+  inbox().setBotSections(["s2", "s1", "s3"].map((id) => ({ id })) as MobileBotSection[]);
+  held.resolve();
+  await reading;
+  await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s2", "s1", "s3"]));
 });

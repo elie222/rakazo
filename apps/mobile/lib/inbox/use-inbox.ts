@@ -25,6 +25,16 @@ import { askFirstBot, needsFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
 import { saveInbox } from "./saved-chats";
 
+/**
+ * What the sections list is checked against while section moves are saved: the order the server
+ * last confirmed per space (`""` for no explicit selection), and a count of moves made so far,
+ * which tells a read that was already on its way when a move was made.
+ */
+export type SectionTruth = {
+  confirmed: Map<string, MobileBotSection[]>;
+  moves: number;
+};
+
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
 
@@ -55,11 +65,13 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   // Spaces whose section order is being saved: a read of the roster meanwhile would show the
   // older order, and the next move would build on it.
   const sectionSaves = useRef(new Set<string>());
+  const sectionTruth = useRef<SectionTruth>({ confirmed: new Map(), moves: 0 });
 
   const loadBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
     if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
     const requestId = ++inboxRequestId.current;
+    const movesAtStart = sectionTruth.current.moves;
     const apiBase = currentApiBase();
     const generation = currentSessionGeneration();
     setError(null);
@@ -100,7 +112,11 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
           .catch(() => undefined);
       }
       setBots((current) => retainInboxValue(current, navigation.current.bots));
-      if (!sectionSaves.current.has(selectedSpaceId() ?? "")) {
+      // Not while this space's order is being saved, nor from a read that began before the
+      // latest move: either would show an order the user has moved on from.
+      const sectionSpace = selectedSpaceId() ?? "";
+      if (!sectionSaves.current.has(sectionSpace) && sectionTruth.current.moves === movesAtStart) {
+        sectionTruth.current.confirmed.set(sectionSpace, navigation.current.botSections);
         setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
       }
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
@@ -197,6 +213,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     inboxRequestId,
     inboxLoaded,
     sectionSaves,
+    sectionTruth,
     loadBots,
     refreshBots,
   };
