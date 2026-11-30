@@ -113,6 +113,8 @@ const SWEEP_BATCH = 100;
 
 /** Statuses of a message waiting for a send. */
 const WAITING = ["pending", "retry"];
+type PageLinker = (page: { id: string; title: string }) => string;
+
 const TERMINAL_RUN = ["completed", "failed", "cancelled"];
 
 /**
@@ -338,7 +340,7 @@ export class MessagingDelivery {
                 where: { runId: origin.id },
                 select: {
                   replyThreadId: true,
-                  externalConversation: { select: { conversationId: true } },
+                  externalConversation: { select: { provider: true, conversationId: true } },
                 },
               });
               if (external) {
@@ -971,7 +973,7 @@ export class MessagingDelivery {
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
-        pageHref: this.pageHref(run.spaceId),
+        pageLink: this.pageLink(run.spaceId, platform),
         appUrl:
           this.deps.webOrigin &&
           new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
@@ -1078,17 +1080,16 @@ export class MessagingDelivery {
     )
       return undefined;
     const linkedPages = linkedPageIds(replies);
+    const platform = this.platformFor(identity.provider);
+    const pageLink = this.pageLink(run.spaceId, platform);
     const messages = replies
-      .map((message) => ({
-        message,
-        text: extractText(message.blocks, linkedPages, { pageHref: this.pageHref(run.spaceId) }),
-      }))
+      .map((message) => ({ message, text: extractText(message.blocks, linkedPages, { pageLink }) }))
       .filter((entry) => entry.text);
     if (messages.length === 0) return undefined;
     // One row per platform-sized part, like the DM path: the adapter truncates an oversized body
     // instead of failing, which would drop the reply's tail.
     const lane = { identityId: null, threadId: channel.threadId };
-    const outbound = this.platformFor(identity.provider)?.outbound;
+    const outbound = platform?.outbound;
     await this.recordReplies(
       lane,
       messages.map(({ message, text }) => ({
@@ -1236,7 +1237,7 @@ export class MessagingDelivery {
       id: string;
       kind: string;
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: { provider: string; conversationId: string };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
@@ -1258,7 +1259,7 @@ export class MessagingDelivery {
     const ambient = message.kind === "ambient";
     const body =
       run.status === "completed"
-        ? this.teamChatReplyText(reply, run, ambient)
+        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -1299,7 +1300,7 @@ export class MessagingDelivery {
     },
     externalOrigin?: {
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: { provider: string; conversationId: string };
     },
   ): Promise<OutboundLane | undefined> {
     const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
@@ -1315,7 +1316,7 @@ export class MessagingDelivery {
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
-        : this.teamChatReplyText(reply, run, true);
+        : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
     if (!body) return undefined;
     const lane = {
       identityId: null,
@@ -1340,29 +1341,39 @@ export class MessagingDelivery {
     return recorded ? lane : undefined;
   }
 
-  /** Where a chat app opens a page of this Space: the page by itself in the web app. */
-  private pageHref(spaceId: string): ((pageId: string) => string) | undefined {
+  /**
+   * A page as a chat app links it, to the page by itself in the web app: as Markdown where the app
+   * renders it, else as its title then the address.
+   */
+  private pageLink(
+    spaceId: string,
+    platform: { outbound?: { markdown?: boolean } | undefined } | undefined,
+  ): PageLinker | undefined {
     const origin = this.deps.webOrigin;
-    return origin ? (pageId) => new URL(pageWebAppUrl(pageId, spaceId), origin).href : undefined;
+    if (!origin) return undefined;
+    return (page) => {
+      const href = new URL(pageWebAppUrl(page.id, spaceId), origin).href;
+      return platform?.outbound?.markdown ? pageLink(page, href) : `${page.title} (${href})`;
+    };
   }
 
-  /** A team-chat reply's text with its pages as links where they open, then the cards it does not link. */
+  /** A team-chat reply's text with its pages linked where they open, then the cards it does not link. */
   private teamChatReplyText(
     reply: { id: string; blocks: unknown } | null,
     run: { spaceId: string; bot: { name: string } },
+    provider: string,
     allowSilence: boolean,
   ): string {
     const blocks = reply ? storedMessageBlocks(reply) : [];
-    const text = teamChatResponseText(blocks, run.bot.name, allowSilence);
-    if (!text) return "";
-    const pageHref = this.pageHref(run.spaceId);
-    const cards = blocks.filter((block) => block.kind === "page");
-    return [
-      pageLinksAsTitles(text, pageHref),
-      extractText(cards, linkedPageIds([{ blocks }]), { pageHref }),
-    ]
-      .filter(Boolean)
-      .join("\n");
+    const link = this.pageLink(run.spaceId, this.platformFor(provider));
+    const cards = extractText(
+      blocks.filter((block) => block.kind === "page"),
+      linkedPageIds([{ blocks }]),
+      { pageLink: link },
+    );
+    // A reply that only shows a page still sends it.
+    const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
+    return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
   }
 
   private async findExternalOrigin(sourceMessageId: string | null) {
@@ -1379,7 +1390,10 @@ export class MessagingDelivery {
       visited.add(parentRunId);
       const external = await prisma.externalMessage.findUnique({
         where: { runId: parentRunId },
-        select: { replyThreadId: true, externalConversation: { select: { conversationId: true } } },
+        select: {
+          replyThreadId: true,
+          externalConversation: { select: { provider: true, conversationId: true } },
+        },
       });
       if (external) return external;
       const parent = await prisma.run.findUnique({
@@ -1555,7 +1569,7 @@ function extractText(
   options: {
     asks?: boolean;
     appUrl?: string | undefined;
-    pageHref?: ((pageId: string) => string) | undefined;
+    pageLink?: PageLinker | undefined;
   } = {},
 ): string {
   if (!Array.isArray(blocks)) return "";
@@ -1563,7 +1577,7 @@ function extractText(
     .flatMap(
       (block: { kind?: unknown; text?: unknown; pageId?: unknown; title?: unknown } | null) => {
         if (block?.kind === "text" && typeof block.text === "string")
-          return [pageLinksAsTitles(block.text, options.pageHref)];
+          return [pageLinksAsTitles(block.text, options.pageLink)];
         if (options.asks && block?.kind === "ask") {
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
@@ -1578,9 +1592,7 @@ function extractText(
           typeof block.pageId === "string" &&
           !linkedPages.has(block.pageId)
         )
-          return [
-            pageLinksAsTitles(pageLink({ id: block.pageId, title: block.title }), options.pageHref),
-          ];
+          return [options.pageLink?.({ id: block.pageId, title: block.title }) ?? block.title];
         return [];
       },
     )

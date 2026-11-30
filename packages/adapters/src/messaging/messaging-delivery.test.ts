@@ -27,6 +27,7 @@ import { SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Adapter } from "chat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SlackInstallProvider } from "../providers/messaging/slack/slack-install-provider.js";
+import { slackOutbound } from "../providers/messaging/slack/slack-messaging.js";
 import { telegramOutbound } from "../providers/messaging/telegram/telegram-messaging.js";
 import { whatsappOutbound } from "../providers/messaging/whatsapp/whatsapp-messaging.js";
 import { userProgressClientNonce } from "../runs/lifecycle/user-progress.js";
@@ -165,7 +166,7 @@ function createWorld() {
       kind: string;
       status: string;
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: { provider?: string; conversationId: string };
     }>,
     channels: [{ id: "ch-1", provider: "sendblue", threadId: "sendblue:grp-1", name: "Family" }],
     channelMembers: [
@@ -536,6 +537,11 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
     outbound: whatsappOutbound,
     capabilities: { direct: true, groups: false, receipt: null, files: true },
   },
+  {
+    provider: "slack",
+    outbound: slackOutbound,
+    capabilities: { direct: true, groups: true, receipt: "reaction" },
+  },
 ];
 
 function createSurface() {
@@ -846,9 +852,10 @@ describe("deliverRun to a 1:1 chat", () => {
     });
     await t.delivery.deliverRun("run-1");
 
+    // Sendblue shows text as written, so a link is the title then the address.
     expect(bodies(t)).toEqual([
-      "[Q3 \\[draft\\]](https://app.example.test/page/cm1?space=ws-1)",
-      "Also see [Plan](https://app.example.test/page/cm2?space=ws-1), not `[Plan](page:cm2)`.",
+      "Q3 [draft] (https://app.example.test/page/cm1?space=ws-1)",
+      "Also see Plan (https://app.example.test/page/cm2?space=ws-1), not `[Plan](page:cm2)`.",
     ]);
   });
 
@@ -1971,7 +1978,7 @@ describe("deliverRun for team chat", () => {
       kind: input.kind ?? "direct",
       status: input.messageStatus ?? "running",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: { provider: "slack", conversationId: "slack:C1" },
     });
   }
 
@@ -2021,6 +2028,19 @@ describe("deliverRun for team chat", () => {
     expect(bodies(t)).toEqual([
       "Here is [Plan](https://app.example.test/page/cm1?space=ws-1).\n[Budget](https://app.example.test/page/cm2?space=ws-1)",
     ]);
+  });
+
+  it("sends a page an ambient reply only shows as a card", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      kind: "ambient",
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Q3 [draft]" }] },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["[Q3 \\[draft\\]](https://app.example.test/page/cm1?space=ws-1)"]);
   });
 
   it("records nothing for progress or before the run ends", async () => {
