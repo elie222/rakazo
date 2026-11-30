@@ -234,7 +234,7 @@ export function openScreenCapability(
     const port = Number(target.port || (target.protocol === "https:" ? 443 : 80));
     if (
       target.protocol === "http:" &&
-      (!isAllowedTargetName(target.hostname) || port < 1024 || port > 65535)
+      ((!payload.tunnel && !isAllowedTargetName(target.hostname)) || port < 1024 || port > 65535)
     )
       return null;
     const interactive = match[1] === "control";

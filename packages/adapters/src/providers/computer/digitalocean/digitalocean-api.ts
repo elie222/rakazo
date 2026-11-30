@@ -1,5 +1,6 @@
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
 import { cancelResponseBody, deadlineSignal, parseRetryAfter } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
@@ -269,13 +270,13 @@ function resetAfter(headers: Headers): string | null {
 
 /** Keeps the status and DigitalOcean's short error id; its message can echo request details. */
 async function apiError(response: Response, signal?: AbortSignal): Promise<DigitalOceanApiError> {
-  let id: string | undefined;
-  try {
-    const bytes = await readBodyCapped(response, 64 * 1024, signal);
-    id = ErrorReply.parse(JSON.parse(new TextDecoder().decode(bytes))).id;
-  } catch {
-    // The status alone still says what failed.
-  }
+  // The status alone still says what failed.
+  const id = await bestEffort(
+    "read a DigitalOcean error reply",
+    readBodyCapped(response, 64 * 1024, signal).then(
+      (bytes) => ErrorReply.parse(JSON.parse(new TextDecoder().decode(bytes))).id,
+    ),
+  );
   const safeId = id && /^[a-z_]{1,64}$/.test(id) ? id : undefined;
   return new DigitalOceanApiError(
     response.status,

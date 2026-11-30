@@ -31,9 +31,13 @@ describe("DigitalOcean computer backend", () => {
       /^harness: none$\n?[\s\S]*^size: mars-4vcpu-8gb$/m,
     );
     expect(emulator.sessions.size).toBe(2);
-    await expect(
-      first.provider.provision({ ...request, botId: "large", size: "large" }, ctx),
-    ).rejects.toBeInstanceOf(SandboxSizeUnavailableError);
+  });
+
+  it("reports the large size as unavailable, since DigitalOcean has none", async () => {
+    const { provider } = emulatedDigitalOcean();
+    await expect(provider.provision({ ...request, size: "large" }, ctx)).rejects.toBeInstanceOf(
+      SandboxSizeUnavailableError,
+    );
   });
 
   it("keeps starting a new computer through a throttled status read", async () => {
@@ -82,7 +86,7 @@ describe("DigitalOcean computer backend", () => {
     const { provider, computer } = await started();
     const screen = await provider.connectScreen(computer, { view: "stream" }, ctx);
     const url = new URL(screen.url!);
-    expect(url.origin).toMatch(/^http:\/\/localhost:\d+$/);
+    expect(url.origin).toMatch(/^http:\/\/screen\.invalid:\d+$/);
     expect(screen.tunnel).toBe(
       `wss://api.digitalocean.com/v2/harness-runtime/sessions/${computer.providerRef}/port-forward/${url.port}`,
     );

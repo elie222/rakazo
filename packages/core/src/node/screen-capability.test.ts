@@ -86,7 +86,7 @@ describe("sealed screen capabilities", () => {
   it("seals the tunnel a screen is reached through, and refuses a plain one off this machine", () => {
     const seal = (tunnel: string) =>
       issueScreenCapability(
-        "http://localhost:6100/vnc.html",
+        "http://screen.invalid:6100/vnc.html",
         "secret",
         "https://app.example",
         scope,
@@ -96,7 +96,16 @@ describe("sealed screen capabilities", () => {
       );
     const tunnel = "wss://tunnel.example/port-forward/6100";
     const opened = openScreenCapability(new URL(seal(tunnel)).pathname, "secret", 101);
-    expect(opened?.target).toMatchObject({ hostname: "localhost", port: 6100, tunnel });
+    expect(opened?.target).toMatchObject({ hostname: "screen.invalid", port: 6100, tunnel });
+    // The same screen without its tunnel names a host the proxy must never try to reach.
+    const untunneled = issueScreenCapability(
+      "http://screen.invalid:6100/vnc.html",
+      "secret",
+      "https://app.example",
+      scope,
+      100,
+    );
+    expect(openScreenCapability(new URL(untunneled).pathname, "secret", 101)).toBeNull();
     expect(() => seal("ws://tunnel.example/port-forward/6100")).toThrow("Invalid screen tunnel");
   });
 

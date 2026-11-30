@@ -319,7 +319,7 @@ describe("a screen behind its provider's tunnel", () => {
     const tunnel = `${await providerTunnel(screenOrigin, opened)}/port-forward/6100`;
     const page = new URL(
       addScreenProxyCapability(
-        providerUrl("http://localhost:6100", "vnc.html", "view"),
+        providerUrl("http://screen.invalid:6100", "vnc.html", "view"),
         secret,
         origin,
         screenScope("view"),
@@ -341,7 +341,7 @@ describe("a screen behind its provider's tunnel", () => {
     const tunnel = await providerTunnel(screenOrigin, []);
     const page = new URL(
       addScreenProxyCapability(
-        providerUrl("http://localhost:6100", "vnc.html", "view"),
+        providerUrl("http://screen.invalid:6100", "vnc.html", "view"),
         secret,
         origin,
         screenScope("view"),

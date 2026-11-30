@@ -232,8 +232,9 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
       this.runWithPrivateInput(computer, command, input, timeoutMs, context),
     screenUrl: async (computer, port) => {
       const box = await this.box(computer);
+      // The host only names the screen inside the tunnel; without one it reaches nothing.
       return box.tunnel
-        ? `http://localhost:${port}/vnc.html`
+        ? `http://screen.invalid:${port}/vnc.html`
         : `https://${box.getHost(port)}/vnc.html`;
     },
   });
