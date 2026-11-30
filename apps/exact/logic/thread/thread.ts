@@ -184,12 +184,13 @@ export const threadSources: Pick<
   ) =>
     reply(async () => {
       const thread = openThread(kind, id);
+      // Named first: a send that fails here leaves no uploaded file behind.
+      const mentions = await messageMentions(store, kind, id, text, picked);
       const artifactIds: string[] = [];
       for (const [at, path] of paths.entries()) {
         const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };
         artifactIds.push(await upload(store, storage, kind, id, file, `${clientNonce}-${at}`));
       }
-      const mentions = await messageMentions(store, kind, id, text, picked);
       const receipt = await rpc(store, "threads/send", {
         ...threadTarget(kind, id),
         text,

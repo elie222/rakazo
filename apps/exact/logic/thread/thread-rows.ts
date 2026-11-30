@@ -290,8 +290,9 @@ export function threadView(
   const snapshot = thread.snapshot;
   if (!snapshot) return emptyThread();
   const reading: Reading = {
-    answerable: answerableAskMessageIds(snapshot, viewerId || undefined),
-    dismissable: dismissableAskMessageIds(snapshot, viewerId || undefined),
+    // Until it is known who is signed in, no question is theirs to answer.
+    answerable: viewerId ? answerableAskMessageIds(snapshot, viewerId) : new Set(),
+    dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
     answerShown: separateAskAnswers(snapshot.messages as Parameters<typeof separateAskAnswers>[0]),
   };
   // In a group each run of one bot's messages opens with who it is.

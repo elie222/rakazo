@@ -1,4 +1,5 @@
 import type {
+  ContactFields,
   LoginFieldInput,
   MessageBlock,
   RpcInput,
@@ -48,17 +49,22 @@ const CARD_FIELDS = [
   field("name", "Name on card", "text", false),
 ];
 
-const CONTACT_FIELDS = [
-  field("name", "Full name", "text", false),
-  field("line1", "Address", "text", false),
-  field("line2", "Address line 2", "text", false),
-  field("city", "City", "text", false),
-  field("region", "State or region", "text", false),
-  field("postalCode", "ZIP or postal code", "text", false),
-  field("country", "Country", "text", false),
-  field("phone", "Phone", "text", false),
-  field("email", "Email", "text", false),
-];
+/** Every field of the shared contact, by its key: one added or renamed there fails to build here. */
+const CONTACT_LABELS: Record<keyof ContactFields, string> = {
+  name: "Full name",
+  line1: "Address",
+  line2: "Address line 2",
+  city: "City",
+  region: "State or region",
+  postalCode: "ZIP or postal code",
+  country: "Country",
+  phone: "Phone",
+  email: "Email",
+};
+
+const CONTACT_FIELDS = Object.entries(CONTACT_LABELS).map(([key, label]) =>
+  field(key, label, "text", false),
+);
 
 type SecretForm = "login" | "card" | "contact" | "value";
 
