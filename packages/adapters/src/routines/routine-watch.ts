@@ -865,7 +865,8 @@ export async function validateRoutineWatch(
   assertWatchToolReadOnly(name, declaredRead(tool));
 }
 
-/** A batch runs whatever actions its arguments name, so it is never a declared read. */
+/** A batch or explicit-approval tool is never a declared read. */
 function declaredRead(tool: ConnectorTool): boolean | undefined {
+  if (tool.explicitApproval) return false;
   return tool.batch ? undefined : tool.readOnly;
 }
