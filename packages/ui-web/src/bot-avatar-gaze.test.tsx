@@ -9,6 +9,7 @@ import { BotAvatar } from "./bot-avatar.js";
 const part = (svg: SVGSVGElement, name: "head" | "eyes") =>
   svg.querySelector<SVGElement>(`[data-avatar-gaze="${name}"]`)!.style.transform;
 let media: Record<string, boolean>;
+let changes: Set<() => void>;
 let box: DOMRect;
 let frames: FrameRequestCallback[];
 let container: HTMLElement;
@@ -17,13 +18,14 @@ let root: Root;
 beforeEach(() => {
   media = { "(hover: hover) and (pointer: fine)": true };
   frames = [];
+  changes = new Set();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", (query: string) => ({
     get matches() {
       return media[query] ?? false;
     },
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (_: string, listener: () => void) => changes.add(listener),
+    removeEventListener: (_: string, listener: () => void) => changes.delete(listener),
   }));
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
   vi.stubGlobal("cancelAnimationFrame", () => {
@@ -334,4 +336,33 @@ it("shares one pointer listener and drops it with the last avatar", () => {
   flush();
   movePointer(120, 18);
   expect(frames).toHaveLength(0);
+});
+
+it.each([
+  ["reduced motion turns on", "(prefers-reduced-motion: reduce)", true],
+  ["the fine pointer goes away", "(hover: hover) and (pointer: fine)", false],
+])("faces every avatar front at once when %s, and stays there", (_, query, value) => {
+  const avatars = render(everySet);
+  movePointer(120, 18);
+  expect(avatars.some(turned)).toBe(true);
+  media[query] = value;
+  for (const change of [...changes]) change();
+  expect(avatars.some(turned)).toBe(false);
+  box = new DOMRect(0, 4, 36, 36);
+  document.body.dispatchEvent(new Event("scroll"));
+  flush();
+  expect(avatars.some(turned)).toBe(false);
+});
+
+it("turns a logo avatar front when reduced motion turns on, and leaves no listener behind", () => {
+  const node = <BotAvatar color="#F97316" identity="bot-c" avatarSet="rakazo" activity="idle" />;
+  const [svg] = render(node);
+  movePointer(120, 18);
+  expect(turned(svg!)).toBe(true);
+  media["(prefers-reduced-motion: reduce)"] = true;
+  for (const change of [...changes]) change();
+  expect(turned(svg!)).toBe(false);
+  act(() => root.render(null));
+  flush();
+  expect(changes.size).toBe(0);
 });

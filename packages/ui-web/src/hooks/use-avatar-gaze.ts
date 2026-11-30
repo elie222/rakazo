@@ -167,6 +167,8 @@ function turn() {
   if (snapped.size > 0) schedule();
   const at = pointer;
   if (!at) return;
+  // The preference may have flipped under a resting pointer: a scroll must not turn anyone.
+  if (isStill()) return faceFront();
   // Every box is read before any style is written, so no read forces a style pass.
   const boxes = [...gazers.values()].map((gazer) => ({
     gazer,
@@ -187,15 +189,29 @@ function turn() {
   }
 }
 
+/** Reduced motion, or a pointer that is not a fine one: nothing turns. */
+function isStill() {
+  return !finePointer?.matches || !!reducedMotion?.matches;
+}
+
+/** The preference can flip while the pointer rests: every turned avatar faces front at once. */
+function onPreferenceChange() {
+  if (isStill()) faceFront();
+}
+
 function onPageMove() {
   if (gazers.size > 0) schedule();
 }
 
 function onPointerMove(event: PointerEvent) {
   // Looked up on the first move: a page that never sees a pointer never asks.
-  finePointer ??= window.matchMedia("(hover: hover) and (pointer: fine)");
-  reducedMotion ??= window.matchMedia("(prefers-reduced-motion: reduce)");
-  if (event.pointerType === "touch" || !finePointer.matches || reducedMotion.matches) {
+  if (!finePointer || !reducedMotion) {
+    finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+    reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    finePointer.addEventListener("change", onPreferenceChange);
+    reducedMotion.addEventListener("change", onPreferenceChange);
+  }
+  if (event.pointerType === "touch" || isStill()) {
     if (pointer) faceFront();
     return;
   }
@@ -222,6 +238,8 @@ function track() {
     // A snap still waits for the frames that hand the easing back.
     if (frame !== undefined && snapped.size === 0) cancelAnimationFrame(frame);
     if (snapped.size === 0) frame = undefined;
+    finePointer?.removeEventListener("change", onPreferenceChange);
+    reducedMotion?.removeEventListener("change", onPreferenceChange);
     finePointer = undefined;
     reducedMotion = undefined;
   };

@@ -66,7 +66,7 @@ export const LogoAvatar = memo(function LogoAvatar({
   const gazeKey = newest?.key;
   useAvatarGaze(
     ref,
-    canMove && visible && activity === "idle" && newest?.activity === "idle",
+    canMove && visible && !reducedMotion && activity === "idle" && newest?.activity === "idle",
     VIEWBOX_WIDTH,
     gazeKey,
   );
