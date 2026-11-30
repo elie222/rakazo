@@ -9,6 +9,11 @@ export const MAX_API_PROBE_RESPONSE_BYTES = 64 * 1024;
 export type EndpointResult = { ok: true; url: string } | { ok: false; error: string };
 type HealthResponse = { json?: { ok?: boolean }; error?: { message?: string } };
 
+// vitest does not define `__DEV__`, so guard with typeof before reading it.
+function devBuild(): boolean {
+  return typeof __DEV__ !== "undefined" && __DEV__;
+}
+
 export function defaultApiBase() {
   return originOnly(DEFAULT_API) ?? LOCAL_API;
 }
@@ -27,7 +32,7 @@ export function normalizeApiBase(input: string): EndpointResult {
     return { ok: false, error: t`Use an http or https URL` };
   }
   if (!parsed.hostname) return { ok: false, error: t`That URL is missing a host` };
-  if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname)) {
+  if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname) && !devBuild()) {
     return { ok: false, error: publicHttpMessage() };
   }
   const url = `${parsed.protocol}//${parsed.host}`;
@@ -55,7 +60,7 @@ export function usesCustomApiBase(url: string, fallback = defaultApiBase()) {
 export function apiBaseWarning(url: string): string | null {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname)) {
+    if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname) && !devBuild()) {
       return publicHttpMessage();
     }
   } catch {

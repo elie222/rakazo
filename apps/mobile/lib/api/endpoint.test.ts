@@ -50,6 +50,15 @@ describe("normalizeApiBase", () => {
       url: "https://app.example.com",
     });
   });
+
+  it("allows public http in dev builds", () => {
+    vi.stubGlobal("__DEV__", true);
+    expect(normalizeApiBase("http://app.example.com")).toEqual({
+      ok: true,
+      url: "http://app.example.com",
+    });
+    expect(apiBaseWarning("http://app.example.com")).toBeNull();
+  });
 });
 
 describe("display and warnings", () => {

@@ -1,5 +1,5 @@
-// Lets release builds reach a self-hosted server over http:// on the LAN.
-// JS (lib/api/endpoint.ts) already refuses http:// for public hosts.
+// Lets builds reach a self-hosted server over http:// on the LAN. The JS gate
+// (lib/api/endpoint.ts) still refuses public hosts on release builds; dev builds allow them.
 const { withAndroidManifest } = require("expo/config-plugins");
 
 module.exports = function withLanCleartext(config) {
