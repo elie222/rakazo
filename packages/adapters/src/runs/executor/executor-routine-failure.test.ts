@@ -855,6 +855,9 @@ describe("running a routine retry", () => {
       const error = new Error("temporarily unavailable");
       if (failure === "preference lookup") {
         prisma.routine.findUnique.mockResolvedValueOnce({
+          id: "routine-1",
+          spaceId: "space-1",
+          botId: "bot-1",
           notify: true,
           active: false,
           userId: "user-1",

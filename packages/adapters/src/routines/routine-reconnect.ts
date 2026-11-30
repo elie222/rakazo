@@ -145,6 +145,7 @@ export async function deliverRoutineHoldAlert(
   const routine = await deps.prisma.routine.findUnique({
     where: { id: alert.routineId },
     select: {
+      id: true,
       name: true,
       userId: true,
       spaceId: true,
