@@ -8,6 +8,7 @@ import {
   claimApprovedEffect,
   completeExternalEffect,
   resolveDuplicateEffectGate,
+  settleUncertainEffect,
 } from "../../approvals/approval-effect.js";
 import { createBackgroundJobHandlers } from "../../runs/wakeups/background-job-handlers.js";
 import {
@@ -323,6 +324,49 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
       invocation: { phase: "queued" },
       effect: { status: "executing", result: null },
     });
+  });
+
+  it.each(["queued", "claimed"] as const)(
+    "reconciles a matching %s receipt to existing uncertainty without rewriting the effect",
+    async (phase) => {
+      const data = await pair(60_000);
+      if (phase === "claimed") {
+        await system.deviceInvocation.update({ where: { id: data.id }, data: { phase } });
+      }
+      await tenant(() =>
+        prisma.$transaction((tx) => settleUncertainEffect(tx, data.effectId, data.action)),
+      );
+      const before = await read(data);
+      expect(before).toMatchObject({
+        invocation: { phase },
+        effect: { status: "uncertain", result: { uncertain: true } },
+      });
+      const enqueue = vi.spyOn(jobs, "enqueueIn");
+      await Promise.all([expire(data.id), expire(data.id)]);
+      expect(await read(data)).toEqual({
+        invocation: { ...before.invocation, phase: "uncertain" },
+        effect: before.effect,
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not infer uncertainty for a queued receipt or accept mismatched effect evidence", async () => {
+    const data = await pair();
+    const markUncertain = () =>
+      system.deviceInvocation.update({ where: { id: data.id }, data: { phase: "uncertain" } });
+    await expect(markUncertain()).rejects.toThrow(/matching uncertain device effect/);
+    await tenant(() =>
+      prisma.$transaction((tx) => settleUncertainEffect(tx, data.effectId, data.action)),
+    );
+    await system.externalEffect.update({
+      where: { id: data.effectId },
+      data: { request: { ...request, input: { packageName: "org.example.other" } } },
+    });
+    const before = await read(data);
+    await expire(data.id);
+    expect(await read(data)).toEqual(before);
+    await expect(markUncertain()).rejects.toThrow(/matching uncertain device effect/);
   });
 
   it("settles only once after a possible claim and refuses a later generic completion", async () => {

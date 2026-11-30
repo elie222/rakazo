@@ -16,6 +16,7 @@ type LockedInvocation = {
   packageName: string;
   deadline: Date;
   phase: "queued" | "claimed";
+  effectStatus: "executing" | "uncertain";
   request: unknown;
 };
 
@@ -54,36 +55,40 @@ export async function expireDeviceInvocation(
   await deps.prisma.$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<LockedInvocation[]>`
       SELECT i."effectId", i."deviceId", i.action, i."actionVersion", i."packageName",
-             i.deadline, i.phase, e.request
+             i.deadline, i.phase, e.status AS "effectStatus", e.request
       FROM device_invocations i
       JOIN external_effects e ON e.id = i."effectId" AND e."runId" = i."runId"
         AND e."spaceId" = i."spaceId" AND e.kind = i.action
       JOIN runs r ON r.id = e."runId" AND r."userId" = i."userId" AND r."spaceId" = i."spaceId"
       WHERE i.id = ${invocationId} AND i."spaceId" = ${tenant.spaceId} AND i."userId" = ${tenant.userId}
-        AND e.status = 'executing' AND i.phase IN ('queued','claimed')
+        AND e.status IN ('executing','uncertain') AND i.phase IN ('queued','claimed')
       FOR UPDATE OF i,e FOR SHARE OF r
     `;
     if (!row) return;
     if (!matchesStoredRequest(row)) return;
 
-    // A waiter can cross the deadline while acquiring either lock.
-    const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
-    if (clock!.now < row.deadline) {
-      await deps.jobs.enqueueIn(tx, deviceInvocationExpiryJob(invocationId, row.deadline));
-      return;
+    const effectAlreadyUncertain = row.effectStatus === "uncertain";
+    if (!effectAlreadyUncertain) {
+      // A waiter can cross the deadline while acquiring either lock.
+      const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+      if (clock!.now < row.deadline) {
+        await deps.jobs.enqueueIn(tx, deviceInvocationExpiryJob(invocationId, row.deadline));
+        return;
+      }
+      if (row.phase === "claimed") {
+        // The effect is locked and was observed executing above, so this CAS must win.
+        await settleUncertainEffect(tx, row.effectId, row.action);
+      } else if (
+        !(await completeExternalEffect(tx, row.effectId, "executing", { outcome: "not_started" }))
+      ) {
+        throw new Error("Device invocation lost its executing effect");
+      }
     }
-    const claimed = row.phase === "claimed";
-    if (claimed) {
-      // The effect is locked and was observed executing above, so this CAS must win.
-      await settleUncertainEffect(tx, row.effectId, row.action);
-    } else if (
-      !(await completeExternalEffect(tx, row.effectId, "executing", { outcome: "not_started" }))
-    ) {
-      throw new Error("Device invocation lost its executing effect");
-    }
+    // Existing uncertainty is authoritative even for a queued receipt. Do not replace it
+    // with "not_started" or rewrite the effect's evidence.
     const settled = await tx.deviceInvocation.updateMany({
       where: { id: invocationId, effectId: row.effectId, phase: row.phase },
-      data: { phase: claimed ? "uncertain" : "expired" },
+      data: { phase: effectAlreadyUncertain || row.phase === "claimed" ? "uncertain" : "expired" },
     });
     if (settled.count !== 1) throw new Error("Device invocation lost its active phase");
   });

@@ -40,9 +40,22 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'Missing matching approved device effect'; END IF;
   ELSE
     IF (to_jsonb(NEW) - 'phase') IS DISTINCT FROM (to_jsonb(OLD) - 'phase') OR NOT (
-      NEW.phase = OLD.phase OR (OLD.phase = 'queued' AND NEW.phase IN ('claimed','expired'))
+      NEW.phase = OLD.phase OR (OLD.phase = 'queued' AND NEW.phase IN ('claimed','expired','uncertain'))
       OR (OLD.phase = 'claimed' AND NEW.phase = 'uncertain')
     ) THEN RAISE EXCEPTION 'Invalid device invocation transition'; END IF;
+    IF OLD.phase = 'queued' AND NEW.phase = 'uncertain' THEN
+      -- A queued receipt cannot infer uncertainty. It can preserve that outcome only
+      -- if its original, independently settled effect already records it.
+      PERFORM e.id FROM external_effects e
+        JOIN runs r ON r.id = e."runId" AND r."spaceId" = e."spaceId"
+        WHERE e.id = OLD."effectId" AND e.status = 'uncertain' AND e.kind = OLD.action
+          AND e."spaceId" = OLD."spaceId" AND r.id = OLD."runId" AND r."userId" = OLD."userId"
+          AND e.request = jsonb_build_object(
+            'deviceId', OLD."deviceId", 'action', OLD.action, 'version', OLD."actionVersion",
+            'input', jsonb_build_object('packageName', OLD."packageName"))
+        FOR UPDATE OF e FOR SHARE OF r;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Queued receipt requires its matching uncertain device effect'; END IF;
+    END IF;
   END IF;
   RETURN NEW;
 END;
