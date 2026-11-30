@@ -1,13 +1,16 @@
 // A bot's settings, over its chat: its name, its instructions, and the ways to put it away.
-use Page, Viewport, Reply from "../shapes.contract"
+use Page, Viewport, Reply, BotModel from "../shapes.contract"
 use BotDetails from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsInput, SettingsButton, SettingsError from "../ui/settings.contract"
 use sheetSide from "../ui/sheet.contract"
+use ModelMenu from "../ui/model-menu.contract"
 
 component BotSettings
   props
     entry: Entry
     botId: string
+    // Moves when the bot's settings changed here, so its model reads again.
+    revision: number
     done: action
     // The bot changed, so the chat list reads again.
     changed: action
@@ -21,6 +24,10 @@ component BotSettings
   resource viewport = exactViewport() as shape Viewport
   resource bot = botSettings(botId) as shape BotDetails else empty()
   mutation saved as shape Reply refreshes bot then afterSave
+  // The model and thinking save as soon as one is picked, as on the other clients.
+  resource model = botModel(botId) with revision as shape BotModel else empty()
+  // One slot for both picks, so what it shows is the latest pick's outcome.
+  mutation modelSaved as shape Reply refreshes model then afterModel
   mutation archived as shape Reply then afterGone
   mutation deleted as shape Reply then afterGone
   derive name = nameEdited ? nameDraft : bot.name
@@ -28,6 +35,8 @@ component BotSettings
   derive loaded = bot.id != ""
   derive dirty = name.trim() != bot.name or instructions.trim() != bot.instructions.trim()
   derive busy = pending(saved) or pending(archived) or pending(deleted)
+  derive modelBusy = pending(modelSaved)
+  derive modelError = match modelSaved { case some(r) => r.error, case none => "" }
   derive canSave = loaded and dirty and name.trim() != "" and not busy
   derive saveError = match saved { case some(r) => r.error, case none => "" }
   derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
@@ -40,6 +49,17 @@ component BotSettings
   action save
     if canSave
       send saved = saveBot(botId, name.trim(), instructions, bot.instructions)
+  // A pick that saves what the bot already stores is no change. The Space default's model and the
+  // model's default level save as none, so the bot follows the default.
+  action pickModel(key: string)
+    if not modelBusy and (key == model.defaultKey ? "" : key) != model.savedKey
+      send modelSaved = saveBotModel(botId, key, model.defaultKey)
+  action pickThinking(level: string)
+    if not modelBusy and (level == model.defaultThinking ? "" : level) != model.savedThinking
+      send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
+  action afterModel
+    if modelError == ""
+      changed()
   action afterSave
     if saveError == ""
       changed()
@@ -81,6 +101,21 @@ component BotSettings
             textarea value=instructions input=editInstructions rows=9 aria-label="Instructions" padding="10px 14px"
               box-sizing="border-box" border="1px solid input" border-radius="radius.card" background-color="dialog"
               color="foreground" testId="bot-instructions"
+          if model.groups.length > 0
+            SettingsSection(title="")
+              SettingsRow(label="Model", first=true)
+                ModelMenu(model=model, menuId="bot-model-menu", models=true, thinking=false, enabled=(not modelBusy),
+                  pickModel=pickModel, pickThinking=pickThinking, testId="bot-model")
+                  text model.name line-clamp=1 min-width=0 testId="bot-model-name"
+                  image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+              if model.levels.length > 0
+                SettingsRow(label="Thinking", first=false)
+                  ModelMenu(model=model, menuId="bot-thinking-menu", models=false, thinking=true, enabled=(not modelBusy),
+                    pickModel=pickModel, pickThinking=pickThinking, testId="bot-thinking")
+                    text model.thinkingTitle line-clamp=1 min-width=0 testId="bot-thinking-name"
+                    image "symbol:chooser" font="-exact-caption1" aria-hidden="true"
+          if modelError != "" and not modelBusy
+            SettingsError(message=modelError, testId="bot-model-error")
           SettingsSection(title="")
             link href=path("botRoutines", botId) display="flex" align-items="center" gap=12 min-height="row.default"
               padding="8px 16px" color="foreground" text-decoration="none" testId="bot-routines"

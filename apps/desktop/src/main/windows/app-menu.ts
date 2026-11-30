@@ -2,7 +2,7 @@ import type { DesktopMenuCommand, DesktopUpdateState } from "@rakazo/contracts";
 import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
-import { showSetupWindow } from "../setup/setup-window.js";
+import { leftBehindStopSettled, showSetupWindow } from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
@@ -75,6 +75,7 @@ async function runMenuUpdateCheck() {
 export async function installUpdate() {
   if (desktop.desktopUpdater.state().phase !== "ready") return desktop.desktopUpdater.state();
   desktop.quitting = true;
+  await leftBehindStopSettled();
   // Another install already replaced the app on disk: open that one instead of this download.
   if (desktop.desktopUpdater.installedElsewhere()) {
     app.relaunch();

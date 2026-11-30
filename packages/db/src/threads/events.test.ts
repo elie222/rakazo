@@ -30,6 +30,7 @@ import {
   APPROVAL_EXPIRED_RESULT,
   answerRunInput,
   answerWaitingRunWithTextInTransaction,
+  eligibleWaitingTextAnswer,
   pauseRunForInput,
 } from "./thread-ask.js";
 import {
@@ -2427,6 +2428,123 @@ describe("answerWaitingRunWithTextInTransaction", () => {
   });
 });
 
+describe("eligibleWaitingTextAnswer in a shared group", () => {
+  const question = { kind: "ask", text: "Which city?", status: "pending" };
+  // Member A's question (seq 4) is older than whatever the scenario puts at seq 5.
+  function groupThread(
+    newer: { role: string; runId?: string; blocks: unknown[] },
+    newerRun: { status: string; userId: string } | null = {
+      status: "waiting_input",
+      userId: "user-b",
+    },
+  ) {
+    const rows = [
+      { id: "newer-message", seq: 5, replyToMessageId: null, ...newer },
+      {
+        id: "message-1",
+        seq: 4,
+        role: "bot",
+        runId: "run-1",
+        replyToMessageId: null,
+        blocks: [question],
+      },
+    ];
+    return {
+      message: {
+        findMany: vi.fn().mockResolvedValue([{ id: "message-1", blocks: [question] }]),
+        findFirst: vi.fn(
+          async ({ where }: { where: { seq?: { lt: number } } }) =>
+            rows.find((row) => where.seq === undefined || row.seq < where.seq.lt) ?? null,
+        ),
+      },
+      run: {
+        findFirst: vi.fn(
+          async ({
+            where,
+          }: {
+            where: { id: string; status?: string; userId?: { not: string } };
+          }) =>
+            where.id === "run-2" &&
+            newerRun &&
+            (where.status === undefined || where.status === newerRun.status) &&
+            (where.userId === undefined || where.userId.not !== newerRun.userId)
+              ? { id: "run-2" }
+              : null,
+        ),
+      },
+    };
+  }
+  const input = {
+    spaceId: "workspace-1",
+    threadId: "thread-1",
+    runId: "run-1",
+    answeredByUserId: "user-a",
+    answer: "Paris",
+  };
+
+  it("passes over a newer question card that waits on another member", async () => {
+    const tx = groupThread({ role: "bot", runId: "run-2", blocks: [question] });
+    await expect(eligibleWaitingTextAnswer(tx as never, input)).resolves.toBe("message-1");
+  });
+
+  it.each([
+    [
+      "an approval card",
+      {
+        role: "bot",
+        runId: "run-2",
+        blocks: [
+          {
+            ...question,
+            approvalEffectId: "effect-1",
+            actions: [
+              { id: "allow", label: "Allow once" },
+              { id: "deny", label: "Deny" },
+            ],
+          },
+        ],
+      },
+      undefined,
+    ],
+    [
+      "a secret card",
+      { role: "bot", runId: "run-2", blocks: [{ ...question, input: "secret" }] },
+      undefined,
+    ],
+    [
+      "a plain bot reply",
+      { role: "bot", runId: "run-2", blocks: [{ kind: "text", text: "Hi" }] },
+      undefined,
+    ],
+    [
+      "a question with a reply beside it",
+      { role: "bot", runId: "run-2", blocks: [{ kind: "text", text: "Hi" }, question] },
+      undefined,
+    ],
+    ["a member's message", { role: "user", blocks: [{ kind: "text", text: "Hi" }] }, undefined],
+    [
+      "a question waiting on the sender",
+      { role: "bot", runId: "run-2", blocks: [question] },
+      { status: "waiting_input", userId: "user-a" },
+    ],
+    [
+      "a question no run waits on",
+      { role: "bot", runId: "run-2", blocks: [question] },
+      { status: "cancelled", userId: "user-b" },
+    ],
+  ] as const)("still lets %s supersede the earlier question", async (_name, newer, run) => {
+    const tx = groupThread(newer as never, run);
+    await expect(eligibleWaitingTextAnswer(tx as never, input)).resolves.toBeNull();
+  });
+
+  it("still lets a quote of another message supersede the earlier question", async () => {
+    const tx = groupThread({ role: "bot", runId: "run-2", blocks: [question] });
+    await expect(
+      eligibleWaitingTextAnswer(tx as never, { ...input, replyToMessageId: "other-message" }),
+    ).resolves.toBeNull();
+  });
+});
+
 describe("answerRunInput approvals", () => {
   function expiringCard() {
     const tx = {
@@ -2977,6 +3095,92 @@ describe("answerRunInput approvals", () => {
     expect(
       tx.userActionApprovalRule.upsert.mock.calls.map(([call]) => call.create.matchValue),
     ).toEqual(saved);
+  });
+
+  it("records one-time approval when answering always on an older MCP resume card", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "message-1",
+          blocks: [
+            {
+              kind: "ask",
+              approvalEffectId: "effect-1",
+              text: "Allow Demo resume?",
+              status: "pending",
+              actions: [
+                { id: "allow", label: "Allow once" },
+                { id: "always", label: "Always allow this tool" },
+                { id: "deny", label: "Deny" },
+              ],
+            },
+          ],
+        }),
+        update: vi.fn().mockResolvedValue({ id: "message-1" }),
+      },
+      run: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ userId: "user-1", status: "queued" }),
+      },
+      task: { update: vi.fn(), updateMany: vi.fn() },
+      externalEffect: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "effect-1",
+          status: "intended",
+          kind: "installed__install-1__resume",
+          request: { executionId: "exec-1" },
+          batchActions: null,
+        }),
+        update: vi.fn().mockResolvedValue({ id: "effect-1" }),
+      },
+      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      userActionApprovalRule: {
+        findMany: vi.fn().mockResolvedValue([]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        upsert: vi.fn().mockResolvedValue({ id: "rule-1" }),
+      },
+      actionApprovalRule: { upsert: vi.fn() },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      answerRunInput(
+        prisma,
+        {
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "message-1",
+          answeredByUserId: "user-1",
+          answer: "always",
+        },
+        new TestFanout(),
+      ),
+    ).resolves.toBe(true);
+
+    expect(tx.externalEffect.update).toHaveBeenCalledWith({
+      where: { id: "effect-1" },
+      data: { status: "approved" },
+    });
+    expect(tx.message.update).toHaveBeenCalledWith({
+      where: { id: "message-1" },
+      data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
+    });
+    expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+    expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
   });
 
   it("does not let another workspace member create an always-allow rule for the run owner", async () => {

@@ -46,6 +46,7 @@
     "react-router-dom": "7.18.5",
     "tailwindcss": "4.3.5",
     "vite": "8.3.5",
+    "ws": "8.22.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -55,6 +56,7 @@
     "@types/babel__core": "7.20.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
     "cross-env": "10.1.0",
     "typescript": "7.0.2",
     "vitest": "5.1.0"

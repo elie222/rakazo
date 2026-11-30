@@ -451,6 +451,8 @@ async function assertImageRecipients(
     botId: string;
     runs: Array<ImageAdmissionRun & { id: string; userId: string }>;
     imageAdmission: Parameters<typeof assertThreadImageInput>[5];
+    /** The quote the send resolved, so image admission picks the run the text itself answers. */
+    replyToMessageId?: string;
   },
 ) {
   if (!attachmentBlocks.some((block) => block.kind === "image")) return;
@@ -465,6 +467,7 @@ async function assertImageRecipients(
       runId: run.id,
       answeredByUserId: actor.userId,
       answer: text ?? "",
+      ...(recipient.replyToMessageId ? { replyToMessageId: recipient.replyToMessageId } : {}),
     });
     if (eligible) answered.push(run);
   }
@@ -684,6 +687,7 @@ export async function sendThreadMessage(
             botId: target.botId,
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
+            replyToMessageId,
           });
         }
         const blocks = buildUserMessageBlocks(
@@ -930,6 +934,7 @@ export async function sendThreadMessage(
             botId,
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
+            replyToMessageId,
           });
         }
       }

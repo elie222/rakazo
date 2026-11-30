@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { ReplyPreview } from "@rakazo/contracts";
-import { isPageOriginReply, replyLabel } from "@rakazo/core";
+import { isPageOriginReply, replyLineLabel } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { Pressable, Text } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -28,12 +28,10 @@ export function ReplyLine({
   if (!targetId && quote == null) return null;
   if (isPageOriginReply({ replyQuote: quote, replyPreview: preview })) return null;
   const unavailable = preview === null || !targetId;
-  const text = replyLabel(
-    quote,
-    preview?.text || (preview?.attachment ? undefined : fallbackText),
-    preview?.attachment,
-    { photo: t`Photo`, attachment: t`Attachment` },
-  );
+  const text = replyLineLabel({ replyQuote: quote, replyPreview: preview }, fallbackText, {
+    photo: t`Photo`,
+    attachment: t`Attachment`,
+  });
   const tokens = mobileTokens();
   return (
     <Pressable

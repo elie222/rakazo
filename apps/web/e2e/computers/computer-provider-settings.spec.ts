@@ -62,25 +62,68 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
   );
   await page.reload();
   const settings = await openUserSettings(page, "computer");
-  const form = settings.getByTestId("computer-provider-settings");
-  await chooseOption(form.getByLabel("New computers run on"), "Test desktop");
+  const form = settings.getByTestId("computer-provider-settings").first();
+  await chooseOption(form.getByLabel("Everyone's computers run on"), "Test desktop");
   await form.getByLabel("Desktop ID").fill("ecd-example");
   await form.getByLabel("End user ID").fill("example-user");
   await form.getByLabel("Region").fill("cn-hangzhou");
   await form.getByLabel("Gateway URL").fill("https://gateway.example.com/mcp");
   await expect(form.getByLabel("Access key secret")).toHaveAttribute("type", "password");
   await captureScreenshot(page, testInfo, "computer-provider-settings");
-  await chooseOption(form.getByLabel("New computers run on"), "Test cloud");
+  await chooseOption(form.getByLabel("Everyone's computers run on"), "Test cloud");
   await expect(form.getByLabel("API key")).toBeVisible();
   await expect(form.getByLabel("Desktop ID")).toHaveCount(0);
 
   // An account connects a provider that offers sign-in by signing in, not by pasting keys.
-  await settings.getByText("My computers").click();
   const mine = settings.getByTestId("computer-provider-settings").nth(1);
-  await chooseOption(mine.getByLabel("New computers run on"), "Test sign-in");
+  await chooseOption(mine.getByLabel("My computers run on"), "Test sign-in");
   await expect(mine.getByRole("button", { name: "Sign in to Test sign-in" })).toBeVisible();
   await expect(mine.getByLabel("API key")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "computer-provider-sign-in");
+});
+
+test("an account signed in to its provider sees it connected and can disconnect", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `computer-connected-${randomUUID()}@rakazo.test`, "password12", "Connected");
+  await completeOnboarding(page);
+  await page.route("**/rpc/me", adminComputers);
+  await page.route("**/rpc/bootstrap", adminComputers);
+  const providers = computerProviderDescriptors(true, (id) => id === "test-sign-in");
+  await page.route(/\/rpc\/computerProvider\/get(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          provider: "default",
+          defaultProvider: "docker",
+          providers,
+          values: {},
+          savedSecrets: {},
+          signedIn: null,
+        },
+      },
+    }),
+  );
+  await page.route(/\/rpc\/computerProvider\/account\/get(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          provider: "test-sign-in",
+          defaultProvider: "docker",
+          providers,
+          values: {},
+          savedSecrets: {},
+          signedIn: "active",
+        },
+      },
+    }),
+  );
+  await page.reload();
+  const settings = await openUserSettings(page, "computer");
+  const mine = settings.getByTestId("computer-provider-settings").nth(1);
+  await expect(mine.getByRole("button", { name: "Disconnect" })).toBeVisible();
+  await expect(mine.getByRole("button", { name: /^Sign in/ })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "computer-provider-connected");
 });
 
 for (const enabled of [undefined, false]) {

@@ -4,7 +4,7 @@
 // Wide enough for a window's side-by-side panes. A phone keeps its own size.
 size 1100x760
 fail fetch "http://127.0.0.1"
-answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"demoAccount": null}
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
 answer fetch "https://rakazo.test/api/auth/sign-out" with 200 {}
 answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
@@ -45,6 +45,49 @@ test "signing in opens the chats of the current Space"
   expect tree has "chat-b1"
   expect tree has "chat-b2"
   expect tree missing "sign-in"
+
+test "creating an account opens the chats of the new Space"
+  answer fetch "https://rakazo.test/api/auth/sign-up/email" with 200 {"token": "fixture-token.signature"}
+  type "server" "rakazo.test"
+  tap "email"
+  clock data
+  tap "to-sign-up"
+  expect text "sign-in-title" == "Create your account"
+  type "name" "Ada"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "chat-b1"
+  expect tree missing "sign-in"
+
+test "a new account that waits for its email says to check it"
+  answer fetch "https://rakazo.test/api/auth/sign-up/email" with 200 {"token": null}
+  type "server" "rakazo.test"
+  tap "email"
+  clock data
+  tap "to-sign-up"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect text "sign-in-title" == "Check your email"
+  tap "back-to-sign-in"
+  expect text "sign-in-title" == "Welcome back"
+
+test "a forgotten password sends the reset email"
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": true, "resetUrl": "https://rakazo.test/reset-password", "demoAccount": null}
+  answer fetch "https://rakazo.test/api/auth/request-password-reset" with 200 {"status": true}
+  type "server" "rakazo.test"
+  tap "email"
+  clock data
+  tap "forgot-password"
+  expect text "sign-in-title" == "Reset your password"
+  expect tree missing "password"
+  type "email" "ada@rakazo.test"
+  tap "sign-in-submit"
+  clock data
+  expect text "sign-in-title" == "Check your email"
 
 test "native iPhone search opens from its button and filters the chat list" on ios
   type "server" "rakazo.test"
@@ -427,6 +470,167 @@ test "a question shows its options, takes an answer and marks it"
   expect text "message-m3" == "Booked Seoul."
   expect tree missing "answer-error"
 
+test "a code request is typed into its card and refused until it is a code"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Enter the code from your phone", "input": "secret", "status": "pending", "oneTimeCode": {"origin": "https://shop.example"}}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "ask-text-m2#0" == "Enter the code from your phone"
+  expect tree has "option-m2#0-dismiss"
+  expect disabled "option-m2#0-submit"
+  type "field-m2#0-value" "12"
+  tap "option-m2#0-submit"
+  clock data
+  expect text "answer-error" == "Check the code."
+  answer fetch "https://rakazo.test/rpc/threads/answer" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 4, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Enter the code from your phone", "input": "secret", "status": "answered", "oneTimeCode": {"origin": "https://shop.example"}, "answer": ""}]}]}}
+  type "field-m2#0-value" "123 456"
+  tap "option-m2#0-submit"
+  clock data
+  expect text "ask-note-m2#0" == "Sent"
+  expect tree missing "ask-fields-m2#0"
+  expect tree missing "answer-error"
+
+test "a key pasted in lines keeps them, locks its field, and clears"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Paste the deploy key", "input": "secret", "status": "pending", "credential": {"name": "DEPLOY_KEY", "origin": "", "auth": {"type": "command"}}}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "field-m2#0-value" paste "-----BEGIN KEY-----\nabc\n-----END KEY-----"
+  expect disabled "field-m2#0-value"
+  expect enabled "option-m2#0-submit"
+  tap "clear-m2#0-value"
+  expect enabled "field-m2#0-value"
+  expect disabled "option-m2#0-submit"
+test "a login request asks for each field and can be used without saving it"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Sign in to the shop", "input": "secret", "status": "pending", "credential": {"name": "shop", "origin": "https://www.shop.example", "auth": {"type": "login"}}}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "ask-text-m2#0" == "Sign in to the shop"
+  expect disabled "option-m2#0-submit"
+  type "field-m2#0-login-0" "ada"
+  type "field-m2#0-login-1" "lovelace"
+  tap "field-m2#0-remember"
+  answer fetch "https://rakazo.test/rpc/threads/answer" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 4, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Sign in to the shop", "input": "secret", "status": "answered", "credential": {"name": "shop", "origin": "https://www.shop.example", "auth": {"type": "login"}}, "answer": "", "remembered": false}]}]}}
+  tap "option-m2#0-submit"
+  clock data
+  expect text "ask-note-m2#0" == "Sent"
+  expect tree missing "answer-error"
+
+test "a tool's question is a plain-text form, with its help, accepted with a required no left off"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "running", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "running", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "tool_question", "status": "pending", "expiresAt": "2026-01-01T10:00:00.000Z", "publicKey": "key", "question": {"source": "**Tracker**", "message": "Which project should the issue go in?", "fields": [{"name": "project", "label": "Project", "type": "choice", "required": true, "options": [{"value": "web", "label": "Web"}, {"value": "app", "label": "App"}]}, {"name": "title", "label": "Title", "type": "text", "required": true, "maxLength": 200, "description": "One line the team will see"}, {"name": "urgent", "label": "Urgent", "type": "boolean", "required": true}]}}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "ask-text-m2#0" == "**Tracker**"
+  expect disabled "option-m2#0-submit"
+  expect text "field-help-m2#0-title" == "One line the team will see"
+  type "field-m2#0-project" "app"
+  type "field-m2#0-title" "Crash on launch"
+  expect enabled "option-m2#0-submit"
+  answer fetch "https://rakazo.test/rpc/threads/answerToolQuestion" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 4, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "tool_question", "status": "accepted", "expiresAt": "2026-01-01T10:00:00.000Z", "publicKey": "key", "question": {"source": "**Tracker**", "message": "Which project should the issue go in?", "fields": [{"name": "project", "label": "Project", "type": "choice", "required": true, "options": [{"value": "web", "label": "Web"}, {"value": "app", "label": "App"}]}, {"name": "title", "label": "Title", "type": "text", "required": true, "maxLength": 200, "description": "One line the team will see"}, {"name": "urgent", "label": "Urgent", "type": "boolean", "required": true}]}}]}]}}
+  tap "option-m2#0-submit"
+  clock data
+  expect text "ask-note-m2#0" == "Sent"
+  expect tree missing "answer-error"
+
+test "typing @ in the composer offers the bots and picking one names it"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Ask @st"
+  clock data
+  expect tree has "mention-bot:b2"
+  expect tree missing "mention-bot:b1"
+  tap "mention-bot:b2"
+  clock data
+  expect text "composer" == "Ask @Standup "
+  expect tree missing "mention-picker"
+
+test "the keyboard picks from the @ list: arrows move, Return and Tab pick, Escape closes"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Ask @"
+  clock data
+  expect tree has "mention-bot:b1"
+  type "composer" key "ArrowDown"
+  type "composer" key "Enter"
+  clock data
+  expect text "composer" == "Ask @Standup "
+  expect tree missing "mention-picker"
+  type "composer" "Ask @"
+  clock data
+  type "composer" key "ArrowUp"
+  type "composer" key "ArrowUp"
+  type "composer" key "Tab"
+  clock data
+  expect text "composer" == "Ask @Research "
+  type "composer" "Ask @"
+  clock data
+  expect tree has "mention-picker"
+  type "composer" key "Escape"
+  clock settle
+  expect tree missing "mention-picker"
+  expect text "composer" == "Ask @"
+
+test "a draft and the bot it names stay with their chat, across launches" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Ask @st"
+  clock data
+  tap "mention-bot:b2"
+  clock data
+  expect text "composer" == "Ask @Standup "
+  tap "chat-b2"
+  clock data
+  expect text "composer" == ""
+  type "composer" "Only for Standup"
+  tap "chat-b1"
+  clock data
+  expect text "composer" == "Ask @Standup "
+  reload
+  clock settle
+  clock data
+  tap "chat-b2"
+  clock data
+  expect text "composer" == "Only for Standup"
+  tap "chat-b1"
+  clock data
+  expect text "composer" == "Ask @Standup "
+
 test "the tools behind a reply are one line that opens, and an unknown block is skipped"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "steps", "steps": [{"label": "Write file", "count": 2, "outcomes": {"succeeded": 2}}, {"label": "Attach file", "count": 1, "outcomes": {"failed": 1}}], "durationMs": 4200}, {"kind": "from_the_future", "text": "?"}, {"kind": "text", "text": "Attached."}]}]}}
   type "server" "rakazo.test"
@@ -626,7 +830,7 @@ test "a group shows its members in the list and names each bot that answers"
   expect text "message-m4" == "Agreed."
 
 test "a chat's preview is one clean line"
-  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "## Plan\n\n**Ship** the `fix` --- see [notes](https://rakazo.test/notes)", "unread": false, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}]}]}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "## Plan\n\n**Ship** the `fix`\n\n---\n\nsee [notes](https://rakazo.test/notes)", "unread": false, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}]}]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -1051,6 +1255,20 @@ test "a kept session shows its saved chats before the server answers" on macos
   expect tree missing "chat-b9"
   expect tree missing "sign-in"
 
+test "a window opens the chat it showed last time" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "no-chat"
+  tap "chat-b2"
+  clock data
+  reload
+  clock data
+  expect tree missing "no-chat"
+  expect state picked == "b2"
+
 test "a kept session the server refuses returns to the sign-in form"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -1062,3 +1280,263 @@ test "a kept session the server refuses returns to the sign-in form"
   clock settle
   clock data
   expect tree has "sign-in"
+
+test "the chat list shows pinned chats, sections and snoozed chats under their headings"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "botSections": [{"id": "sec1", "name": "Writing"}], "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "", "unread": false, "status": "idle", "color": "#3EC5A8", "pinned": true, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "sectionId": "sec1", "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "b3", "name": "Digest", "preview": "", "unread": false, "status": "idle", "color": "#7A6CF0", "pinned": false, "sectionId": null, "snoozedUntil": "2099-01-02T09:00:00.000Z", "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T07:00:00.000Z"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "pinned"
+  expect text "group-section:sec1" == "Writing"
+  expect text "group-unassigned" == "Unassigned"
+  expect tree missing "chat-b3"
+  tap "snoozed"
+  expect tree has "chat-b3"
+
+test "a chat's menu pins it, moves it to a section, snoozes it and archives it"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "botSections": [{"id": "sec1", "name": "Writing"}], "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1"}}
+  answer fetch "https://rakazo.test/rpc/threads/snooze" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+  answer fetch "https://rakazo.test/rpc/bots/archive" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree missing "pinned"
+  tap "chat-b1" contextmenu
+  expect text "organize-read" == "Mark as Read"
+  tap "organize-pin"
+  clock data
+  expect tree has "pinned"
+  tap "chat-b2" contextmenu
+  tap "organize-move"
+  tap "move-sec1"
+  clock data
+  expect tree has "group-section:sec1"
+  tap "chat-b2" contextmenu
+  tap "organize-snooze"
+  tap "snooze-tomorrow"
+  clock data
+  expect tree has "snoozed"
+  expect tree missing "chat-b2"
+  tap "chat-b1" contextmenu
+  tap "organize-archive"
+  clock data
+  expect tree missing "chat-b1"
+
+test "a refused change to a chat leaves the list as the server has it"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 403 {"json": {"message": "Not allowed"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-pin"
+  clock data
+  expect tree missing "pinned"
+  expect text "notice" == "Could not save"
+  clock +4000
+  expect tree missing "notice"
+
+test "an archived open chat is not reopened" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/archive" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-archive"
+  clock data
+  expect state picked == ""
+  reload
+  clock data
+  expect tree has "no-chat"
+
+test "a refused archive keeps the open chat open" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/archive" with 403 {"json": {"message": "Not allowed"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-archive"
+  clock data
+  expect tree has "chat-b1"
+  expect tree missing "no-chat"
+
+test "marking a snoozed chat read keeps it snoozed"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "sectionId": null, "snoozedUntil": "2099-01-02T09:00:00.000Z", "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "snoozed"
+  tap "chat-b1" contextmenu
+  tap "organize-read"
+  clock data
+  expect tree has "snoozed"
+  expect text "organize-unsnooze" == "Unsnooze"
+
+test "the model picker in chat shows the bot's model and saves a pick from its menu"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer-model-name" == "Swift"
+  expect tree missing "composer-thinking"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep", "thinkingLevel": null}}
+  tap "composer-model"
+  tap "model-acme::acme-deep"
+  clock data
+  expect text "composer-model-name" == "Deep"
+  expect text "composer-thinking" == "Medium"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep", "thinkingLevel": "high"}}
+  tap "composer-model"
+  tap "thinking-high"
+  clock data
+  expect text "composer-thinking" == "High"
+
+test "the model picker stays out of the composer unless it is turned on"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": false, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "composer"
+  expect tree missing "composer-model"
+
+test "a bot's settings pick its model and thinking, and each saves at once" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": false, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep-2", "label": "Acme: Deep 2", "thinkingLevels": ["low", "medium", "high"]}, {"provider": "acme", "id": "acme-deep-1", "label": "Acme: Deep 1", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect text "bot-model-name" == "Swift"
+  expect tree missing "bot-thinking"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep-1", "thinkingLevel": null}}
+  tap "bot-model"
+  // An older release is listed beside the newest.
+  expect tree has "model-acme::acme-deep-2"
+  tap "model-acme::acme-deep-1"
+  clock data
+  expect text "bot-model-name" == "Deep 1"
+  expect tree has "bot-thinking"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 400 {"json": {"message": "That level is not available"}}
+  tap "bot-thinking"
+  tap "thinking-high"
+  clock data
+  expect text "bot-model-error" == "That level is not available"
+  expect tree has "bot-settings"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+  // A later pick that saves clears the refusal before it.
+  tap "bot-model"
+  tap "model-acme::acme-deep-2"
+  clock data
+  expect tree missing "bot-model-error"
+
+test "a bot with no model in a Space with no default can be given one" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": null, "defaultModel": null}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect text "bot-model-name" == "Choose a model"
+  tap "bot-model"
+  expect tree has "model-acme::acme-deep"
+
+test "a bot pinned to the model that is now the default can go back to following it" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-swift", "thinkingLevel": null}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect text "bot-model-name" == "Swift"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json": {"message": "The bot changed elsewhere"}}
+  tap "bot-model"
+  tap "model-acme::acme-swift"
+  clock data
+  expect text "bot-model-error" == "The bot changed elsewhere"
+
+test "a refused model pick shows in its own bot's chat only" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json": {"message": "The bot changed elsewhere"}}
+  tap "composer-model"
+  tap "model-acme::acme-deep"
+  clock data
+  expect text "composer-model-error" == "The bot changed elsewhere"
+  tap "chat-b2"
+  clock data
+  expect tree missing "composer-model-error"
+
+test "a saved thinking level the model does not offer shows the model's default"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep", "thinkingLevel": "max"}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer-thinking" == "Medium"

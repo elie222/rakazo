@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry, Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
-import { channelMessageSender, otherAuthor } from "@rakazo/core";
+import { messageAuthorName } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { Panel } from "../right-panel-state";
@@ -71,11 +71,10 @@ export function ChatComposerArea({
   if (!active && !activeGroup) return null;
   const { replyTarget } = composer;
   const replyTargetName = replyTarget
-    ? replyTarget.role === "user"
-      ? (otherAuthor(replyTarget.author, meId)?.name ??
-        channelMessageSender(replyTarget.blocks) ??
-        t`You`)
-      : (memberName(replyTarget.botId) ?? active?.name ?? t`Bot`)
+    ? messageAuthorName(replyTarget, meId, (botId) => memberName(botId) ?? active?.name, {
+        you: t`You`,
+        bot: t`Bot`,
+      })
     : undefined;
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   return (

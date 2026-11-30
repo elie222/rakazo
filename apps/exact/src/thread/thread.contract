@@ -1,10 +1,11 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
-use Reply, Time, Chat, Page from "../shapes.contract"
+use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile from "./shapes.contract"
-use ChatAvatar from "../ui/avatar.contract"
+use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft from "./shapes.contract"
+use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
+use ModelMenu from "../ui/model-menu.contract"
 
 // The chat as a route of its own, under the platform's navigation bar (a phone).
 component ThreadScreen
@@ -14,6 +15,10 @@ component ThreadScreen
     id: string
     chat: Chat
     time: Time
+    // Whether the person turned on the model picker in chat.
+    modelPicker: bool
+    // Moves when a bot's settings changed here, so its model reads again.
+    revision: number
     openBot: action
   view
     column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
@@ -27,7 +32,7 @@ component ThreadScreen
         else
           box role="status" aria-label=chat.name
             ChatAvatar(chat=chat, size=30)
-      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time)
+      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
@@ -38,10 +43,30 @@ component ThreadPane
     // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
     time: Time
+    // Whether the person turned on the model picker in chat.
+    modelPicker: bool
+    // Moves when a bot's settings changed here, so its model reads again.
+    revision: number
+    // Marked unread by hand while open: it stays unread until the chat is opened again.
+    holdRead: bool
   resource page = exactPage() as shape Page
   state draft = ""
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
+  // The bots the `@` word being typed could name.
+  resource mention = mentionPicker(kind, id, draft) as shape MentionPicker else empty()
+  // Escape closes the picker until the draft changes.
+  state dismissedRevision = -1
+  derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent) and dismissedRevision != draftRevision
+  // The option Return or Tab picks, back on the first whenever the draft changes.
+  state mentionIndex = 0
+  derive highlighted = mentionIndex < mention.options.length ? mentionIndex : 0
+  // Each chat keeps its own draft. `visit` counts the chats the pane has shown, so every opening
+  // reads its chat's draft afresh, and `openedRevision` tells whether it was typed over meanwhile.
+  state visit = 0
+  state openedRevision = 0
+  resource storedDraft = composerDraft(kind, id, visit) as shape Draft else empty()
+  mutation draftKept as shape Reply queue
   state attempt = 0
   // `live` reads the chat, then holds its event stream open; `thread` is what those events made.
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
@@ -122,7 +147,7 @@ component ThreadPane
     lastShownChat = chat
 
   // Opening a chat, and each message that lands while it is open, marks it read.
-  task seen when showingThread key=`${id}:${thread.lastId}`
+  task seen when showingThread and not holdRead key=`${id}:${thread.lastId}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
@@ -138,21 +163,75 @@ component ThreadPane
 
   action edit(v: string)
     if draft != v
+      // A pick whose name left the draft names nothing.
+      mentioned = mentioned.filter((m, i) => match mentionedNames.at(i) { case some(n) => v.includes(`@${n}`), case none => false })
+      mentionedNames = mentionedNames.filter(n => v.includes(`@${n}`))
       draft = v
       changeDraft()
   action changeDraft
     draftRevision = draftRevision + 1
+    mentionIndex = 0
+  // Every change is kept for the chat it was made in, once that chat's own draft was read.
+  task keeping when draftRevision != openedRevision key=draftRevision
+    change(keepDraftNow)
+  action keepDraftNow
+    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes)
+  task restoring when current(storedDraft) and storedDraft.visit == visit key=visit
+    change(restoreDraft)
+  action restoreDraft
+    if draftRevision == openedRevision
+      draft = storedDraft.text
+      mentioned = storedDraft.mentioned
+      mentionedNames = storedDraft.mentionedNames
+      attachedPaths = storedDraft.paths
+      attachedNames = storedDraft.names
+      attachedTypes = storedDraft.types
+      draftRevision = draftRevision + 1
+  // Return or Tab picks the highlighted bot, the arrows move the highlight and Escape closes the list.
+  action composerKey(k: string, e: KeyboardEvent)
+    if mentioning and not e.isComposing and not e.shiftKey and not e.ctrlKey and not e.metaKey and not e.altKey
+      if k == "ArrowDown"
+        mentionIndex = (highlighted + 1) % mention.options.length
+        preventDefault()
+      else if k == "ArrowUp"
+        mentionIndex = (highlighted + mention.options.length - 1) % mention.options.length
+        preventDefault()
+      else if k == "Enter" or k == "Tab"
+        match mention.options.at(highlighted)
+          case some(o)
+            mentionPicked(o.id, o.name)
+          case none
+        preventDefault()
+      else if k == "Escape"
+        dismissedRevision = draftRevision
+        preventDefault()
+  // The bots picked by name, so a name two bots share sends the one picked.
+  state mentioned: string[] = []
+  state mentionedNames: string[] = []
+  action mentionPicked(optionId: string, name: string)
+    mentioned = mentioned.concat([optionId])
+    mentionedNames = mentionedNames.concat([name])
+    let suffix = draft.slice(mention.end)
+    draft = `${draft.slice(0, mention.start)}@${name}${suffix == "" ? " " : ""}${suffix}`
+    changeDraft()
+    focus("composer")
+  // The chat the message on its way was sent from.
+  state sentChat = ""
   action post
     if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
       let target = replyShown ? replyingId : ""
       sentReplyId = target
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target)
+      sentChat = chatKey
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned)
+  // A chat opened meanwhile keeps its own draft; the data module empties the one that was sent.
   action afterSend
-    if sendError == ""
+    if sendError == "" and sentChat == chatKey
       draft = ""
       attachedPaths = []
       attachedNames = []
       attachedTypes = []
+      mentioned = []
+      mentionedNames = []
       if replyId == sentReplyId
         replyId = ""
       changeDraft()
@@ -163,15 +242,15 @@ component ThreadPane
   // A message takes four files, as on the other clients.
   action attached(files: Picked[])
     if not pending(sent) and files.length > 0
-      changeDraft()
       attachedPaths = attachedPaths.concat(files.map(f => f.path)).slice(0, 4)
       attachedNames = attachedNames.concat(files.map(f => f.name)).slice(0, 4)
       attachedTypes = attachedTypes.concat(files.map(f => f.type)).slice(0, 4)
+      changeDraft()
   action detach(path: string)
-    changeDraft()
     attachedNames = attachedNames.filter((n, i) => attachedPaths.at(i) != some(path))
     attachedTypes = attachedTypes.filter((t, i) => attachedPaths.at(i) != some(path))
     attachedPaths = attachedPaths.filter(p => p != path)
+    changeDraft()
   action toEnd
     scrollIntoView("transcript", thread.lastId, block="end")
   // WORKAROUND (LLP 1168.000 D2), as Exact's chat pattern: the list's own start edge does not fire
@@ -225,6 +304,14 @@ component ThreadPane
   task switched when id != "" key=chatKey
     change(resetPaging)
   action resetPaging
+    visit = visit + 1
+    openedRevision = draftRevision
+    draft = ""
+    mentioned = []
+    mentionedNames = []
+    attachedPaths = []
+    attachedNames = []
+    attachedTypes = []
     atTop = false
     anchorId = ""
     olderChat = ""
@@ -265,9 +352,9 @@ component ThreadPane
       saveFile("file-save", path, name)
   action stop
     send stopped = stopRun(kind, id)
-  action answer(rowId: string, optionId: string)
+  action answer(rowId: string, optionId: string, values: string[])
     if showingThread and not pending(answered)
-      send answered = answerAsk(kind, id, rowId, optionId)
+      send answered = answerAsk(kind, id, rowId, optionId, values)
   action retry
     if showingThread and thread.retryRunId != "" and not pending(retried)
       send retried = retryRun(kind, id, thread.retryRunId)
@@ -294,7 +381,7 @@ component ThreadPane
             answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios"),
             hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
-            openFile=openFile, shares=shares, filesBusy=pending(fetchedFile), fetchingFile=fetchingFile)
+            openFile=openFile, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile)
       // One menu for every message: a right click or long press on a bubble, or its More button.
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"
@@ -399,6 +486,18 @@ component ThreadPane
                     display="flex" align-items="center" justify-content="center" background-color="transparent"
                     color="muted-foreground" aria-label="Remove" testId=`detach-${i}`
                     image "symbol:close" font="-exact-caption2"
+          if mentioning
+            column padding="6px 6px 0" gap=2 aria-label="Mention" testId="mention-picker"
+              for o, i in mention.options key=o.id
+                // A phone picks by tap, so only a keyboard's hosts mark the row Return picks.
+                button press=mentionPicked(o.id, o.name) appearance="none" display="flex" align-items="center" gap=10
+                  min-height="control.lg" padding="0 10px" border-radius="radius.inset"
+                  background-color=(i == highlighted and page.platform != "ios" ? "accent" : "transparent")
+                  aria-selected=(i == highlighted) color="foreground" text-align="start" retainFocus=true testId=`mention-${o.id}`
+                  :hover
+                    background-color = "accent"
+                  Avatar(avatar=o.avatar, initial=o.initial, size=22)
+                  text o.name line-clamp=1 min-width=0
           row align-items="flex-end" padding="0 6px"
             column padding="6px 0"
               button press=attach disabled=(pending(sent) or attachedPaths.length >= 4) appearance="none" width=30 height=30
@@ -410,9 +509,11 @@ component ThreadPane
                   background-color = "accent"
                 image "symbol:add" font="-exact-subheadline"
             input type="file" id="attach" multiple=true display="none" change=attached testId="attach"
-            textarea id="composer" disabled=pending(sent) value=draft input=edit rows=1 field-sizing="content" max-height=140
+            textarea id="composer" disabled=pending(sent) value=draft input=edit key=composerKey rows=1 field-sizing="content" max-height=140
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
+            if kind == "bot" and modelPicker
+              ComposerModel(botId=id, revision=revision)
             column padding="6px 0"
               if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
@@ -428,3 +529,39 @@ component Refusal
     testId: string
   view
     text message color="destructive" font="-exact-footnote" padding="4px 16px" text-align="center" testId=testId
+
+// A bot chat's model beside Send, for people who turned on the model picker in chat. Each pick
+// saves to the bot.
+component ComposerModel
+  props
+    botId: string
+    revision: number
+  resource model = botModel(botId) with revision as shape BotModel else empty()
+  // One slot for both picks, so what it shows is the latest pick's outcome.
+  mutation modelSaved as shape Reply refreshes model
+  // The bot the last pick was for: the pane keeps this picker when another chat is opened.
+  state savedFor = ""
+  derive busy = pending(modelSaved) and savedFor == botId
+  derive saveError = savedFor != botId ? "" : match modelSaved { case some(r) => r.error, case none => "" }
+  // A pick that saves what the bot already stores is no change. The Space default's model and the
+  // model's default level save as none, so the bot follows the default.
+  action pickModel(key: string)
+    if not pending(modelSaved) and (key == model.defaultKey ? "" : key) != model.savedKey
+      savedFor = botId
+      send modelSaved = saveBotModel(botId, key, model.defaultKey)
+  action pickThinking(level: string)
+    if not pending(modelSaved) and (level == model.defaultThinking ? "" : level) != model.savedThinking
+      savedFor = botId
+      send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
+  view
+    column padding="6px 0" min-width=0 flex-shrink=1
+      if model.groups.length > 0
+        ModelMenu(model=model, menuId="composer-model-menu", models=true, thinking=true, enabled=(not busy),
+          pickModel=pickModel, pickThinking=pickThinking, testId="composer-model")
+          row align-items="center" gap=4 height=30 padding="0 8px" min-width=0 font="-exact-footnote"
+            text model.name color="foreground" line-clamp=1 min-width=0 testId="composer-model-name"
+            if model.thinkingTitle != ""
+              text model.thinkingTitle flex-shrink=0 testId="composer-thinking"
+            image "symbol:chooser" font="-exact-caption2" aria-hidden="true"
+      if saveError != "" and not busy
+        text saveError color="destructive" font="-exact-caption2" role="alert" testId="composer-model-error"

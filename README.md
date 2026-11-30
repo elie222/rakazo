@@ -114,7 +114,7 @@ The installer downloads the Compose files, creates `.env` with random secrets, a
 It preserves an existing `.env` when rerun.
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173), create an account, and connect a model.
-Local Docker computers are on by default. Optional remote providers: `e2b`, `novita`, `daytona`, `createos`, `boat`, `boxd`, `instabox`, or `railway`
+Local Docker computers are on by default. Optional remote providers: `e2b`, `novita`, `daytona`, `createos`, `boat`, `boxd`, `instabox`, `digitalocean`, or `railway`
 with the matching API key.
 
 New installs default to `latest` (stable releases, `linux/amd64` + `linux/arm64`). A stable
@@ -171,8 +171,8 @@ in `.env`. The supervisor discovers Docker Desktop's user socket automatically;
 
 Managed app catalogs are optional. Set `COMPOSIO_API_KEY` for Composio, or the
 `PIPEDREAM_CLIENT_ID`, `PIPEDREAM_CLIENT_SECRET`, and `PIPEDREAM_PROJECT_ID` trio for Pipedream
-Connect. Users can add an HTTPS MCP server or OpenAPI JSON document from **Integrations** without
-enabling either managed catalog. Local (stdio) MCP servers are off until you set
+Connect, or `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` for DigitalOcean Action Gateway. Users can add an
+HTTPS MCP server or OpenAPI JSON document from **Integrations** without enabling a managed catalog. Local (stdio) MCP servers are off until you set
 `MCP_STDIO_ENABLED=true` and list their commands in `MCP_STDIO_ALLOWED_COMMANDS`; see
 [Tools and integrations](./docs/self-host-integrations.md). Connector credentials are encrypted on the server and are never
 returned by the API.
@@ -260,7 +260,8 @@ Workspace exports reject files above 64 MiB without truncating them. Set `RAILWA
 
 The Electron and Expo apps are clients of the same Rakazo API used by the web app.
 
-The Rust-based Rakazo client built with Exact is in **alpha** for macOS, iOS and web.
+Rakazo Exact, a client built with [Exact](https://github.com/expo/exact), is in **alpha** for macOS,
+iOS and web.
 See [macOS alpha packaging](./apps/exact/README.md#build-a-macos-alpha-download) or
 [run the Exact client from source](./apps/exact/README.md#run-the-macos-alpha).
 

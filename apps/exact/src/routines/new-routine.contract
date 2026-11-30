@@ -1,7 +1,8 @@
-use Reply from "../shapes.contract"
+use Page, Reply from "../shapes.contract"
 use RoutineTimezone, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval from "./shapes.contract"
 use FieldLabel, TextField from "../ui/fields.contract"
 use PrimaryButton, SmallButton from "../ui/buttons.contract"
+use Switch from "../ui/switch.contract"
 
 component NewRoutine
   props
@@ -81,6 +82,7 @@ component RoutineForm
   state schedules: RoutineScheduleDraft[] = []
   state nextSchedule = 0
   state endsOn = ""
+  resource page = exactPage() as shape Page
   resource zone = routineTimezone(deviceZone) as shape RoutineTimezone else empty()
   resource options = routineScheduleOptions() as shape RoutineScheduleOptions else empty()
   resource repeats = routineScheduleRepeats(schedules) as shape bool else empty()
@@ -130,7 +132,8 @@ component RoutineForm
       scroll id="routine-form" flex=1 min-height=0
         column padding="8px 16px 20px" gap=20
           row align-items="center" gap=10
-            input type="checkbox" role="switch" checked=active change=toggleActive disabled=busy aria-label="Active" testId="routine-active"
+            Switch(checked=active, label="Active", enabled=(not busy), native=(page.platform == "ios"), toggle=toggleActive,
+              testId="routine-active")
             text "Active"
           column
             FieldLabel(label="Name")

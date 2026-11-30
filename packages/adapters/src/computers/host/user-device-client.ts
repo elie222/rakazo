@@ -17,10 +17,13 @@ import {
 export const USER_DEVICE_MAX_MESSAGE_BYTES = HOST_COMPUTER_MAX_BYTES + 4096;
 const PING_INTERVAL_MS = 30_000;
 const BUSY_MESSAGE = "Local computer is busy. Try again shortly.";
-const NOT_ALLOWED_MESSAGE = "Not allowed on this computer";
+const NOT_ALLOWED_MESSAGE =
+  'Not allowed on this computer. In the desktop app, open Settings → Computers and turn on "Let bots use this computer".';
 
 export interface UserDeviceClientOptions {
   serverUrl: string;
+  /** Configured access-proxy authentication for this destination, refreshed on reconnect. */
+  serverHeaders?: (url: string) => Record<string, string>;
   token: string;
   root: string;
   /** Drives this computer's apps. Owned by the caller, which closes it. */
@@ -84,7 +87,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   function connect() {
     if (stopped) return;
     const ws = new WebSocket(url, {
-      headers: { authorization: `Bearer ${options.token}` },
+      headers: { ...options.serverHeaders?.(url.href), authorization: `Bearer ${options.token}` },
       maxPayload: USER_DEVICE_MAX_MESSAGE_BYTES,
       handshakeTimeout: 15_000,
       followRedirects: false,
