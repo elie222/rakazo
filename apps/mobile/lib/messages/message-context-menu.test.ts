@@ -20,17 +20,18 @@ function ids(entries: readonly MessageMenuEntry[]): string[] {
 }
 
 describe("message context menu", () => {
-  it("leads with reply, copy, and react, then groups the rest inline", () => {
+  it("leads with react and reply, then groups copying and the rest inline", () => {
     const menu = buildMessageContextMenu({
       labels,
       reactions,
       include: { quote: true, react: true, speak: true, select: true },
     });
-    expect(menu.map((entry) => entry.id)).toEqual(["reply", "copy", "react", "secondary"]);
-    expect(menu.map((entry) => entry.symbol)).toEqual(["reply", "copy", "react", undefined]);
+    expect(menu.map((entry) => entry.id)).toEqual(["react", "reply", "copying", "secondary"]);
+    expect(menu.map((entry) => entry.symbol)).toEqual(["react", "reply", undefined, undefined]);
+    expect(menu[2]?.subactions?.map((entry) => entry.id)).toEqual(["copy", "select"]);
     const secondary = menu[3]!;
     expect(secondary).toMatchObject({ title: "", displayInline: true });
-    expect(secondary.subactions?.map((entry) => entry.id)).toEqual(["quote", "speak", "select"]);
+    expect(secondary.subactions?.map((entry) => entry.id)).toEqual(["quote", "speak"]);
     expect(
       menu.find((entry) => entry.id === "react")?.subactions?.map((entry) => entry.title),
     ).toEqual([...reactions]);
@@ -43,7 +44,7 @@ describe("message context menu", () => {
       reactions,
       include: { reply: false, quote: false, react: false, speak: true, select: true },
     });
-    expect(ids(menu)).toEqual(["copy", "secondary", "speak", "select"]);
+    expect(ids(menu)).toEqual(["copying", "copy", "select", "secondary", "speak"]);
   });
 
   it("omits actions the message cannot perform", () => {
@@ -52,7 +53,7 @@ describe("message context menu", () => {
       reactions,
       include: { quote: false, react: false, speak: false, select: true },
     });
-    expect(ids(menu)).toEqual(["reply", "copy", "secondary", "select"]);
+    expect(ids(menu)).toEqual(["reply", "copying", "copy", "select"]);
   });
 
   it("drops the inline section when every secondary action is absent", () => {
@@ -61,7 +62,7 @@ describe("message context menu", () => {
       reactions,
       include: { quote: false, react: true, speak: false, select: false },
     });
-    expect(menu.map((entry) => entry.id)).toEqual(["reply", "copy", "react"]);
+    expect(menu.map((entry) => entry.id)).toEqual(["react", "reply", "copying"]);
   });
 
   it("offers Mark as unread right after Reply, only when asked", () => {
@@ -73,13 +74,12 @@ describe("message context menu", () => {
     expect(menu.map((entry) => [entry.id, entry.title, entry.symbol])).toEqual([
       ["reply", "Reply", "reply"],
       ["unread", "Mark as unread", "unread"],
-      ["copy", "Copy", "copy"],
+      ["copying", "", undefined],
       ["secondary", "", undefined],
     ]);
     expect(ids(menu.find((entry) => entry.id === "secondary")?.subactions ?? [])).toEqual([
       "quote",
       "speak",
-      "select",
     ]);
     expect(
       ids(
@@ -98,8 +98,12 @@ describe("message context menu", () => {
       reactions,
       include: { quote: false, react: false, speak: false, select: true, selectMessages: true },
     });
-    expect(ids(menu.find((entry) => entry.id === "secondary")?.subactions ?? [])).toEqual([
+    expect(ids(menu)).toEqual([
+      "reply",
+      "copying",
+      "copy",
       "select",
+      "secondary",
       "selectMessages",
     ]);
     expect(

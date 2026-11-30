@@ -49,13 +49,14 @@ export function buildMessageContextMenu({
   const secondary: MessageMenuEntry[] = [
     ...(include.quote ? [entry("quote", labels.quote)] : []),
     ...(include.speak ? [entry("speak", labels.speak)] : []),
-    ...(include.select ? [entry("select", labels.select)] : []),
     ...(include.selectMessages ? [entry("selectMessages", labels.selectMessages)] : []),
   ];
-  return [
-    ...(include.reply !== false ? [entry("reply", labels.reply)] : []),
-    ...(include.unread ? [entry("unread", labels.unread)] : []),
+  // Order: React, Reply, Mark as unread, then Copy and Select text, then the rest, each group set off by a separator.
+  const copying: MessageMenuEntry[] = [
     entry("copy", labels.copy),
+    ...(include.select ? [entry("select", labels.select)] : []),
+  ];
+  return [
     ...(include.react
       ? [
           {
@@ -67,6 +68,9 @@ export function buildMessageContextMenu({
           },
         ]
       : []),
+    ...(include.reply !== false ? [entry("reply", labels.reply)] : []),
+    ...(include.unread ? [entry("unread", labels.unread)] : []),
+    { id: "copying", title: "", displayInline: true, subactions: copying },
     ...(secondary.length > 0
       ? [
           {
