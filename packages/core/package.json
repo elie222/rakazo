@@ -169,6 +169,11 @@
       "types": "./src/node/sandbox-command.ts",
       "development": "./src/node/sandbox-command.ts",
       "default": "./src/node/sandbox-command.ts"
+    },
+    "./node/desktop-stack-identity": {
+      "types": "./src/node/desktop-stack-identity.ts",
+      "development": "./src/node/desktop-stack-identity.ts",
+      "default": "./src/node/desktop-stack-identity.ts"
     }
   },
   "scripts": {

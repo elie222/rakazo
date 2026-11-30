@@ -576,7 +576,12 @@ export const MessageView = memo(function MessageView({
             if (!botId) return null;
             return (
               <div key={i} className="flex justify-start">
-                <McpApprovalCard botId={botId} threadId={message.threadId} block={block} />
+                <McpApprovalCard
+                  botId={botId}
+                  threadId={message.threadId}
+                  messageId={message.id}
+                  block={block}
+                />
               </div>
             );
           }
@@ -716,7 +721,7 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "cloud_agent") return <CloudAgentCard key={i} block={block} />;
           if (block.kind === "skill_draft") {
             return (
-              <div key={i} className="flex justify-start">
+              <div key={`${i}:${block.skillId}`} className="flex justify-start">
                 <SkillDraftCard block={block} onRefresh={onRefresh} onAddRoutine={onAddRoutine} />
               </div>
             );

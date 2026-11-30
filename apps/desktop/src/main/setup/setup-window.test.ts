@@ -3,7 +3,12 @@ import { BrowserWindow } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import type { IpcCaller } from "../ipc/ipc.js";
-import { isSetupSaveInProgress, registerSetupIpc, showSetupWindow } from "./setup-window.js";
+import {
+  isSetupSaveInProgress,
+  leftBehindStopSettled,
+  registerSetupIpc,
+  showSetupWindow,
+} from "./setup-window.js";
 
 type Listener = (event: IpcCaller, ...args: unknown[]) => unknown;
 const mocks = vi.hoisted(() => ({ invoke: new Map<string, Listener>() }));
@@ -41,6 +46,7 @@ let page: ReturnType<typeof fakeWindow>;
 let opening: ReturnType<typeof deferred<boolean>>;
 const settleLocalStack = vi.fn<() => Promise<void>>();
 const onAppReady = vi.fn();
+const stopStackLeftBehind = vi.fn();
 const recoverFromCrashedSave = vi.fn<() => Promise<string>>();
 
 beforeEach(() => {
@@ -48,6 +54,7 @@ beforeEach(() => {
   opening = deferred<boolean>();
   settleLocalStack.mockReset().mockResolvedValue(undefined);
   onAppReady.mockReset();
+  stopStackLeftBehind.mockReset();
   recoverFromCrashedSave.mockReset();
   desktop.setupWindow = page as unknown as BrowserWindow;
   desktop.mainWindow = null;
@@ -63,7 +70,7 @@ beforeEach(() => {
     commitPendingAppSwitch: vi.fn(),
     abandonPendingAppSwitch: vi.fn(),
     recoverFromCrashedSave,
-    stopStackLeftBehind: vi.fn(),
+    stopStackLeftBehind,
     settleLocalStack,
     onAppReady,
   } as unknown as Parameters<typeof registerSetupIpc>[0]);
@@ -85,6 +92,7 @@ it("checks the selected stack before saving a local connection", async () => {
     desktop.localStack = {
       webUrl: () => serverUrl,
       matchesDesiredStack,
+      servesAddress: vi.fn(),
       state: vi.fn(),
       managedStackRunning: () => false,
       start: vi.fn(),
@@ -187,6 +195,52 @@ describe("app readiness after setup", () => {
     expect(onAppReady).toHaveBeenCalledOnce();
     expect(desktop.setupWindow).toBeNull();
     expect(isSetupSaveInProgress()).toBe(false);
+  });
+
+  it("waits for the left-behind decision before starting the stack again", async () => {
+    const deciding = deferred<void>();
+    stopStackLeftBehind.mockReturnValue({ decided: deciding.promise, settled: deciding.promise });
+    const result = openSetup().save();
+    opening.resolve(true);
+    await expect(result).resolves.toEqual({ ok: true });
+
+    const previousStack = desktop.localStack;
+    const start = vi.fn();
+    desktop.localStack = { ...previousStack, start, state: vi.fn() };
+    try {
+      desktop.setupWindow = page as unknown as BrowserWindow;
+      const starting = mocks.invoke.get("desktop.setup.stack.start")?.(page.event);
+      expect(start).not.toHaveBeenCalled();
+      deciding.resolve();
+      await starting;
+      expect(start).toHaveBeenCalledOnce();
+    } finally {
+      deciding.resolve();
+      await leftBehindStopSettled();
+      desktop.localStack = previousStack;
+    }
+  });
+
+  it("waits through a pending switch and the stack stop it registers", async () => {
+    const stopped = deferred<void>();
+    stopStackLeftBehind.mockReturnValue({ decided: Promise.resolve(), settled: stopped.promise });
+    const saving = openSetup().save();
+    let quitReady = false;
+    const quitting = leftBehindStopSettled()?.then(() => {
+      quitReady = true;
+    });
+    try {
+      expect(quitting).toBeDefined();
+      opening.resolve(true);
+      await expect(saving).resolves.toEqual({ ok: true });
+      expect(quitReady).toBe(false);
+    } finally {
+      opening.resolve(false);
+      stopped.resolve();
+      await saving;
+      await quitting;
+    }
+    expect(quitReady).toBe(true);
   });
 
   it("waits for a failed save before notifying when setup closed during the save", async () => {
