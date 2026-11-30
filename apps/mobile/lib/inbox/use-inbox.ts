@@ -25,15 +25,8 @@ import { askFirstBot, needsFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
 import { saveInbox } from "./saved-chats";
 
-/**
- * What the sections list is checked against while section moves are saved: the order the server
- * last confirmed per space (`""` for no explicit selection), and a count of moves made so far,
- * which tells a read that was already on its way when a move was made.
- */
-export type SectionTruth = {
-  confirmed: Map<string, MobileBotSection[]>;
-  moves: number;
-};
+/** A section order save on its way: what was shown before the move, and the order it made. */
+export type SectionSave = { before: MobileBotSection[]; next: MobileBotSection[] };
 
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
@@ -62,16 +55,20 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
   const inboxRequestId = useRef(0);
   const inboxLoaded = useRef(false);
-  // Spaces whose section order is being saved: a read of the roster meanwhile would show the
-  // older order, and the next move would build on it.
-  const sectionSaves = useRef(new Set<string>());
-  const sectionTruth = useRef<SectionTruth>({ confirmed: new Map(), moves: 0 });
+  // The section order saves on their way, per space; a read or a cached list meanwhile shows
+  // the moved order, and the state lets the menus keep their moves off until the save ends.
+  const sectionSaves = useRef(new Map<string, SectionSave>());
+  const [savingSpaces, setSavingSpaces] = useState<ReadonlySet<string>>(() => new Set());
+  const trackSectionSave = useCallback((spaceKey: string, save: SectionSave | null) => {
+    if (save) sectionSaves.current.set(spaceKey, save);
+    else sectionSaves.current.delete(spaceKey);
+    setSavingSpaces(new Set(sectionSaves.current.keys()));
+  }, []);
 
   const loadBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
     if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
     const requestId = ++inboxRequestId.current;
-    const movesAtStart = sectionTruth.current.moves;
     const apiBase = currentApiBase();
     const generation = currentSessionGeneration();
     setError(null);
@@ -112,13 +109,10 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
           .catch(() => undefined);
       }
       setBots((current) => retainInboxValue(current, navigation.current.bots));
-      // Not while this space's order is being saved, nor from a read that began before the
-      // latest move: either would show an order the user has moved on from.
-      const sectionSpace = selectedSpaceId() ?? "";
-      if (!sectionSaves.current.has(sectionSpace) && sectionTruth.current.moves === movesAtStart) {
-        sectionTruth.current.confirmed.set(sectionSpace, navigation.current.botSections);
-        setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
-      }
+      const saving = sectionSaves.current.get(selectedSpaceId() ?? "");
+      setBotSections((current) =>
+        retainInboxValue(current, saving ? saving.next : navigation.current.botSections),
+      );
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
       setSpaces((current) => retainInboxValue(current, navigation.spaces));
       setMe((current) => retainInboxValue(current, nextMe));
@@ -213,7 +207,8 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     inboxRequestId,
     inboxLoaded,
     sectionSaves,
-    sectionTruth,
+    savingSpaces,
+    trackSectionSave,
     loadBots,
     refreshBots,
   };

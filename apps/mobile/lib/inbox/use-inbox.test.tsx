@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { deferred } from "@rakazo/core/test-async";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -69,47 +69,41 @@ async function mounted() {
 }
 const sectionIds = (sections: MobileBotSection[]) => sections.map((section) => section.id);
 
-it("keeps the order of a space whose section order is being saved when a roster signal reloads it", async () => {
+const order = (...ids: string[]) => ids.map((id) => ({ id })) as MobileBotSection[];
+
+it("shows the order being saved when a roster signal reloads the space, then the server's", async () => {
   const inbox = await mounted();
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s1", "s2", "s3"]));
-  inbox().setBotSections(["s2", "s1", "s3"].map((id) => ({ id })) as MobileBotSection[]);
-  inbox().sectionSaves.current.add("space-a");
-  // The server still has the older order: the signal for this client's own first save.
+  act(() => {
+    inbox().setBotSections(order("s2", "s1", "s3"));
+    inbox().trackSectionSave("space-a", {
+      before: order("s1", "s2", "s3"),
+      next: order("s2", "s1", "s3"),
+    });
+  });
+  // The server still has the older order: the signal for this client's own save.
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s2", "s1", "s3"]));
-  inbox().sectionSaves.current.delete("space-a");
+  act(() => inbox().trackSectionSave("space-a", null));
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s1", "s2", "s3"]));
 });
 
 it("still reloads the sections of a space that has no save on its way", async () => {
   const inbox = await mounted();
-  inbox().sectionSaves.current.add("space-b");
+  act(() => inbox().trackSectionSave("space-b", { before: order("s1"), next: order("s1") }));
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s1", "s2", "s3"]));
 });
 
-it("does not apply a read that began before a move, even when the reload after the saves was skipped", async () => {
+it("lists the spaces whose section save is on its way, also while another space is shown", async () => {
   const inbox = await mounted();
-  const held = deferred<void>();
-  vi.mocked(rpc).mockImplementation((async (proc: string) => {
-    if (proc === "spaces/list") {
-      const sections = session.server.map((id) => ({ id }));
-      // The read answers with what the server had when it started, after the held wait.
-      await held.promise;
-      return {
-        current: { id: "space-a", bots: [], groups: [], botSections: sections },
-        spaces: [],
-      };
-    }
-    return { userId: "u", spaceId: "space-a", billingEnabled: false };
-  }) as typeof rpc);
-  const reading = inbox().loadBots();
-  // A move is made and saved while that read is on its way; no read follows it.
-  inbox().sectionTruth.current.moves += 1;
-  inbox().setBotSections(["s2", "s1", "s3"].map((id) => ({ id })) as MobileBotSection[]);
-  held.resolve();
-  await reading;
-  await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s2", "s1", "s3"]));
+  const save = { before: order("s1", "s2"), next: order("s2", "s1") };
+  act(() => inbox().trackSectionSave("space-b", save));
+  expect([...inbox().savingSpaces]).toEqual(["space-b"]);
+  expect(inbox().sectionSaves.current.get("space-b")).toBe(save);
+  act(() => inbox().trackSectionSave("space-b", null));
+  expect(inbox().savingSpaces.size).toBe(0);
+  expect(inbox().sectionSaves.current.size).toBe(0);
 });

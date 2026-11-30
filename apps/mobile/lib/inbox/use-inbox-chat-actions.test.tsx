@@ -18,6 +18,7 @@ import { notifyArchivedChatsChanged } from "./archived/archived-chats";
 import type { InboxRowAction } from "./inbox-swipe";
 import { applyUnreadOverrides, withoutArchiving } from "./inbox-swipe";
 import { promptSectionName } from "./sections/section-name-prompt";
+import type { SectionSave } from "./use-inbox";
 import { useInboxChatActions } from "./use-inbox-chat-actions";
 
 const session = vi.hoisted(() => ({
@@ -108,8 +109,11 @@ async function handlers(
     (next: (typeof lists)[K] | ((current: (typeof lists)[K]) => (typeof lists)[K])) => {
       lists[key] = typeof next === "function" ? next(lists[key]) : next;
     };
-  const sectionSaves = { current: new Set<string>() };
-  const sectionTruth = { current: { confirmed: new Map<string, MobileBotSection[]>(), moves: 0 } };
+  const sectionSaves = { current: new Map<string, SectionSave>() };
+  const trackSectionSave = vi.fn((spaceKey: string, save: SectionSave | null) => {
+    if (save) sectionSaves.current.set(spaceKey, save);
+    else sectionSaves.current.delete(spaceKey);
+  });
   const loadBots = vi.fn<() => Promise<unknown>>(async () => {});
   let actions: Actions | undefined;
   function Harness() {
@@ -122,7 +126,7 @@ async function handlers(
       botSections: lists.sections,
       setBotSections: update("sections"),
       sectionSaves,
-      sectionTruth,
+      trackSectionSave,
     });
     return null;
   }
@@ -134,6 +138,7 @@ async function handlers(
   return {
     loadBots,
     sectionSaves,
+    trackSectionSave,
     state: Object.defineProperties(lists, {
       // The hook's own state, as last rendered.
       overrides: { get: () => current().unreadOverrides },
@@ -677,26 +682,37 @@ it("moves a section at once and saves the whole new order", async () => {
   expect(h.loadBots).toHaveBeenCalledTimes(1);
 });
 
-it("sends quick moves one at a time, newest order last, even when the first answer is slow", async () => {
+const ids = (sections: MobileBotSection[]) => sections.map((section) => section.id);
+
+it("refuses to start a second save while one is on its way, and sends it to its own space", async () => {
   const first = deferred<unknown>();
-  const h = await handlers(async (_procedure, input) => {
-    const ids = (input as { sectionIds: string[] }).sectionIds;
-    return ids.join() === "s2,s1,s3" ? first.promise : { ok: true };
-  });
-  const moves = [h.moveSection("s1", 1), h.moveSection("s1", 1)];
-  expect(h.state.sections.map((section) => section.id)).toEqual(["s2", "s3", "s1"]);
-  await Promise.resolve();
-  // The second save waits for the first, so the first cannot land after it.
+  const h = await handlers(async () => first.promise);
+  const moving = h.moveSection("s1", 1, "space-a");
+  expect(h.sectionSaves.current.get("space-a")?.next.map((s) => s.id)).toEqual(["s2", "s1", "s3"]);
+  await h.moveSection("s1", 1, "space-a");
+  expect(ids(h.state.sections)).toEqual(["s2", "s1", "s3"]);
+  session.space = "space-b";
+  first.resolve({});
+  await moving;
   expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([
     ["botSections/reorder", { sectionIds: ["s2", "s1", "s3"] }],
   ]);
-  first.resolve({ ok: true });
-  await Promise.all(moves);
+  const options = vi.mocked(rpc).mock.calls[0]![2] as {
+    requestContext: { headers: Record<string, string> };
+  };
+  expect(options.requestContext.headers["x-rakazo-space-id"]).toBe("space-a");
+  expect(h.sectionSaves.current.size).toBe(0);
+  expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+it("accepts the next move once the save is done", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  await h.moveSection("s1", 1);
+  await h.moveSection("s1", 1);
   expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([
     ["botSections/reorder", { sectionIds: ["s2", "s1", "s3"] }],
     ["botSections/reorder", { sectionIds: ["s2", "s3", "s1"] }],
   ]);
-  expect(h.loadBots).toHaveBeenCalledTimes(1);
 });
 
 it("puts the order back and says so when the move is refused", async () => {
@@ -705,7 +721,24 @@ it("puts the order back and says so when the move is refused", async () => {
   });
   await h.moveSection("s1", 1);
   expect(session.alert).toHaveBeenCalledWith("Could not move section", "Try again.");
+  expect(ids(h.state.sections)).toEqual(["s1", "s2", "s3"]);
+  expect(h.sectionSaves.current.size).toBe(0);
   expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+it("puts the order back when a move is refused and the reload fails too", async () => {
+  const h = await handlers(async () => {
+    throw new Error("offline");
+  });
+  h.loadBots.mockRejectedValue(new Error("offline"));
+  await h.moveSection("s1", 1, "space-a");
+  expect(ids(h.state.sections)).toEqual(["s1", "s2", "s3"]);
+  // The next move builds on the restored order.
+  await h.moveSection("s3", -1, "space-a");
+  expect(vi.mocked(rpc).mock.calls.map(sent)[1]).toEqual([
+    "botSections/reorder",
+    { sectionIds: ["s1", "s3", "s2"] },
+  ]);
 });
 
 it("does not move a section past either end", async () => {
@@ -714,90 +747,5 @@ it("does not move a section past either end", async () => {
   await h.moveSection("s3", 1);
   await h.moveSection("missing", 1);
   expect(rpc).not.toHaveBeenCalled();
-  expect(h.state.sections.map((section) => section.id)).toEqual(["s1", "s2", "s3"]);
-});
-
-/** Answers section saves like the server, and notes the space each one was sent to. */
-function sectionServer(slow?: ReturnType<typeof deferred<unknown>>) {
-  const saves: Array<{ ids: string[]; space: string }> = [];
-  const respond = async (_procedure: string, input: unknown, options?: unknown) => {
-    const ids = (input as { sectionIds: string[] }).sectionIds;
-    const headers = (options as { requestContext?: { headers: Record<string, string> } })
-      ?.requestContext?.headers;
-    saves.push({ ids, space: headers?.["x-rakazo-space-id"] ?? session.space });
-    return ids.join() === "s2,s1,s3" && slow ? slow.promise : {};
-  };
-  return { saves, respond };
-}
-
-it("sends a queued order to the space it was made in, also after a switch", async () => {
-  const first = deferred<unknown>();
-  const server = sectionServer(first);
-  const h = await handlers(server.respond);
-  const moves = [h.moveSection("s1", 1, "space-a"), h.moveSection("s1", 1, "space-a")];
-  session.space = "space-b";
-  first.resolve({});
-  await Promise.all(moves);
-  expect(server.saves).toEqual([
-    { ids: ["s2", "s1", "s3"], space: "space-a" },
-    { ids: ["s2", "s3", "s1"], space: "space-a" },
-  ]);
-});
-
-it("keeps each space's newest order when moves in two spaces are queued", async () => {
-  const first = deferred<unknown>();
-  const server = sectionServer(first);
-  const h = await handlers(server.respond);
-  const moves = [h.moveSection("s1", 1, "space-a"), h.moveSection("s1", 1, "space-a")];
-  session.space = "space-b";
-  moves.push(h.moveSection("s3", -1, "space-b"));
-  first.resolve({});
-  await Promise.all(moves);
-  expect(server.saves.map((save) => save.space)).toEqual(["space-a", "space-a", "space-b"]);
-});
-
-it("marks a space's section order as being saved until its last save is done", async () => {
-  const first = deferred<unknown>();
-  const h = await handlers(sectionServer(first).respond);
-  const seen: string[][] = [];
-  h.loadBots.mockImplementation(async () => {
-    seen.push([...h.sectionSaves.current]);
-  });
-  const moves = [h.moveSection("s1", 1, "space-a"), h.moveSection("s1", 1, "space-a")];
-  expect([...h.sectionSaves.current]).toEqual(["space-a"]);
-  first.resolve({});
-  await Promise.all(moves);
-  // The reload that follows is not held back, and nothing else read the roster before it.
-  expect(seen).toEqual([[]]);
-  expect(h.loadBots).toHaveBeenCalledTimes(1);
-});
-
-it("puts the confirmed order back when a move is refused and the reload fails too", async () => {
-  const h = await handlers(async () => {
-    throw new Error("offline");
-  });
-  h.loadBots.mockRejectedValue(new Error("offline"));
-  await h.moveSection("s1", 1, "space-a");
-  expect(h.state.sections.map((section) => section.id)).toEqual(["s1", "s2", "s3"]);
-  // The next move builds on the confirmed order, not on the refused one.
-  await h.moveSection("s3", -1, "space-a");
-  expect(vi.mocked(rpc).mock.calls.map(sent)[1]).toEqual([
-    "botSections/reorder",
-    { sectionIds: ["s1", "s3", "s2"] },
-  ]);
-});
-
-it("keeps a newer move when the one before it is refused, and saves it", async () => {
-  const first = deferred<unknown>();
-  const server = sectionServer();
-  const h = await handlers(async (procedure, input, options) => {
-    const ids = (input as { sectionIds: string[] }).sectionIds.join();
-    if (ids === "s2,s1,s3") return first.promise;
-    return server.respond(procedure, input, options);
-  });
-  const moves = [h.moveSection("s1", 1, "space-a"), h.moveSection("s1", 1, "space-a")];
-  first.reject(new Error("refused"));
-  await Promise.all(moves);
-  expect(server.saves.map((save) => save.ids)).toEqual([["s2", "s3", "s1"]]);
-  expect(h.state.sections.map((section) => section.id)).toEqual(["s2", "s3", "s1"]);
+  expect(ids(h.state.sections)).toEqual(["s1", "s2", "s3"]);
 });

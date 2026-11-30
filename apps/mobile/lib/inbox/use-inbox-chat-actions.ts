@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
-import { createSnoozeQueue } from "@rakazo/core";
+import { createSnoozeQueue, reorderBotTo } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useRef, useState } from "react";
@@ -31,7 +31,7 @@ import type { InboxChatKind, InboxRowAction } from "./inbox-swipe";
 import { chatTarget, createLatestQueue, unreadOverrideKey } from "./inbox-swipe";
 import { confirmDeleteSection } from "./sections/confirm-delete-section";
 import { promptSectionName } from "./sections/section-name-prompt";
-import type { SectionTruth } from "./use-inbox";
+import type { SectionSave } from "./use-inbox";
 
 type ListUpdate<T> = Dispatch<SetStateAction<T[]>>;
 
@@ -45,7 +45,7 @@ export function useInboxChatActions({
   botSections,
   setBotSections,
   sectionSaves,
-  sectionTruth,
+  trackSectionSave,
 }: {
   confirmationActive?: boolean;
   loadBots: () => Promise<unknown>;
@@ -54,9 +54,9 @@ export function useInboxChatActions({
   setSpaces: ListUpdate<MobileSpace>;
   botSections: MobileBotSection[];
   setBotSections: ListUpdate<MobileBotSection>;
-  /** Spaces whose section order has a save queued or on its way; shared with the inbox load. */
-  sectionSaves: RefObject<Set<string>>;
-  sectionTruth: RefObject<SectionTruth>;
+  /** The section order save on its way per space, shared with the inbox load. */
+  sectionSaves: RefObject<ReadonlyMap<string, SectionSave>>;
+  trackSectionSave: (spaceKey: string, save: SectionSave | null) => void;
 }) {
   const { t } = useLingui();
   const leaveDeletedChat = useLeaveDeletedChat();
@@ -357,85 +357,45 @@ export function useInboxChatActions({
     },
     [loadBots, t],
   );
-  // The order the list shows now, so quick taps in a row build on each other.
+  // The order the list shows now, which the next move builds on.
   const sectionOrder = useRef(botSections);
   sectionOrder.current = botSections;
-  // The newest order per space, kept with the space it was made in: a move made just before a
-  // switch is still saved there, and does not replace another space's queued order.
-  const pendingSectionOrder = useRef(new Map<string, string[]>());
-  const savingSectionOrder = useRef(false);
-  // One save at a time with only the newest order kept, so a slow first answer cannot land
-  // after a later one and leave the server on the older order.
-  const flushSectionOrder = useCallback(async () => {
-    if (savingSectionOrder.current) return;
-    savingSectionOrder.current = true;
-    try {
-      for (;;) {
-        const next = pendingSectionOrder.current.entries().next();
-        if (next.done) break;
-        const [spaceKey, sectionIds] = next.value;
-        pendingSectionOrder.current.delete(spaceKey);
-        try {
-          // Headers for the space the order was made in, whatever is selected by now.
-          const requestContext = await captureApiRequestContext(spaceKey || null);
-          await rpc(
-            "botSections/reorder",
-            { sectionIds },
-            { requestContext, skipSpaceAuthRecovery: spaceKey !== (selectedSpaceId() ?? "") },
-          );
-          const known = sectionTruth.current.confirmed.get(spaceKey) ?? [];
-          const byId = new Map(known.map((section) => [section.id, section]));
-          sectionTruth.current.confirmed.set(
-            spaceKey,
-            sectionIds.flatMap((id) => byId.get(id) ?? []),
-          );
-        } catch (err) {
-          // Back to what the server last confirmed at once, so a read that fails cannot leave
-          // the refused order on screen; a newer move queued meanwhile is kept and saved.
-          const confirmed = sectionTruth.current.confirmed.get(spaceKey);
-          if (
-            confirmed &&
-            !pendingSectionOrder.current.has(spaceKey) &&
-            spaceKey === (selectedSpaceId() ?? "")
-          ) {
-            sectionOrder.current = confirmed;
-            setBotSections(confirmed);
-          }
-          Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
-        } finally {
-          if (!pendingSectionOrder.current.has(spaceKey)) sectionSaves.current.delete(spaceKey);
-        }
-      }
-    } finally {
-      savingSectionOrder.current = false;
-    }
-    // A read while a save is on its way would undo that move; the last save settles the list.
-    await bestEffort("re-read the roster after a section move", loadBots());
-  }, [loadBots, sectionSaves, sectionTruth, setBotSections, t]);
-  /** Moves a section of a space one place up or down; the list changes at once. */
+  /**
+   * Moves a section of a space one place up or down; the list changes at once. One save is on
+   * its way per space and its moves stay off until it ends, so there is never a second order to
+   * queue. The save goes to the space the move was made in, whatever is selected by then.
+   */
   const moveSection = useCallback(
-    (sectionId: string, offset: -1 | 1, spaceId?: string) => {
-      const current = sectionOrder.current;
-      const index = current.findIndex((section) => section.id === sectionId);
-      if (index < 0 || !current[index + offset]) return Promise.resolve();
-      const next = [...current];
-      next.splice(index + offset, 0, ...next.splice(index, 1));
+    async (sectionId: string, offset: -1 | 1, spaceId?: string) => {
+      const spaceKey = spaceId ?? selectedSpaceId() ?? "";
+      const before = sectionOrder.current;
+      const index = before.findIndex((section) => section.id === sectionId);
+      const target = before[index + offset];
+      if (index < 0 || !target || sectionSaves.current.has(spaceKey)) return;
+      const next = [...reorderBotTo(before, sectionId, target.id)];
       sectionOrder.current = next;
       setBotSections(next);
-      const spaceKey = spaceId ?? selectedSpaceId() ?? "";
-      // A list that came from the device's saved inbox, not a load, is what the server had then.
-      if (!sectionTruth.current.confirmed.has(spaceKey)) {
-        sectionTruth.current.confirmed.set(spaceKey, current);
+      trackSectionSave(spaceKey, { before, next });
+      try {
+        const requestContext = await captureApiRequestContext(spaceKey || null);
+        await rpc(
+          "botSections/reorder",
+          { sectionIds: next.map((section) => section.id) },
+          { requestContext, skipSpaceAuthRecovery: spaceKey !== (selectedSpaceId() ?? "") },
+        );
+      } catch (err) {
+        // Back to what was shown before, so a read that fails cannot leave the refused order.
+        if (spaceKey === (selectedSpaceId() ?? "")) {
+          sectionOrder.current = before;
+          setBotSections(before);
+        }
+        Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
+      } finally {
+        trackSectionSave(spaceKey, null);
       }
-      sectionTruth.current.moves += 1;
-      sectionSaves.current.add(spaceKey);
-      pendingSectionOrder.current.set(
-        spaceKey,
-        next.map((section) => section.id),
-      );
-      return flushSectionOrder();
+      await bestEffort("re-read the roster after a section move", loadBots());
     },
-    [flushSectionOrder, sectionSaves, sectionTruth, setBotSections],
+    [loadBots, sectionSaves, setBotSections, t, trackSectionSave],
   );
   return {
     unreadOverrides,
