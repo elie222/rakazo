@@ -41,7 +41,7 @@ vi.mock("../../secrets/run-secrets-expiry.js", async (importOriginal) => ({
 
 describe("gateToolCall: the approval card of a connector's tool", () => {
   it("names the connector on the card and in the alert", async () => {
-    const name = "mcp__integration-3d2438f4__search_tickets";
+    const name = "mcp__integration-1a2b3c4d__search_tickets";
     const executionId = JSON.stringify(["pi-tool", "main", "call-1"]);
     const tool = {
       name,

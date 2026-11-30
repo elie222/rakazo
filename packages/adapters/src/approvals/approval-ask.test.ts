@@ -625,18 +625,18 @@ describe("connector approval titles", () => {
   };
 
   it("names the connector as its owner named it and the tool in words", () => {
-    expect(title("mcp__integration-3d2438f4__search_tickets", {}, "Acme")).toBe(
+    expect(title("mcp__integration-1a2b3c4d__search_tickets", {}, "Acme")).toBe(
       "Allow Acme: search tickets?",
     );
   });
 
   it("drops the slug's id when the connector has no name", () => {
-    expect(title("mcp__acme-3d2438f4__searchTickets", {})).toBe("Allow Acme: search tickets?");
-    expect(title("mcp__3d2438f4__searchTickets", {})).toBe("Allow Integration: search tickets?");
+    expect(title("mcp__acme-1a2b3c4d__searchTickets", {})).toBe("Allow Acme: search tickets?");
+    expect(title("mcp__1a2b3c4d__searchTickets", {})).toBe("Allow Integration: search tickets?");
   });
 
   it("keeps the target an argument names after the action", () => {
-    expect(title("mcp__integration-3d2438f4__send_note", { to: "Sam" }, "Acme")).toBe(
+    expect(title("mcp__integration-1a2b3c4d__send_note", { to: "Sam" }, "Acme")).toBe(
       "Allow Acme: send note → Sam?",
     );
   });
@@ -646,7 +646,7 @@ describe("connector approval titles", () => {
   });
 
   it("escapes the connector's name for the card and redacts a secret in it", () => {
-    expect(title("mcp__integration-3d2438f4__search", {}, "Acme_*Desk*")).toBe(
+    expect(title("mcp__integration-1a2b3c4d__search", {}, "Acme_*Desk*")).toBe(
       "Allow Acme\\_\\*Desk\\*: search?",
     );
     const block = buildApprovalAskBlock("effect-1", "mcp__s__search", {}, ["hunter2"], {
@@ -658,7 +658,7 @@ describe("connector approval titles", () => {
   it("gives the approval alert the same connector and action, unescaped", () => {
     expect(
       approvalActionName(
-        "mcp__integration-3d2438f4__search_tickets",
+        "mcp__integration-1a2b3c4d__search_tickets",
         {},
         undefined,
         [],

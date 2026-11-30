@@ -339,7 +339,7 @@ function titleWords(text: string, secrets: string[], limit: number): string {
 
 /**
  * A connector tool's approval, as the connector's name and the tool in words. A tool is named
- * `mcp__<slug>__<tool>` and its slug can be an internal id (`integration-3d2438f4`), so the
+ * `mcp__<slug>__<tool>` and its slug can be an internal id (`integration-1a2b3c4d`), so the
  * connector is named as its owner named it.
  */
 function connectorApprovalAction(
