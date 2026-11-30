@@ -21,7 +21,10 @@ import {
   modelRoleListPatch,
   modelSettingsEditable,
   modelThinkingLevels,
+  organizationChoiceId,
+  organizationChoiceKey,
   sameModelRoleChoice,
+  switchOrganizationModel,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -92,9 +95,6 @@ const emptyDragImage = () => {
   });
   return blankImage;
 };
-
-/** Marks an organization model in the picker; its id follows. */
-const ORGANIZATION = "organization:";
 
 const choiceOf = (option: RoleModelOption): ModelRoleChoice => ({
   provider: option.provider,
@@ -236,33 +236,28 @@ export function ModelRoleSettings({
       label: connection.label,
       billing: "",
       providerName: t`Organization`,
-      credentialId: `${ORGANIZATION}${connection.id}`,
+      credentialId: organizationChoiceKey(connection.id),
     }),
   );
   const organizationId = organization?.selectedId ?? null;
   const organizationChoice = organizationOptions.find(
-    (option) => option.credentialId === `${ORGANIZATION}${organizationId}`,
+    (option) => organizationId && option.credentialId === organizationChoiceKey(organizationId),
   );
   const primaryOptions = [...organizationOptions, ...options];
   const selectOrganization = useSave({
-    save: async (pick: { id: string | null; next?: ModelRoleChoice }, client) => {
-      // The new model is saved first, so a failed save leaves the organization model running.
-      if (pick.next) {
-        const next = pick.next;
-        await setPrimary(next);
-        const saved = controller.snapshot().settings?.primary;
-        if (!saved || !sameModelRoleChoice(saved, next))
-          throw new Error(controller.snapshot().error ?? "Could not save models");
-      }
-      await client.models.organizationConnections.select({ id: pick.id });
-    },
+    save: (pick: { id: string | null; next?: ModelRoleChoice }, client) =>
+      switchOrganizationModel(pick, {
+        setPrimary,
+        snapshot: controller.snapshot,
+        select: (id) => client.models.organizationConnections.select({ id }),
+      }),
     stale: [organizationQueries.available.key(), spaceQueries(userId, spaceId).me.key()],
     onSaved: () => onChanged?.(),
   });
   // An organization model takes the main model's place until another model is picked.
   const pickPrimary = (option: RoleModelOption | null) => {
-    if (option?.credentialId?.startsWith(ORGANIZATION))
-      return selectOrganization.run({ id: option.credentialId.slice(ORGANIZATION.length) });
+    const chosen = organizationChoiceId(option?.credentialId);
+    if (chosen) return selectOrganization.run({ id: chosen });
     if (organizationId)
       return selectOrganization.run({ id: null, next: option ? choiceOf(option) : undefined });
     void setPrimary(option ? choiceOf(option) : null);

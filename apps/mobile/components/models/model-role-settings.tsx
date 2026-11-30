@@ -28,7 +28,10 @@ import {
   modelRoleListPatch,
   modelSettingsEditable,
   modelThinkingLevels,
+  organizationChoiceId,
+  organizationChoiceKey,
   sameModelRoleChoice,
+  switchOrganizationModel,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -63,9 +66,6 @@ export type ModelConnectIntent = {
 
 /** A row index, the empty first slot, or a new fallback at the end. */
 type Slot = number | "empty" | "add";
-
-/** Marks an organization model in the picker; its id follows. */
-const ORGANIZATION = "organization:";
 
 const connectKey = (provider: ConnectableProvider) =>
   `connect:${provider.id}:${provider.baseUrl ?? ""}`;
@@ -191,17 +191,12 @@ export function ModelRoleSettings({
   const organizationChoice = organizationConnections.find((entry) => entry.id === organizationId);
   const selectOrganization = useSave({
     target: { scope: "space", spaceId },
-    save: async (pick: { id: string | null; next?: ModelRoleChoice }, sendSave) => {
-      // The new model is saved first, so a failed save leaves the organization model running.
-      if (pick.next) {
-        const next = pick.next;
-        await setPrimary(next);
-        const saved = controller.snapshot().settings?.primary;
-        if (!saved || !sameModelRoleChoice(saved, next))
-          throw new Error(controller.snapshot().error ?? "Could not save models");
-      }
-      await sendSave("models/organizationConnections/select", { id: pick.id });
-    },
+    save: (pick: { id: string | null; next?: ModelRoleChoice }, sendSave) =>
+      switchOrganizationModel(pick, {
+        setPrimary,
+        snapshot: controller.snapshot,
+        select: (id) => sendSave("models/organizationConnections/select", { id }),
+      }),
     stale: [organizationRead.queryKey, rpcQuery("me", undefined, spaceId).queryKey],
     onSaved: () => onChanged?.(),
   });
@@ -310,12 +305,12 @@ export function ModelRoleSettings({
       connectionNotice: narrowed ? t`Provider connected. Choose a model.` : undefined,
       selectedKey:
         offerOrganization && organizationId
-          ? `${ORGANIZATION}${organizationId}`
+          ? organizationChoiceKey(organizationId)
           : (currentKey ?? (offerDefault ? "default" : "")),
       choices: [
         ...(offerOrganization
           ? organizationConnections.map((entry) => ({
-              key: `${ORGANIZATION}${entry.id}`,
+              key: organizationChoiceKey(entry.id),
               label: withConnectionName(entry.label, t`Organization`),
               modelLabel: entry.label,
               providerLabel: t`Organization`,
@@ -381,8 +376,9 @@ export function ModelRoleSettings({
         });
       },
       onSelect: (choice) => {
-        if (choice.key.startsWith(ORGANIZATION)) {
-          selectOrganization.run({ id: choice.key.slice(ORGANIZATION.length) });
+        const chosen = organizationChoiceId(choice.key);
+        if (chosen) {
+          selectOrganization.run({ id: chosen });
           return;
         }
         if (choice.key === "default") {
