@@ -15,12 +15,14 @@ import {
   RetryJobLaterError,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
+import { pageWebAppUrl } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
   chatAppAskText,
   chatAppTakeoverText,
   nextBotMessageHop,
+  pageLink,
   pageLinksAsTitles,
   teamChatResponseText,
 } from "@rakazo/core";
@@ -166,7 +168,7 @@ export interface MessagingDeliveryDeps {
   artifacts: Pick<ArtifactStore, "get">;
   /** The process's database outage streak; defaults to the shared one. */
   outage?: DatabaseOutage;
-  /** The web app's origin, so an ask sent to a chat app links to its bot's chat. */
+  /** The web app's origin, so an ask sent to a chat app links to its bot's chat and a page to itself. */
   webOrigin?: string | undefined;
 }
 
@@ -947,7 +949,7 @@ export class MessagingDelivery {
    * after it goes ahead of it.
    */
   private async recordDirectRun(
-    run: { id: string; botId: string; userId: string; status: string },
+    run: { id: string; spaceId: string; botId: string; userId: string; status: string },
     progress: boolean,
     onlyAsks = false,
   ): Promise<OutboundLane | undefined> {
@@ -969,6 +971,7 @@ export class MessagingDelivery {
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
+        pageHref: this.pageHref(run.spaceId),
         appUrl:
           this.deps.webOrigin &&
           new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
@@ -1040,7 +1043,7 @@ export class MessagingDelivery {
    * shared bot-message hop budget.
    */
   private async recordChannelRun(
-    run: { id: string; botId: string },
+    run: { id: string; spaceId: string; botId: string },
     channelBlock: Extract<MessageBlock, { kind: "channel_message" }>,
   ): Promise<OutboundLane | undefined> {
     const { prisma } = this.deps;
@@ -1076,7 +1079,10 @@ export class MessagingDelivery {
       return undefined;
     const linkedPages = linkedPageIds(replies);
     const messages = replies
-      .map((message) => ({ message, text: extractText(message.blocks, linkedPages) }))
+      .map((message) => ({
+        message,
+        text: extractText(message.blocks, linkedPages, { pageHref: this.pageHref(run.spaceId) }),
+      }))
       .filter((entry) => entry.text);
     if (messages.length === 0) return undefined;
     // One row per platform-sized part, like the DM path: the adapter truncates an oversized body
@@ -1222,6 +1228,7 @@ export class MessagingDelivery {
    */
   private async recordTeamChatReply(run: {
     id: string;
+    spaceId: string;
     status: string;
     sourceMessageId: string | null;
     bot: { name: string };
@@ -1251,7 +1258,7 @@ export class MessagingDelivery {
     const ambient = message.kind === "ambient";
     const body =
       run.status === "completed"
-        ? teamChatResponseText(reply ? storedMessageBlocks(reply) : [], run.bot.name, ambient)
+        ? this.teamChatReplyText(reply, run, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -1285,6 +1292,7 @@ export class MessagingDelivery {
   private async recordDelegatedReply(
     run: {
       id: string;
+      spaceId: string;
       status: string;
       sourceMessageId: string | null;
       bot: { name: string };
@@ -1307,7 +1315,7 @@ export class MessagingDelivery {
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
-        : teamChatResponseText(reply ? storedMessageBlocks(reply) : [], run.bot.name, true);
+        : this.teamChatReplyText(reply, run, true);
     if (!body) return undefined;
     const lane = {
       identityId: null,
@@ -1330,6 +1338,31 @@ export class MessagingDelivery {
       return true;
     });
     return recorded ? lane : undefined;
+  }
+
+  /** Where a chat app opens a page of this Space: the page by itself in the web app. */
+  private pageHref(spaceId: string): ((pageId: string) => string) | undefined {
+    const origin = this.deps.webOrigin;
+    return origin ? (pageId) => new URL(pageWebAppUrl(pageId, spaceId), origin).href : undefined;
+  }
+
+  /** A team-chat reply's text with its pages as links where they open, then the cards it does not link. */
+  private teamChatReplyText(
+    reply: { id: string; blocks: unknown } | null,
+    run: { spaceId: string; bot: { name: string } },
+    allowSilence: boolean,
+  ): string {
+    const blocks = reply ? storedMessageBlocks(reply) : [];
+    const text = teamChatResponseText(blocks, run.bot.name, allowSilence);
+    if (!text) return "";
+    const pageHref = this.pageHref(run.spaceId);
+    const cards = blocks.filter((block) => block.kind === "page");
+    return [
+      pageLinksAsTitles(text, pageHref),
+      extractText(cards, linkedPageIds([{ blocks }]), { pageHref }),
+    ]
+      .filter(Boolean)
+      .join("\n");
   }
 
   private async findExternalOrigin(sourceMessageId: string | null) {
@@ -1519,14 +1552,18 @@ function linkedPageIds(messages: readonly { blocks: unknown }[]): Set<string> {
 function extractText(
   blocks: unknown,
   linkedPages: ReadonlySet<string>,
-  options: { asks?: boolean; appUrl?: string | undefined } = {},
+  options: {
+    asks?: boolean;
+    appUrl?: string | undefined;
+    pageHref?: ((pageId: string) => string) | undefined;
+  } = {},
 ): string {
   if (!Array.isArray(blocks)) return "";
   return blocks
     .flatMap(
       (block: { kind?: unknown; text?: unknown; pageId?: unknown; title?: unknown } | null) => {
         if (block?.kind === "text" && typeof block.text === "string")
-          return [pageLinksAsTitles(block.text)];
+          return [pageLinksAsTitles(block.text, options.pageHref)];
         if (options.asks && block?.kind === "ask") {
           const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
@@ -1541,7 +1578,9 @@ function extractText(
           typeof block.pageId === "string" &&
           !linkedPages.has(block.pageId)
         )
-          return [block.title];
+          return [
+            pageLinksAsTitles(pageLink({ id: block.pageId, title: block.title }), options.pageHref),
+          ];
         return [];
       },
     )

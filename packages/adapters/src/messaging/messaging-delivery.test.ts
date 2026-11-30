@@ -147,6 +147,7 @@ function createWorld() {
     }>,
     runs: [] as Array<{
       id: string;
+      spaceId?: string;
       botId: string;
       threadId: string;
       userId: string;
@@ -659,6 +660,7 @@ function addRun(
   });
   world.runs.push({
     id,
+    spaceId: "ws-1",
     botId,
     threadId,
     userId: input.userId ?? "user-1",
@@ -832,6 +834,22 @@ describe("deliverRun to a 1:1 chat", () => {
     await t.delivery.deliverRun("run-1");
 
     expect(bodies(t)).toEqual(["I made a Test dashboard for you."]);
+  });
+
+  it("links each page to where it opens in the app when the web origin is set", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Q3 [draft]" }] },
+        text("m-2", "Also see [Plan](page:cm2), not `[Plan](page:cm2)`."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "[Q3 \\[draft\\]](https://app.example.test/page/cm1?space=ws-1)",
+      "Also see [Plan](https://app.example.test/page/cm2?space=ws-1), not `[Plan](page:cm2)`.",
+    ]);
   });
 
   it.each([
@@ -1982,6 +2000,27 @@ describe("deliverRun for team chat", () => {
     ]);
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
     expect(sendJobs(t)).toEqual([]);
+  });
+
+  it("links the reply's pages, and a page it only shows as a card, to where they open", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      replies: [
+        {
+          id: "m-1",
+          blocks: [
+            { kind: "text", text: "Here is [Plan](page:cm1)." },
+            { kind: "page", pageId: "cm1", version: 1, title: "Plan" },
+            { kind: "page", pageId: "cm2", version: 1, title: "Budget" },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Here is [Plan](https://app.example.test/page/cm1?space=ws-1).\n[Budget](https://app.example.test/page/cm2?space=ws-1)",
+    ]);
   });
 
   it("records nothing for progress or before the run ends", async () => {

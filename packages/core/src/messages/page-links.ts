@@ -92,9 +92,10 @@ function codeSkips(text: string): Int32Array {
 
 /**
  * `[title](page:<id>)` links as their titles, in one linear pass so no input can make it slow.
- * Code spans and fenced blocks are left as written.
+ * With `href`, each stays a link to where that page opens instead. Code spans and fenced blocks
+ * are left as written.
  */
-export function pageLinksAsTitles(text: string): string {
+export function pageLinksAsTitles(text: string, href?: (pageId: string) => string): string {
   const skips = text.includes("`") || text.includes("~~~") ? codeSkips(text) : null;
   let out = "";
   let copied = 0;
@@ -134,7 +135,8 @@ export function pageLinksAsTitles(text: string): string {
     }
     const link = closed ? PAGE_ID.exec(text.slice(end + 1, end + 2 + 6 + 64 + 1)) : null;
     if (link) {
-      out += text.slice(copied, at) + title;
+      out +=
+        text.slice(copied, at) + (href ? `${text.slice(at, end + 1)}(${href(link[1]!)})` : title);
       at = end + 1 + link[0].length;
       copied = at;
     } else {
@@ -209,6 +211,10 @@ export function pageReply(
   if (!page || chosenReplyId) return { text };
   const target = pageReplyTargetId(messages, page.id);
   if (target) return { text, replyToMessageId: target };
-  const title = page.title.replace(/[\\[\]]/g, "\\$&");
-  return { text: `[${title}](page:${page.id})\n${text}` };
+  return { text: `${pageLink(page)}\n${text}` };
+}
+
+/** A `[title](page:<id>)` link naming the page. */
+export function pageLink(page: { id: string; title: string }): string {
+  return `[${page.title.replace(/[\\[\]]/g, "\\$&")}](page:${page.id})`;
 }
