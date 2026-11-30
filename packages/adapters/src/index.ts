@@ -190,6 +190,7 @@ export * from "./providers/email/smtp/smtp-email.js";
 export * from "./providers/integration/composio/composio-catalog-cache.js";
 export * from "./providers/integration/composio/composio-connector.js";
 export * from "./providers/integration/composio/composio-fake.js";
+export * from "./providers/integration/digitalocean/digitalocean-connector.js";
 export * from "./providers/integration/pipedream/pipedream-connector.js";
 export * from "./providers/key/aws-kms/aws-kms-key-provider.js";
 export { HindsightMemoryProvider } from "./providers/memory/hindsight/hindsight-memory-provider.js";
