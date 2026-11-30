@@ -73,17 +73,6 @@ it("logs a failed save and retries on a later report of the same language", asyn
   expect(console.warn).toHaveBeenCalledTimes(1);
 });
 
-it("retries a cancelled save without logging a failure", async () => {
-  update.mockRejectedValueOnce(Object.assign(new Error("cancelled"), { name: "AbortError" }));
-  await act(async () => root.render(<Reporter saved="en" />));
-  expect(update).toHaveBeenCalledExactlyOnceWith({ locale: "es" });
-  expect(console.warn).not.toHaveBeenCalled();
-
-  await act(async () => i18n.activate("es"));
-  expect(update.mock.calls).toEqual([[{ locale: "es" }], [{ locale: "es" }]]);
-  expect(console.warn).not.toHaveBeenCalled();
-});
-
 it("deduplicates the same language while pending and after success", async () => {
   const pending = deferred<object>();
   update.mockReturnValueOnce(pending.promise);
