@@ -85,8 +85,16 @@ export async function makeStrictLoginBot(
   try {
     // An earlier attestation ends now, so a failure below leaves the bot not strict.
     await deleteProviderRows(deps, actor.userId, [strictLoginBotKind(bot.id)]);
+    // A run could use the computer while its home is deleted, or run code with the tools it was
+    // offered before they were turned off. A new bot's intro question can do neither: it is
+    // offered only ask_user and update_bot (see selectBuiltinToolsForRun), and its answer starts
+    // it over as a user run that reads the bot's settings then. So it may wait.
     const active = await deps.prisma.run.findFirst({
-      where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
+      where: {
+        botId: bot.id,
+        status: { in: [...ACTIVE_RUN_STATUSES] },
+        trigger: { not: "created" },
+      },
       select: { id: true },
     });
     if (active) throw new StrictLoginBotError("Stop the bot first.");

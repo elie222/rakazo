@@ -167,6 +167,29 @@ describe("making a bot a strict login bot", () => {
     expect(await check()).toBe(false);
   });
 
+  it("goes ahead while a new bot's intro question waits for its answer, and not past other runs", async () => {
+    const make = async (trigger: string) => {
+      const w = await setup();
+      const runs = [{ id: "run-1", trigger, status: "waiting_input" }];
+      (w.deps.prisma as unknown as { run: { findFirst: unknown } }).run.findFirst = async ({
+        where,
+      }: {
+        where: { status: { in: string[] }; trigger?: { not: string } };
+      }) =>
+        runs.find(
+          (run) => where.status.in.includes(run.status) && run.trigger !== where.trigger?.not,
+        ) ?? null;
+      return makeStrictLoginBot(
+        w.deps as never,
+        { userId: "user_a", spaceId: "space-1" },
+        "bot-1",
+        context,
+      );
+    };
+    await expect(make("created")).resolves.toMatchObject({ at: expect.any(String) });
+    await expect(make("user")).rejects.toThrow("Stop the bot first.");
+  });
+
   it("refuses a Team computer, a desktop, a busy bot or a shared Space, leaving the home", async () => {
     for (const [computer, before] of [
       [{ scope: "team" }, undefined],

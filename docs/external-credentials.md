@@ -128,7 +128,9 @@ its computer.
 
 **Make this a login bot** narrows this in one step. It needs the bot's own Private computer, run
 by this server itself (other computer providers follow once deleting a home is proven to leave
-nothing behind there), and a Space nobody else uses, and the bot must be idle. It turns off every
+nothing behind there), and a Space nobody else uses, and the bot must be idle (a new bot's intro
+question may still be waiting for its answer: it is offered only `ask_user` and `update_bot`, and
+the answer starts it over with the bot's settings at that time). It turns off every
 tool that runs code, writes files or shows a screen (`shell`, `write_file`, `render_plot`,
 `computer_act`, `computer_observe`, `launch_app`, `open_path`, `user_computer_*`,
 `skill_create`, `skill_update`, `add_mcp_server`, `run_subagent`, `generate_image`,
