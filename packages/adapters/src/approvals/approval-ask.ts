@@ -67,8 +67,8 @@ export type ApprovalCardOptions = {
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
-  /** The connector's name as its owner gave it, for a tool named `mcp__<slug>__<tool>`. */
-  connectorName?: string;
+  /** The connector a tool belongs to, as its owner named it, and the tool as the connector lists it. */
+  connector?: ApprovalConnector;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
@@ -246,7 +246,7 @@ export function buildApprovalAskBlock(
     args,
     options?.batch,
     secrets,
-    options?.connectorName,
+    options?.connector,
   );
   const detail = formatApprovalDetail(
     toolName,
@@ -317,16 +317,19 @@ export function approvalActionName(
   args: Record<string, unknown>,
   batch: ToolBatch | undefined,
   secrets: string[],
-  connectorName?: string,
+  connector?: ApprovalConnector,
 ): string {
   return (
     batchActionNames(args, batch, secrets) ??
-    connectorApprovalAction(toolName, connectorName, secrets, false) ??
+    connectorApprovalAction(connector, secrets, false) ??
     readableToolName(redactSecrets(toolName, secrets))
   );
 }
 
-const CONNECTOR_TOOL = /^mcp__(.+?)__(.+)$/;
+export interface ApprovalConnector {
+  name: string;
+  tool: string;
+}
 
 /** A name without the characters a card title would read as its own syntax. */
 function titleWords(text: string, secrets: string[], limit: number): string {
@@ -338,33 +341,22 @@ function titleWords(text: string, secrets: string[], limit: number): string {
 }
 
 /**
- * A connector tool's approval, as the connector's name and the tool in words. A tool is named
- * `mcp__<slug>__<tool>` and its slug can be an internal id (`integration-1a2b3c4d`), so the
- * connector is named as its owner named it.
+ * A connector tool's approval, as the connector's name and the tool in words. The name the model
+ * calls is `mcp__<slug>__<tool>` and its slug can be an internal id, so the title is built from
+ * the connector's own name and the tool name as the connector lists it.
  */
 function connectorApprovalAction(
-  toolName: string,
-  connectorName: string | undefined,
+  connector: ApprovalConnector | undefined,
   secrets: string[],
   escapeMarkdown: boolean,
 ): string | undefined {
-  const redacted = redactSecrets(toolName, secrets);
-  const named = CONNECTOR_TOOL.exec(redacted);
-  if (!named?.[1] || !named[2]) return undefined;
-  const slug = named[1];
-  const own = named[2].toLowerCase().startsWith(`${slug.toLowerCase()}_`)
-    ? named[2].slice(slug.length + 1)
-    : named[2];
-  const connector =
-    titleWords(connectorName ?? "", secrets, 40) ||
-    titleWords(readableToolName(slug.replace(/[-_]?[0-9a-f]{8}$/i, "")), secrets, 40) ||
-    "Integration";
-  const action =
-    titleWords(readableToolName(own).toLowerCase(), secrets, 40) ||
-    titleWords(readableToolName(redacted).toLowerCase(), secrets, 40);
+  if (!connector) return undefined;
+  const name = titleWords(connector.name, secrets, 40);
+  const action = titleWords(readableToolName(connector.tool).toLowerCase(), secrets, 40);
+  if (!name || !/[\p{L}\p{N}]/u.test(action)) return undefined;
   const mark = (text: string) =>
     escapeMarkdown ? text.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&") : text;
-  return `${mark(connector)}: ${mark(action)}`;
+  return `${mark(name)}: ${mark(action)}`;
 }
 
 function describeApprovalAction(
@@ -372,7 +364,7 @@ function describeApprovalAction(
   args: Record<string, unknown>,
   batchShape: ToolBatch | undefined,
   secrets: string[],
-  connectorName?: string,
+  connector?: ApprovalConnector,
 ): string {
   const batchName = batchActionNames(args, batchShape, secrets);
   if (batchName) return batchName;
@@ -386,7 +378,7 @@ function describeApprovalAction(
   }
   const target = webFetchSite(toolName, args) ?? pickScopeLabel(args);
   const action =
-    connectorApprovalAction(toolName, connectorName, secrets, true) ??
+    connectorApprovalAction(connector, secrets, true) ??
     readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
 }

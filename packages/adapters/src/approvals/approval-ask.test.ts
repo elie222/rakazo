@@ -618,56 +618,58 @@ describe("approval card arguments", () => {
 });
 
 describe("connector approval titles", () => {
-  const title = (tool: string, args: Record<string, unknown>, connectorName?: string) => {
-    const block = buildApprovalAskBlock("effect-1", tool, args, [], { connectorName });
+  const model = "mcp__integration-1a2b3c4d__search_tickets";
+  const title = (
+    args: Record<string, unknown>,
+    connector?: { name: string; tool: string },
+    tool = model,
+  ) => {
+    const block = buildApprovalAskBlock("effect-1", tool, args, [], { connector });
     if (block.kind !== "ask") throw new Error("expected ask block");
     return block.text;
   };
 
   it("names the connector as its owner named it and the tool in words", () => {
-    expect(title("mcp__integration-1a2b3c4d__search_tickets", {}, "Acme")).toBe(
-      "Allow Acme: search tickets?",
+    expect(title({}, { name: "Acme", tool: "search_tickets" })).toBe("Allow Acme: search tickets?");
+    expect(title({}, { name: "Acme", tool: "searchTickets" })).toBe("Allow Acme: search tickets?");
+  });
+
+  it("keeps two tools apart when one carries the connector's slug as a prefix", () => {
+    expect(title({}, { name: "Acme", tool: "delete" })).toBe("Allow Acme: delete?");
+    expect(title({}, { name: "Acme", tool: "acme_delete" })).toBe("Allow Acme: acme delete?");
+  });
+
+  it("takes the tool from the connector, not from where the model's name splits", () => {
+    expect(title({}, { name: "Foo Bar", tool: "search" }, "mcp__foo__bar__search")).toBe(
+      "Allow Foo Bar: search?",
     );
   });
 
-  it("drops the slug's id when the connector has no name", () => {
-    expect(title("mcp__acme-1a2b3c4d__searchTickets", {})).toBe("Allow Acme: search tickets?");
-    expect(title("mcp__1a2b3c4d__searchTickets", {})).toBe("Allow Integration: search tickets?");
-  });
-
   it("keeps the target an argument names after the action", () => {
-    expect(title("mcp__integration-1a2b3c4d__send_note", { to: "Sam" }, "Acme")).toBe(
+    expect(title({ to: "Sam" }, { name: "Acme", tool: "send_note" })).toBe(
       "Allow Acme: send note → Sam?",
     );
   });
 
-  it("falls back to the whole tool name when nothing is left after the slug", () => {
-    expect(title("mcp__srv__srv_", {})).toBe("Allow Srv: srv srv?");
+  it("keeps the old title when the connector has no name or the tool no words", () => {
+    expect(title({})).toBe("Allow Integration 1a2b3c4d search tickets?");
+    expect(title({}, { name: " ", tool: "search_tickets" })).toBe(title({}));
+    expect(title({}, { name: "Acme", tool: "_" })).toBe(title({}));
   });
 
   it("escapes the connector's name for the card and redacts a secret in it", () => {
-    expect(title("mcp__integration-1a2b3c4d__search", {}, "Acme_*Desk*")).toBe(
+    expect(title({}, { name: "Acme_*Desk*", tool: "search" })).toBe(
       "Allow Acme\\_\\*Desk\\*: search?",
     );
     const block = buildApprovalAskBlock("effect-1", "mcp__s__search", {}, ["hunter2"], {
-      connectorName: "Acme hunter2",
+      connector: { name: "Acme hunter2", tool: "search" },
     });
     expect(JSON.stringify(block)).not.toContain("hunter2");
   });
 
   it("gives the approval alert the same connector and action, unescaped", () => {
     expect(
-      approvalActionName(
-        "mcp__integration-1a2b3c4d__search_tickets",
-        {},
-        undefined,
-        [],
-        "Acme_Desk",
-      ),
+      approvalActionName(model, {}, undefined, [], { name: "Acme_Desk", tool: "search_tickets" }),
     ).toBe("Acme_Desk: search tickets");
-  });
-
-  it("leaves a tool that is not a connector's as it was", () => {
-    expect(title("gmail_send_email", {}, "Acme")).toBe("Allow Gmail send email?");
   });
 });

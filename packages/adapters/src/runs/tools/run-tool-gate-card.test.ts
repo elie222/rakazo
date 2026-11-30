@@ -49,6 +49,7 @@ describe("gateToolCall: the approval card of a connector's tool", () => {
       inputSchema: { type: "object" },
       readOnly: false,
       serverName: "Acme",
+      route: { connectorId: "mcp", resourceId: "server-1", toolName: "search_tickets" },
     };
     const request = {
       name,
