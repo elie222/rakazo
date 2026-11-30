@@ -384,6 +384,12 @@ export async function takeComputerControl(
     bot = await repos.getBot(actor, botId);
     if (!bot.computer) throw new IsolationError();
   }
+  // A shared request never ends a live lease: an open side panel for one bot must not end this
+  // person's takeover or teaching on another bot's screen of the same computer, whatever a stale
+  // page believes about who holds it.
+  if (mode === "shared" && hasActiveComputerControl(bot.computer)) {
+    throw new ORPCError("CONFLICT", { message: "Computer is busy" });
+  }
   // This person's control of another bot's screen on a shared computer ends first.
   if (hasActiveComputerControl(bot.computer) && bot.computer.controlBotId) {
     await releaseComputerControl(deps, actor, bot.computer, bot.computer.controlBotId);

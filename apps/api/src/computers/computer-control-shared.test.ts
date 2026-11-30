@@ -177,6 +177,42 @@ describe("shared control (side panel lab)", () => {
     expect(computer().controlFence).toBe(9);
   });
 
+  it("a shared request never ends this person's takeover of another bot's screen", async () => {
+    // A Team computer: the person holds bot A's screen exclusively (Take control or teaching), and
+    // a second tab with a stale status opens the side panel for bot B on the same computer.
+    const held = await takeComputerControl(deps, actor, "bot-a");
+    const before = { ...computer() };
+    await expect(takeComputerControl(deps, actor, "bot-b", "shared")).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    await expect(
+      takeRequestedComputerControl(deps, actor, "bot-b", "shared", async () => true),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(computer()).toEqual(before);
+    expect(computer()).toMatchObject({
+      controlLeaseId: held.leaseId,
+      controlBotId: "bot-a",
+      controlMode: "exclusive",
+    });
+  });
+
+  it("a shared request never ends this person's shared lease on another bot's screen either", async () => {
+    const held = await takeComputerControl(deps, actor, "bot-a", "shared");
+    await expect(takeComputerControl(deps, actor, "bot-b", "shared")).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(computer()).toMatchObject({ controlLeaseId: held.leaseId, controlBotId: "bot-a" });
+  });
+
+  it("a shared request may replace a lease that already lapsed", async () => {
+    await takeComputerControl(deps, actor, "bot-a");
+    computer().controlLeaseExpiresAt = new Date(Date.now() - 1_000);
+    computer().controlHolder = "none";
+    computer().controlLeaseId = null;
+    const granted = await takeComputerControl(deps, actor, "bot-b", "shared");
+    expect(computer()).toMatchObject({ controlLeaseId: granted.leaseId, controlBotId: "bot-b" });
+  });
+
   it("refuses input reports from someone who does not hold the screen", async () => {
     await expect(reportComputerActivity(deps, actor, "bot-1")).rejects.toMatchObject({
       code: "CONFLICT",
