@@ -131,6 +131,7 @@ export async function createRunContext(
     initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
+    replaysOutsideContent,
     searchResultUrls,
     strategicBuiltins,
     tools,
@@ -211,6 +212,7 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
+      replaysOutsideContent,
     },
     computer: {
       stored: storedComputer,

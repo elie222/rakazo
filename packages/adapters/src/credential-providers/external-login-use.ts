@@ -47,7 +47,8 @@ import {
  * When a saved login whose values live with an external credential provider may fill, and the
  * fill itself. Every check runs before the call is gated and again at the fill: the person's own
  * connection, the bot itself rather than a helper, a run the person started, a Space nobody else
- * uses, a strict login bot, and a run that has read nothing from outside the site's own pages.
+ * uses, a strict login bot, and a run (with the history it replays) that has read nothing from
+ * outside the site's own pages.
  */
 
 /**
@@ -172,7 +173,7 @@ const SIGN_IN_AND_BUY =
 const STRICT_REQUIRED =
   "This login fills only on a strict login bot, and this bot is not one now (its tools, computer or settings changed since it was made one, or it never was). Ask the user to sign in with request_takeover, or to make this bot a login bot again in its settings.";
 const OUTSIDE_CONTENT =
-  "Provider logins don't fill once a run has read outside content, such as a fetched page, an email or a connector result. Ask the user to sign in with request_takeover, or to send the request again in a new run.";
+  "Provider logins don't fill once outside content, such as a fetched page, an email or a connector result, has entered this run or the conversation it replays. Ask the user to sign in with request_takeover, or to clear this conversation and send the request again.";
 
 export function toolsHash(disabledBuiltinTools: readonly string[]): string {
   return createHash("sha256")
@@ -332,7 +333,8 @@ export function noteToolLookup(ctx: RunContext, completion: AgentToolCompletion)
 
 /**
  * Whether content from outside the login's own sites entered this run: a message someone else
- * sent, what a routine's change trigger read (an MCP event, a changed page), a page the page tools
+ * sent, what a routine's change trigger read (an MCP event, a changed page), any tool result the
+ * replayed thread history carries (which tells no site apart), a page the page tools
  * read on any other site, or a result of any other tool that brings in outside text (connector and
  * MCP reads such as chat history, web pages fetched or searched, email, files, the screen, other
  * bots, a find_tool call that found more than built-in tools).
@@ -347,6 +349,7 @@ export async function outsideContentEnteredRun(
 ): Promise<boolean> {
   const { prompt } = ctx.task;
   if (ctx.run.trigger === "routine" && routineTaskInstructions(prompt) !== prompt) return true;
+  if (ctx.source.replaysOutsideContent) return true;
   if (!(await isRunTainted(ctx))) return false;
   if (await ctx.trust.receivedOutsideMessage()) return true;
   const calls = await ctx.deps.prisma.event.findMany({
@@ -407,7 +410,7 @@ async function providerFillRefusal(
     { botId: ctx.bot.id, userId: run.userId, spaceId: run.spaceId },
   );
   if (!strict) return refuse("not_strict", STRICT_REQUIRED);
-  // After the bot's own checks, whose fix is in its settings rather than a new run.
+  // After the bot's own checks, whose fix is in its settings rather than a cleared conversation.
   if (await outsideContentEnteredRun(ctx, at.sites, at.executionId))
     return refuse("outside_content", OUTSIDE_CONTENT);
   return undefined;

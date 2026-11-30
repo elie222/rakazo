@@ -79,7 +79,10 @@ Before the call is gated and again at the fill, all of these must hold:
 3. The Space is not shared with other people.
 4. The bot is a strict login bot now, and this run offers none of the tools a login bot has off.
 5. Nothing from outside the login's own sites has entered the run: no message from someone else,
-   no change a routine's trigger read (an MCP event, a changed page), no page the page tools read
+   no change a routine's trigger read (an MCP event, a changed page), no earlier turn's tool
+   result that the run replays from its thread (the rule that starts such a run as one that read
+   outside content; replayed results don't say which site they came from, so any of them counts,
+   a sign-in's own pages included), no page the page tools read
    on another site, and no result of a tool that reads outside text
    (a connector or MCP read such as chat history, a fetched or searched page, email, files, the
    screen, another bot). Pages the page tools read on the login's site or one of its other sites
@@ -89,9 +92,10 @@ Before the call is gated and again at the fill, all of these must hold:
    page read came from, and which `find_tool` calls found only built-in tools, is kept with the
    run's paused turn, so an approved call that resumes later still knows them; a call whose
    results are not known counts as outside content. Once outside content entered the run, its
-   fills are refused and the bot is told to ask the user to sign in with `request_takeover` or
-   to send the request again in a new run. A bot that is not a strict login bot is told that
-   instead, since a new run would not help it.
+   fills are refused and the bot is told to ask the user to sign in with `request_takeover`, or
+   to clear the conversation and send the request again: a new run in the same thread would
+   replay what was read. A bot that is not a strict login bot is told that instead, since
+   clearing would not help it.
 
 A provider login asks for no approval of its own: the call is gated like any other `browser_act`
 call. A call fills one provider login, and a call that signs in and also completes a purchase or

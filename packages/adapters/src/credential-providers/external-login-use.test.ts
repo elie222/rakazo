@@ -127,6 +127,8 @@ type WorldOptions = {
   /** The login's other sites. */
   alsoOn?: string[];
   outsideMessage?: boolean;
+  /** The replayed thread history carries kept tool results (upstream's history rule). */
+  replaysOutsideContent?: boolean;
   trigger?: string;
   taskPrompt?: string;
   ownerStartedRun?: boolean;
@@ -252,6 +254,7 @@ async function world(options: WorldOptions = {}) {
       ownerStartedRun:
         options.ownerStartedRun ?? isOwnerStartedRun(options.trigger ?? "user", false),
       messagingChannelRun: false,
+      replaysOutsideContent: options.replaysOutsideContent ?? false,
     },
     context,
     computer: {
@@ -615,6 +618,16 @@ describe("a browser_act call that fills a provider login", () => {
       await refused(await world({ tainted: true }), /outside content/);
     });
 
+    it("refuses when the replayed conversation carries outside content, and says to clear it", async () => {
+      // This run read only the login's own pages; an earlier turn in the thread read another site.
+      const w = await world({
+        tainted: true,
+        replaysOutsideContent: true,
+        calledTools: ["browser_navigate"],
+      });
+      await refused(w, /clear this conversation/);
+    });
+
     it("counts a find_tool call as outside content unless it found only built-in tools", async () => {
       const lookup = JSON.stringify(["pi-tool", "main", "call-0"]);
       const builtin = {
@@ -897,6 +910,18 @@ describe("the fill", () => {
     };
     expect(seen((await signInCall(w, signIn(), shellRan)).result)).toContain("strict login bot");
     expect(w.provider.control.requests).toBe(0);
+  });
+
+  it("checks again at the fill that the replayed conversation carries no outside content", async () => {
+    const w = await world({
+      tainted: true,
+      replaysOutsideContent: true,
+      calledTools: ["browser_navigate"],
+    });
+    const result = await handlerWith(w, { actions: signIn() });
+    expect(seen(result)).toContain("clear this conversation");
+    expect(w.provider.control.requests).toBe(0);
+    expect(w.acts).toEqual([]);
   });
 
   it.each([

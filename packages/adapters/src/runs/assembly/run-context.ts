@@ -309,6 +309,8 @@ export interface RunSource {
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
+  /** Replayed thread history hands the model outside content (see historyReplaysOutsideContent). */
+  replaysOutsideContent: boolean;
 }
 
 export interface RunTools {
