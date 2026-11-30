@@ -1,7 +1,7 @@
 import type { AvatarPose } from "@rakazo/core";
 import { AVATAR_MOTION_UNITS, AVATAR_REST_POSE, avatarFrame } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 /**
  * The furthest turn and nod, in degrees: four fifths of the widest the authored working clips
@@ -279,7 +279,9 @@ export function useAvatarGaze(
   drawing: unknown = 0,
 ) {
   useEffect(track, []);
-  useEffect(() => {
+  // A layout effect: its cleanup runs in the commit that turns the avatar off, so the browser
+  // never paints the working look inside a turned head. A passive cleanup may run a frame late.
+  useLayoutEffect(() => {
     if (enabled && ref.current) return watch(ref.current, viewBoxWidth);
   }, [enabled, ref, viewBoxWidth, drawing]);
 }

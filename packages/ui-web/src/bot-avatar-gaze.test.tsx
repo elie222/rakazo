@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -267,6 +267,30 @@ it("snaps a turned avatar to the front without easing when it starts working", (
   expect(parts.every((p) => p.style.transitionProperty === "opacity")).toBe(true);
   flush();
   expect(parts.every((p) => p.style.transitionProperty === "")).toBe(true);
+});
+
+it("faces front within the commit that shows the working look, before it is painted", () => {
+  let parts: SVGElement[] = [];
+  const painted: string[] = [];
+  // Layout effects run after every cleanup of their commit and before the browser paints it.
+  function Paint({ working }: { working: boolean }) {
+    useLayoutEffect(() => {
+      if (working) painted.push(...parts.map((p) => p.style.transform));
+    }, [working]);
+    return null;
+  }
+  const view = (working: boolean) => (
+    <>
+      <BotAvatar color="#14B8A6" identity="bot-a" status={working ? "running" : undefined} />
+      <Paint working={working} />
+    </>
+  );
+  const [avatar] = render(view(false));
+  movePointer(120, 18);
+  parts = [...avatar!.querySelectorAll<SVGElement>("[data-avatar-gaze]")];
+  expect(parts.every((p) => p.style.transform !== "")).toBe(true);
+  render(view(true));
+  expect(painted).toEqual(parts.map(() => ""));
 });
 
 it("poses a lone avatar again when it comes back under a resting pointer", () => {
