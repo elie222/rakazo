@@ -7,7 +7,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { captureApiRequestContext, rpc } from "../api/api";
-import type { MobileBot, MobileGroup, MobileSpace } from "../api/mobile-types";
+import type { MobileBot, MobileBotSection, MobileGroup, MobileSpace } from "../api/mobile-types";
 import { alertGroupNotDeleted, confirmDeleteBot, confirmDeleteGroup } from "../bots/bot-lifecycle";
 import {
   afterChatNotifyChange,
@@ -95,6 +95,7 @@ async function handlers(
 ) {
   vi.mocked(rpc).mockImplementation(respond as typeof rpc);
   const lists = {
+    sections: [{ id: "s1" }, { id: "s2" }, { id: "s3" }] as MobileBotSection[],
     bots: [{ id: "b1", unread: false }] as MobileBot[],
     groups: [{ id: "g1", unread: true }] as MobileGroup[],
     spaces: [
@@ -116,6 +117,8 @@ async function handlers(
       setBots: update("bots"),
       setGroups: update("groups"),
       setSpaces: update("spaces"),
+      botSections: lists.sections,
+      setBotSections: update("sections"),
     });
     return null;
   }
@@ -136,6 +139,7 @@ async function handlers(
     },
     runRowAction: (kind: "bot" | "group", chat: Chat, action: InboxRowAction) =>
       current().runRowAction(kind, chat as MobileBot, action),
+    moveSection: (...args: Parameters<Actions["moveSection"]>) => current().moveSection(...args),
     editSectionFromMenu: (...args: Parameters<Actions["editSectionFromMenu"]>) =>
       current().editSectionFromMenu(...args),
     promptRenameSection: (...args: Parameters<Actions["promptRenameSection"]>) =>
@@ -655,4 +659,44 @@ it("preserves an archived group after concurrent deletion", async () => {
   await Promise.resolve();
   await Promise.resolve();
   expect(session.replace).not.toHaveBeenCalled();
+});
+
+it("moves a section at once and saves the whole new order", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  const moving = h.moveSection("s2", -1);
+  expect(h.state.sections.map((section) => section.id)).toEqual(["s2", "s1", "s3"]);
+  await moving;
+  expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([
+    ["botSections/reorder", { sectionIds: ["s2", "s1", "s3"] }],
+  ]);
+  expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+it("builds a quick second move on the first and reads the list once at the end", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  await Promise.all([h.moveSection("s1", 1), h.moveSection("s1", 1)]);
+  expect(h.state.sections.map((section) => section.id)).toEqual(["s2", "s3", "s1"]);
+  expect(vi.mocked(rpc).mock.calls.map(sent).at(-1)).toEqual([
+    "botSections/reorder",
+    { sectionIds: ["s2", "s3", "s1"] },
+  ]);
+  expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+it("puts the order back and says so when the move is refused", async () => {
+  const h = await handlers(async () => {
+    throw new Error("offline");
+  });
+  await h.moveSection("s1", 1);
+  expect(session.alert).toHaveBeenCalledWith("Could not move section", "Try again.");
+  expect(h.loadBots).toHaveBeenCalledTimes(1);
+});
+
+it("does not move a section past either end", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  await h.moveSection("s1", -1);
+  await h.moveSection("s3", 1);
+  await h.moveSection("missing", 1);
+  expect(rpc).not.toHaveBeenCalled();
+  expect(h.state.sections.map((section) => section.id)).toEqual(["s1", "s2", "s3"]);
 });

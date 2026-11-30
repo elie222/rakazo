@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { createSnoozeQueue } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { BotOrganizationUpdate } from "../../components/inbox/bot-organize-modal";
 import type { ApiRequestContext } from "../api/api";
@@ -40,12 +41,16 @@ export function useInboxChatActions({
   setBots,
   setGroups,
   setSpaces,
+  botSections,
+  setBotSections,
 }: {
   confirmationActive?: boolean;
   loadBots: () => Promise<unknown>;
   setBots: ListUpdate<MobileBot>;
   setGroups: ListUpdate<MobileGroup>;
   setSpaces: ListUpdate<MobileSpace>;
+  botSections: MobileBotSection[];
+  setBotSections: ListUpdate<MobileBotSection>;
 }) {
   const { t } = useLingui();
   const leaveDeletedChat = useLeaveDeletedChat();
@@ -346,9 +351,38 @@ export function useInboxChatActions({
     },
     [loadBots, t],
   );
+  // The order the list shows now, so quick taps in a row build on each other.
+  const sectionOrder = useRef(botSections);
+  sectionOrder.current = botSections;
+  const sectionMoves = useRef(0);
+  /** Moves a section of the selected space one place up or down; the list changes at once. */
+  const moveSection = useCallback(
+    async (sectionId: string, offset: -1 | 1) => {
+      const current = sectionOrder.current;
+      const index = current.findIndex((section) => section.id === sectionId);
+      if (index < 0 || !current[index + offset]) return;
+      const next = [...current];
+      next.splice(index + offset, 0, ...next.splice(index, 1));
+      sectionOrder.current = next;
+      setBotSections(next);
+      sectionMoves.current += 1;
+      try {
+        await rpc("botSections/reorder", { sectionIds: next.map((section) => section.id) });
+      } catch (err) {
+        Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
+      } finally {
+        sectionMoves.current -= 1;
+        // A read while another move is on its way would undo that move; the last one settles it.
+        if (sectionMoves.current === 0)
+          await bestEffort("re-read the roster after a section move", loadBots());
+      }
+    },
+    [loadBots, setBotSections, t],
+  );
   return {
     unreadOverrides,
     archiving,
+    moveSection,
     updateChat,
     runRowAction,
     botAction,

@@ -309,6 +309,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     organizeFromMenu,
     editSectionFromMenu,
     deleteSection,
+    moveSection,
     promptRenameSection,
     snoozeChat,
   } = useInboxChatActions({
@@ -317,6 +318,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     setBots,
     setGroups,
     setSpaces,
+    botSections,
+    setBotSections,
   });
 
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
@@ -764,6 +767,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     day,
     now: snoozeNow,
     deleteSection,
+    moveSection,
     promptRenameSection,
     editSectionFromMenu,
     groupAction,
