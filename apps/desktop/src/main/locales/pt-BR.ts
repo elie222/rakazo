@@ -182,8 +182,6 @@ export const PT_BR_MESSAGES: Record<string, string> = {
     "Não foi possível preparar a stack local. Tente novamente.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Não foi possível parar a stack local. Verifique se o Docker está em execução e tente novamente.",
-  "Could not stop the local stack. Try again.":
-    "Não foi possível parar a stack local. Tente novamente.",
   "Settings…": "Ajustes…",
   "New…": "Novo…",
   Go: "Ir",

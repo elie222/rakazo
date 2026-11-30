@@ -5,8 +5,8 @@ import { isLoopbackAddress } from "@rakazo/contracts/network-host";
  * The desktop app asks a loopback address whether the stack it manages answers there. Another
  * server can hold that address, so the private stack token never travels to it: the request
  * carries a fresh challenge, and only a server holding the token can answer with its proof.
- * The proof covers what was asked, so a proof obtained by one listener says nothing about
- * another: the challenge, the image the stack runs, and the host it was asked as.
+ * The proof binds the challenge to the requested host and the running image. Desktop
+ * verifies the listener at the managed address before it trusts an alias.
  */
 export const DESKTOP_STACK_CHALLENGE_HEADER = "x-rakazo-desktop-stack-challenge";
 export const DESKTOP_STACK_PROOF_HEADER = "x-rakazo-desktop-stack-proof";

@@ -3,9 +3,7 @@ import { copyFile, lstat, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import type { DesktopLocalStackState } from "@rakazo/contracts";
-import { loopbackIpAddress } from "@rakazo/core/node/desktop-stack-identity";
 import { t } from "../i18n.js";
-import { normalizeServerUrl } from "../setup/setup-config.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import type { DockerFailureKind, RunDocker, RunDockerResult } from "./docker-cli.js";
 import {
@@ -14,31 +12,18 @@ import {
   dockerSpawnEnv,
   resolveDockerBinary,
 } from "./docker-cli.js";
-import { STACK_ENV_FILE, webBindAddress } from "./stack-env.js";
-import type { StackIdentity } from "./stack-identity.js";
-import {
-  readStackToken,
-  STACK_TOKEN,
-  STACK_TOKEN_FILE,
-  stackAnswersAt,
-  stackImageAt,
-} from "./stack-identity.js";
 
 export const STACK_DIR_NAME = "stack";
 export const STACK_PROJECT_NAME = "rakazo-desktop";
 export const STACK_COMPOSE_FILE = "docker-compose.images.yml";
 export const STACK_ENV_TEMPLATE = ".env.images.example";
-export { STACK_ENV_FILE };
+export const STACK_ENV_FILE = ".env";
 export const STACK_WEB_URL_FILE = ".desktop-web-url";
 export const STACK_HOST_CONFIG_FILE = ".desktop-host-config";
+export const STACK_TOKEN_FILE = ".desktop-stack-token";
 export const STACK_OUTPUT_LINES = 20;
 export const STACK_HEALTH_TIMEOUT_MS = 120_000;
 export const COMPOSE_WAIT_TIMEOUT_S = 300;
-/** The compose service whose published address is the stack's own origin, and its inner port. */
-const WEB_SERVICE = "web";
-const WEB_CONTAINER_PORT = "5173";
-/** Hosts a published port may name that cover every address of the machine: the wildcards. */
-const WILDCARD_HOSTS = new Set(["0.0.0.0", "::", "[::]"]);
 
 export async function readStackWebUrl(dir: string, fallback: string): Promise<string> {
   const raw = await readPrivateFile(path.join(dir, STACK_WEB_URL_FILE), 128);
@@ -86,6 +71,7 @@ const LOGS_TIMEOUT_MS = 15_000;
 const STOP_TIMEOUT_MS = 90_000;
 /** After this long, a Docker app setup opened has likely quit or is waiting on the person. */
 const DOCKER_APP_START_GRACE_MS = 90_000;
+const MAX_STACK_TOKEN_BYTES = 1024;
 
 /** The compose project lives under the app's user data, next to the `.env` it generates. */
 export function stackDir(userDataDir: string): string {
@@ -201,6 +187,14 @@ export async function ensureStackEnv(
   // Missing files (and a final symlink) are created below.
   await writePrivateFile(destination, renderStackEnv(template, randomHex));
   return "created";
+}
+
+const STACK_TOKEN = /^[a-f0-9]{64}$/;
+
+export async function readStackToken(dir: string): Promise<string | null> {
+  const raw = await readPrivateFile(path.join(dir, STACK_TOKEN_FILE), MAX_STACK_TOKEN_BYTES);
+  const token = raw?.trim() ?? "";
+  return STACK_TOKEN.test(token) ? token : null;
 }
 
 /** Creates an app-private identity without placing it in the user-editable Compose env file. */
@@ -367,7 +361,12 @@ function interrupted(signal: AbortSignal, result: RunDockerResult): boolean {
   return signal.aborted || result.code === 130;
 }
 
-export interface LocalStackDeps extends StackIdentity {
+export interface StackAliasDeps {
+  verifyAlias?: (url: string, origin: string) => Promise<boolean>;
+  onReuseConfirmed?: () => void;
+}
+
+export interface LocalStackDeps extends StackAliasDeps {
   hostComputer?: { url: string; token: string };
   platform: string;
   env: NodeJS.ProcessEnv;
@@ -376,13 +375,16 @@ export interface LocalStackDeps extends StackIdentity {
   /** Starts the app that owns `binary` (Docker Desktop, OrbStack); resolves to its name, or null. */
   launchDockerApp?: (binary: string) => Promise<string | null>;
   now?: () => number;
+  stackDir: string;
   resourceDir: string;
   localWebUrl: string;
   allocatePort?: () => Promise<number>;
+  imageTag: string;
+  /** Returns the authenticated running image tag, or null for any other listener. */
+  probe: (url: string, signal: AbortSignal, token: string) => Promise<string | null>;
+  randomHex: (bytes: number) => string;
   /** Called on every state change so the setup window is pushed progress instead of polling for it. */
   onState?: (state: DesktopLocalStackState) => void;
-  /** Called when a reuse probe confirms a running stack without a phase change, so dependent UI can refresh. */
-  onReuseConfirmed?: () => void;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   healthTimeoutMs?: number;
 }
@@ -392,14 +394,6 @@ export interface StackController {
   webUrl(): string;
   state(): DesktopLocalStackState;
   matchesDesiredStack(): Promise<boolean>;
-  /**
-   * True when this stack answers at `url`: its own origin or a loopback spelling of it, on the
-   * same scheme and port, proved by a challenge whose answer names the host asked for. Nothing
-   * secret travels to the address asked about. A server from before the challenge proves
-   * nothing, so at the stack's own origin alone local evidence of this app's own containers
-   * says whether the answer came from the stack. A stack found answering is one this app has
-   * running, whatever image it runs, and is its own to stop from then on.
-   */
   servesAddress(url: string): Promise<boolean>;
   /** True while a stack this app manages may still be running, so the menu offers its off-switch. */
   managedStackRunning(): boolean;
@@ -434,6 +428,7 @@ export abstract class StackLifecycle implements StackController {
   private stopping: Promise<DesktopLocalStackState> | null = null;
   private inFlight: AbortController | null = null;
   private ticket = 0;
+  private stopRevision = 0;
   /** Starts ticketed at or below this were superseded by a later stop and must not run. */
   private voidBefore = 0;
 
@@ -441,17 +436,31 @@ export abstract class StackLifecycle implements StackController {
     imageTag: string,
     webUrl: string,
     private readonly onState?: (state: DesktopLocalStackState) => void,
+    private readonly alias?: StackAliasDeps,
   ) {
     this.current = initialStackState(imageTag);
     this.currentWebUrl = webUrl;
   }
 
   abstract matchesDesiredStack(): Promise<boolean>;
-  abstract servesAddress(url: string): Promise<boolean>;
   abstract managedStackRunning(): boolean;
   protected abstract attempt(signal: AbortSignal): Promise<void>;
   protected abstract attemptFailed(error: unknown, signal: AbortSignal): Promise<void>;
   protected abstract shutdown(): Promise<void>;
+
+  protected abstract recordAliasOwnership(): void;
+
+  async servesAddress(url: string): Promise<boolean> {
+    if (this.stopInFlight()) return false;
+    const revision = this.stopRevision;
+    const origin = this.currentWebUrl;
+    const verified = await this.alias?.verifyAlias?.(url, origin);
+    if (!verified || revision !== this.stopRevision || origin !== this.currentWebUrl) return false;
+    const alreadyOwned = this.managedStackRunning();
+    this.recordAliasOwnership();
+    if (!alreadyOwned) this.alias?.onReuseConfirmed?.();
+    return true;
+  }
 
   webUrl(): string {
     return this.currentWebUrl;
@@ -492,6 +501,7 @@ export abstract class StackLifecycle implements StackController {
     // Join a stop already running unless a start was queued behind it; the latest
     // intent is "stopped", so that start is voided and a fresh stop follows it.
     if (this.stopping !== null && this.running === null) return this.stopping;
+    this.stopRevision += 1;
     this.abort();
     // Release the attempt now so a start requested during this stop queues a fresh
     // attempt behind it instead of joining the one being torn down.
@@ -539,26 +549,29 @@ export class LocalStackController extends StackLifecycle {
   private currentStackToken: string | null = null;
   /** Set once setup has tried to start the Docker app, so a re-check never reopens it on top of the person's work. */
   private dockerAppLaunch: { app: string | null; at: number } | undefined;
-  /** True once `compose up` may have left containers running, or the stack was found answering,
-   * at its own origin or at a loopback alias of it; retries and failures keep it, and only a
-   * successful stop clears it. */
+  /** True once `compose up` may have left containers running, or a launch probe confirmed
+   * a reusable stack; retries and failures keep it, and only a successful stop clears it. */
   private managedStackMayRun = false;
   /** Bumped when a stop succeeds, where the running flag clears; a probe started before
    * that success cannot record reuse afterwards, and a failed stop keeps the stack a candidate. */
   private stopGeneration = 0;
 
   constructor(private readonly deps: LocalStackDeps) {
-    super(deps.imageTag, deps.localWebUrl, deps.onState);
+    super(deps.imageTag, deps.localWebUrl, deps.onState, deps);
   }
 
   /**
    * True while a stack this app manages may have containers running: one whose `compose up`
-   * ran this session (also across retries and later failures), or one found answering when the
-   * app asked about an address, as a launch does for the address saved for it. Early failures
-   * never started a container, so the desktop's stack off-switch stays hidden for them.
+   * ran this session (also across retries and later failures), or one whose reuse a launch
+   * probe confirmed. Early failures never started a container, so the desktop's stack
+   * off-switch stays hidden for them.
    */
   managedStackRunning(): boolean {
     return this.managedStackMayRun;
+  }
+
+  protected recordAliasOwnership() {
+    this.managedStackMayRun = true;
   }
 
   /** Fast path for launch: only a stack with our private token and desired image may be reused. */
@@ -576,91 +589,22 @@ export class LocalStackController extends StackLifecycle {
     if (token === null) return false;
     this.currentStackToken = token;
     try {
-      // The question carries only a challenge: a listener that proves itself is the stack, and
-      // is taken for its own when it names the desired image. The token goes out only where no
-      // proof came back, and then only behind this computer's own evidence that this app's web
-      // container is published at the origin this app recorded: a replacement listener there
-      // proves nothing and is sent nothing.
-      const bindAddress = await webBindAddress(this.deps.stackDir);
-      const proven = await stackImageAt(this.deps, url, this.currentWebUrl, bindAddress);
-      if (proven !== null) return this.foundRunning(proven === this.deps.imageTag, stopGeneration);
-      if (normalizeServerUrl(url) !== normalizeServerUrl(this.currentWebUrl)) return false;
-      // A stop may have finished while the challenge was pending, so the evidence the token
-      // travels behind is asked for again before it goes out.
-      if (stopGeneration !== this.stopGeneration || this.stopInFlight()) return false;
-      if (!(await this.ownWebContainerPublished(bindAddress))) return false;
-      // The Compose question takes a daemon's answer, so the stop is asked about once more
-      // before the token goes to the address it would vouch for.
-      if (stopGeneration !== this.stopGeneration || this.stopInFlight()) return false;
       const probed = await this.deps.probe(
         url,
         AbortSignal.timeout(HEALTH_POLL_INTERVAL_MS),
         token,
       );
-      return this.foundRunning(probed === this.deps.imageTag, stopGeneration);
+      const matched = probed === this.deps.imageTag;
+      // A stop that succeeded while the probe was pending may have stopped the stack it saw.
+      if (matched && stopGeneration === this.stopGeneration && !this.managedStackMayRun) {
+        this.managedStackMayRun = true;
+        // The phase stays idle, so no lifecycle event follows; announce the flip itself.
+        this.deps.onReuseConfirmed?.();
+      }
+      return matched && stopGeneration === this.stopGeneration && !this.stopInFlight();
     } catch {
       return false;
     }
-  }
-
-  async servesAddress(url: string): Promise<boolean> {
-    // A successful stop during the question invalidates its answer.
-    const stopGeneration = this.stopGeneration;
-    if (this.stopInFlight()) return false;
-    const bindAddress = await webBindAddress(this.deps.stackDir);
-    const answered = await stackAnswersAt(this.deps, url, this.currentWebUrl, bindAddress, () =>
-      this.ownWebContainerPublished(bindAddress),
-    );
-    return this.foundRunning(answered, stopGeneration);
-  }
-
-  /**
-   * Independent local evidence that this app's own stack is running at its own origin, asked
-   * nothing over the network: Compose names the address the web container of this project is
-   * published on, and a server from before the challenge, which proves nothing there, is then
-   * known to be the stack. The container is published on the one loopback address its `.env`
-   * binds, so the published host matches that address, and a wildcard publish covers every
-   * address of the machine. A daemon another machine owns publishes the ports of that machine,
-   * which say nothing about loopback here, so only a daemon on this computer is evidence for an
-   * address on it.
-   */
-  private async ownWebContainerPublished(bindAddress: string | null): Promise<boolean> {
-    if (!usesLocalDaemon(this.deps.env)) return false;
-    const binary = resolveDockerBinary(this.deps.platform, this.deps.env, this.deps.exists);
-    if (binary === null) return false;
-    const published = await this.compose(
-      binary,
-      ["port", WEB_SERVICE, WEB_CONTAINER_PORT],
-      DOCKER_INFO_TIMEOUT_MS,
-    );
-    if (published.code !== 0) return false;
-    const line = published.stdout.trim();
-    const cut = line.lastIndexOf(":");
-    if (cut === -1) return false;
-    const wanted = new URL(this.currentWebUrl).port || "80";
-    const host = line.slice(0, cut);
-    const address = loopbackIpAddress(host);
-    const bound = bindAddress === null ? null : loopbackIpAddress(bindAddress);
-    return (
-      line.slice(cut + 1) === wanted &&
-      (WILDCARD_HOSTS.has(host) || (address !== null && address === bound))
-    );
-  }
-
-  /**
-   * Whether a question that has just been answered found the stack running. A stop that succeeded
-   * while it was pending may have stopped the stack it saw, so the finding is then dropped.
-   * Otherwise the stack is this app's to stop from now on; the first such finding is announced,
-   * since the phase stays idle and no lifecycle event follows it.
-   */
-  private foundRunning(found: boolean, stopGeneration: number): boolean {
-    if (!found || stopGeneration !== this.stopGeneration) return false;
-    if (!this.managedStackMayRun) {
-      this.managedStackMayRun = true;
-      this.deps.onReuseConfirmed?.();
-    }
-    // A stop still in flight ends the stack that answered.
-    return !this.stopInFlight();
   }
 
   /** Stops the containers (`compose stop`); volumes and images stay for the next start. */

@@ -1,0 +1,22 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "rootDir": "../../../packages",
+    "outDir": "../shared/.declarations",
+    "paths": {
+      "@rakazo/contracts": ["../../../packages/contracts/src/index.ts"]
+    }
+  },
+  "files": [
+    "../../../packages/core/src/threads/live-thread.ts",
+    "../../../packages/core/src/avatars/avatar-art.ts",
+    "../../../packages/core/src/integrations/app-catalog.ts",
+    "../../../packages/core/src/threads/thread-cards.ts",
+    "../../../packages/core/src/routines/routine-presets.ts",
+    "../../../packages/contracts/src/index.ts"
+  ]
+}

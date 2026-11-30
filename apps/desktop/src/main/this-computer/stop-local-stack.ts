@@ -80,21 +80,6 @@ export interface LeftBehindStopInput {
 }
 
 /**
- * A stack an earlier session of this app left running is still the app's own, though this session
- * knows nothing of it yet, and so is one an earlier release of the app left behind, on another
- * image. When the server saved for this launch is the stack's own origin, or a loopback spelling
- * of it, the stack is asked about that address and taken back once it answers there: then Quit
- * and Stop Bots is offered, and the next switch to another server stops the stack. Any other
- * saved server is not asked.
- */
-export async function reclaimSavedStack(
-  stack: Pick<StackController, "servesAddress">,
-  serverUrl: string,
-): Promise<void> {
-  await stack.servesAddress(serverUrl);
-}
-
-/**
  * Bots on a stack the user switched away from would keep running out of sight. The address the
  * person switched to is asked without the token, so this is safe whatever answers there.
  */

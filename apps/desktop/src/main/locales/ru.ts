@@ -183,8 +183,6 @@ export const RU_MESSAGES: Record<string, string> = {
     "Не удалось подготовить локальный стек. Повторите попытку.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Не удалось остановить локальный стек. Убедитесь, что Docker запущен, и повторите попытку.",
-  "Could not stop the local stack. Try again.":
-    "Не удалось остановить локальный стек. Повторите попытку.",
   "Settings…": "Настройки…",
   "New…": "Создать…",
   Go: "Переход",

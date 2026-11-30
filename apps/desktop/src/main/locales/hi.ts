@@ -175,7 +175,6 @@ export const HI_MESSAGES: Record<string, string> = {
   "Could not prepare the local stack. Retry.": "लोकल स्टैक तैयार नहीं हो सका। फिर से कोशिश करें।",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "लोकल स्टैक रोका नहीं जा सका। देखें कि Docker चल रहा है, फिर से कोशिश करें।",
-  "Could not stop the local stack. Try again.": "लोकल स्टैक रोका नहीं जा सका। फिर से कोशिश करें।",
   "Settings…": "सेटिंग्स…",
   "New…": "नया…",
   Go: "जाएँ",

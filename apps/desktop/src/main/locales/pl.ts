@@ -195,8 +195,6 @@ export const PL_MESSAGES: Record<string, string> = {
     "Nie udało się przygotować lokalnych usług. Spróbuj ponownie.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Nie udało się zatrzymać lokalnych usług. Sprawdź, czy Docker działa, i spróbuj ponownie.",
-  "Could not stop the local stack. Try again.":
-    "Nie udało się zatrzymać lokalnych usług. Spróbuj ponownie.",
   "Settings…": "Ustawienia…",
   "New…": "Nowy…",
   Go: "Przejdź",

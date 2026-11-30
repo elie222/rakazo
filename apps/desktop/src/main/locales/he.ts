@@ -176,8 +176,6 @@ export const HE_MESSAGES: Record<string, string> = {
     "לא ניתן היה להכין את ה-Stack המקומי. כדאי לנסות שוב.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "לא ניתן היה לעצור את ה-Stack המקומי. יש לוודא ש-Docker פועל ולנסות שוב.",
-  "Could not stop the local stack. Try again.":
-    "לא ניתן היה לעצור את ה-Stack המקומי. יש לנסות שוב.",
   "Settings…": "הגדרות…",
   "New…": "חדש…",
   Go: "מעבר",

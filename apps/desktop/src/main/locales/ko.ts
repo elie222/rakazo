@@ -178,7 +178,6 @@ export const KO_MESSAGES: Record<string, string> = {
   "Could not prepare the local stack. Retry.": "로컬 스택을 준비할 수 없습니다. 다시 시도하세요.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "로컬 스택을 중지할 수 없습니다. Docker가 실행 중인지 확인한 후 다시 시도하세요.",
-  "Could not stop the local stack. Try again.": "로컬 스택을 중지할 수 없습니다. 다시 시도하세요.",
   "Settings…": "설정…",
   "New…": "새로 만들기…",
   Go: "이동",

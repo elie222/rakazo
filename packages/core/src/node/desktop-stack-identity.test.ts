@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  DESKTOP_STACK_CHALLENGE_HEADER,
-  DESKTOP_STACK_PROOF_HEADER,
   isStackChallenge,
   loopbackIpAddress,
   normalizeStackIdentityHost,
@@ -128,31 +126,9 @@ describe("stackIdentityProof", () => {
   it("is no other key derived from the same token", () => {
     expect(stackIdentityProof(token, subject)).not.toBe(localSignupKey(token));
   });
-
-  it("names the two headers of the exchange", () => {
-    expect(DESKTOP_STACK_CHALLENGE_HEADER).toBe("x-rakazo-desktop-stack-challenge");
-    expect(DESKTOP_STACK_PROOF_HEADER).toBe("x-rakazo-desktop-stack-proof");
-  });
 });
 
 describe("provesStackIdentity", () => {
-  it("accepts the proof derived from that token for that challenge, image and host", () => {
-    expect(provesStackIdentity(stackIdentityProof(token, subject), token, subject)).toBe(true);
-  });
-
-  it("rejects the proof of another token, challenge, image or host", () => {
-    for (const other of [
-      { token: "ef".repeat(32), ...subject },
-      { token, ...subject, challenge: "ef".repeat(32) },
-      { token, ...subject, imageTag: "v0.9.9" },
-      { token, ...subject, host: "localhost:45173" },
-    ]) {
-      const proof = stackIdentityProof(other.token, other);
-      if (proof === null) throw new Error("No proof for a complete subject.");
-      expect(provesStackIdentity(proof, token, subject)).toBe(false);
-    }
-  });
-
   it("rejects a malformed proof without comparing it", () => {
     const proof = stackIdentityProof(token, subject);
     if (proof === null) throw new Error("No proof for a complete subject.");

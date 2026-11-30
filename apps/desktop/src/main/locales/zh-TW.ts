@@ -167,7 +167,6 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Could not prepare the local stack. Retry.": "無法準備本機服務堆疊。請再試一次。",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "無法停止本機服務堆疊。請確認 Docker 正在執行後再試一次。",
-  "Could not stop the local stack. Try again.": "無法停止本機服務堆疊。請再試一次。",
   "Settings…": "設定…",
   "New…": "新增…",
   Go: "前往",

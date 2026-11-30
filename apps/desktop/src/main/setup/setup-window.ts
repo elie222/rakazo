@@ -26,7 +26,6 @@ export function isSetupSaveInProgress(): boolean {
 type StopLeftBehind = (
   previousMode: DesktopSetup["mode"] | undefined,
 ) => LeftBehindStop | undefined;
-let stopLeftBehindCallback: StopLeftBehind | undefined;
 /**
  * The left-behind checks of switches that have not decided yet. Another switch and a stack start
  * wait for all of them, so a check still running cannot stop the stack chosen after it. A check
@@ -39,8 +38,7 @@ const leftBehindDecided = new Set<Promise<unknown>>();
  */
 const leftBehindSettled = new Set<Promise<unknown>>();
 
-function runLeftBehindStop(previousMode: DesktopSetup["mode"] | undefined) {
-  const stop = stopLeftBehindCallback?.(previousMode);
+function trackLeftBehindStop(stop: LeftBehindStop | undefined) {
   if (stop === undefined) return;
   // A rejected check must not hold back the next switch or a quit, so both are best effort here.
   const decided = bestEffort("stop the stack left behind", stop.decided);
@@ -188,7 +186,6 @@ export function registerSetupIpc({
   settleLocalStack,
   onAppReady,
 }: SetupIpcDeps) {
-  stopLeftBehindCallback = stopStackLeftBehind;
   onAppReadyCallback = onAppReady;
   // Synchronous so the setup page has its language before it first paints.
   handleIpc("desktop.setup.locale", () => ({
@@ -290,7 +287,7 @@ export function registerSetupIpc({
           return { ok: false, error: message };
         }
         // Only now is the switch final; a crash rollback above may restore the local server.
-        runLeftBehindStop(previousSetup?.mode);
+        trackLeftBehindStop(stopStackLeftBehind(previousSetup?.mode));
         return { ok: true };
       } catch {
         const outcome = abandonPendingAppSwitch(previousSetup, previousUrl);

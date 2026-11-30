@@ -1,5 +1,4 @@
-import { lookup } from "node:dns/promises";
-import type { IncomingMessage } from "node:http";
+import { randomBytes } from "node:crypto";
 import { get as getHttp } from "node:http";
 import { get as getHttps } from "node:https";
 import { connect } from "node:net";
@@ -8,214 +7,114 @@ import {
   DESKTOP_STACK_CHALLENGE_HEADER,
   DESKTOP_STACK_PROOF_HEADER,
   loopbackIpAddress,
+  provesStackIdentity,
 } from "@rakazo/core/node/desktop-stack-identity";
 import type { Session } from "electron";
 import {
   desktopStackImageTag,
-  normalizeServerUrl,
+  isLoopbackAliasOfManagedStack,
   PROBE_RESPONSE_LIMIT_BYTES,
 } from "../setup/setup-config.js";
-import type { StackIdentity, StackIdentityAnswer, StackIdentityRequest } from "./stack-identity.js";
+import { readStackToken } from "./local-stack.js";
 
-/** Where the web server says which stack it is; `main.ts` asks the same path under the token. */
-const DESKTOP_STACK_PROBE_PATH = "/.well-known/rakazo-desktop-stack";
+const PROBE_PATH = "/.well-known/rakazo-desktop-stack";
 
-const NOTHING_PROVED: StackIdentityAnswer = { proof: null, imageTag: null };
+type AliasSession = Pick<Session, "resolveHost" | "resolveProxy">;
 
-/** Resolves a host name to every address it names. */
-export type ResolveHost = (hostname: string) => Promise<string[]>;
-
-/** Both loopback addresses, as Chromium lists them for `localhost`. */
-const LOOPBACK = ["::1", "127.0.0.1"];
-
-/**
- * Resolves a host name without the app window's resolver. `localhost` and every name under it
- * name both loopback addresses, whatever the hosts file says: RFC 6761 reserves them, and
- * Chromium, which loads the app's pages, asks no one about them. Another name is left to this
- * computer's own resolver.
- */
-const resolveHost: ResolveHost = async (hostname) =>
-  /^(?:[^.]+\.)*localhost\.?$/i.test(hostname)
-    ? LOOPBACK
-    : (await lookup(hostname, { all: true, verbatim: true })).map((entry) => entry.address);
-
-/**
- * The identity request as the app sends it. The host of the address asked about is resolved by
- * the session that loads that address, as the app window resolves it, so the question reaches
- * every listener that window can.
- *
- * `sessionFor` only gives that session. Selecting one for an address can load the address in a
- * hidden window, and the address asked about here is not vouched for until the stack's own
- * address has answered for it, so nothing may be loaded there.
- */
-export function stackIdentityRequestThrough(
-  sessionFor: (url: string) => Pick<Session, "resolveHost">,
-): StackIdentity["proveIdentity"] {
-  return async (request, signal) => {
-    // Looked up when a name is to be resolved, so an address written as a literal needs no session.
-    const resolve: ResolveHost = async (hostname) => {
-      const { endpoints } = await withAbort(sessionFor(request.url).resolveHost(hostname), signal);
-      return endpoints.map((endpoint) => endpoint.address);
-    };
+/** Verifies an alias through the managed origin's literal address without sending the token. */
+export function stackAliasVerifier(stackDir: string, sessionFor: (url: string) => AliasSession) {
+  return async (url: string, origin: string): Promise<boolean> => {
+    if (!isLoopbackAliasOfManagedStack(url, origin)) return false;
+    const target = new URL(url);
+    const pinned = loopbackIpAddress(new URL(origin).hostname);
+    if (pinned === null) return false;
     try {
-      return await requestStackIdentity(request, signal, resolve);
+      const token = await readStackToken(stackDir);
+      if (token === null) return false;
+      const signal = AbortSignal.timeout(2_000);
+      const session = sessionFor(target.origin);
+      if ((await withAbort(session.resolveProxy(target.origin), signal)) !== "DIRECT") return false;
+      const literal = loopbackIpAddress(target.hostname);
+      const addresses =
+        literal === null
+          ? (await withAbort(session.resolveHost(target.hostname), signal)).endpoints.map(
+              (endpoint) => loopbackIpAddress(endpoint.address),
+            )
+          : [literal];
+      if (addresses.includes(null) || !addresses.includes(pinned)) return false;
+      const port = Number(target.port || (target.protocol === "https:" ? 443 : 80));
+      // Chromium can choose any resolved endpoint. A second listener could relay a challenge.
+      const alternatives = new Set(addresses);
+      alternatives.delete(pinned);
+      const competing = await Promise.all(
+        [...alternatives].map((address) => address === null || hasListener(address, port, signal)),
+      );
+      return !competing.some(Boolean) && (await ask(target, pinned, port, token, signal));
     } catch {
-      // Cut short, or a session that did not answer in time: nothing is proven.
-      return [];
+      return false;
     }
   };
 }
 
-/**
- * Asks who answers at `url`, a loopback spelling of the stack's own origin. Only the fresh
- * challenge travels there, never the stack token, so any loopback address may be asked.
- *
- * The question reaches the stack's own bind address alone, by its address, as the host of `url`.
- * Another server can hold another address of the same name, relay the question to the stack and
- * hand back its proof, and the app window would reach that server as readily as the stack. So
- * nothing is asked of such an address, one that accepts connections refuses the whole name, and
- * a name that does not have the stack's address is not the stack's.
- *
- * Resolves to what the stack's address answered, and to nothing when it could not be asked. A
- * listener that answers without proving itself is listed with no proof, so it cannot pass
- * unnoticed.
- */
-export async function requestStackIdentity(
-  { url, bindAddress, challenge }: StackIdentityRequest,
-  signal: AbortSignal,
-  resolve: ResolveHost = resolveHost,
-): Promise<StackIdentityAnswer[]> {
-  const target = serverUrl(url);
-  if (target === null) return [];
-  try {
-    const named = await loopbackAddresses(target.hostname, resolve, signal);
-    if (named === null || !named.includes(bindAddress)) return [];
-    const busy = await Promise.all(
-      named
-        .filter((address) => address !== bindAddress)
-        .map((address) => acceptsConnections(address, portOf(target), signal)),
-    );
-    if (busy.some(Boolean)) return [];
-    const answer = await ask(bindAddress, target, challenge, signal);
-    return answer === null ? [] : [answer];
-  } catch {
-    // Cut short, or a name that did not resolve in time: nothing is proven.
-    return [];
-  }
-}
-
-/** The server `input` names, or null when it is no server address the app accepts. */
-function serverUrl(input: string): URL | null {
-  const origin = normalizeServerUrl(input);
-  return origin === null ? null : new URL(origin);
-}
-
-/** The port a URL is served on, the scheme's default port included. */
-function portOf(url: URL): number {
-  return url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
-}
-
-/**
- * The loopback addresses `hostname` names, or null when it names any other address, or none.
- * A literal is taken as it is written; any other name is resolved by `resolve`.
- */
-async function loopbackAddresses(
-  hostname: string,
-  resolve: ResolveHost,
-  signal: AbortSignal,
-): Promise<string[] | null> {
-  const literal = loopbackIpAddress(hostname);
-  const found = literal === null ? await withAbort(resolve(hostname), signal) : [literal];
-  const addresses: string[] = [];
-  for (const candidate of found) {
-    const address = loopbackIpAddress(candidate);
-    if (address === null) return null;
-    if (!addresses.includes(address)) addresses.push(address);
-  }
-  return addresses.length > 0 ? addresses : null;
-}
-
-/** True when something accepts a connection on loopback `address` and `port`. */
-function acceptsConnections(address: string, port: number, signal: AbortSignal): Promise<boolean> {
+function hasListener(address: string, port: number, signal: AbortSignal): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const socket = connect({ host: address, port, signal });
     socket.once("connect", () => {
       socket.destroy();
       resolve(true);
     });
-    // Nothing listens there: the connection was refused, or this computer has no such address,
-    // as `::1` without IPv6. One cut short has decided nothing.
-    socket.on("error", () => (signal.aborted ? reject(signal.reason) : resolve(false)));
+    socket.on("error", (error: NodeJS.ErrnoException) => {
+      if (signal.aborted) reject(signal.reason);
+      else resolve(!["ECONNREFUSED", "EAFNOSUPPORT", "EADDRNOTAVAIL"].includes(error.code ?? ""));
+    });
   });
 }
 
-/**
- * Asks the listener on loopback `address` as the host of `target`, and reads its answer. Null
- * when nothing accepts connections there.
- */
 function ask(
-  address: string,
   target: URL,
-  challenge: string,
+  host: string,
+  port: number,
+  token: string,
   signal: AbortSignal,
-): Promise<StackIdentityAnswer | null> {
+): Promise<boolean> {
+  const challenge = randomBytes(32).toString("hex");
+  const get = target.protocol === "https:" ? getHttps : getHttp;
   return new Promise((resolve) => {
-    const get = target.protocol === "https:" ? getHttps : getHttp;
     const request = get(
       {
-        host: address,
-        port: portOf(target),
-        path: DESKTOP_STACK_PROBE_PATH,
-        // Asked as the address the person chose, as a client reaching it by that name would.
+        host,
+        port,
+        path: PROBE_PATH,
         headers: { host: target.host, [DESKTOP_STACK_CHALLENGE_HEADER]: challenge },
         agent: false,
         signal,
       },
       async (response) => {
-        const proof = response.headers[DESKTOP_STACK_PROOF_HEADER];
-        const ok =
-          response.statusCode !== undefined &&
-          response.statusCode >= 200 &&
-          response.statusCode < 300;
-        resolve({
-          proof: typeof proof === "string" ? proof : null,
-          imageTag: ok ? desktopStackImageTag(await readJson(response)) : null,
-        });
+        try {
+          if (response.statusCode !== 200) return resolve(false);
+          const chunks: Buffer[] = [];
+          let size = 0;
+          for await (const chunk of response) {
+            size += chunk.length;
+            if (size > PROBE_RESPONSE_LIMIT_BYTES) return resolve(false);
+            chunks.push(chunk);
+          }
+          const imageTag = desktopStackImageTag(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+          resolve(
+            imageTag !== null &&
+              provesStackIdentity(response.headers[DESKTOP_STACK_PROOF_HEADER], token, {
+                challenge,
+                imageTag,
+                host: target.host,
+              }),
+          );
+        } catch {
+          resolve(false);
+        } finally {
+          response.destroy();
+        }
       },
     );
-    // A listener took the connection and failed to answer, or the question was cut short.
-    request.on("error", (error: NodeJS.ErrnoException) =>
-      resolve(error.code === "ECONNREFUSED" ? null : NOTHING_PROVED),
-    );
-  });
-}
-
-/** The JSON of a small response body, or null when there is none, it is too large, or it is cut short. */
-function readJson(response: IncomingMessage): Promise<unknown> {
-  return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const done = (body: unknown) => {
-      response.destroy();
-      resolve(body);
-    };
-    response.on("data", (chunk: Buffer) => {
-      // Larger than the stack's answer, so it is not read to its end.
-      if (size + chunk.length > PROBE_RESPONSE_LIMIT_BYTES) done(null);
-      else {
-        size += chunk.length;
-        chunks.push(chunk);
-      }
-    });
-    response.once("end", () => {
-      try {
-        done(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        done(null);
-      }
-    });
-    response.on("error", () => done(null));
-    // Before `end`, this is a connection that dropped.
-    response.once("close", () => done(null));
+    request.on("error", () => resolve(false));
   });
 }

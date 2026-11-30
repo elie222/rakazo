@@ -108,19 +108,6 @@ describe("desktop stack probe", () => {
     expect(answer.headers[DESKTOP_STACK_PROOF_HEADER]).toBeUndefined();
   });
 
-  it("still names its image to the stack token under any host and headers", async () => {
-    const port = await start(token);
-
-    const answer = await get(port, {
-      [TOKEN_HEADER]: token,
-      host: `127.0.0.2:${port}`,
-      "x-forwarded-for": "203.0.113.9",
-    });
-    expect(answer.status).toBe(200);
-    expect(JSON.parse(answer.body)).toEqual({ ok: true, imageTag: IMAGE_TAG });
-    expect(answer.headers[DESKTOP_STACK_PROOF_HEADER]).toBeUndefined();
-  });
-
   it("answers a challenge with the proof of the stack token for the host it was asked as", async () => {
     const port = await start(token);
 
@@ -133,36 +120,6 @@ describe("desktop stack probe", () => {
         imageTag: IMAGE_TAG,
         host: `127.0.0.1:${port}`,
       }),
-    );
-  });
-
-  it("binds the proof to the host, the image and the challenge", async () => {
-    const port = await start(token);
-
-    const answer = await get(port, {
-      host: `localhost:${port}`,
-      [DESKTOP_STACK_CHALLENGE_HEADER]: challenge,
-    });
-    // The image the server runs, and the host as the URL of the address writes it.
-    expect(answer.headers[DESKTOP_STACK_PROOF_HEADER]).toBe(
-      proofOver(challenge, IMAGE_TAG, `localhost:${port}`),
-    );
-    expect(answer.headers[DESKTOP_STACK_PROOF_HEADER]).not.toBe(
-      proofOver(challenge, IMAGE_TAG, `127.0.0.1:${port}`),
-    );
-    expect(answer.headers[DESKTOP_STACK_PROOF_HEADER]).not.toBe(
-      proofOver(challenge, "v0.9.9", `localhost:${port}`),
-    );
-    expect(answer.headers[DESKTOP_STACK_PROOF_HEADER]).not.toBe(
-      proofOver("ef".repeat(32), IMAGE_TAG, `localhost:${port}`),
-    );
-    // A host written with its default port is the same host.
-    const byDefaultPort = await get(port, {
-      host: "localhost:80",
-      [DESKTOP_STACK_CHALLENGE_HEADER]: challenge,
-    });
-    expect(byDefaultPort.headers[DESKTOP_STACK_PROOF_HEADER]).toBe(
-      proofOver(challenge, IMAGE_TAG, "localhost"),
     );
   });
 

@@ -6,14 +6,24 @@ import { native, useThemedStyles } from "../../lib/native/native";
 
 // Loaded only when the build has the player: an over-the-air update can reach a build made
 // before it, where importing the player would fail.
-const playerAvailable = Boolean(requireOptionalNativeModule("ExpoVideo"));
+export const videoPlayerAvailable = Boolean(requireOptionalNativeModule("ExpoVideo"));
 const VideoPlayer = lazy(() => import("./video-player"));
 
 /** A local video file played in the app, so watching one never needs another app. */
-export function VideoPreview({ uri, name }: { uri: string; name: string }) {
+export function VideoPreview({
+  uri,
+  name,
+  autoPlay,
+  onError,
+}: {
+  uri: string;
+  name: string;
+  autoPlay?: boolean;
+  onError?: () => void;
+}) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  if (!playerAvailable) {
+  if (!videoPlayerAvailable) {
     return (
       <View style={styles.centered}>
         <Text style={styles.error}>{t`No preview for this file type.`}</Text>
@@ -22,7 +32,7 @@ export function VideoPreview({ uri, name }: { uri: string; name: string }) {
   }
   return (
     <Suspense fallback={null}>
-      <VideoPlayer uri={uri} name={name} />
+      <VideoPlayer uri={uri} name={name} autoPlay={autoPlay} onError={onError} />
     </Suspense>
   );
 }

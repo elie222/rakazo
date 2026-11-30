@@ -8,13 +8,6 @@ import path from "node:path";
 import type { ElectronApplication } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { RakazoDesktop } from "@rakazo/contracts";
-import {
-  DESKTOP_STACK_CHALLENGE_HEADER,
-  DESKTOP_STACK_PROOF_HEADER,
-  isStackChallenge,
-  normalizeStackIdentityHost,
-  stackIdentityProof,
-} from "@rakazo/core/node/desktop-stack-identity";
 import { prepareHostComputer } from "../src/main/this-computer/host-computer.js";
 import { shownWindow } from "./shown-window.js";
 
@@ -51,25 +44,11 @@ test.beforeAll(async () => {
       const expected = await readFile(path.join(userData, "stack", ".desktop-stack-token"), "utf8")
         .then((value) => value.trim())
         .catch(() => null);
-      // An address that is only being asked about sends a challenge instead of the token; the
-      // proof covers the host asked for and the image, as the web server's own answer does.
-      const challenge = request.headers[DESKTOP_STACK_CHALLENGE_HEADER];
-      const host = normalizeStackIdentityHost(request.headers.host);
-      const proof =
-        expected !== null && host !== null && isStackChallenge(challenge)
-          ? stackIdentityProof(expected, { challenge, imageTag: IMAGE_TAG, host })
-          : null;
-      if (
-        proof === null &&
-        (expected === null || request.headers[STACK_TOKEN_HEADER] !== expected)
-      ) {
+      if (expected === null || request.headers[STACK_TOKEN_HEADER] !== expected) {
         response.writeHead(404).end("Not found");
         return;
       }
-      response.writeHead(200, {
-        "content-type": "application/json; charset=utf-8",
-        ...(proof === null ? undefined : { [DESKTOP_STACK_PROOF_HEADER]: proof }),
-      });
+      response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
       response.end(JSON.stringify({ ok: true, imageTag: IMAGE_TAG }));
       return;
     }
@@ -163,19 +142,7 @@ async function writeFakeDocker(mode: FakeDockerMode) {
   return script;
 }
 
-/** A loopback URL nothing listens on, for a managed origin that has no server. */
-async function unboundLoopbackUrl() {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const address = probe.address();
-  if (address === null || typeof address === "string") throw new Error("probe has no port");
-  await new Promise<void>((resolve, reject) => {
-    probe.close((error) => (error ? reject(error) : resolve()));
-  });
-  return `http://127.0.0.1:${address.port}`;
-}
-
-async function launch(mode: FakeDockerMode | "missing", localWebUrl = serverUrl) {
+async function launch(mode: FakeDockerMode | "missing") {
   const env: NodeJS.ProcessEnv = { ...process.env, RAKAZO_PERFORMANCE_USER_DATA: userData };
   // A stale RAKAZO_WEB_URL from the developer's shell would bypass setup entirely.
   delete env.RAKAZO_WEB_URL;
@@ -188,7 +155,7 @@ async function launch(mode: FakeDockerMode | "missing", localWebUrl = serverUrl)
       ...env,
       // "missing" points at where the fake docker will be written, so a spec can install it later.
       RAKAZO_DOCKER_BINARY: mode === "missing" ? fakeDockerPath() : await writeFakeDocker(mode),
-      RAKAZO_LOCAL_WEB_URL: localWebUrl,
+      RAKAZO_LOCAL_WEB_URL: serverUrl,
       RAKAZO_IMAGE_TAG: IMAGE_TAG,
     },
   });
@@ -469,9 +436,7 @@ for (const hasStackFiles of [false, true]) {
       `${JSON.stringify({ mode: "existing", serverUrl }, null, 2)}\n`,
       { encoding: "utf8", mode: 0o600 },
     );
-    // The managed origin sits elsewhere, as it does beside a real external server, so the
-    // saved address is not the stack's own origin and is not one the app asks about.
-    app = await launch("ok", await unboundLoopbackUrl());
+    app = await launch("ok");
     const appWindow = await app.firstWindow();
     await expect(appWindow.getByText(APP_MARKER)).toBeVisible();
     expect(stackProbes).toBe(0);

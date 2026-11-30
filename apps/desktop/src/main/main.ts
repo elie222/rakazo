@@ -46,12 +46,12 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
-  resolveStartupTarget,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
   readSetup,
   readUiLocale,
+  savedStartupTarget,
   writeSetup,
   writeUiLocale,
 } from "./setup/setup-store.js";
@@ -109,6 +109,7 @@ import { syncLocalSignup } from "./this-computer/local-signup.js";
 import {
   defaultSleep,
   LocalStackController,
+  readStackToken,
   readStackWebUrl,
   resolveImageTag,
   stackDir,
@@ -117,10 +118,8 @@ import {
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
 import { NativeStackController, prefetchForUpdate } from "./this-computer/native-stack.js";
-import { readStackToken } from "./this-computer/stack-identity.js";
-import { stackIdentityRequestThrough } from "./this-computer/stack-identity-request.js";
+import { stackAliasVerifier } from "./this-computer/stack-identity-request.js";
 import {
-  reclaimSavedStack,
   StackStopMenuAvailability,
   stopStackLeftBehind,
 } from "./this-computer/stop-local-stack.js";
@@ -216,6 +215,7 @@ async function probeServer(
   const url = normalizeServerUrl(rawUrl);
   if (url === null) return { ok: false, error: t("Enter a valid http:// or https:// address.") };
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+
   try {
     const response = await net.fetch(`${url}/rpc/health`, {
       method: "POST",
@@ -309,6 +309,7 @@ async function probeManagedStack(
   // Never put the private stack token on a cleartext LAN or .local hop.
   if (url === null || !maySendDesktopStackToken(url)) return null;
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+
   try {
     const response = await net.fetch(`${url}${DESKTOP_STACK_PROBE_PATH}`, {
       method: "GET",
@@ -557,6 +558,7 @@ function reopenAppWindow() {
     deepLinks?.applyPending();
   });
 }
+
 // A second launch on Linux/Windows would rerun host-computer setup, overwrite
 // the saved token and restart the local stack under the running instance.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -756,7 +758,7 @@ app.whenReady().then(async () => {
     run: runDocker,
     exists: existsSync,
     probe,
-    proveIdentity: stackIdentityRequestThrough(sessionLoading),
+    verifyAlias: stackAliasVerifier(userStackDir, sessionLoading),
     randomHex,
     onState,
     // A confirmed reuse changes no phase; the menu must hear about it separately.
@@ -805,7 +807,7 @@ app.whenReady().then(async () => {
     useStack,
   );
   if (desktop.currentSetup?.mode === "new") await settleLocalStack();
-  const target = resolveStartupTarget({
+  const target = await savedStartupTarget(userDataDir, {
     envUrl: process.env.RAKAZO_WEB_URL,
     saved: desktop.currentSetup,
     forceSetup: process.env.RAKAZO_FORCE_SETUP === "1",
@@ -820,6 +822,7 @@ app.whenReady().then(async () => {
     );
     markOnce("rk:main:caches-cleared");
   }
+
   await startAppIcon(userDataDir);
   installApplicationMenu();
   const browserAuth = createBrowserAuthHandlers((target) => shell.openExternal(target));
@@ -923,13 +926,16 @@ app.whenReady().then(async () => {
     settleLocalStack,
     onAppReady: () => deepLinks?.applyPending(),
   });
+
   const openInitialServer = async (url: string) => {
     if (!(await appOpener.open(url))) return;
     commitPendingAppSwitch();
     destroySetupWindow();
   };
+
   // Register before startup awaits so macOS dock clicks during probe/open are handled.
   deepLinks?.registerActivate();
+
   if (target.kind === "setup") {
     showSetupWindow();
   } else if (target.source === "saved" && desktop.currentSetup?.mode === "new") {
@@ -948,7 +954,7 @@ app.whenReady().then(async () => {
     const reachability = await probeServer(target.url, undefined, desktop.currentSetup?.headers);
     if (reachability.ok) {
       // A stack an earlier session left running is taken back when it answers at the saved address.
-      if (target.source === "saved") await reclaimSavedStack(desktop.localStack, target.url);
+      if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
       await openInitialServer(target.url);
     } else {
       // An unreachable first-launch Cloud lands in setup, where the other servers are.

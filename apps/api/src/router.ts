@@ -14,12 +14,14 @@ import type {
 import type {
   CloudAgentConnection,
   CodexLiveCatalog,
+  ComputerSignInClient,
   ConnectorRegistry,
   createPageRevisions,
   EncryptedSecretStore,
   FaviconResolver,
   IntegrationProviderSettings,
   McpConnector,
+  McpEventClient,
   McpOAuthBroker,
   MeetingCalendarService,
   MeetingService,
@@ -40,6 +42,7 @@ import type {
   verifyModelServesAgents,
   WorkActivities,
 } from "@rakazo/adapters";
+import { computerProviderRegistry, computerSignInClient } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import type { LabFeature, ModelCredential, NavLink } from "@rakazo/contracts";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -134,6 +137,7 @@ export interface RouterDeps {
   mcpOAuth?: McpOAuthBroker;
   /** Probes MCP server health; without it servers are never probed from here. */
   mcp?: Pick<McpConnector, "probe">;
+  mcpEvents?: Pick<McpEventClient, "servers" | "types" | "validate">;
   connectors: ConnectorRegistry;
   remoteConnectors?: RemoteConnectorDependencies;
   pluginRepoFetcher?: PluginRepoFetcher;
@@ -188,6 +192,10 @@ export interface RouterDeps {
     mcpAllowPrivateEndpoint?: boolean;
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
+    /** The apps this deployment registered with computer providers, so accounts sign in to them. */
+    computerSignInClients?: ComputerSignInClient[];
+    /** Signs computer sign-in state, so only the person who started one can finish it. */
+    computerSignInKey?: string;
     mcpStdioEnabled?: boolean;
     mcpStdioAllowedCommands?: string[];
   };
@@ -258,6 +266,12 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,
+    computerSignInClients: computerProviderRegistry.flatMap(
+      (provider) => computerSignInClient(provider.id, env.sandboxOptions) ?? [],
+    ),
+    computerSignInKey: createHmac("sha256", env.authSecret)
+      .update("computer-sign-in-state")
+      .digest("hex"),
     mcpStdioEnabled: env.mcpStdioEnabled,
     mcpStdioAllowedCommands: env.mcpStdioAllowedCommands,
   };
