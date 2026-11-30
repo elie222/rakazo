@@ -58,11 +58,11 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   // The section order saves on their way, per space; a read or a cached list meanwhile shows
   // the moved order, and the state lets the menus keep their moves off until the save ends.
   const sectionSaves = useRef(new Map<string, SectionSave>());
-  const [savingSpaces, setSavingSpaces] = useState<ReadonlySet<string>>(() => new Set());
+  const [spacesWithSave, setSpacesWithSave] = useState<ReadonlySet<string>>(() => new Set());
   const trackSectionSave = useCallback((spaceKey: string, save: SectionSave | null) => {
     if (save) sectionSaves.current.set(spaceKey, save);
     else sectionSaves.current.delete(spaceKey);
-    setSavingSpaces(new Set(sectionSaves.current.keys()));
+    setSpacesWithSave(new Set(sectionSaves.current.keys()));
   }, []);
 
   const loadBots = useCallback(async () => {
@@ -207,7 +207,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     inboxRequestId,
     inboxLoaded,
     sectionSaves,
-    savingSpaces,
+    savingSpaces: spacesWithSave,
     trackSectionSave,
     loadBots,
     refreshBots,
