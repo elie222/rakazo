@@ -32,8 +32,23 @@ vi.mock("react-native", () => ({
     ),
 }));
 vi.mock("../../bots/bot-avatar", () => ({
-  BotAvatar: ({ color, size, muted }: { color: string; size: number; muted: boolean }) =>
-    createElement("i", { "data-color": color, "data-size": size, "data-muted": String(muted) }),
+  BotAvatar: ({
+    color,
+    size,
+    muted,
+    motion,
+  }: {
+    color: string;
+    size: number;
+    muted: boolean;
+    motion?: string;
+  }) =>
+    createElement("i", {
+      "data-color": color,
+      "data-size": size,
+      "data-muted": String(muted),
+      "data-motion": motion,
+    }),
 }));
 vi.mock("../../../lib/native/native", () => ({
   useThemedStyles: <T,>(factory: () => T) => factory(),
@@ -94,6 +109,12 @@ it("draws the bot's avatar on the very first render when the inbox already loade
   expect(avatar()?.getAttribute("data-color")).toBe(helper.color);
   expect(avatar()?.getAttribute("data-size")).toBe(String(CHAT_TITLE_AVATAR_SIZE));
   expect(avatar()?.getAttribute("data-muted")).toBe("true");
+});
+
+it("draws the avatar lazy: still at rest, moving while its bot works", () => {
+  setSearchInbox([space("space-1", [helper], true)]);
+  render();
+  expect(avatar()?.getAttribute("data-motion")).toBe("lazy");
 });
 
 it("holds the avatar's place at its final size until an unknown bot arrives", () => {

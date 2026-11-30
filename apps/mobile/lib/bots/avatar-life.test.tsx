@@ -3,6 +3,7 @@
 import {
   AVATAR_CLIP_POOLS,
   AVATAR_POKES,
+  AVATAR_SETTLE_MS,
   AVATAR_SHARED_WINDOW_SECONDS,
   AVATAR_STILL_MAX_SIZE,
   avatarClip,
@@ -161,11 +162,26 @@ describe("avatar motion on mobile", () => {
     expect(awake()).toBe(1);
   });
 
-  it("keeps every other avatar still, even while its bot works, and keeps the working dot", () => {
+  it("keeps a static avatar still, even while its bot works, and keeps the working dot", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" />);
     wait(30_000);
     expect(clockStarted()).toBe(false);
     expect(workingDot()).not.toBeNull();
+  });
+
+  it("moves the chat header's avatar while its bot works, keeping the working dot", () => {
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
+    expect(clockStarted()).toBe(true);
+    expect(awake()).toBe(1);
+    expect(workingDot()).not.toBeNull();
+  });
+
+  it("settles the chat header's avatar once its bot rests", () => {
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="completed" motion="lazy" />);
+    wait(AVATAR_SETTLE_MS + 100);
+    expect(awake()).toBe(0);
+    expect(workingDot()).toBeNull();
   });
 
   it("draws the working dot as a green disc ringed in the surface colour, sized for the avatar", () => {
@@ -207,11 +223,20 @@ describe("avatar motion on mobile", () => {
     expect(motion.springs.at(-1)).toEqual([0, MORPH_SPRING]);
   });
 
-  it("drops the chat header's working dot while the bot writes, and keeps it a still picture", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" composing />);
+  it("drops the chat header's working dot while the bot writes, and turns it into the typing dots", () => {
+    render(
+      <BotAvatar
+        color={SHAPE}
+        identity="bot-1"
+        size={28}
+        status="running"
+        motion="lazy"
+        composing
+      />,
+    );
     expect(workingDot()).toBeNull();
-    expect(clockStarted()).toBe(false);
-    expect(motion.springs.at(-1)?.[0]).toBe(0);
+    expect(clockStarted()).toBe(true);
+    expect(motion.springs.at(-1)?.[0]).toBe(1);
   });
 
   it("leaves the working dot off the chat's working avatar, which is the sign itself", () => {
