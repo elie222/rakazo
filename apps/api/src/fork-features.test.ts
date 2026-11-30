@@ -13,7 +13,10 @@ vi.mock("@rakazo/adapters", async (importOriginal) => ({
 afterEach(() => vi.unstubAllEnvs());
 
 const env = { authUrl: "https://api.example.test", encryptionKey: "fake-signing-key" };
-const options = { prisma: {} as PrismaClient, secrets: { load: vi.fn(), onChange: vi.fn() } };
+const options = {
+  prisma: {} as PrismaClient,
+  secrets: { load: vi.fn(), onChange: vi.fn(), put: vi.fn() },
+};
 const connection = JSON.stringify({
   provider: "reseller",
   origin: "https://accounts.example.test",

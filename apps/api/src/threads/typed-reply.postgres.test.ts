@@ -552,8 +552,9 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     });
     expect(runs).toEqual([{ botId, userId: actor.userId }]);
     const card = await system.message.findUniqueOrThrow({ where: { id: mine.message.id } });
+    // A resumed run's choice ask records the chosen action's id, as thread-ask stores it.
     expect(card.blocks).toEqual([
-      expect.objectContaining({ kind: "ask", status: "answered", answer: "Paris" }),
+      expect.objectContaining({ kind: "ask", status: "answered", answer: "choice-2" }),
     ]);
     expect(await system.run.findUniqueOrThrow({ where: { id: theirs.run.id } })).toMatchObject({
       status: "waiting_input",
