@@ -30,6 +30,7 @@ import {
   modelThinkingLevels,
   organizationChoiceId,
   organizationChoiceKey,
+  organizationModelRoleState,
   sameModelRoleChoice,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -132,9 +133,6 @@ export function ModelRoleSettings({
     };
   }, [apiBase, userId, spaceId, scope, role]);
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
-  useEffect(() => {
-    void controller.load();
-  }, [controller, credentials]);
   const error = state.error;
   useEffect(() => {
     if (error) AccessibilityInfo.announceForAccessibility(error);
@@ -181,22 +179,20 @@ export function ModelRoleSettings({
     choice.creditOfferingId ? t`Rakazo credits` : namesFor(choice).connectionName;
   const isPrimarySlot = (slot: Slot) => slot === "empty" || (slot === 0 && primary !== null);
 
-  // The organization's shared models; picking one runs this Space's main model on its key.
   const organizationRead = rpcQuery("models/organizationConnections/available", undefined, spaceId);
   const organizationQuery = useScreenQuery(organizationRead, { enabled: role === "main" });
   const overridesQuery = useScreenQuery(rpcQuery("spaceSettings/overrides", undefined, spaceId), {
     enabled: role === "main" && scope === "account",
   });
-  // An organization model takes the place of the list this Space runs, which is the account's
-  // only while the Space keeps no models of its own.
-  const organizationApplies =
-    role === "main" &&
-    (scope === "space" ||
-      (overridesQuery.data !== undefined && !overridesQuery.data.includes("models")));
-  const organization = organizationApplies ? organizationQuery.data : undefined;
-  const organizationConnections = organization?.connections ?? [];
-  const organizationId = organization?.selectedId ?? null;
-  const organizationChoice = organizationConnections.find((entry) => entry.id === organizationId);
+  const {
+    connections: organizationConnections,
+    selectedId: organizationId,
+    selected: organizationChoice,
+    loading: organizationUnknown,
+  } = organizationModelRoleState(role, scope, overridesQuery.data, organizationQuery.data);
+  useEffect(() => {
+    void controller.load();
+  }, [controller, credentials, organizationId]);
   const selectOrganization = useSave({
     target: { scope: "space", spaceId },
     save: (id: string | null, sendSave) =>
@@ -204,13 +200,8 @@ export function ModelRoleSettings({
     stale: [organizationRead.queryKey, rpcQuery("me", undefined, spaceId).queryKey],
     onSaved: () => onChanged?.(),
   });
-  // The saved main model stays behind an organization model, out of reach of moves.
-  const hidden = organizationId && primary ? 1 : 0;
-  // Until it is known whether an organization model runs, a pick could land behind it.
-  const locked =
-    busy ||
-    selectOrganization.pending ||
-    (role === "main" && (!organizationQuery.data || (scope === "account" && !overridesQuery.data)));
+  const hiddenPrimaryCount = organizationId && primary ? 1 : 0;
+  const locked = busy || selectOrganization.pending || organizationUnknown;
 
   const thinkingLevels =
     role === "main" && primary
@@ -348,7 +339,7 @@ export function ModelRoleSettings({
           ? organizationConnections.map((entry) => ({
               key: organizationChoiceKey(entry.id),
               label: withConnectionName(entry.label, t`Organization`),
-              modelLabel: entry.label,
+              title: entry.label,
               providerLabel: t`Organization`,
               provider: entry.provider,
               modelId: entry.modelId,
@@ -420,7 +411,7 @@ export function ModelRoleSettings({
       void setThinking((id.slice("thinking:".length) || null) as ThinkingLevel | null);
     } else if (id === "moveUp" || id === "moveDown") {
       const target = index + (id === "moveUp" ? -1 : 1);
-      if (target < hidden || target >= rows.length) return;
+      if (target < hiddenPrimaryCount || target >= rows.length) return;
       const next = [...rows];
       next.splice(target, 0, ...next.splice(index, 1));
       void commit(next);
@@ -483,7 +474,7 @@ export function ModelRoleSettings({
         />
       )}
       {rows.map((choice, index) => {
-        if (index < hidden) return null;
+        if (index < hiddenPrimaryCount) return null;
         const name = modelLabel(choice);
         const showThinking = role === "main" && index === 0 && primary !== null;
         const thinkingMenu: MenuAction[] =
@@ -504,7 +495,7 @@ export function ModelRoleSettings({
         const connection = connectionFor(choice);
         const actions: MenuAction[] = [
           ...thinkingMenu,
-          ...(index > hidden ? [{ id: "moveUp", title: t`Move up` }] : []),
+          ...(index > hiddenPrimaryCount ? [{ id: "moveUp", title: t`Move up` }] : []),
           ...(index < rows.length - 1 ? [{ id: "moveDown", title: t`Move down` }] : []),
           ...(connection && modelSettingsEditable(connection, entryFor(choice), choice.modelId)
             ? [{ id: "manageModel", title: t`Manage model` }]

@@ -3,10 +3,7 @@ import type { OrganizationModelConnectInput } from "@rakazo/contracts";
 import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   ORGANIZATION_MODEL_API_KEY_MIN_LENGTH,
-  organizationModelProviders,
-  providerDisplayName,
 } from "@rakazo/contracts";
-import { popularModelProvidersFirst } from "@rakazo/core";
 import { organizationProviderChoices } from "@rakazo/i18n/model-provider";
 import {
   Button,

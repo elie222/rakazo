@@ -167,7 +167,8 @@ export async function updateModelRole(
         if (
           role === "main" &&
           patch.primary !== undefined &&
-          (await settingsTarget(tx, target, "models")) === resolved.scope
+          (target.scope === undefined ||
+            (await settingsTarget(tx, target, "models")) === resolved.scope)
         )
           await runAsSystemInTransaction(tx, "replace a Space's organization model", () =>
             tx.spaceMember.updateMany({

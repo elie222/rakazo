@@ -6,6 +6,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spaceChanged } from "../../lib/query/space-changes";
 
 /** Provider rows end with their "Connect" action; models show their name alone. */
 const optionName = (entry: Element) =>
@@ -201,6 +202,20 @@ describe("shared role editor", () => {
     await pick("Change Main model", "Mini");
     await vi.waitFor(() => expect(rows()).toEqual(["MiniOpenRouter"]));
     expect(api.organizationConnections.select).toHaveBeenCalledTimes(1);
+  });
+  it("shows the new main model after another session replaces the organization model", async () => {
+    saved = { primary: pin(chat), backups: [] };
+    await api.organizationConnections.select({ id: "team" });
+    await render();
+    await vi.waitFor(() =>
+      expect(trigger("Change Main model")?.textContent).toContain("Team model"),
+    );
+
+    saved = { primary: pin(mini), backups: [] };
+    await api.organizationConnections.select({ id: null });
+    await act(async () => spaceChanged("preferences", queryClient));
+
+    await vi.waitFor(() => expect(rows()).toEqual(["MiniOpenRouter"]));
   });
   it("leaves organization models out of the account's list while the Space keeps its own", async () => {
     spaceSettings.overrides.mockResolvedValueOnce(["models"] as never);
