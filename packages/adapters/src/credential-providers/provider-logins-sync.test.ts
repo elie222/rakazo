@@ -124,7 +124,7 @@ async function relist(
 ) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.now() + 1000);
-  await saveCatalog(deps, scope, id, items);
+  await saveCatalog(deps, scope, (await loadConnection(deps, scope.userId, id))!, items);
 }
 
 describe("provider logins mirrored from the provider's items", () => {
@@ -333,15 +333,29 @@ describe("refreshing provider logins before a list", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { deps, logins } = setup();
     const { id, provider } = await connected(deps, []);
-    await saveCatalog(deps, scope, id, [item(ITEM, "Bank", [SITE])]);
+    await saveCatalog(deps, scope, (await loadConnection(deps, scope.userId, id))!, [
+      item(ITEM, "Bank", [SITE]),
+    ]);
     await mirrorProviderLogins(deps, scope);
     // Paired again: what it listed under the old key is gone until it answers.
-    await deleteProviderRows(deps, scope.userId, [catalogKind(id)]);
-    provider.control.behavior = "unavailable";
+    const before = (await loadConnection(deps, scope.userId, id))!;
+    await saveConnection(deps, scope, { ...before, key: randomBytes(32).toString("base64url") });
     await refreshProviderLogins(deps, scope);
     await refreshProviderLogins(deps, scope);
     expect(provider.control.requests).toBe(1);
     expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
+  });
+
+  it("doesn't use a list the provider gave under its key from before it was paired again", async () => {
+    const { deps, logins } = setup();
+    const { id, provider } = await connected(deps, [item(ITEM, "Bank", [SITE])]);
+    const before = (await loadConnection(deps, scope.userId, id))!;
+    await saveConnection(deps, scope, { ...before, key: randomBytes(32).toString("base64url") });
+    // A read started before the pairing finishes after it.
+    await saveCatalog(deps, scope, before, [item(ITEM, "Bank", [SITE])]);
+    await refreshProviderLogins(deps, scope);
+    expect(provider.control.requests).toBe(1);
+    expect(await logins()).toEqual([]);
   });
 
   it("tells the person's open vaults to read again once the provider's list is saved", async () => {
@@ -363,7 +377,9 @@ describe("refreshing provider logins before a list", () => {
   it("doesn't ask a provider for a bot that is not a login bot, but mirrors its saved list", async () => {
     const { deps, logins } = setup();
     const { id, provider } = await connected(deps, []);
-    await saveCatalog(deps, scope, id, [item(ITEM, "Bank", [SITE])]);
+    await saveCatalog(deps, scope, (await loadConnection(deps, scope.userId, id))!, [
+      item(ITEM, "Bank", [SITE]),
+    ]);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + PROVIDER_CATALOG_FRESH_MS);
     await refreshProviderLogins(deps, scope, { botId: "bot-1" });

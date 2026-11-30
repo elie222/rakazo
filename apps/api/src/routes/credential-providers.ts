@@ -99,7 +99,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
     return connectionView(
       connection,
       credentialProviderOriginsFor(actor.userId),
-      await loadCatalog(store, actor.userId, connection.id),
+      await loadCatalog(store, actor.userId, connection),
     );
   }
 
@@ -177,8 +177,6 @@ export function credentialProviderRoutes(ctx: RouterContext) {
             ...connection,
             key: key.toString("base64url"),
           });
-          // The provider has no new key yet: what it listed under the old one is not shown as synced.
-          await deleteProviderRows(store, actor.userId, [catalogKind(connection.id)]);
           await recordSecurityEvent({
             type: "credential.changed",
             userId: actor.userId,
@@ -268,9 +266,12 @@ export function credentialProviderRoutes(ctx: RouterContext) {
             reference = mine;
           }
           // Whether the provider makes its codes follows the last sync, as each save reads it.
-          const item = (await loadCatalog(store, actor.userId, reference.connection))?.items.find(
-            (entry) => entry.id === reference.item,
-          );
+          const connection = await loadConnection(store, actor.userId, reference.connection);
+          const item =
+            connection &&
+            (await loadCatalog(store, actor.userId, connection))?.items.find(
+              (entry) => entry.id === reference.item,
+            );
           if (item) {
             const { code: _code, ...rest } = reference;
             reference = { ...rest, ...(item.code && { code: true }) };
@@ -281,7 +282,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           const connection = await ownConnection(actor, input.connectionId);
           if (!origins.includes(connection.origin))
             throw new ORPCError("BAD_REQUEST", { message: "This provider isn't available here." });
-          const item = (await loadCatalog(store, actor.userId, connection.id))?.items.find(
+          const item = (await loadCatalog(store, actor.userId, connection))?.items.find(
             (entry) => entry.id === input.itemId,
           );
           const chosen = item && itemSite(item.urls, input.site);

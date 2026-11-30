@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ProviderCatalogItem } from "@rakazo/contracts";
 import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
@@ -37,6 +37,8 @@ const StoredConnection = z.object({
 export type StoredConnection = z.infer<typeof StoredConnection> & { id: string };
 
 const StoredCatalog = z.object({
+  /** The pairing it was read under (see catalogKeyId). */
+  keyId: z.string(),
   /** When the provider last answered; null until it first does. */
   syncedAt: z.string().nullable(),
   /** When the provider was last asked, answered or not. */
@@ -214,23 +216,36 @@ export function connectionKey(connection: StoredConnection): Buffer | undefined 
   return key?.length === 32 ? key : undefined;
 }
 
-export function loadCatalog(
+/** Names the key a list was read under, without keeping the key itself. */
+const catalogKeyId = (connection: StoredConnection) =>
+  createHash("sha256")
+    .update(connection.key ?? "")
+    .digest("base64url");
+
+/**
+ * The connection's saved list, when it was read under the connection's current key: once paired
+ * again, the provider has no new key yet, so what it listed under the old one is not shown as
+ * synced, even from a read that finishes after the pairing.
+ */
+export async function loadCatalog(
   deps: ProviderStoreDeps,
   userId: string,
-  connectionId: string,
+  connection: StoredConnection,
 ): Promise<StoredCatalog | undefined> {
-  return readParsed(deps, userId, catalogKind(connectionId), StoredCatalog);
+  const saved = await readParsed(deps, userId, catalogKind(connection.id), StoredCatalog);
+  return saved?.keyId === catalogKeyId(connection) ? saved : undefined;
 }
 
+/** Saves what the provider listed, answering under the key `connection` holds. */
 export async function saveCatalog(
   deps: ProviderStoreDeps,
   scope: { userId: string; spaceId: string },
-  connectionId: string,
+  connection: StoredConnection,
   items: ProviderCatalogItem[],
 ): Promise<StoredCatalog> {
   const now = new Date().toISOString();
-  const catalog = { syncedAt: now, triedAt: now, items };
-  await writeRow(deps, scope, catalogKind(connectionId), catalog);
+  const catalog = { keyId: catalogKeyId(connection), syncedAt: now, triedAt: now, items };
+  await writeRow(deps, scope, catalogKind(connection.id), catalog);
   return catalog;
 }
 
@@ -238,10 +253,11 @@ export async function saveCatalog(
 export async function saveCatalogFailure(
   deps: ProviderStoreDeps,
   scope: { userId: string; spaceId: string },
-  connectionId: string,
+  connection: StoredConnection,
 ): Promise<void> {
-  const saved = await loadCatalog(deps, scope.userId, connectionId);
-  await writeRow(deps, scope, catalogKind(connectionId), {
+  const saved = await loadCatalog(deps, scope.userId, connection);
+  await writeRow(deps, scope, catalogKind(connection.id), {
+    keyId: catalogKeyId(connection),
     syncedAt: saved?.syncedAt ?? null,
     triedAt: new Date().toISOString(),
     items: saved?.items ?? [],

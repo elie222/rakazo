@@ -111,7 +111,7 @@ async function readCatalog(
   started: number,
 ): Promise<StoredCatalog> {
   // Another process read it while this one waited for the lease.
-  const saved = await loadCatalog(deps, scope.userId, connection.id);
+  const saved = await loadCatalog(deps, scope.userId, connection);
   if (saved?.syncedAt && Date.parse(saved.syncedAt) >= started) return saved;
   const key = connectionKey(connection);
   if (!key) throw new CredentialProviderError("not_allowed");
@@ -124,12 +124,12 @@ async function readCatalog(
     items = parseProviderCatalog(opened);
   } catch (error) {
     // Saved for every process, so a provider that is down is not asked again on each read.
-    await bestEffort("save failed provider read", saveCatalogFailure(deps, scope, connection.id));
+    await bestEffort("save failed provider read", saveCatalogFailure(deps, scope, connection));
     throw new ProviderUnreachableError(
       error instanceof CredentialProviderError ? error.reason : "invalid",
     );
   }
-  const catalog = await saveCatalog(deps, scope, connection.id, items);
+  const catalog = await saveCatalog(deps, scope, connection, items);
   await vaultChanged(deps, scope.userId);
   return catalog;
 }
@@ -159,7 +159,7 @@ export async function refreshProviderLogins(
   const catalogs = new Map<string, StoredCatalog>();
   await Promise.all(
     connections.filter(mirrored(origins)).map(async (connection) => {
-      let catalog = await loadCatalog(deps, scope.userId, connection.id);
+      let catalog = await loadCatalog(deps, scope.userId, connection);
       // Asked again once the last try, answered or not, is old enough.
       const stale =
         !catalog || Date.now() - Date.parse(catalog.triedAt) >= PROVIDER_CATALOG_FRESH_MS;
@@ -206,7 +206,7 @@ async function loadMirrored(deps: ProviderSyncDeps, userId: string, origins: rea
   const connections = await listConnections(deps, userId);
   const catalogs = new Map<string, StoredCatalog>();
   for (const connection of connections.filter(mirrored(origins))) {
-    const catalog = await loadCatalog(deps, userId, connection.id);
+    const catalog = await loadCatalog(deps, userId, connection);
     if (catalog) catalogs.set(connection.id, catalog);
   }
   return { connections, catalogs };
