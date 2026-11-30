@@ -253,7 +253,7 @@ export function ModelRoleSettings({
   const organizationChoice = organizationOptions.find(
     (option) => organizationId && option.credentialId === organizationChoiceKey(organizationId),
   );
-  const primaryOptions = [...organizationOptions, ...options];
+  const primaryOptions = [...options, ...organizationOptions];
   const selectOrganization = useSave({
     save: (id: string | null, client) => client.models.organizationConnections.select({ id }),
     stale: [organizationQueries.available.key(), spaceQueries(userId, spaceId).me.key()],
@@ -679,10 +679,21 @@ export function ModelRoleSettings({
         ) : null}
       </ol>
       {panel}
-      {organizationQuery.error ? (
+      {organizationQuery.error || overridesQuery.error ? (
         <div role="alert" className="mt-2 text-body text-destructive">
-          {errorText(organizationQuery.error, t`Could not load organization models`)}
-          <Button variant="ghost" onClick={() => void organizationQuery.refetch()}>
+          {errorText(
+            organizationQuery.error ?? overridesQuery.error,
+            t`Could not load organization models`,
+          )}
+          <Button
+            variant="ghost"
+            onClick={() =>
+              void Promise.all([
+                organizationQuery.error && organizationQuery.refetch(),
+                overridesQuery.error && overridesQuery.refetch(),
+              ])
+            }
+          >
             <Trans>Retry</Trans>
           </Button>
         </div>

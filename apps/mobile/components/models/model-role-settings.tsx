@@ -315,16 +315,6 @@ export function ModelRoleSettings({
           ? organizationChoiceKey(organizationId)
           : (currentKey ?? (offerDefault ? "default" : "")),
       choices: [
-        ...(offerOrganization
-          ? organizationConnections.map((entry) => ({
-              key: organizationChoiceKey(entry.id),
-              label: withConnectionName(entry.label, t`Organization`),
-              modelLabel: entry.label,
-              providerLabel: t`Organization`,
-              provider: entry.provider,
-              modelId: entry.modelId,
-            }))
-          : []),
         ...(offerDefault
           ? [
               {
@@ -354,6 +344,16 @@ export function ModelRoleSettings({
             provider: option.provider,
             modelId: option.modelId,
           })),
+        ...(offerOrganization
+          ? organizationConnections.map((entry) => ({
+              key: organizationChoiceKey(entry.id),
+              label: withConnectionName(entry.label, t`Organization`),
+              modelLabel: entry.label,
+              providerLabel: t`Organization`,
+              provider: entry.provider,
+              modelId: entry.modelId,
+            }))
+          : []),
       ],
       connectChoices: narrowed
         ? undefined
@@ -560,12 +560,20 @@ export function ModelRoleSettings({
           onPress={() => pick("add")}
         />
       ) : null}
-      {organizationQuery.error ? (
+      {organizationQuery.error || overridesQuery.error ? (
         <SettingsRow
           key="organization-retry"
           title={t`Retry`}
-          detail={errorText(organizationQuery.error, t`Could not load organization models`)}
-          onPress={() => void organizationQuery.refetch()}
+          detail={errorText(
+            organizationQuery.error ?? overridesQuery.error,
+            t`Could not load organization models`,
+          )}
+          onPress={() =>
+            void Promise.all([
+              organizationQuery.error && organizationQuery.refetch(),
+              overridesQuery.error && overridesQuery.refetch(),
+            ])
+          }
         />
       ) : null}
       {selectOrganization.error && !state.error ? (
