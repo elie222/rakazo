@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type {
   AdapterContext,
   AdapterDescriptor,
@@ -49,6 +50,24 @@ export abstract class ImageComputerSandbox extends LinuxDesktopSandbox implement
       }),
       run: (computer, command, context) =>
         this.shell.run(computer, ["bash", "-c", command], context),
+      // The page browser reads its request on stdin, never in argv, so a saved login's fill
+      // never shows up in the pod's process list. Providers whose exec transport carries stdin
+      // and add `pageBrowser` themselves get the page tools.
+      runWithInput: async (computer, command, input, timeoutMs, context) => {
+        let stdout = "";
+        let code = 0;
+        for await (const event of this.execRaw(
+          computer,
+          ["bash", "-c", command],
+          context.signal,
+          timeoutMs,
+          Readable.from([input]),
+        )) {
+          if (event.type === "stdout") stdout += event.data.toString("utf8");
+          else if (event.type === "exit") code = event.code;
+        }
+        return { code, stdout };
+      },
       // Stock vnc.html reads localStorage, which throws in the opaque origin of the sandboxed
       // screen frame and leaves a black screen; the image's embed.html works there.
       screenUrl: async (computer, port, context) => {
