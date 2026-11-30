@@ -17,6 +17,21 @@ const zodEnglishLocaleOnly = {
 
 const localeTags = await emitDesktopLocaleCatalogs(path.join(root, "dist", "locales"));
 
+// A plain-HTTP tunnel host list must be a list of dot-prefixed host suffixes when set,
+// like RAKAZO_PASSKEY_RP_ID must be a domain (see src/main/auth/passkeys.ts).
+const plainHttpHostsRaw = process.env.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS ?? "";
+if (
+  plainHttpHostsRaw.trim() !== "" &&
+  !plainHttpHostsRaw
+    .split(",")
+    .map((entry) => entry.trim())
+    .some((entry) => entry.startsWith("."))
+) {
+  throw new Error(
+    "RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS entries must be dot-prefixed host suffixes, e.g. .example.com",
+  );
+}
+
 const result = await build({
   absWorkingDir: root,
   entryPoints: ["src/main/main.ts"],
@@ -38,6 +53,8 @@ const result = await build({
     "process.env.RAKAZO_DESKTOP_RELEASE": JSON.stringify(process.env.RAKAZO_DESKTOP_RELEASE ?? ""),
     // Self-hosted builds associated with their own passkey domain (see src/main/auth/passkeys.ts).
     "process.env.RAKAZO_PASSKEY_RP_ID": JSON.stringify(process.env.RAKAZO_PASSKEY_RP_ID ?? ""),
+    // Build-time plain-HTTP tunnel host suffixes (see network-host.ts in @rakazo/contracts).
+    "process.env.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS": JSON.stringify(plainHttpHostsRaw),
   },
 });
 

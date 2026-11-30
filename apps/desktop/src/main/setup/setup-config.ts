@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { DesktopSetup, DesktopStackProbeResponse } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
-import { isLoopbackHost, isPrivateNetworkHost } from "@rakazo/contracts/network-host";
+import {
+  isDesktopPlainHttpHost,
+  isLoopbackHost,
+  isPrivateNetworkHost,
+} from "@rakazo/contracts/network-host";
 import { t } from "../i18n.js";
 import { readPackagedServer } from "./packaged-server.js";
 
@@ -45,7 +49,14 @@ export function normalizeServerUrl(input: string): string | null {
   // Embedded credentials would be written to disk in cleartext.
   if (url.username !== "" || url.password !== "") return null;
   // Public login cookies and API traffic must never cross a cleartext connection.
-  if (url.protocol === "http:" && !isPrivateNetworkHost(url.hostname)) return null;
+  // A build-time listed tunnel host may take explicit cleartext HTTP.
+  if (
+    url.protocol === "http:" &&
+    !isPrivateNetworkHost(url.hostname) &&
+    !isDesktopPlainHttpHost(url.hostname)
+  ) {
+    return null;
+  }
 
   // Rakazo serves its renderer, RPC, and auth routes from one origin. Keeping a
   // user-supplied path would make the setup probe and the loaded app disagree.
@@ -89,10 +100,19 @@ export function parseSetupInput(value: unknown): DesktopSetup | null {
 
   const normalized = normalizeServerUrl(serverUrl);
   if (normalized === null) return null;
-  if (mode === "new" && !isLoopbackHost(new URL(normalized).hostname)) return null;
+  const url = new URL(normalized);
+  if (mode === "new" && !isLoopbackHost(url.hostname)) return null;
   if (headers === undefined) return { mode, serverUrl: normalized };
   const parsed = parseServerHeaders(headers);
   if (parsed === null || (mode === "new" && Object.keys(parsed).length > 0)) return null;
+  // Custom headers are proxy credentials: never send them over a cleartext tunnel host.
+  if (
+    Object.keys(parsed).length > 0 &&
+    url.protocol === "http:" &&
+    isDesktopPlainHttpHost(url.hostname)
+  ) {
+    return null;
+  }
   return Object.keys(parsed).length > 0
     ? { mode, serverUrl: normalized, headers: parsed }
     : { mode, serverUrl: normalized };

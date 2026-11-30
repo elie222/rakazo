@@ -331,3 +331,23 @@ export function isDevPlainHttpHost(
     isLoopbackHost(host) || devPlainHttpHostSuffixes(env).some((suffix) => host.endsWith(suffix))
   );
 }
+
+/**
+ * Host suffixes a desktop build may reach over plain HTTP, from `RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS`
+ * (comma-separated host suffixes such as `.example-tunnel.net`). Desktop builds inline the list
+ * at build time (esbuild `define`), so a packaged app is fixed to those hosts. Unset, it is empty
+ * and public hosts still require HTTPS.
+ */
+export function desktopPlainHttpHostSuffixes(env?: NodeJS.ProcessEnv): readonly string[] {
+  const raw = env?.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS ?? process.env.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS;
+  return (raw ?? "")
+    .split(",")
+    .map((entry: string) => entry.trim().toLowerCase())
+    .filter((entry: string) => entry.startsWith("."));
+}
+
+/** Whether a hostname is a build-time desktop plain-HTTP host (a listed tunnel suffix). */
+export function isDesktopPlainHttpHost(hostname: string, env?: NodeJS.ProcessEnv): boolean {
+  const host = canonical(hostname);
+  return desktopPlainHttpHostSuffixes(env).some((suffix) => host.endsWith(suffix));
+}
