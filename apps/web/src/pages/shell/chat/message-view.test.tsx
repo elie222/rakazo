@@ -16,6 +16,7 @@ const skills = vi.hoisted(() => ({
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
 vi.mock("@lingui/core/macro", () => ({
+  t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
   plural: (count: number, forms: { one: string; other: string }) =>
     (count === 1 ? forms.one : forms.other).replace("#", String(count)),
 }));
@@ -133,6 +134,43 @@ it("keeps a received peer marker off the user's side while user replies align to
 
   renderView("user", [{ kind: "text", text: "Thanks." }]);
   expect(container.querySelector(".items-end")?.textContent).toContain("Thanks.");
+});
+
+it("answers another bot's approval card from its notice", async () => {
+  const onAnswerPeerApproval = vi.fn(async () => undefined);
+  const approval = {
+    botId: "scout",
+    runId: "run-scout",
+    messageId: "card",
+    title: "Run npm test",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+    status: "pending" as const,
+  };
+  renderView(
+    "user",
+    [
+      {
+        kind: "bot_message_received",
+        fromBotId: "scout",
+        fromBotName: "Scout",
+        text: "Paused until the user responds in my chat: approve shell",
+        approval,
+      },
+    ],
+    { onAnswerPeerApproval },
+  );
+  expect(container.querySelector('[data-testid="peer-receipt-chip"]')?.textContent).toBe(
+    "Scout needs your approval",
+  );
+  expect(container.textContent).toContain("Run npm test");
+  const allow = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Allow once",
+  );
+  await act(async () => allow!.click());
+  expect(onAnswerPeerApproval).toHaveBeenCalledWith(approval, "allow");
 });
 
 it("names a new bot inline in the reply, in its color", () => {

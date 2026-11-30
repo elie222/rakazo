@@ -1,4 +1,4 @@
-import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
+import type { BotMessageIntent, MessageBlock, PeerApprovalNotice } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
@@ -194,6 +194,8 @@ export async function messageBot(
     deliveryKey?: string;
     /** Attachments filed under the recipient's chat, shown there and copied to its computer. */
     files?: Array<Extract<MessageBlock, { kind: "image" | "file" }>>;
+    /** The approval card the sender waits on, answerable from the recipient's chat. */
+    approval?: PeerApprovalNotice;
   },
   /** An automatic return to the requester, with the sender's expected run status. */
   options?: { returnFrom?: "running" | "ended" | "waiting"; forceUnread?: boolean },
@@ -352,6 +354,7 @@ export async function messageBot(
           hop,
           intent,
           returnToMessageId: outbound.id,
+          ...(input.approval ? { approval: input.approval } : {}),
         };
         // An interim update's link must not mask the original request the result answers.
         const repliesToRequest =
@@ -664,12 +667,13 @@ export async function reportBotMessageWait(
   sender: { id: string; name: string },
   ask: string,
   waitId: string,
+  approval?: PeerApprovalNotice,
 ) {
   if (run.trigger !== "bot_message") return;
   // The delivery key makes a repeat a replay, so any failure is worth another try.
   await bestEffort(
     "bot message wait notice",
-    retry(() => sendWaitNotice(deps, run, sender, ask, waitId), {
+    retry(() => sendWaitNotice(deps, run, sender, ask, waitId, approval), {
       attempts: 3,
       retryable: () => true,
     }),
@@ -682,6 +686,7 @@ async function sendWaitNotice(
   sender: { id: string; name: string },
   ask: string,
   waitId: string,
+  approval?: PeerApprovalNotice,
 ) {
   const requesterId = await requesterBotId(deps.prisma, run);
   if (!requesterId) return;
@@ -694,6 +699,7 @@ async function sendWaitNotice(
       message: clampBotMessage(botMessageWaitingText(ask)),
       intent: "status",
       deliveryKey: `waiting:${waitId}`,
+      ...(approval ? { approval } : {}),
     },
     { returnFrom: "waiting", forceUnread: true },
   );

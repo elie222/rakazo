@@ -29,6 +29,7 @@ import {
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
+import { bestEffort } from "@rakazo/logging";
 import { recordSecurityEvent } from "../account/security-events.js";
 import {
   currentBatchStandingApproval,
@@ -57,6 +58,7 @@ import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
+import { settlePeerApprovalNotices } from "./peer-approval-notices.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -654,6 +656,18 @@ export async function answerRunInput(
   }
   await notifyRealtime(realtime, committed.threadId, committed.seq);
   await publishSpaceChange(realtime, input.spaceId, "runs");
+  if (committed.approval) {
+    // The answer is saved; a notice left open only offers buttons that no longer apply.
+    await bestEffort(
+      "settle peer approval notices",
+      settlePeerApprovalNotices(prisma, realtime, {
+        spaceId: input.spaceId,
+        cardMessageId: input.messageId,
+        answer: committed.approval.decision,
+        expired: Boolean(input.expired),
+      }),
+    );
+  }
   return true;
 }
 
