@@ -199,8 +199,19 @@ component App
   state noticed = 0
   action afterOrganized
     if match organized { case some(r) => r.error, case none => "" } != ""
-      notice = "Could not save"
-      noticed = noticed + 1
+      refused()
+  action refused
+    notice = "Could not save"
+    noticed = noticed + 1
+  // An archived chat stops being the one a window shows or reopens only once the server agrees.
+  mutation archived as shape Reply queue refreshes inbox then afterArchive
+  state archiving = ""
+  action afterArchive
+    if match archived { case some(r) => r.error, case none => "" } != ""
+      refused()
+    else if picked == archiving
+      picked = ""
+      send kept = keepChat(inbox.spaceId, "")
   task hideNotice when notice != "" key=noticed
     after(4000, clearNotice)
   action clearNotice
@@ -218,7 +229,8 @@ component App
   action moveChosen(kind: string, id: string, sectionId: string)
     send organized = moveChat(inbox.spaceId, kind, id, sectionId)
   action archiveChosen(kind: string, id: string)
-    send organized = archiveChat(inbox.spaceId, kind, id)
+    archiving = id
+    send archived = archiveChat(inbox.spaceId, kind, id)
   // A snoozed chat returns to the list when its time comes.
   task wakeSnoozed when inbox.nextWake > 0 key=inbox.nextWake
     every(30000, checkWake)

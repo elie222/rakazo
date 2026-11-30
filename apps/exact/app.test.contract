@@ -1282,6 +1282,23 @@ test "a refused change to a chat leaves the list as the server has it"
   clock +4000
   expect tree missing "notice"
 
+test "an archived open chat is not reopened" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/archive" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-archive"
+  clock data
+  expect state picked == ""
+  reload
+  clock data
+  expect tree has "no-chat"
+
 test "a refused archive keeps the open chat open" on web, macos
   answer fetch "https://rakazo.test/rpc/bots/archive" with 403 {"json": {"message": "Not allowed"}}
   type "server" "rakazo.test"
