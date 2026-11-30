@@ -8,6 +8,7 @@ export const KEPT = {
   server: "session.server",
   profile: "session.profile",
   space: "session.space",
+  chats: "session.chats",
 } as const;
 
 const DEFAULT_SERVER: string = import.meta.env.RAKAZO_API_URL ?? "http://127.0.0.1:3100";

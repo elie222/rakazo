@@ -1255,6 +1255,20 @@ test "a kept session shows its saved chats before the server answers" on macos
   expect tree missing "chat-b9"
   expect tree missing "sign-in"
 
+test "a window opens the chat it showed last time" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "no-chat"
+  tap "chat-b2"
+  clock data
+  reload
+  clock data
+  expect tree missing "no-chat"
+  expect state picked == "b2"
+
 test "a kept session the server refuses returns to the sign-in form"
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -1325,6 +1339,41 @@ test "a refused change to a chat leaves the list as the server has it"
   tap "organize-pin"
   clock data
   expect tree missing "pinned"
+  expect text "notice" == "Could not save"
+  clock +4000
+  expect tree missing "notice"
+
+test "an archived open chat is not reopened" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/archive" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-archive"
+  clock data
+  expect state picked == ""
+  reload
+  clock data
+  expect tree has "no-chat"
+
+test "a refused archive keeps the open chat open" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/archive" with 403 {"json": {"message": "Not allowed"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-archive"
+  clock data
+  expect tree has "chat-b1"
+  expect tree missing "no-chat"
 
 test "marking a snoozed chat read keeps it snoozed"
   answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "sectionId": null, "snoozedUntil": "2099-01-02T09:00:00.000Z", "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}

@@ -66,7 +66,7 @@ function placement(
   };
 }
 
-/** A Space's chats, the most recently active first. */
+/** A Space's chats in the server's order, as the other clients list them: its bots, then its groups. */
 function chats(space: Space, now: number): Chat[] {
   const bots = space.bots
     .filter((bot) => !bot.parentBotId)
@@ -108,7 +108,22 @@ function chats(space: Space, now: number): Chat[] {
     };
     return chat;
   });
-  return [...bots, ...groups].sort((a, b) => b.at - a.at);
+  return [...bots, ...groups];
+}
+
+/** The chat last open in each Space, kept for the next launch. */
+function keptChats(store: Store): Record<string, string> {
+  try {
+    const kept: unknown = JSON.parse(store.get(KEPT.chats) ?? "{}");
+    if (!kept || typeof kept !== "object" || Array.isArray(kept)) return {};
+    return Object.fromEntries(
+      Object.entries(kept).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
 }
 
 async function readNavigation(store: Store): Promise<SpaceNavigation> {
@@ -127,7 +142,7 @@ async function readNavigation(store: Store): Promise<SpaceNavigation> {
   }
 }
 
-export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace"> = {
+export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace" | "keepChat"> = {
   inbox: async ([signedIn], store) => {
     if (!signedIn)
       return {
@@ -138,11 +153,13 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         sections: [],
         groups: [],
         nextWake: 0,
+        lastChat: "",
       };
     const navigation = await readNavigation(store);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
     const sections = (current?.botSections ?? []).map(({ id, name }) => ({ id, name }));
+    const kept = keptChats(store)[navigation.current.id] ?? "";
     return {
       spaceId: navigation.current.id,
       spaceName: navigation.current.name,
@@ -153,6 +170,7 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
       chats: listed,
       sections,
       ...chatGroups(listed, sections),
+      lastChat: listed.some((chat) => chat.id === kept) ? kept : "",
     };
   },
 
@@ -183,6 +201,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
       value: () => ({ ...signals, ended, status }),
     });
   },
+
+  keepChat: ([spaceId, chatId], store) =>
+    reply(async () => {
+      if (spaceId)
+        store.set(KEPT.chats, JSON.stringify({ ...keptChats(store), [spaceId]: chatId }));
+    }),
 
   chooseSpace: ([spaceId], store) =>
     reply(async () => {

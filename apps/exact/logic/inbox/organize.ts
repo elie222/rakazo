@@ -15,7 +15,7 @@ function snoozed(chat: Chat): boolean {
 
 /**
  * The list as the web's sidebar groups one Space: pinned chats as tiles, then each section and the
- * chats in none, and the snoozed chats last, soonest to wake first. Sections stay listed when empty
+ * chats in none, and the snoozed chats last. Sections stay listed when empty
  * so a chat can still be moved into them.
  */
 export function chatGroups(
@@ -40,10 +40,10 @@ export function chatGroups(
     tiles: group.key === "pinned",
     chats: group.bots.map((entry) => entry.chat),
   }));
-  const asleep = chats.filter(snoozed).sort((a, b) => a.wake - b.wake);
+  const asleep = chats.filter(snoozed);
   if (asleep.length > 0)
     groups.push({ key: "snoozed", title: "Snoozed", tiles: false, chats: asleep });
-  return { groups, nextWake: asleep[0]?.wake ?? 0 };
+  return { groups, nextWake: asleep.length > 0 ? Math.min(...asleep.map((chat) => chat.wake)) : 0 };
 }
 
 function presetWake(preset: string, now: number): number {
