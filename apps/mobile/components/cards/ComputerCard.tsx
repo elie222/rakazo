@@ -52,6 +52,7 @@ export function ComputerCard({
   block,
   botId,
   runId,
+  canRelease = true,
   onOpen,
   accessibilityActions,
   onAccessibilityAction,
@@ -59,6 +60,8 @@ export function ComputerCard({
   block: ComputerBlock;
   botId?: string;
   runId?: string;
+  /** False when the run asked another member: only they can answer Skip or I'm done. */
+  canRelease?: boolean;
   onOpen?: () => void;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
@@ -161,7 +164,7 @@ export function ComputerCard({
           ) : null}
           {canAct && onOpen ? (
             <View style={styles.actions}>
-              {pending && botId && runId ? (
+              {pending && botId && runId && canRelease ? (
                 <>
                   <NativeActionButton
                     label={t`Skip`}

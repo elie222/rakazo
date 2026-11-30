@@ -64,6 +64,34 @@ export function dismissableAskMessageIds(
   return dismissable;
 }
 
+/**
+ * Computer requests whose waiting run asked another member. Only the person asked can answer
+ * Skip or I'm done; everyone else in the Space can still watch, open, and take the computer.
+ */
+export function computerRequestsWaitingOnOthers(
+  snapshot: AskSnapshot | null,
+  userId?: string,
+): Set<string> {
+  const others = new Set<string>();
+  if (!snapshot || !userId) return others;
+  const runs = snapshot.activeRuns ?? (snapshot.run ? [snapshot.run] : []);
+  const otherRunIds = new Set(
+    runs
+      .filter((run) => run.status === "waiting_takeover" && run.userId && run.userId !== userId)
+      .map((run) => run.id),
+  );
+  for (const message of snapshot.messages) {
+    if (
+      message.runId &&
+      otherRunIds.has(message.runId) &&
+      message.blocks.some((block) => block.kind === "computer")
+    ) {
+      others.add(message.id);
+    }
+  }
+  return others;
+}
+
 export function selectedAskActionLabel(
   answer: string,
   actions?: readonly { id: string; label: string }[],

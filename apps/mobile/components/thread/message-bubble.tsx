@@ -232,6 +232,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   canAnswer,
   separateAnswers,
   canDismiss,
+  canReleaseComputer = true,
   onAnswer,
   onOpenComputer,
   onChoiceDismissed,
@@ -259,6 +260,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
+  /** False when this message's computer request waits on another member. */
+  canReleaseComputer?: boolean;
   onAnswer: (
     message: MobileMessage,
     answer: string,
@@ -808,6 +811,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           block={block}
           botId={computerBotId}
           runId={message.runId}
+          canRelease={canReleaseComputer}
           onOpen={
             computerBotId ? () => onOpenComputer(computerBotId, speaker ?? t`Bot`) : undefined
           }

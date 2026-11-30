@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ThreadItem } from "@rakazo/core";
 import {
   answerableAskMessageIds,
+  computerRequestsWaitingOnOthers,
   continuedSenderMessageIds,
   dismissableAskMessageIds,
   groupVoiceChats,
@@ -163,6 +164,15 @@ export function useThreadRows({
     prevDismissableAskIds.current = next;
     return next;
   }, [snap, userId]);
+  const prevComputerRequestIds = useRef<ReadonlySet<string>>(new Set());
+  const computerRequestsForOthers = useMemo(() => {
+    const next = retainSet(
+      prevComputerRequestIds.current,
+      computerRequestsWaitingOnOthers(snap, userId),
+    );
+    prevComputerRequestIds.current = next;
+    return next;
+  }, [snap, userId]);
   const prevSeparatorIds = useRef<ReadonlySet<string>>(new Set());
   const separatorIds = useMemo(() => {
     const next = retainSet(prevSeparatorIds.current, timeSeparatorIds(visibleMessages));
@@ -253,6 +263,7 @@ export function useThreadRows({
           onCall={onCall}
           canAnswer={!readOnly && answerableAskIds.has(message.id)}
           canDismiss={dismissableAskIds.has(message.id)}
+          canReleaseComputer={!computerRequestsForOthers.has(message.id)}
           highlighted={highlightedMessageId === message.id}
           separator={separatorIds.has(message.id)}
           headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
@@ -310,6 +321,7 @@ export function useThreadRows({
       onCall,
       answerableAskIds,
       dismissableAskIds,
+      computerRequestsForOthers,
       highlightedMessageId,
       selectedIds,
       separatorIds,

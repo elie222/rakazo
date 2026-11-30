@@ -2,6 +2,7 @@ import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   answerableAskMessageIds,
+  computerRequestsWaitingOnOthers,
   dismissableAskMessageIds,
   foldPeerReplies,
   isActive,
@@ -48,6 +49,10 @@ export function useTranscriptView({
   );
   const dismissableAskIds = useMemo(
     () => dismissableAskMessageIds(activeSnapshot, meId),
+    [activeSnapshot, meId],
+  );
+  const computerRequestsForOthers = useMemo(
+    () => computerRequestsWaitingOnOthers(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
   const transcript = useMemo(
@@ -109,6 +114,7 @@ export function useTranscriptView({
       olderCursor: activeSnapshot?.olderCursor ?? null,
       answerableAskIds,
       dismissableAskIds,
+      computerRequestsForOthers,
       running: workingRuns.length > 0,
       workingBots,
       workingRoutine: workingRoutineName(workingRuns),
