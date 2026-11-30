@@ -54,6 +54,8 @@ const NOT_PASSED: Record<string, string> = {
   INVOCATION_ID: "restart-supervisor detection for systemd hosts; Compose restarts containers",
   RAKAZO_ALLOW_DEV_SECRETS: "development-only escape hatch for placeholder secrets",
   RAKAZO_DEV_PLAIN_HTTP_HOSTS: "ignored outside NODE_ENV=development",
+  RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS:
+    "a desktop build-time setting; esbuild inlines it into the app bundle",
   RAKAZO_CLAUDE_CODE_SETUP_TOKEN:
     "the Claude Code CLI runs only from a source checkout; the images do not include it",
   EMAIL_EMULATOR: "ignored when NODE_ENV=production",

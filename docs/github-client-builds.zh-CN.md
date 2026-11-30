@@ -63,6 +63,8 @@ macOS 测试包不含上游发布流程的服务器下载描述文件。本地�
 
 桌面测试包也读取此地址，首次启动直接连接自己的服务器；之后保留用户已保存的服务器选择。桌面打包必须配置该值，避免首次启动意外连接上游服务。登录选项及页面 Logo 由所连接的服务器提供；只显示 SSO 登录需要服务器设置 `AUTH_PASSWORD_ENABLED=false` 并配置 OIDC，见[账号配置](self-host-accounts.md#openid-connect-sso)。
 
+桌面构建还支持构建期声明明文 HTTP 隧道域名：设置 `RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS`（逗号分隔，每个条目必须以点开头，按主机名结尾匹配，例如 `RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS=.example.com`），打包出的桌面端即可接受 `http://` + 命中后缀的服务器地址。未设置时该列表为空，公网地址仍强制 HTTPS。命中列表的主机也可配对「此电脑」：桌面端经明文 WebSocket 连接它，令牌、命令和输出在链路上不加密，只有本机点过 Allow 后才会执行命令。
+
 该地址会进入客户端，并不是秘密。只填普通服务器地址，不得带密码、Token 或私人链接；不要把真实部署配置提交到 Git。
 
 移动端在一次性 CI checkout 中转换配置：清除上游 Expo 项目归属与推送项目关联，关闭 OTA，修改测试包名及分享 App Group，使用运行编号作为构建号。仓库中的上游 `app.json`、`app.config.ts` 和 `eas.json` 不改动。远程推送暂不启用，本地通知不受此配置限制。

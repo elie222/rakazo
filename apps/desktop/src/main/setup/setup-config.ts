@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { DesktopSetup, DesktopStackProbeResponse } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
-import { isLoopbackHost, normalizeServerUrl } from "@rakazo/contracts/network-host";
+import {
+  isDesktopPlainHttpHost,
+  isLoopbackHost,
+  normalizeServerUrl,
+} from "@rakazo/contracts/network-host";
 import { t } from "../i18n.js";
 import { readPackagedServer } from "./packaged-server.js";
 
@@ -72,6 +76,18 @@ export function maySendDesktopStackToken(serverUrl: string): boolean {
   }
 }
 
+/**
+ * Custom headers are proxy credentials: they must never reach a cleartext tunnel
+ * host from the build-time list. Save and probe paths share this one rule.
+ */
+export function refusePlainHttpHeaders(url: URL, headers: Record<string, string>): boolean {
+  return (
+    Object.keys(headers).length > 0 &&
+    url.protocol === "http:" &&
+    isDesktopPlainHttpHost(url.hostname)
+  );
+}
+
 /** Validates an untrusted value (saved file or IPC payload) into a usable setup. */
 export function parseSetupInput(value: unknown): DesktopSetup | null {
   if (typeof value !== "object" || value === null) return null;
@@ -82,10 +98,12 @@ export function parseSetupInput(value: unknown): DesktopSetup | null {
 
   const normalized = normalizeServerUrl(serverUrl);
   if (normalized === null) return null;
-  if (mode === "new" && !isLoopbackHost(new URL(normalized).hostname)) return null;
+  const url = new URL(normalized);
+  if (mode === "new" && !isLoopbackHost(url.hostname)) return null;
   if (headers === undefined) return { mode, serverUrl: normalized };
   const parsed = parseServerHeaders(headers);
   if (parsed === null || (mode === "new" && Object.keys(parsed).length > 0)) return null;
+  if (refusePlainHttpHeaders(url, parsed)) return null;
   return Object.keys(parsed).length > 0
     ? { mode, serverUrl: normalized, headers: parsed }
     : { mode, serverUrl: normalized };

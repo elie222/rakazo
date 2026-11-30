@@ -131,6 +131,45 @@ it("checks the selected stack before saving a local connection", async () => {
   }
 });
 
+describe("desktop.setup.test", () => {
+  const tunnel = "http://app.example-tunnel.net:8080";
+  const headers = { "CF-Access-Client-Id": "id.access", "CF-Access-Client-Secret": "secret" };
+
+  it("refuses to probe a listed plain-HTTP host with credentials", async () => {
+    vi.stubEnv("RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS", ".example-tunnel.net");
+    try {
+      const result = await mocks.invoke.get("desktop.setup.test")?.(page.event, tunnel, headers);
+      expect(result).toMatchObject({ ok: false });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("probes a listed plain-HTTP host with empty headers", async () => {
+    vi.stubEnv("RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS", ".example-tunnel.net");
+    const probeServer = vi.fn().mockResolvedValue({ ok: true });
+    registerSetupIpc({
+      userDataDir: "unused",
+      appOpener: { busy: () => false, open: () => Promise.resolve(true) },
+      probeServer,
+      configureHeaderSession: vi.fn(),
+      syncHostComputerAccess: vi.fn(),
+      commitPendingAppSwitch: vi.fn(),
+      abandonPendingAppSwitch: vi.fn(),
+      recoverFromCrashedSave,
+      stopStackLeftBehind: vi.fn(),
+      settleLocalStack,
+    } as unknown as Parameters<typeof registerSetupIpc>[0]);
+    try {
+      const result = await mocks.invoke.get("desktop.setup.test")?.(page.event, tunnel, {});
+      expect(result).toEqual({ ok: true });
+      expect(probeServer).toHaveBeenCalledExactlyOnceWith(tunnel, undefined, {});
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("showSetupWindow", () => {
   it("reloads the open setup page to show a launch failure", () => {
     showSetupWindow("Could not reach the server.");

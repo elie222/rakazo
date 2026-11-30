@@ -359,10 +359,60 @@ export function normalizeServerUrl(input: string): string | null {
   if (url.hostname === "") return null;
   // Embedded credentials would be written to disk in cleartext.
   if (url.username !== "" || url.password !== "") return null;
-  // Public login cookies and API traffic must never cross a cleartext connection.
-  if (url.protocol === "http:" && !isPrivateNetworkHost(url.hostname)) return null;
+  // Public login cookies and API traffic must never cross a cleartext connection,
+  // except to a host a desktop build listed at build time.
+  if (
+    url.protocol === "http:" &&
+    !isPrivateNetworkHost(url.hostname) &&
+    !isDesktopPlainHttpHost(url.hostname)
+  ) {
+    return null;
+  }
 
   // Rakazo serves its renderer, RPC, and auth routes from one origin. Keeping a
   // user-supplied path would make the setup probe and the loaded app disagree.
   return url.origin;
+}
+
+/**
+ * Host suffixes a desktop build may reach over plain HTTP, from `RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS`
+ * (comma-separated host suffixes such as `.example-tunnel.net`). Desktop builds inline the list
+ * at build time (esbuild `define`), so a packaged app is fixed to those hosts. Unset, it is empty
+ * and public hosts still require HTTPS.
+ */
+export function desktopPlainHttpHostSuffixes(env?: NodeJS.ProcessEnv): readonly string[] {
+  const raw = env?.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS ?? process.env.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS;
+  return (
+    (raw ?? "")
+      .split(",")
+      .map((entry: string) => entry.trim().toLowerCase())
+      // A lone "." would match any host typed with a trailing dot, so it whitelists nothing.
+      .filter((entry: string) => entry.startsWith(".") && entry.length > 1)
+  );
+}
+
+/** Whether a hostname is a build-time desktop plain-HTTP host (a listed tunnel suffix). */
+export function isDesktopPlainHttpHost(hostname: string, env?: NodeJS.ProcessEnv): boolean {
+  const host = canonical(hostname);
+  return desktopPlainHttpHostSuffixes(env).some((suffix) => host.endsWith(suffix));
+}
+
+/**
+ * The origin a desktop build pairs and connects over: secure origins, plus a build-time
+ * plain-HTTP tunnel host. Native permissions and credentials still require `secureHttpOrigin`.
+ */
+export function desktopDeviceOrigin(
+  value: string | undefined,
+  env?: NodeJS.ProcessEnv,
+): string | null {
+  const secure = secureHttpOrigin(value);
+  if (secure !== null) return secure;
+  try {
+    const url = new URL(value ?? "");
+    return url.protocol === "http:" && isDesktopPlainHttpHost(url.hostname, env)
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
 }

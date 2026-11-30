@@ -36,6 +36,7 @@ beforeEach(async () => {
   userData = await mkdtemp(path.join(tmpdir(), "rakazo-device-"));
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   await rm(userData, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -178,6 +179,20 @@ describe("remote computer access", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
     expect(clients).toHaveLength(0);
+  });
+
+  it("pairs over plain HTTP with a build-time listed tunnel host", async () => {
+    vi.stubEnv("RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS", ".example-tunnel.net");
+    const confirm = vi.fn(async () => true);
+    const { access, requests, clients } = setup({ confirm });
+    const remote = "http://app.example-tunnel.net:3100";
+    await access.select(remote);
+    await access.pair();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url).toBe(`${remote}/api/devices/pair`);
+    expect(clients).toMatchObject([{ origin: remote, token: "device-token", closed: false }]);
+    expect(access.state(remote)).toEqual({ deviceId: "device-1", allowed: false });
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("pairs with the window session on its own and connects without granting anything", async () => {

@@ -14,8 +14,10 @@ import { markOnce, windowIcon } from "../windows/app-window.js";
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
   managedLocalOpenUrl,
+  normalizeServerUrl,
   parseSetupInput,
   RAKAZO_CLOUD_URL,
+  refusePlainHttpHeaders,
   resolvePackagedStartupTarget,
 } from "./setup-config.js";
 import { writeSetup } from "./setup-store.js";
@@ -215,6 +217,17 @@ export function registerSetupIpc({
     if (typeof url !== "string") return { ok: false, error: t("Enter a server address.") };
     const parsedHeaders = parseServerHeaders(headers ?? {});
     if (parsedHeaders === null) return { ok: false, error: t("Invalid custom headers") };
+    // The probe must honor the same rule the save applies: no proxy credentials
+    // over a cleartext tunnel host. Its answer matches the save error for it.
+    const normalized = normalizeServerUrl(url);
+    if (normalized !== null && refusePlainHttpHeaders(new URL(normalized), parsedHeaders)) {
+      return {
+        ok: false,
+        error: t(
+          "Enter a valid server address. Public servers require HTTPS; a new local instance must use localhost.",
+        ),
+      };
+    }
     return probeServer(url, undefined, parsedHeaders);
   });
 

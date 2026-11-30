@@ -306,6 +306,22 @@ it("stays hidden in a browser on plain HTTP", async () => {
   expect(host.innerHTML).toBe("");
 });
 
+it("offers the switch on a build-time listed plain-HTTP tunnel host", async () => {
+  vi.stubEnv("RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS", ".example-tunnel.net");
+  pointDocumentAt("http://app.example-tunnel.net:5173/");
+  vi.mocked(listUserDevices).mockResolvedValue([]);
+  const state = { deviceId: null, name: "Laptop", allowed: false };
+  const device = {
+    state: vi.fn(async () => state),
+    setAllowed: vi.fn(async () => state),
+  };
+  desktopWith(device);
+  await renderSettings();
+  expect(host.querySelector('[data-testid="computer-devices"]')).not.toBeNull();
+  expect(host.textContent).not.toContain("Plain HTTP does not pair");
+  expect(host.querySelector('[data-testid="this-computer-toggle"]')).not.toBeNull();
+});
+
 it("marks only the server-selected connected computer as bound", async () => {
   vi.mocked(listUserDevices).mockResolvedValue([
     { ...laptop, bound: false },
