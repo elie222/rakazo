@@ -28,6 +28,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
+import type { OptionState } from "./OptionRow";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 import { SecretAskCard } from "./SecretAskCard";
@@ -189,6 +190,18 @@ function PromptAskCard({
     !approvalActions && !block.instructionUpdate && Boolean(askActions?.length);
   const chosenOption =
     answered && displayedAnswer ? resolveAskChoice(displayedAnswer, askActions) : undefined;
+  // A question closed without a choice (answered in the chat, expired, no longer answerable) keeps
+  // every option, dimmed; a chosen one keeps only that option.
+  const optionState: OptionState = answered
+    ? chosenOption
+      ? "answered"
+      : "dismissed"
+    : canAnswer
+      ? "open"
+      : "dismissed";
+  const shownOptions = askActions?.flatMap((action, index) =>
+    optionState === "answered" && chosenOption?.id !== action.id ? [] : [{ action, index }],
+  );
   // Typed replies already have their own message; the question must not repeat them.
   const typedAnswer =
     answered &&
@@ -282,13 +295,14 @@ function PromptAskCard({
       className={cn(
         "w-full min-w-0 px-5 py-4",
         routineUpdate ? "max-w-md" : "max-w-xl",
-        answeredQuestion && "opacity-50 [&_button:disabled]:opacity-100",
+        answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
     >
       <div
         className={cn(
           "text-body-lg leading-[1.5] text-foreground",
           routineUpdate && "font-semibold",
+          optionQuestion && optionState !== "open" && "text-foreground/55",
         )}
       >
         {block.instructionUpdate ? (
@@ -335,12 +349,12 @@ function PromptAskCard({
           </Button>
         </form>
       ) : optionQuestion ? (
-        // Options stay in place once answered: the chosen one is marked, the rest dim.
         <div className="mt-2.5 space-y-0.5">
-          {askActions?.map((action, index) => (
+          {shownOptions?.map(({ action, index }) => (
             <OptionRow
               key={action.id}
               letter={askOptionLetter(index)}
+              state={optionState}
               // Only an answered card says which option was chosen; before that they are plain actions.
               selected={answered ? chosenOption?.id === action.id : undefined}
               disabled={answered || !canAnswer || submitting}
@@ -357,10 +371,17 @@ function PromptAskCard({
               ) : (
                 action.label
               )}
+              {optionState === "answered" ? (
+                <span className="sr-only">
+                  <Trans>Your answer</Trans>
+                </span>
+              ) : null}
             </OptionRow>
           ))}
-          {answered ? (
-            <span className="sr-only">{block.expired ? t`Expired` : t`Answered`}</span>
+          {optionState === "dismissed" ? (
+            <span className="sr-only">
+              {block.expired ? t`Expired` : answered ? t`Answered` : t`Dismissed`}
+            </span>
           ) : null}
         </div>
       ) : typedAnswer ? (

@@ -748,7 +748,7 @@ it("keeps pending approvals primary without adding a selection state", async () 
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
 });
 
-it("only marks question options selected after an answer exists", async () => {
+it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {
   const actions = [
     { id: "first", label: "First" },
     { id: "second", label: "Second" },
@@ -768,6 +768,6 @@ it("only marks question options selected after an answer exists", async () => {
       [...container.querySelectorAll("button")].map((button) =>
         button.getAttribute("data-selected"),
       ),
-    ).toEqual(selectedAnswer ? ["true", "false"] : [null, null]);
+    ).toEqual(selectedAnswer ? ["true"] : [null, null]);
   }
 });

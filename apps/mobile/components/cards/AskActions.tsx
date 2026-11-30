@@ -1,7 +1,7 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
-import { resolveAskChoice } from "@rakazo/core";
+import { askOptionLetter, resolveAskChoice } from "@rakazo/core";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
@@ -40,6 +40,14 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   optionLabel: { ...typeScale.body, flex: 1 },
+  optionLetter: {
+    alignItems: "center",
+    borderRadius: 7,
+    height: 24,
+    justifyContent: "center",
+    width: 24,
+  },
+  optionLetterText: { fontSize: 13, fontWeight: "500" },
 });
 
 export function AskActions({
@@ -166,9 +174,11 @@ export function AskActions({
               />
             );
           // A question's options read as a list of answers, not a stack of call-to-action pills.
-          const chosen =
-            selectedAnswer !== undefined &&
-            resolveAskChoice(selectedAnswer, actions)?.id === action.id;
+          const chosenOption =
+            selectedAnswer !== undefined ? resolveAskChoice(selectedAnswer, actions) : undefined;
+          const chosen = chosenOption?.id === action.id;
+          // An answered question keeps only the chosen option; one closed without a choice keeps all, dimmed.
+          if (chosenOption && !chosen) return null;
           const inactive = disabled || submitting;
           return (
             <Pressable
@@ -187,11 +197,28 @@ export function AskActions({
               style={({ pressed }) => [
                 styles.option,
                 {
-                  backgroundColor: pressed || chosen ? native.fillPressed : native.page,
+                  backgroundColor: pressed ? native.fillPressed : native.page,
                   opacity: inactive && !chosen && pendingAction !== action.id ? 0.6 : 1,
                 },
               ]}
             >
+              <View
+                style={[
+                  styles.optionLetter,
+                  chosen
+                    ? { backgroundColor: tokens.foreground }
+                    : { borderWidth: 1, borderColor: tokens.border },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.optionLetterText,
+                    { color: chosen ? tokens.background : tokens.mutedForeground },
+                  ]}
+                >
+                  {askOptionLetter(actions.indexOf(action))}
+                </Text>
+              </View>
               <Text
                 style={[
                   styles.optionLabel,
@@ -202,13 +229,6 @@ export function AskActions({
               </Text>
               {pendingAction === action.id ? (
                 <ActivityIndicator size="small" color={tokens.mutedForeground} />
-              ) : chosen ? (
-                <NativeSymbol
-                  ios="checkmark"
-                  android="checkmark"
-                  size={15}
-                  color={tokens.mutedForeground}
-                />
               ) : null}
             </Pressable>
           );
