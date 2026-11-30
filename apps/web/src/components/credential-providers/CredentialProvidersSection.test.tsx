@@ -252,6 +252,26 @@ describe("CredentialProvidersSection", () => {
     expect(clipboard).toHaveBeenCalledWith("");
   });
 
+  it("clears a copied pairing string once the provider is paired again", async () => {
+    credentialProviders.createPairing
+      .mockResolvedValueOnce({ pairing: PAIRING })
+      .mockResolvedValueOnce({ pairing: `${PAIRING}-again` });
+    await render();
+    await click(find("credential-provider-pair", card("conn-b")));
+    await click(card("conn-b").querySelector<HTMLElement>('button[aria-label="Copy"]'));
+    const clipboard = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: clipboard },
+      configurable: true,
+    });
+    await click(find("credential-provider-pair", card("conn-b")));
+    expect(find("credential-provider-pairing-text", card("conn-b"))?.textContent).toBe(
+      `${PAIRING}-again`,
+    );
+    expect(clipboard).toHaveBeenCalledWith("");
+    expect(card("conn-b").textContent).not.toContain("Done clears");
+  });
+
   it("shows no pairing string when the person doesn't confirm", async () => {
     credentialProviders.createPairing.mockRejectedValueOnce(confirmationRequired());
     await render();

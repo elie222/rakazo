@@ -322,7 +322,7 @@ function ConnectionCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {pairing ? <PairingString text={pairing} onDone={onPairingDone} /> : null}
+      {pairing ? <PairingString key={pairing} text={pairing} onDone={onPairingDone} /> : null}
     </div>
   );
 }
