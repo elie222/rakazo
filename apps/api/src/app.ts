@@ -185,8 +185,6 @@ export interface AppHandles extends AppLifecycle {
   runtime: AgentRuntime;
 }
 
-// Startup and everything it schedules (pollers, team chat, the in-memory job queue, retries)
-// runs across tenants. Requests start without a context and get one per route.
 export function createApp(overrides: CreateAppOverrides = {}): Promise<AppHandles> {
   return runAsSystem("api startup and background work", () => buildApp(overrides));
 }
