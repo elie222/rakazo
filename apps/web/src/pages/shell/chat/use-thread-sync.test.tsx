@@ -32,8 +32,10 @@ function syncInput({
   refreshBots = vi.fn(async () => {}),
   commitSnapshot,
   bot = { status: "idle", threadStatus: "idle" },
+  groupMuted = false,
 }: {
   inGroup: boolean;
+  groupMuted?: boolean;
   get: (input: unknown, options?: { signal?: AbortSignal }) => Promise<ThreadSnapshot>;
   refreshBots?: () => Promise<void>;
   commitSnapshot: (next: ThreadSnapshot | null) => void;
@@ -74,7 +76,7 @@ function syncInput({
       isOwnAnswer: vi.fn(() => false),
     },
     active: inGroup ? undefined : { id: "bot-1", name: "Bot", ...bot },
-    activeGroup: inGroup ? { id: "group-1", name: "Group" } : undefined,
+    activeGroup: inGroup ? { id: "group-1", name: "Group", muted: groupMuted } : undefined,
     inGroup,
     groupId: inGroup ? "group-1" : undefined,
     activeBotId: ref(inGroup ? undefined : "bot-1"),
@@ -139,6 +141,37 @@ it.each([false, true])(
     expect(subscription.signal.aborted).toBe(true);
   },
 );
+
+it("keeps a muted group's news out of browser alerts", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const snapshot = {
+    threadId: "thread-1",
+    cursor: 1,
+    messages: [],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const get = vi.fn(() => new Promise<ThreadSnapshot>(() => undefined));
+  const input = syncInput({ inGroup: true, groupMuted: true, get, commitSnapshot: vi.fn() });
+  function Probe() {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  subscription.onEvent({ type: "run.completed", payload: {} } as ProductEvent, snapshot);
+
+  expect(input.notifyBrowserForEvent).toHaveBeenCalledWith(
+    expect.anything(),
+    "thread-1",
+    1,
+    true,
+    "Group",
+    false,
+    "group-1",
+  );
+  act(() => root.unmount());
+});
 
 it("reads the group snapshot when a retry is queued", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

@@ -280,6 +280,9 @@ export function BotSettings({
   // follows the member's mute whenever it changes, unless they are changing it here.
   const memberNotify = bot.muted === undefined ? (bot.notifyOnFinish ?? true) : !bot.muted;
   useEffect(() => {
+    // A save in flight sets the accepted value when it lands, so applying a mute that arrived
+    // meanwhile would leave the switch and the accepted value disagreeing.
+    if (pendingSavesRef.current > 0) return;
     const accepted = acceptedAutomatic.current.notifyOnFinish;
     if (memberNotify === accepted) return;
     setNotifyOnFinish((shown) => (shown === accepted ? memberNotify : shown));
@@ -345,6 +348,21 @@ export function BotSettings({
 
       if (nextName) setName(nextName);
       setDescription(nextDescription);
+      // A mute is the member's own, so the request carries nothing else: a full update would
+      // rewrite the shared bot and refresh every client's roster for a private switch.
+      if (
+        patchOverrides?.notifyOnFinish !== undefined &&
+        Object.keys(patchOverrides).length === 1 &&
+        advancedSnapshot === savedAdvanced &&
+        nextDescription === savedDescriptionRef.current &&
+        nextColor === acceptedAutomatic.current.color &&
+        nextAvatarSet === acceptedAutomatic.current.avatarSet &&
+        (!nextName || nextName === savedNameRef.current.trim())
+      ) {
+        await onSave({ notifyOnFinish: nextNotify });
+        acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: nextNotify };
+        return;
+      }
       const patch = {
         ...(nextName && nextName !== savedNameRef.current.trim() ? { name: nextName } : {}),
         // Keep untouched profile fields off the wire.

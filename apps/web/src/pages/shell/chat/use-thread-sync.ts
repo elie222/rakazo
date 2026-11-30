@@ -540,7 +540,8 @@ export function useThreadSync({
           initial.cursor,
           true,
           eventBot?.name ?? activeGroup.name,
-          true,
+          // A member who muted the group hears nothing from it in this browser either.
+          !activeGroup.muted,
           groupId,
         );
         if (event.type === "thread.message.created" && messageUnreadFor(event.payload, meId)) {

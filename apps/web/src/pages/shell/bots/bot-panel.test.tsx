@@ -577,7 +577,7 @@ describe("BotSettings description saves", () => {
     await act(async () =>
       container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!.click(),
     );
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ notifyOnFinish: false });
+    expect(onSave.mock.lastCall?.[0]).toEqual({ notifyOnFinish: false });
   });
 
   it("follows a mute made in the chat menu, which leaves the bot's updatedAt alone", async () => {
