@@ -110,10 +110,6 @@ async function handlers(
       lists[key] = typeof next === "function" ? next(lists[key]) : next;
     };
   const sectionSaves = { current: new Map<string, SectionSave>() };
-  const trackSectionSave = vi.fn((spaceKey: string, save: SectionSave | null) => {
-    if (save) sectionSaves.current.set(spaceKey, save);
-    else sectionSaves.current.delete(spaceKey);
-  });
   const loadBots = vi.fn<() => Promise<unknown>>(async () => {});
   let actions: Actions | undefined;
   function Harness() {
@@ -126,7 +122,6 @@ async function handlers(
       botSections: lists.sections,
       setBotSections: update("sections"),
       sectionSaves,
-      trackSectionSave,
     });
     return null;
   }
@@ -138,7 +133,6 @@ async function handlers(
   return {
     loadBots,
     sectionSaves,
-    trackSectionSave,
     state: Object.defineProperties(lists, {
       // The hook's own state, as last rendered.
       overrides: { get: () => current().unreadOverrides },

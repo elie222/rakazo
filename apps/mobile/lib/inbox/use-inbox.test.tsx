@@ -75,35 +75,22 @@ it("shows the order being saved when a roster signal reloads the space, then the
   const inbox = await mounted();
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s1", "s2", "s3"]));
-  act(() => {
-    inbox().setBotSections(order("s2", "s1", "s3"));
-    inbox().trackSectionSave("space-a", {
-      before: order("s1", "s2", "s3"),
-      next: order("s2", "s1", "s3"),
-    });
+  act(() => inbox().setBotSections(order("s2", "s1", "s3")));
+  inbox().sectionSaves.current.set("space-a", {
+    before: order("s1", "s2", "s3"),
+    next: order("s2", "s1", "s3"),
   });
   // The server still has the older order: the signal for this client's own save.
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s2", "s1", "s3"]));
-  act(() => inbox().trackSectionSave("space-a", null));
+  inbox().sectionSaves.current.delete("space-a");
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s1", "s2", "s3"]));
 });
 
 it("still reloads the sections of a space that has no save on its way", async () => {
   const inbox = await mounted();
-  act(() => inbox().trackSectionSave("space-b", { before: order("s1"), next: order("s1") }));
+  inbox().sectionSaves.current.set("space-b", { before: order("s1"), next: order("s1") });
   await inbox().loadBots();
   await vi.waitFor(() => expect(sectionIds(inbox().botSections)).toEqual(["s1", "s2", "s3"]));
-});
-
-it("lists the spaces whose section save is on its way, also while another space is shown", async () => {
-  const inbox = await mounted();
-  const save = { before: order("s1", "s2"), next: order("s2", "s1") };
-  act(() => inbox().trackSectionSave("space-b", save));
-  expect([...inbox().savingSpaces]).toEqual(["space-b"]);
-  expect(inbox().sectionSaves.current.get("space-b")).toBe(save);
-  act(() => inbox().trackSectionSave("space-b", null));
-  expect(inbox().savingSpaces.size).toBe(0);
-  expect(inbox().sectionSaves.current.size).toBe(0);
 });

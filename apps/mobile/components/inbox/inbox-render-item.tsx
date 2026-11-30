@@ -299,7 +299,6 @@ export function useInboxRenderItem({
   moveSection,
   promptRenameSection,
   spaceId,
-  savingSpaces,
   openBot,
   openGroup,
   organizeBot,
@@ -332,7 +331,6 @@ export function useInboxRenderItem({
   /** The selected space: only its section headings can be deleted. */
   spaceId: string | undefined;
   /** Spaces with a section order save on its way: their sections cannot be moved meanwhile. */
-  savingSpaces: ReadonlySet<string>;
   openBot: (bot: MobileBot | SpaceBot) => void;
   openGroup: (group: MobileGroup | SpaceGroup) => void;
   organizeBot: (bot: MobileBot | SpaceBot) => void;
@@ -357,7 +355,6 @@ export function useInboxRenderItem({
         const sections = sectionsOf(spaceId);
         const index = sections.findIndex((section) => section.id === sectionId);
         if (sharing || index < 0) return undefined;
-        if (savingSpaces.has(spaceId ?? "")) return { up: null, down: null };
         return {
           up: index > 0 ? () => void moveSection(sections[index]!.id, -1, spaceId) : null,
           down:
@@ -500,7 +497,6 @@ export function useInboxRenderItem({
       editSectionFromMenu,
       groupAction,
       spaceId,
-      savingSpaces,
       openBot,
       openGroup,
       organizeBot,

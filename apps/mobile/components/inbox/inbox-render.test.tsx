@@ -262,7 +262,6 @@ const callbacks = {
   organizeBot: action,
   organizeFromMenu: action,
   organizeGroup: action,
-  savingSpaces: new Set<string>(),
   sharing: false,
   snoozeChat: action,
   spaces: [],
@@ -1272,37 +1271,6 @@ it("offers Move up and Move down on a section, off at its end of the list", () =
   // Nothing happens for the end that is off.
   act(() => ui.rowMenus[0]!.onAction("up"));
   expect(moveSection).toHaveBeenCalledTimes(2);
-});
-
-it("turns Move up and Move down off while that space's section save is on its way", () => {
-  const sections = ["s0", "s1", "s2"].map((id) => ({ id, name: id }));
-  const items = sections.map(
-    (section) =>
-      ({
-        type: "heading",
-        key: `section:${section.id}`,
-        title: section.id,
-        sectionId: section.id,
-      }) as InboxItem,
-  );
-  const spaces = [{ id: "space-home", botSections: sections }] as unknown as InboxSpace[];
-  const disabled = () =>
-    ui.rowMenus.map((menu) => menu.actions.filter((entry) => entry.disabled).map((e) => e.id));
-  render(
-    <List
-      items={items}
-      spaceId="space-home"
-      options={{ spaces, savingSpaces: new Set(["space-home"]) }}
-    />,
-  );
-  expect(disabled()).toEqual([
-    ["up", "down"],
-    ["up", "down"],
-    ["up", "down"],
-  ]);
-  ui.rowMenus.length = 0;
-  render(<List items={items} spaceId="space-home" options={{ spaces, savingSpaces: new Set() }} />);
-  expect(disabled()).toEqual([["up"], [], ["down"]]);
 });
 
 it("offers no move on sections of a space that is not the selected one", () => {

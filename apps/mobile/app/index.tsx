@@ -200,8 +200,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     inboxLoaded,
     creatingFirstBot,
     sectionSaves,
-    savingSpaces,
-    trackSectionSave,
     loadBots,
     refreshBots,
   } = useInbox(spaceActionRef);
@@ -324,7 +322,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     botSections,
     setBotSections,
     sectionSaves,
-    trackSectionSave,
   });
 
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
@@ -778,7 +775,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     editSectionFromMenu,
     groupAction,
     spaceId: me?.spaceId,
-    savingSpaces,
     openBot,
     openGroup,
     organizeBot,

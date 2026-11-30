@@ -45,7 +45,6 @@ export function useInboxChatActions({
   botSections,
   setBotSections,
   sectionSaves,
-  trackSectionSave,
 }: {
   confirmationActive?: boolean;
   loadBots: () => Promise<unknown>;
@@ -55,8 +54,7 @@ export function useInboxChatActions({
   botSections: MobileBotSection[];
   setBotSections: ListUpdate<MobileBotSection>;
   /** The section order save on its way per space, shared with the inbox load. */
-  sectionSaves: RefObject<ReadonlyMap<string, SectionSave>>;
-  trackSectionSave: (spaceKey: string, save: SectionSave | null) => void;
+  sectionSaves: RefObject<Map<string, SectionSave>>;
 }) {
   const { t } = useLingui();
   const leaveDeletedChat = useLeaveDeletedChat();
@@ -375,7 +373,7 @@ export function useInboxChatActions({
       const next = [...reorderBotTo(before, sectionId, target.id)];
       sectionOrder.current = next;
       setBotSections(next);
-      trackSectionSave(spaceKey, { before, next });
+      sectionSaves.current.set(spaceKey, { before, next });
       try {
         const requestContext = await captureApiRequestContext(spaceKey || null);
         await rpc(
@@ -391,11 +389,11 @@ export function useInboxChatActions({
         }
         Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
       } finally {
-        trackSectionSave(spaceKey, null);
+        sectionSaves.current.delete(spaceKey);
       }
       await bestEffort("re-read the roster after a section move", loadBots());
     },
-    [loadBots, sectionSaves, setBotSections, t, trackSectionSave],
+    [loadBots, sectionSaves, setBotSections, t],
   );
   return {
     unreadOverrides,

@@ -55,15 +55,9 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
   const inboxRequestId = useRef(0);
   const inboxLoaded = useRef(false);
-  // The section order saves on their way, per space; a read or a cached list meanwhile shows
-  // the moved order, and the state lets the menus keep their moves off until the save ends.
+  // The section order save on its way per space; a read or a cached list meanwhile shows the
+  // moved order, and a second move for that space waits for the save to end.
   const sectionSaves = useRef(new Map<string, SectionSave>());
-  const [spacesWithSave, setSpacesWithSave] = useState<ReadonlySet<string>>(() => new Set());
-  const trackSectionSave = useCallback((spaceKey: string, save: SectionSave | null) => {
-    if (save) sectionSaves.current.set(spaceKey, save);
-    else sectionSaves.current.delete(spaceKey);
-    setSpacesWithSave(new Set(sectionSaves.current.keys()));
-  }, []);
 
   const loadBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
@@ -207,8 +201,6 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     inboxRequestId,
     inboxLoaded,
     sectionSaves,
-    savingSpaces: spacesWithSave,
-    trackSectionSave,
     loadBots,
     refreshBots,
   };
