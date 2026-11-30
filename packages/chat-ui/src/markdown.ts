@@ -62,6 +62,8 @@ type MentionParser = Pick<typeof mentionParser, "parse">;
 
 type MentionTrees = Map<string, ReturnType<typeof mentionParser.parse> | null>;
 
+const literalNodes = new Set(["code", "inlineCode", "math", "inlineMath"]);
+
 function rewriteProse(
   text: string,
   rewrite: (part: string) => string,
@@ -78,10 +80,7 @@ function rewriteProse(
     function visit(node: typeof tree | (typeof tree.children)[number]) {
       if (
         node.type === "link" ||
-        node.type === "code" ||
-        node.type === "inlineCode" ||
-        node.type === "math" ||
-        node.type === "inlineMath" ||
+        literalNodes.has(node.type) ||
         (skipLinks &&
           ["link", "image", "linkReference", "imageReference", "definition"].includes(node.type))
       ) {
