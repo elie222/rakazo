@@ -121,6 +121,26 @@ describe("approval rules", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT", code: APPROVAL_RULES_CHANGED });
   });
 
+  it("rejects saving always_allow for a renamed MCP continuation while allowing deny", async () => {
+    const client = confirmationsClient();
+
+    await expect(
+      saveApprovalRule(client.prisma, scope, {
+        effect: "always_allow",
+        matchKind: "tool",
+        matchValue: "installed__install-1__resume",
+      }),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+    expect(client.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+
+    await saveApprovalRule(client.prisma, scope, {
+      effect: "deny",
+      matchKind: "tool",
+      matchValue: "installed__install-1__resume",
+    });
+    expect(client.userActionApprovalRule.upsert).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects resetting a displayed rule that no longer exists", async () => {
     const client = confirmationsClient({ overridden: true });
     client.actionApprovalRule.deleteMany.mockResolvedValueOnce({ count: 0 });

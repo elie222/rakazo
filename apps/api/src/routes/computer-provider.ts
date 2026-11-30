@@ -1,4 +1,6 @@
 import {
+  beginAccountComputerSignIn,
+  completeAccountComputerSignIn,
   getAccountComputerSettings,
   getComputerProviderSettings,
   updateAccountComputerSettings,
@@ -23,6 +25,14 @@ export function computerProviderRoutes(ctx: RouterContext) {
         update: authed.computerProvider.account.update.handler(({ context, input }) =>
           updateAccountComputerSettings(deps, context.actor, input),
         ),
+        signIn: {
+          begin: authed.computerProvider.account.signIn.begin.handler(({ context, input }) =>
+            beginAccountComputerSignIn(deps, context.actor, input.provider),
+          ),
+          complete: authed.computerProvider.account.signIn.complete.handler(({ context, input }) =>
+            completeAccountComputerSignIn(deps, context.actor, input),
+          ),
+        },
       },
     },
   };

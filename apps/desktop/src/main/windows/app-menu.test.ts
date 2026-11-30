@@ -1,29 +1,37 @@
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
-import { applicationMenuInstaller } from "./app-menu.js";
+import { applicationMenuInstaller, installUpdate } from "./app-menu.js";
 
-const menu = vi.hoisted(() => ({ template: [] as MenuItemConstructorOptions[] }));
+const mocks = vi.hoisted(() => ({
+  template: [] as MenuItemConstructorOptions[],
+  showMessageBox: vi.fn(),
+  leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
+}));
 vi.mock("electron", () => ({
   app: { name: "Rakazo" },
-  dialog: {},
+  dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
-      menu.template = template;
+      mocks.template = template;
       return {};
     },
     setApplicationMenu: () => {},
   },
 }));
 vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "en" }));
-vi.mock("../setup/setup-window.js", () => ({ showSetupWindow: vi.fn() }));
+vi.mock("../setup/setup-window.js", () => ({
+  leftBehindStopSettled: mocks.leftBehindStopSettled,
+  showSetupWindow: vi.fn(),
+}));
 vi.mock("../this-computer/stop-local-stack.js", () => ({
   quitAndStopBotsItem: () => ({ visible: false }),
 }));
-vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: false }) }));
+vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
 vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
 
-function item(label: string, items = menu.template): MenuItemConstructorOptions | undefined {
+function item(label: string, items = mocks.template): MenuItemConstructorOptions | undefined {
   for (const entry of items) {
     if (entry.label === label) return entry;
     const found = Array.isArray(entry.submenu) ? item(label, entry.submenu) : undefined;
@@ -32,10 +40,12 @@ function item(label: string, items = menu.template): MenuItemConstructorOptions 
   return undefined;
 }
 
-function hiddenWindow() {
+function windowStub(options: { visible?: boolean; minimized?: boolean } = {}) {
+  const { visible = false, minimized = false } = options;
   return {
     isDestroyed: () => false,
-    isMinimized: () => false,
+    isVisible: () => visible,
+    isMinimized: () => minimized,
     show: vi.fn(),
     focus: vi.fn(),
     webContents: { send: vi.fn() },
@@ -45,10 +55,14 @@ function hiddenWindow() {
 afterEach(() => {
   desktop.mainWindow = null;
   desktop.setupWindow = null;
+  desktop.desktopUpdater = undefined as never;
+  desktop.quitting = false;
+  mocks.leftBehindStopSettled.mockReset();
+  mocks.showMessageBox.mockReset();
 });
 
 describe("the Settings menu item", () => {
-  function choose(win: ReturnType<typeof hiddenWindow>) {
+  function choose(win: ReturnType<typeof windowStub>) {
     desktop.mainWindow = win as unknown as BrowserWindow;
     desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
     applicationMenuInstaller({
@@ -59,7 +73,7 @@ describe("the Settings menu item", () => {
   }
 
   it("brings a closed app window back before opening Settings in it", () => {
-    const win = hiddenWindow();
+    const win = windowStub();
     choose(win);
     expect(win.show).toHaveBeenCalledOnce();
     expect(win.webContents.send).toHaveBeenCalledWith("desktop.settings.open");
@@ -67,8 +81,98 @@ describe("the Settings menu item", () => {
 
   it("leaves the app window behind an open setup window", () => {
     desktop.setupWindow = { isDestroyed: () => false } as unknown as BrowserWindow;
-    const win = hiddenWindow();
+    const win = windowStub();
     choose(win);
     expect(win.show).not.toHaveBeenCalled();
   });
+});
+
+describe("the Check for Updates menu item", () => {
+  const idleState = {
+    phase: "idle" as const,
+    currentVersion: "0.16.0",
+    availableVersion: null,
+    percent: null,
+    message: null,
+  };
+
+  async function checkForUpdates() {
+    desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+    desktop.desktopUpdater = {
+      state: () => idleState,
+      check: vi.fn(async () => idleState),
+    } as unknown as typeof desktop.desktopUpdater;
+    mocks.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false });
+    applicationMenuInstaller({
+      revokeLocalComputerAccess: async () => {},
+      updaterEnvironment: {} as never,
+    })();
+    item("Check for Updates…")!.click!(undefined as never, undefined, {} as never);
+    await vi.waitFor(() => expect(mocks.showMessageBox).toHaveBeenCalledOnce());
+    // Let runMenuUpdateCheck clear its in-flight guard before the next test.
+    await flush();
+  }
+
+  it("shows a standalone alert when the app window is hidden after closing on macOS", async () => {
+    desktop.mainWindow = windowStub({ visible: false }) as unknown as BrowserWindow;
+    await checkForUpdates();
+    expect(mocks.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: "Rakazo is up to date." }),
+    );
+  });
+
+  it("attaches the alert to an open setup window instead of the hidden app window", async () => {
+    const setup = windowStub({ visible: true }) as unknown as BrowserWindow;
+    desktop.setupWindow = setup;
+    desktop.mainWindow = windowStub({ visible: false }) as unknown as BrowserWindow;
+    await checkForUpdates();
+    expect(mocks.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      setup,
+      expect.objectContaining({ message: "Rakazo is up to date." }),
+    );
+  });
+
+  it("shows a standalone alert when the app window is minimized", async () => {
+    desktop.mainWindow = windowStub({
+      visible: true,
+      minimized: true,
+    }) as unknown as BrowserWindow;
+    await checkForUpdates();
+    expect(mocks.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: "Rakazo is up to date." }),
+    );
+  });
+
+  it("attaches the alert to the visible app window", async () => {
+    const main = windowStub({ visible: true }) as unknown as BrowserWindow;
+    desktop.mainWindow = main;
+    await checkForUpdates();
+    expect(mocks.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      main,
+      expect.objectContaining({ message: "Rakazo is up to date." }),
+    );
+  });
+});
+
+it("waits for a pending stack stop before installing an update", async () => {
+  const stopped = deferred<void>();
+  const ready = {
+    phase: "ready",
+    currentVersion: "0.16.0",
+    availableVersion: "0.17.0",
+    percent: null,
+    message: null,
+  } as const;
+  const install = vi.fn(async () => ready);
+  desktop.desktopUpdater = {
+    state: () => ready,
+    installedElsewhere: () => false,
+    install,
+  } as unknown as typeof desktop.desktopUpdater;
+  mocks.leftBehindStopSettled.mockReturnValue(stopped.promise);
+  const installing = installUpdate();
+  expect(install).not.toHaveBeenCalled();
+  stopped.resolve();
+  await installing;
+  expect(install).toHaveBeenCalledOnce();
 });

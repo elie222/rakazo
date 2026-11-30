@@ -59,6 +59,7 @@ import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-shape.js";
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
+import { withModelServerCheck } from "./models/pi-model-server-check.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import {
   ANSWERED_ON_RESUME,
@@ -1258,6 +1259,9 @@ export class PiAgentRuntime implements AgentRuntime {
           (!host.pausePending || signal.aborted)
         ) {
           let message = sanitizeProviderError(activeStreamTarget.model.provider, error);
+          const failedAfterAccepting =
+            terminalMessage?.role === "assistant" &&
+            providerFailures.get(terminalMessage.content) === true;
           if (
             !signal.aborted &&
             terminalMessage?.role === "assistant" &&
@@ -1274,13 +1278,13 @@ export class PiAgentRuntime implements AgentRuntime {
             message = modelFallbackFailure(fallbackState.primaryFailure, [
               ...fallbackState.backupOutcomes.values(),
             ]);
+          } else if (!failedAfterAccepting) {
+            message = await withModelServerCheck(message, activeStreamTarget.config, signal);
           }
           const failure = modelFailure(error, message, {
             provider: activeStreamTarget.config.provider,
             primaryProvider: fallbackState.request.model.provider,
-            failedAfterAccepting:
-              terminalMessage?.role === "assistant" &&
-              providerFailures.get(terminalMessage.content) === true,
+            failedAfterAccepting,
           });
           // Only a rejection nothing explains needs its request's shape to be reproduced.
           throw failure.constructor === Error

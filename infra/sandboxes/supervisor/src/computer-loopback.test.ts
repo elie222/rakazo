@@ -440,7 +440,7 @@ describe("provisioning network rollback", () => {
   }
 
   it.each(["1.44", "1.45"])(
-    "provisions named-volume homes only with subpath support (%s)",
+    "provisions named-volume homes with a subpath only when the API supports it (%s)",
     async (apiVersion) => {
       fixture();
       vi.stubEnv("SANDBOX_SCREEN_NETWORK", "internal");
@@ -460,12 +460,16 @@ describe("provisioning network rollback", () => {
         }),
       });
       const response = await provision();
+      expect(response.status).toBe(200);
       if (apiVersion === "1.44") {
-        expect(response.status).toBe(500);
-        expect(mocks.docker.createContainer).not.toHaveBeenCalled();
-        expect(mocks.docker.createNetwork).not.toHaveBeenCalled();
+        expect(mocks.docker.createContainer).toHaveBeenCalledWith(
+          expect.objectContaining({
+            HostConfig: expect.objectContaining({
+              Binds: ["/var/lib/docker/volumes/example_appdata/_data/homes/bot:/home/rakazo"],
+            }),
+          }),
+        );
       } else {
-        expect(response.status).toBe(200);
         expect(mocks.docker.createContainer).toHaveBeenCalledWith(
           expect.objectContaining({
             User: "1000:1000",

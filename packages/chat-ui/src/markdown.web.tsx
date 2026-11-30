@@ -16,6 +16,7 @@ import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
+import type { PluggableList } from "unified";
 import { unified } from "unified";
 import type { HastNode } from "./table-utils";
 import "./markdown.web.css";
@@ -53,11 +54,14 @@ import {
   RemoteImagesContext,
   remoteImageRenders,
   remoteMarkdownImage,
+  withBlockMentions as rewriteBlockMentions,
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
+import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
+import { MarkdownMath } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
 import { useMermaidSvg } from "./mermaid.web";
@@ -679,6 +683,14 @@ const components: Components = {
     );
   },
   pre: MarkdownPre,
+  span({ node, children, ...props }) {
+    const display = node?.properties["data-math"];
+    const source = node?.properties["data-math-source"];
+    if ((display === "inline" || display === "block") && typeof source === "string") {
+      return <MarkdownMath tex={codeText(node)} source={source} display={display === "block"} />;
+    }
+    return <span {...props}>{children}</span>;
+  },
   table({ node, children, ...props }) {
     return (
       <MarkdownTable node={node} tableProps={props}>
@@ -743,8 +755,17 @@ export function LinkifiedText({
   );
 }
 
-const remarkPlugins = [remarkGfm, remarkBreaks];
-const rehypePlugins = [preserveSkippedTableText];
+const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
+const blockParser = unified().use(remarkParse).use(remarkPlugins);
+
+export function withBlockMentions(
+  blocks: Parameters<typeof rewriteBlockMentions>[0],
+  mentions: Parameters<typeof rewriteBlockMentions>[1],
+) {
+  return rewriteBlockMentions(blocks, mentions, blockParser);
+}
+
+const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath];
 
 // MarkdownImage decides what an image source may do, so it receives the source as written.
 function urlTransform(url: string, key: string) {
@@ -812,7 +833,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
 type SourceBlock = { start: number; source: string; type: string; key: string };
 type SplitSource = { text: string; blocks: SourceBlock[] };
 
-const blockParser = unified().use(remarkParse).use(remarkGfm);
 // Link and footnote definitions apply to the whole document, so such text is never split.
 const definition = /\]:/;
 
@@ -911,7 +931,6 @@ export {
   LinkFaviconsContext,
   RemoteImagesContext,
   useLinkFavicon,
-  withBlockMentions,
 } from "./markdown";
 export type { MarkdownCopy } from "./markdown-copy";
 export { defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown-copy";
