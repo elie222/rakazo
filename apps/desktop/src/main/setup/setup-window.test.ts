@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { app, BrowserWindow } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
@@ -605,6 +605,46 @@ describe("desktop.setup.stack.stop", () => {
       showSetupWindow(null, { quitAfterStop: false });
       expect(stopStackLeftBehind).toHaveBeenCalledOnce();
     } finally {
+      desktop.localStack = previousStack;
+    }
+  });
+
+  it("waits for the deferred left-behind stop before quitting once Change Rakazo Server begins it", async () => {
+    const previousStack = desktop.localStack;
+    const stopped = deferred<void>();
+    stopStackLeftBehind.mockReturnValue({ decided: Promise.resolve(), settled: stopped.promise });
+    desktop.currentSetup = { mode: "new", serverUrl: "http://127.0.0.1:47000" };
+    desktop.localStack = {
+      webUrl: () => "http://127.0.0.1:47000",
+    } as unknown as typeof desktop.localStack;
+    try {
+      await leftBehindStopSettled();
+      const save = mocks.invoke.get("desktop.setup.save")?.(page.event, {
+        mode: "existing",
+        serverUrl: SERVER,
+        headers: {},
+      });
+      showSetupWindow("Could not stop the local stack.", { quitAfterStop: true });
+      opening.resolve(true);
+      await expect(save).resolves.toEqual({ ok: true });
+      // The deferred stop has not begun, so a quit waits for nothing.
+      await leftBehindStopSettled();
+      expect(leftBehindStopSettled()).toBeNull();
+
+      showSetupWindow(null, { quitAfterStop: false });
+      let quitReady = false;
+      const quitting = leftBehindStopSettled()?.then(() => {
+        quitReady = true;
+      });
+      expect(quitting).toBeDefined();
+      await flush();
+      expect(quitReady).toBe(false);
+      stopped.resolve();
+      await quitting;
+      expect(quitReady).toBe(true);
+    } finally {
+      stopped.resolve();
+      await leftBehindStopSettled();
       desktop.localStack = previousStack;
     }
   });
