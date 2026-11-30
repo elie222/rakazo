@@ -92,6 +92,7 @@ export const Transcript = memo(function Transcript({
   loadingOlder,
   answerableAskIds,
   dismissableAskIds,
+  computerRequestsForOthers,
   running,
   workingBots,
   workingRoutine,
@@ -138,6 +139,8 @@ export const Transcript = memo(function Transcript({
   loadingOlder: boolean;
   answerableAskIds: Set<string>;
   dismissableAskIds: Set<string>;
+  /** Computer requests another member was asked to answer. */
+  computerRequestsForOthers?: ReadonlySet<string>;
   running: boolean;
   workingBots: GroupAvatarMember[];
   workingRoutine?: string;
@@ -789,6 +792,7 @@ export const Transcript = memo(function Transcript({
                         isPageSuperseded={pageView.isSuperseded}
                         canAnswer={answerableAskIds.has(message.id)}
                         canDismiss={dismissableAskIds.has(message.id)}
+                        canReleaseComputer={!computerRequestsForOthers?.has(message.id)}
                         onOpenBot={onOpenBot}
                         onOpenPeerMessages={onOpenPeerMessages}
                         peerExchange={exchanges.lines.get(message.id)}

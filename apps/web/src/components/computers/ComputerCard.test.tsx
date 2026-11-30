@@ -1,12 +1,20 @@
 // @vitest-environment jsdom
 
-import { TAKEOVER_COMPUTER_DONE_STATE } from "@rakazo/core";
+import { TAKEOVER_COMPUTER_DONE_STATE, TAKEOVER_COMPUTER_PENDING_STATE } from "@rakazo/core";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
+}));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: undefined, isPending: false }),
+}));
+vi.mock("../../lib/query/query", () => ({
+  useSpaceQueries: () => ({
+    computer: { preview: { queryOptions: (options: unknown) => options } },
+  }),
 }));
 
 import { ComputerCard } from "./ComputerCard";
@@ -60,5 +68,37 @@ describe("ComputerCard", () => {
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("true");
     expect(card.container.querySelector("p")?.textContent).toBe(block.text);
     card.unmount();
+  });
+});
+
+describe("ComputerCard waiting on a person", () => {
+  function mountPending(canRelease?: boolean) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    flushSync(() =>
+      root.render(
+        <ComputerCard
+          block={{ ...block, state: TAKEOVER_COMPUTER_PENDING_STATE }}
+          botId="bot-1"
+          runId="run-1"
+          canRelease={canRelease}
+          onOpen={() => undefined}
+          onRelease={async () => undefined}
+        />,
+      ),
+    );
+    const labels = [...container.querySelectorAll("button")].map((node) => node.textContent);
+    root.unmount();
+    container.remove();
+    return labels;
+  }
+
+  it("offers Skip and I'm done to the person the bot asked", () => {
+    expect(mountPending()).toEqual(["Skip", "I’m done", "Take control"]);
+  });
+
+  it("leaves another member only Take control", () => {
+    expect(mountPending(false)).toEqual(["Take control"]);
   });
 });
