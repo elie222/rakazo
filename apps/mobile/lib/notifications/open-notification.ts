@@ -3,7 +3,7 @@ import { router, useNavigationContainerRef } from "expo-router";
 import type { NavigationState, PartialState } from "expo-router/react-navigation";
 import { CommonActions } from "expo-router/react-navigation";
 import { useEffect } from "react";
-import { currentSessionGeneration, loadSessionToken } from "../api/session";
+import { currentSessionGeneration, snapshotSessionToken } from "../api/session";
 import { closeSettingsSheet } from "../settings/settings-sheet";
 import type { NotificationRoute } from "./notification-open";
 import { notificationResponseRoute, threadRouteId } from "./notification-open";
@@ -94,15 +94,16 @@ export async function openNotificationResponse(
   openedResponses.add(key);
   const generation = currentSessionGeneration();
   try {
-    const token = await loadSessionToken().catch(() => undefined);
+    const session = await snapshotSessionToken().catch(() => ({ ok: false as const }));
     if (generation !== currentSessionGeneration()) {
       // Consume this delivery so a second callback cannot open it in the replacement session.
       clearNotificationResponseIfCurrent(key);
       return false;
     }
-    if (!token) {
-      // Clear a signed-out tap before a later sign-in. A rejected read can retry.
-      if (token === "") clearNotificationResponseIfCurrent(key);
+    if (!session.ok || !session.value) {
+      // Only a confirmed sign-out clears the tap. An unreadable session can retry.
+      if (session.ok) clearNotificationResponseIfCurrent(key);
+      else console.warn("Could not read the session for a notification tap");
       openedResponses.delete(key);
       return false;
     }
