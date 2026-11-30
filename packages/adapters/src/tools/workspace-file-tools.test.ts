@@ -447,7 +447,11 @@ describe("readFileFromTool images", () => {
     const { sandbox, workspace } = fileWorkspace(new Uint8Array(TOOL_IMAGE_MAX_BYTES + 1));
     await expect(
       readFileFromTool(sandbox, workspace, { path: "huge.jpg" }, undefined, true),
-    ).resolves.toEqual({ error: "image is over 10 MB", path: "huge.jpg" });
+    ).resolves.toEqual({
+      error:
+        "image is over 10 MB; save a smaller copy with shell (convert huge.jpg -resize 2000x2000 smaller.jpg) and read that",
+      path: "huge.jpg",
+    });
   });
 
   it("still sends other binary files to open_path", async () => {

@@ -35,12 +35,18 @@ export type RunWorkspace = {
 };
 
 /** Names the file as the shell sees it: on a Team Computer the shell starts in the bot's home, not the Team root. */
+function shellPathOf(computerMode: ComputerMode, botId: string, storedPath: string) {
+  return computerMode === "team"
+    ? path.posix.relative(teamBotWorkspaceDirectory(botId), storedPath)
+    : storedPath;
+}
+
 function fileTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
-  const shellPath =
-    computerMode === "team"
-      ? path.posix.relative(teamBotWorkspaceDirectory(botId), storedPath)
-      : storedPath;
-  return `file is over ${READ_FILE_MAX_KB} KB; read parts of ${shellPath} with shell (grep, sed -n, tail)`;
+  return `file is over ${READ_FILE_MAX_KB} KB; read parts of ${shellPathOf(computerMode, botId, storedPath)} with shell (grep, sed -n, tail)`;
+}
+
+function imageTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
+  return `image is over ${TOOL_IMAGE_MAX_BYTES / 1024 / 1024} MB; save a smaller copy with shell (convert ${shellPathOf(computerMode, botId, storedPath)} -resize 2000x2000 smaller.jpg) and read that`;
 }
 
 /** An optional argument the model must send as a positive integer; anything else is ignored. */
@@ -212,7 +218,7 @@ export async function readFileFromTool(
   const maxBytes = TOOL_IMAGE_MAX_BYTES;
   const tooLarge = () =>
     namedImage
-      ? `image is over ${TOOL_IMAGE_MAX_BYTES / 1024 / 1024} MB`
+      ? imageTooLarge(computerMode, botId, storedPath)
       : fileTooLarge(computerMode, botId, storedPath);
   let bytes: Uint8Array;
   try {
