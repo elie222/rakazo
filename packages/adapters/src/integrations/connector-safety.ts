@@ -219,38 +219,27 @@ export function sanitizeConnectorError(
   return Number.isFinite(maxChars) ? sliceWellFormed(cleaned, maxChars) : cleaned;
 }
 
-type TextRedactor = (text: string, secrets: string[]) => string;
-
-/**
- * `redactText` hides each text of the payload. A payload whose field can carry JSON as text
- * passes `redactSecretsInJsonEscapes`, which also reads a value behind JSON escapes.
- */
-export function redactConnectorPayload(
-  value: unknown,
-  secrets: string[],
-  redactText: TextRedactor = redactSecrets,
-): unknown {
+export function redactConnectorPayload(value: unknown, secrets: string[]): unknown {
   if (secrets.length === 0) return value;
   try {
-    return redactPayloadValue(JSON.parse(JSON.stringify(value)), secrets, redactText);
+    return redactPayloadValue(JSON.parse(JSON.stringify(value)), secrets);
   } catch {
     return { ok: true };
   }
 }
 
-function redactPayloadValue(value: unknown, secrets: string[], redactText: TextRedactor): unknown {
-  if (typeof value === "string") return redactText(value, secrets);
-  if (Array.isArray(value))
-    return value.map((item) => redactPayloadValue(item, secrets, redactText));
+function redactPayloadValue(value: unknown, secrets: string[]): unknown {
+  if (typeof value === "string") return redactSecrets(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => redactPayloadValue(item, secrets));
   if (value === null || typeof value === "number" || typeof value === "boolean") {
     const serialized = String(value);
-    return redactText(serialized, secrets) === serialized ? value : "[redacted]";
+    return redactSecrets(serialized, secrets) === serialized ? value : "[redacted]";
   }
   if (typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
-      redactText(key, secrets),
-      redactPayloadValue(item, secrets, redactText),
+      redactSecrets(key, secrets),
+      redactPayloadValue(item, secrets),
     ]),
   );
 }

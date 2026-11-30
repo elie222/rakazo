@@ -12,17 +12,10 @@ import {
   isLocalhostOrLoopbackIp,
   McpEventArgumentFieldSchema,
 } from "@rakazo/contracts";
-import {
-  cancelResponseBody,
-  deadlineSignal,
-  isConnectionFailure,
-  redactSecretsInJsonEscapes,
-  withAbort,
-} from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
 import type { z } from "zod";
-import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
 import { isPermanentDecryptFailure } from "../../secrets/secrets.js";
 import { VaultKeyUnavailableError } from "../../secrets/vault/vault-redaction.js";
@@ -39,6 +32,7 @@ import { secureFetch } from "../mcp-transport.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import { ConnectorRedirectError, RemoteRequestSentError } from "../remote-mcp.js";
 import { eventArgumentHeaders, eventHeaderParams } from "./event-headers.js";
+import { eventDataJson } from "./event-payload.js";
 import {
   EventProtocol,
   eventList,
@@ -203,10 +197,10 @@ export class McpEventClient {
       }
       const result = parsed.data;
       const credentialValues = secrets();
-      // Hidden on the event's own fields, before it is serialized and later cut: a value would
-      // otherwise read only in its escaped form, and the cut could split it. A field can carry
-      // JSON as text, which keeps a value behind JSON escapes, in any spelling the program that
-      // wrote it chose. Read through them, so a value hides whole there, not line by line.
+      // Hidden in the event's data before the note cuts it: a value would otherwise read only in
+      // its escaped form, and the cut could split it. A field can carry JSON as text, which keeps
+      // a value behind JSON escapes, in any spelling the program that wrote it chose. Read
+      // through them, so a value hides whole there, not line by line.
       const values = result.events.length
         ? [...credentialValues, ...(await redactions())]
         : credentialValues;
@@ -219,7 +213,7 @@ export class McpEventClient {
           eventId,
           timestamp,
           // Keep opaque ids and cursors intact internally. Only redacted data enters the task.
-          data: JSON.stringify(redactConnectorPayload(data, values, redactSecretsInJsonEscapes)),
+          data: eventDataJson(data, values),
         })),
       };
     });

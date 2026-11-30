@@ -1,4 +1,5 @@
-import { redactJsonText, redactSecretsInJsonEscapes } from "@rakazo/core";
+import { redactSecretsInJsonEscapes } from "@rakazo/core";
+import { redactEventPayload } from "../mcp/events/event-payload.js";
 import type { RoutineMcpEventBatch } from "./routine-mcp-watch.js";
 
 /** Starts the note a change trigger appends to a routine's prompt; what follows is not the owner's. */
@@ -117,27 +118,4 @@ function* eventNotes(text: string): Generator<EventNote> {
     }
     if (Array.isArray(events)) yield { events, arrayAt, after };
   }
-}
-
-/** Whether `text` parses as JSON to a value that carries no quotes: a number, a boolean or null. */
-function isBareJsonScalar(text: string): boolean {
-  try {
-    const value: unknown = JSON.parse(text);
-    return typeof value === "number" || typeof value === "boolean" || value === null;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * `payload` with its values hidden, as the JSON it is. A bare scalar is written without the
- * quotes that would carry the marker, so it is redacted as the JSON string its text can be
- * instead: the marker lands quoted there, and the payload still reads as JSON. A scalar nothing
- * hides stays as written.
- */
-function redactEventPayload(payload: string, redact: (text: string) => string): string {
-  if (!isBareJsonScalar(payload)) return redactJsonText(payload, redact);
-  const quoted = JSON.stringify(payload);
-  const inQuoted = redactJsonText(quoted, redact);
-  return inQuoted === quoted ? redactJsonText(payload, redact) : inQuoted;
 }

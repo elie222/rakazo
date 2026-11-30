@@ -202,6 +202,66 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(note).not.toContain("ential");
   });
 
+  it("hides a whole-object value whole when a field inside it is a value too", async () => {
+    // The object is one of the routine's values, as its JSON reads, and so is a word inside it.
+    // Hidden field by field first, the word would rewrite the object, which then no longer
+    // matched, and its other field would reach the note.
+    const object = { k: "inner", v: "second" };
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { event: object, n: 1 } }],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => [
+      JSON.stringify(object),
+      "inner",
+    ]);
+
+    expect(poll.events[0]?.data).toBe('{"event":"[redacted]","n":1}');
+  });
+
+  it("keeps a payload that is only a number as JSON", async () => {
+    // A number has no quotes to carry the marker, so it takes it as a JSON string and the payload
+    // still reads as JSON. A number that holds none of the values stays as written.
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [
+          { ...occurrence, eventId: "pin", data: 123456 },
+          { ...occurrence, eventId: "total", data: 20 },
+        ],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => ["123456"]);
+
+    expect(poll.events.map((event) => event.data)).toEqual(['"[redacted]"', "20"]);
+  });
+
+  it("replaces a payload too deeply nested to serialize again, and still returns the batch", async () => {
+    // Deeper than any call stack holds a frame per level, and still inside the response's size
+    // limit.
+    const depth = 100_000;
+    const data = `${"[".repeat(depth)}"fake-credential"${"]".repeat(depth)}`;
+    const batch =
+      `{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","events":[` +
+      `{"eventId":"event-1","name":"${occurrence.name}","timestamp":"${occurrence.timestamp}","data":${data}}` +
+      '],"hasMore":false}}';
+    const { client } = fixture([discover(), listEvent(), new Response(batch)]);
+
+    await expect(client.poll(scope, selection)).resolves.toMatchObject({
+      events: [{ eventId: "event-1", data: '{"ok":true}' }],
+    });
+  });
+
   it("hides a value inside a field's own JSON text whole, not line by line", async () => {
     const key = "-----BEGIN FAKE KEY-----\nAAAlongsecretbody0123456789";
     const { client } = fixture([
