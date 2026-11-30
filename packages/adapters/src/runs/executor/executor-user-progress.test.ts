@@ -59,7 +59,7 @@ vi.mock("../../messaging/bot-messages.js", () => ({
   })),
   returnBotMessageOutcome: vi.fn(async () => undefined),
   reportBotMessageWait: vi.fn(async () => undefined),
-  returnDelegatedReplyQuietly: vi.fn(async () => false),
+  returnDelegatedReplyQuietly: vi.fn(async () => "skipped" as const),
   peerUpdateEndsQuietly: vi.fn(async () => true),
 }));
 
@@ -114,7 +114,7 @@ async function runTurn(
     intent,
     hop: 1,
     repliesToRequest: options.repliesToRequest ?? false,
-    repliesToOwnMessage: options.repliesToRequest ?? false,
+    repliesToOwnRequest: options.repliesToRequest ?? false,
   });
   const run = {
     id: "run-1",
@@ -544,10 +544,10 @@ describe("quiet answers to peer requests", () => {
     finalizeRun.mock.calls[0]![0].blocks.flatMap((block) =>
       block.kind === "text" ? [block.text] : [],
     ).join("");
-  const answer = (staysQuiet: boolean) => {
+  const answer = (quietReturn: "sent" | "skipped" | "undelivered") => {
     vi.mocked(returnBotMessageOutcome).mockClear();
     vi.mocked(returnDelegatedReplyQuietly).mockClear();
-    vi.mocked(returnDelegatedReplyQuietly).mockResolvedValueOnce(staysQuiet);
+    vi.mocked(returnDelegatedReplyQuietly).mockResolvedValueOnce(quietReturn);
     return runTurn("Done: PR #12 is open.", true, undefined, [], "request", {
       trigger: "bot_message",
       ownThread: true,
@@ -555,7 +555,7 @@ describe("quiet answers to peer requests", () => {
   };
 
   it("keeps only the work in the chat and returns the answer to the requester", async () => {
-    const { finalizeRun } = await answer(true);
+    const { finalizeRun } = await answer("sent");
     const saved = finalizeRun.mock.calls[0]![0];
     expect(saved.blocks.map((block) => block.kind)).toEqual(["steps"]);
     expect(saved.markUnread).toBe(false);
@@ -568,9 +568,16 @@ describe("quiet answers to peer requests", () => {
     );
   });
 
-  it("shows the answer when it could not go to the requester quietly", async () => {
-    const { finalizeRun } = await answer(false);
+  it("shows the answer when it is not one to answer quietly", async () => {
+    const { finalizeRun } = await answer("skipped");
     expect(savedText(finalizeRun)).toBe("Done: PR #12 is open.");
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("shows the answer and marks the chat unread when the requester could not get it", async () => {
+    const { finalizeRun } = await answer("undelivered");
+    expect(savedText(finalizeRun)).toBe("Done: PR #12 is open.");
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
     expect(returnDelegatedReplyQuietly).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       expect.objectContaining({ id: "run-1" }),
@@ -614,6 +621,31 @@ describe("quiet teammate updates", () => {
       expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
     },
   );
+
+  it.each(["status", "result"] as const)(
+    "keeps an unasked %s itself, folded, when the reply is empty without NO_RESPONSE",
+    async (intent) => {
+      vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+      const { finalizeRun } = await runTurn("", true, [], [], intent, {
+        trigger: "bot_message",
+        ownThread: true,
+      });
+      const blocks = savedBlocks(finalizeRun);
+      expect(blocks.map((block) => block.kind)).toEqual(["steps"]);
+      const steps = blocks[0]!.kind === "steps" ? blocks[0]!.steps : [];
+      expect(steps.at(-1)?.note).toBe("Update from Caller: Look again");
+      expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    },
+  );
+
+  it("ends an unasked status silently on NO_RESPONSE", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "status", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
 
   it("shows a result for the bot's own request", async () => {
     vi.mocked(peerUpdateEndsQuietly).mockClear();

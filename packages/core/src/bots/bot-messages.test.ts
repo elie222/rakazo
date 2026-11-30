@@ -503,7 +503,7 @@ describe("inbound wake prompt", () => {
     expect(prompt).toContain("unless you believe its premise is wrong");
   });
 
-  const quietNote = "The user does not see your written reply.";
+  const quietNote = "The user may not see your written reply.";
 
   it("tells a fresh request's or question's recipient the user does not see its written answer", () => {
     expect(prompt).toContain("automatically returned to Researcher");
@@ -562,7 +562,22 @@ describe("inbound wake prompt", () => {
         expect(wake).toContain("NO_RESPONSE");
         expect(wake).not.toContain("Relay it to the user");
         expect(wake).not.toContain(BOT_DELIBERATION_GUIDANCE);
+        // The written reply does not reach the sender, so an outcome it needs goes by message_bot.
+        expect(wake).toContain("send it with message_bot to bot_id");
       }
+    }
+  });
+
+  it("answers a follow-up request to the recipient's own result quietly, as a fresh one", () => {
+    for (const intent of ["request", "question"] as const) {
+      const wake = buildBotMessageWakePrompt({
+        from: bots[0]!,
+        text: "Now do round two.",
+        intent,
+        inReplyTo: "message",
+      });
+      expect(wake).toContain(quietNote);
+      expect(wake).toContain("automatically returned to Researcher");
     }
   });
 });

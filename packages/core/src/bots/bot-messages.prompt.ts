@@ -119,7 +119,9 @@ export function buildBotMessageWakePrompt(args: {
   intent?: BotMessageIntent;
   /**
    * The message replies to one the recipient sent: "request" when that was a request or
-   * question, so this is what the recipient asked for. Absent for a message that starts fresh.
+   * question, so this is what the recipient asked for; "message" when it was anything else, such
+   * as a result, which a follow-up request answers quietly like a fresh one. Absent for a message
+   * that starts fresh.
    */
   inReplyTo?: "request" | "message";
   /** A request whose answer always shows in the recipient's chat, as from an agent of another space. */
@@ -133,14 +135,14 @@ export function buildBotMessageWakePrompt(args: {
   const intent = args.intent ?? "request";
   // Unless it asks the user something, a quiet turn's written reply stays out of the user's view.
   const keepsShown =
-    "The user does not see your written reply. If the user needs to know or decide something, use message_user or ask_user; that keeps this turn in their chat.";
+    "The user may not see your written reply. If the user needs to know or decide something, use message_user or ask_user; that keeps this turn in their chat.";
   const answersOwnRequest = args.inReplyTo === "request";
   const action =
     (intent === "result" || intent === "status") && answersOwnRequest
       ? `This is a ${intent} for work you delegated. Relay it to the user now, and include the actual substance — the real names, dates, numbers, and details ${safeName} sent — not just a note that a ${intent} arrived. A reply like "the summary came through" or "it's done" without repeating what it says is not acceptable. Do not stay silent and do not merely acknowledge it.`
       : intent === "result" || intent === "status" || intent === "fyi"
-        ? `This is ${intent === "fyi" ? "an FYI" : `a ${intent}`} you did not ask for, so it ends quietly. Act on it if it needs action. ${keepsShown} If there is nothing to do, reply exactly NO_RESPONSE. Do not send an acknowledgement.`
-        : args.inReplyTo || args.alwaysShown
+        ? `This is ${intent === "fyi" ? "an FYI" : `a ${intent}`} you did not ask for, so it ends quietly. Act on it if it needs action. Your written reply does not reach ${safeName}: if it needs the outcome, send it with message_bot to bot_id ${safeId}. ${keepsShown} If there is nothing to do, reply exactly NO_RESPONSE. Do not send an acknowledgement.`
+        : answersOwnRequest || args.alwaysShown
           ? intent === "question"
             ? `This is a question about delegated work. Answer it if you can, then continue the coordination and keep the user informed.`
             : `This is a request. Complete it unless you believe its premise is wrong; then reply with your objection instead. Your final written response is automatically returned to ${safeName}; use message_bot with bot_id ${safeId} only for a useful interim question, status, or FYI. Sending does not end your turn: continue independent work after a useful update.`

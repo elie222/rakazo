@@ -54,7 +54,12 @@ export async function loadBotMessageContext(
   if (!sourceMessageId) return undefined;
   const source = await prisma.message.findUnique({
     where: { id: sourceMessageId },
-    select: { blocks: true, replyTo: { select: { id: true, blocks: true } } },
+    select: {
+      blocks: true,
+      threadId: true,
+      createdAt: true,
+      replyTo: { select: { id: true, blocks: true } },
+    },
   });
   const context = botMessageContext(
     source ? storedMessageBlocks({ id: sourceMessageId, blocks: source.blocks }) : [],
@@ -65,15 +70,65 @@ export async function loadBotMessageContext(
     (block): block is Extract<MessageBlock, { kind: "bot_message_sent" }> =>
       block.kind === "bot_message_sent" && block.toBotId === context.fromBotId,
   );
-  const repliesToRequest =
-    (context.intent === "result" || context.intent === "status" || context.intent === "fyi") &&
+  // A request or question of this bot the delivery answers, such as a question about it.
+  const repliesToOwnRequest =
     repliedTo !== undefined &&
     (repliedTo.intent === undefined ||
       repliedTo.intent === "request" ||
       repliedTo.intent === "question");
-  // Any message of this bot the delivery answers, such as a question about its own request.
-  const repliesToOwnMessage = repliedTo !== undefined;
-  return { ...context, repliesToRequest, repliesToOwnMessage };
+  const answersOpenRequest =
+    (context.intent === "result" || context.intent === "status") &&
+    (repliesToOwnRequest ||
+      // A result from a later run, such as after a "starting now" status, carries no link; it
+      // still answers the request this bot has open with the sender.
+      (repliedTo === undefined &&
+        source !== null &&
+        (await hasOpenRequestTo(prisma, source.threadId, context.fromBotId, source.createdAt))));
+  const repliesToRequest = answersOpenRequest || (context.intent === "fyi" && repliesToOwnRequest);
+  return { ...context, repliesToRequest, repliesToOwnRequest };
+}
+
+/** How far back a chat is read for a request still waiting on its result. */
+const OPEN_REQUEST_LOOKBACK = 100;
+
+/**
+ * Whether the bot of `threadId` sent `peerBotId` a request or question that no result from
+ * `peerBotId` has answered since: an unlinked result or status from that bot then answers it.
+ */
+export async function hasOpenRequestTo(
+  prisma: PrismaClient,
+  threadId: string,
+  peerBotId: string,
+  before?: Date,
+): Promise<boolean> {
+  const recent = await prisma.message.findMany({
+    where: { threadId, ...(before ? { createdAt: { lt: before } } : {}) },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: OPEN_REQUEST_LOOKBACK,
+    select: { id: true, blocks: true },
+  });
+  for (const message of recent) {
+    const blocks = storedMessageBlocks(message);
+    if (
+      blocks.some(
+        (block) =>
+          block.kind === "bot_message_received" &&
+          block.fromBotId === peerBotId &&
+          block.intent === "result",
+      )
+    )
+      return false;
+    if (
+      blocks.some(
+        (block) =>
+          block.kind === "bot_message_sent" &&
+          block.toBotId === peerBotId &&
+          (block.intent === undefined || block.intent === "request" || block.intent === "question"),
+      )
+    )
+      return true;
+  }
+  return false;
 }
 
 /** Bots named in a resolution error; a large Space must not turn one tool result into a wall. */
@@ -185,6 +240,12 @@ export async function messageBot(
     sourceContext?.fromBotId === target.id &&
     intent !== "fyi" &&
     sourceContext.returnToMessageId !== undefined;
+  // A result or status sent from a later run carries no link, yet answers the request the
+  // target still has open with this bot; the target reads it as what it asked for.
+  const answersOpenRequest =
+    !repliesToTarget &&
+    (intent === "result" || intent === "status") &&
+    (await hasOpenRequestTo(deps.prisma, targetThreadId, sender.id));
   const wakePrompt = buildBotMessageWakePrompt({
     from: sender,
     text: message,
@@ -198,7 +259,9 @@ export async function messageBot(
               ? ("request" as const)
               : ("message" as const),
         }
-      : {}),
+      : answersOpenRequest
+        ? { inReplyTo: "request" as const }
+        : {}),
   });
   const outboundBlock: MessageBlock = {
     kind: "bot_message_sent",
@@ -439,18 +502,13 @@ async function runTurnedToUser(
 }
 
 /**
- * The requester a teammate's request or question can be answered quietly to: it does not reply
- * to a message of this bot, and the run did not turn to the user.
+ * Whether a teammate's request or question can be answered quietly: it does not reply to a
+ * request or question of this bot, and the run did not turn to the user.
  */
-async function quietRequesterId(
-  prisma: PrismaClient,
-  run: DelegatedRun,
-): Promise<string | undefined> {
+async function answersQuietly(prisma: PrismaClient, run: DelegatedRun): Promise<boolean> {
   const source = await loadBotMessageContext(prisma, run.sourceMessageId);
-  if (!source || !isQuietPeerRequest(source.intent, source.repliesToOwnMessage)) return undefined;
-  const requesterId = await requesterBotId(prisma, run);
-  if (!requesterId) return undefined;
-  return (await runTurnedToUser(prisma, run, requesterId)) ? undefined : requesterId;
+  if (!source || !isQuietPeerRequest(source.intent, source.repliesToOwnRequest)) return false;
+  return !(await runTurnedToUser(prisma, run, source.fromBotId));
 }
 
 /**
@@ -469,26 +527,30 @@ export async function peerUpdateEndsQuietly(
 /**
  * Return a delegated request's answer before its run ends, so the reply can then stay out of
  * the chat: the requester holds the text before the chat drops it. It uses the same delivery
- * key as the automatic return, which then finds the result already sent. False keeps the reply
- * visible: the request is not one to answer quietly, or the answer could not be delivered.
+ * key as the automatic return, which then finds the result already sent. `skipped` keeps the
+ * reply visible as any other: the request is not one to answer quietly. `undelivered` keeps it
+ * visible as the only copy, since the requester is gone, the answer is too long for one message
+ * or the delivery failed.
  */
 export async function returnDelegatedReplyQuietly(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
   run: DelegatedRun,
   sender: { id: string; name: string },
   text: string,
-): Promise<boolean> {
+): Promise<"sent" | "skipped" | "undelivered"> {
   const message = text.trim();
-  if (!message || message.length > BOT_MESSAGE_MAX_LENGTH) return false;
-  const requesterId = await quietRequesterId(deps.prisma, run);
-  if (!requesterId) return false;
+  if (!message) return "skipped";
+  if (!(await answersQuietly(deps.prisma, run))) return "skipped";
+  if (message.length > BOT_MESSAGE_MAX_LENGTH) return "undelivered";
+  const requesterId = await requesterBotId(deps.prisma, run);
+  if (!requesterId) return "undelivered";
   const sent = await messageBot(deps, run, sender, {
     bot_id: requesterId,
     message,
     intent: "result",
     deliveryKey: `auto-outcome:${run.id}`,
   });
-  return sent.ok;
+  return sent.ok ? "sent" : "undelivered";
 }
 
 /** Return a delegated run's terminal outcome unless it already sent one explicitly. */
@@ -498,7 +560,14 @@ export async function returnBotMessageOutcome(
   sender: { id: string; name: string },
   text: string,
   intent: "result" | "status" = "result",
-  options?: { forceUnread?: boolean },
+  options?: {
+    forceUnread?: boolean;
+    /**
+     * What to send when a result already went out, such as a run that failed after it returned
+     * its answer quietly. It goes under a key of its own, so the requester still hears of it.
+     */
+    afterResult?: string;
+  },
 ) {
   const requesterId = await requesterBotId(deps.prisma, run);
   if (!requesterId) {
@@ -520,6 +589,22 @@ export async function returnBotMessageOutcome(
         block.intent === "result",
     ),
   );
+  if (alreadyReturned && options?.afterResult) {
+    const notice = await messageBot(
+      deps,
+      run,
+      sender,
+      {
+        bot_id: requesterId,
+        message: clampBotMessage(options.afterResult),
+        intent: "status",
+        deliveryKey: `auto-outcome-after-result:${run.id}`,
+      },
+      { returnFrom: "ended", forceUnread: options.forceUnread },
+    );
+    if (notice.ok) await markBotOutcomeReturned(deps.prisma, run.id);
+    return notice.ok;
+  }
   if (alreadyReturned) {
     await markBotOutcomeReturned(deps.prisma, run.id);
     return true;

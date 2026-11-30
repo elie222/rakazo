@@ -64,16 +64,18 @@ export function isQuietPeerUpdate(
 }
 
 /**
- * A teammate's request or question that does not reply to a message of this bot. Its answer
- * goes back to the sender, so once it has the answer the turn ends quiet. One that replies to
- * this bot's own message can hold what the user asked for, so it always shows.
+ * A teammate's request or question that does not reply to a request or question of this bot.
+ * Its answer goes back to the sender, so once it has the answer the turn ends quiet. One that
+ * replies to this bot's own request or question can hold what the user asked for, so it always
+ * shows; a follow-up to a result this bot sent is the next round of the same exchange and stays
+ * quiet.
  */
 export function isQuietPeerRequest(
   intent: BotMessageIntent | undefined,
-  repliesToOwnMessage = false,
+  repliesToOwnRequest = false,
 ): boolean {
   return (
-    (intent === undefined || intent === "request" || intent === "question") && !repliesToOwnMessage
+    (intent === undefined || intent === "request" || intent === "question") && !repliesToOwnRequest
   );
 }
 

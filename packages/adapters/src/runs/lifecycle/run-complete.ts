@@ -149,22 +149,29 @@ export async function completeRun(ctx: RunContext) {
     thread.botId === bot.id
       ? quietDelegatedReplyBlocks(replyBlocks)
       : undefined;
+  const quietReturn = quietBlocks
+    ? await returnDelegatedReplyQuietly(
+        deps,
+        run,
+        { id: bot.id, name: bot.name },
+        botMessageOutcome?.text ?? "",
+      ).catch((error) => {
+        getLogger().error("quiet bot message result return", error);
+        return "undelivered" as const;
+      })
+    : "skipped";
   const blocks =
-    quietBlocks &&
-    (await returnDelegatedReplyQuietly(
-      deps,
-      run,
-      { id: bot.id, name: bot.name },
-      botMessageOutcome?.text ?? "",
-    ).catch((error) => {
-      getLogger().error("quiet bot message result return", error);
-      return false;
-    }))
+    quietBlocks && quietReturn === "sent"
       ? quietBlocks
       : await quietPeerUpdateBlocks(ctx, replyBlocks);
+  // An answer that could not reach its requester is the only copy, so the user hears of it.
   const marksUnread =
     (!ctx.allowSilentEmptyRun || blocks.length > 0 || reply.publishedMidTurnUserMessage) &&
-    completionMarksUnread(run.trigger, text, ctx.source.peerMessage?.repliesToRequest === true);
+    completionMarksUnread(
+      run.trigger,
+      text,
+      ctx.source.peerMessage?.repliesToRequest === true || quietReturn === "undelivered",
+    );
   await ctx.settleRunningHelpers();
   const answeredMessageIds = await conversationRetentionMessages(ctx);
   const completed = await deps.events.finalizeRun({
@@ -361,6 +368,7 @@ async function finalReply(ctx: RunContext) {
     !reply.publishedTerminalSubagent &&
     reply.messageSegments.every((block) => block.kind === "text") &&
     (await groupSilenceStillAllowed(ctx));
+  const choseNoResponse = isNoResponseReply(reply.assembled, reply.messageSegments);
   const silentReply = groupSilentEnd
     ? { assembled: "", blocks: [] }
     : ctx.allowSilentEmptyRun || ctx.groupReplyOptional
@@ -371,12 +379,23 @@ async function finalReply(ctx: RunContext) {
         ? peerReplyWithoutSentinel(reply.assembled, reply.messageSegments)
         : stripStrayNoResponse(reply.assembled, reply.messageSegments);
   let completionBlocks = silentReply.blocks;
+  // A teammate's unasked status or result may end quiet, but only by choice: a reply that is
+  // empty without NO_RESPONSE keeps the update itself, folded under the run like any reply.
+  const peer = ctx.source.peerMessage;
+  const keepsPeerUpdate =
+    run.trigger === "bot_message" &&
+    (peer?.intent === "status" || peer?.intent === "result") &&
+    peer.repliesToRequest !== true &&
+    !reply.explicitNoResponse &&
+    !choseNoResponse;
   if (!silentReply.assembled || isBackgroundRunTrigger(run.trigger)) {
     // Mid-turn progress already posted durable chat messages; skip the empty
     // "…" fallback so we do not add a junk final bubble.
     completionBlocks = completionMessageSegments(completionBlocks, {
       allowSilentEmpty:
-        ctx.allowSilentEmptyRun || reply.publishedMidTurnUserMessage || groupSilentEnd,
+        (ctx.allowSilentEmptyRun && !keepsPeerUpdate) ||
+        reply.publishedMidTurnUserMessage ||
+        groupSilentEnd,
       emptyResponseText: ctx.emptyResponseText,
       suppressOutput: ctx.state.handedOff || isBackgroundRunTrigger(run.trigger),
       skipEmptyFallback: reply.publishedTerminalSubagent || reply.publishedMidTurnUserMessage,
