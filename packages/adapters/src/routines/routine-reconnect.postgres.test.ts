@@ -72,6 +72,7 @@ describePostgres("holding a routine for an app sign-in (PostgreSQL)", () => {
     const deps = {
       prisma: system,
       events: { notify: vi.fn(async () => undefined) },
+      jobs: { enqueueIn: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) },
     } as unknown as Parameters<typeof holdRoutineForApp>[0];
     return { routine, connection, deps, run: { ...identity, routineId: routine.id } };
   }
@@ -148,10 +149,20 @@ describePostgres("holding a routine for an app sign-in (PostgreSQL)", () => {
     expect((await system.routine.findUniqueOrThrow({ where })).reconnectApp).toEqual(newer);
   });
 
+  it("stays on hold when the stored hold cannot be read", async () => {
+    const { routine, deps, run } = await fixture();
+    await holdRoutineForApp(deps, run, app);
+    const where = { id: routine.id };
+    await system.routine.update({ where, data: { reconnectApp: { connectorId: 1 } } });
+    const stored = await system.routine.findUniqueOrThrow({ where });
+    expect(await routineWaitsForApp(deps, stored)).toBe(true);
+    expect((await system.routine.findUniqueOrThrow({ where })).reconnectApp).not.toBeNull();
+  });
+
   it.each([
     [
-      "a revoked sign-in that once connected",
-      () => ({ status: "revoked", signedInAt: new Date() }),
+      "a sign-in that failed after it worked",
+      () => ({ status: "error", signedInAt: new Date() }),
       true,
     ],
     [
@@ -159,12 +170,28 @@ describePostgres("holding a routine for an app sign-in (PostgreSQL)", () => {
       () => ({ organizationId: identity.spaceId, spaceId: null, userId: null }),
       false,
     ],
-    ["a revoked sign-in that never connected", () => ({ status: "revoked" }), false],
+    ["a sign-in that never connected", () => ({ status: "revoked" }), false],
   ])("holds for %s: %s", async (_case, signIn, holds) => {
     const { routine, deps, run } = await fixture(signIn());
     await holdRoutineForApp(deps, run, app);
     const read = await system.routine.findUniqueOrThrow({ where: { id: routine.id } });
     expect(read.reconnectApp !== null).toBe(holds);
+  });
+
+  it("does not hold for a sign-in the owner removed", async () => {
+    const { routine, connection, deps, run } = await fixture();
+    // What revokeConnection leaves behind: the row stays, marked revoked, with its sign-in time.
+    await system.connection.update({
+      where: { id: connection.id },
+      data: { status: "revoked" },
+    });
+    expect(
+      (await system.connection.findUniqueOrThrow({ where: { id: connection.id } })).signedInAt,
+    ).toBeInstanceOf(Date);
+    await holdRoutineForApp(deps, run, app);
+    expect(
+      (await system.routine.findUniqueOrThrow({ where: { id: routine.id } })).reconnectApp,
+    ).toBe(null);
   });
 
   it.each([

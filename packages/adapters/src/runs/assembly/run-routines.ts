@@ -166,13 +166,21 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   // the owner or the app is back; a one-time one is spent. A watch that no longer parses
   // keeps the default interval, so the normal path reports it once the owner is back.
   const skipOccurrence = async () => {
-    const nextRunAt =
+    const nextRunAt = runBeforeEnd(
       routine.watch == null
         ? nextScheduledRunAt(routine, scheduledAt)
         : nextRoutineWatchAt(
             parseRoutineWatch(routine.watch) ?? { everyMinutes: ROUTINE_WATCH_DEFAULT_MINUTES },
             new Date(Math.max(Date.now(), scheduledAt.getTime())),
-          );
+          ),
+      routine.endsAt,
+    );
+    // A repeating routine whose next occurrence falls after its end ends here, as its last run
+    // before the end would, instead of waiting for a wake that never comes.
+    if (!nextRunAt && routine.endsAt && !isOneShotRoutineCrons(routine.crons)) {
+      await endRoutinePastItsEnd(deps, routine, scheduledAt);
+      return;
+    }
     const skipped = await deps.prisma.routine.updateMany({
       where: { id: routine.id, active: true, nextRunAt: scheduledAt },
       data: { nextRunAt, ...(nextRunAt ? {} : { active: false }) },
@@ -429,6 +437,9 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   const routine = await deps.prisma.routine.findUnique({
     where: { id: failed.routineId },
     select: {
+      id: true,
+      spaceId: true,
+      botId: true,
       active: true,
       crons: true,
       nextRunAt: true,
@@ -438,8 +449,8 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
       space: { select: { deletingAt: true } },
     },
   });
-  // As in wakeRoutine: a Space being deleted runs nothing, and one on hold for an app waits.
-  if (routine?.space?.deletingAt || routine?.reconnectApp != null) return;
+  // As in wakeRoutine: a Space being deleted runs nothing.
+  if (routine?.space?.deletingAt) return;
   const laterRun = await deps.prisma.run.findFirst({
     where: { routineId: failed.routineId, createdAt: { gt: failed.createdAt } },
     select: { id: true },
@@ -449,6 +460,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
     await notifyFailedRoutineRun(deps, failed, { retryOnFailure: true });
     await deleteEndedRoutine(deps, failed);
   };
+  // An active hold skips the retry too. Checking it here also clears one that has lifted, so the
+  // retry runs instead of being dropped for a hold no scheduled wake has revisited yet.
+  if (routine && (await routineWaitsForApp(deps, routine))) {
+    await notifyAbandonedRetry();
+    return;
+  }
   if (routine && routineNextRunIsNear(routine.nextRunAt, Date.now())) {
     await notifyAbandonedRetry();
     return;
@@ -555,7 +572,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
     if (error instanceof SpaceDeletionInProgressError) return;
     throw error;
   }
-  if (retry === "held") return;
+  if (retry === "held") {
+    // The hold claimed the routine before this retry could, so the retry is abandoned with its
+    // failure notice rather than left for a wake that would only skip it again.
+    await notifyAbandonedRetry();
+    return;
+  }
   if (!retry) {
     const laterRun = await deps.prisma.run.findFirst({
       where: { routineId: failed.routineId, createdAt: { gt: failed.createdAt } },

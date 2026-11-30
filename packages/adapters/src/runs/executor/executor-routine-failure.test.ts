@@ -695,6 +695,8 @@ interface RetryScenario {
   retryStartedBeforeCleanup?: boolean;
   held?: boolean;
   heldBeforeCreate?: boolean;
+  /** A connected sign-in whose check now confirms, so a hold it left has lifted. */
+  signInWorks?: boolean;
 }
 
 function retryHarness(scenario: RetryScenario = {}) {
@@ -776,6 +778,9 @@ function retryHarness(scenario: RetryScenario = {}) {
         scenario.missingRoutine
           ? null
           : {
+              id: "routine-1",
+              spaceId: "space-1",
+              botId: "bot-1",
               notify: scenario.routineNotify ?? true,
               active: scenario.active ?? true,
               userId: scenario.routineOwner ?? "user-1",
@@ -784,9 +789,33 @@ function retryHarness(scenario: RetryScenario = {}) {
                 scenario.nextRunAt === undefined
                   ? new Date(NOW.getTime() + 24 * 60 * MINUTE)
                   : scenario.nextRunAt,
-              reconnectApp: scenario.held ? { connectorId: "fake", provider: "gmail" } : null,
+              reconnectApp: scenario.held
+                ? {
+                    connectorId: "fake",
+                    provider: "gmail",
+                    since: "2027-01-06T10:00:00.000Z",
+                  }
+                : null,
               bot: { archivedAt: scenario.archived ? failedAt : null },
             },
+      ),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
+    connection: {
+      findMany: vi.fn(async () =>
+        scenario.signInWorks
+          ? [
+              {
+                id: "connection-1",
+                connectorId: "fake",
+                organizationId: null,
+                provider: "gmail",
+                providerRef: "ca_1",
+                displayName: "Gmail",
+                status: "connected",
+              },
+            ]
+          : [],
       ),
     },
     task: {
@@ -803,6 +832,17 @@ function retryHarness(scenario: RetryScenario = {}) {
     prisma,
     jobs: { enqueue },
     notifications: { send },
+    connectors: {
+      managedProviders: () => [
+        {
+          describe: () => ({ id: "fake" }),
+          catalog: async () => [
+            { connectorId: "fake", slug: "gmail", name: "Gmail", logo: null, connected: true },
+          ],
+          needsReconnect: async () => !scenario.signInWorks,
+        },
+      ],
+    },
   } as unknown as Parameters<typeof createRunExecutor>[0]);
   return { executor, prisma, tx, enqueue, send };
 }
@@ -865,19 +905,47 @@ describe("running a routine retry", () => {
     },
   );
 
-  it("quietly starts no retry when the hold begins before its claim", async () => {
+  it("abandons the retry with its failure notice when the hold begins before its claim", async () => {
     const { executor, tx, enqueue, send } = retryHarness({ heldBeforeCreate: true });
     await executor.retryRoutineRun("run-1");
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: "failure" }),
+      expect.anything(),
+    );
   });
 
-  it("starts no retry while the routine is on hold for an app", async () => {
-    const { executor, prisma, tx } = retryHarness({ held: true });
+  it("abandons the retry with its failure notice while the routine is on hold for an app", async () => {
+    const { executor, prisma, tx, enqueue, send } = retryHarness({ held: true });
     await executor.retryRoutineRun("run-1");
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: "failure" }),
+      expect.anything(),
+    );
+  });
+
+  it("clears a lifted hold and runs the retry", async () => {
+    const { executor, prisma, tx, enqueue, send } = retryHarness({
+      held: true,
+      signInWorks: true,
+    });
+    await executor.retryRoutineRun("run-1");
+    expect(prisma.routine.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "routine-1",
+        reconnectApp: {
+          equals: { connectorId: "fake", provider: "gmail", since: "2027-01-06T10:00:00.000Z" },
+        },
+      },
+      data: { reconnectApp: Prisma.DbNull },
+    });
+    expect(tx.run.create).toHaveBeenCalledOnce();
+    expect(enqueue).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("respects the routine's notification preference when a paused retry is abandoned", async () => {

@@ -221,6 +221,41 @@ describe("a routine with an end", () => {
     expect(prisma.routine.updateMany).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it.each(["timed", "watching"])(
+    "ends a held %s routine when its next occurrence falls after its end",
+    async (kind) => {
+      const endsAt = new Date(Date.now() + 5 * 60_000);
+      // The next timed match is ten minutes out, so it falls after the end above.
+      const later = new Date(Date.now() + 10 * 60_000);
+      const timing =
+        kind === "timed"
+          ? { crons: [`${later.getUTCMinutes()} ${later.getUTCHours()} * * *`], timezone: "UTC" }
+          : { watch: { kind: "tool", tool: "brain_changed", everyMinutes: 30 } };
+      const { executor, prisma, tx, enqueue, scheduledAt } = pendingTimerFixture(false, {
+        ...timing,
+        endsAt,
+        reconnectApp: { connectorId: "fake", provider: "gmail", since: "2027-01-06T10:00:00.000Z" },
+      });
+      prisma.routine.deleteMany.mockResolvedValueOnce({ count: 0 });
+      await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
+      expect(prisma.routine.deleteMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: "routine-1",
+          userId: "user-1",
+          active: true,
+          nextRunAt: scheduledAt,
+          endsAt,
+        }),
+      });
+      expect(prisma.routine.updateMany).toHaveBeenCalledWith({
+        where: { id: "routine-1", userId: "user-1", active: true, nextRunAt: scheduledAt, endsAt },
+        data: { nextRunAt: null },
+      });
+      expect(tx.run.create).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("a routine on hold for an app sign-in", () => {
