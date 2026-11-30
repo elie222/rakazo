@@ -8,6 +8,7 @@ import {
   isEmptyBotMemory,
   MEMORY_INDEX_PATH,
   RakazoBotImportSchema,
+  ROUTINE_NAME_MAX_LENGTH,
 } from "@rakazo/contracts";
 import { isRecord } from "../primitives/records.js";
 import {
@@ -67,7 +68,9 @@ export function readRakazoBotImportJson(source: string): RakazoBotImport | null 
 
 /** A routine's name as shown and saved; one shaped like a key is never echoed. */
 export function rakazoRoutineName(routine: RakazoRoutine, index: number): string {
-  return looksLikeCredential(routine.name) ? `Routine ${index + 1}` : routine.name;
+  const name = routine.name.trim();
+  if (!name || looksLikeCredential(name)) return `Routine ${index + 1}`;
+  return name.slice(0, ROUTINE_NAME_MAX_LENGTH);
 }
 
 /** Passes the checks a routine save runs, so it can be created paused on these schedules. */

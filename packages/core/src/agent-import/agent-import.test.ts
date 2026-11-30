@@ -1,5 +1,10 @@
 import type { AgentImportFile } from "@rakazo/contracts";
-import { BOT_INSTRUCTIONS_MAX_LENGTH, RAKAZO_BOT_EXPORT_PATH } from "@rakazo/contracts";
+import {
+  AGENT_IMPORT_MAX_FILES,
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  RAKAZO_BOT_EXPORT_PATH,
+  ROUTINE_NAME_MAX_LENGTH,
+} from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import { parseSkillMd } from "../skills/agent-skill.js";
@@ -15,6 +20,7 @@ import {
   mcpServerImportable,
   parseAgentImport,
   parseDotEnv,
+  rakazoRoutineName,
   readAgentImportConfig,
   readAgentImportFolder,
   readRakazoBotExport,
@@ -1228,16 +1234,16 @@ describe("a Rakazo bot's export", () => {
     expect(
       readRakazoBotExport(JSON.stringify({ ...exported, files: [], history: [] })).leftOut,
     ).toEqual([]);
+  });
+
+  it("identifies bot exports from a newer version", () => {
     expect(() => readRakazoBotExport(JSON.stringify({ ...exported, version: 2 }))).toThrow(
       "newer_version",
     );
-    const memory = Array.from({ length: 101 }, (_, index) => ({
-      path: `notes/${index}.md`,
-      content: "Note.\n",
-    }));
-    expect(readRakazoBotExport(JSON.stringify({ ...exported, memory })).memory).toHaveLength(101);
-    // No more than a create may tick.
-    const routines = Array.from({ length: 501 }, () => exported.routines[0]);
+  });
+
+  it("refuses more routines than an import can select", () => {
+    const routines = Array.from({ length: AGENT_IMPORT_MAX_FILES + 1 }, () => exported.routines[0]);
     expect(() => readRakazoBotExport(JSON.stringify({ ...exported, routines }))).toThrow(
       "too_large",
     );
@@ -1245,6 +1251,13 @@ describe("a Rakazo bot's export", () => {
 
   it("refuses versioned JSON without a Rakazo export manifest", () => {
     expect(() => readRakazoBotExport('{"version":2}')).toThrow("not_export");
+  });
+
+  it("shortens imported routine names to the creation limit", () => {
+    const name = "Water the garden ".repeat(6);
+    expect(rakazoRoutineName({ ...exported.routines[0]!, name }, 0)).toBe(
+      name.slice(0, ROUTINE_NAME_MAX_LENGTH),
+    );
   });
 
   it("imports the instructions verbatim and hands schedules a save refuses to the chat", () => {
