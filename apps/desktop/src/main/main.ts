@@ -215,7 +215,6 @@ async function probeServer(
   const url = normalizeServerUrl(rawUrl);
   if (url === null) return { ok: false, error: t("Enter a valid http:// or https:// address.") };
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-
   try {
     const response = await net.fetch(`${url}/rpc/health`, {
       method: "POST",
@@ -558,7 +557,6 @@ function reopenAppWindow() {
     deepLinks?.applyPending();
   });
 }
-
 // A second launch on Linux/Windows would rerun host-computer setup, overwrite
 // the saved token and restart the local stack under the running instance.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -822,7 +820,6 @@ app.whenReady().then(async () => {
     );
     markOnce("rk:main:caches-cleared");
   }
-
   await startAppIcon(userDataDir);
   installApplicationMenu();
   const browserAuth = createBrowserAuthHandlers((target) => shell.openExternal(target));
@@ -926,16 +923,13 @@ app.whenReady().then(async () => {
     settleLocalStack,
     onAppReady: () => deepLinks?.applyPending(),
   });
-
   const openInitialServer = async (url: string) => {
     if (!(await appOpener.open(url))) return;
     commitPendingAppSwitch();
     destroySetupWindow();
   };
-
   // Register before startup awaits so macOS dock clicks during probe/open are handled.
   deepLinks?.registerActivate();
-
   if (target.kind === "setup") {
     showSetupWindow();
   } else if (target.source === "saved" && desktop.currentSetup?.mode === "new") {
