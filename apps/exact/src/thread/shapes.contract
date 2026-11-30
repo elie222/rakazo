@@ -18,6 +18,18 @@ shape RowOption
   label: string
   chosen: bool
 
+// One field of what a question asks for. `kind` is "text", "secret", "lines" (a secret that keeps a
+// pasted value's line breaks), "number", "toggle" ("true" or "false", "" before it is touched) or
+// "choice", whose options are `choices`; `value` is what it starts with, `description` its help.
+shape RowField
+  key: string
+  label: string
+  kind: string
+  value: string
+  required: bool
+  choices: RowOption[]
+  description: string
+
 // `state` is "done", "failed" or "current".
 shape RowStep
   label: string
@@ -27,11 +39,12 @@ shape RowStep
 shape RowLine
   cells: string[]
 
-// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "steps", "image", "file",
-// "table" or "author", which names the bot the rows under it are from, in a group.
+// One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "form" (a tool's question),
+// "steps", "image", "file", "table" or "author", which names the bot the rows under it are from, in a group.
 // `mine` puts an attachment on your side; `src` is an image row's picture, "" until it is on this device.
 // `artifactId` is the file an image or file row shows.
 // An ask's `state` is "open", "chosen", "approved", "replied" or "closed"; a steps row's is "live" or "done".
+// An open ask's `fields` are what it asks to be typed, sent with the option pressed.
 // A message's first bubble (its first file when it has no words) names it in `messageId`, copied as
 // `copy`, when it can be copied and replied to, and `reactable` when it can be reacted to; `reply` is the line over a reply, and `reactions` the counts under a message's last row.
 shape Row
@@ -44,6 +57,7 @@ shape Row
   note: string
   state: string
   options: RowOption[]
+  fields: RowField[]
   steps: RowStep[]
   mine: bool
   src: string
@@ -69,6 +83,18 @@ shape Thread
   retryRunId: string
   hasOlder: bool
   lastId: string
+
+// A bot the composer can name: the `@` word being typed spans `start` to `end` of the draft.
+shape MentionOption
+  id: string
+  name: string
+  avatar: BotAvatar
+  initial: string
+
+shape MentionPicker
+  start: number
+  end: number
+  options: MentionOption[]
 
 // Who and what a reply in the composer answers: "" when it names no message here.
 shape ReplyTarget

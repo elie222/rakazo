@@ -8,12 +8,14 @@ import {
   reduceThreadSnapshot,
   rememberTerminalRun,
 } from "@rakazo/core/live-thread";
-import { MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
+import { isSecretAskBlock, MESSAGE_REACTIONS } from "@rakazo/core/thread-cards";
 import type { Overlay, Result, Sources, Store } from "../../app.contract.d.ts";
 import type { LiveEnd } from "../api/client.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/client.ts";
 import { readProfile } from "../auth/session.ts";
+import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
 import { keepFile, keepPictures, upload } from "./attachments.ts";
+import { messageMentions } from "./mentions.ts";
 import {
   blankRow,
   missingPictures,
@@ -175,9 +177,15 @@ export const threadSources: Pick<
   },
 
   // The files are saved first, each as an artifact of the chat, and the message names them.
-  sendMessage: ([kind, id, text, paths, names, types, clientNonce, replyTo], store, storage) =>
+  sendMessage: (
+    [kind, id, text, paths, names, types, clientNonce, replyTo, picked],
+    store,
+    storage,
+  ) =>
     reply(async () => {
       const thread = openThread(kind, id);
+      // Named first: a send that fails here leaves no uploaded file behind.
+      const mentions = await messageMentions(store, kind, id, text, picked);
       const artifactIds: string[] = [];
       for (const [at, path] of paths.entries()) {
         const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };
@@ -186,6 +194,7 @@ export const threadSources: Pick<
       const receipt = await rpc(store, "threads/send", {
         ...threadTarget(kind, id),
         text,
+        ...(mentions.length > 0 ? { mentions } : {}),
         ...(artifactIds.length > 0 ? { artifactIds } : {}),
         ...(replyTo ? { replyToMessageId: replyTo } : {}),
         clientNonce,
@@ -238,7 +247,7 @@ export const threadSources: Pick<
     }),
 
   // The row names its message and block; what kind of question it is decides where the answer goes.
-  answerAsk: ([kind, id, rowId, optionId], store) =>
+  answerAsk: ([kind, id, rowId, optionId, values], store) =>
     reply(async () => {
       const thread = openThread(kind, id);
       const { messageId, index } = rowBlock(rowId);
@@ -247,6 +256,24 @@ export const threadSources: Pick<
       if (!message || !block) throw new Refusal("This question is no longer here.");
       if (block.kind === "choice") {
         await rpc(store, "onboarding/choose", { botId: id, optionId });
+      } else if (block.kind === "tool_question") {
+        await rpc(store, "threads/answerToolQuestion", {
+          ...threadTarget(kind, id),
+          messageId,
+          ...toolQuestionAnswer(block, optionId, values),
+        });
+      } else if (block.kind === "ask" && isSecretAskBlock(block)) {
+        try {
+          await rpc(store, "threads/answer", {
+            ...threadTarget(kind, id),
+            runId: message.runId ?? "",
+            messageId,
+            ...secretAnswer(block, optionId, values),
+          });
+        } catch (error) {
+          rethrowBake(error);
+          throw secretRefusal(error);
+        }
       } else {
         await rpc(store, "threads/answer", {
           ...threadTarget(kind, id),
@@ -316,6 +343,17 @@ export const threadOverlay: Overlay = (source, args, answer, writes) => {
       .map((entry) => {
         const optionId = picked.get(entry.id);
         if (optionId === undefined || entry.state !== "open") return entry;
+        // A form's card says what was done with it until the server's copy says so.
+        if (entry.kind === "form" || entry.fields.length > 0) {
+          const declined = optionId === DISMISS || optionId === DECLINE;
+          return {
+            ...entry,
+            state: declined ? "closed" : "approved",
+            note: optionId === DISMISS ? "Dismissed" : declined ? "Declined" : "Sent",
+            options: [],
+            fields: [],
+          };
+        }
         return {
           ...entry,
           state: "chosen",

@@ -1,8 +1,8 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
 use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile from "./shapes.contract"
-use ChatAvatar from "../ui/avatar.contract"
+use Thread, Live, Kept, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker from "./shapes.contract"
+use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
 use Message from "./message.contract"
 use ModelMenu from "../ui/model-menu.contract"
@@ -53,6 +53,9 @@ component ThreadPane
   state draft = ""
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
+  // The bots the `@` word being typed could name.
+  resource mention = mentionPicker(kind, id, draft) as shape MentionPicker else empty()
+  derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent)
   state attempt = 0
   // `live` reads the chat, then holds its event stream open; `thread` is what those events made.
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
@@ -149,21 +152,36 @@ component ThreadPane
 
   action edit(v: string)
     if draft != v
+      // A pick whose name left the draft names nothing.
+      mentioned = mentioned.filter((m, i) => match mentionedNames.at(i) { case some(n) => v.includes(`@${n}`), case none => false })
+      mentionedNames = mentionedNames.filter(n => v.includes(`@${n}`))
       draft = v
       changeDraft()
   action changeDraft
     draftRevision = draftRevision + 1
+  // The bots picked by name, so a name two bots share sends the one picked.
+  state mentioned: string[] = []
+  state mentionedNames: string[] = []
+  action mentionPicked(optionId: string, name: string)
+    mentioned = mentioned.concat([optionId])
+    mentionedNames = mentionedNames.concat([name])
+    let suffix = draft.slice(mention.end)
+    draft = `${draft.slice(0, mention.start)}@${name}${suffix == "" ? " " : ""}${suffix}`
+    changeDraft()
+    focus("composer")
   action post
     if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
       let target = replyShown ? replyingId : ""
       sentReplyId = target
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target)
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned)
   action afterSend
     if sendError == ""
       draft = ""
       attachedPaths = []
       attachedNames = []
       attachedTypes = []
+      mentioned = []
+      mentionedNames = []
       if replyId == sentReplyId
         replyId = ""
       changeDraft()
@@ -276,9 +294,9 @@ component ThreadPane
       saveFile("file-save", path, name)
   action stop
     send stopped = stopRun(kind, id)
-  action answer(rowId: string, optionId: string)
+  action answer(rowId: string, optionId: string, values: string[])
     if showingThread and not pending(answered)
-      send answered = answerAsk(kind, id, rowId, optionId)
+      send answered = answerAsk(kind, id, rowId, optionId, values)
   action retry
     if showingThread and thread.retryRunId != "" and not pending(retried)
       send retried = retryRun(kind, id, thread.retryRunId)
@@ -410,6 +428,16 @@ component ThreadPane
                     display="flex" align-items="center" justify-content="center" background-color="transparent"
                     color="muted-foreground" aria-label="Remove" testId=`detach-${i}`
                     image "symbol:close" font="-exact-caption2"
+          if mentioning
+            column padding="6px 6px 0" gap=2 aria-label="Mention" testId="mention-picker"
+              for o in mention.options key=o.id
+                button press=mentionPicked(o.id, o.name) appearance="none" display="flex" align-items="center" gap=10
+                  min-height="control.lg" padding="0 10px" border-radius="radius.inset" background-color="transparent"
+                  color="foreground" text-align="start" retainFocus=true testId=`mention-${o.id}`
+                  :hover
+                    background-color = "accent"
+                  Avatar(avatar=o.avatar, initial=o.initial, size=22)
+                  text o.name line-clamp=1 min-width=0
           row align-items="flex-end" padding="0 6px"
             column padding="6px 0"
               button press=attach disabled=(pending(sent) or attachedPaths.length >= 4) appearance="none" width=30 height=30
