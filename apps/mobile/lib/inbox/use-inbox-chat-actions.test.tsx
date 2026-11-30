@@ -672,13 +672,24 @@ it("moves a section at once and saves the whole new order", async () => {
   expect(h.loadBots).toHaveBeenCalledTimes(1);
 });
 
-it("builds a quick second move on the first and reads the list once at the end", async () => {
-  const h = await handlers(async () => ({ ok: true }));
-  await Promise.all([h.moveSection("s1", 1), h.moveSection("s1", 1)]);
+it("sends quick moves one at a time, newest order last, even when the first answer is slow", async () => {
+  const first = deferred<unknown>();
+  const h = await handlers(async (_procedure, input) => {
+    const ids = (input as { sectionIds: string[] }).sectionIds;
+    return ids.join() === "s2,s1,s3" ? first.promise : { ok: true };
+  });
+  const moves = [h.moveSection("s1", 1), h.moveSection("s1", 1)];
   expect(h.state.sections.map((section) => section.id)).toEqual(["s2", "s3", "s1"]);
-  expect(vi.mocked(rpc).mock.calls.map(sent).at(-1)).toEqual([
-    "botSections/reorder",
-    { sectionIds: ["s2", "s3", "s1"] },
+  await Promise.resolve();
+  // The second save waits for the first, so the first cannot land after it.
+  expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([
+    ["botSections/reorder", { sectionIds: ["s2", "s1", "s3"] }],
+  ]);
+  first.resolve({ ok: true });
+  await Promise.all(moves);
+  expect(vi.mocked(rpc).mock.calls.map(sent)).toEqual([
+    ["botSections/reorder", { sectionIds: ["s2", "s1", "s3"] }],
+    ["botSections/reorder", { sectionIds: ["s2", "s3", "s1"] }],
   ]);
   expect(h.loadBots).toHaveBeenCalledTimes(1);
 });

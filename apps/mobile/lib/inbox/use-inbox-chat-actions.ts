@@ -354,30 +354,43 @@ export function useInboxChatActions({
   // The order the list shows now, so quick taps in a row build on each other.
   const sectionOrder = useRef(botSections);
   sectionOrder.current = botSections;
-  const sectionMoves = useRef(0);
+  const pendingSectionOrder = useRef<string[] | null>(null);
+  const savingSectionOrder = useRef(false);
+  // One save at a time with only the newest order kept, so a slow first answer cannot land
+  // after a later one and leave the server on the older order.
+  const flushSectionOrder = useCallback(async () => {
+    if (savingSectionOrder.current) return;
+    savingSectionOrder.current = true;
+    try {
+      while (pendingSectionOrder.current) {
+        const sectionIds = pendingSectionOrder.current;
+        pendingSectionOrder.current = null;
+        try {
+          await rpc("botSections/reorder", { sectionIds });
+        } catch (err) {
+          Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
+        }
+      }
+    } finally {
+      savingSectionOrder.current = false;
+    }
+    // A read while a save is on its way would undo that move; the last save settles the list.
+    await bestEffort("re-read the roster after a section move", loadBots());
+  }, [loadBots, t]);
   /** Moves a section of the selected space one place up or down; the list changes at once. */
   const moveSection = useCallback(
-    async (sectionId: string, offset: -1 | 1) => {
+    (sectionId: string, offset: -1 | 1) => {
       const current = sectionOrder.current;
       const index = current.findIndex((section) => section.id === sectionId);
-      if (index < 0 || !current[index + offset]) return;
+      if (index < 0 || !current[index + offset]) return Promise.resolve();
       const next = [...current];
       next.splice(index + offset, 0, ...next.splice(index, 1));
       sectionOrder.current = next;
       setBotSections(next);
-      sectionMoves.current += 1;
-      try {
-        await rpc("botSections/reorder", { sectionIds: next.map((section) => section.id) });
-      } catch (err) {
-        Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
-      } finally {
-        sectionMoves.current -= 1;
-        // A read while another move is on its way would undo that move; the last one settles it.
-        if (sectionMoves.current === 0)
-          await bestEffort("re-read the roster after a section move", loadBots());
-      }
+      pendingSectionOrder.current = next.map((section) => section.id);
+      return flushSectionOrder();
     },
-    [loadBots, setBotSections, t],
+    [flushSectionOrder, setBotSections],
   );
   return {
     unreadOverrides,
