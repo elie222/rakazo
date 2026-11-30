@@ -15,7 +15,7 @@ import {
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
   sliceWellFormed,
-  toolRequiresExplicitApproval,
+  toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -80,7 +80,7 @@ export function buildApprovalAskBlock(
   secrets: string[],
   options?: ApprovalCardOptions,
 ): MessageBlock {
-  const onceOnly = toolRequiresExplicitApproval(toolName) || Boolean(options?.onceOnly);
+  const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)
     : undefined;
