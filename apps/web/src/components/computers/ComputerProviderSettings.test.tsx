@@ -167,6 +167,32 @@ it("connects an account by signing in to a provider that offers it, instead of t
   }
 });
 
+it("disconnects a signed-in account back to the deployment default", async () => {
+  account.get.mockResolvedValue({
+    ...saved,
+    provider: "cloud",
+    values: {},
+    savedSecrets: {},
+    signedIn: "active",
+    providers: [
+      {
+        id: "cloud",
+        displayName: "Cloud",
+        capabilities: { perAccount: true, signIn: true },
+        fields: [{ key: "apiKey", label: "API key", kind: "secret", required: true }],
+      },
+    ],
+  });
+  account.update.mockResolvedValue({ ...saved, provider: "default", values: {}, signedIn: null });
+  await act(async () => root.render(settings({ scope: "account" })));
+  expect(host.textContent).toContain("Connected");
+  const button = [...host.querySelectorAll("button")].find(
+    (node) => node.textContent === "Disconnect",
+  );
+  await act(async () => button?.click());
+  expect(account.update).toHaveBeenCalledWith({ provider: "default", values: {} });
+});
+
 /** Types into the field labelled `label` the way a person pasting would. */
 function paste(label: string, text: string) {
   const id = [...host.querySelectorAll("label")].find(

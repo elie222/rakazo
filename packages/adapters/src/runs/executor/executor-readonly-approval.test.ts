@@ -479,6 +479,7 @@ function fixture({
       findMany: vi.fn(async () => (reviewCredential ? [reviewCredential] : [])),
       findFirst: vi.fn(async () => reviewCredential),
     },
+    aiDataDecline: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async () =>
         approvalRole
@@ -1805,7 +1806,7 @@ describe("Composio batches", () => {
     )[0]?.[0].blocks[0];
     expect(card).toMatchObject({
       text: "Allow Gmail send email, …?",
-      detail: "Gmail send email\nTo: a@example.com\n…",
+      detail: "Gmail send email\nTo: a@example.com\n\n…",
     });
   });
 

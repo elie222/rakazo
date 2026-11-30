@@ -635,6 +635,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["analytics/modelSignInStep"],
       ["aiConsent/status"],
       ["aiConsent/allow"],
+      ["aiConsent/decline"],
       ["aiConsent/revoke"],
       ["billing/status"],
       ["billing/computerUsage"],

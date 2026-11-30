@@ -374,7 +374,9 @@ async function assertImageRecipients(
     botId: string;
     runs: Array<ImageAdmissionRun & { id: string; userId: string }>;
     imageAdmission: Parameters<typeof assertThreadImageInput>[5];
+    /** The quote the send resolved, so image admission picks the run the text itself answers. */
     replyToMessageId?: string;
+    /** The run of the question card the message replies to; null when that card has no run. */
     repliedQuestionRunId?: string | null;
   },
 ) {

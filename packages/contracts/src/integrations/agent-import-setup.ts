@@ -76,6 +76,7 @@ export const AGENT_IMPORT_ERROR_REASONS = [
   "key_rejected",
   "key_unverified",
   "key_check_failed",
+  "name_required",
 ] as const;
 export type AgentImportErrorReason = (typeof AGENT_IMPORT_ERROR_REASONS)[number];
 

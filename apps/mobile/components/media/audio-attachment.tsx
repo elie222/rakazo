@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { audioArtifactUri, openMobileArtifact } from "../../lib/artifacts/artifact-open";
+import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/artifact-open";
 import {
   createAttachmentAudioPlayer,
   INITIAL_ATTACHMENT_AUDIO_STATE,
@@ -38,7 +38,7 @@ export function AudioAttachment({
     const requestTarget: MobileArtifactTarget =
       botId !== undefined ? { botId } : { groupId: groupId! };
     const instance = createAttachmentAudioPlayer(
-      () => audioArtifactUri(requestTarget, artifactId, mimeType),
+      () => playableArtifactUri(requestTarget, artifactId, mimeType),
       setState,
     );
     player.current = instance;

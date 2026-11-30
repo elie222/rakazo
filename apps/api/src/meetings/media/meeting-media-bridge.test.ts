@@ -1,5 +1,6 @@
 import { MEETING_MEDIA_PATH } from "@rakazo/adapters/meeting-media";
 import { deferred } from "@rakazo/core/test-async";
+import { getLogger } from "@rakazo/logging";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_MEETING_AUDIO_BYTES, MEETING_SAMPLE_RATE } from "./meeting-audio.js";
@@ -222,5 +223,28 @@ describe("meeting media bridge", () => {
     reply.resolve();
     expect((await pending).status).toBe(401);
     expect((await turn()).status).toBe(401);
+  });
+
+  it("logs why live voice could not start in the camera page", async () => {
+    const { app, headers } = fixture();
+    const warn = vi.spyOn(getLogger(), "warn").mockImplementation(() => {});
+    try {
+      const status = (authorization: string, step = "microphone") =>
+        app.request(`${MEETING_MEDIA_PATH}/status`, {
+          method: "POST",
+          headers: { authorization, "content-type": "application/json" },
+          body: JSON.stringify({ step, error: "NotAllowedError" }),
+        });
+      expect((await status("")).status).toBe(401);
+      expect((await status(headers.authorization, "other")).status).toBe(400);
+      expect((await status(headers.authorization)).status).toBe(204);
+      expect(warn).toHaveBeenCalledExactlyOnceWith("Meeting live voice could not start", {
+        "meeting.session_id": DEMO_MEDIA_SESSION,
+        "meeting.start_step": "microphone",
+        "meeting.start_error": "NotAllowedError",
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

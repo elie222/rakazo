@@ -3,8 +3,8 @@ import type { OrganizationModelConnectInput } from "@rakazo/contracts";
 import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   ORGANIZATION_MODEL_API_KEY_MIN_LENGTH,
-  organizationModelProviders,
 } from "@rakazo/contracts";
+import { organizationProviderChoices } from "@rakazo/i18n/model-provider";
 import {
   Button,
   DropdownMenu,
@@ -16,24 +16,26 @@ import {
   FieldLabel,
   Input,
   OptionSelect,
+  SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import { MoreHorizontal, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
-import type { ConnectableProvider } from "./role-model-picker";
 
 type Change =
-  | { kind: "select"; id: string | null }
   | { kind: "remove"; id: string }
   | { kind: "create"; input: OrganizationModelConnectInput };
 
-export function OrganizationModelSettings({ providers }: { providers: ConnectableProvider[] }) {
+/** The organization's shared model keys, which its members can pick as a Space's main model. */
+export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const procedures = queries.models.organizationConnections;
   const read = useQuery(procedures.available.queryOptions());
+  const catalog = useQuery(queries.models.list.queryOptions());
   const field = useId();
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -41,8 +43,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
   const save = useSave({
     save: async (change: Change, rpc) => {
       const actions = rpc.models.organizationConnections;
-      if (change.kind === "select") await actions.select({ id: change.id });
-      else if (change.kind === "remove") await actions.remove({ id: change.id });
+      if (change.kind === "remove") await actions.remove({ id: change.id });
       else await actions.create(change.input);
     },
     stale: [procedures.available.key(), queries.me.key()],
@@ -51,51 +52,73 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
       if (change.kind === "remove") setRemoving(null);
     },
   });
-  const view = read.data;
-  if (!view || (!view.connections.length && !view.selectedId && !view.canManage)) return null;
-  const options = [
-    { value: "", label: t`Use saved main model` },
-    ...view.connections.map((entry) => ({ value: entry.id, label: entry.label })),
-  ];
-  if (view.selectedId && !options.some((option) => option.value === view.selectedId))
-    options.push({ value: view.selectedId, label: t`Unavailable organization model` });
+  const providers = organizationProviderChoices(catalog.data ?? []);
+  const connections = read.data?.connections ?? [];
   return (
-    <FieldGroup className="mb-6">
-      {view.connections.length || view.selectedId ? (
-        <Field>
-          <FieldLabel htmlFor={field}>{t`Organization override for this Space`}</FieldLabel>
-          <OptionSelect
-            id={field}
-            options={options}
-            value={view.selectedId ?? ""}
-            disabled={save.pending}
-            onValueChange={(id) => save.run({ kind: "select", id: id || null })}
-          />
-        </Field>
-      ) : null}
-      {view.canManage && !adding ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button size="sm" variant="ghost" className="self-start" disabled={save.pending} />
-            }
+    <div className="space-y-4" data-testid="organization-models">
+      <Button variant="ghost" onClick={onBack}>{t`Back`}</Button>
+      <SectionHeading>{t`Models`}</SectionHeading>
+      {read.error || catalog.error ? (
+        <div role="alert" className="text-body-sm text-destructive">
+          {errorText(read.error ?? catalog.error)}
+          <Button
+            variant="ghost"
+            onClick={() => void Promise.all([read.refetch(), catalog.refetch()])}
           >
-            {t`Manage organization models`}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem onClick={() => setAdding(true)}>
-              {t`Add organization model`}
-            </DropdownMenuItem>
-            {view.connections.map((entry) => (
-              <DropdownMenuItem key={entry.id} onClick={() => setRemoving(entry)}>
-                {t`Remove ${entry.label}`}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+            {t`Retry`}
+          </Button>
+        </div>
       ) : null}
-      {view.canManage && adding ? (
+      {connections.length || !adding ? (
+        <ul className="divide-y divide-border rounded-xl border border-border">
+          {connections.map((entry) => (
+            <li key={entry.id} className="flex min-h-[52px] items-center gap-2.5 py-2 ps-3 pe-2">
+              <span className="min-w-0 flex-1 truncate text-body-lg text-foreground">
+                {entry.label}
+              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="shrink-0 text-muted-foreground"
+                      aria-label={t`${entry.label} options`}
+                      disabled={save.pending}
+                    />
+                  }
+                >
+                  <MoreHorizontal />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem variant="destructive" onClick={() => setRemoving(entry)}>
+                    {t`Remove`}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </li>
+          ))}
+          {adding ? null : (
+            <li>
+              <button
+                type="button"
+                disabled={save.pending || !read.data || !catalog.data}
+                onClick={() => {
+                  save.reset();
+                  setAdding(true);
+                }}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-3 text-start text-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <Plus className="size-4" aria-hidden />
+                {t`Add model`}
+              </button>
+            </li>
+          )}
+        </ul>
+      ) : null}
+      {adding ? (
         <form
+          className="rounded-xl border border-border p-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (!provider) return;
@@ -119,10 +142,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
                 id={`${field}-provider`}
                 value={provider}
                 onValueChange={setProvider}
-                options={organizationModelProviders(providers).map((item) => ({
-                  value: item.id,
-                  label: item.name,
-                }))}
+                options={providers.map((item) => ({ value: item.id, label: item.name }))}
               />
             </Field>
             {provider === OPENAI_COMPATIBLE_PROVIDER_ID ? (
@@ -136,7 +156,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
               <Input id={`${field}-model`} name="modelId" required />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`${field}-name`}>{t`Connection name`}</FieldLabel>
+              <FieldLabel htmlFor={`${field}-name`}>{t`Name`}</FieldLabel>
               <Input id={`${field}-name`} name="label" required />
             </Field>
             <Field>
@@ -150,10 +170,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
               />
             </Field>
             <div className="flex gap-2">
-              <Button
-                type="submit"
-                disabled={save.pending || !provider}
-              >{t`Add organization model`}</Button>
+              <Button type="submit" disabled={save.pending || !provider}>{t`Add model`}</Button>
               <Button
                 type="button"
                 variant="ghost"
@@ -167,7 +184,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
           </FieldGroup>
         </form>
       ) : null}
-      {removing && view.canManage ? (
+      {removing ? (
         <ConfirmDialog
           title={t`Remove ${removing.label} for everyone in the organization?`}
           confirmLabel={t`Remove`}
@@ -177,10 +194,10 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
         />
       ) : null}
       {save.error ? (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="text-body-sm text-destructive">
           {errorText(save.error, t`Could not save organization model`)}
         </p>
       ) : null}
-    </FieldGroup>
+    </div>
   );
 }

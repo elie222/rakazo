@@ -443,11 +443,14 @@ describe("readFileFromTool images", () => {
     });
   });
 
-  it("refuses an image over the image limit", async () => {
+  it("refuses an image over the image limit with a quoted resize command", async () => {
     const { sandbox, workspace } = fileWorkspace(new Uint8Array(TOOL_IMAGE_MAX_BYTES + 1));
     await expect(
-      readFileFromTool(sandbox, workspace, { path: "huge.jpg" }, undefined, true),
-    ).resolves.toEqual({ error: "image is over 10 MB", path: "huge.jpg" });
+      readFileFromTool(sandbox, workspace, { path: "shots/Jo's screen.png" }, undefined, true),
+    ).resolves.toEqual({
+      error: `image is over 10 MB; save a smaller copy with shell (convert 'shots/Jo'"'"'s screen.png' -resize 2000x2000 'shots/Jo'"'"'s screen-small.jpg') and read that`,
+      path: "shots/Jo's screen.png",
+    });
   });
 
   it("still sends other binary files to open_path", async () => {

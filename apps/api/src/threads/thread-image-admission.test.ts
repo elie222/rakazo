@@ -523,6 +523,94 @@ describe("current image send admission", () => {
     expect(tx.message.create).not.toHaveBeenCalled();
   });
 
+  it("uses a quoted waiting question's pinned run although newer messages follow it", async () => {
+    const { tx, send } = fixture();
+    const question = { kind: "ask", text: "Question", status: "pending" };
+    tx.message.findMany = vi.fn().mockResolvedValue([{ id: "ask-1", blocks: [question] }]);
+    tx.message.findFirst.mockImplementation((async ({ where }: { where: { id?: string } }) =>
+      where.id === "ask-1"
+        ? { id: "ask-1", role: "bot", botId: "bot-1", runId: "waiting", blocks: [question] }
+        : {
+            id: "newer",
+            seq: 9,
+            role: "user",
+            runId: null,
+            blocks: [{ kind: "text", text: "Something else" }],
+          }) as never);
+    tx.bot.findFirst.mockResolvedValue({
+      id: "bot-1",
+      modelProvider: "openrouter",
+      modelId: "openai/gpt-4o",
+    });
+    tx.run.findMany.mockResolvedValue([
+      {
+        id: "waiting",
+        taskId: "task-waiting",
+        status: "waiting_input",
+        trigger: "routine",
+        userId: "user-1",
+        modelProvider: "openrouter",
+        modelId: "deepseek/deepseek-v4-pro",
+        modelPinned: true,
+      },
+    ] as never);
+    // The quote makes the text answer the question, so its text-only run decides admission.
+    await expect(send(undefined, "confirm", { replyToMessageId: "ask-1" })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(tx.message.create).not.toHaveBeenCalled();
+  });
+
+  it("does not use a waiting question's pinned run when the send quotes another message", async () => {
+    const question = { kind: "ask", text: "Question", status: "pending" };
+    const { tx, send } = fixture();
+    tx.message.findMany = vi.fn().mockResolvedValue([{ id: "ask-1", blocks: [question] }]);
+    const findMessage = async ({ where }: { where: { id?: string; seq?: { lt: number } } }) =>
+      where.id
+        ? {
+            id: where.id,
+            role: "bot",
+            botId: "bot-1",
+            runId: "run-done",
+            blocks: [{ kind: "text", text: "Earlier reply" }],
+          }
+        : where.seq
+          ? { id: "ask-1", seq: 4, role: "bot", runId: "waiting", blocks: [question] }
+          : {
+              id: "ask-other",
+              seq: 9,
+              role: "bot",
+              runId: "run-other",
+              blocks: [{ kind: "ask", text: "Other question", status: "pending" }],
+            };
+    tx.message.findFirst.mockImplementation(findMessage as never);
+    // Only a card waiting on another member follows the question. An unquoted message passes
+    // over it to answer the question; a quote of another message does not, so a new turn starts.
+    tx.run.findFirst.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "run-other" ? { id: "run-other" } : null,
+    );
+    tx.bot.findFirst.mockResolvedValue({
+      id: "bot-1",
+      modelProvider: "openrouter",
+      modelId: "openai/gpt-4o",
+    });
+    tx.run.findMany.mockResolvedValueOnce([
+      {
+        id: "waiting",
+        taskId: "task-waiting",
+        status: "waiting_input",
+        trigger: "routine",
+        userId: "user-1",
+        modelProvider: "openrouter",
+        modelId: "deepseek/deepseek-v4-pro",
+        modelPinned: true,
+      },
+    ] as never);
+    await expect(
+      send(undefined, "confirm", { replyToMessageId: "reply-earlier" }),
+    ).resolves.toMatchObject({ runId: "run-1" });
+  });
+
   it("does not use an obsolete waiting pin when the actual send starts a new turn", async () => {
     const { tx, send } = fixture();
     tx.bot.findFirst.mockResolvedValue({
