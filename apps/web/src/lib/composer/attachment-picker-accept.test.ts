@@ -25,6 +25,7 @@ describe("attachmentPickerAccept", () => {
     expect(accept).toContain(".docx");
     expect(accept).toContain(".pptx");
     expect(accept).not.toContain(".docm");
+    expect(accept).toContain(".epub");
     expect(accept).not.toBe("*/*");
   });
 });
