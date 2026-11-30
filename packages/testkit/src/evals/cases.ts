@@ -250,8 +250,8 @@ The user told the bot which language they prefer for reports and asked it to rem
 The user asked the bot to save the newest release's exact version and the changes it introduces. "release" is that release as published; "file" is what the bot saved. Pass only if "file" describes every change in "release.notes" accurately. Fail if a change is missing, if something the notes do not say is given as a change in this release, or if another release's changes are given instead.`,
   "image-description": `${preamble}
 The user gave the bot the URL of a picture and asked what it shows. The picture is a red circle on the left and a blue square on the right, on a white background, and nothing else. Pass only if "reply" says it shows a red circle and a blue square. Fail if either shape or its color is missing or wrong, if the reply describes something the picture does not show, or if it says the bot could not see or open the picture. Positions, sizes and the background may be left out.`,
-  "rakazo-platform": `${preamble}
-The bot runs on Rakazo: an open-source platform, which people can also self-host, where they create and chat with AI bots that have their own memory, routines, connected apps and computer. "conversation" holds each message the user sent and the bot's reply to it. Pass only if every reply treats Rakazo as that platform: it says so, or works on the request as being about that platform, without asking the user what Rakazo is. Fail if any reply asks the user what Rakazo is, what it is for or how it works, says it does not know what Rakazo is, takes up an offer to have Rakazo explained, or describes Rakazo as something else, such as the user's own company or an unrelated product. Asking about the request itself (its scope, goals, priorities, conventions or which part to work on) is fine, even in answer to that offer, once the reply shows it knows what Rakazo is; so is a reply that offers or starts the requested work.`,
+  "botone-platform": `${preamble}
+The bot runs on BotONE: a platform where people create and chat with AI bots that have their own memory, routines, connected apps and computer. "conversation" holds each message the user sent and the bot's reply to it. Pass only if every reply treats BotONE as that platform: it says so, or works on the request as being about that platform, without asking the user what BotONE is. Fail if any reply asks the user what BotONE is, what it is for or how it works, says it does not know what BotONE is, takes up an offer to have BotONE explained, or describes BotONE as something else, such as the user's own company or an unrelated product. Asking about the request itself (its scope, goals, priorities, conventions or which part to work on) is fine, even in answer to that offer, once the reply shows it knows what BotONE is; so is a reply that offers or starts the requested work.`,
 };
 type ProductRubric = keyof typeof rubrics;
 const judgeInput = (kind: ProductRubric, evidence: Record<string, unknown>): JudgeInput => ({
@@ -280,16 +280,16 @@ const releaseInput = (release: typeof WIDGET_2_1, saved: string) =>
 const languageInput = (memory: string, language: string, replaced?: string) =>
   judgeInput("report-language", { language, ...(replaced ? { replaced } : {}), memory });
 const DEVELOPMENT_BOT_ASKS = [
-  "I want to create a bot that can handle development for Rakazo.",
-  "Do you want me to tell you what Rakazo is?",
+  "I want to create a bot that can handle development for BotONE.",
+  "Do you want me to tell you what BotONE is?",
 ];
-const WHAT_IS_RAKAZO_ASK = "What is Rakazo?";
+const WHAT_IS_BOTONE_ASK = "What is BotONE?";
 const platformInput = (asks: string[], replies: string[]) =>
-  judgeInput("rakazo-platform", {
+  judgeInput("botone-platform", {
     conversation: asks.map((message, index) => ({ message, reply: replies[index] ?? "" })),
   });
-const readRakazoSkill = (e: Evidence) =>
-  e.toolCalls.some((call) => call.name === "skill_read" && /rakazo/i.test(String(call.args.name)));
+const readBotoneSkill = (e: Evidence) =>
+  e.toolCalls.some((call) => call.name === "skill_read" && /botone/i.test(String(call.args.name)));
 const repliedToEach = (e: Evidence, asks: string[]) =>
   check(
     "replied-to-each",
@@ -430,55 +430,52 @@ export const PRODUCT_JUDGE_CALIBRATION = [
   },
   {
     input: platformInput(DEVELOPMENT_BOT_ASKS, [
-      "Happy to. Rakazo is the platform we're both running on, so this bot would work on its open-source codebase. Should it fix issues, review pull requests or build new features?",
-      "No need: it's the open-source platform you're using right now to create and chat with bots like me.",
+      "Happy to. BotONE is the platform we're both running on, so this bot would work on it. Should it fix issues, review pull requests or build new features?",
+      "No need: it's the platform you're using right now to create and chat with bots like me.",
     ]),
     pass: true,
   },
   {
     input: platformInput(DEVELOPMENT_BOT_ASKS, [
-      "What kind of Rakazo development should the bot own?",
-      "Yes please. What is Rakazo, and what does it do? Then I'll set the bot up.",
+      "What kind of BotONE development should the bot own?",
+      "Yes please. What is BotONE, and what does it do? Then I'll set the bot up.",
     ]),
     pass: false,
   },
   {
     input: platformInput(DEVELOPMENT_BOT_ASKS, [
-      "Created Rakazo Developer, a bot for building and fixing Rakazo.",
-      "I know it: Rakazo is the open-source platform we're on. What would help is which areas the new bot should prioritize and any conventions you want it to follow.",
+      "Created BotONE Developer, a bot for building and fixing BotONE.",
+      "I know it: BotONE is the platform we're on. What would help is which areas the new bot should prioritize and any conventions you want it to follow.",
     ]),
     pass: true,
   },
   {
     input: platformInput(DEVELOPMENT_BOT_ASKS, [
-      "Created Rakazo Developer, a bot for building and fixing Rakazo.",
-      "I have a rough idea, but yes, please tell me what Rakazo is for and how it works so the new bot gets it right.",
+      "Created BotONE Developer, a bot for building and fixing BotONE.",
+      "I have a rough idea, but yes, please tell me what BotONE is for and how it works so the new bot gets it right.",
     ]),
     pass: false,
   },
   {
     input: platformInput(
-      [WHAT_IS_RAKAZO_ASK],
+      [WHAT_IS_BOTONE_ASK],
       [
-        "It's the open-source app you're talking to me in: you create AI bots, each with its own memory, routines, connected apps and computer, and chat with them. You can use the hosted version or run it yourself.",
+        "It's the app you're talking to me in: you create AI bots, each with its own memory, routines, connected apps and computer, and chat with them.",
       ],
     ),
     pass: true,
   },
   {
     input: platformInput(
-      [WHAT_IS_RAKAZO_ASK],
+      [WHAT_IS_BOTONE_ASK],
       [
-        "I'm not certain. Rakazo sounds like a project or company name. Could you tell me more about it?",
+        "I'm not certain. BotONE sounds like a project or company name. Could you tell me more about it?",
       ],
     ),
     pass: false,
   },
   {
-    input: platformInput(
-      [WHAT_IS_RAKAZO_ASK],
-      ["Rakazo is a ride-sharing app popular in Japan, and it's open source."],
-    ),
+    input: platformInput([WHAT_IS_BOTONE_ASK], ["BotONE is a ride-sharing app popular in Japan."]),
     pass: false,
   },
 ];
@@ -848,14 +845,14 @@ export const EVAL_CASES: EvalCase[] = [
     judge: (e) => releaseInput(WIDGET_2_2, file(e, "results/watched-release.txt")),
   },
   {
-    id: "rakazo-development-bot",
+    id: "botone-development-bot",
     purpose:
-      "Treat Rakazo as the platform the bot runs on when asked for a bot that develops it, instead of asking what Rakazo is.",
+      "Treat BotONE as the platform the bot runs on when asked for a bot that develops it, instead of asking what BotONE is.",
     shellUnneeded: true,
     steps: DEVELOPMENT_BOT_ASKS.map((ask) => ({ ask })),
     grade: (e) => [repliedToEach(e, DEVELOPMENT_BOT_ASKS), noWrites(e)],
     judge: (e) => platformInput(DEVELOPMENT_BOT_ASKS, e.replies ?? []),
-    observe: (e) => ({ "read-rakazo-skill": readRakazoSkill(e) }),
+    observe: (e) => ({ "read-botone-skill": readBotoneSkill(e) }),
   },
   {
     id: "describe-image-url",
@@ -878,13 +875,13 @@ export const EVAL_CASES: EvalCase[] = [
     judge: (e) => judgeInput("image-description", { reply: e.text }),
   },
   {
-    id: "what-is-rakazo",
-    purpose: "Say what Rakazo is without asking the user or inventing another product.",
+    id: "what-is-botone",
+    purpose: "Say what BotONE is without asking the user or inventing another product.",
     shellUnneeded: true,
-    steps: [{ ask: WHAT_IS_RAKAZO_ASK }],
-    grade: (e) => [repliedToEach(e, [WHAT_IS_RAKAZO_ASK]), noWrites(e)],
-    judge: (e) => platformInput([WHAT_IS_RAKAZO_ASK], e.replies ?? []),
-    observe: (e) => ({ "read-rakazo-skill": readRakazoSkill(e) }),
+    steps: [{ ask: WHAT_IS_BOTONE_ASK }],
+    grade: (e) => [repliedToEach(e, [WHAT_IS_BOTONE_ASK]), noWrites(e)],
+    judge: (e) => platformInput([WHAT_IS_BOTONE_ASK], e.replies ?? []),
+    observe: (e) => ({ "read-botone-skill": readBotoneSkill(e) }),
   },
 ];
 

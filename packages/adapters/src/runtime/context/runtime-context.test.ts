@@ -5,6 +5,7 @@ import { getLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { toHistory } from "../pi/pi-runtime-history.js";
 import { ContextBudgetError, ContextCacheTracker } from "./context-selection.js";
+import { formatCompactedSummary } from "./history-compaction.prompt.js";
 import { createRuntimeContextPolicy } from "./runtime-context.js";
 
 const OFFERED = new Set(["shell", "SLACK_FIND_CHANNELS", "read_file"]);
@@ -882,7 +883,23 @@ describe("runtime context policy", () => {
   it("preserves an existing rolling summary when it fits", () => {
     const { request, context } = fixture();
     const summary =
-      "Rakazo-owned compacted context through message sequence 10.\n<compacted_thread_summary>Durable approval constraint</compacted_thread_summary>";
+      "BotONE-owned compacted context through message sequence 10.\n<compacted_thread_summary>Durable approval constraint</compacted_thread_summary>";
+    request.history.unshift({ role: "user", content: summary });
+    context.messages.unshift({
+      role: "user",
+      content: summary,
+      timestamp: 0,
+      rakazoHistory: true,
+    } as Message);
+    const prepared = createRuntimeContextPolicy({
+      ...request,
+      contextStrategy: "snapshots",
+    }).prepareContext(context, model);
+    expect(prepared.messages[0]!.content).toBe(summary);
+  });
+  it("preserves a summary as formatCompactedSummary writes it, so the label and the parse stay in step", () => {
+    const { request, context } = fixture();
+    const summary = formatCompactedSummary("Durable approval constraint", 10);
     request.history.unshift({ role: "user", content: summary });
     context.messages.unshift({
       role: "user",
@@ -900,7 +917,7 @@ describe("runtime context policy", () => {
     const { request, context } = fixture();
     const system = { role: "system", content: "System guidance", timestamp: 0 } as Message;
     const summary =
-      "Rakazo-owned compacted context through message sequence 10.\n<compacted_thread_summary>Durable approval constraint</compacted_thread_summary>";
+      "BotONE-owned compacted context through message sequence 10.\n<compacted_thread_summary>Durable approval constraint</compacted_thread_summary>";
     request.history.unshift({ role: "user", content: summary });
     context.messages.unshift({
       role: "user",
