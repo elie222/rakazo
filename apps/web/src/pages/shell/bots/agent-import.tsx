@@ -295,11 +295,8 @@ export function AgentImportForm({
         computerMode: "team",
         selection: agentImportSelection(plan, { unchecked, destinations, modelUsable }),
       });
-      // A bot reviewed from a list of Rakazo exports goes back to it while others are left.
-      const left = rakazoBots.some(
-        (row) =>
-          row.id !== reviewed && row.refusal === undefined && !exportBatch.created.has(row.id),
-      );
+      // Keep the list visible while it has any outstanding imports or refusals.
+      const left = rakazoBots.some(({ id }) => id !== reviewed && !exportBatch.created.has(id));
       if (
         origin === "rakazo" &&
         reviewed &&

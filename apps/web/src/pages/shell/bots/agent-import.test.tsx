@@ -723,7 +723,8 @@ describe("choosing a Rakazo bot's export", () => {
   });
 
   it("lists a file that holds no export with why, and imports the others", async () => {
-    await open("Rakazo");
+    const made: string[] = [];
+    await open("Rakazo", <AgentImportForm onClose={noop} onCreated={(bot) => made.push(bot.id)} />);
     const notes = new File(["{}"], "notes.json", { type: "application/json", lastModified: 1 });
     Object.defineProperty(notes, "text", { value: () => Promise.resolve('{"title":"Notes"}') });
     await choose(exportFile("juniper-export.json"), notes);
@@ -732,6 +733,9 @@ describe("choosing a Rakazo bot's export", () => {
     importMany.mockResolvedValue([{ bot: { id: "a", name: "Juniper" } }]);
     await press("Import 1 bot");
     expect((importMany.mock.calls[0]![0] as { agents: unknown[] }).agents).toHaveLength(1);
+    expect(made).toEqual([]);
+    await press("Done");
+    expect(made).toEqual(["a"]);
   });
 
   it("sends nothing while the ticked exports are more than one import takes", async () => {
@@ -868,6 +872,20 @@ describe("choosing a Rakazo bot's export", () => {
     expect(agents.map((agent) => agent.importKey)).not.toContain(
       (importCreate.mock.calls[0]![0] as { importKey: string }).importKey,
     );
+    expect(made).toEqual(["a"]);
+  });
+
+  it("shows a refused file after creating the only reviewable bot", async () => {
+    const made: string[] = [];
+    importPreview.mockResolvedValue({ ...plan, source: "rakazo" });
+    importCreate.mockResolvedValue({ id: "a", name: "Juniper" });
+    await open("Rakazo", <AgentImportForm onClose={noop} onCreated={(bot) => made.push(bot.id)} />);
+    await choose(exportFile("juniper-export.json"), fileOf("notes.json", "{}"));
+    await press("Review Juniper");
+    await press("Create");
+    expect(made).toEqual([]);
+    expect(container!.textContent).toContain("That isn't a bot export from Rakazo.");
+    await press("Done");
     expect(made).toEqual(["a"]);
   });
 

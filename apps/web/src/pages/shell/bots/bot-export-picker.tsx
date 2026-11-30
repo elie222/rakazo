@@ -97,8 +97,8 @@ export function BotExportPicker({
       });
       setBatch((current) => ({ ...current, created, reasons }));
       const made = bots.map(({ id }) => created.get(id)).find(Boolean);
-      const left = importable.some(({ id }) => !created.has(id));
-      if (reasons.size === 0 && !(rakazo && left) && made) onImported(made);
+      const left = bots.some(({ id }) => !created.has(id));
+      if (made && reasons.size === 0 && (!rakazo || !left)) onImported(made);
     },
     onFailed: (err) => {
       onCreatingChange(false);
