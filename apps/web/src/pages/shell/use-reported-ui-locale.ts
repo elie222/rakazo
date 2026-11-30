@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { i18n } from "../../lib/locale/i18n";
 import { normalizeUiLocale } from "../../lib/locale/ui-locale";
 import type { createSpaceRpc } from "../../lib/query/rpc";
+import { useEventListener } from "../../lib/use-event-listener";
 
 /**
  * Keeps the account's saved app language current, so emails are written in it. `saved` is
@@ -14,6 +15,7 @@ export function useReportedUiLocale(
   saved: string | null | undefined,
 ): void {
   const reported = useRef<{ locale: string; failed: boolean } | null>(null);
+  const retry = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (saved === undefined) return;
     const report = () => {
@@ -35,6 +37,7 @@ export function useReportedUiLocale(
       void bestEffort("save the reported UI locale", save);
     };
     report();
+    retry.current = report;
     let active = true;
     const unsubscribe = i18n.on("change", () => {
       // Loading a catalog also emits change, just before the new language is activated.
@@ -44,7 +47,12 @@ export function useReportedUiLocale(
     });
     return () => {
       active = false;
+      retry.current = null;
       unsubscribe();
     };
   }, [rpc, saved]);
+  // A failed save is retried when the connection or the user comes back.
+  const retryReport = () => retry.current?.();
+  useEventListener(window, "online", retryReport);
+  useEventListener(window, "focus", retryReport);
 }

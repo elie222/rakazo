@@ -60,7 +60,7 @@ it("leaves a matching account and an older server alone", async () => {
   expect(update).not.toHaveBeenCalled();
 });
 
-it("logs a failed save and retries on a later report of the same language", async () => {
+it("logs a failed save and retries it when the window regains focus", async () => {
   update.mockRejectedValueOnce(new Error("offline"));
   await act(async () => root.render(<Reporter saved="en" />));
   expect(update).toHaveBeenCalledExactlyOnceWith({ locale: "es" });
@@ -68,20 +68,27 @@ it("logs a failed save and retries on a later report of the same language", asyn
     expect.stringMatching(/best effort failed: save the reported UI locale.*error=Error: offline/),
   );
 
-  await act(async () => i18n.activate("es"));
+  await act(async () => window.dispatchEvent(new Event("focus")));
   expect(update.mock.calls).toEqual([[{ locale: "es" }], [{ locale: "es" }]]);
   expect(console.warn).toHaveBeenCalledTimes(1);
+});
+
+it("retries a failed save when the browser comes back online", async () => {
+  update.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => root.render(<Reporter saved="en" />));
+  await act(async () => window.dispatchEvent(new Event("online")));
+  expect(update.mock.calls).toEqual([[{ locale: "es" }], [{ locale: "es" }]]);
 });
 
 it("deduplicates the same language while pending and after success", async () => {
   const pending = deferred<object>();
   update.mockReturnValueOnce(pending.promise);
   await act(async () => root.render(<Reporter saved="en" />));
-  await act(async () => i18n.activate("es"));
+  await act(async () => window.dispatchEvent(new Event("focus")));
   expect(update).toHaveBeenCalledExactlyOnceWith({ locale: "es" });
 
   await act(async () => pending.resolve({}));
-  await act(async () => i18n.activate("es"));
+  await act(async () => window.dispatchEvent(new Event("focus")));
   expect(update).toHaveBeenCalledExactlyOnceWith({ locale: "es" });
 });
 
@@ -95,11 +102,11 @@ it("does not let an older rejection invalidate a newer selection of the same lan
   await act(() => activateUiLocale("es"));
 
   await act(async () => oldSpanish.reject(new Error("older request failed")));
-  await act(async () => i18n.activate("es"));
+  await act(async () => window.dispatchEvent(new Event("focus")));
   expect(update.mock.calls).toEqual([[{ locale: "es" }], [{ locale: "de" }], [{ locale: "es" }]]);
 
   await act(async () => latestSpanish.reject(new Error("newer request failed")));
-  await act(async () => i18n.activate("es"));
+  await act(async () => window.dispatchEvent(new Event("focus")));
   expect(update).toHaveBeenCalledTimes(4);
   expect(update).toHaveBeenLastCalledWith({ locale: "es" });
 });
