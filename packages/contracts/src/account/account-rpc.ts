@@ -55,6 +55,19 @@ export const accountRpc = {
         }),
       )
       .output(AiConsentStatusSchema),
+    /** Records "Not now" for recipients the request, named as in `status`, can run without. */
+    decline: oc
+      .input(
+        z.object({
+          scope: z.string(),
+          version: z.string(),
+          keys: z.array(z.string()).min(1).max(200),
+          botId: z.string().optional(),
+          groupId: z.string().optional(),
+          routineId: z.string().optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     revoke: oc.input(z.object({ key: z.string().nullable() })).output(AiConsentStatusSchema),
   },
   health: oc.output(z.object({ ok: z.literal(true), version: z.string() })),

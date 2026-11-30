@@ -1,6 +1,8 @@
-# Rakazo on Exact (alpha)
+# Rakazo Exact (alpha)
 
-An alpha Rakazo client built with [Exact](https://github.com/expo/exact), a Rust-based framework.
+Rakazo Exact is an alpha Rakazo client built with [Exact](https://github.com/expo/exact), Expo's
+framework with a Rust engine. The screens are written in its Contract language and the data code in
+TypeScript.
 One source builds a native iOS app, a native macOS app and a web app. It talks to the same API as
 the other clients.
 
@@ -50,7 +52,7 @@ new one is written in the same editor as the web's: its name, instruction and sc
 
 The app shares server address validation and types from `@rakazo/contracts` and five entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
-files and failed runs and what a message offers (copy, reply, reactions), `avatar-art` draws bot avatars and chat colours,
+files and failed runs, what a message offers (copy, reply, reactions), who a reply names and a chat's preview line, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, and `routine-presets` holds the
 routine schedule presets the web's editor offers.
 
@@ -68,16 +70,16 @@ it, and Exact's status. To print Exact's gaps, missing first, from the repositor
 pnpm --filter @rakazo/exact parity
 ```
 
-`pnpm checks` fails when a web route, settings section or right panel, an Expo route, or an Exact
-route or settings pane is not in the map, or when the map names one that is gone. Mark a feature
-`done` or `partial` only after reading the Exact screen that has it.
+The same command lists any web route, settings section or right panel, Expo route, or Exact route
+or settings pane the map does not name yet, and any it names that is gone. It is a report: nothing
+fails on it. Mark a feature `done` or `partial` only after reading the Exact screen that has it.
 
 ## Build a macOS alpha download
 
 The `release-exact` workflow on `main` takes a version such as `0.1.0-alpha.1`. It builds
-`Rakazo Rust.app` for Apple silicon, signs it with Developer ID, notarizes the app and disk
+`Rakazo Exact.app` for Apple silicon, signs it with Developer ID, notarizes the app and disk
 image, and drafts a separate GitHub prerelease. Publish the draft after testing the disk image
-on a Mac. The installer keeps Rakazo Rust beside the standard Rakazo app and defaults to
+on a Mac. The installer keeps Rakazo Exact beside the standard Rakazo app and defaults to
 Rakazo Cloud. The sign-in screen can also use a self-hosted Rakazo server.
 
 The workflow uses the desktop release environment's Developer ID certificate and Apple

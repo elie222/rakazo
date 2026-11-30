@@ -6,7 +6,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
-import { markThreadUnreadForMembers } from "./thread-reads.js";
+import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-reads.js";
 
 /**
  * What a group turn reads of its thread: one channel's messages, or only the message that woke
@@ -355,6 +355,14 @@ export async function createThreadMessageInTransaction(
       spaceId: thread.spaceId,
       seq: thread.nextMessageSeq - 1,
       exceptUserId: input.authorUserId,
+    });
+  }
+  // Writing in a chat means having read it: the author's own message never leaves it unread.
+  if (input.role === "user" && input.authorUserId !== undefined) {
+    await markThreadReadForAuthor(tx, {
+      threadId: input.threadId,
+      userId: input.authorUserId,
+      seq: thread.nextMessageSeq - 1,
     });
   }
   // Kept calls never stay in the blocks clients read; they go in their own encrypted column.

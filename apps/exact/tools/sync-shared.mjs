@@ -3,9 +3,9 @@
 // Exact type-checks a data module against `.d.ts` files only, and traces every import it
 // resolves, so the packages' source (hundreds of modules) is turned into a few files:
 //   live-thread.js    the live-thread reducers of `@rakazo/core`, bundled, with live-thread.d.ts
-//   avatar-art.js     the still bot avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
+//   avatar-art.js     the still bot avatar, group avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
 //   app-catalog.js    the app catalog's ordering, state and naming of `@rakazo/core`, with app-catalog.d.ts
-//   thread-cards.js   how `@rakazo/core` reads questions, tool work, failed runs and message actions, with thread-cards.d.ts
+//   thread-cards.js   how `@rakazo/core` reads questions, tool work, failed runs, message actions and replies, with thread-cards.d.ts
 //   routine-presets.js  the routine schedule presets of `@rakazo/core`, with routine-presets.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)

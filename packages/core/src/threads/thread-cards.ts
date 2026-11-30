@@ -7,13 +7,16 @@ export { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
 export { answerableAskMessageIds, resolveAskChoice } from "../asks/answerable-ask.js";
 export { askOptionLetter, isSecretAskBlock } from "../asks/ask-kind.js";
 export { separateAskAnswers } from "../asks/ask-replies.js";
+export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {
   channelMessageSender,
   isPageOriginReply,
+  messageAuthorName,
   previewMessageText,
   replyAttachment,
   replyLabel,
+  replyLineLabel,
 } from "../messages/message-replies.js";
 export { copyableMessageText } from "../messages/message-text.js";
 export { formatFileSize } from "../primitives/format-file-size.js";

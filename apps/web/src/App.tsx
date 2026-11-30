@@ -89,6 +89,9 @@ const ArtifactsPage = lazyComponent(() =>
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
 );
+const AdminPage = lazyComponent(() =>
+  import("./pages/auth/AdminPage").then((module) => module.AdminPage),
+);
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
 );
@@ -372,6 +375,10 @@ function SessionApp() {
                     <Navigate to="/sign-in?next=/integrations/setup" replace />
                   )
                 }
+              />
+              <Route
+                path="/admin"
+                element={user ? <AdminPage /> : <Navigate to="/sign-in?next=/admin" replace />}
               />
               <Route
                 path="/admin/plugins"

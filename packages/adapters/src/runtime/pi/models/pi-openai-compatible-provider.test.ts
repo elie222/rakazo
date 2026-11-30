@@ -1,3 +1,4 @@
+import type { RequestListener } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Socket } from "node:net";
@@ -1831,6 +1832,37 @@ describe("outbound proxy", () => {
     });
   });
 
+  it("reuses a checked tunnel across requests", async () => {
+    await withConnectProxy(async ({ connects }) => {
+      const resolve = async () => [{ address: "203.0.113.10", family: 4 }];
+      for (let i = 0; i < 3; i++) {
+        const fetchModels = createOpenAiCompatibleFetch(undefined, resolve, { allowPublic: true });
+        const response = await fetchModels("http://models.example.com/v1/models");
+        await response.text();
+      }
+      expect(connects).toEqual(["203.0.113.10:80"]);
+    });
+  });
+
+  it("replaces cached tunnels when proxy policy changes", async () => {
+    await withConnectProxy(async ({ connects }) => {
+      const resolve = vi.fn(async () => [{ address: "203.0.113.10", family: 4 }]);
+      const fetchModels = createOpenAiCompatibleFetch(undefined, resolve, { allowPublic: true });
+      const url = "http://models.example.com/v1/models";
+      await (await fetchModels(url)).text();
+      vi.stubEnv("no_proxy", "models.example.com");
+      resolve.mockResolvedValueOnce([{ address: "10.0.0.5", family: 4 }]);
+
+      await expect(fetchModels(url)).rejects.toThrow();
+      expect(resolve).toHaveBeenCalledTimes(2);
+      expect(connects).toEqual(["203.0.113.10:80"]);
+
+      vi.stubEnv("no_proxy", "");
+      await (await fetchModels(url)).text();
+      expect(connects).toEqual(["203.0.113.10:80", "203.0.113.10:80"]);
+    });
+  });
+
   it("refuses a public endpoint that resolves to a private address before the proxy is asked", async () => {
     await withConnectProxy(async ({ connects }) => {
       const safeFetch = createOpenAiCompatibleFetch(
@@ -1853,5 +1885,113 @@ describe("outbound proxy", () => {
       expect(connects).toEqual([]);
       expect(hosts).toEqual([`127.0.0.1:${targetPort}`]);
     });
+  });
+});
+
+describe("compatible gateway connection reuse", () => {
+  const CHAT_SSE = `data: ${JSON.stringify({
+    id: "chat",
+    choices: [{ index: 0, delta: { role: "assistant", content: "hello" }, finish_reason: null }],
+  })}\n\ndata: ${JSON.stringify({
+    id: "chat",
+    choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+  })}\n\ndata: [DONE]\n\n`;
+
+  async function withGateway(
+    handler: RequestListener,
+    run: (baseUrl: string, connectionCount: () => number) => Promise<void>,
+  ): Promise<void> {
+    let connections = 0;
+    const server = createServer(handler);
+    server.on("connection", () => connections++);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, () => connections);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  }
+
+  const modelList: RequestListener = (_request, response) => response.end('{"data":[]}');
+
+  it("reuses one TCP connection across separate compatible fetch instances", async () => {
+    await withGateway(modelList, async (url, connections) => {
+      for (let i = 0; i < 3; i++) {
+        const fetchModels = createOpenAiCompatibleFetch(undefined, undefined, OWNER);
+        await expect((await fetchModels(`${url}/models`)).json()).resolves.toEqual({ data: [] });
+      }
+      expect(connections()).toBe(1);
+    });
+  });
+
+  it("uses a separate socket when the response timeout policy changes", async () => {
+    await withGateway(modelList, async (url, connections) => {
+      const probe = createOpenAiCompatibleFetch(undefined, undefined, OWNER);
+      const stream = createOpenAiCompatibleFetch(undefined, undefined, {
+        ...OWNER,
+        modelStream: true,
+      });
+      await (await probe(`${url}/models`)).text();
+      await (await stream(`${url}/models`)).text();
+      expect(connections()).toBe(2);
+    });
+  });
+
+  it("does not reuse a connection opened by a different resolver", async () => {
+    vi.stubEnv("RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS", "models.example.test");
+    try {
+      await withGateway(modelList, async (url) => {
+        const endpoint = `${url.replace("127.0.0.1", "models.example.test")}/models`;
+        const local = async () => [{ address: "127.0.0.1", family: 4 }];
+        const metadata = async () => [{ address: "169.254.169.254", family: 4 }];
+        await (await createOpenAiCompatibleFetch(undefined, local, OWNER)(endpoint)).text();
+        await expect(
+          createOpenAiCompatibleFetch(undefined, metadata, OWNER)(endpoint),
+        ).rejects.toMatchObject({
+          cause: { message: "Model server hostname resolved to a blocked metadata address" },
+        });
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reuses a connection between streaming completions", async () => {
+    await withGateway(
+      (request, response) => {
+        request.resume();
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(CHAT_SSE);
+      },
+      async (baseUrl, connections) => {
+        const models = registerOpenAiCompatibleRuntime(createModels(), {
+          modelId: "fixture-model",
+          baseUrl,
+          allowPrivate: true,
+        });
+        const provider = models.getProvider(OPENAI_COMPATIBLE_PROVIDER_ID);
+        const model = models.getModel(OPENAI_COMPATIBLE_PROVIDER_ID, "fixture-model");
+        if (!provider || !model) throw new Error("Missing compatible provider");
+        for (let turn = 0; turn < 3; turn++) {
+          const message = await provider
+            .stream(
+              model,
+              normalizeContext({
+                messages: [{ role: "user", content: "Say hello", timestamp: turn + 1 }],
+              }),
+              { apiKey: "test-key" },
+            )
+            .result();
+          expect(message.stopReason, message.errorMessage).toBe("stop");
+          expect(message.content).toEqual(
+            expect.arrayContaining([expect.objectContaining({ type: "text", text: "hello" })]),
+          );
+        }
+        expect(connections()).toBe(1);
+      },
+    );
   });
 });

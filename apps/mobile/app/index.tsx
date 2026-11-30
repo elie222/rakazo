@@ -44,11 +44,14 @@ import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-tool
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
 import { OrganizationTitleMenu } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
+import { ServerTitleMenu } from "../components/inbox/server-menu";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals } from "../lib/api/roster-signals";
+import { savedServers } from "../lib/api/saved-servers";
+import { showsServerTitle } from "../lib/api/server-menu";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -666,10 +669,17 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
 
   const organizations = useOrganizations(hasSession && !onShareSelect).data;
   const hasOrganizationMenu = organizationSwitchActions(organizations).length > 0;
-  const headerTitle = useMemo(
-    () => (hasOrganizationMenu ? () => <OrganizationTitleMenu list={organizations} /> : undefined),
-    [hasOrganizationMenu, organizations],
-  );
+  const currentServer = currentApiBase();
+  const servers = savedServers();
+  const hasServerMenu = hasSession && !onShareSelect && showsServerTitle(currentServer, servers);
+  const headerTitle = useMemo(() => {
+    if (hasServerMenu) {
+      return () => (
+        <ServerTitleMenu current={currentServer} servers={servers} organizations={organizations} />
+      );
+    }
+    if (hasOrganizationMenu) return () => <OrganizationTitleMenu list={organizations} />;
+  }, [hasServerMenu, currentServer, servers, hasOrganizationMenu, organizations]);
 
   useInboxHeader({
     nativeHeader,
