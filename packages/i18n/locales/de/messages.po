@@ -27,6 +27,11 @@ msgstr "{0, plural, one {# Connector} other {# Connectors}}"
 msgid "{0, plural, one {# file} other {# files}}"
 msgstr "{0, plural, one {# Datei} other {# Dateien}}"
 
+#. placeholder {0}: filters.count
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "{0, plural, one {# filter} other {# filters}}"
+msgstr "{0, plural, one {# Filter} other {# Filter}}"
+
 #. placeholder {0}: referral.rewards
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "{0, plural, one {# free month earned} other {# free months earned}}"
@@ -36,6 +41,11 @@ msgstr "{0, plural, one {# Gratismonat verdient} other {# Gratismonate verdient}
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "{0, plural, one {# free month} other {# free months}}"
 msgstr "{0, plural, one {# Gratismonat} other {# Gratismonate}}"
+
+#. placeholder {0}: images.length
+#: apps/mobile/components/media/image-attachment-deck.tsx
+msgid "{0, plural, one {# image} other {# images}}"
+msgstr "{0, plural, one {# Bild} other {# Bilder}}"
 
 #. placeholder {0}: skills.length - shownSkills.length
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -58,6 +68,21 @@ msgstr "{0, plural, one {# Space} other {# Spaces}}"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "{0, plural, one {# tool} other {# tools}}"
 msgstr "{0, plural, one {# Tool} other {# Tools}}"
+
+#. placeholder {0}: picked.length
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+msgid "{0, plural, one {Import # bot} other {Import # bots}}"
+msgstr "{0, plural, one {# Bot importieren} other {# Bots importieren}}"
+
+#. placeholder {0}: picked.length
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+msgid "{0, plural, one {Import # Bot} other {Import # Bots}}"
+msgstr "{0, plural, one {# Bot importieren} other {# Bots importieren}}"
+
+#. placeholder {0}: images.length
+#: apps/web/src/pages/shell/chat/image-gallery.tsx
+msgid "{0, plural, one {Show all # picture} other {Show all # pictures}}"
+msgstr "{0, plural, one {# Bild anzeigen} other {Alle # Bilder anzeigen}}"
 
 #. placeholder {0}: Math.ceil(oauth.expiresInSeconds / 60)
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -100,6 +125,11 @@ msgstr "{0} GB"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "{0} handling"
 msgstr "Umgang mit {0}"
+
+#. placeholder {0}: formatBillingAmount(added, "USD", i18n.locale)
+#: apps/web/src/pages/auth/Redeem.tsx
+msgid "{0} in credits added"
+msgstr "{0} Guthaben hinzugefügt"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/components/call/IncomingCall.tsx
@@ -156,6 +186,12 @@ msgstr "{0} TB"
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "{0}, paused until you turn it on"
 msgstr "{0}, pausiert, bis du sie einschaltest"
+
+#. placeholder {0}: filters.single.label
+#. placeholder {1}: filters.single.value
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "{0}: {1}"
+msgstr "{0}: {1}"
 
 #. placeholder {0}: dayLabel(point.date)
 #. placeholder {1}: number(point.totalTokens)
@@ -402,6 +438,10 @@ msgstr "{hours} Bot-Computerstunden/Monat in Standardgröße · Bis zu {size}"
 msgid "{inviterName} invited you"
 msgstr "{inviterName} hat dich eingeladen"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "{label} (optional)"
+msgstr "{label} (optional)"
+
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
 msgstr "{label}, oben"
@@ -417,6 +457,10 @@ msgstr "{label}, leer"
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{left} of {limit} left"
 msgstr "Noch {left} von {limit}"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "{moreSteps, plural, one {and # more} other {and # more}}"
+msgstr "{moreSteps, plural, one {und # weiterer} other {und # weitere}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}"
@@ -499,6 +543,14 @@ msgstr "{name} Optionen"
 #: apps/web/src/lib/platform/browser-notifications.ts
 msgid "{name} stopped"
 msgstr "{name} wurde gestoppt"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "{name}, {price} / month"
+msgstr "{name}, {price} / Monat"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "{name}, {price} / year"
+msgstr "{name}, {price} / Jahr"
 
 #: apps/mobile/lib/routines/routine.ts
 msgid "{name}, Off"
@@ -978,7 +1030,7 @@ msgstr "Zugriffstoken (optional)"
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/components/inbox/inbox-header.tsx
-#: apps/mobile/lib/inbox/use-inbox-header.ts
+#: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Account"
@@ -1056,7 +1108,6 @@ msgstr "Aktivität"
 msgid "Activity log"
 msgstr "Aktivitätsprotokoll"
 
-#: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
@@ -1078,7 +1129,6 @@ msgstr "{0} zur Gruppe hinzufügen"
 msgid "Add {label}"
 msgstr "{label} hinzufügen"
 
-#: apps/mobile/app/(settings)/integrations.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Add {name}"
 msgstr "{name} hinzufügen"
@@ -1191,6 +1241,10 @@ msgstr "Header hinzufügen"
 msgid "Add item"
 msgstr "Element hinzufügen"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Add login"
+msgstr "Login hinzufügen"
+
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "Add MCP server"
 msgstr "MCP-Server hinzufügen"
@@ -1205,6 +1259,11 @@ msgstr "Modell hinzufügen"
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Add open work"
 msgstr "Offene Aufgabe hinzufügen"
+
+#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Add organization model"
+msgstr "Organisationsmodell hinzufügen"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -1246,6 +1305,10 @@ msgstr "Server hinzufügen"
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "Add server URL"
 msgstr "Server-URL hinzufügen"
+
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Add server…"
+msgstr "Server hinzufügen…"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -1311,6 +1374,7 @@ msgstr "Enthält"
 
 #: apps/mobile/app/(settings)/organization-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Admin"
 msgstr "Admin"
 
@@ -1323,6 +1387,7 @@ msgstr "Admin"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Advanced"
 msgstr "Erweitert"
@@ -1421,9 +1486,17 @@ msgstr "Erlauben"
 msgid "Allow"
 msgstr "Erlauben"
 
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Allow {client} to list your bots, send them messages, and read your tasks?"
+msgstr "{client} erlauben, deine Bots aufzulisten, ihnen Nachrichten zu senden und deine Aufgaben zu lesen?"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "Allow {name} on mobile"
 msgstr "{name} auf dem Handy erlauben"
+
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Allow access"
+msgstr "Zugriff erlauben"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -1461,6 +1534,10 @@ msgstr "Erlaube die Spracherkennung in den Einstellungen oder verbinde einen Spr
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Allow writing"
 msgstr "Schreiben erlauben"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Allowed agents"
+msgstr "Erlaubte Agents"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -1557,6 +1634,10 @@ msgstr "Ein importierter API-Schlüssel konnte nicht verwendet werden. Entferne 
 msgid "An integration tool"
 msgstr "Ein Integrationstool"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "An MCP event"
+msgstr "Ein MCP-Ereignis"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "And {more} more"
@@ -1610,6 +1691,10 @@ msgstr "Anthropic API"
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Any"
+msgstr "Beliebig"
+
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "Jedes Modell, mit deinem eigenen Schlüssel"
@@ -1632,9 +1717,14 @@ msgstr "Für alle sichtbar. Entfernt die Personen, die du hinzugefügt hast."
 msgid "Anyone with the link"
 msgstr "Alle mit dem Link"
 
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
+msgid "Anything using this key stops working."
+msgstr "Alles, was diesen Schlüssel verwendet, funktioniert dann nicht mehr."
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/lib/vault/vault.ts
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
@@ -1645,6 +1735,7 @@ msgstr "Alle mit dem Link"
 #: apps/web/src/pages/model-settings/compatible-key-field.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "API key"
@@ -1663,6 +1754,7 @@ msgstr "API-Schlüssel-Header"
 msgid "API key header name"
 msgstr "Name des API-Schlüssel-Headers"
 
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "API keys"
 msgstr "API-Schlüssel"
@@ -1674,6 +1766,13 @@ msgstr "API-Token"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API URL"
 msgstr "API-URL"
+
+#: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/(settings)/app-icon.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AppIconPicker.tsx
+msgid "App icon"
+msgstr "App-Icon"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
@@ -1698,10 +1797,6 @@ msgstr "Anwenden"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply now"
 msgstr "Jetzt anwenden"
-
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Approval boundaries"
-msgstr "Bestätigungsgrenzen"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -1803,6 +1898,10 @@ msgstr "Bot um Überarbeitung bitten"
 msgid "Ask first"
 msgstr "Erst fragen"
 
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Ask the bot questions"
+msgstr "Dem Bot Fragen stellen"
+
 #: apps/mobile/app/routines.tsx
 msgid "Ask this Bot in chat to set up a routine."
 msgstr "Bitte diesen Bot im Chat, eine Routine einzurichten."
@@ -1822,6 +1921,10 @@ msgstr "Fragt nur vor Käufen und bei der ersten Nutzung deines Computers. Es ge
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 msgid "Asleep"
 msgstr "Schläft"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Assign an MCP server to this bot first"
+msgstr "Weise diesem Bot zuerst einen MCP-Server zu"
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -1913,6 +2016,12 @@ msgstr "Verfügbares Guthaben"
 msgid "Available in"
 msgstr "Verfügbar in"
 
+#: apps/mobile/components/integrations/connection-owner-picker.tsx
+#: apps/web/src/components/integrations/connection-owner-picker.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
+msgid "Available to"
+msgstr "Verfügbar für"
+
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Available to shell commands as {commandVariable}"
 msgstr "Für Shell-Befehle als {commandVariable} verfügbar"
@@ -1932,6 +2041,7 @@ msgstr "Avatar-Studio"
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/settings/SettingsPageHeader.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/NavLinkPage.tsx
@@ -1939,6 +2049,7 @@ msgstr "Avatar-Studio"
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/parts.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -1979,7 +2090,9 @@ msgstr "Zurück zu Meetings"
 msgid "Back to sign in"
 msgstr "Zurück zur Anmeldung"
 
+#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 msgid "Base URL"
 msgstr "Basis-URL"
 
@@ -1992,6 +2105,10 @@ msgstr "Basic Auth"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 msgid "Basic auth ({username})"
 msgstr "Basic Auth ({username})"
+
+#: packages/i18n/src/app-icon.ts
+msgid "Beanie"
+msgstr "Mütze"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
@@ -2200,6 +2317,10 @@ msgstr "Bots mit eigenem Modell"
 msgid "Bound to bots"
 msgstr "An Bots gebunden"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Bow tie"
+msgstr "Fliege"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Brain label"
 msgstr "Brain-Bezeichnung"
@@ -2213,6 +2334,11 @@ msgstr "Durchsuchen"
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "Browse MCP servers"
 msgstr "MCP-Server durchsuchen"
+
+#: apps/mobile/components/cards/feedback-receipt-card.tsx
+#: apps/web/src/pages/shell/chat/message-view.tsx
+msgid "Bug report sent"
+msgstr "Fehlerbericht gesendet"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -2320,6 +2446,7 @@ msgstr "Kann keine Bilder lesen"
 #: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
+#: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/app/artifact.tsx
@@ -2344,6 +2471,7 @@ msgstr "Kann keine Bilder lesen"
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
 #: apps/mobile/components/models/model-providers.tsx
+#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/settings/space-bots-model.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -2370,11 +2498,15 @@ msgstr "Kann keine Bilder lesen"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/markdown-link-prompt.tsx
+#: apps/web/src/components/pages/PageAppButton.tsx
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -2428,6 +2560,10 @@ msgstr "Abgebrochen"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Cancelled trials have no computer hours."
 msgstr "Gekündigte Testzeiträume haben keine Computerstunden."
+
+#: packages/i18n/src/app-icon.ts
+msgid "Cap"
+msgstr "Kappe"
 
 #: apps/mobile/lib/vault/secret-destination.ts
 #: apps/mobile/lib/vault/vault.ts
@@ -2520,6 +2656,10 @@ msgstr "Chatdetails"
 msgid "Chat from {name}"
 msgstr "Chat von {name}"
 
+#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+msgid "Chat history"
+msgstr "Chatverlauf"
+
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
 msgstr "Chat wiederhergestellt, aber die Liste konnte nicht aktualisiert werden."
@@ -2574,18 +2714,27 @@ msgstr "Prüfung fehlgeschlagen: {0}"
 msgid "Check for updates"
 msgstr "Nach Updates suchen"
 
-#: apps/web/src/pages/shell/use-routine-editor.ts
+#: apps/web/src/lib/routines/routine-draft.ts
 msgid "Check in."
 msgstr "Melde dich."
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Check the MCP event arguments"
+msgstr "Prüfe die Argumente des MCP-Ereignisses"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Check this yourself"
 msgstr "Bitte selbst prüfen"
 
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "Check with me before"
+msgstr "Vorher bei mir nachfragen"
+
+#: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageView.tsx
 #: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Prüfe deine Verbindung und versuche es erneut."
 
@@ -2618,9 +2767,15 @@ msgstr "Auswählen"
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "Wähle eine Bot-Form und Farbe oder lade ein Bild hoch"
 
+#: apps/mobile/components/models/organization-model-settings.tsx
+msgid "Choose a connection"
+msgstr "Verbindung auswählen"
+
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/models/media-model-settings.tsx
+#: apps/mobile/lib/composer/composer-model.ts
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Choose a model"
 msgstr "Modell auswählen"
@@ -2637,6 +2792,7 @@ msgstr "Wähle ein neues Passwort"
 msgid "Choose a plan"
 msgstr "Tarif wählen"
 
+#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Choose a provider"
 msgstr "Wähle einen Anbieter"
@@ -2646,9 +2802,29 @@ msgstr "Wähle einen Anbieter"
 msgid "Choose a section"
 msgstr "Abschnitt wählen"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Choose a value"
+msgstr "Wert auswählen"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Choose an event"
+msgstr "Ereignis auswählen"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Choose an MCP server"
+msgstr "MCP-Server auswählen"
+
+#: apps/web/src/pages/shell/bots/use-agent-import-source.ts
+msgid "Choose at most {max} exports at a time."
+msgstr "Wähle höchstens {max} Exporte auf einmal."
+
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose backup"
 msgstr "Backup wählen"
+
+#: apps/web/src/pages/shell/bots/agent-import.tsx
+msgid "Choose bot exports"
+msgstr "Bot-Exporte auswählen"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -2859,6 +3035,7 @@ msgstr "Cloud-Computer"
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
+#: apps/web/src/pages/auth/Redeem.tsx
 msgid "Code"
 msgstr "Code"
 
@@ -3049,12 +3226,15 @@ msgstr "Entfernen bestätigen"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
+#: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
+#: apps/web/src/pages/plugins/connector-detail.tsx
+#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -3079,6 +3259,7 @@ msgstr "{app} verbinden"
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
+#: apps/mobile/components/integrations/integration-detail.tsx
 msgid "Connect {name}"
 msgstr "{name} verbinden"
 
@@ -3109,6 +3290,10 @@ msgstr "Verbinde zuerst einen Sprachanbieter."
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "Verbinde einen Sprachanbieter, der transkribiert, oder schalte die automatische Spracherkennung in den Stimmeinstellungen aus."
 
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Connect an MCP client"
+msgstr "MCP-Client verbinden"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Connect API key"
@@ -3137,10 +3322,6 @@ msgstr "MCP-Server „{name}“ verbinden"
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Connect MCP server {name}"
 msgstr "MCP-Server „{name}“ verbinden"
-
-#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
-msgid "Connect memory provider"
-msgstr "Erinnerungsanbieter verbinden"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Connect my own"
@@ -3219,6 +3400,11 @@ msgstr "Verbindung wird hergestellt…"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Connection"
 msgstr "Verbindung"
+
+#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Connection name"
+msgstr "Verbindungsname"
 
 #: apps/mobile/app/(settings)/model-settings.tsx
 msgid "Connection not found"
@@ -3332,6 +3518,7 @@ msgstr "Unterhaltungen, Namen, Erinnerungen, Suchanfragen sowie Bot- und Space-I
 #: apps/web/src/components/pages/PagePeople.tsx
 #: apps/web/src/components/pages/PublicPageShell.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
@@ -3396,7 +3583,12 @@ msgstr "Diagrammquelle kopieren"
 msgid "Copy invite link"
 msgstr "Einladungslink kopieren"
 
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
+msgid "Copy it now. It won't be shown again."
+msgstr "Kopiere ihn jetzt. Er wird nicht erneut angezeigt."
+
 #: apps/mobile/components/thread/routine-event-row.tsx
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 msgid "Copy key"
 msgstr "Schlüssel kopieren"
 
@@ -3521,6 +3713,10 @@ msgstr "Verfügbarkeit konnte nicht geändert werden"
 msgid "Could not change who can view this page. Try again."
 msgstr "Konnte nicht ändern, wer diese Seite sehen kann. Versuche es erneut."
 
+#: apps/web/src/pages/auth/AdminPage.tsx
+msgid "Could not check admin access"
+msgstr "Admin-Zugriff konnte nicht geprüft werden"
+
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
 msgstr "Anlernstatus konnte nicht geprüft werden. Aktualisiere die Ansicht, um fortzufahren."
@@ -3563,7 +3759,7 @@ msgstr "Das Update konnte nicht abgeschlossen werden. Versuche es erneut."
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
-#: apps/web/src/pages/integrations/SlackInstallCallback.tsx
+#: apps/web/src/pages/integrations/ConnectionCallback.tsx
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not connect"
 msgstr "Verbindung fehlgeschlagen"
@@ -3588,6 +3784,10 @@ msgstr "Stimmanbieter konnte nicht verbunden werden"
 msgid "Could not connect to the computer screen"
 msgstr "Verbindung zum Computerbildschirm fehlgeschlagen"
 
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Could not connect. Start again from your MCP client."
+msgstr "Verbindung fehlgeschlagen. Starte erneut über deinen MCP-Client."
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -3607,6 +3807,7 @@ msgstr "Verbindung zum Computerbildschirm fehlgeschlagen"
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/components/settings/TrustedLinkSitesSettings.tsx
 #: apps/web/src/lib/auth/account-security.ts
 #: apps/web/src/lib/auth/sso-flow.ts
@@ -3630,6 +3831,10 @@ msgstr "Der Link konnte nicht kopiert werden."
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 msgid "Could not create bot"
 msgstr "Bot konnte nicht erstellt werden"
+
+#: apps/web/src/pages/shell/bots/agent-import.tsx
+msgid "Could not create bots"
+msgstr "Bots konnten nicht erstellt werden"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -3736,6 +3941,7 @@ msgid "Could not dictate"
 msgstr "Diktieren nicht möglich"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Could not disconnect"
 msgstr "Trennen fehlgeschlagen"
 
@@ -3931,15 +4137,21 @@ msgid "Could not load installed skill packs."
 msgstr "Installierte Skill-Pakete konnten nicht geladen werden."
 
 #: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "Integrationen konnten nicht geladen werden"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Could not load MCP events"
+msgstr "MCP-Ereignisse konnten nicht geladen werden"
+
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP servers"
 msgstr "MCP-Server konnten nicht geladen werden"
 
@@ -4092,7 +4304,7 @@ msgid "Could not open computer"
 msgstr "Computer konnte nicht geöffnet werden"
 
 #: apps/mobile/app/peer-chat.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/media/attachment-file.tsx
 msgid "Could not open file"
 msgstr "Datei konnte nicht geöffnet werden"
 
@@ -4142,7 +4354,9 @@ msgid "Could not play a test clip"
 msgstr "Testclip konnte nicht abgespielt werden"
 
 #: apps/mobile/components/media/audio-attachment.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 #: apps/mobile/lib/voice/voice.ts
+#: apps/web/src/components/messages/ArtifactFileCard.tsx
 #: apps/web/src/lib/calls/tts.ts
 msgid "Could not play that clip."
 msgstr "Dieser Clip konnte nicht abgespielt werden."
@@ -4178,6 +4392,10 @@ msgstr "Modellserver konnte nicht erreicht werden"
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Could not read these files"
 msgstr "Diese Dateien konnten nicht gelesen werden"
+
+#: apps/web/src/pages/auth/Redeem.tsx
+msgid "Could not redeem the code"
+msgstr "Der Code konnte nicht eingelöst werden"
 
 #: apps/mobile/lib/board/board.ts
 msgid "Could not refresh the board. {detail}"
@@ -4221,7 +4439,7 @@ msgstr "Regel konnte nicht entfernt werden"
 msgid "Could not remove skills"
 msgstr "Skills konnten nicht entfernt werden"
 
-#: apps/mobile/components/integrations/use-custom-source-form.ts
+#: apps/mobile/app/(settings)/tool-source.tsx
 msgid "Could not remove source"
 msgstr "Quelle konnte nicht entfernt werden"
 
@@ -4347,6 +4565,11 @@ msgstr "Modell konnte nicht gespeichert werden"
 msgid "Could not save model settings"
 msgstr "Modelleinstellungen konnten nicht gespeichert werden"
 
+#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Could not save organization model"
+msgstr "Organisationsmodell konnte nicht gespeichert werden"
+
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Could not save permission"
@@ -4447,6 +4670,7 @@ msgid "Could not send that"
 msgstr "Senden fehlgeschlagen"
 
 #: apps/mobile/components/media/audio-attachment.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 msgid "Could not share file"
 msgstr "Datei konnte nicht geteilt werden"
 
@@ -4513,6 +4737,10 @@ msgstr "OAuth konnte nicht gestartet werden"
 msgid "Could not start sign-in"
 msgstr "Anmeldung konnte nicht gestartet werden"
 
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Could not start signing in"
+msgstr "Anmeldung konnte nicht gestartet werden"
+
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not start teaching"
 msgstr "Anlernen konnte nicht gestartet werden"
@@ -4540,6 +4768,10 @@ msgstr "{failedNames} konnte nicht umgestellt werden. Versuche es erneut."
 #: apps/mobile/app/computer.tsx
 msgid "Could not switch computer"
 msgstr "Computer konnte nicht gewechselt werden"
+
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Could not switch servers"
+msgstr "Server konnte nicht gewechselt werden"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/index.tsx
@@ -4642,9 +4874,18 @@ msgstr "Wallet konnte nicht aktualisiert werden"
 msgid "Could not verify computer setup ({failureMessage}). Fix the connection, then check again."
 msgstr "Computer-Einrichtung konnte nicht geprüft werden ({failureMessage}). Behebe die Verbindung und prüfe dann erneut."
 
+#: apps/mobile/app/(settings)/app-icon.tsx
+#: apps/web/src/pages/settings/AppIconPicker.tsx
+msgid "Couldn't change the app icon"
+msgstr "App-Icon konnte nicht geändert werden"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Couldn't copy. Select the link and copy it."
 msgstr "Kopieren nicht möglich. Markiere den Link und kopiere ihn."
+
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Couldn't install this app. Try again."
+msgstr "Diese App konnte nicht installiert werden. Versuche es erneut."
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
@@ -4719,6 +4960,7 @@ msgstr "Land"
 #: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/inbox/use-inbox-header.ts
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/components/spaces/CreateOrganizationDialog.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
@@ -4750,6 +4992,10 @@ msgstr "Bot erstellen"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Create group"
 msgstr "Gruppe erstellen"
+
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
+msgid "Create key"
+msgstr "Schlüssel erstellen"
 
 #: apps/mobile/app/new-organization.tsx
 #: apps/web/src/components/spaces/CreateOrganizationDialog.tsx
@@ -4978,17 +5224,8 @@ msgstr "Standard"
 
 #. placeholder {0}: thinkingLevelLabel(defaultThinkingLevel)
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Default ({0})"
 msgstr "Standard ({0})"
-
-#: apps/web/src/pages/shell/composer/composer-model-picker.tsx
-msgid "Default ({defaultLabel})"
-msgstr "Standard ({defaultLabel})"
-
-#: apps/mobile/app/chat-model.tsx
-msgid "Default ({level})"
-msgstr "Standard ({level})"
 
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 msgid "Default for everyone"
@@ -5029,6 +5266,7 @@ msgstr "Standardbereich"
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -5041,9 +5279,11 @@ msgstr "Standardbereich"
 msgid "Delete"
 msgstr "Löschen"
 
+#. placeholder {0}: deleting.name
 #. placeholder {0}: passkeyLabel(deleting, t`Passkey`)
 #. placeholder {0}: pendingDelete.name
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Delete \"{0}\"?"
 msgstr "„{0}“ löschen?"
@@ -5056,6 +5296,8 @@ msgid "Delete \"{name}\"?"
 msgstr "„{name}“ löschen?"
 
 #. placeholder {0}: artifact.name
+#. placeholder {0}: key.name
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Delete {0}"
 msgstr "{0} löschen"
@@ -5105,6 +5347,10 @@ msgstr "Konto löschen"
 msgid "Delete group"
 msgstr "Gruppe löschen"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Delete login"
+msgstr "Login löschen"
+
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Delete memories too"
@@ -5141,6 +5387,10 @@ msgstr "Lösche die exportierte Datei jetzt. Sie enthält deine Passwörter unve
 #: apps/mobile/app/routines.tsx
 msgid "Delete this routine?"
 msgstr "Diese Routine löschen?"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Delete this shared login and its session?"
+msgstr "Dieses geteilte Login und seine Sitzung löschen?"
 
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
@@ -5191,6 +5441,7 @@ msgid "Deleted routine \"{name}\""
 msgstr "Routine „{name}“ gelöscht"
 
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
@@ -5209,6 +5460,7 @@ msgstr "Abgelehnt"
 
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Deny"
 msgstr "Ablehnen"
 
@@ -5331,6 +5583,7 @@ msgstr "Verworfen"
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/settings/McpClientsSettings.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -5340,9 +5593,18 @@ msgstr "Verworfen"
 msgid "Disconnect"
 msgstr "Trennen"
 
+#. placeholder {0}: selected.label
+#: apps/web/src/components/settings/McpClientsSettings.tsx
+msgid "Disconnect {0}?"
+msgstr "{0} trennen?"
+
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Disconnect {disconnectName}?"
 msgstr "{disconnectName} trennen?"
+
+#: apps/web/src/components/settings/McpClientsSettings.tsx
+msgid "Disconnect {name}"
+msgstr "{name} trennen"
 
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
@@ -5454,8 +5716,10 @@ msgstr "Du hast noch kein Konto?"
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
+#: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/ticket-status.ts
 #: packages/i18n/src/activity.ts
@@ -5507,10 +5771,6 @@ msgstr "Entwurf bereit"
 msgid "Draft revision"
 msgstr "Revisionsentwurf"
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Draft skill"
-msgstr "Skill-Entwurf"
-
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Drag, drop, or paste an image"
 msgstr "Bild ziehen, ablegen oder einfügen"
@@ -5534,8 +5794,10 @@ msgstr "Frühere Revision"
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Edit"
@@ -5713,6 +5975,22 @@ msgstr "Fehler"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Escape"
 msgstr "Esc"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Event"
+msgstr "Ereignis"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Event arguments must be a JSON object"
+msgstr "Ereignisargumente müssen ein JSON-Objekt sein"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Event arguments must be JSON"
+msgstr "Ereignisargumente müssen JSON sein"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Event filters (JSON)"
+msgstr "Ereignisfilter (JSON)"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -5904,14 +6182,20 @@ msgstr "Stoppen fehlgeschlagen"
 msgid "Failed."
 msgstr "Fehlgeschlagen."
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Failure handling"
-msgstr "Fehlerbehandlung"
+#: apps/mobile/components/cards/feedback-receipt-card.tsx
+#: apps/web/src/pages/shell/chat/message-view.tsx
+msgid "Feedback sent"
+msgstr "Feedback gesendet"
+
+#: packages/i18n/src/app-icon.ts
+msgid "Feet"
+msgstr "Füße"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Fields to compare (optional)"
 msgstr "Zu vergleichende Felder (optional)"
 
+#: apps/mobile/components/media/attachment-file.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -5978,6 +6262,10 @@ msgstr "Suche läuft…"
 msgid "Finish connecting in the browser, then refresh this page."
 msgstr "Schließe die Verbindung im Browser ab und aktualisiere dann diese Seite."
 
+#: apps/mobile/components/integrations/use-connection-actions.ts
+msgid "Finish connecting in the browser. If the connection stays pending, select Reconnect."
+msgstr "Schließe die Verbindung im Browser ab. Wenn die Verbindung ausstehend bleibt, wähle Erneut verbinden."
+
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Finish MCP authorization in the web app."
 msgstr "Schließe die MCP-Autorisierung in der Web-App ab."
@@ -5986,6 +6274,11 @@ msgstr "Schließe die MCP-Autorisierung in der Web-App ab."
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Finish setting up"
 msgstr "Einrichtung abschließen"
+
+#. placeholder {0}: item.name
+#: apps/web/src/pages/plugins/use-plugin-connections.ts
+msgid "Finish signing in to {0} in the browser. If the connection stays pending, select Reconnect."
+msgstr "Schließe die Anmeldung bei {0} im Browser ab. Wenn die Verbindung ausstehend bleibt, wähle Erneut verbinden."
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/CloudAgentCard.tsx
@@ -6000,6 +6293,10 @@ msgstr "Fertig."
 #: apps/web/src/pages/integrations/McpOAuthCallback.tsx
 msgid "Finishing MCP connection…"
 msgstr "MCP-Verbindung wird abgeschlossen…"
+
+#: packages/i18n/src/app-icon.ts
+msgid "Flower"
+msgstr "Blume"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
@@ -6016,6 +6313,7 @@ msgid "Free"
 msgstr "Kostenlos"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Free access"
 msgstr "Kostenloser Zugang"
 
@@ -6268,6 +6566,14 @@ msgstr "Header-Wert"
 msgid "Headers"
 msgstr "Header"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Heading after sign-in"
+msgstr "Überschrift nach der Anmeldung"
+
+#: packages/i18n/src/app-icon.ts
+msgid "Headphones"
+msgstr "Kopfhörer"
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Hear a sample"
@@ -6336,6 +6642,10 @@ msgstr "Transkript ausblenden"
 msgid "Hide transcript: {title}, {duration}"
 msgstr "Transkript ausblenden: {title}, {duration}"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Hide trigger settings"
+msgstr "Auslöser-Einstellungen ausblenden"
+
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Hide webhook key"
 msgstr "Webhook-Schlüssel ausblenden"
@@ -6396,8 +6706,8 @@ msgid "How other bots see it"
 msgstr "So sehen andere Bots ihn"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "How to check"
-msgstr "So wird geprüft"
+msgid "How to know it worked"
+msgstr "Woran man den Erfolg erkennt"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -6435,6 +6745,10 @@ msgstr "Ich bin fertig"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Icon set"
 msgstr "Icon-Set"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "If something goes wrong"
+msgstr "Wenn etwas schiefgeht"
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
@@ -6495,6 +6809,14 @@ msgstr "CSV importieren"
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Import data"
 msgstr "Daten importieren"
+
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+msgid "Imported"
+msgstr "Importiert"
+
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+msgid "Importing…"
+msgstr "Wird importiert…"
 
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
@@ -6559,9 +6881,24 @@ msgstr "Eingehender Anruf"
 msgid "Input"
 msgstr "Eingabe"
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Inputs"
-msgstr "Eingaben"
+#: apps/web/src/components/pages/PageAppButton.tsx
+#: apps/web/src/pages/PageAppPage.tsx
+msgid "Install"
+msgstr "Installieren"
+
+#. placeholder {0}: page.title
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Install {0}?"
+msgstr "{0} installieren?"
+
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Install app"
+msgstr "App installieren"
+
+#: apps/mobile/app/(settings)/plugin.tsx
+#: apps/web/src/components/integrations/plugin-marketplace.tsx
+msgid "Install for organization"
+msgstr "Für Organisation installieren"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Install update"
@@ -6620,6 +6957,7 @@ msgstr "Integrationsdomain"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "Integrations"
 msgstr "Integrationen"
@@ -6696,13 +7034,22 @@ msgstr "Isoliert"
 msgid "Isolated preview: no access to your account"
 msgstr "Isolierte Vorschau: kein Zugriff auf dein Konto"
 
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "It can:"
+msgstr "Die App kann:"
+
 #: apps/mobile/app/new-space.tsx
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "Er konnte nicht geöffnet werden. Versuche es erneut über die Seitenleiste."
 
 #: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Sie wurde vielleicht gelöscht oder gehört jemand anderem."
+
+#: apps/web/src/components/vault/VaultSettings.tsx
+msgid "Items"
+msgstr "Einträge"
 
 #: apps/mobile/lib/inbox/sections/confirm-delete-section.ts
 #: apps/web/src/pages/shell/shell-dialogs.tsx
@@ -6716,6 +7063,10 @@ msgstr "Seine Unterhaltung, Dateien und Routinen werden dauerhaft gelöscht. Von
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "Unterhaltung, Dateien und Routinen werden endgültig gelöscht. Was soll mit den Erinnerungen geschehen?"
+
+#: apps/web/src/lib/bots/agent-import-errors.ts
+msgid "Its instructions are longer than a bot can have."
+msgstr "Die Anweisungen sind länger, als ein Bot haben kann."
 
 #: apps/mobile/app/pages.tsx
 msgid "Its link stops working. This cannot be undone."
@@ -6771,6 +7122,12 @@ msgstr "Zur neuesten Nachricht springen, neue Nachrichten"
 msgid "Jump to replied message: {excerpt}"
 msgstr "Zur beantworteten Nachricht springen: {excerpt}"
 
+#: apps/mobile/components/integrations/connection-owner-picker.tsx
+#: apps/web/src/components/integrations/connection-owner-picker.tsx
+#: apps/web/src/pages/integrations/McpServerForm.tsx
+msgid "Just me"
+msgstr "Nur ich"
+
 #: packages/i18n/src/activity.ts
 msgid "just now"
 msgstr "gerade eben"
@@ -6798,6 +7155,10 @@ msgstr "Erinnerungen behalten"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Keep tool results whole"
 msgstr "Tool-Ergebnisse vollständig behalten"
+
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
+msgid "Key name"
+msgstr "Schlüsselname"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Key options"
@@ -7000,6 +7361,7 @@ msgid "Loading calendar…"
 msgstr "Kalender wird geladen…"
 
 #: apps/mobile/components/media/image-artifact-viewer.tsx
+#: apps/mobile/components/media/image-attachment-deck.tsx
 #: apps/mobile/components/media/inline-image-attachment.tsx
 msgid "Loading image…"
 msgstr "Bild wird geladen…"
@@ -7007,6 +7369,14 @@ msgstr "Bild wird geladen…"
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "Loading integrations…"
 msgstr "Integrationen werden geladen…"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Loading MCP events…"
+msgstr "MCP-Ereignisse werden geladen…"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Loading MCP servers…"
+msgstr "MCP-Server werden geladen…"
 
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -7033,6 +7403,7 @@ msgstr "Seite wird geladen…"
 msgid "Loading plugins…"
 msgstr "Plugins werden geladen…"
 
+#: apps/mobile/components/media/video-attachment.tsx
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Loading preview…"
 msgstr "Vorschau wird geladen…"
@@ -7064,6 +7435,7 @@ msgstr "Stimmanbieter werden geladen…"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/(settings)/skills.tsx
+#: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
@@ -7080,6 +7452,7 @@ msgstr "Stimmanbieter werden geladen…"
 #: apps/web/src/pages/integrations/IntegrationSetup.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -7172,6 +7545,10 @@ msgstr "Verwalten"
 msgid "Manage {0}"
 msgstr "{0} verwalten"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Manage access"
+msgstr "Zugriff verwalten"
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -7188,6 +7565,10 @@ msgstr "MCP-Server verwalten"
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Manage model"
 msgstr "Modell verwalten"
+
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Manage organization models"
+msgstr "Organisationsmodelle verwalten"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -7259,9 +7640,21 @@ msgstr "Maximale Ausgabetokens"
 msgid "Maximum output tokens must be below the context limit."
 msgstr "Die maximalen Ausgabetokens müssen unter dem Kontextlimit liegen."
 
+#: apps/web/src/components/settings/McpClientsSettings.tsx
+msgid "MCP client"
+msgstr "MCP-Client"
+
+#: apps/web/src/components/settings/McpClientsSettings.tsx
+msgid "MCP clients"
+msgstr "MCP-Clients"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "MCP endpoint"
 msgstr "MCP-Endpunkt"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "MCP events"
+msgstr "MCP-Ereignisse"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -7351,6 +7744,10 @@ msgstr "Erinnerungen {position}"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Memory for {title}"
 msgstr "Erinnerungen für {title}"
+
+#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+msgid "Memory provider"
+msgstr "Erinnerungsanbieter"
 
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Mentions"
@@ -7518,6 +7915,11 @@ msgstr "Modell"
 msgid "Model id"
 msgstr "Modell-ID"
 
+#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Model ID"
+msgstr "Modell-ID"
+
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Modellname nicht verfügbar"
@@ -7574,6 +7976,7 @@ msgid "month"
 msgstr "Monat"
 
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
@@ -7689,6 +8092,7 @@ msgstr "Meine Computer"
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -7768,6 +8172,13 @@ msgstr "Eingabe erforderlich"
 msgid "Needs sign-in"
 msgstr "Anmeldung erforderlich"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/web/src/pages/plugins/connector-detail.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+msgid "Needs sign-in"
+msgstr "Anmeldung erforderlich"
+
 #: packages/i18n/src/activity.ts
 msgid "Needs takeover"
 msgstr "Übernahme erforderlich"
@@ -7787,6 +8198,10 @@ msgstr "Benötigt: {names}"
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Never ask"
 msgstr "Nie fragen"
+
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
+msgid "Never used"
+msgstr "Nie verwendet"
 
 #: apps/mobile/components/thread/unread-divider.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -7943,6 +8358,10 @@ msgstr "Nächster oder vorheriger Bot"
 msgid "Next page"
 msgstr "Nächste Seite"
 
+#: apps/mobile/components/media/image-artifact-viewer.tsx
+msgid "Next picture"
+msgstr "Nächstes Bild"
+
 #: apps/mobile/app/routine.tsx
 #: packages/i18n/src/routine-approval.ts
 msgid "Next run"
@@ -7960,6 +8379,10 @@ msgstr "Nächste Denkstufe"
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Next week"
 msgstr "Nächste Woche"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "No"
+msgstr "Nein"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -8137,6 +8560,10 @@ msgstr "Keine Ausführungen entsprechen diesen Filtern."
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "Noch keine Ausführungen"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "No session"
+msgstr "Keine Sitzung"
 
 #: apps/mobile/app/page-share.tsx
 msgid "No sign-in needed"
@@ -8318,6 +8745,7 @@ msgstr "Benachrichtigungseinstellungen"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Notifications"
 msgstr "Benachrichtigungen"
@@ -8490,6 +8918,10 @@ msgstr "{name} öffnen"
 msgid "Open {title}"
 msgstr "{title} öffnen"
 
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Open app"
+msgstr "App öffnen"
+
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open call"
 msgstr "Anruf öffnen"
@@ -8538,9 +8970,16 @@ msgstr "Link öffnen"
 msgid "Open navigation"
 msgstr "Navigation öffnen"
 
+#. placeholder {0}: index + 1
+#. placeholder {1}: images.length
+#: apps/mobile/components/media/image-attachment-deck.tsx
+msgid "Open photo {0} of {1}"
+msgstr "Foto {0} von {1} öffnen"
+
 #: apps/web/src/components/pages/PublicPageShell.tsx
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
+#: apps/web/src/pages/auth/Redeem.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Open Rakazo"
 msgstr "Rakazo öffnen"
@@ -8613,8 +9052,23 @@ msgstr "Oder einen API-Schlüssel einfügen"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/integrations.tsx
+#: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/mobile/app/(settings)/skills.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/integrations/plugin-marketplace.tsx
+#: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/plugins/connector-detail.tsx
+#: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/plugins/parts.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Organization"
 msgstr "Organisation"
 
@@ -8626,6 +9080,11 @@ msgstr "Organisations-API-Schlüssel"
 msgid "Organization options"
 msgstr "Organisationsoptionen"
 
+#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Organization override for this Space"
+msgstr "Organisationsmodell für diesen Space"
+
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "Organization settings"
 msgstr "Organisationseinstellungen"
@@ -8634,6 +9093,7 @@ msgstr "Organisationseinstellungen"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+#: packages/i18n/src/app-icon.ts
 msgid "Original"
 msgstr "Original"
 
@@ -8791,8 +9251,13 @@ msgstr "Passkeys"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Password"
 msgstr "Passwort"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Password field label"
+msgstr "Bezeichnung des Passwortfelds"
 
 #: packages/i18n/src/user-error.ts
 msgid "Password must be {max} characters or fewer"
@@ -8939,6 +9404,14 @@ msgstr "Wähle einen Chat"
 msgid "Pick a tool to check"
 msgstr "Wähle ein Tool zum Prüfen"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Pick an MCP event"
+msgstr "Wähle ein MCP-Ereignis"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Pick an MCP server"
+msgstr "Wähle einen MCP-Server"
+
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
@@ -8959,7 +9432,7 @@ msgid "Plain HTTP does not pair this computer. Use HTTPS, or a loopback server."
 msgstr "Mit einfachem HTTP wird dieser Computer nicht gekoppelt. Verwende HTTPS oder einen Loopback-Server."
 
 #: apps/mobile/app/(settings)/billing.tsx
-#: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/components/billing/PlanControls.tsx
 msgid "Plan"
 msgstr "Plan"
 
@@ -8969,6 +9442,7 @@ msgid "Play"
 msgstr "Abspielen"
 
 #: apps/mobile/components/media/audio-attachment.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Play {name}"
 msgstr "{name} abspielen"
@@ -8994,6 +9468,7 @@ msgstr "Plugin"
 msgid "Plugin GitHub URL"
 msgstr "GitHub-URL des Plugins"
 
+#: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/plugins/AdminPluginsPage.tsx
 msgid "Plugin submissions"
 msgstr "Plugin-Einreichungen"
@@ -9074,6 +9549,10 @@ msgstr "Vorheriger Treffer"
 msgid "Previous page"
 msgstr "Vorherige Seite"
 
+#: apps/mobile/components/media/image-artifact-viewer.tsx
+msgid "Previous picture"
+msgstr "Vorheriges Bild"
+
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 msgid "Previous settings sections"
 msgstr "Vorherige Einstellungsbereiche"
@@ -9141,13 +9620,19 @@ msgstr "Projekt-ID"
 msgid "Protected input"
 msgstr "Geschützte Eingabe"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Protected sign-in is unavailable."
+msgstr "Geschützte Anmeldung ist nicht verfügbar."
+
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 msgid "Protocol"
 msgstr "Protokoll"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -9214,6 +9699,7 @@ msgstr "Auswahl zitieren"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Rakazo"
 msgstr "Rakazo"
@@ -9245,6 +9731,10 @@ msgstr "Reagieren"
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Reactions"
 msgstr "Reaktionen"
+
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Read aloud"
+msgstr "Vorlesen"
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Read calendar events?"
@@ -9301,6 +9791,12 @@ msgstr "Aus diesem Peer abrufen; in Rakazos eigenen Peers speichern."
 msgid "Recall only"
 msgstr "Nur abrufen"
 
+#. placeholder {0}: block.reportId
+#: apps/mobile/components/cards/feedback-receipt-card.tsx
+#: apps/web/src/pages/shell/chat/message-view.tsx
+msgid "Receipt {0}"
+msgstr "Referenz {0}"
+
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Received"
 msgstr "Erhalten"
@@ -9330,9 +9826,13 @@ msgstr "Empfohlen"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
+#: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
+#: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Reconnect"
 msgstr "Erneut verbinden"
 
@@ -9432,6 +9932,14 @@ msgstr "Computer wird neu erstellt"
 msgid "Recruiting & HR"
 msgstr "Recruiting & HR"
 
+#: apps/web/src/pages/auth/Redeem.tsx
+msgid "Redeem"
+msgstr "Einlösen"
+
+#: apps/web/src/pages/auth/Redeem.tsx
+msgid "Redeem a code"
+msgstr "Code einlösen"
+
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Redirect URI"
 msgstr "Weiterleitungs-URI"
@@ -9497,12 +10005,13 @@ msgstr "Remote-MCP-Server"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
+#: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
-#: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
+#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/vault/login-fields-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
@@ -9514,6 +10023,7 @@ msgstr "Remote-MCP-Server"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
@@ -9522,10 +10032,19 @@ msgstr "Entfernen"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
+#. placeholder {0}: entry.label
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
 msgstr "{0} entfernen"
+
+#. placeholder {0}: connection.label
+#. placeholder {0}: removing.label
+#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Remove {0} for everyone in the organization?"
+msgstr "{0} für alle in der Organisation entfernen?"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -9559,6 +10078,7 @@ msgstr "{name} entfernen"
 
 #: apps/mobile/app/(settings)/organization-members.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/mobile/app/space-members.tsx
 msgid "Remove {name}?"
@@ -9603,6 +10123,7 @@ msgid "Remove end date"
 msgstr "Enddatum entfernen"
 
 #: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -9622,6 +10143,10 @@ msgstr "Header entfernen"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove message trigger"
 msgstr "Nachrichtenauslöser entfernen"
+
+#: apps/mobile/components/models/organization-model-settings.tsx
+msgid "Remove organization model"
+msgstr "Organisationsmodell entfernen"
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "Remove photo"
@@ -9646,6 +10171,10 @@ msgstr "Skill {name} entfernen"
 msgid "Remove skills"
 msgstr "Skills entfernen"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Remove this saved session?"
+msgstr "Diese gespeicherte Sitzung entfernen?"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove webhook"
 msgstr "Webhook entfernen"
@@ -9656,7 +10185,6 @@ msgid "Removes everyone you added"
 msgstr "Entfernt alle, die du hinzugefügt hast"
 
 #: apps/mobile/app/(settings)/plugin.tsx
-#: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -9682,6 +10210,10 @@ msgstr "Umbenennen"
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Rename section"
 msgstr "Abschnitt umbenennen"
+
+#: apps/web/src/components/billing/ModelCredits.tsx
+msgid "Renew for {price}"
+msgstr "Für {price} verlängern"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
@@ -9788,6 +10320,11 @@ msgstr "Zeitüberschreitung der Anfrage"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Requests"
 msgstr "Anfragen"
+
+#. placeholder {0}: requiredInJson.join(", ")
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Required fields: {0}"
+msgstr "Pflichtfelder: {0}"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Research & writing"
@@ -9959,6 +10496,7 @@ msgstr "Benachrichtigungen wieder einschalten"
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/vault/VaultItemActivity.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
@@ -9991,10 +10529,15 @@ msgstr "Zurück zum Anruf mit {0}"
 msgid "Return to inbox"
 msgstr "Zurück zur Übersicht"
 
+#: apps/web/src/pages/integrations/ConnectionCallback.tsx
 #: apps/web/src/pages/integrations/McpOAuthCallback.tsx
-#: apps/web/src/pages/integrations/SlackInstallCallback.tsx
 msgid "Return to Rakazo"
 msgstr "Zurück zu Rakazo"
+
+#. placeholder {0}: bot.name
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+msgid "Review {0}"
+msgstr "{0} prüfen"
 
 #: apps/mobile/app/page.tsx
 #: apps/web/src/components/pages/PageViewHost.tsx
@@ -10022,6 +10565,10 @@ msgstr "Revision {version}"
 msgid "Revoke"
 msgstr "Widerrufen"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Revoke session"
+msgstr "Sitzung widerrufen"
+
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Revoked"
 msgstr "Widerrufen"
@@ -10040,10 +10587,10 @@ msgstr "Schlüssel rotieren"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/routine.tsx
+#: apps/web/src/lib/routines/routine-draft.ts
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
-#: apps/web/src/pages/shell/use-routine-editor.ts
 #: packages/i18n/src/identity-display.ts
 #: packages/i18n/src/search.ts
 msgid "Routine"
@@ -10081,6 +10628,7 @@ msgstr "Zeile {line}"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "Rules"
 msgstr "Regeln"
 
@@ -10198,7 +10746,6 @@ msgstr "Samstag"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
-#: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
@@ -10214,6 +10761,10 @@ msgstr "Samstag"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Save"
 msgstr "Speichern"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Save access"
+msgstr "Zugriff speichern"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -10231,6 +10782,14 @@ msgstr "Screenshot speichern"
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 msgid "Save section name"
 msgstr "Abschnittsnamen speichern"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Save session"
+msgstr "Sitzung speichern"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "Save skill"
+msgstr "Skill speichern"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -10323,6 +10882,10 @@ msgstr "Wird gespeichert…"
 #: apps/web/src/lib/calls/call-session.ts
 msgid "Say yes or no, or answer in a sentence."
 msgstr "Antworte mit Ja oder Nein oder in einem Satz."
+
+#: packages/i18n/src/app-icon.ts
+msgid "Scarf"
+msgstr "Schal"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Schedule"
@@ -10514,6 +11077,10 @@ msgstr "Ausgewählt"
 msgid "Self-hosted"
 msgstr "Selbst gehostet"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Self-hosting guide"
+msgstr "Anleitung zum Selbsthosten"
+
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/composer/thread-composer.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -10622,10 +11189,18 @@ msgstr "Servername"
 msgid "Server URL"
 msgstr "Server-URL"
 
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Server: {title}"
+msgstr "Server: {title}"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Session"
 msgstr "Sitzung"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Session saved"
+msgstr "Sitzung gespeichert"
 
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Set"
@@ -10714,6 +11289,7 @@ msgstr "„{title}“ teilen"
 
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 msgid "Share {name}"
 msgstr "{name} teilen"
 
@@ -10743,6 +11319,11 @@ msgstr "Transkript mit Space teilen"
 msgid "Share voice data with {name}?"
 msgstr "Sprachdaten mit {name} teilen?"
 
+#: apps/mobile/app/(settings)/skill.tsx
+#: apps/web/src/pages/space/KnowledgeSection.tsx
+msgid "Share with organization"
+msgstr "Mit Organisation teilen"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Share, anyone with the link can view"
 msgstr "Teilen, jeder mit dem Link kann sie ansehen"
@@ -10751,6 +11332,11 @@ msgstr "Teilen, jeder mit dem Link kann sie ansehen"
 #: packages/i18n/src/page-review.ts
 msgid "Shared"
 msgstr "Geteilt"
+
+#: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Shared logins"
+msgstr "Geteilte Logins"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Shared memory"
@@ -10811,13 +11397,19 @@ msgstr "Liste anzeigen"
 #: apps/mobile/app/shared-pages.tsx
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
+#: apps/mobile/components/models/model-picker-list.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx
+#: apps/web/src/pages/shell/chat/chat-model-picker.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Show more"
 msgstr "Mehr anzeigen"
+
+#: apps/web/src/components/pages/PageAppButton.tsx
+msgid "Show notifications"
+msgstr "Benachrichtigungen anzeigen"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
@@ -10861,6 +11453,7 @@ msgstr "Seitenleistendichte"
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 #: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Sign in"
 msgstr "Anmelden"
 
@@ -10889,6 +11482,16 @@ msgstr "Bei {host} anmelden"
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Sign in at {host}, then paste the code it shows you here."
 msgstr "Melde dich bei {host} an und füge dann den angezeigten Code hier ein."
+
+#. placeholder {0}: descriptor.displayName
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Sign in to {0}"
+msgstr "Bei {0} anmelden"
+
+#. placeholder {0}: descriptor.displayName
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Sign in to {0} again"
+msgstr "Erneut bei {0} anmelden"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -10926,6 +11529,10 @@ msgstr "Registrieren"
 msgid "Sign up for Rakazo"
 msgstr "Bei Rakazo registrieren"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Sign-in button label"
+msgstr "Bezeichnung des Anmeldebuttons"
+
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "Sign-in cancelled. Retry in Manage MCP servers."
 msgstr "Anmeldung abgebrochen. Versuche es unter „MCP-Server verwalten“ erneut."
@@ -10939,6 +11546,10 @@ msgstr "Anmeldung abgebrochen. Versuche es erneut."
 #: apps/mobile/lib/auth/sso.ts
 msgid "Sign-in did not return a session"
 msgstr "Die Anmeldung hat keine Sitzung zurückgegeben"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Sign-in page"
+msgstr "Anmeldeseite"
 
 #: apps/mobile/lib/auth/api-auth.ts
 msgid "Sign-up did not return a session"
@@ -11145,6 +11756,15 @@ msgstr "Nach {column} sortiert, absteigend"
 msgid "Sorts new email and drafts the replies"
 msgstr "Sortiert neue E-Mails und entwirft die Antworten"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Sound for alerts that need attention"
+msgstr "Ton für Hinweise, die Aufmerksamkeit erfordern"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Source"
+msgstr "Quelle"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: packages/i18n/src/identity-display.ts
@@ -11158,14 +11778,6 @@ msgstr "Space-Aktionen für {name}"
 #: apps/mobile/app/new-space.tsx
 msgid "Space created"
 msgstr "Space erstellt"
-
-#: apps/mobile/app/chat-model.tsx
-#: apps/mobile/lib/composer/composer-model.ts
-#: apps/mobile/lib/models/chat-model.ts
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
-#: apps/web/src/pages/shell/composer/composer-model-picker.tsx
-msgid "Space default"
-msgstr "Space-Standard"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -11188,17 +11800,9 @@ msgstr "Spaces trennen Arbeit voneinander. Bots, Chats, Erinnerungen und Compute
 msgid "Spaces only they use pass to you."
 msgstr "Spaces, die nur diese Person nutzt, gehen an dich über."
 
-#: apps/web/src/pages/shell/chat/message-view.tsx
-msgid "Speak"
-msgstr "Vorlesen"
-
 #: apps/mobile/components/thread/message-row.tsx
 msgid "Speak message"
 msgstr "Nachricht vorlesen"
-
-#: apps/web/src/pages/shell/chat/message-view.tsx
-msgid "Speak this reply"
-msgstr "Diese Antwort vorlesen"
 
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Speaking"
@@ -11221,6 +11825,10 @@ msgstr "Sprachmodell"
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Spending limit"
 msgstr "Ausgabenlimit"
+
+#: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "Spross"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/AccountAccess.tsx
@@ -11278,6 +11886,10 @@ msgstr "Plan jetzt starten"
 msgid "Start recording"
 msgstr "Aufnahme starten"
 
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Start the connection from your MCP client."
+msgstr "Starte die Verbindung über deinen MCP-Client."
+
 #: apps/mobile/app/paywall.tsx
 msgid "Start using Rakazo"
 msgstr "Mit Rakazo loslegen"
@@ -11332,7 +11944,6 @@ msgstr "Schritte"
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
-#: apps/web/src/pages/shell/chat/message-view.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Stop"
@@ -11347,9 +11958,9 @@ msgstr "Diktieren beenden"
 msgid "Stop joining this series"
 msgstr "Dieser Serie nicht mehr beitreten"
 
-#: apps/web/src/pages/shell/chat/message-view.tsx
-msgid "Stop speaking"
-msgstr "Vorlesen stoppen"
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Stop reading aloud"
+msgstr "Vorlesen beenden"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Stop teaching"
@@ -11441,6 +12052,10 @@ msgstr "Zusammenfassungen und Fakten"
 msgid "Sunday"
 msgstr "Sonntag"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Sunglasses"
+msgstr "Sonnenbrille"
+
 #: apps/mobile/lib/billing/self-hosted-support.ts
 msgid "Support for $25 / month"
 msgstr "Support für 25 $ / Monat"
@@ -11471,6 +12086,10 @@ msgstr "Trotzdem wechseln"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Switch model"
 msgstr "Modell wechseln"
+
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Switch servers"
+msgstr "Server wechseln"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -11576,10 +12195,6 @@ msgstr "Vorlagen"
 msgid "Terms"
 msgstr "AGB"
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Test"
-msgstr "Test"
-
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Test connection"
@@ -11589,6 +12204,14 @@ msgstr "Verbindung testen"
 msgid "Testing"
 msgstr "Tests"
 
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you <0>self-host</0>."
+msgstr "Danke, dass du von Anfang an dabei bist. Rakazo in der Cloud zu betreiben kostet echtes Geld, daher ist es jetzt kostenpflichtig. Wenn du es <0>selbst hostest</0>, bleibt es kostenlos."
+
+#: apps/mobile/app/paywall.tsx
+msgid "Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you self-host."
+msgstr "Danke, dass du von Anfang an dabei bist. Rakazo in der Cloud zu betreiben kostet echtes Geld, daher ist es jetzt kostenpflichtig. Wenn du es selbst hostest, bleibt es kostenlos."
+
 #: apps/mobile/components/bots/bot-email.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 msgid "That address isn't available"
@@ -11597,6 +12220,10 @@ msgstr "Diese Adresse ist nicht verfügbar"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "That doesn’t look like a URL"
 msgstr "Das sieht nicht nach einer URL aus"
+
+#: apps/web/src/lib/bots/agent-import-errors.ts
+msgid "That isn't a bot export from Rakazo."
+msgstr "Das ist kein Bot-Export aus Rakazo."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -11703,6 +12330,14 @@ msgstr "Der Anbieter hat den Schlüssel abgelehnt, den dieser Bot für seine Ant
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
 msgstr "Die Antwort scheint abgeschnitten. Bitte den Bot um den Rest und füge dann beides ein."
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "The saved MCP event is unavailable"
+msgstr "Das gespeicherte MCP-Ereignis ist nicht verfügbar"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "The saved MCP server is unavailable"
+msgstr "Der gespeicherte MCP-Server ist nicht verfügbar"
+
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/lib/computers/computer-screen.ts
 msgid "The screen connection closed."
@@ -11742,6 +12377,11 @@ msgstr "Auf dem Server ist ein Problem aufgetreten. Versuche es gleich noch einm
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "Der geteilte Link funktioniert dann nicht mehr"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The sign-in token expired or was revoked. Connect that model provider again."
+msgstr "Das Anmeldetoken ist abgelaufen oder wurde widerrufen. Verbinde diesen Modellanbieter erneut."
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -11824,6 +12464,10 @@ msgstr "Dieses Backup konnte nicht gelesen werden."
 #: packages/i18n/src/vault.ts
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
 msgstr "Dieser Bot kann diesen Eintrag nicht nutzen. Ändere das im Tresor oder verwirf die Anfrage."
+
+#: apps/web/src/lib/bots/agent-import-errors.ts
+msgid "This bot has no name. Review it to give it one."
+msgstr "Dieser Bot hat keinen Namen. Prüfe ihn, um ihm einen zu geben."
 
 #: apps/web/src/pages/shell/computers/computer-view.tsx
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
@@ -11975,6 +12619,11 @@ msgstr "Dieses Modell kann keine Bilder lesen. Wähle ein Modell, das Bilder unt
 msgid "This model's context window is too small. Choose another model."
 msgstr "Das Kontextfenster dieses Modells ist zu klein. Wähle ein anderes Modell."
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "This model's image limit is {limit}. Send fewer images or choose another model."
+msgstr "Dieses Modell erlaubt höchstens {limit} Bilder. Sende weniger Bilder oder wähle ein anderes Modell."
+
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This month"
 msgstr "Diesen Monat"
@@ -12001,9 +12650,10 @@ msgstr "Diese Seite konnte nicht angezeigt werden."
 
 #: apps/mobile/lib/pages/page-card.tsx
 #: apps/web/src/components/pages/PageCard.tsx
+#: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageView.tsx
 #: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "Diese Seite konnte nicht geladen werden"
 
@@ -12012,6 +12662,7 @@ msgstr "Diese Seite konnte nicht geladen werden"
 #: apps/mobile/app/page.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
 msgstr "Diese Seite ist nicht verfügbar"
@@ -12050,6 +12701,10 @@ msgstr "Das entfernt den Space für alle."
 msgid "This reset link is invalid or expired"
 msgstr "Dieser Link zum Zurücksetzen ist ungültig oder abgelaufen"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "This routine checks a connected service for new events and runs when it finds a match."
+msgstr "Diese Routine prüft einen verbundenen Dienst auf neue Ereignisse und läuft, wenn sie eine Übereinstimmung findet."
+
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "Diese Routine gibt es nicht mehr"
@@ -12062,6 +12717,10 @@ msgstr "Dieser Server kann ohne Bot nicht zugewiesen werden."
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "This server did not request browser authorization."
 msgstr "Dieser Server hat keine Browserautorisierung angefordert."
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "This server has no events Rakazo can watch"
+msgstr "Dieser Server hat keine Ereignisse, die Rakazo beobachten kann"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."
@@ -12117,6 +12776,10 @@ msgstr "Donnerstag"
 #: apps/web/src/pages/space/board-views.tsx
 msgid "Ticket"
 msgstr "Ticket"
+
+#: packages/i18n/src/app-icon.ts
+msgid "Tie"
+msgstr "Krawatte"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
@@ -12195,6 +12858,10 @@ msgstr "Morgen"
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
 msgstr "Zu viele Versuche. Versuche es in ein paar Minuten erneut."
+
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+msgid "Too many for one import. Untick some, then import the rest after."
+msgstr "Zu viele für einen Import. Wähle einige ab und importiere den Rest danach."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
@@ -12369,8 +13036,10 @@ msgstr "Erneut versuchen"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
+#: apps/mobile/components/media/attachment-file.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
@@ -12382,6 +13051,10 @@ msgstr "Erneut versuchen"
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Try again."
 msgstr "Versuche es erneut."
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "Try it"
+msgstr "Ausprobieren"
 
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
@@ -12427,6 +13100,11 @@ msgstr "Gib deine Antwort ein"
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Unassigned"
 msgstr "Nicht zugewiesen"
+
+#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Unavailable organization model"
+msgstr "Nicht verfügbares Organisationsmodell"
 
 #: apps/mobile/components/cards/change-undo.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -12700,6 +13378,10 @@ msgstr "Standardserver verwenden"
 msgid "Use in this bot"
 msgstr "In diesem Bot verwenden"
 
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "Use it when: {when}"
+msgstr "Verwenden, wenn: {when}"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Use latest"
 msgstr "Neueste verwenden"
@@ -12735,6 +13417,11 @@ msgstr "Verwende „Geschützte Eingabe“ für Passwörter."
 msgid "Use Rakazo credits"
 msgstr "Rakazo-Guthaben verwenden"
 
+#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+msgid "Use saved main model"
+msgstr "Gespeichertes Hauptmodell verwenden"
+
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Use space default"
 msgstr "Space-Standard verwenden"
@@ -12743,9 +13430,18 @@ msgstr "Space-Standard verwenden"
 msgid "Use up to 512 letters, digits, _ or -."
 msgstr "Verwende bis zu 512 Buchstaben, Ziffern, _ oder -."
 
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
+msgid "Use your bots from scripts and other agents"
+msgstr "Nutze deine Bots aus Skripten und anderen Agents"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Use your own key"
 msgstr "Eigenen Schlüssel verwenden"
+
+#. placeholder {0}: formatRelativeTime(key.lastUsedAt)
+#: apps/web/src/components/settings/ApiKeysSettings.tsx
+msgid "Used {0}"
+msgstr "Verwendet {0}"
 
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -12762,8 +13458,13 @@ msgstr "Benutzer-Peer"
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Username"
 msgstr "Benutzername"
+
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Username field label"
+msgstr "Bezeichnung des Benutzernamenfelds"
 
 #: apps/mobile/lib/cards/import-setup.ts
 #: apps/web/src/pages/shell/bots/import-status.ts
@@ -12846,6 +13547,11 @@ msgstr "Version"
 #: apps/mobile/app/artifact.tsx
 msgid "Versions"
 msgstr "Versionen"
+
+#. placeholder {0}: server.name
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Via {0}"
+msgstr "Über {0}"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -12954,6 +13660,10 @@ msgstr "Web-, Desktop- und Mobil-Apps"
 msgid "Webhook"
 msgstr "Webhook"
 
+#: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+msgid "Website"
+msgstr "Website"
+
 #: packages/i18n/src/cron.ts
 msgid "Wednesday"
 msgstr "Mittwoch"
@@ -13007,6 +13717,10 @@ msgstr "Wobei soll Rakazo dir am meisten helfen?"
 msgid "What do you want me on first?"
 msgstr "Womit soll ich anfangen?"
 
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "What it needs"
+msgstr "Was benötigt wird"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "What it remembers"
 msgstr "Was er sich merkt"
@@ -13028,13 +13742,13 @@ msgstr "Wofür dieser Bot gedacht ist"
 msgid "What to recall"
 msgstr "Was abrufen"
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "What to return"
-msgstr "Was zurückgegeben werden soll"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "What to watch"
 msgstr "Was überwachen"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "What you get back"
+msgstr "Was du zurückbekommst"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "What your bots remember between chats."
@@ -13073,11 +13787,14 @@ msgstr "Ausführungszeit"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
-#: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "When to use"
 msgstr "Einsatzzeitpunkt"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "When to use it"
+msgstr "Wann verwenden"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Where it runs"
@@ -13090,10 +13807,6 @@ msgstr "Wo sollen Bots ausgeführt werden?"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Where your bots pay from."
 msgstr "Womit deine Bots bezahlen."
-
-#: apps/web/src/pages/shell/bots/agent-import.tsx
-msgid "Which Bot?"
-msgstr "Welcher Bot?"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Which LLMs your bots use."
@@ -13173,6 +13886,10 @@ msgstr "Funktioniert mit deinem ChatGPT- oder Claude-Abo."
 msgid "Workspace"
 msgstr "Workspace"
 
+#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+msgid "Workspace files"
+msgstr "Workspace-Dateien"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
 msgid "Write a comment"
@@ -13186,6 +13903,7 @@ msgstr "Beschreibe, was diese Routine tun soll."
 msgid "year"
 msgstr "Jahr"
 
+#: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Yearly"
 msgstr "Jährlich"
@@ -13193,6 +13911,10 @@ msgstr "Jährlich"
 #: apps/mobile/app/paywall.tsx
 msgid "Yearly −{percent}%"
 msgstr "Jährlich −{percent} %"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Yes"
+msgstr "Ja"
 
 #: apps/mobile/components/thread/time-separator.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -13278,6 +14000,14 @@ msgstr "Deine Karte wird heute mit der anteiligen Differenz belastet."
 msgid "Your card was not charged"
 msgstr "Deine Karte wurde nicht belastet"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/PageReviewHost.tsx
+#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/pages/PageAppPage.tsx
+msgid "Your changes aren't saved. Check your connection."
+msgstr "Deine Änderungen sind nicht gespeichert. Prüfe deine Verbindung."
+
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need."
@@ -13328,6 +14058,10 @@ msgstr "Dein OpenRouter"
 msgid "Your other spaces stay private"
 msgstr "Deine anderen Spaces bleiben privat"
 
+#: apps/web/src/components/billing/CreditChoice.tsx
+msgid "Your own AI"
+msgstr "Deine eigene KI"
+
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your plan becomes {annualPrice} / year when your trial ends."
 msgstr "Nach dem Testzeitraum kostet dein Plan {annualPrice} / Jahr."
@@ -13369,7 +14103,6 @@ msgstr "Deine Skills"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
-#: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"
 msgstr "Dein Abonnement oder API-Schlüssel"

@@ -580,7 +580,9 @@ async function settleDirectMessage(
     const unavailable = await deliverDirectMessage(deps, ids, event, text, outcome.stored, quiet);
     const lane = await writeJob(arrival, async (job) => {
       const lane = { identityId: job.payload.identityId };
+      const queueName = messagingInboundSettleQueue(lane.identityId);
       await deps.prisma.$transaction(async (tx) => {
+        await deps.jobs.lockQueueIn(tx, queueName);
         if (unavailable.length > 0) {
           await deps.delivery.recordIn(tx, lane, [
             filesNotReceivedReply(lane.identityId, event.provider, event.handle),
@@ -590,7 +592,7 @@ async function settleDirectMessage(
         // The sender's jobs that waited only for this one are due now.
         await deps.jobs.releaseFollowersIn(
           tx,
-          messagingInboundSettleQueue(lane.identityId),
+          queueName,
           messagingInboundSettleJobKey(event.provider, event.handle),
         );
       });
@@ -640,9 +642,11 @@ async function endOwnJob(
   event: MessagingInboundMessage,
 ): Promise<void> {
   const key = messagingInboundSettleJobKey(event.provider, event.handle);
+  const queueName = messagingInboundSettleQueue(identityId);
   await deps.prisma.$transaction(async (tx) => {
+    await deps.jobs.lockQueueIn(tx, queueName);
     await deps.jobs.cancelIn(tx, key);
-    await deps.jobs.releaseFollowersIn(tx, messagingInboundSettleQueue(identityId), key);
+    await deps.jobs.releaseFollowersIn(tx, queueName, key);
   });
 }
 
@@ -702,9 +706,11 @@ async function writeSettleJob(
   dueAt: number,
 ): Promise<void> {
   if (!payload.follower) return settleJobAt(deps.jobs, payload, new Date(dueAt));
+  const queueName = messagingInboundSettleQueue(payload.identityId);
   await deps.prisma.$transaction(async (tx) => {
+    await deps.jobs.lockQueueIn(tx, queueName);
     await recordSettleJob(deps.jobs, tx, payload, new Date(dueAt));
-    await deps.jobs.releaseFollowersIn(tx, messagingInboundSettleQueue(payload.identityId));
+    await deps.jobs.releaseFollowersIn(tx, queueName);
   });
 }
 

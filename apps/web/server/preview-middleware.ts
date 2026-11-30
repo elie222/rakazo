@@ -20,6 +20,14 @@ import {
   parseCrispWebsiteId,
 } from "@rakazo/contracts/content-security-policy";
 import {
+  DESKTOP_STACK_CHALLENGE_HEADER,
+  DESKTOP_STACK_PROOF_HEADER,
+  isStackChallenge,
+  loopbackIpAddress,
+  normalizeStackIdentityHost,
+  stackIdentityProof,
+} from "@rakazo/core/node/desktop-stack-identity";
+import {
   safeScreenProxyResponseHeaders,
   stripSensitiveHandshakeHeaders,
 } from "@rakazo/core/node/screen-proxy-response";
@@ -72,6 +80,14 @@ export type WebServerHost = {
 const DESKTOP_STACK_PROBE_PATH = "/.well-known/rakazo-desktop-stack";
 const DESKTOP_STACK_TOKEN_HEADER = "x-rakazo-desktop-stack-token";
 const SCREEN_UPSTREAM_TIMEOUT_MS = 20_000;
+/** Headers a proxy adds to what it forwards. A request carrying one did not come straight from the app. */
+const PROXY_REQUEST_HEADERS = [
+  "forwarded",
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-proto",
+  "via",
+];
 
 function screenPolicy(url: string | undefined) {
   return url?.startsWith("/novnc/session/control/") ? "control" : "view";
@@ -92,6 +108,29 @@ function equalStackToken(expected: string, supplied: string | string[] | undefin
   );
 }
 
+/** The name or address a host is written as in a URL, without its port and brackets. */
+function withoutPort(host: string): string {
+  return host.startsWith("[") ? host.slice(1, host.indexOf("]")) : (host.split(":")[0] ?? "");
+}
+
+/**
+ * The host a challenge was sent to, as a URL writes it, or null when the stack cannot vouch for
+ * it: a proxy forwarded the request, or the request names a loopback address other than the one
+ * it reached, which only a relay sends.
+ */
+function challengedHost(req: IncomingMessage): string | null {
+  const { headers } = req;
+  const socket = req.socket as { encrypted?: boolean; localAddress?: string } | undefined;
+  if (PROXY_REQUEST_HEADERS.some((name) => headers[name] !== undefined)) return null;
+  const host = normalizeStackIdentityHost(headers.host, socket?.encrypted ? "https:" : "http:");
+  if (host === null) return null;
+  const name = withoutPort(host);
+  const reached = loopbackIpAddress(socket?.localAddress);
+  return net.isIP(name) !== 0 && reached !== null && loopbackIpAddress(name) !== reached
+    ? null
+    : host;
+}
+
 export function attachDesktopStackProbe(
   server: WebServerHost,
   { desktopStackToken: token, imageTag }: WebServerSettings,
@@ -101,13 +140,23 @@ export function attachDesktopStackProbe(
       next();
       return;
     }
-    if (!equalStackToken(token, req.headers[DESKTOP_STACK_TOKEN_HEADER])) {
+    // An address that is only being asked about sends a challenge instead of the token, since
+    // another server may hold it. Only a server holding the token can answer that with the proof,
+    // which covers the host asked for and the image, so it is worth nothing for another.
+    const challenge = req.headers[DESKTOP_STACK_CHALLENGE_HEADER];
+    const host = challengedHost(req);
+    const proof =
+      token !== "" && host !== null && isStackChallenge(challenge)
+        ? stackIdentityProof(token, { challenge, imageTag, host })
+        : null;
+    if (proof === null && !equalStackToken(token, req.headers[DESKTOP_STACK_TOKEN_HEADER])) {
       res.statusCode = 404;
       res.end("Not found");
       return;
     }
     const body: DesktopStackProbeResponse = { ok: true, imageTag };
     res.statusCode = 200;
+    if (proof !== null) res.setHeader(DESKTOP_STACK_PROOF_HEADER, proof);
     res.setHeader("cache-control", "no-store");
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.end(JSON.stringify(body));

@@ -77,7 +77,7 @@ describe("reflect_memory", () => {
 
     expect(ctx.state.tainted).toBe(true);
     expect(reflect).toHaveBeenCalledWith(
-      { query: "What does the user prefer?", botId: "bot-1" },
+      { query: "What does the user prefer?", botId: "bot-1", scope: "shared" },
       context,
     );
   });
@@ -247,6 +247,18 @@ describe("editMemory", () => {
     expect(editMemory(doc, [replace("Manager's name - Priya Raman", "- Manager: Tom")])).toEqual({
       content: "- Manager: Tom\n- Likes tea\n",
     });
+  });
+
+  it("matches old_text and saves content copied from the escaped memory in the prompt", () => {
+    const doc = "- Alert when load > 3 for <api> & <db>\n- Likes tea\n";
+    expect(
+      editMemory(doc, [
+        replace(
+          "load &gt; 3 for &lt;api&gt; &amp; &lt;db&gt;",
+          "- Alert when load &gt; 4 for &lt;api&gt;",
+        ),
+      ]),
+    ).toEqual({ content: "- Alert when load > 4 for <api>\n- Likes tea\n" });
   });
 
   it("refuses old_text found in more than one different entry", () => {

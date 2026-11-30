@@ -35,6 +35,7 @@ import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js"
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -45,18 +46,19 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
-  resolveStartupTarget,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
   readSetup,
   readUiLocale,
+  savedStartupTarget,
   writeSetup,
   writeUiLocale,
 } from "./setup/setup-store.js";
 import {
   destroySetupWindow,
   isSetupSaveInProgress,
+  leftBehindStopSettled,
   registerSetupIpc,
   showSetupWindow,
 } from "./setup/setup-window.js";
@@ -115,7 +117,8 @@ import {
 } from "./this-computer/local-stack.js";
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
-import { NativeStackController } from "./this-computer/native-stack.js";
+import { NativeStackController, prefetchForUpdate } from "./this-computer/native-stack.js";
+import { stackAddressVerifier } from "./this-computer/stack-identity-request.js";
 import {
   StackStopMenuAvailability,
   stopStackLeftBehind,
@@ -128,7 +131,6 @@ import { applicationMenuInstaller, followUpdateState, installUpdate } from "./wi
 import { createAppOpener } from "./windows/app-opener.js";
 import {
   createWindow,
-  developmentIcon,
   installBundledRenderer,
   markOnce,
   PROBE_TIMEOUT_MS,
@@ -136,6 +138,8 @@ import {
   remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
+  sessionLoading,
+  startAppIcon,
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerDeepLinkHandlers } from "./windows/second-instance.js";
@@ -211,7 +215,6 @@ async function probeServer(
   const url = normalizeServerUrl(rawUrl);
   if (url === null) return { ok: false, error: t("Enter a valid http:// or https:// address.") };
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-
   try {
     const response = await net.fetch(`${url}/rpc/health`, {
       method: "POST",
@@ -305,6 +308,7 @@ async function probeManagedStack(
   // Never put the private stack token on a cleartext LAN or .local hop.
   if (url === null || !maySendDesktopStackToken(url)) return null;
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+
   try {
     const response = await net.fetch(`${url}${DESKTOP_STACK_PROBE_PATH}`, {
       method: "GET",
@@ -553,7 +557,6 @@ function reopenAppWindow() {
     deepLinks?.applyPending();
   });
 }
-
 // A second launch on Linux/Windows would rerun host-computer setup, overwrite
 // the saved token and restart the local stack under the running instance.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -590,6 +593,7 @@ app.whenReady().then(async () => {
       : undefined,
   );
   followUpdateState(() => installApplicationMenu());
+  desktop.desktopUpdater.subscribe((update) => prefetchForUpdate(desktop.localStack, update));
   const screenDriver = screenDriverRelease(process.platform);
   const screenPermissions: ScreenPermissionApi = {
     isTrustedAccessibilityClient: (prompt) =>
@@ -752,8 +756,11 @@ app.whenReady().then(async () => {
     run: runDocker,
     exists: existsSync,
     probe,
+    verifyAlias: stackAddressVerifier(userStackDir, sessionLoading),
     randomHex,
     onState,
+    // A confirmed reuse changes no phase; the menu must hear about it separately.
+    onReuseConfirmed: () => stopStackMenu.reuseConfirmed(),
   };
   const nativeStack = (bundle: ServerBundle, moving: boolean) =>
     new NativeStackController({
@@ -773,8 +780,6 @@ app.whenReady().then(async () => {
       platform: process.platform,
       env: process.env,
       launchDockerApp: (binary) => launchDockerApp(process.platform, binary),
-      // A confirmed reuse changes no phase; the menu must hear about it separately.
-      onReuseConfirmed: () => stopStackMenu.reuseConfirmed(),
     });
   const useStack = async (selected: StackChoice) => {
     const bundle = selected === "native" ? serverBundle : null;
@@ -785,6 +790,7 @@ app.whenReady().then(async () => {
       prepareHostComputer(userDataDir, bundle === null ? "docker" : "native", hostScreen),
     );
     desktop.localStack = bundle === null ? dockerStack() : nativeStack(bundle, moving);
+    prefetchForUpdate(desktop.localStack, desktop.desktopUpdater.state());
   };
   // Setup can read the Docker controller's idle state while the move choice is pending.
   // Opening or starting the local stack waits for that choice before preparing the bridge.
@@ -799,7 +805,7 @@ app.whenReady().then(async () => {
     useStack,
   );
   if (desktop.currentSetup?.mode === "new") await settleLocalStack();
-  const target = resolveStartupTarget({
+  const target = await savedStartupTarget(userDataDir, {
     envUrl: process.env.RAKAZO_WEB_URL,
     saved: desktop.currentSetup,
     forceSetup: process.env.RAKAZO_FORCE_SETUP === "1",
@@ -814,9 +820,7 @@ app.whenReady().then(async () => {
     );
     markOnce("rk:main:caches-cleared");
   }
-
-  const icon = developmentIcon();
-  if (process.platform === "darwin" && icon) app.dock?.setIcon(icon);
+  await startAppIcon(userDataDir);
   installApplicationMenu();
   const browserAuth = createBrowserAuthHandlers((target) => shell.openExternal(target));
   app.on("before-quit", browserAuth.cancelAll);
@@ -888,6 +892,7 @@ app.whenReady().then(async () => {
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
   handleIpc("desktop.server.change", () => {
     showSetupWindow();
@@ -918,16 +923,13 @@ app.whenReady().then(async () => {
     settleLocalStack,
     onAppReady: () => deepLinks?.applyPending(),
   });
-
   const openInitialServer = async (url: string) => {
     if (!(await appOpener.open(url))) return;
     commitPendingAppSwitch();
     destroySetupWindow();
   };
-
   // Register before startup awaits so macOS dock clicks during probe/open are handled.
   deepLinks?.registerActivate();
-
   if (target.kind === "setup") {
     showSetupWindow();
   } else if (target.source === "saved" && desktop.currentSetup?.mode === "new") {
@@ -945,6 +947,8 @@ app.whenReady().then(async () => {
   } else if (target.source !== "env") {
     const reachability = await probeServer(target.url, undefined, desktop.currentSetup?.headers);
     if (reachability.ok) {
+      // A stack an earlier session left running is taken back when it answers at the saved address.
+      if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
       await openInitialServer(target.url);
     } else {
       // An unreachable first-launch Cloud lands in setup, where the other servers are.
@@ -972,19 +976,17 @@ app.on("quit", (_event, exitCode) => {
 });
 app.on("before-quit", (event) => {
   desktop.quitting = true;
-  // A ready update is staged before quitting; the updater quits again once it is.
-  const installing = desktop.desktopUpdater?.installBeforeQuit();
-  if (installing) {
+  // A stop from a server switch must settle before the updater can take over the quit.
+  const waiting =
+    leftBehindStopSettled() ??
+    desktop.desktopUpdater?.installBeforeQuit() ??
+    (desktop.localStack instanceof NativeStackController
+      ? desktop.localStack.stopBeforeQuit()
+      : null);
+  if (waiting) {
     event.preventDefault();
-    // Staging takes a few seconds; the app should look closed meanwhile.
     for (const window of BrowserWindow.getAllWindows()) window.hide();
-    void installing.then(() => app.quit());
-    return;
-  }
-  // Server processes this app runs itself stop with it; quit again once they have.
-  if (desktop.localStack instanceof NativeStackController && desktop.localStack.hasProcesses()) {
-    event.preventDefault();
-    void desktop.localStack.stop().finally(() => app.quit());
+    void waiting.then(() => app.quit());
     return;
   }
   clearTimeout(desktop.warmWindowTimer);
