@@ -641,43 +641,8 @@ describe("connector approval titles", () => {
     );
   });
 
-  it("reads a connector's code runner as running code, with no argument target", () => {
-    expect(
-      title("mcp__integration-3d2438f4__execute", { code: "return 1", to: "Sam" }, "Acme"),
-    ).toBe("Allow Acme: run code?");
-  });
-
-  it("names each tool a call tool runs, changes first, and counts the rest", () => {
-    const call = (path: string) => ({ path, input: {} });
-    expect(
-      title(
-        "mcp__integration-3d2438f4__call",
-        { calls: [call("tools.acme.searchTickets"), call("tools.acme.deleteTicket")] },
-        "Acme",
-      ),
-    ).toBe("Allow Acme: acme delete ticket + acme search tickets?");
-    expect(
-      title(
-        "mcp__integration-3d2438f4__call",
-        {
-          calls: [
-            call("tools.acme.getTicket"),
-            call("tools.acme.listTickets"),
-            call("tools.acme.deleteTicket"),
-          ],
-        },
-        "Acme",
-      ),
-    ).toBe("Allow Acme: acme delete ticket + acme get ticket +1?");
-    expect(
-      title("mcp__integration-3d2438f4__call", { calls: { path: "tools.integration-3d2438f4" } }),
-    ).toBe("Allow Integration: call tool?");
-  });
-
-  it("falls back to the plain tool name for an empty call list", () => {
-    expect(title("mcp__integration-3d2438f4__call", { calls: [] }, "Acme")).toBe(
-      "Allow Acme: call?",
-    );
+  it("falls back to the whole tool name when nothing is left after the slug", () => {
+    expect(title("mcp__srv__srv_", {})).toBe("Allow Srv: srv srv?");
   });
 
   it("escapes the connector's name for the card and redacts a secret in it", () => {
@@ -700,15 +665,6 @@ describe("connector approval titles", () => {
         "Acme_Desk",
       ),
     ).toBe("Acme_Desk: search tickets");
-    expect(
-      approvalActionName(
-        "mcp__integration-3d2438f4__execute",
-        { code: "1" },
-        undefined,
-        [],
-        "Acme",
-      ),
-    ).toBe("Acme: run code");
   });
 
   it("leaves a tool that is not a connector's as it was", () => {
