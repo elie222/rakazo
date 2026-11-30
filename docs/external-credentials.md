@@ -79,7 +79,8 @@ Before the call is gated and again at the fill, all of these must hold:
 3. The Space is not shared with other people.
 4. The bot is a strict login bot now, and this run offers none of the tools a login bot has off.
 5. Nothing from outside the login's own sites has entered the run: no message from someone else,
-   no page the page tools read on another site, and no result of a tool that reads outside text
+   no change a routine's trigger read (an MCP event, a changed page), no page the page tools read
+   on another site, and no result of a tool that reads outside text
    (a connector or MCP read such as chat history, a fetched or searched page, email, files, the
    screen, another bot). Pages the page tools read on the login's site or one of its other sites
    don't count, since every sign-in reads the site it signs in to. Nor does a `find_tool` call

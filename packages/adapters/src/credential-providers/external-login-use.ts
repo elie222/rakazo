@@ -12,6 +12,7 @@ import { recordSecurityEvent, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { detectPurchase } from "../payments/purchase-gate.js";
+import { routineTaskInstructions } from "../routines/routine-watch.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { isRunTainted } from "../runs/assembly/run-context.js";
 import { isSubagentToolExecution } from "../runs/lifecycle/run-effects.js";
@@ -110,7 +111,6 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "complete_reminder",
   "post_to_group",
   "reflect_memory",
-  "service_search",
   "service_call",
   "cloud_agent_launch",
   "cloud_agent_status",
@@ -332,9 +332,10 @@ export function noteToolLookup(ctx: RunContext, completion: AgentToolCompletion)
 
 /**
  * Whether content from outside the login's own sites entered this run: a message someone else
- * sent, a page the page tools read on any other site, or a result of any other tool that brings
- * in outside text (connector and MCP reads such as chat history, web pages fetched or searched,
- * email, files, the screen, other bots, a find_tool call that found more than built-in tools).
+ * sent, what a routine's change trigger read (an MCP event, a changed page), a page the page tools
+ * read on any other site, or a result of any other tool that brings in outside text (connector and
+ * MCP reads such as chat history, web pages fetched or searched, email, files, the screen, other
+ * bots, a find_tool call that found more than built-in tools).
  * The call doing the fill is left out: nothing it reads reaches the model before the fill. A call
  * whose sites are not known (one still running beside this call, or one from a checkpoint that
  * predates them) counts, and so does a run whose calls were not recorded.
@@ -344,6 +345,8 @@ export async function outsideContentEnteredRun(
   sites: readonly string[],
   executionId: string,
 ): Promise<boolean> {
+  const { prompt } = ctx.task;
+  if (ctx.run.trigger === "routine" && routineTaskInstructions(prompt) !== prompt) return true;
   if (!(await isRunTainted(ctx))) return false;
   if (await ctx.trust.receivedOutsideMessage()) return true;
   const calls = await ctx.deps.prisma.event.findMany({
