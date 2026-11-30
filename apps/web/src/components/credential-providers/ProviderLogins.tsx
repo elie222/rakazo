@@ -1,7 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotSecretMetadata, ProviderLogin, SettingsScope } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
-import { Button, DropdownMenuItem, Input, Label, OptionSelect } from "@rakazo/ui-web";
+import {
+  Button,
+  DropdownMenuItem,
+  Field,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  OptionSelect,
+} from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useSave } from "../../lib/query/query";
@@ -235,36 +243,32 @@ function ProviderLoginPage({
             edit.run({ title: title.trim(), note: note.trim() });
           }}
         >
-          <div className="flex flex-col gap-1.5">
-            <Label
-              htmlFor={`${ids}-title`}
-              className="text-body-sm font-normal text-muted-foreground"
-            >
-              <Trans>Name</Trans>
-            </Label>
-            <Input
-              id={`${ids}-title`}
-              maxLength={120}
-              disabled={locked}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label
-              htmlFor={`${ids}-note`}
-              className="text-body-sm font-normal text-muted-foreground"
-            >
-              <Trans>When to use</Trans>
-            </Label>
-            <Input
-              id={`${ids}-note`}
-              maxLength={200}
-              disabled={locked}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-            />
-          </div>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor={`${ids}-title`}>
+                <Trans>Name</Trans>
+              </FieldLabel>
+              <Input
+                id={`${ids}-title`}
+                maxLength={120}
+                disabled={locked}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${ids}-note`}>
+                <Trans>When to use</Trans>
+              </FieldLabel>
+              <Input
+                id={`${ids}-note`}
+                maxLength={200}
+                disabled={locked}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </Field>
+          </FieldGroup>
           <div className="flex justify-end gap-2">
             <Button
               type="button"
@@ -457,14 +461,11 @@ function ProviderLoginNewPage({
         onBack={() => !busy && onBack()}
       />
       {item ? (
-        <>
-          <div className="flex flex-col gap-1.5">
-            <Label
-              htmlFor={`${ids}-item`}
-              className="text-body-sm font-normal text-muted-foreground"
-            >
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor={`${ids}-item`}>
               <Trans>Item</Trans>
-            </Label>
+            </FieldLabel>
             <OptionSelect
               id={`${ids}-item`}
               data-testid="vault-provider-item"
@@ -473,14 +474,11 @@ function ProviderLoginNewPage({
               options={items.map((entry) => ({ value: entry.id, label: entry.title }))}
               onValueChange={setItemId}
             />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label
-              htmlFor={`${ids}-site`}
-              className="text-body-sm font-normal text-muted-foreground"
-            >
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${ids}-site`}>
               <Trans>Site</Trans>
-            </Label>
+            </FieldLabel>
             <OptionSelect
               id={`${ids}-site`}
               data-testid="vault-provider-site"
@@ -489,14 +487,11 @@ function ProviderLoginNewPage({
               options={sites.map((entry) => ({ value: entry, label: entry }))}
               onValueChange={setSite}
             />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label
-              htmlFor={`${ids}-title`}
-              className="text-body-sm font-normal text-muted-foreground"
-            >
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${ids}-title`}>
               <Trans>Name</Trans>
-            </Label>
+            </FieldLabel>
             <Input
               id={`${ids}-title`}
               data-testid="vault-provider-title"
@@ -507,15 +502,12 @@ function ProviderLoginNewPage({
               value={title}
               onChange={(event) => setTitle(event.target.value)}
             />
-          </div>
+          </Field>
           {noteShown ? (
-            <div className="flex flex-col gap-1.5">
-              <Label
-                htmlFor={`${ids}-note`}
-                className="text-body-sm font-normal text-muted-foreground"
-              >
+            <Field>
+              <FieldLabel htmlFor={`${ids}-note`}>
                 <Trans>When to use</Trans>
-              </Label>
+              </FieldLabel>
               <Input
                 id={`${ids}-note`}
                 maxLength={200}
@@ -523,7 +515,7 @@ function ProviderLoginNewPage({
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
               />
-            </div>
+            </Field>
           ) : (
             <Button
               type="button"
@@ -535,7 +527,7 @@ function ProviderLoginNewPage({
               <Trans>Add a note</Trans>
             </Button>
           )}
-        </>
+        </FieldGroup>
       ) : (
         <div className="flex items-center justify-between gap-3">
           <p className="text-body-sm text-muted-foreground">
