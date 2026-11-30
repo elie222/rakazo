@@ -116,12 +116,21 @@ function readableTranscript(messages: readonly unknown[]): boolean {
   });
 }
 
+export class UnsupportedTurnCheckpointError extends Error {
+  constructor() {
+    super("Unsupported turn checkpoint");
+    this.name = "UnsupportedTurnCheckpointError";
+  }
+}
+
 export function restoreTurnCheckpoint(
   blob: string,
   model: Pick<AgentRunModel, "provider" | "id">,
 ): TurnCheckpoint {
-  const checkpoint = JSON.parse(blob) as TurnCheckpoint;
+  const checkpoint = JSON.parse(blob) as TurnCheckpoint | null;
   if (
+    !checkpoint ||
+    typeof checkpoint !== "object" ||
     checkpoint.version !== 1 ||
     typeof checkpoint.systemPrompt !== "string" ||
     typeof checkpoint.provider !== "string" ||
@@ -141,7 +150,7 @@ export function restoreTurnCheckpoint(
             typeof entry[1] === "string",
         )))
   ) {
-    throw new Error("Unsupported turn checkpoint");
+    throw new UnsupportedTurnCheckpointError();
   }
   const messages = checkpoint.messages.map(withoutSavedMeetingResult);
   while (messages.at(-1)?.role === "assistant") {

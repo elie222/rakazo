@@ -562,14 +562,16 @@ export async function resolveRunCapabilities(
       "list the user's paired computers",
       deps.userDevices.list(userComputerOwnerId),
     );
-    if (computers?.length) {
+    if (computers) {
       userComputerShell = computers.some((computer) => !computer.screenOnly);
       userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
       if (userComputerShell || userComputerScreen) {
         userComputer = "paired";
         userComputerConnected = computers.some((computer) => computer.connected);
+      } else if (computers.every((computer) => computer.platform === undefined)) {
+        userComputer = "unpaired";
       }
-    } else if (computers) userComputer = "unpaired";
+    }
     // Connected or not: a call can wait for a computer that is only offline (see goneUserComputerTools).
     // A list that cannot be read says no computer is gone, so an approved call waits for the computer.
     // The offer otherwise follows the list alone. This connected check is only that failure's

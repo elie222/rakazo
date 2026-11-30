@@ -4703,6 +4703,31 @@ describe("user_computer_shell", () => {
     expect(f.instructions()).not.toContain(line);
   });
 
+  it("keeps the open-the-app guidance when the host computer is listed without a known platform", async () => {
+    const { gateway } = devices(false);
+    const f = fixture({
+      ...ownRun,
+      trigger: "user",
+      userDevices: {
+        ...gateway,
+        list: async () => [
+          {
+            deviceId: "this-computer",
+            name: "This computer",
+            connected: false,
+            screenOnly: true,
+            bound: false,
+          },
+        ],
+      },
+    });
+    await f.run();
+    expect(f.offeredTools()).not.toContain("user_computer_shell");
+    expect(f.offeredTools()).not.toContain("user_computer_list");
+    expect(f.instructions()).toContain(offlineLine);
+    expect(f.instructions()).not.toContain(line);
+  });
+
   it("keeps the tools and system prompt byte-identical when the computer disconnects", async () => {
     const seen = async (connected: boolean) => {
       const f = fixture({ ...ownRun, userDevices: devices(connected, true).gateway });

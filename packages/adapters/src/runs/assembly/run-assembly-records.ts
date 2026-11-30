@@ -58,7 +58,7 @@ import {
   RunOriginUnauthorizedError,
 } from "../lifecycle/run-origin.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
-import { restoreTurnCheckpoint } from "../turn/turn-checkpoint.js";
+import { restoreTurnCheckpoint, UnsupportedTurnCheckpointError } from "../turn/turn-checkpoint.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
 
 export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold) {
@@ -176,7 +176,10 @@ async function savedTurnMode(
     const restored = restoreTurnCheckpoint(saved.turnCheckpoint, model);
     if (restored.messages.length > 0 && restored.ownerComputerRoutine === true)
       return "owner-computer";
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof UnsupportedTurnCheckpointError)) {
+      throw error;
+    }
     return "other";
   }
   // A chat run uses the computer too and keeps every tool while it does, so only a routine's turn
