@@ -9,6 +9,7 @@ import { getLogger } from "@rakazo/logging";
 import {
   displayBotWorkspacePath,
   resolveBotWorkspacePath,
+  shellQuote,
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { imageToolResult, isToolImage, TOOL_IMAGE_MAX_BYTES } from "../media/tool-result-image.js";
@@ -46,7 +47,10 @@ function fileTooLarge(computerMode: ComputerMode, botId: string, storedPath: str
 }
 
 function imageTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
-  return `image is over ${TOOL_IMAGE_MAX_BYTES / 1024 / 1024} MB; save a smaller copy with shell (convert ${shellPathOf(computerMode, botId, storedPath)} -resize 2000x2000 smaller.jpg) and read that`;
+  const source = shellPathOf(computerMode, botId, storedPath);
+  const { dir, name } = path.posix.parse(source);
+  const copy = path.posix.join(dir, `${name}-small.jpg`);
+  return `image is over ${TOOL_IMAGE_MAX_BYTES / 1024 / 1024} MB; save a smaller copy with shell (convert ${shellQuote(source)} -resize 2000x2000 ${shellQuote(copy)}) and read that`;
 }
 
 /** An optional argument the model must send as a positive integer; anything else is ignored. */
