@@ -224,10 +224,21 @@ export function ModelRoleSettings({
       rpc.models.organizationConnections.available(undefined, { context: { spaceId } }),
     enabled: role === "main",
   });
-  // The read is shared, so other roles would see its cached answer.
-  const organization = role === "main" ? organizationQuery.data : undefined;
+  const overridesQuery = useQuery({
+    queryKey: spaceQueries(userId, spaceId).spaceSettings.overrides.queryKey(),
+    queryFn: () => rpc.spaceSettings.overrides(undefined, { context: { spaceId } }),
+    enabled: role === "main" && scope === "account",
+  });
+  // An organization model takes the place of the list this Space runs, which is the account's
+  // only while the Space keeps no models of its own.
+  const organizationApplies =
+    role === "main" &&
+    (scope === "space" ||
+      (overridesQuery.data !== undefined && !overridesQuery.data.includes("models")));
+  const organization = organizationApplies ? organizationQuery.data : undefined;
   // Until it is known whether an organization model runs, a pick could land behind it.
-  const organizationUnknown = role === "main" && !organizationQuery.data;
+  const organizationUnknown =
+    role === "main" && (!organizationQuery.data || (scope === "account" && !overridesQuery.data));
   const organizationOptions: RoleModelOption[] = (organization?.connections ?? []).map(
     (connection) => ({
       provider: connection.provider,

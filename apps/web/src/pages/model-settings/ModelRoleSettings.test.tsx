@@ -16,13 +16,14 @@ const api = vi.hoisted(() => ({
   setRole: vi.fn(),
   organizationConnections: { available: vi.fn(), select: vi.fn() },
 }));
+const spaceSettings = vi.hoisted(() => ({ overrides: vi.fn(async () => []) }));
 vi.mock("../../lib/query/space-rpc", () => {
-  const client = { models: api };
+  const client = { models: api, spaceSettings };
   return { useSpaceRpc: () => client, useBoundSpaceId: () => "space" };
 });
 vi.mock("../../lib/query/rpc", async (original) => ({
   ...(await original<typeof import("../../lib/query/rpc")>()),
-  rpcForSpace: () => ({ models: api, me: vi.fn() }),
+  rpcForSpace: () => ({ models: api, me: vi.fn(), spaceSettings }),
 }));
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
@@ -200,6 +201,16 @@ describe("shared role editor", () => {
     await pick("Change Main model", "Mini");
     await vi.waitFor(() => expect(rows()).toEqual(["MiniOpenRouter"]));
     expect(api.organizationConnections.select).toHaveBeenCalledTimes(1);
+  });
+  it("leaves organization models out of the account's list while the Space keeps its own", async () => {
+    spaceSettings.overrides.mockResolvedValueOnce(["models"] as never);
+    await api.organizationConnections.select({ id: "team" });
+    saved = { primary: pin(chat), backups: [] };
+    await render();
+    await click(trigger("Change Chat"));
+    const names = [...document.querySelectorAll('[role="option"]')].map(optionName);
+    expect(names).not.toContain("Team model");
+    expect(container.querySelector('[data-testid="model-role-organization"]')).toBeNull();
   });
   it("does not show the unconfigured label before the first load", async () => {
     const hold = new Promise<never>(() => undefined);

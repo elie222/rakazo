@@ -84,6 +84,8 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
       selectedId: null as string | null,
       canManage: false,
     },
+    /** Settings the Space keeps its own copy of. */
+    overrides: [] as string[],
   },
 }));
 const settingsRouter = { push, back, replace };
@@ -197,6 +199,7 @@ vi.mock("../api/api", () => ({
           managed: true,
         },
       ];
+    if (procedure === "spaceSettings/overrides") return saved.overrides;
     if (procedure === "models/organizationConnections/available") return saved.organization;
     if (procedure === "models/organizationConnections/select") {
       saved.organization = {
@@ -397,6 +400,7 @@ beforeEach(async () => {
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
   saved.organization = { connections: [], selectedId: null, canManage: false };
+  saved.overrides = [];
   saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
   delete params.spaceId;
   back.mockClear();
@@ -1364,4 +1368,19 @@ it("runs the main model on an organization model until another model is picked",
   expect(procedures).toContain("models/setRole");
   expect(procedures).not.toContain("models/organizationConnections/select");
   expect(saved.roleSettings.primary).toEqual(personal);
+});
+
+it("leaves organization models out of the account's list while the Space keeps its own", async () => {
+  saved.organization = {
+    connections: [
+      { id: "org-model", provider: "anthropic", modelId: "shared-model", label: "Shared" },
+    ],
+    selectedId: "org-model",
+    canManage: false,
+  };
+  saved.overrides = ["models"];
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  expect(container.textContent).not.toContain("Shared");
 });

@@ -184,9 +184,18 @@ export function ModelRoleSettings({
   // The organization's shared models; picking one runs this Space's main model on its key.
   const organizationRead = rpcQuery("models/organizationConnections/available", undefined, spaceId);
   const organizationQuery = useScreenQuery(organizationRead, { enabled: role === "main" });
-  const organization = organizationQuery.data;
-  const organizationConnections = role === "main" ? (organization?.connections ?? []) : [];
-  const organizationId = role === "main" ? (organization?.selectedId ?? null) : null;
+  const overridesQuery = useScreenQuery(rpcQuery("spaceSettings/overrides", undefined, spaceId), {
+    enabled: role === "main" && scope === "account",
+  });
+  // An organization model takes the place of the list this Space runs, which is the account's
+  // only while the Space keeps no models of its own.
+  const organizationApplies =
+    role === "main" &&
+    (scope === "space" ||
+      (overridesQuery.data !== undefined && !overridesQuery.data.includes("models")));
+  const organization = organizationApplies ? organizationQuery.data : undefined;
+  const organizationConnections = organization?.connections ?? [];
+  const organizationId = organization?.selectedId ?? null;
   const organizationChoice = organizationConnections.find((entry) => entry.id === organizationId);
   const selectOrganization = useSave({
     target: { scope: "space", spaceId },
@@ -198,7 +207,10 @@ export function ModelRoleSettings({
   // The saved main model stays behind an organization model, out of reach of moves.
   const hidden = organizationId && primary ? 1 : 0;
   // Until it is known whether an organization model runs, a pick could land behind it.
-  const locked = busy || selectOrganization.pending || (role === "main" && !organizationQuery.data);
+  const locked =
+    busy ||
+    selectOrganization.pending ||
+    (role === "main" && (!organizationQuery.data || (scope === "account" && !overridesQuery.data)));
 
   const thinkingLevels =
     role === "main" && primary
