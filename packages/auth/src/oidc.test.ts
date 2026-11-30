@@ -2199,6 +2199,31 @@ describe.each(["google", "apple"] as const)("%s ordinary OAuth boundary", (provi
     expect(rows("session")).toHaveLength(sessions);
     expect(await (await request("/get-session")).json()).toBeNull();
   });
+  it.each([true, false])(
+    "joins a local account on a provider-hosted mailbox only when it is verified (%s)",
+    async (localVerified) => {
+      await linked();
+      const hosted = providerId === "google" ? "owner@gmail.com" : "owner@icloud.com";
+      Object.assign(rows("user")[0]!, { email: hosted, emailVerified: localVerified });
+      rows("account")[0]!.providerId = "credential";
+      cookies = "";
+      const url = await begin();
+      const location = (await callback(url, "hosted-subject", { email: hosted })).headers.get(
+        "location",
+      );
+      expect(rows("user")).toHaveLength(1);
+      if (localVerified) {
+        expect(location).toBe(`${origin}/app`);
+        expect(rows("account").map((account) => account.providerId)).toEqual([
+          "credential",
+          providerId,
+        ]);
+      } else {
+        expect(location).toContain("error=account_not_linked");
+        expect(rows("account")).toHaveLength(1);
+      }
+    },
+  );
   it.each([6, 11])(
     "allows ordinary sign-in only within the OAuth window (%i minutes)",
     async (minutes) => {
