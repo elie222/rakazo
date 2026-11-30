@@ -64,7 +64,12 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   }
 
   return (
-    <View ref={frame} collapsable={false} onLayout={viewport?.refresh} style={styles.attachment}>
+    <View
+      ref={frame}
+      collapsable={false}
+      onLayout={viewport?.requestRefresh}
+      style={styles.attachment}
+    >
       <Pressable
         {...touchProps}
         accessible={false}

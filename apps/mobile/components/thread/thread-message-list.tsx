@@ -10,7 +10,7 @@ import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { ThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
 import {
   ThreadMediaViewportContext,
-  threadMediaViewport,
+  useThreadMediaViewport,
 } from "../../lib/thread/scroll/thread-media-viewport";
 import type { useThreadPaging } from "../../lib/thread/thread-paging";
 import { JumpToLatestButton } from "./thread-list-controls";
@@ -74,24 +74,20 @@ export function ThreadMessageList({
   const tokens = mobileTokens();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
   const { jumpTarget } = scroll;
-  const { helperViewport } = scroll;
-  const mediaViewport = useMemo(
-    () => threadMediaViewport(() => helperViewport.current),
-    [helperViewport],
-  );
+  const mediaViewport = useThreadMediaViewport(scroll.helperViewport);
   const listHandlers = showPinnedPage ? pinnedListHandlers : scroll.liveListHandlers;
   const mediaHandlers = {
     onLayout(event: Parameters<typeof listHandlers.onLayout>[0]) {
       listHandlers.onLayout(event);
-      mediaViewport.refresh();
+      mediaViewport.requestRefresh();
     },
     onContentSizeChange(width: number, height: number) {
       listHandlers.onContentSizeChange(width, height);
-      mediaViewport.refresh();
+      mediaViewport.requestRefresh();
     },
     onScroll(event: Parameters<typeof listHandlers.onScroll>[0]) {
       listHandlers.onScroll(event);
-      mediaViewport.refresh();
+      mediaViewport.requestRefresh();
     },
   };
   const listContentStyle = useMemo(
