@@ -433,6 +433,9 @@ export async function skillCreateFromTool(
   // A name read from SKILL.md frontmatter is checked like one passed as an argument.
   const invalidFields = rejectInvalidSkillFields(name, description);
   if (invalidFields) return { error: invalidFields };
+  // The saved document carries the category that later reads and listings report, whether it
+  // came in the argument or in the frontmatter.
+  const savedCategory = skillCategory(content);
 
   const existing = await findPersonalSkillName(prisma, owner, name);
   if (existing) return { error: `A skill named "${existing.name}" already exists.` };
@@ -453,7 +456,7 @@ export async function skillCreateFromTool(
       id: row.id,
       name: row.name,
       description: row.description,
-      ...(category ? { category } : {}),
+      ...(savedCategory ? { category: savedCategory } : {}),
       hint: `Created skill. Mention /${row.name} so the user can open it.`,
     };
   } catch (error) {

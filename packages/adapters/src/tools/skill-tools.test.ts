@@ -242,7 +242,7 @@ describe("skill tools", () => {
           "---\nname: Invoices\ndescription: Handle invoices\ncategory: finance\n---\n\n1. Collect.",
       },
     ]);
-    expect(created).toMatchObject({ ok: true });
+    expect(created).toMatchObject({ ok: true, results: [{ category: "finance" }] });
 
     const listed = await skillsListFromTool(prisma as never, owner, "FINANCE");
     expect(listed.skills).toEqual([
