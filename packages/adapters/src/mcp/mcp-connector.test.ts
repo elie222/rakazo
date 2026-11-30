@@ -25,6 +25,7 @@ import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
 import { allowlistDrift, DEFAULT_MCP_STDIO_IDLE_MS, McpConnector } from "./mcp-connector.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { StoredMcpOAuthProvider } from "./mcp-oauth.js";
+import * as installer from "./mcp-package-installer.js";
 import type * as reconnectCard from "./mcp-reconnect-card.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import { McpSession } from "./mcp-transport.js";
@@ -1283,6 +1284,79 @@ describe("MCP connector session cache", () => {
         expect(writes).toHaveBeenCalledWith(
           expect.objectContaining({ where: { id: SERVER.id, revision: 1 } }),
         );
+      } finally {
+        vi.restoreAllMocks();
+        await connector.close();
+      }
+    });
+
+    it("returns the probe result without writing health when recordHealth is false", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("unauthorized", { status: 401 })),
+      );
+      const writes = vi.fn().mockResolvedValue({ count: 1 });
+      const connector = new McpConnector(
+        {
+          botMcpServer: { findMany: vi.fn(async () => []) },
+          mcpServer: { ...NO_SHARED_SERVERS, updateMany: writes },
+        } as never,
+        {} as never,
+        { network: TEST_NETWORK },
+      );
+      try {
+        const result = await connector.probe({ ...SERVER, revision: 1 } as never, {
+          spaceId: "w1",
+          userId: "u1",
+          recordHealth: false,
+        });
+        expect(result.status).toBe("error");
+        expect(writes).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        await connector.close();
+      }
+    });
+
+    it("suppresses stdio installer health writes too when recordHealth is false", async () => {
+      let callbacksRan = 0;
+      vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {
+        options?.onInstall?.();
+        await options?.onSettled?.();
+        callbacksRan += 1;
+        throw new Error("install aborted");
+      });
+      const writes = vi.fn().mockResolvedValue({ count: 1 });
+      const connector = new McpConnector(
+        {
+          botMcpServer: { findMany: vi.fn(async () => []) },
+          mcpServer: { ...NO_SHARED_SERVERS, updateMany: writes },
+        } as never,
+        {} as never,
+        {
+          network: TEST_NETWORK,
+          stdioEnabled: true,
+          allowedCommands: ["npx"],
+        },
+      );
+      const stdioServer = {
+        ...SERVER,
+        transport: "stdio",
+        endpoint: null,
+        command: "npx",
+        args: ["-y", "@demo/mcp@1.0.0"],
+        revision: 1,
+      };
+      try {
+        const result = await connector.probe(stdioServer as never, {
+          spaceId: "w1",
+          userId: "u1",
+          recordHealth: false,
+        });
+        expect(callbacksRan).toBe(1);
+        expect(result.status).toBe("error");
+        expect(writes).not.toHaveBeenCalled();
       } finally {
         vi.restoreAllMocks();
         await connector.close();

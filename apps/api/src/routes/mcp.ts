@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import type { McpServerHealthUpdate } from "@rakazo/adapters";
 import {
   lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
@@ -16,6 +17,7 @@ import {
   availableInSpace,
   IsolationError,
   isUniqueViolation,
+  lockManagedOrganization,
   lockOwner,
   managedOrganizationId,
   OrganizationAdminRequiredError,
@@ -603,30 +605,54 @@ export function mcpRoutes(ctx: RouterContext) {
           updateMcpServer(context.actor, input, input.access),
         ),
         test: authed.mcp.servers.test.handler(async ({ context, input }) => {
-          const scope = { id: input.id, ...personalOrOrganizationItemIn(context.actor) };
-          const server = await deps.prisma.mcpServer.findFirst({ where: scope });
+          const { actor } = context;
+          const initialViewer = await mcpViewer(deps.prisma, actor);
+          // A check writes the server's shared health, so it is for whoever can change the server.
+          const initialScope = {
+            id: input.id,
+            ...personalOrManagedOrganizationItemIn(actor, initialViewer.managedOrganizationId),
+          };
+          const server = await deps.prisma.mcpServer.findFirst({ where: initialScope });
           if (!server) throw new IsolationError();
-          const oauth = await mcpOAuth.summaryFor(server, context.actor);
+          const oauth = await mcpOAuth.summaryFor(server, actor);
+          let healthUpdate: McpServerHealthUpdate;
           if (!deps.mcp) {
-            await recordMcpServerHealth(
-              deps.prisma,
-              server.id,
-              { status: "error", message: "This server cannot be checked from here." },
-              server.revision,
-            );
-          } else if (await mcpAwaitsOAuth(server, context.actor, oauth)) {
-            await recordMcpServerHealth(
-              deps.prisma,
-              server.id,
-              { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
-              server.revision,
-            );
+            healthUpdate = {
+              status: "error",
+              message: "This server cannot be checked from here.",
+            };
+          } else if (await mcpAwaitsOAuth(server, actor, oauth)) {
+            healthUpdate = { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE };
           } else {
-            await probeMcpServer(server, context.actor);
+            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false });
           }
-          const fresh = await deps.prisma.mcpServer.findFirst({ where: scope });
-          if (!fresh) throw new IsolationError();
-          return mcpServerDto(fresh, oauth, await mcpViewer(deps.prisma, context.actor));
+          // Re-check management access before persisting health or returning the row, because an
+          // organization admin may have been demoted while the probe ran.
+          const { fresh, viewer } = await deps.prisma.$transaction(async (tx) => {
+            const managedOrganization = server.organizationId
+              ? await lockManagedOrganization(tx, actor)
+              : await managedOrganizationId(tx, actor);
+            const currentViewer = {
+              spaceId: actor.spaceId,
+              managedOrganizationId: managedOrganization,
+            };
+            const currentScope = {
+              id: input.id,
+              ...personalOrManagedOrganizationItemIn(actor, currentViewer.managedOrganizationId),
+            };
+            const authorized = await tx.mcpServer.findFirst({
+              where: currentScope,
+              select: { id: true, revision: true },
+            });
+            if (!authorized) throw new IsolationError();
+            if (authorized.revision === server.revision) {
+              await recordMcpServerHealth(tx, server.id, healthUpdate, server.revision);
+            }
+            const row = await tx.mcpServer.findFirst({ where: currentScope });
+            if (!row) throw new IsolationError();
+            return { fresh: row, viewer: currentViewer };
+          });
+          return mcpServerDto(fresh, oauth, viewer);
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };

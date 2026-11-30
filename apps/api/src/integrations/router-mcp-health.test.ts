@@ -41,9 +41,11 @@ describe("MCP server health", () => {
   function harness(options: { row?: Row | null; oauth?: McpOAuthSummary; probe?: unknown } = {}) {
     let server: Row | null = options.row === undefined ? baseRow() : options.row;
     const probe = vi.fn<(...args: unknown[]) => Promise<unknown>>(
-      (options.probe as (() => Promise<unknown>) | undefined) ??
-        (async () => {
-          await recordHealth({ healthStatus: "ok", healthToolCount: 4 });
+      (options.probe as ((...args: unknown[]) => Promise<unknown>) | undefined) ??
+        (async (_server, ctx) => {
+          if ((ctx as { recordHealth?: boolean } | undefined)?.recordHealth !== false) {
+            await recordHealth({ healthStatus: "ok", healthToolCount: 4 });
+          }
           return { status: "ok", toolCount: 4 };
         }),
     );
@@ -295,6 +297,65 @@ describe("MCP server health", () => {
       ).rejects.toThrow();
       await expect(clientFor().mcp.servers.test({ id: "does-not-exist" })).rejects.toThrow();
       expect(probe).not.toHaveBeenCalled();
+    });
+
+    /** An organization's server, which the person manages only with the given role. */
+    function organizationServer(
+      initialRole: "member" | "admin",
+      options: { probe?: (...args: unknown[]) => Promise<unknown> } = {},
+    ) {
+      let role = initialRole;
+      const h = harness({
+        row: baseRow({ organizationId: "org-1", spaceId: null, userId: null }),
+        probe: options.probe,
+      });
+      Object.assign(h.deps.prisma, {
+        space: { findUnique: async () => ({ organizationId: "org-1" }) },
+        member: { findFirst: async () => ({ role }) },
+        $queryRaw: vi.fn(async () => [{ id: "workspace-1" }]),
+      });
+      return {
+        ...h,
+        setRole: (next: "member" | "admin") => {
+          role = next;
+        },
+      };
+    }
+
+    it("refuses an organization's server to a member who does not manage it, without probing", async () => {
+      const h = organizationServer("member");
+      const before = { ...h.row() };
+
+      await expect(h.client.mcp.servers.test({ id: "server-1" })).rejects.toThrow();
+
+      expect(h.probe).not.toHaveBeenCalled();
+      expect(h.row()).toEqual(before);
+    });
+
+    it("lets an organization's admin check its server", async () => {
+      const h = organizationServer("admin");
+
+      const tested = await h.client.mcp.servers.test({ id: "server-1" });
+
+      expect(h.probe).toHaveBeenCalledTimes(1);
+      expect(tested.manageable).toBe(true);
+      expect(tested.health).toMatchObject({ status: "ok", toolCount: 4 });
+    });
+
+    it("drops the probe result when the caller loses admin access mid-probe", async () => {
+      const h = organizationServer("admin", {
+        probe: async () => {
+          h.setRole("member");
+          return { status: "ok", toolCount: 9 };
+        },
+      });
+      const before = { ...h.row() };
+
+      await expect(h.client.mcp.servers.test({ id: "server-1" })).rejects.toThrow();
+
+      expect(h.probe).toHaveBeenCalledTimes(1);
+      expect(h.updateMany).not.toHaveBeenCalled();
+      expect(h.row()).toEqual(before);
     });
 
     it("returns an error health instead of a 500 when the probe throws", async () => {

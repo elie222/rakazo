@@ -44,7 +44,7 @@ export type McpServerHealthUpdate = {
  * Never throws: a health write must not turn a working tool call into a failure.
  */
 export async function recordMcpServerHealth(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "mcpServer">,
   serverId: string,
   update: McpServerHealthUpdate,
   /** Only record it while the server still has this revision, so a result about old
