@@ -80,7 +80,7 @@ export function SidebarHeader({
   );
   return (
     <div
-      className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 pb-3 ${hasWindowChrome && !rail ? "pt-5" : "pt-2"}` : "justify-between px-3 pt-2.5 pb-3"}`}
+      className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 ${hasWindowChrome && !rail ? "pt-5 pb-3" : "pt-0.5 pb-4.5"}` : "justify-between px-3 pt-2.5 pb-3"}`}
     >
       <div className={`flex items-center ${mini ? "flex-col gap-2" : "gap-2"}`}>
         {hasWindowChrome ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}

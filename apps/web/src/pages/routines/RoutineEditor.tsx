@@ -26,6 +26,7 @@ import {
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
 } from "../../lib/routines/routine-draft";
+import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
@@ -136,7 +137,7 @@ export function RoutineEditor({
 
   return (
     <div>
-      <div className="mb-5 flex items-center justify-between">
+      <PanelHeader tall>
         <Button
           variant="ghost"
           size="icon"
@@ -158,7 +159,7 @@ export function RoutineEditor({
         >
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
-      </div>
+      </PanelHeader>
 
       <RoutineOwnerNote routine={editing} />
 

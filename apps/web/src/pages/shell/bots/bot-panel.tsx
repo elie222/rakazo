@@ -31,6 +31,7 @@ import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
+import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import {
   DescriptionGroup,
@@ -504,7 +505,7 @@ export function BotSettings({
   return (
     <div data-testid="bot-settings">
       {view !== "settings" ? (
-        <div className="mb-4 flex items-center justify-between">
+        <PanelHeader>
           <Button
             variant="floating"
             size="icon"
@@ -517,13 +518,13 @@ export function BotSettings({
             {view === "routines" ? <Trans>Routines</Trans> : <Trans>Pages</Trans>}
           </div>
           {headerButtons}
-        </div>
+        </PanelHeader>
       ) : null}
       {view === "routines" && routines ? <RoutineList {...routines} /> : null}
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
-        <div className="mb-4 flex items-center justify-end gap-2">
+        <PanelHeader align="end">
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
@@ -550,7 +551,7 @@ export function BotSettings({
             </DropdownMenuContent>
           </DropdownMenu>
           {headerButtons}
-        </div>
+        </PanelHeader>
         <div
           data-testid="bot-profile-header"
           className="flex flex-col items-center pb-5 text-center"
