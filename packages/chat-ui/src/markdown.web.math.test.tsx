@@ -64,16 +64,18 @@ it.each(["5$, 10$", "$HOME/$USER"])("keeps %s literal next to a formula", async 
   });
 });
 
-it("keeps parenthesized price tiers literal next to a display equation", async () => {
-  await withMarkdown(async ({ container, render }) => {
-    const prices = "Pizza ($$) or Sushi ($$)";
-    await render(`${prices}. Then $$x^2$$.`);
-    await vi.waitFor(() => expect(container.querySelector("math")).not.toBeNull());
-    expect(container.querySelectorAll("math")).toHaveLength(1);
-    expect(container.querySelector("math")?.querySelector("annotation")?.textContent).toBe("x^2");
-    expect(container.textContent).toContain(prices);
-  });
-});
+it.each(["Pizza ($$) or Sushi ($$)", "Both are rated $$ or $$"])(
+  "keeps price tiers literal next to a display equation: %s",
+  async (prices) => {
+    await withMarkdown(async ({ container, render }) => {
+      await render(`${prices}. Then $$x^2$$.`);
+      await vi.waitFor(() => expect(container.querySelector("math")).not.toBeNull());
+      expect(container.querySelectorAll("math")).toHaveLength(1);
+      expect(container.querySelector("math")?.querySelector("annotation")?.textContent).toBe("x^2");
+      expect(container.textContent).toContain(prices);
+    });
+  },
+);
 
 it("keeps an oversized equation readable without typesetting it", async () => {
   await withMarkdown(async ({ container, render }) => {

@@ -64,24 +64,21 @@ const tokenizer: Extension = {
           return first(code);
         }
 
-        // Parenthesized price tiers close immediately after their dollar signs.
+        // Tight delimiters leave spaced and parenthesized price tiers as prose.
         function first(code: Code): State | undefined {
-          if (code === dollar) return nok(code);
-          if (opener.type === "chatDisplayMath") {
-            if (code === 32) {
-              effects.consume(code);
-              return first;
-            }
-            if (code === closeParen || code === closeBracket || code === closeBrace)
-              return nok(code);
-          } else if (space(code)) return nok(code);
+          if (space(code) || code === dollar) return nok(code);
+          if (
+            opener.type === "chatDisplayMath" &&
+            (code === closeParen || code === closeBracket || code === closeBrace)
+          )
+            return nok(code);
           return body(code);
         }
 
         function body(code: Code): State | undefined {
           if (code === null || code < 0) return nok(code);
           if (code === dollar) {
-            if (opener.type === "chatInlineMath" && space(previous)) return nok(code);
+            if (space(previous)) return nok(code);
             effects.consume(code);
             return opener.type === "chatDisplayMath" ? closeDisplay : after;
           }
