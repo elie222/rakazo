@@ -18,6 +18,19 @@ export function defaultApiBase() {
   return originOnly(DEFAULT_API) ?? LOCAL_API;
 }
 
+// Mirrors the server's RAKAZO_DEV_PLAIN_HTTP_HOSTS (packages/contracts network-host.ts);
+// read at call time so vi.stubEnv works in tests. Empty means behavior is unchanged.
+function listedPlainHttpHost(hostname: string): boolean {
+  const raw = process.env.EXPO_PUBLIC_DEV_PLAIN_HTTP_HOSTS;
+  if (!raw) return false;
+  const suffixes = raw
+    .split(",")
+    .map((entry: string) => entry.trim().toLowerCase())
+    .filter((entry: string) => entry.startsWith(".") && entry.length > 1);
+  const host = hostname.toLowerCase();
+  return suffixes.some((suffix: string) => host.endsWith(suffix));
+}
+
 export function normalizeApiBase(input: string): EndpointResult {
   const trimmed = input.trim();
   if (!trimmed) return { ok: false, error: t`Enter a server URL` };
@@ -32,7 +45,12 @@ export function normalizeApiBase(input: string): EndpointResult {
     return { ok: false, error: t`Use an http or https URL` };
   }
   if (!parsed.hostname) return { ok: false, error: t`That URL is missing a host` };
-  if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname) && !devBuild()) {
+  if (
+    parsed.protocol === "http:" &&
+    !isPrivateNetworkHost(parsed.hostname) &&
+    !devBuild() &&
+    !listedPlainHttpHost(parsed.hostname)
+  ) {
     return { ok: false, error: publicHttpMessage() };
   }
   const url = `${parsed.protocol}//${parsed.host}`;
@@ -60,7 +78,12 @@ export function usesCustomApiBase(url: string, fallback = defaultApiBase()) {
 export function apiBaseWarning(url: string): string | null {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname) && !devBuild()) {
+    if (
+      parsed.protocol === "http:" &&
+      !isPrivateNetworkHost(parsed.hostname) &&
+      !devBuild() &&
+      !listedPlainHttpHost(parsed.hostname)
+    ) {
       return publicHttpMessage();
     }
   } catch {

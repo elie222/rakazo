@@ -20,6 +20,7 @@ jobs:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
       EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || secrets.EXPO_PUBLIC_API_URL }}
+      EXPO_PUBLIC_DEV_PLAIN_HTTP_HOSTS: ${{ vars.EXPO_PUBLIC_DEV_PLAIN_HTTP_HOSTS }}
       BOTONE_MOBILE_APP_ID: ${{ vars.BOTONE_MOBILE_APP_ID }}
       BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
     steps:
