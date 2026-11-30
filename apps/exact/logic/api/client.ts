@@ -76,6 +76,7 @@ type RequestOptions = {
   space?: string | null;
   /** For a call that carries a file, which takes longer than the rest. */
   timeout?: number;
+  headers?: Record<string, string>;
 };
 
 function requestHeaders(store: Store, options: RequestOptions): Record<string, string> {
@@ -85,7 +86,7 @@ function requestHeaders(store: Store, options: RequestOptions): Record<string, s
   if (token) headers.authorization = `Bearer ${token}`;
   const space = options.space === undefined ? store.get(KEPT.space) : options.space;
   if (space) headers["x-rakazo-space-id"] = space;
-  return headers;
+  return { ...headers, ...options.headers };
 }
 
 type ErrorBody = {

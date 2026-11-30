@@ -83,3 +83,17 @@ component SmallButton
       :hover
         background-color = "accent"
       text label font=font font-weight=500
+
+// A bare text button, for a link between forms ("Sign up", "Forgot password?").
+component TextButton
+  props
+    label: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" background-color="transparent" color="foreground"
+      padding=0 min-height="control.touch" opacity=(enabled ? 1 : 0.4) testId=testId
+      :hover
+        opacity = 0.7
+      text label font="-exact-subheadline" font-weight=600
