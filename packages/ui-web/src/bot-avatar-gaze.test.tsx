@@ -38,8 +38,8 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
-  // The frame that hands the easing back outlives the last avatar.
-  flush();
+  // The frames that hand the easing back outlive the last avatar.
+  while (frames.length > 0) flush();
   container.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -96,22 +96,6 @@ it("faces front again when the pointer leaves the window", () => {
   expect(turned(svg!)).toBe(true);
   document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
   expect(turned(svg!)).toBe(false);
-});
-
-it("lets only the two nearest avatars watch the pointer", () => {
-  const avatars = render(everySet);
-  const places = [
-    new DOMRect(0, 0, 36, 36),
-    new DOMRect(60, 0, 36, 36),
-    new DOMRect(200, 0, 36, 36),
-  ];
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    return places[avatars.indexOf(this as SVGSVGElement)] ?? box;
-  });
-  movePointer(120, 18);
-  expect(avatars.map(turned)).toEqual([false, true, true]);
-  movePointer(20, 18);
-  expect(avatars.map(turned)).toEqual([true, true, false]);
 });
 
 it("stays still under reduced motion", () => {
@@ -173,7 +157,9 @@ it("leaves a turned avatar alone when another mounts, and poses the new one at o
   const eyes = avatars[1]!.querySelector<SVGElement>('[data-avatar-gaze="eyes"]')!;
   expect(eyes.style.transitionProperty).toBe("opacity");
   expect(part(first!, "eyes")).toBe(before);
-  // The next frame hands the easing back.
+  // The easing comes back only after a frame has rendered with the pose: two frames later.
+  flush();
+  expect(eyes.style.transitionProperty).toBe("opacity");
   flush();
   expect(eyes.style.transitionProperty).toBe("");
 });
@@ -256,8 +242,26 @@ it("snaps a turned avatar to the front without easing when it starts working", (
   // The idle and working looks crossfade; only the turn may not slide back meanwhile.
   expect(parts.every((p) => p.style.transform === "")).toBe(true);
   expect(parts.every((p) => p.style.transitionProperty === "opacity")).toBe(true);
+  // The write came between frames: the first frame's callbacks run before its style pass, so
+  // the easing may only return after the second.
+  flush();
+  expect(parts.every((p) => p.style.transitionProperty === "opacity")).toBe(true);
   flush();
   expect(parts.every((p) => p.style.transitionProperty === "")).toBe(true);
+});
+
+it("poses a lone avatar again when it comes back under a resting pointer", () => {
+  const [avatar] = render(<BotAvatar color="#14B8A6" identity="bot-a" />);
+  movePointer(120, 18);
+  expect(turned(avatar!)).toBe(true);
+  render(<BotAvatar color="#14B8A6" identity="bot-a" status="running" />);
+  flush();
+  flush();
+  expect(turned(avatar!)).toBe(false);
+  // Done working: the pointer never moved, and no other avatar kept its place.
+  render(<BotAvatar color="#14B8A6" identity="bot-a" />);
+  flush();
+  expect(turned(avatar!)).toBe(true);
 });
 
 it("reads and writes only avatars that are on screen, and looks up their parts once", () => {

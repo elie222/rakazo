@@ -63,6 +63,14 @@ describe("avatarGaze", () => {
     expect(avatarGaze(104, 10, 36, 100)).not.toEqual(avatarGaze(100, 10, 36, 100));
   });
 
+  it("keeps the scale grid centred on one at any size", () => {
+    // 33.3 px: a grid anchored at zero would put the edge of the reach at 1.005, not 1.
+    expect(avatarGaze(33.3 * 7.99, 0, 33.3, 100)).toEqual({
+      head: expect.stringMatching(/scale\(1, 1\)$/),
+      eyes: expect.stringMatching(/scale\(1, 1\)$/),
+    });
+  });
+
   it("eases to the front toward the edge of its reach", () => {
     const [near] = numbers(avatarGaze(140, 0, 36, 100)!.eyes);
     const [far] = numbers(avatarGaze(270, 0, 36, 100)!.eyes);

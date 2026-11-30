@@ -20,12 +20,6 @@ const POINTER_DEPTH = 1.5;
  */
 const REACH = { x: 8, y: 1.25 };
 
-/**
- * How many avatars watch the pointer at once. Heads in a crowd all swinging toward one cursor
- * read as noise, and every turning head costs the page a restyle on each frame the pointer moves.
- */
-const WATCHERS = 2;
-
 export interface AvatarGaze {
   /** CSS transform of the body, in view box units. */
   head: string;
@@ -57,18 +51,9 @@ export function avatarGaze(
   size: number,
   viewBoxWidth: number,
 ): AvatarGaze | null {
-  const distance = reachDistance(dx, dy, size);
-  return distance < 1 ? gazeAt(dx, dy, size, viewBoxWidth, distance) : null;
-}
-
-/** How far the pointer is in terms of the reach: 0 on the avatar, 1 at the edge of its reach. */
-function reachDistance(dx: number, dy: number, size: number) {
-  return size > 0
-    ? Math.hypot(dx / (REACH.x * size), dy / (REACH.y * size))
-    : Number.POSITIVE_INFINITY;
-}
-
-function gazeAt(dx: number, dy: number, size: number, viewBoxWidth: number, distance: number) {
+  if (size <= 0) return null;
+  const distance = Math.hypot(dx / (REACH.x * size), dy / (REACH.y * size));
+  if (distance >= 1) return null;
   // Full attention over the near half of the reach, easing to none at its edge.
   const fade = Math.min(1, 2 * (1 - distance));
   const awake = fade * fade * (3 - 2 * fade);
@@ -90,7 +75,8 @@ function gazeAt(dx: number, dy: number, size: number, viewBoxWidth: number, dist
   const move = (STEP_PX * viewBoxWidth) / size;
   const grow = (2 * STEP_PX) / size;
   const m = (value: number) => fixed(snap(value, move));
-  const g = (value: number) => fixed(snap(value, grow));
+  // A scale grid counts from one, so an avatar at rest stays at exactly one at any size.
+  const g = (value: number) => fixed(1 + snap(value - 1, grow));
   return {
     head: `translate(${m(frame.translateX * viewBoxWidth)}px, ${m(frame.translateY * viewBoxWidth)}px) scale(${g(frame.scaleX)}, ${g(frame.scaleY)})`,
     eyes: `translate(${m(frame.eyeX * unit)}px, ${m(frame.eyeY * unit)}px) scale(${g(Math.cos(yaw * radians))}, ${g(Math.cos(pitch * radians))})`,
@@ -108,12 +94,17 @@ interface Gazer {
 }
 
 const gazers = new Map<SVGSVGElement, Gazer>();
+let mounted = 0;
 let finePointer: MediaQueryList | undefined;
 let reducedMotion: MediaQueryList | undefined;
 let pointer: { x: number; y: number } | undefined;
 let frame: number | undefined;
-/** Parts whose turn was set without easing; their transition comes back on the next frame. */
-const snapped = new Set<SVGElement>();
+/**
+ * Parts whose turn was set without easing, with the passes left before their transition comes
+ * back. A write between frames reaches its style pass only after the next frame's callbacks, so
+ * the easing returns two passes later; one pass later the browser would still ease the turn.
+ */
+const snapped = new Map<SVGElement, number>();
 
 function schedule() {
   frame ??= requestAnimationFrame(turn);
@@ -132,7 +123,7 @@ function face(gazer: Gazer, gaze: AvatarGaze | null, instant = false) {
     if (part.style.transform === transform) continue;
     if (instant) {
       part.style.transitionProperty = "opacity";
-      snapped.add(part);
+      snapped.set(part, 2);
     }
     part.style.transform = transform;
   }
@@ -148,16 +139,16 @@ function faceFront() {
 /** The pointer rests where it last moved: a scroll or resize can put another avatar beside it. */
 function hold(at: { x: number; y: number }) {
   if (!pointer) {
-    document.addEventListener("scroll", schedule, { capture: true, passive: true });
-    window.addEventListener("resize", schedule, { passive: true });
+    document.addEventListener("scroll", onPageMove, { capture: true, passive: true });
+    window.addEventListener("resize", onPageMove, { passive: true });
   }
   pointer = at;
 }
 
 function release() {
   if (pointer) {
-    document.removeEventListener("scroll", schedule, { capture: true });
-    window.removeEventListener("resize", schedule);
+    document.removeEventListener("scroll", onPageMove, { capture: true });
+    window.removeEventListener("resize", onPageMove);
   }
   pointer = undefined;
   // No pointer to pose under any more: the next turn of every avatar eases.
@@ -166,8 +157,14 @@ function release() {
 
 function turn() {
   frame = undefined;
-  for (const part of snapped) part.style.removeProperty("transition-property");
-  snapped.clear();
+  for (const [part, passes] of snapped) {
+    if (passes > 1) snapped.set(part, passes - 1);
+    else {
+      part.style.removeProperty("transition-property");
+      snapped.delete(part);
+    }
+  }
+  if (snapped.size > 0) schedule();
   const at = pointer;
   if (!at) return;
   // Every box is read before any style is written, so no read forces a style pass.
@@ -175,37 +172,62 @@ function turn() {
     gazer,
     box: gazer.element.getBoundingClientRect(),
   }));
-  const near = boxes
-    .map(({ gazer, box }) => {
-      const dx = at.x - (box.left + box.width / 2);
-      const dy = at.y - (box.top + box.height / 2);
-      return { gazer, dx, dy, size: box.width, distance: reachDistance(dx, dy, box.width) };
-    })
-    .sort((a, b) => a.distance - b.distance);
-  near.forEach(({ gazer, dx, dy, size, distance }, rank) => {
-    const watching = rank < WATCHERS && distance < 1;
-    face(gazer, watching ? gazeAt(dx, dy, size, gazer.viewBoxWidth, distance) : null, gazer.fresh);
+  for (const { gazer, box } of boxes) {
+    face(
+      gazer,
+      avatarGaze(
+        at.x - (box.left + box.width / 2),
+        at.y - (box.top + box.height / 2),
+        box.width,
+        gazer.viewBoxWidth,
+      ),
+      gazer.fresh,
+    );
     gazer.fresh = false;
-  });
+  }
+}
+
+function onPageMove() {
+  if (gazers.size > 0) schedule();
 }
 
 function onPointerMove(event: PointerEvent) {
-  if (event.pointerType === "touch" || !finePointer?.matches || reducedMotion?.matches) {
+  // Looked up on the first move: a page that never sees a pointer never asks.
+  finePointer ??= window.matchMedia("(hover: hover) and (pointer: fine)");
+  reducedMotion ??= window.matchMedia("(prefers-reduced-motion: reduce)");
+  if (event.pointerType === "touch" || !finePointer.matches || reducedMotion.matches) {
     if (pointer) faceFront();
     return;
   }
   hold({ x: event.clientX, y: event.clientY });
   // Pointer events outrun the display; one pass per frame serves them all.
-  schedule();
+  onPageMove();
 }
 
-function watch(element: SVGSVGElement, viewBoxWidth: number) {
-  if (gazers.size === 0) {
-    finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
-    reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+/**
+ * The page's listeners live while any avatar is mounted, not only while one turns: an avatar
+ * that stops working must find the pointer where it rests, and a lone one has no neighbour to
+ * remember it.
+ */
+function track() {
+  if (mounted++ === 0) {
     document.addEventListener("pointermove", onPointerMove, { passive: true });
     document.documentElement.addEventListener("pointerleave", faceFront);
   }
+  return () => {
+    if (--mounted > 0) return;
+    document.removeEventListener("pointermove", onPointerMove);
+    document.documentElement.removeEventListener("pointerleave", faceFront);
+    release();
+    // A snap still waits for the frames that hand the easing back.
+    if (frame !== undefined && snapped.size === 0) cancelAnimationFrame(frame);
+    if (snapped.size === 0) frame = undefined;
+    finePointer = undefined;
+    reducedMotion = undefined;
+  };
+}
+
+function watch(element: SVGSVGElement, viewBoxWidth: number) {
   const parts = [...element.querySelectorAll<SVGElement>("[data-avatar-gaze]")];
   const gazer: Gazer = {
     element,
@@ -219,15 +241,6 @@ function watch(element: SVGSVGElement, viewBoxWidth: number) {
   return () => {
     face(gazer, null, true);
     gazers.delete(element);
-    if (gazers.size > 0) return;
-    document.removeEventListener("pointermove", onPointerMove);
-    document.documentElement.removeEventListener("pointerleave", faceFront);
-    release();
-    // A snap still waits for the frame that hands the easing back.
-    if (frame !== undefined && snapped.size === 0) cancelAnimationFrame(frame);
-    if (snapped.size === 0) frame = undefined;
-    finePointer = undefined;
-    reducedMotion = undefined;
   };
 }
 
@@ -247,6 +260,7 @@ export function useAvatarGaze(
   viewBoxWidth: number,
   drawing: unknown = 0,
 ) {
+  useEffect(track, []);
   useEffect(() => {
     if (enabled && ref.current) return watch(ref.current, viewBoxWidth);
   }, [enabled, ref, viewBoxWidth, drawing]);
