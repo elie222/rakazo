@@ -112,8 +112,8 @@ export function useCredentialProviderVault({
      */
     open(item: BotSecretMetadata): boolean {
       if (item.auth?.type !== "login" || status === null) return false;
-      const failed = statusFailed ? statusRead : logins === "failed" ? loginsRead : undefined;
-      if (failed) {
+      if (statusFailed || logins === "failed") {
+        const failed = statusFailed ? statusRead : loginsRead;
         Alert.alert(t`Something went wrong. Try again.`, undefined, [
           { text: t`Cancel`, style: "cancel" },
           { text: t`Retry`, onPress: () => void failed.refetch() },

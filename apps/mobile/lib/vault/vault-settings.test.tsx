@@ -456,6 +456,9 @@ beforeEach(() => {
     }
     if (proc === "spaces/list") return { spaces: state.spaces };
     if (proc === "spaceSettings/overrides") return state.overrides;
+    // A deployment that names no credential provider.
+    if (proc === "credentialProviders/status")
+      return { available: false, origins: [], connections: [] };
     throw new Error(`Unexpected RPC: ${proc}`);
   });
   container = document.createElement("div");
