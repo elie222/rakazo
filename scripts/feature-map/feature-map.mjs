@@ -191,8 +191,7 @@ export const areas = [
         web: ["/app/:botId"],
         mobile: ["thread"],
         exact: ["route:chat"],
-        status: "partial",
-        gap: "Choices and approvals work. No typed answers, secrets or logins.",
+        status: "done",
       },
       {
         id: "tool-steps",
@@ -366,8 +365,8 @@ export const areas = [
         name: "Mention a bot in the composer",
         web: ["pages/shell/composer/composer-mentions.tsx"],
         mobile: ["group-thread"],
-        exact: [],
-        status: "missing",
+        exact: ["route:chat"],
+        status: "done",
       },
       {
         id: "group-manage",

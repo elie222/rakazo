@@ -7,9 +7,10 @@ One source builds a native iOS app, a native macOS app and a web app. It talks t
 the other clients.
 
 This is a first version. It covers the core: sign in to a server, the chats of a Space, a chat's
-transcript kept current by the live event stream, sending a message, stopping a run, creating a
+transcript kept current by the live event stream, sending a message (typing `@` names a bot), stopping a run, creating a
 bot, connecting and disconnecting apps, switching Space and signing out. A transcript draws what
-chats hold besides text: questions and approvals with their choices, the tools a bot used, a failed
+chats hold besides text: questions and approvals with their choices, requests for a code, a key,
+a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
 group, and Markdown tables. Settings (account, appearance, Space, server) open in the
 Mac's Settings window, a sheet on a phone and a dialog on the web, and a chat's title opens its bot's
@@ -51,8 +52,8 @@ new one is written in the same editor as the web's: its name, instruction and sc
 ## Shared code
 
 The app shares server address validation and types from `@rakazo/contracts` and five entries of
-`@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
-files and failed runs, what a message offers (copy, reply, reactions), who a reply names and a chat's preview line, `avatar-art` draws bot avatars, group avatars and chat colours,
+`@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
+files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, and `routine-presets` holds the
 routine schedule presets the web's editor offers.
 
@@ -138,6 +139,5 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 ## Not here yet
 
 Voice and calls, meetings, pages, push notifications, passkeys and single sign-on, billing,
-translations, Android and Windows. In a transcript: cards that take a secret or a login, and the
-richer cards (charts, apps, helpers) are not drawn. A file to send is at most
+translations, Android and Windows. In a transcript: the richer cards (charts, apps, helpers) are not drawn. A file to send is at most
 2.9 MB, since it travels inside one request and a native request holds 4 MiB.

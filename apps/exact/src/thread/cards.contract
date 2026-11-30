@@ -1,13 +1,31 @@
 // The cards a transcript holds between its bubbles: a question or approval, and the tools a bot used.
 use Row from "./shapes.contract"
+use TextField, FieldLabel from "../ui/fields.contract"
 
 // A question with its choices. Lettered choices stay in place once answered, the chosen one
-// marked; an approval's buttons give way to what was decided.
+// marked; an approval's buttons give way to what was decided. A request for something typed holds
+// its fields, sent with the button pressed; a secret is cleared from the card once it is sent.
 component AskCard
   props
     row: Row
     busy: bool
     answer: action
+  state typed = row.fields.map(f => f.value)
+  // A card drawn before its question opened starts its fields when they arrive. A form holds at most
+  // ten fields.
+  // exact-accept lower-row-own-list
+  derive shown = row.fields.map((f, i) => match typed.at(i) { case some(v) => v, case none => f.value })
+  derive ready = row.fields.filter((f, i) => f.required and shown.at(i) == some("")).length == 0
+  action type(at: number, v: string)
+    typed = shown.map((old, i) => i == at ? v : old)
+  action flip(at: number, on: bool)
+    type(at, on ? "true" : "")
+  action choose(optionId: string)
+    answer(row.id, optionId, shown)
+    typed = row.fields.map((f, i) => f.kind == "secret" ? "" : match shown.at(i) { case some(v) => v, case none => "" })
+  action submit
+    if ready and not busy and row.options.filter(o => o.id == "submit").length > 0
+      choose("submit")
   view
     column align-self="flex-start" margin="3px 0" padding="14px 14px 12px" gap=8 border-radius="radius.bubble" width="100%"
       box-sizing="border-box" max-width="26.25rem" background-color="card" testId=`ask-${row.id}`
@@ -21,18 +39,41 @@ component AskCard
         else
           text row.detail font="-exact-subheadline" white-space="pre-wrap" overflow-wrap="break-word"
             color="muted-foreground" user-select="text"
+      if row.state == "open" and row.fields.length > 0
+        column gap=10 margin="4px 0 2px" testId=`ask-fields-${row.id}`
+          for f, i in row.fields key=f.key
+            if f.kind == "toggle"
+              row align-items="center" gap=10 justify-content="space-between"
+                text f.label font="-exact-subheadline" color="card-foreground"
+                input type="checkbox" switch checked=(shown.at(i) == some("true")) change=flip(i) disabled=busy
+                  aria-label=f.label testId=`field-${row.id}-${f.key}`
+            else if f.kind == "choice"
+              column
+                FieldLabel(label=f.label)
+                select value=(match shown.at(i) { case some(v) => v, case none => "" }) change=type(i) disabled=busy
+                  aria-label=f.label testId=`field-${row.id}-${f.key}`
+                  for c in f.choices key=c.id
+                    option c.label value=c.id
+            else
+              column
+                if row.fields.length > 1
+                  FieldLabel(label=f.label)
+                TextField(value=(match shown.at(i) { case some(v) => v, case none => "" }), label=f.label,
+                  placeholder=(row.fields.length > 1 ? "" : f.label),
+                  kind=(f.kind == "secret" ? "password" : f.kind == "number" ? "number" : "text"), align="start",
+                  limit=4096, focus=false, disabled=busy, edit=type(i), submit=submit, testId=`field-${row.id}-${f.key}`)
       if row.options.length > 0
         column gap=4 flex-direction=(first(row.options.filter(o => o.letter == "")) == none ? "column" : "row")
-          flex-wrap="wrap"
+          flex-wrap="wrap" justify-content=(row.fields.length > 0 ? "flex-end" : "flex-start")
           for o in row.options key=o.id
             if o.letter == ""
-              button press=answer(row.id, o.id) disabled=(busy or row.state != "open") appearance="none"
-                min-height=34 padding="0 14px" border-radius="radius.inset" display="flex" align-items="center"
-                background-color=(o.id == "allow" ? "primary" : "secondary")
-                color=(o.id == "allow" ? "primary-foreground" : "foreground") testId=`option-${row.id}-${o.id}`
+              button press=choose(o.id) disabled=(busy or row.state != "open" or (o.id == "submit" and not ready))
+                appearance="none" min-height=34 padding="0 14px" border-radius="radius.inset" display="flex" align-items="center"
+                opacity=(o.id == "submit" and not ready ? 0.45 : 1) background-color=(o.id == "allow" or o.id == "submit" ? "primary" : "secondary")
+                color=(o.id == "allow" or o.id == "submit" ? "primary-foreground" : "foreground") testId=`option-${row.id}-${o.id}`
                 text o.label font="-exact-subheadline" font-weight=500
             else
-              button press=answer(row.id, o.id) disabled=(busy or row.state != "open") appearance="none"
+              button press=choose(o.id) disabled=(busy or row.state != "open") appearance="none"
                 display="flex" align-items="center" gap=10 min-height="row.compact" padding="0 10px" border-radius="radius.row"
                 text-align="start" color="foreground"
                 background-color=(o.chosen ? "secondary" : "transparent")

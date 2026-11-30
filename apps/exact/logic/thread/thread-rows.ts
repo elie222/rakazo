@@ -6,6 +6,7 @@ import {
   canReactToThreadMessage,
   canRetryRun,
   copyableMessageText,
+  dismissableAskMessageIds,
   formatFileSize,
   isPageOriginReply,
   isRunWorking,
@@ -20,6 +21,7 @@ import {
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
+import { toolQuestionRow } from "./ask-forms.ts";
 import { askRow, choiceRow } from "./ask-rows.ts";
 import { pictureAt } from "./attachments.ts";
 import { flattenLists } from "./markdown-lists.ts";
@@ -44,6 +46,7 @@ export function blankRow(id: string, kind: string, at: number): Row {
     note: "",
     state: "",
     options: [],
+    fields: [],
     steps: [],
     mine: false,
     src: "",
@@ -71,6 +74,8 @@ export function rowBlock(rowId: string): { messageId: string; index: number } {
 
 type Reading = {
   answerable: ReadonlySet<string>;
+  /** Messages whose request for something protected this person may turn down. */
+  dismissable: ReadonlySet<string>;
   /** Asks whose typed answer is already in the transcript as the person's own message. */
   answerShown: ReadonlyMap<string, ReadonlySet<MessageBlock>>;
 };
@@ -132,8 +137,15 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           ...askRow(
             block,
             reading.answerable.has(message.id),
+            reading.dismissable.has(message.id),
             reading.answerShown.get(message.id)?.has(block) ?? false,
           ),
+        });
+        break;
+      case "tool_question":
+        rows.push({
+          ...blankRow(id, "ask", at),
+          ...toolQuestionRow(block, reading.answerable.has(message.id)),
         });
         break;
       case "choice": {
@@ -279,6 +291,7 @@ export function threadView(
   if (!snapshot) return emptyThread();
   const reading: Reading = {
     answerable: answerableAskMessageIds(snapshot, viewerId || undefined),
+    dismissable: dismissableAskMessageIds(snapshot, viewerId || undefined),
     answerShown: separateAskAnswers(snapshot.messages as Parameters<typeof separateAskAnswers>[0]),
   };
   // In a group each run of one bot's messages opens with who it is.

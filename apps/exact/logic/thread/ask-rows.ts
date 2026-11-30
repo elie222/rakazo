@@ -6,6 +6,14 @@ import {
   resolveAskChoice,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
+import {
+  DISMISS,
+  SUBMIT,
+  secretDestination,
+  secretFields,
+  secretOutcome,
+  secretSubmitLabel,
+} from "./ask-forms.ts";
 
 type Row = Result<"thread">["rows"][number];
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
@@ -13,7 +21,7 @@ type ChoiceBlock = Extract<MessageBlock, { kind: "choice" }>;
 type AskAction = NonNullable<AskBlock["actions"]>[number];
 
 /** The parts of an ask row the block decides; the caller adds its id and time. */
-type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options">;
+type AskRow = Pick<Row, "text" | "detail" | "code" | "note" | "state" | "options" | "fields">;
 
 /** What the onboarding question stores as its answer when it was closed without one. */
 const DISMISSED_CHOICE = "_dismissed";
@@ -46,10 +54,47 @@ function approvalOutcome(answer: string, actions: readonly AskAction[]): string 
 }
 
 /**
- * A question, an approval or a request for something typed. `answerable` is whether its run still
- * waits for this person; `answerShown` whether the answer already reads as their own message.
+ * A request for something protected: a code, a key, a login, a card or an address. It is typed
+ * into the card itself and goes only to the run's own user; another person sees it without fields.
  */
-export function askRow(block: AskBlock, answerable: boolean, answerShown: boolean): AskRow {
+function secretRow(block: AskBlock, answerable: boolean, dismissable: boolean): AskRow {
+  const base = { text: block.text, code: false, options: [], fields: [] };
+  if (block.status === "answered")
+    return { ...base, detail: secretDestination(block, false), ...secretOutcome(block) };
+  if (!answerable)
+    return {
+      ...base,
+      detail: secretDestination(block, false),
+      state: "closed",
+      note: "No longer active",
+    };
+  const ownerOnly = Boolean(block.credential || block.oneTimeCode) && !dismissable;
+  if (ownerOnly)
+    return { ...base, detail: secretDestination(block, false), state: "closed", note: "" };
+  return {
+    ...base,
+    detail: secretDestination(block, true),
+    state: "open",
+    note: "",
+    fields: secretFields(block),
+    options: [
+      ...(dismissable ? [{ id: DISMISS, letter: "", label: "Dismiss", chosen: false }] : []),
+      { id: SUBMIT, letter: "", label: secretSubmitLabel(block), chosen: false },
+    ],
+  };
+}
+
+/**
+ * A question, an approval or a request for something typed. `answerable` is whether its run still
+ * waits for this person, `dismissable` whether they may turn down a request for something protected,
+ * and `answerShown` whether the answer already reads as their own message.
+ */
+export function askRow(
+  block: AskBlock,
+  answerable: boolean,
+  dismissable: boolean,
+  answerShown: boolean,
+): AskRow {
   const answered = block.status === "answered";
   const actions = (block.actions ?? []).filter((action) => action.id !== AGENT_IMPORT_ACTION);
   const base = {
@@ -58,20 +103,10 @@ export function askRow(block: AskBlock, answerable: boolean, answerShown: boolea
     code: block.detailFormat !== "text",
     note: "",
     options: [],
+    fields: [],
   };
   if (block.expired) return { ...base, state: "closed", note: "Expired" };
-  // A masked field keeps a secret out of the transcript, and this client has none yet.
-  if (isSecretAskBlock(block) || block.loginFields || block.oneTimeCode || block.credential) {
-    return {
-      ...base,
-      state: "closed",
-      note: answered
-        ? block.dismissed
-          ? "Dismissed"
-          : "Answered"
-        : "Answer in another Rakazo app",
-    };
-  }
+  if (isSecretAskBlock(block)) return secretRow(block, answerable, dismissable);
   if (isApprovalAskBlock(block) || block.instructionUpdate) {
     if (answered) {
       const answer = block.answer ?? "";
@@ -130,6 +165,7 @@ export function choiceRow(block: ChoiceBlock): AskRow | null {
     detail: block.subtitle ?? "",
     code: false,
     note: "",
+    fields: [],
     state: block.answerId ? "chosen" : "open",
     options: block.options.map((option) => ({
       id: option.id,

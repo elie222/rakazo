@@ -7,6 +7,7 @@ import { inboxSources } from "./inbox/inbox.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineSources } from "./routines/routines.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
@@ -33,6 +34,7 @@ const sources: Sources = {
   ...inboxSources,
   ...newBotSources,
   ...threadSources,
+  ...mentionSources,
   ...panelSources,
   ...routineSources,
   ...appsSources,
