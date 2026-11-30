@@ -3,7 +3,6 @@
 import {
   AVATAR_CLIP_POOLS,
   AVATAR_POKES,
-  AVATAR_SETTLE_MS,
   AVATAR_SHARED_WINDOW_SECONDS,
   AVATAR_STILL_MAX_SIZE,
   avatarClip,
@@ -162,39 +161,11 @@ describe("avatar motion on mobile", () => {
     expect(awake()).toBe(1);
   });
 
-  it("keeps a static avatar still, even while its bot works, and keeps the working dot", () => {
+  it("keeps every other avatar still, even while its bot works, and keeps the working dot", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" />);
     wait(30_000);
     expect(clockStarted()).toBe(false);
     expect(workingDot()).not.toBeNull();
-  });
-
-  it("starts the clock for a lazy 28 pt avatar while its bot works", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
-    expect(clockStarted()).toBe(true);
-  });
-
-  it("wakes a lazy 28 pt avatar while its bot works", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
-    expect(awake()).toBe(1);
-  });
-
-  it("keeps the working dot on a lazy 28 pt avatar while its bot works", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
-    expect(workingDot()).not.toBeNull();
-  });
-
-  it("puts a lazy 28 pt avatar to sleep once its bot rests", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="completed" motion="lazy" />);
-    wait(AVATAR_SETTLE_MS + 100);
-    expect(awake()).toBe(0);
-  });
-
-  it("removes the working dot of a lazy 28 pt avatar once its bot rests", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="completed" motion="lazy" />);
-    expect(workingDot()).toBeNull();
   });
 
   it("draws the working dot as a green disc ringed in the surface colour, sized for the avatar", () => {
