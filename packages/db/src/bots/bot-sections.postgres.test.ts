@@ -1,3 +1,4 @@
+import { deferred } from "@rakazo/core/test-async";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
@@ -225,5 +226,41 @@ describePostgres("deleteBotSection (PostgreSQL)", () => {
     expect((await runAsTenant(owner, () => repos.listBotSections(actor))).map((s) => s.id)).toEqual(
       before,
     );
+  });
+
+  it("rejects a reorder whose section a concurrent delete removes, instead of failing raw", async () => {
+    const repos = createRepos(prisma);
+    const actor = actorFor(owner);
+    const doomed = await runAsTenant(owner, async () => {
+      const bot = await repos.createBot(actor, botInput("Doomed"));
+      return repos.createBotSection(actor, { botId: bot.id, name: "Doomed" });
+    });
+    const everything = (await runAsTenant(owner, () => repos.listBotSections(actor))).map(
+      (s) => s.id,
+    );
+    const lockTaken = deferred<void>();
+    const gate = deferred<void>();
+    // A delete that holds its section's row lock, as deleteBotSection does, until released.
+    const deleting = runAsTenant(owner, () =>
+      prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM bot_sections WHERE id = ${doomed.id} FOR UPDATE`;
+        lockTaken.resolve();
+        await gate.promise;
+        await tx.botSection.delete({ where: { id: doomed.id } });
+      }),
+    );
+    await lockTaken.promise;
+    let settled = false;
+    const reordering = runAsTenant(owner, () =>
+      repos.reorderBotSections(actor, [...everything].reverse()),
+    ).finally(() => {
+      settled = true;
+    });
+    const outcome = expect(reordering).rejects.toBeInstanceOf(IsolationError);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settled).toBe(false);
+    gate.resolve();
+    await deleting;
+    await outcome;
   });
 });
