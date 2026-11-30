@@ -25,16 +25,12 @@ export const TOOL_QUESTION_WAIT_MS = 10 * 60_000;
  * so their questions are declined.
  */
 export function toolAskFor(ctx: RunContext): ToolAsk | undefined {
-  const personInChat = ctx.source?.ownerStartedRun === true;
+  const { source } = ctx;
+  if (!source || source.messagingChannelRun) return undefined;
+  if (ctx.run.trigger === "routine" || ctx.run.trigger === "messaging") return undefined;
+  const startedInApp = source.ownerStartedRun === true;
   const passedOn = ctx.run.trigger === "bot_message" && ctx.run.userId === ctx.bot.userId;
-  if (
-    !ctx.source ||
-    (!personInChat && !passedOn) ||
-    ctx.source.messagingChannelRun ||
-    ctx.run.trigger === "routine" ||
-    ctx.run.trigger === "messaging"
-  )
-    return undefined;
+  if (!startedInApp && !passedOn) return undefined;
   return (question, signal) => askInRun(ctx, question, signal);
 }
 

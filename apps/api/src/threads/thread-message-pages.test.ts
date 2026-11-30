@@ -190,6 +190,43 @@ describe("thread message pages", () => {
   );
 
   it.each(["thread.message.created", "thread.message.updated"])(
+    "forwards a peer run's tool question, also once it is answered, in %s",
+    (type) => {
+      for (const status of ["pending", "answered"]) {
+        const blocks = [{ kind: "tool_question", status, question: { title: "Send it?" } }];
+        expect(shouldForwardPeerThreadEvent({ type, payload: { blocks } })).toBe(true);
+        expect(shouldForwardBackgroundThreadEvent({ type, payload: { blocks } })).toBe(true);
+      }
+    },
+  );
+
+  it("keeps a peer run's tool question on the thread page, next to its other cards only", async () => {
+    const question = { kind: "tool_question", status: "pending", question: { title: "Send it?" } };
+    const rows = [
+      { id: "peer-activity", blocks: [{ kind: "steps", steps: [] }] },
+      { id: "peer-question", blocks: [question] },
+    ].map((row, index) => ({
+      ...row,
+      runId: "run-peer",
+      threadId: "thread-1",
+      seq: 2 - index,
+      role: "bot",
+      botId: "bot-1",
+      replyToMessageId: null,
+      replyQuote: null,
+      createdAt: new Date("2026-08-16T00:00:00.000Z"),
+    }));
+    const prisma = {
+      message: { findMany: vi.fn(async () => rows), findFirst: vi.fn(async () => null) },
+      run: { findMany: vi.fn(async () => [{ id: "run-peer", trigger: "bot_message" }]) },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread-1", undefined, 5);
+
+    expect(page.messages.map((message) => message.id)).toEqual(["peer-question"]);
+  });
+
+  it.each(["thread.message.created", "thread.message.updated"])(
     "forwards peer attachments but rejects activity for %s",
     (type) => {
       for (const kind of ["file", "image"]) {
