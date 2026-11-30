@@ -55,12 +55,20 @@ export const LogoAvatar = memo(function LogoAvatar({
   );
   const canMove = motion && size >= 24;
   const { ref, visible, reducedMotion } = useAvatarMotionVisibility(canMove);
-  useAvatarGaze(ref, canMove && activity === "idle", VIEWBOX_WIDTH);
   const { layers, finish } = useLogoAvatarLayers(
     ref,
     activity,
     canMove && visible && !reducedMotion,
     canMove,
+  );
+  // Only the newest layer turns, once it is the idle one.
+  const newest = layers.at(-1);
+  const gazeKey = newest?.key;
+  useAvatarGaze(
+    ref,
+    canMove && visible && activity === "idle" && newest?.activity === "idle",
+    VIEWBOX_WIDTH,
+    gazeKey,
   );
   const eyeInk = logoAvatarEyeInk(traits.color, tokens);
   return (
@@ -123,7 +131,10 @@ export const LogoAvatar = memo(function LogoAvatar({
               if (event.target === event.currentTarget) finish(layer.key, event.animationName);
             }}
           >
-            <g className="logo-avatar-body" data-avatar-gaze="head">
+            <g
+              className="logo-avatar-body"
+              data-avatar-gaze={layer.key === gazeKey ? "head" : undefined}
+            >
               <g transform={`translate(0 ${LOGO_AVATAR_BODY_Y})`}>
                 <LogoAvatarBody
                   id={`${id}-${layer.key}`}
@@ -132,7 +143,7 @@ export const LogoAvatar = memo(function LogoAvatar({
                 />
                 <g
                   className="logo-avatar-gaze"
-                  data-avatar-gaze="eyes"
+                  data-avatar-gaze={layer.key === gazeKey ? "eyes" : undefined}
                   style={{ transformOrigin: EYES_ORIGIN }}
                 >
                   <g className="logo-avatar-scan">

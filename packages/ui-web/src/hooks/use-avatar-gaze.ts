@@ -20,6 +20,12 @@ const POINTER_DEPTH = 1.5;
  */
 const REACH = { x: 8, y: 1.25 };
 
+/**
+ * How many avatars watch the pointer at once. Heads in a crowd all swinging toward one cursor
+ * read as noise, and every turning head costs the page a restyle on each frame the pointer moves.
+ */
+const WATCHERS = 2;
+
 export interface AvatarGaze {
   /** CSS transform of the body, in view box units. */
   head: string;
@@ -27,7 +33,17 @@ export interface AvatarGaze {
   eyes: string;
 }
 
-const round = (value: number) => Math.round(value * 1000) / 1000;
+/**
+ * The finest step of a turn, in rendered pixels: a quarter pixel moves no edge a viewer can see
+ * on an unscaled display, and a pointer crawling across the face then writes a pose only when
+ * it differs by one, not on every frame.
+ */
+const STEP_PX = 0.25;
+
+/** `value` on a grid of `step`, symmetric around zero and never `-0`. */
+const snap = (value: number, step: number) =>
+  Math.round(Math.abs(value) / step) * Math.sign(value) * step + 0;
+const fixed = (value: number) => Math.round(value * 1000) / 1000;
 
 /**
  * The head turn of an avatar `size` pixels wide toward a pointer `dx`, `dy` pixels from its
@@ -41,9 +57,18 @@ export function avatarGaze(
   size: number,
   viewBoxWidth: number,
 ): AvatarGaze | null {
-  if (size <= 0) return null;
-  const distance = Math.hypot(dx / (REACH.x * size), dy / (REACH.y * size));
-  if (distance >= 1) return null;
+  const distance = reachDistance(dx, dy, size);
+  return distance < 1 ? gazeAt(dx, dy, size, viewBoxWidth, distance) : null;
+}
+
+/** How far the pointer is in terms of the reach: 0 on the avatar, 1 at the edge of its reach. */
+function reachDistance(dx: number, dy: number, size: number) {
+  return size > 0
+    ? Math.hypot(dx / (REACH.x * size), dy / (REACH.y * size))
+    : Number.POSITIVE_INFINITY;
+}
+
+function gazeAt(dx: number, dy: number, size: number, viewBoxWidth: number, distance: number) {
   // Full attention over the near half of the reach, easing to none at its edge.
   const fade = Math.min(1, 2 * (1 - distance));
   const awake = fade * fade * (3 - 2 * fade);
@@ -61,15 +86,25 @@ export function avatarGaze(
   const frame = avatarFrame(pose, awake);
   const unit = viewBoxWidth / AVATAR_MOTION_UNITS;
   const radians = (awake * Math.PI) / 180;
+  // View box units that make one step, for a move; a scale step moves an edge half a width.
+  const move = (STEP_PX * viewBoxWidth) / size;
+  const grow = (2 * STEP_PX) / size;
+  const m = (value: number) => fixed(snap(value, move));
+  const g = (value: number) => fixed(snap(value, grow));
   return {
-    head: `translate(${round(frame.translateX * viewBoxWidth)}px, ${round(frame.translateY * viewBoxWidth)}px) scale(${round(frame.scaleX)}, ${round(frame.scaleY)})`,
-    eyes: `translate(${round(frame.eyeX * unit)}px, ${round(frame.eyeY * unit)}px) scale(${round(Math.cos(yaw * radians))}, ${round(Math.cos(pitch * radians))})`,
+    head: `translate(${m(frame.translateX * viewBoxWidth)}px, ${m(frame.translateY * viewBoxWidth)}px) scale(${g(frame.scaleX)}, ${g(frame.scaleY)})`,
+    eyes: `translate(${m(frame.eyeX * unit)}px, ${m(frame.eyeY * unit)}px) scale(${g(Math.cos(yaw * radians))}, ${g(Math.cos(pitch * radians))})`,
   };
 }
 
 interface Gazer {
+  element: SVGSVGElement;
   viewBoxWidth: number;
+  /** The `data-avatar-gaze` parts, read once when the avatar registers. */
+  parts: SVGElement[];
   turned: boolean;
+  /** Registered under a resting pointer and not yet posed: it takes its pose without easing. */
+  fresh: boolean;
 }
 
 const gazers = new Map<SVGSVGElement, Gazer>();
@@ -77,47 +112,79 @@ let finePointer: MediaQueryList | undefined;
 let reducedMotion: MediaQueryList | undefined;
 let pointer: { x: number; y: number } | undefined;
 let frame: number | undefined;
+/** Parts whose turn was set without easing; their transition comes back on the next frame. */
+const snapped = new Set<SVGElement>();
+
+function schedule() {
+  frame ??= requestAnimationFrame(turn);
+}
 
 /**
  * Writes the turn on the avatar's `data-avatar-gaze` parts alone, so the browser restyles
- * two elements per avatar and not its whole drawing.
+ * two elements per avatar and not its whole drawing. An `instant` turn skips the easing of
+ * the transform only: the same parts also fade between the idle and the working look, and
+ * that fade has to run.
  */
-function face(element: SVGSVGElement, gazer: Gazer, gaze: AvatarGaze | null) {
+function face(gazer: Gazer, gaze: AvatarGaze | null, instant = false) {
   if (!gaze && !gazer.turned) return;
-  for (const part of element.querySelectorAll<SVGElement>("[data-avatar-gaze]")) {
+  for (const part of gazer.parts) {
     const transform = gaze?.[part.dataset.avatarGaze as keyof AvatarGaze] ?? "";
-    if (part.style.transform !== transform) part.style.transform = transform;
+    if (part.style.transform === transform) continue;
+    if (instant) {
+      part.style.transitionProperty = "opacity";
+      snapped.add(part);
+    }
+    part.style.transform = transform;
   }
   gazer.turned = gaze !== null;
+  if (snapped.size > 0) schedule();
 }
 
 function faceFront() {
+  release();
+  for (const gazer of gazers.values()) face(gazer, null);
+}
+
+/** The pointer rests where it last moved: a scroll or resize can put another avatar beside it. */
+function hold(at: { x: number; y: number }) {
+  if (!pointer) {
+    document.addEventListener("scroll", schedule, { capture: true, passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+  }
+  pointer = at;
+}
+
+function release() {
+  if (pointer) {
+    document.removeEventListener("scroll", schedule, { capture: true });
+    window.removeEventListener("resize", schedule);
+  }
   pointer = undefined;
-  for (const [element, gazer] of gazers) face(element, gazer, null);
 }
 
 function turn() {
   frame = undefined;
+  for (const part of snapped) part.style.removeProperty("transition-property");
+  snapped.clear();
   const at = pointer;
   if (!at) return;
   // Every box is read before any style is written, so no read forces a style pass.
-  const boxes = [...gazers].map(([element, gazer]) => ({
-    element,
+  const boxes = [...gazers.values()].map((gazer) => ({
     gazer,
-    box: element.getBoundingClientRect(),
+    box: gazer.element.getBoundingClientRect(),
   }));
-  for (const { element, gazer, box } of boxes) {
-    face(
-      element,
-      gazer,
-      avatarGaze(
-        at.x - (box.left + box.width / 2),
-        at.y - (box.top + box.height / 2),
-        box.width,
-        gazer.viewBoxWidth,
-      ),
-    );
-  }
+  const near = boxes
+    .map(({ gazer, box }) => {
+      const dx = at.x - (box.left + box.width / 2);
+      const dy = at.y - (box.top + box.height / 2);
+      return { gazer, dx, dy, size: box.width, distance: reachDistance(dx, dy, box.width) };
+    })
+    .sort((a, b) => a.distance - b.distance);
+  near.forEach(({ gazer, dx, dy, size, distance }, rank) => {
+    const watching = rank < WATCHERS && distance < 1;
+    face(gazer, watching ? gazeAt(dx, dy, size, gazer.viewBoxWidth, distance) : null, gazer.fresh);
+    gazer.fresh = false;
+  });
 }
 
 function onPointerMove(event: PointerEvent) {
@@ -125,9 +192,9 @@ function onPointerMove(event: PointerEvent) {
     if (pointer) faceFront();
     return;
   }
-  pointer = { x: event.clientX, y: event.clientY };
+  hold({ x: event.clientX, y: event.clientY });
   // Pointer events outrun the display; one pass per frame serves them all.
-  frame ??= requestAnimationFrame(turn);
+  schedule();
 }
 
 function watch(element: SVGSVGElement, viewBoxWidth: number) {
@@ -137,17 +204,20 @@ function watch(element: SVGSVGElement, viewBoxWidth: number) {
     document.addEventListener("pointermove", onPointerMove, { passive: true });
     document.documentElement.addEventListener("pointerleave", faceFront);
   }
-  gazers.set(element, { viewBoxWidth, turned: false });
+  const parts = [...element.querySelectorAll<SVGElement>("[data-avatar-gaze]")];
+  const gazer: Gazer = { element, viewBoxWidth, parts, turned: false, fresh: true };
+  gazers.set(element, gazer);
+  if (pointer) schedule();
   return () => {
-    const gazer = gazers.get(element);
-    if (gazer) face(element, gazer, null);
+    face(gazer, null, true);
     gazers.delete(element);
     if (gazers.size > 0) return;
     document.removeEventListener("pointermove", onPointerMove);
     document.documentElement.removeEventListener("pointerleave", faceFront);
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    frame = undefined;
-    pointer = undefined;
+    release();
+    // A snap still waits for the frame that hands the easing back.
+    if (frame !== undefined && snapped.size === 0) cancelAnimationFrame(frame);
+    if (snapped.size === 0) frame = undefined;
     finePointer = undefined;
     reducedMotion = undefined;
   };
@@ -156,17 +226,20 @@ function watch(element: SVGSVGElement, viewBoxWidth: number) {
 /**
  * Turns the avatar's head toward a nearby mouse or pen and back to the front when it leaves.
  * One pointer listener serves every avatar on the page and exists only while one is mounted;
- * a frame runs only after the pointer moved, and the browser eases each turn as a CSS
- * transition, so a page with a still pointer does no work. A new avatar waits for the next
- * pointer move, so mounting never animates. Disable it while the avatar plays its own motion:
- * it then eases back to the front.
+ * a frame runs only after the pointer moved or the page scrolled or resized under it, and the
+ * browser eases each turn as a CSS transition, so a page with a still pointer does no work.
+ * An avatar that appears under a resting pointer takes its pose at once, so mounting never
+ * animates. Turn it off while the avatar is out of view or plays its own motion: it then
+ * snaps to the front, as the motion it hands over to fades in. `drawing` names the parts
+ * that carry `data-avatar-gaze`; the avatar looks them up again when it changes.
  */
 export function useAvatarGaze(
   ref: RefObject<SVGSVGElement | null>,
   enabled: boolean,
   viewBoxWidth: number,
+  drawing: unknown = 0,
 ) {
   useEffect(() => {
     if (enabled && ref.current) return watch(ref.current, viewBoxWidth);
-  }, [enabled, ref, viewBoxWidth]);
+  }, [enabled, ref, viewBoxWidth, drawing]);
 }

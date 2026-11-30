@@ -58,6 +58,11 @@ describe("avatarGaze", () => {
     expect(avatarGaze(10, 10, 0, 100)).toBeNull();
   });
 
+  it("gives the same pose for a pointer that moved less than a visible step", () => {
+    expect(avatarGaze(100.04, 10.03, 36, 100)).toEqual(avatarGaze(100, 10, 36, 100));
+    expect(avatarGaze(104, 10, 36, 100)).not.toEqual(avatarGaze(100, 10, 36, 100));
+  });
+
   it("eases to the front toward the edge of its reach", () => {
     const [near] = numbers(avatarGaze(140, 0, 36, 100)!.eyes);
     const [far] = numbers(avatarGaze(270, 0, 36, 100)!.eyes);

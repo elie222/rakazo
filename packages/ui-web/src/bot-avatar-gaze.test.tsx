@@ -9,6 +9,7 @@ import { BotAvatar } from "./bot-avatar.js";
 const part = (svg: SVGSVGElement, name: "head" | "eyes") =>
   svg.querySelector<SVGElement>(`[data-avatar-gaze="${name}"]`)!.style.transform;
 let media: Record<string, boolean>;
+let box: DOMRect;
 let frames: FrameRequestCallback[];
 let container: HTMLElement;
 let root: Root;
@@ -29,17 +30,24 @@ beforeEach(() => {
     frames = [];
   });
   // Every avatar sits in a 36 px box at the top left; jsdom lays nothing out.
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 36, 36));
+  box = new DOMRect(0, 0, 36, 36);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => box);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
 });
 
 afterEach(() => {
   act(() => root.unmount());
+  // The frame that hands the easing back outlives the last avatar.
+  flush();
   container.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+function flush() {
+  for (const frame of frames.splice(0)) frame(0);
+}
 
 function render(node: ReactNode) {
   act(() => root.render(node));
@@ -50,7 +58,7 @@ function movePointer(x: number, y: number, pointerType = "mouse") {
   const event = new MouseEvent("pointermove", { clientX: x, clientY: y, bubbles: true });
   Object.defineProperty(event, "pointerType", { value: pointerType });
   document.body.dispatchEvent(event);
-  for (const frame of frames.splice(0)) frame(0);
+  flush();
 }
 
 const turned = (svg: SVGSVGElement) => part(svg, "eyes") !== "" || part(svg, "head") !== "";
@@ -63,25 +71,47 @@ const everySet = (
   </>
 );
 
-it("turns every avatar set toward a nearby pointer and back when it moves away", () => {
-  const avatars = render(everySet);
-  expect(avatars).toHaveLength(3);
-  expect(avatars.some(turned)).toBe(false);
-  movePointer(120, 18);
-  for (const svg of avatars) {
-    expect(part(svg, "eyes")).toMatch(/^translate\(\d/);
-    expect(part(svg, "head")).toMatch(/^translate\(\d/);
-  }
-  movePointer(120, 400);
-  expect(avatars.some(turned)).toBe(false);
-});
+const eachSet = [
+  <BotAvatar key="a" color="#14B8A6" identity="bot-a" />,
+  <BotAvatar key="b" color="#8B5CF6::shape_2" identity="bot-b" />,
+  <BotAvatar key="c" color="#F97316" identity="bot-c" avatarSet="rakazo" activity="idle" />,
+];
+
+it.each(eachSet.map((node, index) => [index, node] as const))(
+  "turns avatar set %i toward a nearby pointer and back when it moves away",
+  (_, node) => {
+    const [svg] = render(node);
+    expect(turned(svg!)).toBe(false);
+    movePointer(120, 18);
+    expect(part(svg!, "eyes")).toMatch(/^translate\(\d/);
+    expect(part(svg!, "head")).toMatch(/^translate\(\d/);
+    movePointer(120, 400);
+    expect(turned(svg!)).toBe(false);
+  },
+);
 
 it("faces front again when the pointer leaves the window", () => {
-  const avatars = render(everySet);
+  const [svg] = render(eachSet[0]);
   movePointer(120, 18);
-  expect(avatars.every(turned)).toBe(true);
+  expect(turned(svg!)).toBe(true);
   document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
-  expect(avatars.some(turned)).toBe(false);
+  expect(turned(svg!)).toBe(false);
+});
+
+it("lets only the two nearest avatars watch the pointer", () => {
+  const avatars = render(everySet);
+  const places = [
+    new DOMRect(0, 0, 36, 36),
+    new DOMRect(60, 0, 36, 36),
+    new DOMRect(200, 0, 36, 36),
+  ];
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return places[avatars.indexOf(this as SVGSVGElement)] ?? box;
+  });
+  movePointer(120, 18);
+  expect(avatars.map(turned)).toEqual([false, true, true]);
+  movePointer(20, 18);
+  expect(avatars.map(turned)).toEqual([true, true, false]);
 });
 
 it("stays still under reduced motion", () => {
@@ -123,7 +153,7 @@ it("keeps an avatar too small to read as a face still", () => {
   expect(avatars.some(turned)).toBe(false);
 });
 
-it("does not move an avatar that mounts or re-renders while the pointer rests", () => {
+it("leaves a turned avatar alone when another mounts, and poses the new one at once", () => {
   const [first] = render(<BotAvatar color="#14B8A6" identity="bot-a" />);
   movePointer(120, 18);
   const before = part(first!, "eyes");
@@ -133,11 +163,130 @@ it("does not move an avatar that mounts or re-renders while the pointer rests", 
       <BotAvatar color="#8B5CF6::shape_2" identity="bot-b" />
     </>,
   );
-  expect(frames).toHaveLength(0);
   expect(avatars[0]).toBe(first);
   expect(before).not.toBe("");
   expect(part(first!, "eyes")).toBe(before);
+  // The new avatar waits for a frame like any pass, then takes the pose without easing.
   expect(turned(avatars[1]!)).toBe(false);
+  flush();
+  expect(turned(avatars[1]!)).toBe(true);
+  const eyes = avatars[1]!.querySelector<SVGElement>('[data-avatar-gaze="eyes"]')!;
+  expect(eyes.style.transitionProperty).toBe("opacity");
+  expect(part(first!, "eyes")).toBe(before);
+  // The next frame hands the easing back.
+  flush();
+  expect(eyes.style.transitionProperty).toBe("");
+});
+
+it("poses a new logo layer under a resting pointer, and only the newest layer", () => {
+  // Another idle avatar keeps the page's pointer listener, and so the pointer's place, alive.
+  const logo = (activity: "reading" | "idle") => (
+    <>
+      <BotAvatar color="#14B8A6" identity="bot-a" />
+      <BotAvatar color="#F97316" identity="bot-c" avatarSet="rakazo" activity={activity} />
+    </>
+  );
+  const [, svg] = render(logo("reading"));
+  movePointer(120, 18);
+  const posed = () =>
+    [...svg!.querySelectorAll<SVGElement>("[data-avatar-gaze]")].map((p) => p.style.transform);
+  expect(posed().some(Boolean)).toBe(false);
+  render(logo("idle"));
+  flush();
+  expect(posed()).toHaveLength(2);
+  expect(posed().every(Boolean)).toBe(true);
+  const layer = svg!.querySelector("[data-avatar-gaze]")!.closest("[data-logo-layer]")!;
+  expect(layer.getAttribute("data-activity")).toBe("idle");
+});
+
+it("turns an avatar that scrolls under a resting pointer", () => {
+  const [svg] = render(<BotAvatar color="#14B8A6" identity="bot-a" />);
+  box = new DOMRect(0, 400, 36, 36);
+  movePointer(120, 18);
+  expect(turned(svg!)).toBe(false);
+  box = new DOMRect(0, 0, 36, 36);
+  document.body.dispatchEvent(new Event("scroll"));
+  flush();
+  expect(turned(svg!)).toBe(true);
+  box = new DOMRect(0, 400, 36, 36);
+  window.dispatchEvent(new Event("resize"));
+  flush();
+  expect(turned(svg!)).toBe(false);
+});
+
+it("does nothing on scroll or resize while no pointer is held", () => {
+  render(everySet);
+  document.body.dispatchEvent(new Event("scroll"));
+  window.dispatchEvent(new Event("resize"));
+  expect(frames).toHaveLength(0);
+  movePointer(120, 18);
+  document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
+  flush();
+  document.body.dispatchEvent(new Event("scroll"));
+  expect(frames).toHaveLength(0);
+});
+
+it("snaps a turned avatar to the front without easing when it starts working", () => {
+  const [avatar] = render(<BotAvatar color="#14B8A6" identity="bot-a" />);
+  movePointer(120, 18);
+  const parts = [...avatar!.querySelectorAll<SVGElement>("[data-avatar-gaze]")];
+  expect(parts.every((p) => p.style.transform !== "")).toBe(true);
+  render(<BotAvatar color="#14B8A6" identity="bot-a" status="running" />);
+  // The idle and working looks crossfade; only the turn may not slide back meanwhile.
+  expect(parts.every((p) => p.style.transform === "")).toBe(true);
+  expect(parts.every((p) => p.style.transitionProperty === "opacity")).toBe(true);
+  flush();
+  expect(parts.every((p) => p.style.transitionProperty === "")).toBe(true);
+});
+
+it("reads and writes only avatars that are on screen, and looks up their parts once", () => {
+  let report: IntersectionObserverCallback = () => {};
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        report = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const reads = new Set<Element>();
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    reads.add(this);
+    return box;
+  });
+  const lookups = vi.spyOn(SVGSVGElement.prototype, "querySelectorAll");
+  const [near, away] = render(
+    <>
+      {eachSet[0]}
+      {eachSet[1]}
+    </>,
+  );
+  act(() =>
+    report(
+      [{ target: away!, isIntersecting: false } as unknown as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    ),
+  );
+  const registered = lookups.mock.calls.length;
+  reads.clear();
+  movePointer(120, 18);
+  movePointer(122, 20);
+  expect(reads.has(near!)).toBe(true);
+  expect(reads.has(away!)).toBe(false);
+  expect(turned(away!)).toBe(false);
+  expect(lookups.mock.calls.length).toBe(registered);
+  // Back on screen, it turns toward the resting pointer at once.
+  act(() =>
+    report(
+      [{ target: away!, isIntersecting: true } as unknown as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    ),
+  );
+  flush();
+  expect(turned(away!)).toBe(true);
 });
 
 it("shares one pointer listener and drops it with the last avatar", () => {
@@ -150,8 +299,14 @@ it("shares one pointer listener and drops it with the last avatar", () => {
   expect(pointerMoves(remove)).toBe(0);
   render(<BotAvatar color="#14B8A6" identity="bot-a" />);
   expect(pointerMoves(remove)).toBe(0);
+  movePointer(120, 18);
+  const listeners = (spy: typeof add) =>
+    spy.mock.calls.filter(([type]) => type === "scroll").length;
+  expect(listeners(add)).toBe(1);
   render(null);
   expect(pointerMoves(remove)).toBe(1);
+  expect(remove.mock.calls.filter(([type]) => type === "scroll")).toHaveLength(1);
+  flush();
   movePointer(120, 18);
   expect(frames).toHaveLength(0);
 });
