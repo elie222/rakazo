@@ -144,8 +144,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const drift = findDrift(readInventory());
   if (values.json) console.log(JSON.stringify({ areas, drift }, null, 2));
   else console.log(gapList(areas));
-  if (drift.length) {
+  if (drift.length && !values.json) {
     const map = relative(process.cwd(), fileURLToPath(new URL("feature-map.mjs", import.meta.url)));
-    console.log(`\nNot yet in ${map}:\n${drift.join("\n")}`);
+    console.log(`\nFeature map notes (${map}):\n${drift.join("\n")}`);
   }
 }
