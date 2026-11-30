@@ -234,7 +234,12 @@ describe("DigitalOceanConnector", () => {
     const connected = await connect(gateway, connector, "linear");
     const [tool] = await connector.discoverTools(connected);
     expect(tool?.readOnly).toBe(true);
-    const call = { tool: tool?.name ?? "", args: { team: "eng" }, route: tool?.route };
+    const call = {
+      executionId: "execution-1",
+      tool: tool?.name ?? "",
+      args: { team: "eng" },
+      route: tool?.route,
+    };
     expect(await collect(connector.execute(call, connected))).toEqual([
       { type: "result", data: { ok: true } },
     ]);
@@ -259,7 +264,12 @@ describe("DigitalOceanConnector", () => {
       error: { message: `bad ${TOKEN}` },
       _meta: { status: "requires_authorization" },
     };
-    const call = { tool: tool?.name ?? "", args: {}, route: tool?.route };
+    const call = {
+      executionId: "execution-1",
+      tool: tool?.name ?? "",
+      args: {},
+      route: tool?.route,
+    };
     expect(await collect(connector.execute(call, connected))).toEqual([
       { type: "error", message: "Reconnect linear." },
     ]);
