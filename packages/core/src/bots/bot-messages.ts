@@ -1,5 +1,6 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
 import { truncatePlainText } from "../messages/markdown-plain.js";
+import { isToolActivityBlock } from "../runs/tool-activity.js";
 
 export const BOT_MESSAGE_MAX_LENGTH = 8_000;
 
@@ -53,6 +54,20 @@ export function botMessageAllowsSilence(
   repliesToRequest = false,
 ): boolean {
   return intent === "fyi" && !repliesToRequest;
+}
+
+/**
+ * What a delegated reply keeps in its own chat when the requester receives the text as the
+ * run's result: only the work the run did. The text reaches the user through the requester,
+ * and the exchange stays readable in the chat's peer messages. Undefined when the reply holds
+ * anything else, such as a file, an image or a card, which keeps the whole reply visible.
+ */
+export function quietDelegatedReplyBlocks(
+  blocks: readonly MessageBlock[],
+): MessageBlock[] | undefined {
+  if (!blocks.every((block) => block.kind === "text" || isToolActivityBlock(block)))
+    return undefined;
+  return blocks.filter((block) => isToolActivityBlock(block));
 }
 
 /** Resolve by id first, then an unambiguous exact name, then case-insensitively. */

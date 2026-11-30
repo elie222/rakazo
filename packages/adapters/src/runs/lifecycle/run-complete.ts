@@ -8,6 +8,7 @@ import {
   containsSecret,
   displayName,
   isBackgroundRunTrigger,
+  quietDelegatedReplyBlocks,
   redactSecrets,
   withoutLastToolStepNotes,
 } from "@rakazo/core";
@@ -17,7 +18,10 @@ import {
   answeredSteeringMessageIds,
   retainsConversationTurn,
 } from "../../memory/conversation-memory.js";
-import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import {
+  returnBotMessageOutcome,
+  returnDelegatedReplyQuietly,
+} from "../../messaging/bot-messages.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -127,12 +131,33 @@ export async function completeRun(ctx: RunContext) {
   await ctx.computer.checkpoint.flush();
   ctx.state.terminalCheckpointComplete = true;
 
-  const { blocks, text, groupSilentEnd } = await finalReply(ctx);
+  const { blocks: replyBlocks, text, groupSilentEnd } = await finalReply(ctx);
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return;
   const botMessageOutcome =
     run.trigger === "bot_message"
       ? botMessageOutcomeFromMidTurn(text, reply.midTurnUserTexts)
       : null;
+  // A request's answer goes to the bot that asked, and the user reads it through that bot. Once
+  // it is delivered, the chat keeps only the work; an answer that cannot be delivered stays.
+  const quietBlocks =
+    botMessageOutcome?.intent === "result" &&
+    !reply.publishedMidTurnUserMessage &&
+    thread.botId === bot.id
+      ? quietDelegatedReplyBlocks(replyBlocks)
+      : undefined;
+  const blocks =
+    quietBlocks &&
+    (await returnDelegatedReplyQuietly(
+      deps,
+      run,
+      { id: bot.id, name: bot.name },
+      botMessageOutcome?.text ?? "",
+    ).catch((error) => {
+      getLogger().error("quiet bot message result return", error);
+      return false;
+    }))
+      ? quietBlocks
+      : replyBlocks;
   const marksUnread =
     (!ctx.allowSilentEmptyRun || blocks.length > 0 || reply.publishedMidTurnUserMessage) &&
     completionMarksUnread(run.trigger, text, ctx.source.peerMessage?.repliesToRequest === true);

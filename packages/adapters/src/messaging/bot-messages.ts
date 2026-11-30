@@ -7,6 +7,7 @@ import {
   botMessageWaitingText,
   buildBotMessageWakePrompt,
   clampBotMessage,
+  isToolActivityBlock,
   nextBotMessageHop,
   resolveBotAddress,
   retry,
@@ -382,6 +383,63 @@ async function requesterBotId(
     select: { id: true },
   });
   return requester?.id;
+}
+
+/**
+ * The requester a delegated request's answer can go to quietly: the run did not turn to the
+ * user. A question, approval or update it posted in the chat, a message the user sent while it
+ * worked, or a result it already sent the requester keeps the reply visible.
+ */
+async function quietRequesterId(
+  prisma: PrismaClient,
+  run: DelegatedRun,
+): Promise<string | undefined> {
+  const source = await loadBotMessageContext(prisma, run.sourceMessageId);
+  if ((source?.intent ?? "request") !== "request") return undefined;
+  const requesterId = await requesterBotId(prisma, run);
+  if (!requesterId) return undefined;
+  const steered = await prisma.steeringMessage.count({
+    where: { runId: run.id, claimedAt: { not: null } },
+  });
+  if (steered > 0) return undefined;
+  const posted = await prisma.message.findMany({
+    where: { threadId: run.threadId, runId: run.id, role: "bot" },
+    select: { id: true, blocks: true },
+  });
+  // A result the run already sent leaves the final reply as the only copy of its text.
+  const keepsReply = posted.some((message) =>
+    storedMessageBlocks(message).some((block) =>
+      block.kind === "bot_message_sent"
+        ? block.toBotId === requesterId && block.intent === "result"
+        : !isToolActivityBlock(block),
+    ),
+  );
+  return keepsReply ? undefined : requesterId;
+}
+
+/**
+ * Return a delegated request's answer before its run ends, so the reply can then stay out of
+ * the chat: the requester holds the text before the chat drops it. It uses the same delivery
+ * key as the automatic return, which then finds the result already sent. False keeps the reply
+ * visible: the request is not one to answer quietly, or the answer could not be delivered.
+ */
+export async function returnDelegatedReplyQuietly(
+  deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
+  run: DelegatedRun,
+  sender: { id: string; name: string },
+  text: string,
+): Promise<boolean> {
+  const message = text.trim();
+  if (!message || message.length > BOT_MESSAGE_MAX_LENGTH) return false;
+  const requesterId = await quietRequesterId(deps.prisma, run);
+  if (!requesterId) return false;
+  const sent = await messageBot(deps, run, sender, {
+    bot_id: requesterId,
+    message,
+    intent: "result",
+    deliveryKey: `auto-outcome:${run.id}`,
+  });
+  return sent.ok;
 }
 
 /** Return a delegated run's terminal outcome unless it already sent one explicitly. */

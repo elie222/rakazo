@@ -1,3 +1,4 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,6 +9,7 @@ import {
   botMessageHopExhausted,
   clampBotMessage,
   nextBotMessageHop,
+  quietDelegatedReplyBlocks,
   resolveBotAddress,
 } from "./bot-messages.js";
 import {
@@ -67,6 +69,28 @@ describe("bot message silence", () => {
   it("surfaces an FYI when it replies to a delegated request", () => {
     expect(botMessageAllowsSilence("fyi", true)).toBe(false);
     expect(botMessageAllowsSilence("fyi")).toBe(true);
+  });
+});
+
+describe("quiet delegated reply", () => {
+  const steps: MessageBlock = { kind: "steps", steps: [{ label: "Shell", count: 2 }] };
+
+  it("keeps only the work when the reply is text the requester receives", () => {
+    expect(quietDelegatedReplyBlocks([steps, { kind: "text", text: "Done: PR #12." }])).toEqual([
+      steps,
+    ]);
+    expect(quietDelegatedReplyBlocks([{ kind: "text", text: "Done." }])).toEqual([]);
+  });
+
+  it("keeps the whole reply visible when it holds something for the user", () => {
+    const file: MessageBlock = {
+      kind: "file",
+      artifactId: "artifact-1",
+      mimeType: "application/pdf",
+      name: "report.pdf",
+      size: 1024,
+    };
+    expect(quietDelegatedReplyBlocks([{ kind: "text", text: "Attached." }, file])).toBeUndefined();
   });
 });
 
@@ -416,6 +440,10 @@ describe("inbound wake prompt", () => {
       );
     }
     expect(prompt).toContain("unless you believe its premise is wrong");
+  });
+
+  it("tells a request's recipient the answer goes to the requester, not the user's chat", () => {
+    expect(prompt).toContain("stays out of your chat with the user");
   });
 
   it("leaves an FYI free to go unanswered", () => {

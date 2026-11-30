@@ -1,4 +1,4 @@
-import { BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
+import { BOT_MESSAGE_MAX_HOPS, BOT_MESSAGE_MAX_LENGTH } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import {
   messageBot,
   reportBotMessageWait,
   returnBotMessageOutcome,
+  returnDelegatedReplyQuietly,
 } from "./bot-messages.js";
 
 const run = {
@@ -91,6 +92,7 @@ function deps(
     },
     message: { findUnique: messageFindUnique, findMany: vi.fn().mockResolvedValue([]) },
     run: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    steeringMessage: { count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(async (fn: (client: unknown) => unknown) => {
       transactionAttempts += 1;
       if (options.transactionConflictOnce && transactionAttempts === 1) {
@@ -815,6 +817,112 @@ describe("hardening", () => {
       timeout: 20_000,
     });
     expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+});
+
+describe("quiet delegated replies", () => {
+  const request = (intent: string) => ({
+    hopBlocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "bot-target",
+        fromBotName: "Coordinator",
+        text: "research this",
+        hop: 1,
+        intent,
+        returnToMessageId: "message-request",
+      },
+    ],
+  });
+  const delegated = { ...run, sourceMessageId: "message-source" };
+  const answer = (harness: ReturnType<typeof deps>, text = "The answer is 42.") =>
+    returnDelegatedReplyQuietly(harness.deps as never, delegated, sender, text);
+
+  it("delivers a request's answer while the run is going, under the automatic return's key", async () => {
+    const harness = deps(request("request"));
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      {
+        id: "message-status",
+        blocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: "bot-target",
+            toBotName: "Coordinator",
+            text: "still looking",
+            intent: "status",
+          },
+        ],
+      },
+    ] as never);
+    await expect(answer(harness)).resolves.toBe(true);
+    expect(harness.tx.run.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "running" }) }),
+    );
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ clientNonce: "bot-message:auto-outcome:run-1" }),
+      }),
+    );
+    expect(harness.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the answer in the chat once the run asked the user something", async () => {
+    const harness = deps(request("request"));
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      { id: "message-ask", blocks: [{ kind: "ask", text: "Which repo?" }] },
+    ] as never);
+    await expect(answer(harness)).resolves.toBe(false);
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answer in the chat after the run already sent the requester a result", async () => {
+    const harness = deps(request("request"));
+    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
+      {
+        id: "message-result",
+        blocks: [
+          {
+            kind: "bot_message_sent",
+            toBotId: "bot-target",
+            toBotName: "Coordinator",
+            text: "Here it is.",
+            intent: "result",
+          },
+        ],
+      },
+    ] as never);
+    await expect(answer(harness)).resolves.toBe(false);
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answer in the chat when the user wrote to the bot while it worked", async () => {
+    const harness = deps(request("request"));
+    vi.mocked(harness.deps.prisma.steeringMessage.count).mockResolvedValue(1);
+    await expect(answer(harness)).resolves.toBe(false);
+  });
+
+  it("keeps the answer in the chat when no active requester takes it", async () => {
+    const harness = deps({ ...request("request"), requesterArchived: true });
+    await expect(answer(harness)).resolves.toBe(false);
+  });
+
+  it("keeps an answer too long to deliver whole in the chat", async () => {
+    const harness = deps(request("request"));
+    await expect(answer(harness, "x".repeat(BOT_MESSAGE_MAX_LENGTH + 1))).resolves.toBe(false);
+    expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answer in the chat when the delivery fails", async () => {
+    const harness = deps({ ...request("request"), senderRunning: false });
+    await expect(answer(harness)).resolves.toBe(false);
+  });
+
+  it("keeps answers to questions and updates in the chat", async () => {
+    for (const intent of ["question", "fyi", "status", "result"]) {
+      const harness = deps(request(intent));
+      await expect(answer(harness)).resolves.toBe(false);
+      expect(harness.enqueue).not.toHaveBeenCalled();
+    }
   });
 });
 
