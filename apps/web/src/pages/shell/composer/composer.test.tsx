@@ -2908,19 +2908,12 @@ describe("composer growth motion", () => {
     }
   });
 
-  it("eases the bar's corner radius with the same length, and not at all under reduced motion", () => {
-    stubGrowth(false);
-    renderComposer(async () => true);
-    const bar = container!.querySelector<HTMLElement>('[data-testid="composer-bar"]');
-    const className = bar?.className ?? "";
-    expect(className).toContain("border-radius_var(--composer-grow)");
-    expect(bar?.style.getPropertyValue("--composer-grow")).toBe(
-      `${COMPOSER_GROW_TIMING.duration}ms ${COMPOSER_GROW_TIMING.easing}`,
-    );
-    expect(className).toContain("data-[expanded=true]:rounded-[18px]");
-    expect(className).toContain(
-      "motion-reduce:[transition:border-color_150ms,background-color_150ms]",
-    );
+  it("eases the bar's corner radius in the same animation as its height", () => {
+    const animate = stubGrowth(false);
+    const textarea = renderComposer(async () => true);
+    type(textarea, "a second line of text");
+    const [keyframes] = animate.mock.calls[0] as unknown as [Keyframe[]];
+    expect(keyframes.map((frame) => frame.borderRadius)).toEqual(["26px", "18px"]);
   });
 
   it("jumps straight to the grown bar under reduced motion", () => {

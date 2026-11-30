@@ -8,6 +8,9 @@ const COMPOSER_ONE_LINE_GAP_PX = 14;
 /** Narrower than the expand check so a draft at the edge cannot flip. */
 const COMPOSER_COLLAPSE_SLACK_PX = 16;
 
+/** The bar's corner radius: a full end cap on one line, tighter once the text wraps. */
+const radius = (expanded: boolean) => (expanded ? "18px" : "26px");
+
 /** The same decelerating curve and length the space switch uses to bring in its new view. */
 export const COMPOSER_GROW_TIMING = {
   duration: 220,
@@ -149,8 +152,8 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     composerAnimationsRef.current = [
       bar.animate(
         [
-          { height: `${start.barHeight}px`, overflow: "hidden" },
-          { height: `${resting.barHeight}px`, overflow: "hidden" },
+          { height: `${start.barHeight}px`, overflow: "hidden", borderRadius: radius(!expanded) },
+          { height: `${resting.barHeight}px`, overflow: "hidden", borderRadius: radius(expanded) },
         ],
         timing,
       ),
