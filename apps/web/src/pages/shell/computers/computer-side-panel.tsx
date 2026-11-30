@@ -516,8 +516,13 @@ export function screenCommentFiles(comment: ScreenComment, now = new Date()): Fi
   const stamp = now.toISOString().replace(/[:.]/g, "-");
   const lines = [
     `Comment on the screen: ${comment.comment}`,
-    ...(comment.title ? [`Page: ${comment.title}`] : []),
-    ...(comment.url ? [`URL: ${comment.url}`] : []),
+    // The title and address are whatever the page says about itself, not the person's words.
+    // Quoted on one line each, so a page cannot write lines of its own into the note.
+    ...(comment.title || comment.url
+      ? ["Page-provided text (from the page, not the person):"]
+      : []),
+    ...(comment.title ? [`- Page title: ${JSON.stringify(comment.title)}`] : []),
+    ...(comment.url ? [`- Page URL: ${JSON.stringify(comment.url)}`] : []),
     ...(comment.region
       ? [
           `Region (screen pixels): x=${comment.region.x} y=${comment.region.y} width=${comment.region.width} height=${comment.region.height}`,
