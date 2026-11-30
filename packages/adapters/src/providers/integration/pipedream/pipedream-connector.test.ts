@@ -165,6 +165,7 @@ describe("PipedreamConnector", () => {
     });
     it.each([
       ["a row names a healthy account", [row("apn_1")], [{ id: "apn_1" }], false],
+      ["a row saves the app in another case", [row("apn_1", "Gmail")], [{ id: "apn_1" }], false],
       ["a row names an unhealthy account", [row("apn_1")], [{ id: "apn_1", healthy: false }], true],
       ["a row names a dead account", [row("apn_1")], [{ id: "apn_1", dead: true }], true],
       ["a row holds only the app slug", [row("gmail")], [], true],

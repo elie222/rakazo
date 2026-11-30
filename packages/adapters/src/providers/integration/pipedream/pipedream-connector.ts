@@ -733,10 +733,13 @@ function isLiveAccount(account: PipedreamAccount): boolean {
  */
 function approvedAccounts(context: AdapterContext, app: string): ApprovedAccount[] {
   const approved = new Map<string, ApprovedAccount>();
+  const slug = app.toLowerCase();
   for (const connection of context.connectedConnections ?? []) {
-    if (connection.connectorId !== "pipedream" || connection.externalId !== app) continue;
+    // A saved slug may differ from the catalog's in case only, as everywhere else it is matched.
+    if (connection.connectorId !== "pipedream" || connection.externalId.toLowerCase() !== slug)
+      continue;
     const ref = connection.providerRef?.trim();
-    if (ref && ref !== app && !approved.has(ref)) {
+    if (ref && ref.toLowerCase() !== slug && !approved.has(ref)) {
       approved.set(ref, {
         id: ref,
         label: connection.displayName,

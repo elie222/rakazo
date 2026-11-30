@@ -71,7 +71,8 @@ export async function notifyRun(
     sourceMessageId?: string | null;
   },
   message: NotificationMessage,
-  options: { retryOnFailure?: boolean } = {},
+  /** `routineSetting`: the run's routine notify setting decides, as it does for failures. */
+  options: { retryOnFailure?: boolean; routineSetting?: boolean } = {},
 ) {
   if (
     (!deps.notifications && !deps.events.publishChatAlert) ||
@@ -87,7 +88,7 @@ export async function notifyRun(
     run = { ...run, threadId: card.threadId };
     message = { ...message, threadId: card.threadId };
   }
-  const routineId = message.kind === "failure" ? run.routineId : null;
+  const routineId = message.kind === "failure" || options.routineSetting ? run.routineId : null;
   const notice = await runNotice(deps.prisma, run, routineId).catch((error) => {
     if (options.retryOnFailure) throw error;
     getLogger().error("notification preference lookup", error);

@@ -207,6 +207,18 @@ describe("connector tool refused for an expired sign-in", () => {
     expect(options).toEqual({ acrossRuns: true });
   });
 
+  it("rechecks a refused personal sign-in only in the provider that refused it", async () => {
+    const { ctx, call } = setup([refusal]);
+    const composio = { describe: () => ({ id: "composio" }) };
+    const pipedream = { describe: () => ({ id: "pipedream" }) };
+    Object.assign(ctx.deps, { connectors: { managedProviders: () => [pipedream, composio] } });
+    Object.assign(call.connectorCall, { route: { connectorId: "composio", toolName: "x" } });
+    await connectorTool(ctx, call);
+    const [, providers, context] = connectApp.mock.calls[0]!;
+    expect(providers).toEqual([composio]);
+    expect(context).toBe(ctx.context);
+  });
+
   it("holds the owner's routine for the app the card shows, as connect_app does", async () => {
     const { ctx, call } = setup([refusal]);
     Object.assign(ctx.run, { routineId: "routine-1" });

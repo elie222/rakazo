@@ -222,6 +222,19 @@ describe("a card for an app whose sign-in expired", () => {
     ]);
   });
 
+  it("hands a saved card's app on when announcing it to open chats fails", async () => {
+    const f = fixture([{ ...entry, connected: true }]);
+    f.providers[0]!.needsReconnect = async () => true;
+    vi.mocked(f.deps.events.notify).mockRejectedValueOnce(new Error("stream down"));
+    const onCard = vi.fn(async () => undefined);
+    const result = await connectApp(f.deps, f.providers, f.context, f.target, "Gmail", "effect", {
+      onCard,
+    });
+    expect(result).toMatchObject({ status: "pending" });
+    expect(stored).toHaveLength(1);
+    expect(onCard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ slug: "gmail" }));
+  });
+
   it("says when the card is for an organization's shared sign-in", async () => {
     const f = fixture([{ ...entry, connected: true }]);
     f.providers[0]!.listConnectedRefs = async () => [];

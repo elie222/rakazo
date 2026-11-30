@@ -178,11 +178,15 @@ export async function connectApp(
     });
     return event;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
+  // The card is saved, so open chats catch up on their next read and its follow-up still runs.
   if (committed)
-    await deps.events.notify(
-      target.threadId,
-      committed.seq,
-      committed.firstResponse ? target.id : undefined,
+    await bestEffort(
+      "app card notify",
+      deps.events.notify(
+        target.threadId,
+        committed.seq,
+        committed.firstResponse ? target.id : undefined,
+      ),
     );
   if (options.onCard)
     await bestEffort(

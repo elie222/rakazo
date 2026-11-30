@@ -100,19 +100,23 @@ async function showReconnectCard(ctx: RunContext, call: ToolCall, app: string) {
     (row) => row.id === selected && row.organizationId,
   );
   const effectId = `${call.effectKey}:reconnect`;
-  // A refused shared account is rechecked in its own provider and organization, and its card,
-  // when one is needed, never holds a routine: only the organization's admins can reconnect it.
+  // The refusal is checked in the provider that made it, so another provider's working sign-in
+  // for the same app cannot hide the expired one.
+  const connectorId = shared?.connectorId ?? call.connectorCall.route?.connectorId;
+  const refusing = providers.filter((provider) => provider.describe().id === connectorId);
+  // A refused shared account is rechecked in its own organization too, and its card, when one
+  // is needed, never holds a routine: only the organization's admins can reconnect it.
   const card = shared
     ? connectApp(
         deps,
-        providers.filter((provider) => provider.describe().id === shared.connectorId),
+        refusing,
         { ...context, organizationId: shared.organizationId, connectedConnections: [shared] },
         run,
         app,
         effectId,
         { acrossRuns: true },
       )
-    : connectApp(deps, providers, context, run, app, effectId, {
+    : connectApp(deps, refusing.length ? refusing : providers, context, run, app, effectId, {
         onCard: holdRoutineOnCard(ctx),
         acrossRuns: true,
       });

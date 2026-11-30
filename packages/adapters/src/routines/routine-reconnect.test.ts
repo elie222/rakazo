@@ -68,7 +68,8 @@ it("tells the owner about a new hold by push and in their linked chat app", asyn
         availableAt: new Date(Date.parse(SINCE) + 60_000),
       }),
     );
-    expect(cancel).toHaveBeenCalledExactlyOnceWith("routine.hold-alert:routine");
+    // Only this hold's backup is cancelled, so a newer hold of the routine keeps its own.
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(`routine.hold-alert:routine:${SINCE}`);
     expect(notifyRun).toHaveBeenCalledExactlyOnceWith(
       deps,
       expect.objectContaining({ userId: "owner", threadId: "chat", routineId: "routine" }),
@@ -79,7 +80,7 @@ it("tells the owner about a new hold by push and in their linked chat app", asyn
         botId: "bot",
         threadId: "chat",
       },
-      { retryOnFailure: true },
+      { retryOnFailure: true, routineSetting: true },
     );
     const [note] = notifyOwner.mock.calls[0] as [
       { botId: string; userId: string; idempotencyKey: string; text: (url?: string) => string },

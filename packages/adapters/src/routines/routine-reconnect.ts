@@ -8,7 +8,7 @@ import {
   withAbort,
 } from "@rakazo/core";
 import { JsonColumnMismatchError, Prisma, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { appSignIn } from "../integrations/connect-app.js";
 import { ownerConnectionContext } from "../integrations/connection-context.js";
@@ -125,12 +125,14 @@ export async function holdRoutineForApp(
     return true;
   });
   if (!held) return;
-  try {
-    await deliverRoutineHoldAlert(deps, alert, { retryOnFailure: true });
-    await deps.jobs.cancel(routineHoldAlertJobKey(routineId));
-  } catch (error) {
-    getLogger().warn("routine.hold_alert_failed", { "routine.id": routineId, error });
-  }
+  // A failed delivery leaves the recorded backup job to try again.
+  await bestEffort(
+    "deliver routine hold alert",
+    (async () => {
+      await deliverRoutineHoldAlert(deps, alert, { retryOnFailure: true });
+      await deps.jobs.cancel(routineHoldAlertJobKey(alert));
+    })(),
+  );
 }
 
 /**
@@ -175,7 +177,7 @@ export async function deliverRoutineHoldAlert(
       botId: routine.botId,
       threadId: alert.threadId,
     },
-    options,
+    { ...options, routineSetting: true },
   );
   await deps.messagingDelivery?.notifyOwner({
     botId: routine.botId,

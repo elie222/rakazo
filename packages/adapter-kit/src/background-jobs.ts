@@ -298,11 +298,11 @@ export function routineRetryJob(runId: string, availableAt: Date): BackgroundJob
   };
 }
 
-export function routineHoldAlertJobKey(routineId: string): string {
-  return `routine.hold-alert:${routineId}`;
+export function routineHoldAlertJobKey(hold: { routineId: string; since: string }): string {
+  return `routine.hold-alert:${hold.routineId}:${hold.since}`;
 }
 
-/** Keyed to the routine, so a later hold replaces the alert an earlier one left behind. */
+/** Keyed to its hold, so settling one hold's alert never cancels a newer hold's. */
 export function routineHoldAlertJob(
   alert: { routineId: string; appName: string; threadId: string; since: string },
   availableAt: Date,
@@ -311,7 +311,7 @@ export function routineHoldAlertJob(
     name: "routine.hold-alert",
     payload: alert,
     availableAt,
-    replaceKey: routineHoldAlertJobKey(alert.routineId),
+    replaceKey: routineHoldAlertJobKey(alert),
   };
 }
 

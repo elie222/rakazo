@@ -290,7 +290,7 @@ describe("background job contracts", () => {
     });
   });
 
-  it("validates and dispatches one routine hold alert, keyed to its routine", async () => {
+  it("validates and dispatches one routine hold alert, keyed to its hold", async () => {
     const target = handlers();
     const alert = {
       routineId: "routine-1",
@@ -305,7 +305,7 @@ describe("background job contracts", () => {
       name: "routine.hold-alert",
       payload: alert,
       availableAt,
-      replaceKey: "routine.hold-alert:routine-1",
+      replaceKey: "routine.hold-alert:routine-1:2026-08-15T12:00:00.000Z",
     });
   });
 
