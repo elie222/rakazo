@@ -15,7 +15,6 @@ import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import type { PluggableList } from "unified";
 import { unified } from "unified";
@@ -60,7 +59,7 @@ import {
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
-import { rehypeDisplayMath, remarkChatMath } from "./markdown-math";
+import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
@@ -757,12 +756,7 @@ export function LinkifiedText({
   );
 }
 
-const remarkPlugins: PluggableList = [
-  remarkGfm,
-  [remarkMath, { singleDollarTextMath: false }],
-  remarkChatMath,
-  remarkBreaks,
-];
+const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
 const blockParser = unified().use(remarkParse).use(remarkPlugins);
 const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath];
 

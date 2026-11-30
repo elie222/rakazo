@@ -10,6 +10,7 @@ import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } f
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { chatMathSyntax } from "./markdown-math";
 
 export type ChatMarkdownProps = {
   children: string;
@@ -56,11 +57,11 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const mentionParser = unified().use(remarkParse).use(remarkGfm);
+const mentionParser = unified().use(remarkParse).use(remarkGfm).use(chatMathSyntax);
 
 type MentionTrees = Map<string, ReturnType<typeof mentionParser.parse> | null>;
 
-function rewriteOutsideCode(
+function rewriteProse(
   text: string,
   rewrite: (part: string) => string,
   trees: MentionTrees,
@@ -77,6 +78,8 @@ function rewriteOutsideCode(
         node.type === "link" ||
         node.type === "code" ||
         node.type === "inlineCode" ||
+        node.type === "math" ||
+        node.type === "inlineMath" ||
         (skipLinks &&
           ["link", "image", "linkReference", "imageReference", "definition"].includes(node.type))
       ) {
@@ -105,7 +108,7 @@ function rewriteOutsideCode(
   }
 }
 const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?rakazo-mention:[^)\n]*\)/gi;
-const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[-*+]\s|\d+[.)]\s)/;
+const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[$]{2,}|[-*+]\s|\d+[.)]\s)/;
 
 function linkFirstName(
   text: string,
@@ -116,7 +119,7 @@ function linkFirstName(
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, "u");
   if (!pattern.test(text)) return undefined;
   let placed = false;
-  const result = rewriteOutsideCode(
+  const result = rewriteProse(
     text,
     (part) => {
       if (placed) return part;
@@ -142,7 +145,7 @@ export function withMentions(
   const trees: MentionTrees = new Map();
   // Only links placed here draw as mentions; ones already in the text keep just their name.
   const result = texts.map((text) =>
-    rewriteOutsideCode(text, (part) => part.replace(MODEL_MENTION_LINK, "$1"), trees),
+    rewriteProse(text, (part) => part.replace(MODEL_MENTION_LINK, "$1"), trees),
   );
   if (result.length === 0) return result;
   for (const mention of mentions) {

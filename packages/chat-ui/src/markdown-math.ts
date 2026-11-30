@@ -1,6 +1,7 @@
 import type { CompileContext, Extension as MarkdownExtension } from "mdast-util-from-markdown";
 import type { Code, Extension, State, Token } from "micromark-util-types";
-import type { Plugin } from "unified";
+import remarkMath from "remark-math";
+import type { PluggableList, Plugin } from "unified";
 import type { HastNode } from "./table-utils";
 
 declare module "micromark-util-types" {
@@ -137,13 +138,18 @@ function writeMath(this: CompileContext, token: Token) {
   this.exit(token);
 }
 
-export const remarkChatMath: Plugin = function () {
+const remarkChatMath: Plugin = function () {
   const data = this.data();
   data.micromarkExtensions ??= [];
   data.fromMarkdownExtensions ??= [];
   data.micromarkExtensions.push(tokenizer);
   data.fromMarkdownExtensions.push(fromMarkdown);
 };
+
+export const chatMathSyntax: PluggableList = [
+  [remarkMath, { singleDollarTextMath: false }],
+  remarkChatMath,
+];
 
 // remark-math handles double-dollar fences, including ones in lists and quotes.
 // A fence ending at EOF can be incomplete, which should stay visible as source.

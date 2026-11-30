@@ -415,6 +415,22 @@ describe("withMentions", () => {
     ]);
   });
 
+  it("keeps math source intact and links a bot name in prose", () => {
+    const equations = String.raw`Use $x$ or \(x\), then compare $$x^2$$.`;
+    const bot = { id: "bot-x", name: "x" };
+    expect(withMentions([`${equations} Ask x.`], [bot])).toEqual([
+      `${equations} Ask [x](rakazo-mention:bot-x).`,
+    ]);
+  });
+
+  it("leaves a display math fence on its own line when adding a mention", () => {
+    const equation = "$$\nx^2\n$$";
+    const bot = { id: "bot-x", name: "x" };
+    expect(withMentions([equation], [bot])).toEqual([
+      `[x](rakazo-mention:bot-x#added)\n\n${equation}`,
+    ]);
+  });
+
   it("keeps an unclosed streaming fence intact and prepends the mention", () => {
     const code = "```md\nPlanner\n\nPlanner is ready.";
     expect(withMentions([code], [planner])).toEqual([`${added}\n\n${code}`]);
