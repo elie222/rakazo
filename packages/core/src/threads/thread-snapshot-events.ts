@@ -158,12 +158,9 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   if (event.type === "run.waiting_input" || event.type === "computer.takeover.requested") {
     const status = event.type === "run.waiting_input" ? "waiting_input" : "waiting_takeover";
     const runId = event.runId;
+    // Both waits name whose answer they wait on; a ticket run has no run.started to say so.
     const userId =
-      event.type === "run.waiting_input" &&
-      typeof payload.userId === "string" &&
-      payload.userId.length > 0
-        ? payload.userId
-        : undefined;
+      typeof payload.userId === "string" && payload.userId.length > 0 ? payload.userId : undefined;
     const knownInRun = Boolean(runId && prev.run?.id === runId);
     const knownInActive = Boolean(
       runId && prev.activeRuns?.some((candidate) => candidate.id === runId),

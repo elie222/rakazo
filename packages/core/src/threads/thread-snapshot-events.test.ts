@@ -928,6 +928,23 @@ describe("thread event reduction", () => {
     ]);
   });
 
+  it("keeps who a peer takeover run waits on from its request", () => {
+    const initial: ThreadSnapshot = { ...snapshot([]), run: null, activeRuns: [] };
+    const waiting = reduceThreadSnapshot(
+      initial,
+      event({
+        type: "computer.takeover.requested",
+        seq: 12,
+        runId: "run-ticket",
+        botId: "bot-peer",
+        payload: { reason: "Sign in", takeoverRequested: true, userId: "user-2" },
+      }),
+    );
+    expect(waiting?.activeRuns).toEqual([
+      expect.objectContaining({ id: "run-ticket", status: "waiting_takeover", userId: "user-2" }),
+    ]);
+  });
+
   it("accepts a newer refresh that queued the run after takeover release", () => {
     const run = threadRun("run-1");
     const waitingLocal: ThreadSnapshot = {
@@ -2299,7 +2316,7 @@ describe("thread event reduction from sparse live events", () => {
     ]);
   });
 
-  it("does not infer an owner from a legacy waiting event or takeover payload", () => {
+  it("does not infer an owner from a legacy waiting event or takeover request", () => {
     const legacy = reduceThreadSnapshot(liveSnapshot(), {
       type: "run.waiting_input",
       runId: "run-1",
@@ -2309,7 +2326,7 @@ describe("thread event reduction from sparse live events", () => {
     const takeover = reduceThreadSnapshot(liveSnapshot(), {
       type: "computer.takeover.requested",
       runId: "run-2",
-      payload: { userId: "owner" },
+      payload: { reason: "Sign in" },
     });
     expect(takeover?.run).toMatchObject({ id: "run-2", status: "waiting_takeover" });
     expect(takeover?.run?.userId).toBeUndefined();
