@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,12 +20,10 @@ const example = fileURLToPath(
   new URL("../../../../examples/credential-provider-gateway/", import.meta.url),
 );
 const dir = mkdtempSync(path.join(tmpdir(), "example-gateway-"));
-const files = [
-  "--logins",
-  path.join(example, "logins.example.json"),
-  "--pairing",
-  path.join(dir, "pairing.json"),
-];
+// A copy, which the gateway reads again on every request.
+const logins = path.join(dir, "logins.json");
+copyFileSync(path.join(example, "logins.example.json"), logins);
+const files = ["--logins", logins, "--pairing", path.join(dir, "pairing.json")];
 const pairing: ProviderPairing = {
   connectionId: "conn_example",
   userId: "user_example",
@@ -91,6 +89,33 @@ describe("example credential provider gateway", () => {
       { id: "practice-2fa", urls: ["https://authenticationtest.com"], code: true },
       { id: "example-mail", urls: ["https://mail.example.test"], code: undefined },
     ]);
+  });
+
+  it("lists only the first logins that fit the answer the client reads", async () => {
+    const ids = Array.from({ length: 500 }, (_, index) => `login-${index}`);
+    writeFileSync(
+      logins,
+      JSON.stringify({
+        logins: ids.map((id) => ({
+          id,
+          title: "t".repeat(200),
+          fields: [{ label: "password", value: "x", hidden: true }],
+        })),
+        allow: ids.map((id) => ({ login: id, sites: [`https://${id}.example.test`], bots: "any" })),
+      }),
+    );
+    try {
+      const opened = await callCredentialProvider(pairing, {
+        method: "GET",
+        path: "/v1/catalog",
+        payload: { kind: "catalog", itemId: "", origin: "" },
+      });
+      const listed = parseProviderCatalog(opened).map((item) => item.id);
+      expect(listed.length).toBeGreaterThan(100);
+      expect(listed).toEqual(ids.slice(0, listed.length));
+    } finally {
+      copyFileSync(path.join(example, "logins.example.json"), logins);
+    }
   });
 
   it("fills an allowed login for its site", async () => {

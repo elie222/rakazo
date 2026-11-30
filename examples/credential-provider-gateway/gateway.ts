@@ -28,6 +28,9 @@ type Answer = { status: number; body: Record<string, unknown>; audit: Record<str
 
 const SKEW_MS = 60_000;
 const BODY_MAX_BYTES = 16 * 1024;
+/** The most of an answer the client reads. */
+const ANSWER_MAX_BYTES = 64 * 1024;
+const CATALOG_MAX_ITEMS = 500;
 const FILLS_PER_MINUTE = 30;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -143,6 +146,21 @@ function catalog(file: LoginsFile) {
   });
 }
 
+/** The first items whose sealed catalog still fits an answer with this much else in it. */
+function fitting<T>(items: T[], envelopeBytes: number): T[] {
+  // The payload is base64url(12-byte IV ‖ ciphertext ‖ 16-byte tag) of {"items":[...]}.
+  const payloadBytes = (plaintext: number) => Math.ceil(((plaintext + 28) * 4) / 3);
+  let plaintext = JSON.stringify({ items: [] }).length;
+  let count = 0;
+  for (const item of items.slice(0, CATALOG_MAX_ITEMS)) {
+    const next = plaintext + Buffer.byteLength(JSON.stringify(item)) + (count ? 1 : 0);
+    if (envelopeBytes + payloadBytes(next) > ANSWER_MAX_BYTES) break;
+    plaintext = next;
+    count += 1;
+  }
+  return items.slice(0, count);
+}
+
 // Requests.
 
 const seenNonces = new Map<string, number>();
@@ -228,14 +246,16 @@ function answer(
   const route = `${method} ${pathname}`;
   if (route === "GET /v1/health") return ok();
   if (route === "GET /v1/catalog") {
-    const items = catalog(readLogins()).slice(0, 500);
+    const all = catalog(readLogins());
+    const items = fitting(all, JSON.stringify(ok("").body).length + '"payload":"",'.length);
     const sealed = seal(
       auth.key,
       ["catalog", pairing.connectionId, "", "", auth.nonce],
       nonce,
       JSON.stringify({ items }),
     );
-    return ok(sealed, { items: items.length });
+    const omitted = all.length - items.length;
+    return ok(sealed, { items: items.length, ...(omitted && { omitted }) });
   }
   if (route !== "POST /v1/fill" && route !== "POST /v1/code") return fail(404);
   const kind = pathname === "/v1/fill" ? "fill" : "code";
