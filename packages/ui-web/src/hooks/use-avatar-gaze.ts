@@ -219,6 +219,22 @@ function onPointerMove(event: PointerEvent) {
 }
 
 /**
+ * An embedded page takes the pointer's moves from this document without leaving its root
+ * element, so no `pointerleave` fires: entering a frame is the pointer leaving this page.
+ */
+function onPointerOver(event: PointerEvent) {
+  const target = event.target;
+  if (
+    pointer &&
+    (target instanceof HTMLIFrameElement ||
+      target instanceof HTMLObjectElement ||
+      target instanceof HTMLEmbedElement)
+  ) {
+    faceFront();
+  }
+}
+
+/**
  * The page's listeners live while any avatar is mounted, not only while one turns: an avatar
  * that stops working must find the pointer where it rests, and a lone one has no neighbour to
  * remember it. They are one counted set for the whole page, like the visibility hook beside
@@ -228,12 +244,14 @@ function onPointerMove(event: PointerEvent) {
 function track() {
   if (mounted++ === 0) {
     document.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.addEventListener("pointerover", onPointerOver, { passive: true });
     document.documentElement.addEventListener("pointerleave", faceFront);
     document.addEventListener("pointercancel", faceFront);
   }
   return () => {
     if (--mounted > 0) return;
     document.removeEventListener("pointermove", onPointerMove);
+    document.removeEventListener("pointerover", onPointerOver);
     document.documentElement.removeEventListener("pointerleave", faceFront);
     document.removeEventListener("pointercancel", faceFront);
     release();

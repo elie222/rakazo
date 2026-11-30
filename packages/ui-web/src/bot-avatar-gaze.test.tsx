@@ -100,6 +100,28 @@ it("faces front again when the pointer leaves the window", () => {
   expect(turned(svg!)).toBe(false);
 });
 
+it.each(["iframe", "object", "embed"])(
+  "faces front when the pointer enters an embedded %s, and follows again on its return",
+  (tag) => {
+    // An embedded page takes the pointer without leaving the root element: no pointerleave.
+    const [svg] = render(eachSet[0]);
+    const frame = container.appendChild(document.createElement(tag));
+    movePointer(120, 18);
+    expect(turned(svg!)).toBe(true);
+    frame.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    expect(turned(svg!)).toBe(false);
+    movePointer(120, 18);
+    expect(turned(svg!)).toBe(true);
+  },
+);
+
+it("keeps facing the pointer when it moves over an ordinary element", () => {
+  const [svg] = render(eachSet[0]);
+  movePointer(120, 18);
+  container.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+  expect(turned(svg!)).toBe(true);
+});
+
 it("stays still under reduced motion", () => {
   media["(prefers-reduced-motion: reduce)"] = true;
   const avatars = render(everySet);
