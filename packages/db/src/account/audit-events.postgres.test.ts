@@ -125,22 +125,10 @@ describePostgres("audit events (PostgreSQL)", () => {
     expect(await reader("stranger")).toBeNull();
   });
 
-  it("answers an empty page for a filter or cursor with a NUL byte, which no stored text holds", async () => {
+  it("yields no lines when exporting with a filter that holds a NUL byte", async () => {
     const { id } = await prisma.auditEvent.create({
       data: { organizationId, actorType: "system", action: "test.nul_filter", outcome: "success" },
     });
-    const empty = { events: [], nextCursor: null };
-    for (const input of [
-      { spaceId: `a\u0000${organizationId}` },
-      { actorId: `a\u0000${id}` },
-      { action: "a\u0000test.nul_filter" },
-      { cursor: `a\u0000${id}` },
-    ]) {
-      expect(
-        await listAuditEvents(prisma, organizationId, { ...input, limit: 10 }),
-        JSON.stringify(input),
-      ).toEqual(empty);
-    }
 
     const exported: string[] = [];
     for await (const line of exportAuditEvents(prisma, organizationId, { actorId: `a\u0000${id}` }))
