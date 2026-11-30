@@ -245,7 +245,7 @@ export const PinnedTiles = memo(function PinnedTiles({
   /** The sections of the chat's space, which its menu can move it between. */
   sectionsOf: (spaceId: string | undefined) => readonly MobileBotSection[];
 } & Omit<RowMenuProps, "sections">) {
-  const { i18n } = useLingui();
+  const { i18n, t } = useLingui();
   const styles = useThemedStyles(createInboxStyles);
   const selectedId = useContext(SelectedChatContext);
   // Three tiles share the row and each avatar fills its tile, up to a cap for wide panes.
@@ -302,7 +302,7 @@ export const PinnedTiles = memo(function PinnedTiles({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={name}
+              accessibilityLabel={target.chat.unread ? [name, t`unread`].join(", ") : name}
               accessibilityState={{ selected: selectedId === id }}
               accessibilityActions={actions.map((action) => ({
                 name: action,
@@ -334,7 +334,7 @@ export const PinnedTiles = memo(function PinnedTiles({
               ) : (
                 <GroupAvatar members={chat.group.members} size={avatarSize} />
               )}
-              <PinnedName chat={chat} name={name} />
+              <PinnedName name={name} unread={target.chat.unread} />
             </Pressable>
           </ChatTileMenu>
         );
@@ -342,13 +342,15 @@ export const PinnedTiles = memo(function PinnedTiles({
     </View>
   );
 });
-function PinnedName({ chat, name }: { chat: PinnedChat; name: string }) {
+function PinnedName({ name, unread }: { name: string; unread?: boolean }) {
   const styles = useThemedStyles(createInboxStyles);
-  const marked = chat.kind === "bot" ? chat.bot.unread : chat.group.unread;
   return (
-    <Text style={[styles.pinnedName, marked && styles.pinnedUnread]} numberOfLines={1}>
-      {name}
-    </Text>
+    <View style={styles.pinnedNameRow}>
+      {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
+      <Text style={[styles.pinnedName, unread && styles.pinnedUnread]} numberOfLines={1}>
+        {name}
+      </Text>
+    </View>
   );
 }
 
