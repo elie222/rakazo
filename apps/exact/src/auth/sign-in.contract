@@ -33,10 +33,10 @@ component SignIn
     column navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0 background-color="background"
       testId="sign-in"
       scroll width="100%" flex=1 min-height=0
-        // The card sits in the middle of a window and clear of its controls at any height.
-        column min-height="100%" box-sizing="border-box" align-items="center" justify-content="center"
-          padding="max(var(--exact-safe-area-inset-top), 44px) 16px 32px"
-          column width="100%" max-width="34rem" box-sizing="border-box" padding="32px 28px 28px" border-radius="radius.sheet"
+        // The card keeps its top edge when the form changes, clear of the window's controls.
+        column width="100%" box-sizing="border-box" align-items="center"
+          padding="max(var(--exact-safe-area-inset-top), 72px) 16px 32px"
+          column width="34rem" max-width="100%" box-sizing="border-box" padding="32px 28px 28px" border-radius="radius.sheet"
             background-color="card" border="1px solid border" testId="sign-in-card"
             image "assets/logo.png" alt="" width=72 height=72 border-radius=18 align-self="center"
             text title role="heading" aria-level=1 font="-exact-title1" text-align="center"

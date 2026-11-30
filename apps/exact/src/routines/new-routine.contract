@@ -2,6 +2,7 @@ use Reply from "../shapes.contract"
 use RoutineTimezone, RoutineScheduleOptions, RoutineScheduleDraft, RoutineInterval from "./shapes.contract"
 use FieldLabel, TextField from "../ui/fields.contract"
 use PrimaryButton, SmallButton from "../ui/buttons.contract"
+use Switch from "../ui/switch.contract"
 
 component NewRoutine
   props
@@ -130,7 +131,7 @@ component RoutineForm
       scroll id="routine-form" flex=1 min-height=0
         column padding="8px 16px 20px" gap=20
           row align-items="center" gap=10
-            input type="checkbox" role="switch" checked=active change=toggleActive disabled=busy aria-label="Active" testId="routine-active"
+            Switch(checked=active, label="Active", enabled=(not busy), toggle=toggleActive(not active), testId="routine-active")
             text "Active"
           column
             FieldLabel(label="Name")
