@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type * as CoreModule from "@rakazo/core";
-import { hasTakeoverWithoutKnownOwner, reduceThreadSnapshot } from "@rakazo/core";
+import { reduceThreadSnapshot } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -13,14 +13,27 @@ import { hapticSuccess } from "../native/haptics";
 import { noteRunCompleted } from "../platform/store-review";
 import type { ThreadJumpAnchor } from "./thread-jump";
 import { useThreadLiveSubscription } from "./thread-live";
+import { isTakeoverOwnerUnknown } from "./thread-sync";
 import type { PinnedThreadWindow } from "./thread-window";
 
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
+  selectedSpaceId: () => "space-1",
 }));
 vi.mock("../api/api-live", () => ({
   subscribeThread: vi.fn(),
 }));
+vi.mock("../api/verified-scope", () => ({ isVerifiedScopeCurrent: () => true }));
+vi.mock("../inbox/saved-chats", () => ({
+  currentSavedChatsScope: () => undefined,
+  liveSavedChatsScope: async () => ({ sessionGeneration: 1, selectionId: "space-1" }),
+  readSavedThread: () => undefined,
+  savedChatsScope: async () => undefined,
+  savedChatTarget: () => "target",
+  writeSavedThread: vi.fn(),
+}));
+vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
+vi.mock("expo-router", () => ({ useFocusEffect: () => {} }));
 vi.mock("@rakazo/core", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
   reduceThreadSnapshot: vi.fn(),
@@ -46,9 +59,7 @@ const ref = <T>(current: T) => ({ current });
 function trackedTakeovers(snapRef: { current: MobileSnapshot | null }, botId?: string) {
   const ownerReadsOwed = ref(new Set<string>());
   const takeoverOwnerUnknown = () =>
-    ownerReadsOwed.current.size > 0 &&
-    snapRef.current?.botId === botId &&
-    hasTakeoverWithoutKnownOwner(snapRef.current, ownerReadsOwed.current);
+    isTakeoverOwnerUnknown(snapRef.current, { botId }, ownerReadsOwed.current);
   return { ownerReadsOwed, takeoverOwnerUnknown };
 }
 

@@ -8,6 +8,7 @@ import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
 import type { MobileSnapshot } from "../api/mobile-types";
 import type { ThreadListScroll } from "./scroll/thread-list-scroll";
+import { ThreadScrollBehavior } from "./scroll/thread-scroll";
 import type { ThreadHistory } from "./thread-history";
 import { ThreadJumpAnchor } from "./thread-jump";
 import { useThreadSync } from "./thread-sync";
@@ -31,7 +32,12 @@ vi.mock("../inbox/saved-chats", () => ({
   writeSavedThread: vi.fn(),
 }));
 vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
-vi.mock("expo-router", () => ({ useFocusEffect: () => {} }));
+const focusEffects = vi.hoisted(() => ({ current: [] as Array<() => () => void> }));
+vi.mock("expo-router", () => ({
+  useFocusEffect: (effect: () => () => void) => {
+    focusEffects.current.push(effect);
+  },
+}));
 vi.mock("../native/haptics", () => ({ getHapticsEnabled: () => false, hapticSuccess: vi.fn() }));
 vi.mock("../platform/store-review", () => ({ noteRunCompleted: vi.fn() }));
 
@@ -69,7 +75,7 @@ function fakeHistory(snapRef: { current: MobileSnapshot | null }): ThreadHistory
 }
 
 const scroll = {
-  behavior: ref(null),
+  behavior: ref(new ThreadScrollBehavior()),
   setState: () => {},
 } as unknown as ThreadListScroll;
 
@@ -77,6 +83,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 });
 afterEach(() => {
+  focusEffects.current.length = 0;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -178,6 +185,180 @@ describe("thread sync refresh outcomes", () => {
       expect(snapRef.current?.activeRuns?.[0]?.userId).toBe("user-2");
     } finally {
       act(() => root.unmount());
+    }
+  });
+});
+
+/**
+ * Mounts the hook with a search jump already landed on its page. The server answers
+ * reads with `current` until a test replaces it, so the jump's own reads stay
+ * ownerless until the boundary under test asks again.
+ */
+async function mountedThread({ messageId }: { messageId?: string } = {}) {
+  let server: MobileSnapshot = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    cursor: 10,
+    olderCursor: null,
+    messages: [],
+    run: null,
+    activeRuns: [],
+  } as MobileSnapshot;
+  const named: MobileSnapshot = {
+    ...server,
+    cursor: 12,
+    run: { id: "run-1", status: "waiting_takeover", userId: "user-2" },
+    activeRuns: [{ id: "run-1", status: "waiting_takeover", userId: "user-2" }],
+  } as MobileSnapshot;
+  const jumpPage = {
+    threadId: "thread-1",
+    olderCursor: 1,
+    messages: [{ id: "message-1", seq: 5, role: "user", blocks: [{ kind: "text", text: "hi" }] }],
+  };
+  const getCalls = () =>
+    vi.mocked(rpc).mock.calls.filter(([procedure]) => procedure === "threads/get").length;
+  vi.mocked(rpc).mockImplementation(
+    async (procedure) => (procedure === "threads/messages" ? jumpPage : server) as never,
+  );
+  let deliver: LiveEventHandler = () => {};
+  vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
+    deliver = onEvent;
+    await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+  });
+  const snapRef = ref<MobileSnapshot | null>(null);
+  const history = fakeHistory(snapRef);
+  let showLatestFn: () => void = () => {};
+  const root = createRoot(document.createElement("div"));
+  // Stable identities, like the screen's memoized callbacks: an unstable one would
+  // re-run the subscription effect on every render and add its own resume read.
+  const setExpandedPeerMarkers = () => {};
+  const setError = () => {};
+  const onRefreshed = () => {};
+  const refreshMentionBots = async () => {};
+  const markReadIfVisible = () => {};
+  function Probe({ messageId }: { messageId?: string }) {
+    const synced = useThreadSync({
+      history,
+      scroll,
+      botId: "bot-1",
+      readOnly: false,
+      foreground: true,
+      focused: true,
+      sessionEpoch: 1,
+      userId: "user-1",
+      messageId,
+      activeBotId: ref<string | undefined>("bot-1"),
+      activeGroupId: ref<string | undefined>(undefined),
+      readVisibleTarget: ref<string | null>(null),
+      setExpandedPeerMarkers,
+      setError,
+      onRefreshed,
+      refreshMentionBots,
+      markReadIfVisible,
+    });
+    showLatestFn = synced.showLatest;
+    return null;
+  }
+  await act(async () => root.render(createElement(Probe, { messageId })));
+  const takeover = () =>
+    act(async () => {
+      deliver({ type: "computer.takeover.requested", seq: 11, runId: "run-1", payload: {} });
+    });
+  return {
+    history,
+    snapRef,
+    getCalls,
+    named,
+    takeover,
+    server: (next: MobileSnapshot) => {
+      server = next;
+    },
+    showLatest: () => act(async () => showLatestFn()),
+    leaveJump: () => act(async () => root.render(createElement(Probe, {}))),
+    flush: () => act(async () => {}),
+    unmount: () => act(() => root.unmount()),
+  };
+}
+
+describe("thread sync jump boundaries", () => {
+  it("re-asks an owed takeover owner read when the pinned page rejoins the live thread", async () => {
+    const thread = await mountedThread({ messageId: "message-1" });
+    try {
+      expect(thread.history.jumpScrollTarget.current).toBe("message-1");
+      expect(thread.history.expandedHistoryThread.current).toBe("thread-1");
+      expect(thread.getCalls()).toBe(2);
+      // A legacy request lands while the jump is on screen. The jump's guard skips
+      // the re-read and the coalescer does not hold the request for later, so the
+      // owner stays unknown until the chat rejoins the live thread.
+      await thread.takeover();
+      await thread.flush();
+      expect(thread.getCalls()).toBe(2);
+      expect(thread.snapRef.current?.run?.userId).toBeUndefined();
+      thread.server(thread.named);
+      await thread.showLatest();
+      expect(thread.getCalls()).toBe(3);
+      expect(thread.snapRef.current?.run?.userId).toBe("user-2");
+      expect(thread.history.jumpScrollTarget.current).toBeNull();
+      // The fresh snapshot settled the read: rejoining again asks for nothing.
+      await thread.showLatest();
+      expect(thread.getCalls()).toBe(3);
+    } finally {
+      await thread.unmount();
+    }
+  });
+
+  it("re-asks an owed takeover owner read when a search jump ends", async () => {
+    const thread = await mountedThread({ messageId: "message-1" });
+    try {
+      await thread.takeover();
+      await thread.flush();
+      expect(thread.getCalls()).toBe(2);
+      expect(thread.snapRef.current?.run?.userId).toBeUndefined();
+      thread.server(thread.named);
+      await thread.leaveJump();
+      expect(thread.getCalls()).toBe(3);
+      expect(thread.snapRef.current?.run?.userId).toBe("user-2");
+      expect(thread.history.jumpScrollTarget.current).toBeNull();
+      expect(thread.history.pinnedAroundRef.current).toBeNull();
+      expect(thread.history.expandedHistoryThread.current).toBeNull();
+    } finally {
+      await thread.unmount();
+    }
+  });
+
+  it("keeps the safety net off while earlier history is open, even for an owed takeover read", async () => {
+    vi.useFakeTimers();
+    const thread = await mountedThread();
+    try {
+      expect(thread.getCalls()).toBe(1);
+      // The member opens earlier history, then a legacy request lands. The live
+      // path re-reads with history open; every answer lands behind the event, so
+      // the bounded stale rechecks stop while the owner read stays owed.
+      thread.history.expandedHistoryThread.current = "thread-1";
+      await thread.takeover();
+      await thread.flush();
+      await thread.flush();
+      expect(thread.getCalls()).toBe(4);
+      // The safety net's one tick must skip while history stays open: no timed
+      // polling takes over where the event-driven path left off.
+      let cancel: (() => void) | undefined;
+      await act(async () => {
+        const effect = focusEffects.current.at(-1);
+        cancel = effect?.();
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(thread.getCalls()).toBe(4);
+      // With the live thread back on screen the same tick reads again.
+      thread.history.expandedHistoryThread.current = null;
+      await act(async () => {
+        cancel?.();
+        const effect = focusEffects.current.at(-1);
+        if (effect) effect();
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(thread.getCalls()).toBe(5);
+    } finally {
+      await thread.unmount();
     }
   });
 });

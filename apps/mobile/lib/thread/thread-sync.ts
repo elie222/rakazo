@@ -4,10 +4,12 @@ import {
   isRetryableError,
   reconcileRefreshedThread,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { rpc, selectedSpaceId } from "../api/api";
+import type { MobileSnapshot } from "../api/mobile-types";
 import { mobileThreadRefreshResult } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
@@ -28,6 +30,23 @@ import type { ThreadHistory } from "./thread-history";
 import { useThreadLiveSubscription } from "./thread-live";
 import type { ThreadJump } from "./thread-window";
 import { applyThreadMessageJump, showLatestThread } from "./thread-window";
+
+/**
+ * Whether the chat on screen still waits on a takeover whose owner read is owed: the snapshot
+ * belongs to this chat, and a waiting run has no named owner among the runs still owed the read.
+ */
+export function isTakeoverOwnerUnknown(
+  snap: MobileSnapshot | null,
+  target: { botId?: string; groupId?: string },
+  ownerReadsOwed: ReadonlySet<string>,
+): boolean {
+  return Boolean(
+    snap &&
+      (target.groupId ? snap.groupId === target.groupId : snap.botId === target.botId) &&
+      ownerReadsOwed.size > 0 &&
+      hasTakeoverWithoutKnownOwner(snap, ownerReadsOwed),
+  );
+}
 
 /**
  * Keeps the chat's snapshot current: the saved copy until live data arrives, refreshes, the live
@@ -103,19 +122,12 @@ export function useThreadSync({
   // Runs of this chat whose takeover request named no owner and whose snapshot read has
   // not answered yet. A committed read clears the set: the server's word stands whether
   // it named the owner or not, so an older server that leaves the field out stops the
-  // asking here instead of keeping the safety net refreshing while history is open.
+  // asking here instead of re-reading while earlier history stays open.
   const ownerReadsOwed = useRef(new Set<string>());
   // A waiting takeover still owes its owner read, and the chat on screen is this one,
-  // so re-reads and the safety net run even with earlier history open.
-  const takeoverOwnerUnknown = () => {
-    const snap = snapRef.current;
-    return Boolean(
-      snap &&
-        (groupId ? snap.groupId === groupId : snap.botId === botId) &&
-        ownerReadsOwed.current.size > 0 &&
-        hasTakeoverWithoutKnownOwner(snap, ownerReadsOwed.current),
-    );
-  };
+  // so live re-reads run even with earlier history open.
+  const takeoverOwnerUnknown = () =>
+    isTakeoverOwnerUnknown(snapRef.current, { botId, groupId }, ownerReadsOwed.current);
 
   // An owed owner read belongs to the chat that asked for it; declared before the
   // subscription effect so a switched-away chat's runs never carry over.
@@ -236,6 +248,10 @@ export function useThreadSync({
 
   function showLatest() {
     showLatestThread(threadJump);
+    // The jump's guard skipped snapshot refreshes while it was active and the
+    // coalescer does not hold the request, so re-ask an owed owner read here:
+    // no later trigger may come if the stream stays quiet.
+    if (takeoverOwnerUnknown()) void bestEffort("refresh thread snapshot", refresh());
   }
 
   const { liveSubscribed, onRefreshOutcome } = useThreadLiveSubscription({
@@ -321,13 +337,7 @@ export function useThreadSync({
         ticking = true;
         let failure: unknown;
         try {
-          // A takeover re-read still owed for a run whose owner is unknown merges
-          // the loaded history back in, like the live path. Once a fresh snapshot
-          // has answered it, the safety net stops asking while history stays open.
-          if (
-            !jumpScrollTarget.current &&
-            (!expandedHistoryThread.current || takeoverOwnerUnknown())
-          ) {
+          if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
             await refresh().catch((error: unknown) => {
               failure = error;
             });
@@ -357,6 +367,9 @@ export function useThreadSync({
         expandedHistoryThread.current = null;
         commitSnap(snapRef.current);
       }
+      // Leaving the search hit ends the same jump guard as rejoining the live
+      // thread, so an owed owner read it skipped is re-asked here too.
+      if (takeoverOwnerUnknown()) void bestEffort("refresh thread snapshot", refresh());
       return;
     }
     jumpAnchor.current.begin(messageId);
