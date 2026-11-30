@@ -7,6 +7,7 @@ import { memberHasModelAccess } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
+import { withoutDeclinedModels } from "../../models/model-ai-recipient.js";
 import type { DeploymentModelDefaults } from "../../models/model-roles.js";
 import {
   effectiveModelRole,
@@ -38,7 +39,7 @@ export function runModelBackups(
       scripted || organizationPrimary
         ? Promise.resolve([])
         : effectiveModelRole(deps.prisma, run, "main", defaults).then(
-            (role) => role.backups,
+            (role) => withoutDeclinedModels(deps, run, role.backups),
             (error: unknown) => {
               getLogger().warn("Backup models could not be loaded", { runId: run.id, error });
               return [];
