@@ -572,7 +572,8 @@ export async function resolveRunCapabilities(
     // Connected or not: a call can wait for a computer that is only offline (see goneUserComputerTools).
     // A list that cannot be read says no computer is gone, so an approved call waits for the computer.
     // The offer otherwise follows the list alone. This connected check is only that failure's
-    // fallback, so a computer that answers still runs the call the owner already approved.
+    // fallback, so a computer that answers still runs the call the owner already approved. A paused
+    // call still checks its own target before that replay (see offlineUserComputerCalls).
     if (parts.records.ownerComputerRoutine) {
       userComputerPaired = computers
         ? pairedUserComputers(computers)

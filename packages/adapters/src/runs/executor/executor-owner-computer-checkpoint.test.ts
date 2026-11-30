@@ -140,6 +140,7 @@ function meets(value: unknown, condition: unknown): boolean {
 
 const prompt = "Check the backups";
 const mac: UserDevice = { deviceId: "mac", name: "Laptop", platform: "darwin" };
+const otherMac: UserDevice = { deviceId: "desk", name: "Desk", platform: "darwin" };
 const linux: UserDevice = { deviceId: "pi", name: "Pi", platform: "linux" };
 const action = { app: "Finder", actions: [{ kind: "click", element: 1 }] };
 
@@ -187,7 +188,13 @@ function fixture({
   };
   const deviceRequests: HostComputerRequest[] = [];
   const gateway = {
-    connected: vi.fn(async () => world.online),
+    // The computer the call names, or the one connected now when the call names none. An id that
+    // is not that computer is offline, as a lookup of a disconnected paired computer is.
+    connected: vi.fn(async (_userId: string, deviceId?: string) =>
+      !world.online || (deviceId !== undefined && deviceId !== world.online.deviceId)
+        ? null
+        : world.online,
+    ),
     list: async () => {
       if (world.listUnavailable) throw new Error("The database does not answer.");
       return world.paired.map((computer) => ({
@@ -642,6 +649,32 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
     expect(f.deviceRequests).toEqual([]);
   });
 
+  it("answers a denied screen action with that denial when the Mac is offline and a Linux computer is connected", async () => {
+    const f = fixture();
+    const effect = await askForScreenAction(f);
+    effect.status = "denied";
+    // The Mac that could run the action is offline. A paired Linux computer stays connected.
+    f.world.online = linux;
+    const resumed = script([[leave]]);
+    await f.run();
+    expect(resumed).toHaveLength(2);
+    expect(computerTools(offered(resumed[0]!))).toEqual([
+      "use_tool",
+      "user_computer_list",
+      "user_computer_shell",
+    ]);
+    expect(results(resumed[0]!)).toEqual([
+      ["enter", "Click in Finder"],
+      ["act", expect.stringContaining(DENIED_ACTION_ERROR)],
+    ]);
+    expect(f.turns.at(-1)!.replayTools ?? []).toEqual([]);
+    expect(f.effects.map((entry) => [entry.kind, entry.status])).toEqual([
+      ["user_computer_act", "denied"],
+    ]);
+    expect(f.finalizeRun).toHaveBeenLastCalledWith(completed);
+    expect(f.deviceRequests).toEqual([]);
+  });
+
   it("restarts to the approved prompt alone once the computer is turned off, ending a screen action the owner denied", async () => {
     const f = fixture();
     const effect = await askForScreenAction(f);
@@ -911,6 +944,79 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
 
     // The Mac is back. The action the owner approved runs once, though the list still cannot be read.
     f.world.online = mac;
+    script([[]]);
+    await f.run();
+    expect(f.deviceRequests).toEqual([
+      {
+        method: "screenAct",
+        app: "Finder",
+        actions: action.actions,
+        botId: "bot-1",
+        runId: f.turns[0]!.runId,
+      },
+    ]);
+    expect(effect.status).toBe("completed");
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.finalizeRun).toHaveBeenLastCalledWith(completed);
+  });
+
+  it("keeps an approved screen action for an offline Mac while another Mac is online and the computers cannot be listed", async () => {
+    // The owner chose no model for computer use, so their main model works the screen itself.
+    const f = fixture({ computerModel: false });
+    const named: ToolCall = {
+      ...act,
+      arguments: { name: "user_computer_act", arguments: { ...action, computerId: mac.deviceId } },
+    };
+    script([[named]]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    const effect = f.effects.find((entry) => entry.kind === "user_computer_act")!;
+    effect.status = "approved";
+
+    // The named Mac is offline. Another Mac is online, and the list of computers cannot be read.
+    f.world.paired = [mac, otherMac];
+    f.world.online = otherMac;
+    f.world.listUnavailable = true;
+    script([[]]);
+    await expect(f.run()).rejects.toMatchObject({
+      cause: { name: "PausedTurnToolsUnavailableError" },
+    });
+    expect(fake.stream).toHaveBeenCalledTimes(1);
+    expect(effect.status).toBe("approved");
+    expect(effect.result).toBeUndefined();
+    expect(f.deviceRequests).toEqual([]);
+
+    // The named Mac is back. The action the owner approved runs once, though the list still cannot
+    // be read.
+    f.world.online = mac;
+    script([[]]);
+    await f.run();
+    expect(f.deviceRequests).toEqual([
+      {
+        method: "screenAct",
+        app: "Finder",
+        actions: action.actions,
+        botId: "bot-1",
+        runId: f.turns[0]!.runId,
+      },
+    ]);
+    expect(effect.status).toBe("completed");
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.finalizeRun).toHaveBeenLastCalledWith(completed);
+  });
+
+  it("runs an approved screen action that names no computer when the list cannot be read and the default Mac is online", async () => {
+    const f = fixture({ computerModel: false });
+    script([[act]]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    const effect = f.effects.find((entry) => entry.kind === "user_computer_act")!;
+    effect.status = "approved";
+
+    // No computerId: the call uses whichever computer is connected. That Mac is online.
+    f.world.paired = [mac, otherMac];
+    f.world.online = mac;
+    f.world.listUnavailable = true;
     script([[]]);
     await f.run();
     expect(f.deviceRequests).toEqual([

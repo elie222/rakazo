@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
 import type { ApprovalMode } from "@rakazo/core";
-import { redactSecrets } from "@rakazo/core";
+import { redactSecrets, repeatsDeniedAction } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -269,8 +269,51 @@ function requestedComputer(args: Record<string, unknown>): { computerId?: string
 }
 
 /**
+ * Whether the owner already denied this tool in the run. The gate answers with that denial before
+ * it says the computer that is connected now cannot run the call.
+ */
+export async function savedUserComputerDenial(ctx: RunContext, kind: string): Promise<boolean> {
+  const denied = await ctx.deps.prisma.externalEffect.findMany({
+    where: { runId: ctx.runId, status: "denied", kind },
+    select: { request: true, result: true },
+  });
+  // A stored refusal carries a result, so only a real denial matches. The same check the gate uses
+  // once it has recorded the call.
+  return repeatsDeniedAction({
+    toolName: kind,
+    args: {},
+    denied: denied.flatMap((effect) => (effect.result == null ? [effect.request] : [])),
+  });
+}
+
+/**
+ * Calls that wait when the paired computers cannot be listed. A call resumes only when its target
+ * is verified online: the computer it names, or the default one when it names none. One that
+ * cannot be checked stays waiting, so an approval for it is not spent on an error.
+ */
+async function callsWaitingOnUnverifiedComputer(
+  devices: UserDeviceGateway,
+  owner: string,
+  calls: readonly { id: string; name: string; arguments: Record<string, unknown> }[],
+): Promise<Set<string>> {
+  const waiting = new Set<string>();
+  for (const call of calls) {
+    if (!USER_COMPUTER_TOOLS.has(call.name)) continue;
+    const target = requestedComputer(call.arguments);
+    if (target.error) continue;
+    const online = await bestEffort(
+      "check the paused call's computer",
+      devices.connected(owner, target.computerId),
+    );
+    if (!online) waiting.add(call.id);
+  }
+  return waiting;
+}
+
+/**
  * A paused turn's calls whose paired computer is offline now, so restoring it waits as it would
- * for a tool not offered. An id that is not paired, or a failed lookup, is left to the call.
+ * for a tool not offered. An id that is not paired is left to the call. A list that cannot be
+ * read waits unless the call's own target is verified online.
  */
 export async function offlineUserComputerCalls(
   devices: UserDeviceGateway,
@@ -292,7 +335,8 @@ export async function offlineUserComputerCalls(
   );
   if (!unwrapped.some((call) => USER_COMPUTER_TOOLS.has(call.name))) return offline;
   const computers = await bestEffort("list the paused call's computers", devices.list(owner));
-  if (!computers?.length) return offline;
+  if (!computers) return callsWaitingOnUnverifiedComputer(devices, owner, unwrapped);
+  if (!computers.length) return offline;
   for (const call of unwrapped) {
     if (!USER_COMPUTER_TOOLS.has(call.name)) continue;
     const target = requestedComputer(call.arguments);

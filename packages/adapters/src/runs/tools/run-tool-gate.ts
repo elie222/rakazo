@@ -82,6 +82,7 @@ import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-sele
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
+  savedUserComputerDenial,
   USER_COMPUTER_TOOLS,
   userComputerCallRefusal,
   userComputerGate,
@@ -418,12 +419,14 @@ export async function gateToolCall(
     };
   }
   // Refused before its card and before any effect, which a later call would count as approval.
-  // A resumed approval skips this; the call checks again when it runs.
+  // A resumed approval skips this; the call checks again when it runs. A saved denial is answered
+  // first, including one this call repeats, so a computer that cannot run it does not hide that.
   if (
     plan === "ask" &&
     USER_COMPUTER_TOOLS.has(name) &&
     nextApprovedTool !== name &&
-    !approvedEffectKey
+    !approvedEffectKey &&
+    !(await savedUserComputerDenial(ctx, replayEffectToolName))
   ) {
     const mismatch = await userComputerCallRefusal(ctx, name, args);
     if (mismatch) {
