@@ -1,9 +1,9 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { RefObject } from "react";
-import { createContext, useMemo, useRef, useState } from "react";
+import { createContext, useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
 
-type MeasurableView = Pick<ViewInstance, "measureInWindow">;
+type Bounds = Pick<ReturnType<ViewInstance["getBoundingClientRect"]>, "top" | "bottom" | "height">;
+type MeasurableView = { getBoundingClientRect(): Bounds };
 const VIEWPORT_QUIET_MS = 80;
 
 export const ThreadMediaViewportContext = createContext<ReturnType<
@@ -11,32 +11,35 @@ export const ThreadMediaViewportContext = createContext<ReturnType<
 > | null>(null);
 
 /** Observe media in window coordinates so pinned and inverted chat lists share the same bounds. */
-export function threadMediaViewport(viewport: () => MeasurableView | null, schedule: () => void) {
+export function threadMediaViewport(viewport: () => MeasurableView | null) {
   const pending = new Set<(top: number, bottom: number) => void>();
-  let measuring = false;
+  let schedule: (() => void) | undefined;
   function refresh() {
-    const view = viewport();
-    if (!view || measuring || pending.size === 0) return;
-    measuring = true;
-    view.measureInWindow((_x, top, _width, height) => {
-      measuring = false;
-      if (height > 0) {
-        for (const check of pending) check(top, top + height);
-      }
-    });
+    if (pending.size === 0) return;
+    const bounds = viewport()?.getBoundingClientRect();
+    if (!bounds || bounds.height <= 0) return;
+    for (const check of pending) check(bounds.top, bounds.bottom);
   }
 
   function requestRefresh() {
-    if (pending.size > 0) schedule();
+    if (pending.size > 0) schedule?.();
+  }
+
+  function scheduleWith(callback: () => void) {
+    schedule = callback;
+    requestRefresh();
+    return () => {
+      schedule = undefined;
+    };
   }
 
   function observe(element: MeasurableView, onVisible: () => void) {
     function check(top: number, bottom: number) {
-      element.measureInWindow((_x, y, _width, height) => {
-        if (height > 0 && y < bottom && y + height > top && pending.delete(check)) {
-          onVisible();
-        }
-      });
+      const bounds = element.getBoundingClientRect();
+      if (bounds.height > 0 && bounds.top < bottom && bounds.bottom > top) {
+        pending.delete(check);
+        onVisible();
+      }
     }
     pending.add(check);
     requestRefresh();
@@ -45,24 +48,24 @@ export function threadMediaViewport(viewport: () => MeasurableView | null, sched
     };
   }
 
-  return { observe, refresh, requestRefresh };
+  return { observe, refresh, requestRefresh, scheduleWith };
 }
 
-export function useThreadMediaViewport(ref: RefObject<MeasurableView | null>) {
+/** Keep timer updates out of the chat list's render path. */
+export function ThreadMediaViewportIdleCheck({
+  viewport,
+}: {
+  viewport: ReturnType<typeof threadMediaViewport>;
+}) {
   const quietAfter = useRef<number | null>(null);
   const [check, setCheck] = useState<{ delay: number } | null>(null);
-  const viewport = useMemo(
+  useEffect(
     () =>
-      threadMediaViewport(
-        () => ref.current,
-        () => {
-          const at = performance.now() + VIEWPORT_QUIET_MS;
-          // Once armed, scroll events only move the deadline without rerendering the list.
-          if (quietAfter.current === null) setCheck({ delay: VIEWPORT_QUIET_MS });
-          quietAfter.current = at;
-        },
-      ),
-    [ref],
+      viewport.scheduleWith(() => {
+        if (quietAfter.current === null) setCheck({ delay: VIEWPORT_QUIET_MS });
+        quietAfter.current = performance.now() + VIEWPORT_QUIET_MS;
+      }),
+    [viewport],
   );
 
   useTimeout(
@@ -80,5 +83,5 @@ export function useThreadMediaViewport(ref: RefObject<MeasurableView | null>) {
     check?.delay ?? null,
     check,
   );
-  return viewport;
+  return null;
 }
