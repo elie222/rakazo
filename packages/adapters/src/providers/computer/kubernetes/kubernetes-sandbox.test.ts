@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { encodeTarEntry, TarReader } from "../../../computers/sandbox/exec-computer.js";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { settleMachineCleanup } from "../../../computers/sandbox/sandbox-test-support.js";
+import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import type { KubernetesSandboxSdk } from "./kubernetes-sandbox.js";
 import { KubernetesSandboxProvider } from "./kubernetes-sandbox.js";
 import { providerFor, readyPod } from "./kubernetes-sandbox.test-support.js";
@@ -978,6 +979,23 @@ describe("KubernetesSandboxProvider", () => {
         multiScreen: true,
       },
     });
+  });
+  it("offers the page tools and runs them on the computer", async () => {
+    // The run offers browser_navigate, browser_snapshot and browser_act only when the sandbox
+    // provider implements pageBrowser; that is also what makes fill_secret reachable.
+    const provider = providerFor();
+    expect(new ComputerBrowserProvider({ sandbox: provider }).describe().capabilities.page).toBe(
+      true,
+    );
+    const desktops = (
+      provider as unknown as {
+        desktops: { pageBrowser: (...args: unknown[]) => Promise<unknown> };
+      }
+    ).desktops;
+    const run = vi.spyOn(desktops, "pageBrowser").mockResolvedValue({ ok: true });
+    const request = { command: "snapshot" as const };
+    await expect(provider.pageBrowser(computer, request, context)).resolves.toEqual({ ok: true });
+    expect(run).toHaveBeenCalledWith(computer, request, context);
   });
   it("waits for a terminating pod before creating its replacement", async () => {
     const dying = {

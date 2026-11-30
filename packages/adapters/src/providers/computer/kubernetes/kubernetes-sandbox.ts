@@ -10,7 +10,12 @@ import type {
   V1PodSpec,
   V1Status,
 } from "@kubernetes/client-node";
-import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerRef,
+  PageBrowserCommand,
+  PageBrowserResult,
+} from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -233,6 +238,20 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
 
   async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
     await this.deletePod(this.podId(computer));
+  }
+
+  /**
+   * The page tools on the computer's Chrome, through the image's `rakazo-page-browser` helper.
+   * Exec-over-pod carries the request on stdin, so `browser_act` fills a saved login without
+   * the value reaching argv. This also tells the run the page tools exist: the tool selection
+   * offers them only when a provider implements `pageBrowser`.
+   */
+  async pageBrowser(
+    computer: ComputerRef,
+    request: PageBrowserCommand,
+    context: AdapterContext,
+  ): Promise<PageBrowserResult> {
+    return this.desktops.pageBrowser(computer, request, context);
   }
 
   private async clients(): Promise<KubernetesSandboxSdk> {
