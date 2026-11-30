@@ -23,29 +23,6 @@ export type RoutineReconnectDeps = Pick<
 const ReconnectAppSchema = z
   .object({ connectorId: z.string(), provider: z.string(), since: z.string() })
   .nullable();
-type ReconnectApp = NonNullable<z.infer<typeof ReconnectAppSchema>>;
-
-/**
- * The owner's own sign-in that once worked, in any status: sync turns an expired one to error
- * and then revoked. An organization's shared sign-in never holds a routine.
- */
-function signedInBefore(
-  client: Pick<Prisma.TransactionClient, "connection">,
-  owner: { spaceId: string; userId: string },
-  app: ReconnectApp,
-) {
-  return client.connection.findFirst({
-    where: {
-      spaceId: owner.spaceId,
-      userId: owner.userId,
-      organizationId: null,
-      connectorId: app.connectorId,
-      provider: { equals: app.provider, mode: "insensitive" },
-      signedInAt: { not: null },
-    },
-    select: { id: true },
-  });
-}
 
 /**
  * The owner's run of a scheduled or watching routine showed the card for an app they signed in
@@ -58,41 +35,46 @@ export async function holdRoutineForApp(
   app: { connectorId: string; slug: string; name: string; organizationConnectionId?: string },
 ): Promise<void> {
   if (app.organizationConnectionId) return;
-  const since = new Date().toISOString();
-  const reconnectApp = { connectorId: app.connectorId, provider: app.slug, since };
+  const { routineId, userId, spaceId, botId, threadId } = run;
   const held = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM routines WHERE id = ${run.routineId} FOR UPDATE`;
-    const routine = await tx.routine.findUnique({
-      where: { id: run.routineId },
-      select: {
+    const [routine] = await tx.$queryRaw<
+      { crons: string[] }[]
+    >`SELECT crons FROM routines WHERE id = ${routineId} FOR UPDATE`;
+    if (!routine || isOneShotRoutineCrons(routine.crons)) return;
+    const [claimed] = await tx.routine.updateManyAndReturn({
+      where: {
+        id: routineId,
+        userId,
+        spaceId,
+        botId,
         active: true,
-        userId: true,
-        name: true,
-        nextRunAt: true,
-        crons: true,
-        reconnectApp: true,
-        bot: { select: { name: true } },
+        nextRunAt: { not: null },
+        reconnectApp: { equals: Prisma.DbNull },
+        // Sync may have revoked this row. Only a personal sign-in that once worked counts.
+        space: {
+          connections: {
+            some: {
+              userId,
+              organizationId: null,
+              connectorId: app.connectorId,
+              provider: { equals: app.slug, mode: "insensitive" },
+              signedInAt: { not: null },
+            },
+          },
+        },
       },
+      data: {
+        reconnectApp: {
+          connectorId: app.connectorId,
+          provider: app.slug,
+          since: new Date().toISOString(),
+        },
+      },
+      select: { name: true, updatedAt: true, bot: { select: { name: true } } },
     });
-    if (
-      !routine?.active ||
-      routine.userId !== run.userId ||
-      routine.nextRunAt === null ||
-      isOneShotRoutineCrons(routine.crons) ||
-      routine.reconnectApp !== null
-    ) {
-      return null;
-    }
-    if (!(await signedInBefore(tx, run, reconnectApp))) return null;
-    const { updatedAt } = await tx.routine.update({
-      where: { id: run.routineId },
-      data: { reconnectApp },
-      select: { updatedAt: true },
-    });
-    return { ...routine, updatedAt };
+    return claimed;
   });
   if (!held) return;
-  const { routineId, userId, botId, threadId } = run;
   await bestEffort(
     "routine hold notification",
     notifyRun(

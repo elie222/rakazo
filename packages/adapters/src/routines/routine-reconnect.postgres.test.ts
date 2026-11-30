@@ -79,14 +79,36 @@ describePostgres("holding a routine for an app sign-in (PostgreSQL)", () => {
   it("holds once for a saved sign-in whose provider differs only in case", async () => {
     const { routine, deps, run } = await fixture();
     await saveSignIn({ provider: "slack", displayName: "Slack" });
-    await holdRoutineForApp(deps, run, app);
+    const notifyOwner = vi.fn();
+    Object.assign(deps, { messagingDelivery: { notifyOwner } });
+    await Promise.all([holdRoutineForApp(deps, run, app), holdRoutineForApp(deps, run, app)]);
     await holdRoutineForApp(deps, run, { ...app, slug: "slack", name: "Slack" });
+    expect(notifyOwner).toHaveBeenCalledTimes(1);
     const held = await system.routine.findUniqueOrThrow({ where: { id: routine.id } });
     expect(held.reconnectApp).toEqual({
       connectorId: "fake",
       provider: "gmail",
       since: expect.any(String),
     });
+  });
+
+  it.each([
+    ["another member", { userId: "other" }, {}, {}],
+    ["another Space", { spaceId: "other" }, {}, {}],
+    ["an inactive routine", {}, { active: false }, {}],
+    ["an event-only routine", {}, { nextRunAt: null }, {}],
+    ["a one-time routine", {}, { crons: [" @once "] }, {}],
+    ["a shared card beside a personal sign-in", {}, {}, { organizationConnectionId: "shared" }],
+    ["an app the owner never used", {}, {}, { slug: "other" }],
+  ])("never holds for %s", async (_label, target, change, card) => {
+    const { routine, deps, run } = await fixture();
+    const where = { id: routine.id };
+    await system.routine.update({ where, data: change });
+    const notifyOwner = vi.fn();
+    Object.assign(deps, { messagingDelivery: { notifyOwner } });
+    await holdRoutineForApp(deps, { ...run, ...target }, { ...app, ...card });
+    expect((await system.routine.findUniqueOrThrow({ where })).reconnectApp).toBeNull();
+    expect(notifyOwner).not.toHaveBeenCalled();
   });
 
   it("stays on hold while sync expires the sign-in, until it is reconnected and works", async () => {
