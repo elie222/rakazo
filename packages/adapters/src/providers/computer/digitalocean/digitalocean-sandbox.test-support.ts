@@ -30,8 +30,8 @@ export class DigitalOceanEmulator {
   readonly requests: string[] = [];
   /** Every exec's argv, in order. */
   readonly execs: Array<{ argv: string[]; stdin?: string }> = [];
-  /** Upcoming calls the API refuses with 429. */
-  rateLimited = 0;
+  /** Refuses with 429 each request, as `METHOD /path`, this answers true for. */
+  rateLimits: (request: string) => boolean = () => false;
   /** How many reads of a new session report it still provisioning. */
   provisioningReads = 0;
   private sequence = 0;
@@ -43,8 +43,7 @@ export class DigitalOceanEmulator {
     this.requests.push(`${method} ${path}`);
     if (init.headers && (init.headers as Record<string, string>).authorization !== "Bearer test-do")
       return json(401, { id: "unauthorized", message: "Unable to authenticate you." });
-    if (this.rateLimited > 0) {
-      this.rateLimited--;
+    if (this.rateLimits(`${method} ${path}`)) {
       return new Response(JSON.stringify({ id: "too_many_requests" }), {
         status: 429,
         headers: { "retry-after": "7" },

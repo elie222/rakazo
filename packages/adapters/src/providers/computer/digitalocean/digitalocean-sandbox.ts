@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import type { UnreferencedMachine, UnreferencedMachineRecords } from "@rakazo/adapter-kit";
 import { SandboxRateLimitError, SandboxSizeUnavailableError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { pollUntil } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { pollUntil, retry } from "@rakazo/core";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { encodeTarEntry } from "../../../computers/sandbox/exec-computer.js";
 import type {
   CommandResult,
@@ -136,11 +136,22 @@ export function environmentConfig(size: ComputerSize | undefined) {
 }
 
 async function untilRunning(api: DigitalOceanApi, id: string): Promise<void> {
-  await pollUntil(async () => RUNNING.has((await api.session(id)).status), {
-    intervalMs: (looks) => Math.min(5_000, 1_000 * looks),
-    timeoutMs: START_TIMEOUT_MS,
-    waitingFor: "the DigitalOcean computer to start",
-  });
+  await pollUntil(
+    async () => {
+      try {
+        return RUNNING.has((await api.session(id)).status);
+      } catch (error) {
+        // A throttled read says nothing about the computer; the next look asks again.
+        if (error instanceof SandboxRateLimitError) return false;
+        throw error;
+      }
+    },
+    {
+      intervalMs: (looks) => Math.min(5_000, 1_000 * looks),
+      timeoutMs: START_TIMEOUT_MS,
+      waitingFor: "the DigitalOcean computer to start",
+    },
+  );
 }
 
 function notRunning(status: string) {
@@ -165,8 +176,12 @@ export function desktop(api: DigitalOceanApi, id: string): RemoteDesktop {
         status = (await api.session(id)).status;
       } catch (error) {
         // box() drops this handle on any throw. A rate limit says nothing about the computer.
-        if (error instanceof SandboxRateLimitError) return;
-        throw error;
+        if (!(error instanceof SandboxRateLimitError)) throw error;
+        getLogger().warn("sandbox.status_check_skipped", {
+          provider: "digitalocean",
+          reason: "rate_limited",
+        });
+        return;
       }
       if (!RUNNING.has(status)) throw notRunning(status);
     },
@@ -238,14 +253,19 @@ async function exactly(
 ): Promise<Buffer> {
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
-  const outcome = await api.exec(id, {
-    argv,
-    ...(stdin && { stdin }),
-    timeoutMs: FILE_TIMEOUT_MS,
-    maxOutputBytes: MAX_FILE_BYTES,
-    signal,
-    onOutput: (stream, data) => (stream === "stdout" ? stdout : stderr).push(data),
-  });
+  // A refused call never ran, so a transfer waits out the rate limit and sends it again.
+  const outcome = await retry(
+    () =>
+      api.exec(id, {
+        argv,
+        ...(stdin && { stdin }),
+        timeoutMs: FILE_TIMEOUT_MS,
+        maxOutputBytes: MAX_FILE_BYTES,
+        signal,
+        onOutput: (stream, data) => (stream === "stdout" ? stdout : stderr).push(data),
+      }),
+    { attempts: 5, retryable: (error) => error instanceof SandboxRateLimitError, signal },
+  );
   signal?.throwIfAborted();
   if (!("exitCode" in outcome) || outcome.exitCode !== 0) {
     const detail = Buffer.concat(stderr).toString("utf8").trim();

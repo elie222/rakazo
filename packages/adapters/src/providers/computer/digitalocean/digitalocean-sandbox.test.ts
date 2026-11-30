@@ -36,6 +36,15 @@ describe("DigitalOcean computer backend", () => {
     ).rejects.toBeInstanceOf(SandboxSizeUnavailableError);
   });
 
+  it("keeps starting a new computer through a throttled status read", async () => {
+    const emulator = new DigitalOceanEmulator();
+    let throttled = 0;
+    emulator.rateLimits = (request) => /^GET \/sessions\//.test(request) && throttled++ === 0;
+    const { provider } = emulatedDigitalOcean(emulator);
+    const computer = await provider.provision(request, ctx);
+    expect(emulator.sessions.has(computer.providerRef)).toBe(true);
+  });
+
   it("keeps a command's environment out of its command line", async () => {
     const { emulator, provider, computer } = await started();
     const events = [];
@@ -105,7 +114,7 @@ describe("DigitalOcean computer backend", () => {
 
   it("reports DigitalOcean's rate limit with its wait", async () => {
     const emulator = new DigitalOceanEmulator();
-    emulator.rateLimited = 1;
+    emulator.rateLimits = () => true;
     await expect(new DigitalOceanApi("test-do", emulator.fetch).session("any")).rejects.toEqual(
       expect.objectContaining({ constructor: SandboxRateLimitError, retryAfterMs: 7_000 }),
     );
