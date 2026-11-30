@@ -341,6 +341,8 @@ export function registerSetupIpc({
           const message = await recoverFromCrashedSave(userDataDir, previousSetup, previousUrl);
           return { ok: false, error: message };
         }
+        const deferredLeftBehind = pendingLeftBehindStop;
+        const leftBehindMode = deferredLeftBehind?.previousMode ?? previousSetup?.mode;
         const keepSetupForQuitStop = quitAfterStackStop;
         if (keepSetupForQuitStop) {
           if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed()) {
@@ -352,12 +354,12 @@ export function registerSetupIpc({
         }
         // Final check after setup closes — a crash in this gap still rolls back.
         if (rendererWatch?.crashed()) {
+          pendingLeftBehindStop = deferredLeftBehind;
           const message = await recoverFromCrashedSave(userDataDir, previousSetup, previousUrl);
           return { ok: false, error: message };
         }
         // Only now is the switch final; a crash rollback above may restore the local server.
         // If Quit and Stop Bots failed mid-save, defer the left-behind stop until Retry settles or is abandoned.
-        const leftBehindMode = pendingLeftBehindStop?.previousMode ?? previousSetup?.mode;
         if (keepSetupForQuitStop) {
           pendingLeftBehindStop = { previousMode: leftBehindMode };
         } else {

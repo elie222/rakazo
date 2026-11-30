@@ -34,6 +34,7 @@ function fakeWindow() {
   return {
     isDestroyed: () => false,
     reload: vi.fn(),
+    destroy: vi.fn(),
     show: vi.fn(),
     focus: vi.fn(),
     hide: vi.fn(),
@@ -645,6 +646,40 @@ describe("desktop.setup.stack.stop", () => {
     } finally {
       stopped.resolve();
       await leftBehindStopSettled();
+      desktop.localStack = previousStack;
+    }
+  });
+
+  it("keeps a deferred left-behind previous mode when a later save destroys the setup window", async () => {
+    const previousStack = desktop.localStack;
+    desktop.currentSetup = { mode: "new", serverUrl: "http://127.0.0.1:47000" };
+    desktop.localStack = {
+      webUrl: () => "http://127.0.0.1:47000",
+    } as unknown as typeof desktop.localStack;
+    try {
+      const firstSave = mocks.invoke.get("desktop.setup.save")?.(page.event, {
+        mode: "existing",
+        serverUrl: SERVER,
+        headers: {},
+      });
+      showSetupWindow("Could not stop the local stack.", { quitAfterStop: true });
+      opening.resolve(true);
+      await expect(firstSave).resolves.toEqual({ ok: true });
+      expect(stopStackLeftBehind).not.toHaveBeenCalled();
+
+      // Saving another external server clears quit intent and destroys setupWindow before
+      // invoking stopStackLeftBehind; the deferred "new" mode must survive destroySetupWindow().
+      opening = deferred<boolean>();
+      const secondSave = mocks.invoke.get("desktop.setup.save")?.(page.event, {
+        mode: "existing",
+        serverUrl: "https://other.rakazo.test",
+        headers: {},
+      });
+      opening.resolve(true);
+      await expect(secondSave).resolves.toEqual({ ok: true });
+      expect(stopStackLeftBehind).toHaveBeenCalledOnce();
+      expect(stopStackLeftBehind).toHaveBeenCalledWith("new");
+    } finally {
       desktop.localStack = previousStack;
     }
   });
