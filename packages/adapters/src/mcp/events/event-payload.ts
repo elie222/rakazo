@@ -7,13 +7,15 @@ import { redactJsonText, redactSecretsInJsonEscapes } from "@rakazo/core";
  * again, such as nesting past what a call stack holds, gives a placeholder.
  */
 export function eventDataJson(data: unknown, values: readonly string[]): string {
+  let serialized: string;
   try {
-    const serialized = JSON.stringify(data);
-    if (values.length === 0) return serialized;
-    return redactEventPayload(serialized, (text) => redactSecretsInJsonEscapes(text, values));
-  } catch {
+    serialized = JSON.stringify(data);
+  } catch (error) {
+    if (!(error instanceof RangeError || error instanceof TypeError)) throw error;
     return JSON.stringify({ ok: true });
   }
+  if (values.length === 0) return serialized;
+  return redactEventPayload(serialized, (text) => redactSecretsInJsonEscapes(text, values));
 }
 
 /** Whether `text` parses as JSON. */
