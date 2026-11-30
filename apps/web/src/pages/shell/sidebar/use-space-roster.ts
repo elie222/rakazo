@@ -48,6 +48,38 @@ import { createRosterSignals } from "./roster-signals";
 type Navigation = ReturnType<typeof useShellNavigation>;
 type ChatRoute = NonNullable<ReturnType<typeof initialBootstrapTarget>>;
 
+/** Which of the two orders a re-read replaces even while that order has a save on its way. */
+type ReplacedOrder = { bots?: boolean; sections?: boolean };
+
+/**
+ * Saves the newest queued order, one request at a time, so a slow answer cannot land after a
+ * later one. A refused save puts the server's order back, but only once nothing newer is queued.
+ */
+async function saveOrderQueue(
+  pending: { current: string[] | null },
+  saving: { current: boolean },
+  save: (ids: string[]) => Promise<unknown>,
+  rollback: () => Promise<unknown>,
+): Promise<void> {
+  if (saving.current) return;
+  saving.current = true;
+  try {
+    while (pending.current) {
+      const ids = pending.current;
+      pending.current = null;
+      try {
+        await save(ids);
+      } catch {
+        if (pending.current === null) await rollback();
+      }
+    }
+  } finally {
+    saving.current = false;
+    // A reorder may have arrived while saving and returned early.
+    if (pending.current) void saveOrderQueue(pending, saving, save, rollback);
+  }
+}
+
 function routeChatListed(route: ChatRoute, bots: readonly Bot[], groups: readonly Group[]) {
   return route.groupId
     ? groups.some((group) => group.id === route.groupId)
@@ -147,7 +179,7 @@ export function useSpaceRoster({
   }, []);
 
   const refreshBots = useCallback(
-    async (includeArchived = false, replaceBotOrder = false) => {
+    async (includeArchived = false, replace: ReplacedOrder = {}) => {
       markOnce("rk:renderer:bots-request-start");
       const request = ++botsRefreshEpoch.current;
       const botOrderEpoch = botOrderEpochRef.current;
@@ -192,13 +224,13 @@ export function useSpaceRoster({
       if (!botsFresh) return;
       if (
         botOrderEpoch === botOrderEpochRef.current &&
-        (replaceBotOrder || (!preserveBotOrder && !savingBotOrderRef.current))
+        (replace.bots || (!preserveBotOrder && !savingBotOrderRef.current))
       ) {
         setBots((previous) => replaceEqualDeep(previous, list));
       }
       if (
         sectionOrderEpoch === sectionOrderEpochRef.current &&
-        (replaceBotOrder || !preserveSectionOrder)
+        (replace.sections || !preserveSectionOrder)
       ) {
         setBotSections((previous) => replaceEqualDeep(previous, sections));
       }
@@ -252,31 +284,16 @@ export function useSpaceRoster({
     [refreshBots],
   );
 
-  const flushBotOrder = useCallback(async () => {
-    if (savingBotOrderRef.current) return;
-    savingBotOrderRef.current = true;
-    try {
-      while (pendingBotOrderRef.current) {
-        const botIds = pendingBotOrderRef.current;
-        pendingBotOrderRef.current = null;
-        try {
-          await rpc.bots.reorder({ botIds });
-        } catch {
-          // Keep a newer order queued during this failed save; only roll back
-          // when nothing else is pending.
-          if (pendingBotOrderRef.current === null) {
-            await refreshBots(false, true).catch(() => undefined);
-          }
-        }
-      }
-    } finally {
-      savingBotOrderRef.current = false;
-      // A reorder may have arrived while saving=true and returned early.
-      if (pendingBotOrderRef.current) {
-        void flushBotOrder();
-      }
-    }
-  }, [refreshBots]);
+  const flushBotOrder = useCallback(
+    () =>
+      saveOrderQueue(
+        pendingBotOrderRef,
+        savingBotOrderRef,
+        (botIds) => rpc.bots.reorder({ botIds }),
+        () => refreshBots(false, { bots: true }).catch(() => undefined),
+      ),
+    [refreshBots],
+  );
   const reorderRosterBot = useCallback(
     (sourceId: string, targetId: string, groupBotIds: string[]) => {
       if (!groupBotIds.includes(sourceId) || !groupBotIds.includes(targetId)) return;
@@ -293,33 +310,20 @@ export function useSpaceRoster({
     [flushBotOrder],
   );
 
-  const flushSectionOrder = useCallback(async () => {
-    if (savingSectionOrderRef.current) return;
-    savingSectionOrderRef.current = true;
-    try {
-      while (pendingSectionOrderRef.current) {
-        const sectionIds = pendingSectionOrderRef.current;
-        pendingSectionOrderRef.current = null;
-        try {
-          await rpc.botSections.reorder({ sectionIds });
-        } catch {
-          // Keep a newer order queued during this failed save; only roll back
-          // when nothing else is pending.
-          if (pendingSectionOrderRef.current === null) {
-            await bestEffort(
-              "re-read the roster after a refused section order",
-              refreshBots(false, true),
-            );
-          }
-        }
-      }
-    } finally {
-      savingSectionOrderRef.current = false;
-      if (pendingSectionOrderRef.current) {
-        void flushSectionOrder();
-      }
-    }
-  }, [refreshBots]);
+  const flushSectionOrder = useCallback(
+    () =>
+      saveOrderQueue(
+        pendingSectionOrderRef,
+        savingSectionOrderRef,
+        (sectionIds) => rpc.botSections.reorder({ sectionIds }),
+        () =>
+          bestEffort(
+            "re-read the roster after a refused section order",
+            refreshBots(false, { sections: true }),
+          ),
+      ),
+    [refreshBots],
+  );
   /** Puts a section where the target section is, like a bot dropped on a sibling row. */
   const reorderRosterSection = useCallback(
     (sourceId: string, targetId: string) => {
