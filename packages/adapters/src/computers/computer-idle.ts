@@ -9,9 +9,11 @@ import {
   computerSleepJob,
   isSandboxProviderOutage,
   runJobKey,
+  SandboxDiskTooLargeError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
+  WorkspaceSaveFailedError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
@@ -30,7 +32,7 @@ import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
-import { screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
+import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import { isSandboxDamagedError, isSandboxGoneError } from "./sandbox/sandbox-errors.js";
@@ -553,6 +555,18 @@ export async function sleepComputerIfIdle(
     providerRef: computer.providerRef,
     updatedAt: checkpointedAt,
   };
+  // Writes that do not take the computer, such as a control lease renewal, still move updatedAt
+  // forward. Nothing takes a suspend claim over before its stamp is EXECUTION_LEASE_MS old, so
+  // until then a later stamp is still this claim, and giving the computer back or recording its
+  // stop must match it rather than leave the computer suspending. Half of it leaves room for
+  // clocks that differ between processes.
+  const ownClaim = () => ({
+    ...suspensionClaim,
+    updatedAt:
+      Date.now() - checkpointedAt.getTime() < EXECUTION_LEASE_MS / 2
+        ? { gte: checkpointedAt }
+        : checkpointedAt,
+  });
 
   // Read beside the save so the warning and the next run's note show what the last run left,
   // including when the save fails because build output outgrew it.
@@ -583,7 +597,7 @@ export async function sleepComputerIfIdle(
     if (saved.count !== 1) {
       logHold("suspension_claim_changed", "after_checkpoint");
       await deps.prisma.computer.updateMany({
-        where: suspensionClaim,
+        where: ownClaim(),
         data: { ...(await disk), state: "running" },
       });
       scheduleComputerSleep(deps.jobs, computerId);
@@ -594,7 +608,7 @@ export async function sleepComputerIfIdle(
       // Nothing is left to checkpoint or stop. Retrying would fail the same way every idle
       // window, so clear the dead ref and let the next use boot from the last saved revision.
       const cleared = await deps.prisma.computer.updateMany({
-        where: suspensionClaim,
+        where: ownClaim(),
         data: {
           state: "stopped",
           providerRef: null,
@@ -612,22 +626,26 @@ export async function sleepComputerIfIdle(
       }
       return;
     }
-    if (isSandboxDamagedError(error)) {
-      // Nothing on it can run, so no checkpoint can be taken, now or later. Stop it anyway with
-      // its disk kept, rather than resume and fail on it every idle window; Recover rebuilds it.
+    if (isSandboxDamagedError(error) || error instanceof SandboxDiskTooLargeError) {
+      // Nothing on it can run, or it cannot start to run anything, so no checkpoint can be taken,
+      // now or later. Stop it anyway with its disk kept, rather than resume and fail on it every
+      // idle window; Recover rebuilds it.
       damaged = true;
       getLogger().warn("computer.checkpoint_skipped", {
         "computer.id": computerId,
         provider: computer.kind,
-        reason: "damaged",
+        reason: error instanceof SandboxDiskTooLargeError ? "disk_too_large" : "damaged",
         error,
       });
     } else if (
-      error instanceof WorkspaceTooLargeError &&
+      (error instanceof WorkspaceTooLargeError || error instanceof WorkspaceSaveFailedError) &&
       (await providerKeepsHome(deps.sandbox, ref).catch(() => false))
     ) {
       // The provider's disk is the source of truth and survives the stop; this save is only a
-      // backup, and the next start prefers the newer disk over the older backup.
+      // backup, and the next start prefers the newer disk over the older backup. Retrying a save
+      // the disk itself failed would fail the same way every idle window. A disk that fails reads
+      // can fail the provider's own save on stop too, so it stops like a damaged computer.
+      damaged = error instanceof WorkspaceSaveFailedError && error.reason === "disk_error";
       getLogger().warn("computer.checkpoint_skipped", {
         "computer.id": computerId,
         provider: computer.kind,
@@ -635,7 +653,7 @@ export async function sleepComputerIfIdle(
       });
     } else {
       await deps.prisma.computer.updateMany({
-        where: suspensionClaim,
+        where: ownClaim(),
         data: { ...(await disk), state: "running" },
       });
       scheduleComputerSleep(deps.jobs, computerId, undefined, rateLimitEnds(error));
@@ -663,7 +681,7 @@ export async function sleepComputerIfIdle(
   if (holdAfterCheckpoint) {
     logHold(holdAfterCheckpoint, "after_checkpoint");
     await deps.prisma.computer.updateMany({
-      where: suspensionClaim,
+      where: ownClaim(),
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(
@@ -681,7 +699,7 @@ export async function sleepComputerIfIdle(
   ) {
     logHold("suspension_claim_changed", "after_checkpoint");
     await deps.prisma.computer.updateMany({
-      where: suspensionClaim,
+      where: ownClaim(),
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(deps.jobs, computerId);
@@ -694,7 +712,7 @@ export async function sleepComputerIfIdle(
     await deps.sandbox.stop(ref, ctx, damaged ? { discardUnsaved: true } : undefined);
   } catch (error) {
     await deps.prisma.computer.updateMany({
-      where: suspensionClaim,
+      where: ownClaim(),
       data: { ...(await disk), state: "running" },
     });
     scheduleComputerSleep(deps.jobs, computerId, undefined, rateLimitEnds(error));
@@ -705,7 +723,7 @@ export async function sleepComputerIfIdle(
     throw error;
   }
   const suspended = await deps.prisma.computer.updateMany({
-    where: suspensionClaim,
+    where: ownClaim(),
     data: {
       ...(await disk),
       state: "suspended",
@@ -901,7 +919,7 @@ async function postComputerNote(
         });
         return event.seq;
       }, THREAD_LOCK_TRANSACTION_OPTIONS);
-      if (seq !== undefined) await deps.events.notify(threadId, seq).catch(() => undefined);
+      if (seq !== undefined) await deps.events.notify(threadId, seq);
     } catch (cause) {
       // A competing worker already wrote the same nonce. Other failures are retried next tick.
       if (!isUniqueViolation(cause)) {
@@ -972,11 +990,13 @@ export function sleepDeferReason(error: unknown): string | undefined {
           ? error.limit === "bytes"
             ? "too_large"
             : "too_many_files"
-          : error instanceof HomeSaveConflictError
-            ? "saved_elsewhere"
-            : error instanceof BrowserStillRunningError
-              ? "browser_running"
-              : undefined;
+          : error instanceof WorkspaceSaveFailedError
+            ? error.reason
+            : error instanceof HomeSaveConflictError
+              ? "saved_elsewhere"
+              : error instanceof BrowserStillRunningError
+                ? "browser_running"
+                : undefined;
 }
 
 /**
@@ -1026,6 +1046,7 @@ function loadComputer(prisma: PrismaClient, computerId: string) {
       homeKey: true,
       providerRef: true,
       kind: true,
+      ownConnection: true,
       scope: true,
       state: true,
       spaceId: true,
@@ -1126,8 +1147,14 @@ async function inspectBackgroundWork(
       ? await sandbox.inspectBackgroundWork(computer, computerId, context)
       : await probeBackgroundWork(sandbox, computer, computerId, context);
   } catch (error) {
-    // A gone or damaged sandbox runs nothing; the checkpoint below then stops the computer.
-    if (isSandboxGoneError(error) || isSandboxDamagedError(error)) return "idle";
+    // A gone or damaged sandbox, or one too large to start, runs nothing; the checkpoint below
+    // then stops the computer.
+    if (
+      isSandboxGoneError(error) ||
+      isSandboxDamagedError(error) ||
+      error instanceof SandboxDiskTooLargeError
+    )
+      return "idle";
     getLogger().warn("computer.background_work_probe_failed", {
       "computer.id": computerId,
       provider: computer.kind,

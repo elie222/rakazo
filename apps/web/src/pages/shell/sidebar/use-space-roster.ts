@@ -14,7 +14,12 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { takeInitialBootstrap } from "../../../lib/bootstrap";
+import { linkedPlanSearch } from "../../../lib/billing/plan-selection";
+import {
+  applyAccountCapabilities,
+  peekBootstrapSeed,
+  takeInitialBootstrap,
+} from "../../../lib/bootstrap";
 import {
   initialBootstrapTarget,
   linkedBotRoute,
@@ -22,7 +27,13 @@ import {
 } from "../../../lib/bootstrap-target";
 import { markOnce } from "../../../lib/platform/performance";
 import type { ChatTarget } from "../../../lib/query/query";
-import { lastChatKey, queryClient, seedOnLeave, spaceSeedKey } from "../../../lib/query/query";
+import {
+  lastChatKey,
+  lastChatOf,
+  queryClient,
+  seedOnLeave,
+  spaceSeedKey,
+} from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -40,6 +51,23 @@ function routeChatListed(route: ChatRoute, bots: readonly Bot[], groups: readonl
   return route.groupId
     ? groups.some((group) => group.id === route.groupId)
     : bots.some((bot) => bot.id === route.botId);
+}
+
+/** Start a revisited Space with its last roster while fresh bootstrap data loads. */
+export function useSpaceRosterSeed(
+  userId: string | null,
+  spaceId: string | null,
+  botId: string | undefined,
+  groupId: string | undefined,
+) {
+  const [initial] = useState(() => {
+    const primed = peekBootstrapSeed(botId);
+    if (primed) return { seed: primed, startChat: undefined };
+    const seed = queryClient.getQueryData(spaceSeedKey(userId, spaceId));
+    const lastChat = queryClient.getQueryData(lastChatKey(userId, spaceId));
+    return { seed, startChat: botId || groupId ? undefined : lastChatOf(seed, lastChat) };
+  });
+  return initial;
 }
 
 /** The space's bots, groups, sections and spaces, refreshed while the shell is open. */
@@ -73,6 +101,24 @@ export function useSpaceRoster({
   // A failed first load falls back to the shell, whose re-reads and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
+  // Set when the first load failed without a seed: roster re-reads then fetch the account too,
+  // or what it decides (Labs, Billing, ...) would stay hidden until a reload.
+  const meMissingRef = useRef(false);
+  const accountLoadFailed = useCallback(() => {
+    meMissingRef.current = true;
+    setBootstrapMe(null);
+  }, []);
+  // An account arriving another way (a settings save) is newer than a pending re-read, and a
+  // shell that is gone must not apply its account over the next one's.
+  useEffect(() => {
+    if (bootstrapMe) meMissingRef.current = false;
+  }, [bootstrapMe]);
+  useEffect(
+    () => () => {
+      meMissingRef.current = false;
+    },
+    [],
+  );
   const callsEnabledRef = useRef(false);
   useEffect(() => {
     callsEnabledRef.current = bootstrapMe?.phoneCallsEnabled === true;
@@ -101,6 +147,20 @@ export function useSpaceRoster({
       const botOrderEpoch = botOrderEpochRef.current;
       const preserveBotOrder = savingBotOrderRef.current || pendingBotOrderRef.current !== null;
       const archivedRequest = includeArchived ? ++archivedBotsRefreshEpoch.current : null;
+      if (meMissingRef.current) {
+        // Apart from the roster, so a failing account read cannot hold it back. The RPC client
+        // reports a transport failure and the API a server one; the flag stays set, so the next
+        // re-read tries again.
+        void rpc.me().then(
+          (me) => {
+            if (!meMissingRef.current) return;
+            meMissingRef.current = false;
+            applyAccountCapabilities(me);
+            setBootstrapMe((previous) => previous ?? me);
+          },
+          () => {},
+        );
+      }
       const [navigation, archived, archivedGroupList] = await Promise.all([
         rpc.spaces.list(),
         includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
@@ -148,7 +208,7 @@ export function useSpaceRoster({
         // says: an empty space beside used ones, or in a new organization of
         // someone who has chatted before, stays in the app so it can be
         // switched from, filled or deleted instead of trapping the user.
-        navigate("/onboarding", { replace: true });
+        navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
         return;
       }
       // The chat a switch is opening is in the other space's roster, and moving the route cancels it.
@@ -250,6 +310,7 @@ export function useSpaceRoster({
     setInitialLoadFailed,
     bootstrapMe,
     setBootstrapMe,
+    accountLoadFailed,
     callsEnabledRef,
     botsRefreshApplied,
     switchingSpace,
@@ -315,6 +376,7 @@ export function useSpaceBootstrap({
     setInitialLoadFailed,
     bootstrapMe,
     setBootstrapMe,
+    accountLoadFailed,
     callsEnabledRef,
     botsRefreshApplied,
     switchingSpace,
@@ -428,7 +490,7 @@ export function useSpaceBootstrap({
           !bootstrap.spaces.some((space) => space.hasContent) &&
           bootstrap.firstBotDue !== false
         ) {
-          navigate("/onboarding", { replace: true });
+          navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
           return;
         }
         if (route.groupId) {
@@ -440,7 +502,7 @@ export function useSpaceBootstrap({
       })
       .catch(() => {
         if (cancelled) return;
-        if (!seed) setBootstrapMe(null);
+        if (!seed) accountLoadFailed();
         return refreshBots(true).catch(() => {
           if (!cancelled) setInitialLoadFailed(true);
         });

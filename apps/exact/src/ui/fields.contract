@@ -1,0 +1,59 @@
+// Text fields drawn the same on every host.
+
+// An outlined text field that draws its own focus: the outline turns to the ring colour.
+// `label` names it for assistive tech; a form that shows a label puts `FieldLabel` above it.
+component TextField
+  props
+    value: string
+    label: string
+    placeholder: string
+    kind: string
+    align: string
+    limit: number
+    focus: bool
+    disabled: bool
+    edit: action
+    submit: action
+    testId: string
+  view
+    FieldFrame()
+      input type=kind value=value input=edit submit=submit placeholder=placeholder aria-label=label
+        autofocus=focus disabled=disabled maxlength=limit autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
+        outline="none" text-align=align background-color="transparent" color="foreground" testId=testId
+
+// The outline a field's input sits in, for a field that needs an input of its own.
+component FieldFrame
+  slot
+  state focused = false
+  action gotFocus
+    focused = true
+  action lostFocus
+    focused = false
+  view
+    row min-height="control.touch" padding="0 14px" border-radius="radius.card" border-width=1 border-style="solid"
+      border-color=(focused ? "ring" : "input") align-items="center" focusin=gotFocus focusout=lostFocus
+      children
+
+// The quiet label above a field.
+component FieldLabel
+  props
+    label: string
+  view
+    text label font="-exact-subheadline" color="muted-foreground" margin="0 2px 6px"
+
+// A search field drawn the same on every host: a hairline pill with the glass and the words.
+component SearchBox
+  props
+    query: string
+    placeholder: string
+    label: string
+    focus: bool
+    search: action
+    testId: string
+  view
+    row min-height="control.lg" padding="0 12px" border-radius="radius.full" border="1px solid border" background-color="transparent"
+      align-items="center" gap=8 flex-shrink=0
+      image "symbol:search" font="-exact-subheadline" color="muted-foreground" aria-hidden="true"
+      input type="text" value=query input=search placeholder=placeholder aria-label=label autofocus=focus
+        autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none" outline="none"
+        background-color="transparent" color="foreground" testId=testId

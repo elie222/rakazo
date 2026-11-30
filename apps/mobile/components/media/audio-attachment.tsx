@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { audioArtifactUri, openMobileArtifact } from "../../lib/artifacts/artifact-open";
+import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/artifact-open";
 import {
   createAttachmentAudioPlayer,
   INITIAL_ATTACHMENT_AUDIO_STATE,
@@ -38,7 +38,7 @@ export function AudioAttachment({
     const requestTarget: MobileArtifactTarget =
       botId !== undefined ? { botId } : { groupId: groupId! };
     const instance = createAttachmentAudioPlayer(
-      () => audioArtifactUri(requestTarget, artifactId, mimeType),
+      () => playableArtifactUri(requestTarget, artifactId, mimeType),
       setState,
     );
     player.current = instance;
@@ -51,6 +51,13 @@ export function AudioAttachment({
   // The row takes the message long-press; screen readers get the message actions on the
   // name instead so the play and share buttons stay separately focusable.
   const { accessibilityActions, onAccessibilityAction, ...touchProps } = pressableProps ?? {};
+  const playbackLabel = name.trim()
+    ? state.playing
+      ? t`Pause ${name}`
+      : t`Play ${name}`
+    : state.playing
+      ? t`Pause`
+      : t`Play`;
   return (
     <Pressable
       {...touchProps}
@@ -76,7 +83,7 @@ export function AudioAttachment({
           <ActivityIndicator color={labelColor ?? tokens.mutedForeground} />
         ) : (
           <GlassIconButton
-            accessibilityLabel={state.playing ? t`Pause` : t`Play`}
+            accessibilityLabel={playbackLabel}
             ios={state.playing ? "pause.fill" : "play.fill"}
             android={state.playing ? "pause" : "play"}
             color={labelColor}

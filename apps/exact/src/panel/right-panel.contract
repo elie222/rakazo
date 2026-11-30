@@ -1,0 +1,64 @@
+// Beside a bot's chat on a window: who it is, its computer's screen, and its routines.
+use Reply, Time, Chat from "../shapes.contract"
+use Computer from "./shapes.contract"
+use RoutineList from "../routines/routine-list.contract"
+use ChatAvatar from "../ui/avatar.contract"
+use SmallButton from "../ui/buttons.contract"
+
+component RightPanel
+  props
+    botId: string
+    chat: Chat
+    // Moves when the server says something changed, so the panel reads again.
+    revision: number
+    time: Time
+    routineRevision: number
+    openRoutine: action
+  resource computer = computer(botId) with revision as shape Computer else empty()
+  state targetRunning = false
+  mutation switched as shape Reply refreshes computer
+  derive switchError = match switched { case some(r) => r.error, case none => "" }
+  action start
+    targetRunning = true
+    send switched = startComputer(botId)
+  action stop
+    targetRunning = false
+    send switched = stopComputer(botId)
+  view
+    column width="24rem" flex-shrink=0 min-height=0 background-color="sidebar" border-left="1px solid sidebar-border"
+      testId="right-panel"
+      scroll flex=1 min-height=0
+        column padding="env(titlebar-area-height, 52px) 16px 20px" gap=24
+          column align-items="center" gap=12 padding="4px 0 0"
+            ChatAvatar(chat=chat, size=64)
+            text chat.name role="heading" aria-level=2 font="-exact-title2" font-weight=700 text-align="center"
+              line-clamp=2 testId="panel-name"
+          column gap=8
+            row align-items="center" gap=8 min-height=22 padding="0 2px"
+              text "Computer" font="-exact-subheadline" color="muted-foreground" flex=1
+              if computer.running
+                SmallButton(label="Stop", height=22, inset=9, font="-exact-subheadline", fill="transparent", busy=pending(switched), press=stop, testId="computer-stop")
+            column border-radius="radius.card" overflow="hidden" background-color="card" aspect-ratio="16 / 10"
+              align-items="center" justify-content="center" gap=10 testId="computer-screen"
+              if computer.screen != ""
+                image computer.screen alt="The computer’s screen" width="100%" height="100%" object-fit="cover"
+              else
+                // No picture to show: the bot itself, dimmed while its computer is not running.
+                box opacity=(computer.running ? 1 : 0.5) filter=(computer.running ? "none" : "grayscale(1)")
+                  ChatAvatar(chat=chat, size=40)
+                if pending(computer) and computer.label == ""
+                  progress aria-label="Loading"
+                else
+                  text computer.label color="muted-foreground" testId="computer-state"
+                if not computer.running and computer.state != "booting" and computer.label != ""
+                  SmallButton(label=(pending(switched) ? "Waking…" : "Wake"), height=26, inset=12,
+                    font="-exact-subheadline", fill="background", busy=pending(switched), press=start,
+                    testId="computer-start")
+            if switchError != "" and computer.running != targetRunning
+              text switchError color="destructive" font="-exact-subheadline" padding="0 2px" testId="computer-error"
+          column gap=8
+            row align-items="center" gap=8 min-height=22 padding="0 2px"
+              text "Routines" font="-exact-subheadline" color="muted-foreground" flex=1
+              SmallButton(label="New routine", height=22, inset=9, font="-exact-subheadline", fill="transparent",
+                busy=false, press=openRoutine, testId="panel-routine-new")
+            RoutineList(botId=botId, revision=routineRevision, time=time)

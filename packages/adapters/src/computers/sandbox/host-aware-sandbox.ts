@@ -26,24 +26,23 @@ import { cancelComputerRunWork, providerKeepsHome } from "../computer-idle.js";
 import { computerProviderDescriptor } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import { HostComputerSandbox } from "../host/host-computer-sandbox.js";
+import { computerSignInClient } from "../sign-in/computer-sign-in.js";
+import { computerSignInToken } from "../sign-in/computer-sign-in-token.js";
 import {
   ConfiguredSandbox,
+  computerCreatedOnOwnConnection,
   loadComputerOwnerSettings,
   loadComputerProviderSelection,
 } from "./configured-sandbox.js";
 import type { SandboxProviderOptions } from "./sandbox-factory.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
-
-export function sandboxKindForBot(envKind: string, computerHost: string | null | undefined) {
-  if (envKind === "docker" && computerHost === "this-mac") return "desktop";
-  return envKind;
-}
+import { sandboxKindCapabilities } from "./sandbox-kind-capabilities.js";
 
 export async function createRunSandbox(
   kind: string,
   opts: SandboxProviderOptions & {
     prisma?: PrismaClient;
-    secrets?: Pick<SecretStore, "load" | "onChange">;
+    secrets?: Pick<SecretStore, "load" | "put" | "onChange">;
   },
 ): Promise<SandboxProvider> {
   const base = await createBaseRunSandbox(kind, opts);
@@ -57,11 +56,21 @@ export async function createRunSandbox(
     {
       onSecretChange: secrets.onChange?.bind(secrets),
       loadOwn: (homeKey) => loadComputerOwnerSettings(prisma, secrets, homeKey, true),
-      createProvider: (settings) =>
-        createBaseRunSandbox(settings.provider, {
-          ...opts,
-          ...computerProviderDescriptor(settings.provider).verify(settings.values),
-        }),
+      createdOnOwnConnection: (computer) => computerCreatedOnOwnConnection(prisma, computer),
+      createProvider: (settings) => {
+        const descriptor = computerProviderDescriptor(settings.provider);
+        const { grant, secretId } = settings;
+        const connection =
+          grant && secretId
+            ? descriptor.signedInOptions(
+                computerSignInToken(
+                  { prisma, secrets, client: computerSignInClient(settings.provider, opts) },
+                  { ...settings, grant, secretId },
+                ),
+              )
+            : descriptor.verify(settings.values);
+        return createBaseRunSandbox(settings.provider, { ...opts, ...connection });
+      },
     },
   );
   // Startup never waits on the secret store or a saved provider: routing rereads them on first use.
@@ -128,7 +137,7 @@ async function createBaseRunSandbox(
         }
       : opts.onUnsafeStop,
   });
-  if (kind !== "docker" || !opts.prisma) return primary;
+  if (!sandboxKindCapabilities(kind).offersHostComputer || !opts.prisma) return primary;
   return new HostAwareSandbox(
     primary,
     new HostComputerSandbox(opts.hostComputerUrl ?? "", opts.hostComputerToken ?? ""),

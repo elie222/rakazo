@@ -8,7 +8,9 @@ import {
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
+  loadRunTurnCheckpoint,
   provisionMessagingIdentity,
+  RUN_TURN_CHECKPOINT_KIND,
   runAsSystem,
   runAsTenant,
   SpaceDeletionInProgressError,
@@ -148,11 +150,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     targetThreadId = threadId,
     targetBotId = botId,
     trigger = "user",
+    ownerId = actor.userId,
   ) {
     const task = await system.task.create({
       data: {
         spaceId: actor.spaceId,
-        userId: actor.userId,
+        userId: ownerId,
         botId: targetBotId,
         threadId: targetThreadId,
         prompt: "Choose a city",
@@ -162,7 +165,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     const run = await system.run.create({
       data: {
         spaceId: actor.spaceId,
-        userId: actor.userId,
+        userId: ownerId,
         botId: targetBotId,
         threadId: targetThreadId,
         taskId: task.id,
@@ -192,6 +195,77 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       await system.message.findUniqueOrThrow({ where: { id: fixture.message.id } }),
     ).toMatchObject({ blocks: fixture.message.blocks });
   }
+
+  it.each(["created", "user"])(
+    "only replays a saved question when continuing the same turn (%s)",
+    async (trigger) => {
+      const { run } = await waitingCard(question, threadId, botId, trigger);
+      const transcript = JSON.stringify({
+        version: 1,
+        provider: "fake",
+        model: "test-model",
+        systemPrompt: "",
+        pendingToolCallId: "ask-1",
+        messages: [
+          { role: "user", content: "Ask which city to visit.", timestamp: 0 },
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                name: "ask_user",
+                id: "ask-1",
+                arguments: { question: "Which city?", options: ["Berlin", "Paris"] },
+              },
+            ],
+            stopReason: "toolUse",
+            timestamp: 1,
+          },
+        ],
+      });
+      await system.externalEffect.create({
+        data: {
+          runId: run.id,
+          spaceId: actor.spaceId,
+          kind: RUN_TURN_CHECKPOINT_KIND,
+          status: RUN_TURN_CHECKPOINT_KIND,
+          idempotencyKey: JSON.stringify([RUN_TURN_CHECKPOINT_KIND, run.id]),
+          request: {},
+          result: transcript,
+        },
+      });
+      expect((await send(privateTarget(), "Paris")).runId).toBe(run.id);
+      expect(await loadRunTurnCheckpoint(system, run)).toBe(
+        trigger === "created" ? undefined : transcript,
+      );
+    },
+  );
+
+  it("uses the owner's first composer reply as the resumed intro's source", async () => {
+    const intro = await waitingCard(question, threadId, botId, "created");
+    const nonce = randomUUID();
+    const reply = await send(privateTarget(), "Look up the other bot's chat", nonce);
+    expect(reply.runId).toBe(intro.run.id);
+    const source = await system.message.findFirstOrThrow({
+      where: { threadId, seq: reply.seq },
+    });
+    expect(
+      await system.run.findUniqueOrThrow({
+        where: { id: intro.run.id },
+        include: { sourceMessage: true },
+      }),
+    ).toMatchObject({
+      status: "queued",
+      trigger: "user",
+      sourceMessage: { id: source.id, threadId, role: "user", authorUserId: actor.userId },
+    });
+
+    expect(await send(privateTarget(), "Look up the other bot's chat", nonce)).toMatchObject({
+      runId: intro.run.id,
+      seq: reply.seq,
+    });
+    expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(1);
+  });
 
   it.each(["bot", "group"] as const)(
     "retires questions that are no longer latest in a %s send and starts one normal run",
@@ -378,6 +452,280 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     });
   });
 
+  /** A card answered on the card itself, so typed text cannot answer it. */
+  const clickOnlyCard = (kind: "approval" | "secret"): MessageBlock => ({
+    kind: "ask",
+    text: "Input needed",
+    status: "pending",
+    ...(kind === "approval"
+      ? {
+          approvalEffectId: "synthetic-effect",
+          actions: [
+            { id: "allow", label: "Allow once" },
+            { id: "deny", label: "Deny" },
+          ],
+        }
+      : { input: "secret" }),
+  });
+  const sendPlainToGroup = (text: string) =>
+    runAsTenant(actor, () =>
+      sendThreadMessage(
+        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        actor,
+        groupTarget,
+        { text, mentions: [], clientNonce: randomUUID() },
+      ),
+    );
+
+  it.each(["approval", "secret"] as const)(
+    "sends a plain group answer to the sender's older question, not to a newer %s card",
+    async (kind) => {
+      const mine = await waitingCard(question, groupTarget.threadId, botId);
+      const card = await waitingCard(clickOnlyCard(kind), groupTarget.threadId, peerBotId);
+      await system.run.update({
+        where: { id: card.run.id },
+        data: { updatedAt: new Date(mine.run.updatedAt.getTime() + 1_000) },
+      });
+      const result = await sendPlainToGroup("Paris");
+      // Typed text cannot answer the newer card, so only the question's member takes the message.
+      // As after any newer message, the text answers the card and starts that member's run.
+      const runs = await system.run.findMany({
+        where: { id: { in: result.runIds } },
+        select: { botId: true, userId: true },
+      });
+      expect(runs).toEqual([{ botId, userId: actor.userId }]);
+      expect(
+        await system.message.findUniqueOrThrow({ where: { id: mine.message.id } }),
+      ).toMatchObject({
+        blocks: [expect.objectContaining({ kind: "ask", status: "answered", answer: "Paris" })],
+      });
+      await expectPending(card);
+      expect(
+        await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+      ).toBe(1);
+    },
+  );
+
+  it.each(["approval", "secret"] as const)(
+    "lets a plain group message reach every member past the sender's %s card",
+    async (kind) => {
+      const card = await waitingCard(clickOnlyCard(kind), groupTarget.threadId, peerBotId);
+      const result = await sendPlainToGroup("Status, everyone?");
+      // No question can take the text, so the message is an ordinary one each member may skip.
+      const byBotId = (a: { botId: string }, b: { botId: string }) =>
+        a.botId.localeCompare(b.botId);
+      const started = await system.run.findMany({
+        where: { id: { in: result.runIds } },
+        select: { botId: true, status: true, groupReplyOptional: true },
+      });
+      expect(started.sort(byBotId)).toEqual(
+        [
+          { botId, status: "queued", groupReplyOptional: true },
+          { botId: peerBotId, status: "queued", groupReplyOptional: true },
+        ].sort(byBotId),
+      );
+      await expectPending(card);
+      expect(
+        await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+      ).toBe(2);
+    },
+  );
+
+  it("sends a plain group answer to the question waiting on the sender, not a newer one", async () => {
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    const theirs = await waitingCard(
+      question,
+      groupTarget.threadId,
+      peerBotId,
+      "user",
+      `typed-reply-other-${randomUUID()}`,
+    );
+    await system.run.update({
+      where: { id: theirs.run.id },
+      data: { updatedAt: new Date(mine.run.updatedAt.getTime() + 1_000) },
+    });
+    const result = await sendPlainToGroup("Paris");
+    // Only the sender's question takes the answer; the newer one waits on someone else.
+    const runs = await system.run.findMany({
+      where: { id: { in: result.runIds } },
+      select: { botId: true, userId: true },
+    });
+    expect(runs).toEqual([{ botId, userId: actor.userId }]);
+    const card = await system.message.findUniqueOrThrow({ where: { id: mine.message.id } });
+    expect(card.blocks).toEqual([
+      expect.objectContaining({ kind: "ask", status: "answered", answer: "Paris" }),
+    ]);
+    expect(await system.run.findUniqueOrThrow({ where: { id: theirs.run.id } })).toMatchObject({
+      status: "waiting_input",
+    });
+    expect(
+      await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+    ).toBe(1);
+  });
+
+  it("lets a plain group message reach every member when the only question waits on another member", async () => {
+    const theirs = await waitingCard(
+      question,
+      groupTarget.threadId,
+      peerBotId,
+      "user",
+      `typed-reply-other-${randomUUID()}`,
+    );
+    const result = await sendPlainToGroup("Status, everyone?");
+    // No question waits on the sender, so the message is an ordinary one each member may skip.
+    const byBotId = (a: { botId: string }, b: { botId: string }) => a.botId.localeCompare(b.botId);
+    const started = await system.run.findMany({
+      where: { id: { in: result.runIds } },
+      select: { botId: true, status: true, groupReplyOptional: true },
+    });
+    expect(started.sort(byBotId)).toEqual(
+      [
+        { botId, status: "queued", groupReplyOptional: true },
+        { botId: peerBotId, status: "queued", groupReplyOptional: true },
+      ].sort(byBotId),
+    );
+    await expectPending(theirs);
+    expect(
+      await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+    ).toBe(2);
+  });
+
+  it("answers the sender's question while a chatty member holds the newest messages", async () => {
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    const card = await waitingCard(clickOnlyCard("approval"), groupTarget.threadId, peerBotId);
+    // More of the chatty member's own bot messages than any shared page could hold, all newer
+    // than the sender's question: a lookup bounded by one shared take would crowd that question
+    // out of the batch and let the newer approval card capture the message.
+    const latest = await system.message.findFirstOrThrow({
+      where: { threadId: groupTarget.threadId },
+      orderBy: { seq: "desc" },
+      select: { seq: true },
+    });
+    await system.message.createMany({
+      data: Array.from({ length: 110 }, (_, index) => ({
+        threadId: groupTarget.threadId,
+        seq: latest.seq + 1 + index,
+        role: "bot",
+        botId: peerBotId,
+        runId: card.run.id,
+        blocks: [{ kind: "text", text: `Chatter ${index}` }],
+      })),
+    });
+    // The rows went in past the thread's own counter, so the next send hands out a free seq.
+    await system.thread.update({
+      where: { id: groupTarget.threadId },
+      data: { nextMessageSeq: latest.seq + 111 },
+    });
+    await system.run.update({
+      where: { id: card.run.id },
+      data: { updatedAt: new Date(mine.run.updatedAt.getTime() + 1_000) },
+    });
+    const result = await sendPlainToGroup("Paris");
+    // The question takes the answer although the chatty run owns every newer message.
+    const runs = await system.run.findMany({
+      where: { id: { in: result.runIds } },
+      select: { botId: true, userId: true },
+    });
+    expect(runs).toEqual([{ botId, userId: actor.userId }]);
+    expect(
+      await system.message.findUniqueOrThrow({ where: { id: mine.message.id } }),
+    ).toMatchObject({
+      blocks: [expect.objectContaining({ kind: "ask", status: "answered", answer: "Paris" })],
+    });
+    await expectPending(card);
+    expect(
+      await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+    ).toBe(1);
+  });
+
+  it("answers the sender's question even after its own run posts again far later", async () => {
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    const latest = await system.message.findFirstOrThrow({
+      where: { threadId: groupTarget.threadId },
+      orderBy: { seq: "desc" },
+      select: { seq: true },
+    });
+    await system.message.createMany({
+      data: Array.from({ length: 55 }, (_, index) => ({
+        threadId: groupTarget.threadId,
+        seq: latest.seq + 1 + index,
+        role: "bot",
+        botId: peerBotId,
+        blocks: [{ kind: "text", text: `Chatter ${index}` }],
+      })),
+    });
+    await system.thread.update({
+      where: { id: groupTarget.threadId },
+      data: { nextMessageSeq: latest.seq + 56 },
+    });
+    // A background post of the waiting run itself lands more than 50 seq numbers after its
+    // question: a scan window counted in seq numbers would drop that question from the run.
+    await system.message.createMany({
+      data: [
+        {
+          threadId: groupTarget.threadId,
+          seq: latest.seq + 56,
+          role: "bot",
+          botId,
+          runId: mine.run.id,
+          blocks: [{ kind: "text", text: "Saved the video" }],
+        },
+      ],
+    });
+    await system.thread.update({
+      where: { id: groupTarget.threadId },
+      data: { nextMessageSeq: latest.seq + 57 },
+    });
+    const result = await sendPlainToGroup("Paris");
+    const runs = await system.run.findMany({
+      where: { id: { in: result.runIds } },
+      select: { botId: true, userId: true },
+    });
+    expect(runs).toEqual([{ botId, userId: actor.userId }]);
+    expect(
+      await system.message.findUniqueOrThrow({ where: { id: mine.message.id } }),
+    ).toMatchObject({
+      blocks: [expect.objectContaining({ kind: "ask", status: "answered", answer: "Paris" })],
+    });
+    expect(
+      await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+    ).toBe(0);
+  });
+
+  it("ignores an older question that a newer approval card on the same run hides", async () => {
+    const theirs = await waitingCard(question, groupTarget.threadId, peerBotId);
+    // The same waiting run asks for approval afterwards, so its newest pending card is click-only.
+    await createThreadMessage(system, {
+      threadId: groupTarget.threadId,
+      botId: peerBotId,
+      runId: theirs.run.id,
+      role: "bot",
+      blocks: [clickOnlyCard("approval")],
+    });
+    const mine = await waitingCard(question, groupTarget.threadId, botId);
+    await system.run.update({
+      where: { id: theirs.run.id },
+      data: { updatedAt: new Date(mine.run.updatedAt.getTime() + 1_000) },
+    });
+    const result = await sendPlainToGroup("Paris");
+    // Beta's newest pending card decides for its run, so only the sender's question answers.
+    const runs = await system.run.findMany({
+      where: { id: { in: result.runIds } },
+      select: { botId: true, userId: true },
+    });
+    expect(runs).toEqual([{ botId, userId: actor.userId }]);
+    // The question is still the newest message, so the reply answers it as a choice.
+    expect(
+      await system.message.findUniqueOrThrow({ where: { id: mine.message.id } }),
+    ).toMatchObject({
+      blocks: [expect.objectContaining({ kind: "ask", status: "answered", answer: "choice-2" })],
+    });
+    await expectPending(theirs);
+    expect(
+      await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
+    ).toBe(1);
+  });
+
   function privateImage() {
     return system.artifact.create({
       data: {
@@ -457,7 +805,6 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       const message = await system.message.findFirstOrThrow({
         where: { threadId: target.threadId, seq: result.seq },
       });
-      // Send as file stores the picture as a file the routine can list and copy.
       expect(message.blocks).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ kind: "file", artifactId: artifact.id }),

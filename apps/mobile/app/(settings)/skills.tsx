@@ -1,9 +1,9 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall } from "@rakazo/contracts";
 import { pluginSite } from "@rakazo/core";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useRouter } from "expo-router";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -18,10 +18,12 @@ import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { LoadFailure } from "../../components/ui/load-failure";
 import { Chevron } from "../../components/ui/row-accessories";
 import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import {
   gitImportParams,
+  installedPluginParams,
   pluginParams,
   pluginSkillCount,
   skillPacks,
@@ -29,7 +31,8 @@ import {
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { queryClient, rpcQuery } from "../../lib/query/query";
+import { rpcQuery } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 
 const LOGO_SIZE = 32;
 
@@ -39,37 +42,24 @@ export default function SkillsScreen() {
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const skills = useQuery(rpcQuery("agentSkills/list"), queryClient);
-  const catalog = useQuery(rpcQuery("marketplace/catalog", { query: "" }), queryClient);
-  const capabilities = useQuery(rpcQuery("capabilities/list"), queryClient);
-  const [retrying, setRetrying] = useState(false);
+  const skills = useScreenQuery(rpcQuery("agentSkills/list"));
+  const catalog = useScreenQuery(rpcQuery("marketplace/catalog", { query: "" }));
+  const capabilities = useScreenQuery(rpcQuery("capabilities/list"));
   const [query, setQuery] = useState("");
   const [importing, setImporting] = useState(false);
   const [gitUrl, setGitUrl] = useState("");
-  const { refetch: refetchSkills } = skills;
-  const { refetch: refetchCatalog } = catalog;
-  const { refetch: refetchCapabilities } = capabilities;
-
-  // Your skills refresh alongside; Retry waits on the browse reads only.
-  const load = useCallback(() => {
-    void refetchSkills();
-    return Promise.all([refetchCatalog(), refetchCapabilities()]);
-  }, [refetchSkills, refetchCatalog, refetchCapabilities]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
-  );
 
   // Plugin skills are listed by their plugin, not one by one.
   const ownSkills = (skills.data ?? []).filter((skill) => skill.source !== "plugin");
   const entries = catalog.data?.entries ?? [];
   const installs = (capabilities.data ?? []).filter((row) => row.kind === "plugin");
+  const browseFailed = catalog.isError || capabilities.isError;
+  const partial = browseFailed || Boolean(catalog.data?.unavailableRegistries.length);
   const state =
-    retrying || !(catalog.isError || capabilities.isError || (catalog.data && capabilities.data))
+    !(browseFailed || (catalog.data && capabilities.data)) ||
+    (partial && (catalog.isFetching || capabilities.isFetching))
       ? "loading"
-      : catalog.isError || capabilities.isError || catalog.data?.unavailableRegistries.length
+      : partial
         ? "partial"
         : "ready";
 
@@ -87,10 +77,7 @@ export default function SkillsScreen() {
   const openSkills = (params: PluginParams) =>
     router.push({ pathname: "/plugin", params: { ...params, skillsOnly: "1" } });
   function setParams(install: CapabilityInstall): PluginParams {
-    const entry = entries.find((row) => row.installedSource === install.source);
-    return entry
-      ? pluginParams(entry)
-      : { source: install.source, installedSource: install.source, name: install.name };
+    return installedPluginParams(install, entries);
   }
 
   return (
@@ -126,6 +113,14 @@ export default function SkillsScreen() {
         ) : null}
         <View testID="your-skills" style={styles.list}>
           <Text style={styles.section}>{t`Your skills`}</Text>
+          {skills.data ? null : skills.isFetching ? (
+            <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
+          ) : skills.error ? (
+            <LoadFailure
+              message={t`Could not load your skills`}
+              onRetry={() => void skills.refetch()}
+            />
+          ) : null}
           {ownSkills.map((skill) => (
             <Pressable
               key={skill.id}
@@ -142,9 +137,9 @@ export default function SkillsScreen() {
                 <Text numberOfLines={1} style={styles.title}>
                   {skill.name}
                 </Text>
-                {skill.description ? (
+                {skill.organization || skill.description ? (
                   <Text numberOfLines={1} style={styles.secondary}>
-                    {skill.description}
+                    {skill.organization ? t`Organization` : skill.description}
                   </Text>
                 ) : null}
               </View>
@@ -196,7 +191,9 @@ export default function SkillsScreen() {
                       {params.name}
                     </Text>
                     <Text numberOfLines={1} style={styles.secondary}>
-                      {count === 1 ? t`1 skill` : t`${count} skills`}
+                      {install.organization
+                        ? t`Organization`
+                        : t`${plural(count, { one: "# skill", other: "# skills" })}`}
                     </Text>
                   </View>
                   <Chevron />
@@ -226,8 +223,8 @@ export default function SkillsScreen() {
               fill={false}
               label={t`Retry`}
               onPress={() => {
-                setRetrying(true);
-                void load().finally(() => setRetrying(false));
+                void catalog.refetch();
+                void capabilities.refetch();
               }}
               prominence="secondary"
             />

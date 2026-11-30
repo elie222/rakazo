@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { BackgroundJobHandlers, JobPublisher } from "@rakazo/adapter-kit";
+import type { BackgroundJobHandlers, JobPublisher, JobQueueOrder } from "@rakazo/adapter-kit";
 import { runContinueJob } from "@rakazo/adapter-kit";
 import { stuckWorkStatusMessage } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -20,7 +20,12 @@ import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { claimRun, requeueComputerRun, startNextWaitingRun } from "../lifecycle/run-lifecycle.js";
+import {
+  claimRun,
+  requeueComputerRun,
+  requeueInterruptedRun,
+  startNextWaitingRun,
+} from "../lifecycle/run-lifecycle.js";
 import { RunJobPublisher, RunStarter, RunWorkerHost } from "./run-wakeup.js";
 import { GraphileJobPublisher } from "./wakeup.js";
 
@@ -83,7 +88,7 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       }),
       cancel: vi.fn(),
       close: vi.fn(),
-    }) as unknown as JobPublisher;
+    }) as unknown as JobPublisher & JobQueueOrder;
   const wait = async (assertion: () => Promise<void> | void) =>
     vi.waitFor(assertion, { timeout: 5_000, interval: 20 });
 
@@ -553,6 +558,28 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     } finally {
       await host.stop();
     }
+  });
+
+  it("refuses an interrupted attempt's requeue after the same worker has reclaimed the run", async () => {
+    const run = await createRun();
+    const enqueue = vi.fn(async () => undefined);
+    const deps = { prisma: system, jobs: { enqueue } } as unknown as ExecutorDeps;
+    const worker = "worker";
+    const first = await claimRun(deps, run, worker);
+    const expired = await system.run.update({
+      where: { id: run.id },
+      data: { leaseExpiresAt: new Date(0) },
+    });
+    const replacement = await claimRun(deps, expired, worker);
+    expect(replacement?.fence).toBeGreaterThan(first!.fence);
+
+    await expect(requeueInterruptedRun(deps, run.id, worker, first!.fence)).resolves.toBe(false);
+    await expect(system.run.findUniqueOrThrow({ where: { id: run.id } })).resolves.toMatchObject({
+      status: "running",
+      leaseOwner: worker,
+      leaseFence: replacement!.fence,
+    });
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("starts a run parked behind its bot's held computer when the computer is released, with no recovery scan", async () => {

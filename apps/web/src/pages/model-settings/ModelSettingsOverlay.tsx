@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { SettingsScope } from "@rakazo/contracts";
+import type { ModelSignInCancelReason, SettingsScope } from "@rakazo/contracts";
 import {
-  connectionDisplayName,
+  modelConnectionNames,
   modelRoleChoiceKey,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   savedCompatibleEndpointMatches,
@@ -13,6 +13,7 @@ import {
   isFirstModelConnection,
   popularModelProvidersFirst,
 } from "@rakazo/core";
+import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
   Button,
   Dialog,
@@ -24,7 +25,7 @@ import {
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Unplug, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -32,9 +33,11 @@ import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader
 import type { ModelCredential } from "../../lib/models/model-auth";
 import { useSpaceQueries } from "../../lib/query/query";
 import { CompatibleModelFields } from "./compatible-model-fields";
-import { CompatibleKeyControls, ConnectionControls } from "./connection-controls";
+import { CompatibleKeyInput, ConnectionControls } from "./connection-controls";
+import { DeploymentModelSettings } from "./deployment-model-settings";
 import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
 import { ModelRoleSettings, useModelRole } from "./ModelRoleSettings";
+import { MediaModelSettings } from "./media-model-settings";
 import { ModelSettingsPanel } from "./model-settings-panel";
 import { ProviderPage } from "./provider-page";
 import { ConnectionNameField, ProvidersSection } from "./providers-section";
@@ -75,6 +78,8 @@ export function ModelSettingsOverlay({
     credentials,
     disconnectCredential,
     disconnectName,
+    disconnectPreviewLoading,
+    disconnectWarning,
     endpointPresets,
     error,
     groups,
@@ -133,11 +138,10 @@ export function ModelSettingsOverlay({
   );
   const connectionName = (entry: ModelCredential) => {
     const group = groups.find((item) => item.id === entry.provider);
-    return connectionDisplayName(
+    return modelConnectionNames(
+      localizeModelEntry(group?.entries[0] ?? { provider: entry.provider }),
       entry,
-      group?.name ?? entry.provider,
-      group?.entries[0]?.providerName ? [group.entries[0].providerName] : [],
-    );
+    ).connectionName;
   };
   const providerLabel = (id: string) =>
     credentialByProvider.get(id)?.endpointName ??
@@ -189,8 +193,8 @@ export function ModelSettingsOverlay({
     setConnectionAt(at);
   }
 
-  function closeConnection() {
-    cancelOAuthAttempt();
+  function closeConnection(reason: ModelSignInCancelReason = "left") {
+    cancelOAuthAttempt(reason);
     intentRef.current = null;
     setConnectionAt(null);
   }
@@ -198,13 +202,13 @@ export function ModelSettingsOverlay({
   function openProvider(credentialId: string) {
     const target = credentials.find((entry) => entry.id === credentialId);
     if (!target) return;
-    closeConnection();
+    closeConnection("replaced");
     model.chooseProvider(target.provider, undefined, target.id);
     setPage({ kind: "provider", credentialId });
   }
 
   function openModel(credentialId: string, modelId: string, back: SettingsPage | null) {
-    closeConnection();
+    closeConnection("replaced");
     setPage({ kind: "model", credentialId, modelId, back });
   }
 
@@ -220,12 +224,12 @@ export function ModelSettingsOverlay({
         <ConnectionNameField key={credential.id} credential={credential} disabled={busy} />
         <Button
           type="button"
-          variant="ghost"
+          variant="destructive-secondary"
           size="sm"
-          className="text-destructive"
           disabled={busy}
           onClick={() => setConfirmDisconnect(true)}
         >
+          <Unplug data-icon="inline-start" />
           {pending === "disconnect" ? <Trans>Disconnecting…</Trans> : <Trans>Disconnect</Trans>}
         </Button>
       </div>
@@ -234,8 +238,17 @@ export function ModelSettingsOverlay({
   const connection = selected ? (
     isOpenAiCompatible ? (
       <>
-        <CompatibleModelFields {...model} />
-        <CompatibleKeyControls {...model} />
+        <CompatibleModelFields {...model} keyField={<CompatibleKeyInput {...model} />} />
+        <Button
+          type="button"
+          variant="secondary"
+          className="mt-3"
+          size="sm"
+          disabled={busy || !model.openAiCompatibleReady}
+          onClick={() => void connectKey()}
+        >
+          {pending === "connect" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+        </Button>
       </>
     ) : credential ? (
       <>
@@ -319,7 +332,7 @@ export function ModelSettingsOverlay({
           {connected ? selectedConnectionName : <Trans>Connect {selectedProviderName}</Trans>}
         </span>
       ),
-      onClose: closeConnection,
+      onClose: () => closeConnection(),
       children: (
         <>
           {connectionPanel}
@@ -433,6 +446,14 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "computer" ? panelFor(true) : null}
             />
           ) : null}
+          {firstConnection ? null : (
+            <MediaModelSettings
+              userId={me.userId}
+              spaceId={me.spaceId}
+              scope={scope}
+              connectionIds={credentials.map((credential) => credential.id)}
+            />
+          )}
           {scope === "space" || firstConnection ? null : (
             <ProvidersSection
               credentials={credentials}
@@ -444,6 +465,7 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "providers:add" ? panelFor(true) : null}
             />
           )}
+          {scope === "account" && me.isAdmin ? <DeploymentModelSettings /> : null}
         </>
       ) : loading ? (
         <div className="grid place-items-center py-10">
@@ -465,8 +487,13 @@ export function ModelSettingsOverlay({
       open={confirmDisconnect}
       onCancel={() => setConfirmDisconnect(false)}
       title={<Trans>Disconnect {disconnectName}?</Trans>}
-      description={<Trans>This removes the connection from every space.</Trans>}
-      confirmDisabled={pending === "disconnect"}
+      description={
+        <>
+          <Trans>This removes the connection from every space.</Trans>
+          {disconnectWarning ? <> {disconnectWarning}</> : null}
+        </>
+      }
+      confirmDisabled={pending === "disconnect" || disconnectPreviewLoading}
       onConfirm={() => {
         setConfirmDisconnect(false);
         setConnectionAt(null);

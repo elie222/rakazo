@@ -6,14 +6,14 @@ import {
   BUILTIN_AGENT_SKILLS,
   isCatalogModelChoice,
   readAgentImportSettings,
-  readGrokBotImportSettings,
+  readBotExportImportSettings,
 } from "@rakazo/adapters";
 import type {
   Actor,
-  AgentImportCreateInput,
   AgentImportErrorReason,
   AgentImportFile,
   AgentImportLeftover,
+  AgentImportManyInput,
   AgentImportMemoryDestination,
   AgentImportNeed,
   AgentImportPlan,
@@ -27,6 +27,8 @@ import type {
   MessageBlock,
 } from "@rakazo/contracts";
 import {
+  AgentImportCreateInput,
+  BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CreateRoutineInput,
   isValidTimeZone,
@@ -35,12 +37,15 @@ import {
 import type { RoutineTriggersAvailable, SkillFiles } from "@rakazo/core";
 import {
   agentImportLeftoverMessages,
-  combineImportedInstructions,
+  agentImportSelection,
+  agentImportUncheckedByDefault,
+  ClientError,
+  importedInstructions,
+  isRecord,
   looksLikeCredential,
   messagingProviderName,
   parseAgentImport,
   readAgentImportFolder,
-  readGrokBotExportJson,
   renameRoutineSkillMentions,
   resolveAgentImportNames,
 } from "@rakazo/core";
@@ -205,10 +210,9 @@ async function buildPlan(
   const mcpConfigs = new Map<string, ImportedMcpServer & { slug: string }>();
   const connectedKeyIds = new Set<string>();
   let settings: Built["settings"];
-  if (base.source === "grok_bot") {
-    // parsePlan has checked that this file holds exactly one Bot.
-    const [bot] = readGrokBotExportJson(files[0]?.content ?? "");
-    settings = bot ? readGrokBotImportSettings(bot, services.routineTriggers) : null;
+  if (base.source === "grok_bot" || base.source === "rakazo") {
+    // parsePlan has checked that this file holds exactly one bot's export.
+    settings = readBotExportImportSettings(files[0]!, services.routineTriggers);
   } else {
     const folder =
       base.source === "document" ? null : readAgentImportFolder(files, { includeSecrets });
@@ -287,7 +291,7 @@ async function buildPlan(
       active: false,
     });
     if (!parsed.success) {
-      const file = base.source === "grok_bot" ? "routines" : "cron/jobs.json";
+      const file = ["grok_bot", "rakazo"].includes(base.source) ? "routines" : "cron/jobs.json";
       skipped.push({ path: `${file}: ${routine.title}`, reason: "unsupported" });
       return [];
     }
@@ -403,6 +407,57 @@ export async function createImportedBot<PreparedKey>(
   return written.bot;
 }
 
+/**
+ * One after another, so each takes a name the ones before it left free. Each gets what a
+ * review ticks by default; one refused does not stop the rest.
+ */
+export async function createImportedBots<PreparedKey>(
+  services: AgentImportServices<PreparedKey>,
+  actor: Actor,
+  input: AgentImportManyInput,
+  signal?: AbortSignal,
+): Promise<({ bot: Bot } | { error: string; data?: Record<string, unknown> })[]> {
+  const results: ({ bot: Bot } | { error: string; data?: Record<string, unknown> })[] = [];
+  for (const { importKey, files } of input.agents) {
+    signal?.throwIfAborted();
+    try {
+      const request = { files, includeSecrets: false, skillFiles: {} };
+      const built = await buildPlan(services as AgentImportServices, actor, request);
+      const { plan } = built;
+      const name = AgentImportCreateInput.shape.name.safeParse(plan.suggestedName);
+      if (!name.success) throw refused("BAD_REQUEST", "name_required", "This bot has no name.");
+      const written = await writeImportedBot(
+        services,
+        actor,
+        {
+          importKey,
+          // The suggested name changes once this bot takes it, so a retry is known by its files.
+          digest: requestDigest({ files }),
+          name: name.data,
+          description: plan.suggestedDescription.trim().slice(0, BOT_DESCRIPTION_MAX_LENGTH),
+          computerMode: "team",
+          selection: agentImportSelection(plan, {
+            unchecked: new Set(agentImportUncheckedByDefault(plan)),
+            destinations: {},
+            modelUsable: plan.model?.status === "ready",
+          }),
+          build: async () => built,
+        },
+        signal,
+      );
+      results.push({ bot: written.bot });
+    } catch (error) {
+      // This module refuses with 4xx ORPCErrors; anything else is a server fault.
+      const refusal =
+        error instanceof ClientError || (error instanceof ORPCError && error.status < 500);
+      if (!refusal) throw error;
+      const data = error instanceof ORPCError && isRecord(error.data) ? error.data : undefined;
+      results.push({ error: error.message, ...(data ? { data } : {}) });
+    }
+  }
+  return results;
+}
+
 /** A bot to create from a plan: an import's files or a template build it. */
 export type ImportedBotRequest = Pick<
   AgentImportCreateInput,
@@ -446,9 +501,8 @@ export async function writeImportedBot<PreparedKey>(
   if (retried) return { bot: retried, created: false };
   const { plan, settings, leftoverInputs, routineInputs, mcpConfigs, connectedKeyIds } =
     await input.build();
-  const instructions = combineImportedInstructions(
-    selected(plan.instructions, input.selection.instructions),
-  );
+  const chosen = selected(plan.instructions, input.selection.instructions);
+  const instructions = importedInstructions(plan.source, chosen);
   if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     throw refused(
       "BAD_REQUEST",
@@ -755,8 +809,8 @@ export async function writeImportedBot<PreparedKey>(
       description: input.description,
       instructions,
       notifyOnFinish: true,
-      color: input.color,
-      avatarSet: input.avatarSet,
+      color: input.color ?? settings?.appearance?.color,
+      avatarSet: input.avatarSet ?? settings?.appearance?.avatarSet,
       computerMode: input.computerMode,
       modelProvider: model?.provider ?? null,
       modelId: model?.modelId ?? null,

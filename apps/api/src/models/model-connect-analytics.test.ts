@@ -56,7 +56,7 @@ describe("model connect analytics", () => {
     const update = vi.fn(async () => ({ modelConnectStarts: ++count }));
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const deps = {
-      analytics: { capture, flush: async () => undefined },
+      analytics: { capture, setPersonProperties: vi.fn(), flush: async () => undefined },
       prisma: { user: { update, updateMany } },
     } as unknown as RouterDeps;
     return { deps, capture, update, updateMany };
@@ -66,13 +66,16 @@ describe("model connect analytics", () => {
     const { deps, capture } = measuredDeps(1);
     modelSetup.mockResolvedValue({ needsModel: true });
 
-    const started = await startModelConnect(deps, actor, "api_key", "openai", "desktop");
+    const started = await startModelConnect(deps, actor, "api_key", "openai", {
+      surface: "android",
+      appVersion: "1.0.17+ee3d3f95",
+    });
     started.record("openai", { name: "model_connected" });
 
-    expect(started.measure).toEqual({ surface: "desktop", attempt: 2 });
-    const tried = { method: "api_key", provider: "openai", surface: "desktop", attempt: 2 };
+    expect(started.measure).toEqual({ surface: "android", attempt: 2 });
+    const tried = { method: "api_key", provider: "openai", surface: "android", attempt: 2 };
     expect(capture.mock.calls).toEqual([
-      ["user-1", { name: "model_connect_started", ...tried }],
+      ["user-1", { name: "model_connect_started", ...tried, appVersion: "1.0.17+ee3d3f95" }],
       ["user-1", { name: "model_connected", ...tried }],
     ]);
   });
@@ -83,7 +86,9 @@ describe("model connect analytics", () => {
     modelSetup.mockRejectedValueOnce(new Error("db unavailable"));
 
     for (const method of ["oauth", "api_key"] as const) {
-      const started = await startModelConnect(deps, actor, method, "openai-codex", "web");
+      const started = await startModelConnect(deps, actor, method, "openai-codex", {
+        surface: "web",
+      });
       started.record("openai-codex", { name: "model_connected" });
       expect(started.measure).toBeUndefined();
     }
@@ -97,7 +102,9 @@ describe("model connect analytics", () => {
     modelSetup.mockResolvedValue({ needsModel: true });
     update.mockRejectedValueOnce(new Error("db unavailable"));
 
-    const started = await startModelConnect(deps, actor, "oauth", "openai-codex", "web");
+    const started = await startModelConnect(deps, actor, "oauth", "openai-codex", {
+      surface: "web",
+    });
     started.record("openai-codex", { name: "model_connected" });
 
     expect(started.measure).toBeUndefined();
@@ -108,7 +115,7 @@ describe("model connect analytics", () => {
     const { deps, capture } = measuredDeps();
     modelSetup.mockResolvedValue({ needsModel: true });
 
-    const started = await startModelConnect(deps, actor, "api_key", "openai", undefined);
+    const started = await startModelConnect(deps, actor, "api_key", "openai", {});
     started.record("openai", {
       name: "model_connect_failed",
       error: new Error(`${MODEL_KEY_REJECTED_ERROR} sk-private`),
@@ -126,7 +133,7 @@ describe("model connect analytics", () => {
 
   it("records a sign-in's outcome by how it began, not by what its person has since", () => {
     const capture = vi.fn();
-    const analytics = { capture, flush: async () => undefined };
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
 
     signInRecorder(analytics, "user-1", undefined)("openai-codex", { name: "model_connected" });
     expect(capture).not.toHaveBeenCalled();
@@ -156,7 +163,7 @@ describe("model connect analytics", () => {
   it("connects a credits choice at once when credits can run a model, else waits for the purchase", async () => {
     const { deps, capture, updateMany } = measuredDeps();
     modelSetup.mockResolvedValue({ needsModel: true });
-    const started = await startModelConnect(deps, actor, "credits", undefined, "ios");
+    const started = await startModelConnect(deps, actor, "credits", undefined, { surface: "ios" });
 
     await recordCreditsChoice(deps, actor, started);
     expect(capture).toHaveBeenCalledTimes(1);
@@ -184,7 +191,7 @@ describe("model connect analytics", () => {
 
   it("reports sign-in steps and endings with fixed fields the contract accepts", () => {
     const capture = vi.fn();
-    const analytics = { capture, flush: async () => undefined };
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
 
     recordSignInStep(analytics, signIn, "code_issued");
     recordSignInStep(analytics, { ...signIn, mode: "auth-url" }, "page_opened");
@@ -217,7 +224,7 @@ describe("model connect analytics", () => {
 
   it("leaves out a sign-in that is not measured, an unknown app and an unknown provider", () => {
     const capture = vi.fn();
-    const analytics = { capture, flush: async () => undefined };
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
 
     recordSignInStep(analytics, { ...signIn, measure: undefined }, "code_issued");
     recordSignInEnded(analytics, { ...signIn, measure: undefined, reason: "cancelled" });
