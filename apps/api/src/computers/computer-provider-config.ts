@@ -1,6 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import type { SandboxProvider, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type {
+  ComputerGrant,
+  ComputerSignInClient,
   ResolveHostname,
   SecretCleanup,
   SecretCleanupDeps,
@@ -13,19 +16,26 @@ import {
   computerProviderDescriptor,
   computerProviderDescriptors,
   computerSettingsForProvider,
+  computerSignInUrl,
   DEPLOYMENT_COMPUTER_PROVIDER_RECORD,
+  exchangeComputerSignInCode,
   finishSecretCleanup,
+  grantUsable,
   loadComputerProviderSelection,
   loadAccountComputerSettings as loadSavedAccountComputerSettings,
+  parseStoredComputerSettings,
+  readComputerSignInState,
   recordSecretCleanup,
   refreshComputerProvider,
+  revokeComputerGrant,
   savedSecretIn,
 } from "@rakazo/adapters";
 import type { Actor, ComputerProviderSettings, ComputerProviderUpdate } from "@rakazo/contracts";
+import { COMPUTER_SIGN_IN_CALLBACK_PATH } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma, runAsSystem, withTransactionRetry } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 
@@ -34,7 +44,15 @@ export interface ComputerProviderConfigDeps {
   secrets: Pick<SecretStore, "put" | "load" | "delete" | "isRemote">;
   jobs: SecretCleanupDeps["jobs"];
   sandbox: SandboxProvider;
-  env: Pick<RouterDeps["env"], "sandboxProvider" | "adminEmails" | "computerSettingsEnabled">;
+  env: Pick<
+    RouterDeps["env"],
+    | "sandboxProvider"
+    | "adminEmails"
+    | "computerSettingsEnabled"
+    | "computerSignInClients"
+    | "computerSignInKey"
+    | "webOrigin"
+  >;
   resolveHostname?: ResolveHostname;
   /** Test seam: confirm the desktop answers before saving. */
   verifyConnection?: (settings: StoredComputerSettings, signal: AbortSignal) => Promise<void>;
@@ -48,11 +66,13 @@ function view(
   defaultProvider: string,
   account = false,
   enabled = true,
+  signIn: (id: string) => boolean = () => false,
 ): ComputerProviderSettings {
   if (!enabled) provider = "default";
   const values: Record<string, string> = {};
   const savedSecrets: Record<string, boolean> = {};
-  if (saved && saved.provider === provider) {
+  const grant = saved?.provider === provider ? saved.grant : undefined;
+  if (saved && saved.provider === provider && !grant) {
     for (const field of computerProviderDescriptor(provider).fields) {
       if (field.kind === "secret") savedSecrets[field.key] = Boolean(saved.values[field.key]);
       else values[field.key] = saved.values[field.key] ?? "";
@@ -63,8 +83,13 @@ function view(
     defaultProvider,
     values,
     savedSecrets,
-    providers: enabled ? computerProviderDescriptors(account) : [],
+    signedIn: grant ? (grantUsable(grant) ? "active" : "expired") : null,
+    providers: enabled ? computerProviderDescriptors(account, signIn) : [],
   };
+}
+
+function signInClient(deps: ComputerProviderConfigDeps, provider: string) {
+  return deps.env.computerSignInClients?.find((client) => client.provider === provider);
 }
 
 async function checkedSettings(
@@ -264,7 +289,61 @@ export async function getAccountComputerSettings(
     // An account with saved keys still sees the form, so it can go back to the default.
     Boolean(deps.env.computerSettingsEnabled) &&
       (accountCanChoose(defaultProvider) || Boolean(saved)),
+    (id) => Boolean(signInClient(deps, id)),
   );
+}
+
+async function assertAccountCanChoose(deps: ComputerProviderConfigDeps) {
+  if (!deps.env.computerSettingsEnabled || !accountCanChoose(await deploymentProvider(deps)))
+    throw new ClientError("BAD_REQUEST", "This deployment cannot use account computer settings");
+}
+
+function signInRedirectUri(deps: ComputerProviderConfigDeps) {
+  return new URL(COMPUTER_SIGN_IN_CALLBACK_PATH, deps.env.webOrigin).href;
+}
+
+/** Where to send the browser so the account signs in to the provider. */
+export async function beginAccountComputerSignIn(
+  deps: ComputerProviderConfigDeps,
+  actor: Actor,
+  provider: string,
+): Promise<{ url: string }> {
+  await assertAccountCanChoose(deps);
+  const client = signInClient(deps, provider);
+  if (!client || !deps.env.computerSignInKey)
+    throw new ClientError("BAD_REQUEST", "This provider cannot be connected by signing in");
+  return {
+    url: computerSignInUrl(client, {
+      userId: actor.userId,
+      redirectUri: signInRedirectUri(deps),
+      key: deps.env.computerSignInKey,
+    }),
+  };
+}
+
+/** Saves the sign-in the provider sent back as the account's connection. */
+export async function completeAccountComputerSignIn(
+  deps: ComputerProviderConfigDeps,
+  actor: Actor,
+  input: { state: string; code: string },
+): Promise<ComputerProviderSettings> {
+  await assertAccountCanChoose(deps);
+  if (!deps.env.computerSignInKey)
+    throw new ClientError("BAD_REQUEST", "This provider cannot be connected by signing in");
+  const { provider, verifier } = readComputerSignInState(input.state, {
+    userId: actor.userId,
+    key: deps.env.computerSignInKey,
+  });
+  const client = signInClient(deps, provider);
+  if (!client)
+    throw new ClientError("BAD_REQUEST", "This provider cannot be connected by signing in");
+  const grant = await exchangeComputerSignInCode(client, {
+    code: input.code,
+    verifier,
+    redirectUri: signInRedirectUri(deps),
+    signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+  });
+  return saveAccountConnection(deps, actor, () => ({ provider, values: {}, grant }));
 }
 
 export async function updateAccountComputerSettings(
@@ -275,63 +354,83 @@ export async function updateAccountComputerSettings(
   // Those deployments run every computer on their own provider, never one chosen in Settings,
   // and one without computers has none for an account's private computers to fall back on.
   // Going back to the default stays open, so an account can always remove its saved keys.
-  if (
-    input.provider !== "default" &&
-    (!deps.env.computerSettingsEnabled || !accountCanChoose(await deploymentProvider(deps)))
-  )
-    throw new ORPCError("BAD_REQUEST", {
-      message: "This deployment cannot use account computer settings",
-    });
+  if (input.provider === "default") return saveAccountConnection(deps, actor, () => null);
+  await assertAccountCanChoose(deps);
+  return saveAccountConnection(deps, actor, (previous) =>
+    checkedSettings(deps, actor, input, previous, true),
+  );
+}
+
+/** Replaces the account's connection with what `next` builds from it, or removes it on `null`. */
+async function saveAccountConnection(
+  deps: ComputerProviderConfigDeps,
+  actor: Actor,
+  next: (
+    previous: StoredComputerSettings | null,
+  ) => StoredComputerSettings | null | Promise<StoredComputerSettings | null>,
+): Promise<ComputerProviderSettings> {
   const mine = { userId: actor.userId, spaceId: null, kind: COMPUTER_PROVIDER_SECRET_KIND };
-  let saved: StoredComputerSettings | null = null;
-  let replaced: SecretCleanup[] = [];
-  if (input.provider === "default") {
-    // The account's computers move to the deployment's desktop the next time they start.
-    replaced = await runAsSystem("an account goes back to the deployment's computers", () =>
-      deps.prisma.$transaction(async (tx) => {
-        const rows = await tx.secret.findMany({
-          where: mine,
-          select: { id: true, ciphertext: true },
-        });
-        await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-        return recordRowCleanups(deps, tx, rows);
-      }),
-    );
-  } else {
-    const previous = await loadSavedAccountComputerSettings(
-      deps.prisma,
-      deps.secrets,
-      actor.userId,
-    );
-    saved = await checkedSettings(deps, actor, input, previous, true);
-    const stored = await encrypt(deps, actor, saved);
-    try {
-      replaced = await withTransactionRetry(() =>
-        runAsSystem("an account saves computer settings", () =>
-          deps.prisma.$transaction(
-            async (tx) => {
-              // Account-level, so it outlives any one space and only its owner can read it.
-              const secret = await tx.secret.create({
-                data: { ...mine, id: stored.id, ciphertext: stored.ciphertext },
-              });
-              const rows = await tx.secret.findMany({
-                where: { ...mine, id: { not: secret.id } },
-                select: { id: true, ciphertext: true },
-              });
-              await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-              return recordRowCleanups(deps, tx, rows);
-            },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-          ),
+  const previous = await loadSavedAccountComputerSettings(deps.prisma, deps.secrets, actor.userId);
+  const saved = await next(previous);
+  // Serializable, so a token refresh committed meanwhile makes this read again, never act on a
+  // copy the refresh replaced.
+  const replace = (label: string, create?: (tx: Prisma.TransactionClient) => Promise<string>) =>
+    withTransactionRetry(() =>
+      runAsSystem(label, () =>
+        deps.prisma.$transaction(
+          async (tx) => {
+            const kept = await create?.(tx);
+            const rows = await tx.secret.findMany({
+              where: { ...mine, ...(kept ? { id: { not: kept } } : {}) },
+              select: { id: true, ciphertext: true },
+            });
+            // Read before the rows go: once deleted, their sign-ins could never be ended.
+            const ended = await endedSignIns(deps, rows, saved);
+            await tx.secret.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+            await recordRowCleanups(deps, tx, rows);
+            return { rows, ended };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         ),
-      );
+      ),
+    );
+  let replaced: Awaited<ReturnType<typeof replace>>;
+  if (!saved) {
+    // The account's computers move to the deployment's desktop the next time they start.
+    replaced = await replace("an account goes back to the deployment's computers");
+  } else {
+    let stored: Awaited<ReturnType<typeof encrypt>> | undefined;
+    try {
+      stored = await encrypt(deps, actor, saved);
+      const { id, ciphertext } = stored;
+      replaced = await replace("an account saves computer settings", async (tx) => {
+        // Account-level, so it outlives any one space and only its owner can read it.
+        return (await tx.secret.create({ data: { ...mine, id, ciphertext } })).id;
+      });
     } catch (error) {
-      await cleanUpUnsavedSecret(deps, rowSecret(stored));
+      if (stored) await cleanUpUnsavedSecret(deps, rowSecret(stored));
+      // A sign-in that was never saved could not be disconnected later, so it ends now.
+      const client =
+        saved.grant && saved.grant !== previous?.grant && signInClient(deps, saved.provider);
+      if (client && saved.grant)
+        await bestEffort(
+          "revoke an unsaved computer sign-in",
+          revokeComputerGrant(client, saved.grant, AbortSignal.timeout(VERIFY_TIMEOUT_MS)),
+        );
       throw error;
     }
   }
+  const { rows, ended } = replaced;
   // A remote secret store keeps every saved value until it is deleted there too.
-  await Promise.all(replaced.map((cleanup) => finishSecretCleanup(deps, cleanup)));
+  await Promise.all(rows.map((row) => finishSecretCleanup(deps, rowSecret(row))));
+  await Promise.all(
+    ended.map(({ client, grant }) =>
+      bestEffort(
+        "revoke a replaced computer sign-in",
+        revokeComputerGrant(client, grant, AbortSignal.timeout(VERIFY_TIMEOUT_MS)),
+      ),
+    ),
+  );
   await refreshComputerProvider(deps.sandbox);
   return view(
     saved?.provider ?? "default",
@@ -339,6 +438,7 @@ export async function updateAccountComputerSettings(
     await deploymentProvider(deps),
     true,
     Boolean(deps.env.computerSettingsEnabled),
+    (id) => Boolean(signInClient(deps, id)),
   );
 }
 
@@ -350,6 +450,34 @@ function deploymentSecret(ref: string): SecretCleanup {
   };
 }
 
+/**
+ * Leaving a signed-in provider ends the sign-in there too. Signing in to it again does not: the
+ * provider may treat both sign-ins as one grant and end the new one with the old.
+ */
+async function endedSignIns(
+  deps: ComputerProviderConfigDeps,
+  rows: { id: string; ciphertext: string }[],
+  saved: StoredComputerSettings | null,
+) {
+  const ended: { client: ComputerSignInClient; grant: ComputerGrant }[] = [];
+  for (const row of rows) {
+    let plaintext: string | undefined;
+    try {
+      plaintext = await deps.secrets.load(row.ciphertext, row.id);
+    } catch (error) {
+      // A store that is down may still hold a sign-in, so the save waits for it rather than drop
+      // it unrevoked. A copy that can never be read has nothing left to end.
+      if (error instanceof SecretStoreUnavailableError) throw error;
+      getLogger().warn("computer_provider.replaced_copy_unreadable", { error });
+    }
+    const removed = plaintext === undefined ? null : parseStoredComputerSettings(plaintext);
+    const client = removed?.grant && signInClient(deps, removed.provider);
+    if (removed?.grant && client && removed.provider !== saved?.provider)
+      ended.push({ client, grant: removed.grant });
+  }
+  return ended;
+}
+
 function rowSecret(row: { id: string; ciphertext: string }): SecretCleanup {
   return { kind: "secret_row", recordId: row.id, ref: row.ciphertext };
 }
@@ -359,10 +487,8 @@ async function recordRowCleanups(
   deps: ComputerProviderConfigDeps,
   tx: Prisma.TransactionClient,
   rows: { id: string; ciphertext: string }[],
-): Promise<SecretCleanup[]> {
-  const cleanups = rows.map(rowSecret);
-  for (const cleanup of cleanups) await recordSecretCleanup(deps, tx, cleanup);
-  return cleanups;
+): Promise<void> {
+  for (const row of rows) await recordSecretCleanup(deps, tx, rowSecret(row));
 }
 
 function deploymentCanChoose(deps: ComputerProviderConfigDeps) {

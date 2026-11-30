@@ -287,7 +287,11 @@ function fixture({
 beforeEach(() => vi.clearAllMocks());
 
 it("stores validated signup attribution once, hides it from auth responses, and captures it", async () => {
-  const analytics = { capture: vi.fn(), flush: vi.fn(async () => undefined) };
+  const analytics = {
+    capture: vi.fn(),
+    setPersonProperties: vi.fn(),
+    flush: vi.fn(async () => undefined),
+  };
   const f = fixture({ analytics });
   const attribution = { surface: "web", utmSource: "community", utmCampaign: "launch" };
   const response = await f.auth.handler(

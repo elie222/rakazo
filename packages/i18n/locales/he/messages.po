@@ -27,6 +27,11 @@ msgstr "{0, plural, one {חיבור אחד} two {# חיבורים} other {# חי
 msgid "{0, plural, one {# file} other {# files}}"
 msgstr "{0, plural, one {קובץ אחד} two {# קבצים} other {# קבצים}}"
 
+#. placeholder {0}: filters.count
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "{0, plural, one {# filter} other {# filters}}"
+msgstr "{0, plural, one {מסנן אחד} two {# מסננים} other {# מסננים}}"
+
 #. placeholder {0}: referral.rewards
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "{0, plural, one {# free month earned} other {# free months earned}}"
@@ -65,7 +70,12 @@ msgid "{0, plural, one {# tool} other {# tools}}"
 msgstr "{0, plural, one {כלי אחד} two {# כלים} other {# כלים}}"
 
 #. placeholder {0}: picked.length
-#: apps/web/src/pages/shell/bots/grok-bot-picker.tsx
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+msgid "{0, plural, one {Import # bot} other {Import # bots}}"
+msgstr "{0, plural, one {ייבוא בוט אחד} two {ייבוא # בוטים} other {ייבוא # בוטים}}"
+
+#. placeholder {0}: picked.length
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Import # Bot} other {Import # Bots}}"
 msgstr "{0, plural, one {ייבוא בוט אחד} two {ייבוא # בוטים} other {ייבוא # בוטים}}"
 
@@ -176,6 +186,12 @@ msgstr "{0} TB"
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "{0}, paused until you turn it on"
 msgstr "{0}, מושהית עד להפעלה"
+
+#. placeholder {0}: filters.single.label
+#. placeholder {1}: filters.single.value
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "{0}: {1}"
+msgstr "{0}: {1}"
 
 #. placeholder {0}: dayLabel(point.date)
 #. placeholder {1}: number(point.totalTokens)
@@ -422,6 +438,10 @@ msgstr "{hours} שעות מחשב לבוטים בחודש בגודל רגיל ·
 msgid "{inviterName} invited you"
 msgstr "הזמנה מאת {inviterName}"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "{label} (optional)"
+msgstr "{label} (אופציונלי)"
+
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
 msgstr "{label}, למעלה"
@@ -437,6 +457,10 @@ msgstr "{label}, ריק"
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{left} of {limit} left"
 msgstr "נותרו {left} מתוך {limit}"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "{moreSteps, plural, one {and # more} other {and # more}}"
+msgstr "{moreSteps, plural, one {ועוד אחד} two {ועוד #} other {ועוד #}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}"
@@ -1282,6 +1306,10 @@ msgstr "הוספת שרת"
 msgid "Add server URL"
 msgstr "הוספת URL של שרת"
 
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Add server…"
+msgstr "הוספת שרת…"
+
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Add skills"
@@ -1346,6 +1374,7 @@ msgstr "מה יתווסף"
 
 #: apps/mobile/app/(settings)/organization-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Admin"
 msgstr "מנהל"
 
@@ -1358,6 +1387,7 @@ msgstr "מנהל"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Advanced"
 msgstr "מתקדם"
@@ -1456,9 +1486,17 @@ msgstr "לאפשר"
 msgid "Allow"
 msgstr "לאפשר"
 
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Allow {client} to list your bots, send them messages, and read your tasks?"
+msgstr "לאפשר ל-{client} להציג את הבוטים שלך, לשלוח להם הודעות ולקרוא את המשימות שלך?"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "Allow {name} on mobile"
 msgstr "לאפשר את {name} בנייד"
+
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Allow access"
+msgstr "מתן גישה"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -1596,6 +1634,10 @@ msgstr "לא ניתן היה להשתמש במפתח API שיובא. יש לבט
 msgid "An integration tool"
 msgstr "כלי של אינטגרציה"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "An MCP event"
+msgstr "אירוע MCP"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "And {more} more"
@@ -1648,6 +1690,10 @@ msgstr "Anthropic API"
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Any"
+msgstr "כלשהו"
 
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
@@ -1751,10 +1797,6 @@ msgstr "החלה"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply now"
 msgstr "להחיל עכשיו"
-
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Approval boundaries"
-msgstr "גבולות אישור"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -1880,6 +1922,10 @@ msgstr "שואל רק לפני רכישות ולפני השימוש הראשון
 msgid "Asleep"
 msgstr "במצב שינה"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Assign an MCP server to this bot first"
+msgstr "יש להקצות קודם שרת MCP לבוט הזה"
+
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
 msgstr "בשעה {time}"
@@ -1995,6 +2041,7 @@ msgstr "Avatar Studio"
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/settings/SettingsPageHeader.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/NavLinkPage.tsx
@@ -2609,6 +2656,10 @@ msgstr "פרטי הצ׳אט"
 msgid "Chat from {name}"
 msgstr "צ׳אט מ-{name}"
 
+#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+msgid "Chat history"
+msgstr "היסטוריית צ׳אט"
+
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
 msgstr "הצ׳אט שוחזר, אבל לא ניתן היה לרענן את הרשימה."
@@ -2663,14 +2714,22 @@ msgstr "הבדיקה נכשלה: {0}"
 msgid "Check for updates"
 msgstr "בדיקת עדכונים"
 
-#: apps/web/src/pages/shell/use-routine-editor.ts
+#: apps/web/src/lib/routines/routine-draft.ts
 msgid "Check in."
 msgstr "לבדוק מה המצב."
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Check the MCP event arguments"
+msgstr "יש לבדוק את הארגומנטים של אירוע ה-MCP"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Check this yourself"
 msgstr "יש לבדוק בעצמך"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "Check with me before"
+msgstr "לבדוק איתי לפני"
 
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
@@ -2743,9 +2802,29 @@ msgstr "בחירת ספק"
 msgid "Choose a section"
 msgstr "בחירת מקטע"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Choose a value"
+msgstr "בחירת ערך"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Choose an event"
+msgstr "בחירת אירוע"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Choose an MCP server"
+msgstr "בחירת שרת MCP"
+
+#: apps/web/src/pages/shell/bots/use-agent-import-source.ts
+msgid "Choose at most {max} exports at a time."
+msgstr "אפשר לבחור עד {max} ייצואים בכל פעם."
+
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose backup"
 msgstr "בחירת גיבוי"
+
+#: apps/web/src/pages/shell/bots/agent-import.tsx
+msgid "Choose bot exports"
+msgstr "בחירת ייצואי בוטים"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -3211,6 +3290,10 @@ msgstr "יש לחבר קודם ספק קול."
 msgid "Connect a voice provider that transcribes, or turn off automatic language detection in Voice settings."
 msgstr "יש לחבר ספק קול שמתמלל, או לכבות את זיהוי השפה האוטומטי בהגדרות הקול."
 
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Connect an MCP client"
+msgstr "חיבור לקוח MCP"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Connect API key"
@@ -3630,6 +3713,10 @@ msgstr "לא ניתן לשנות איפה זה זמין"
 msgid "Could not change who can view this page. Try again."
 msgstr "לא ניתן היה לשנות מי יכול לצפות בדף הזה. נסו שוב."
 
+#: apps/web/src/pages/auth/AdminPage.tsx
+msgid "Could not check admin access"
+msgstr "לא ניתן לבדוק הרשאות מנהל"
+
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
 msgstr "לא ניתן לבדוק את סטטוס הלימוד. יש לרענן את התצוגה כדי להמשיך."
@@ -3672,7 +3759,7 @@ msgstr "לא ניתן להשלים את העדכון. אפשר לנסות שוב
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
-#: apps/web/src/pages/integrations/SlackInstallCallback.tsx
+#: apps/web/src/pages/integrations/ConnectionCallback.tsx
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not connect"
 msgstr "לא ניתן להתחבר"
@@ -3696,6 +3783,10 @@ msgstr "לא ניתן לחבר את ספק הקול הזה"
 #: apps/web/src/pages/shell/computers/use-computer.tsx
 msgid "Could not connect to the computer screen"
 msgstr "לא ניתן להתחבר למסך המחשב"
+
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Could not connect. Start again from your MCP client."
+msgstr "לא ניתן להתחבר. יש להתחיל מחדש מלקוח ה-MCP."
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/computer.tsx
@@ -3850,6 +3941,7 @@ msgid "Could not dictate"
 msgstr "לא ניתן להכתיב"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Could not disconnect"
 msgstr "לא ניתן לנתק"
 
@@ -4051,10 +4143,15 @@ msgstr "לא ניתן היה לטעון את חבילות המיומנויות �
 msgid "Could not load integrations"
 msgstr "לא ניתן לטעון את האינטגרציות"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Could not load MCP events"
+msgstr "לא ניתן לטעון אירועי MCP"
+
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP servers"
 msgstr "לא ניתן לטעון את שרתי ה-MCP"
 
@@ -4257,7 +4354,9 @@ msgid "Could not play a test clip"
 msgstr "לא ניתן להשמיע קטע בדיקה"
 
 #: apps/mobile/components/media/audio-attachment.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 #: apps/mobile/lib/voice/voice.ts
+#: apps/web/src/components/messages/ArtifactFileCard.tsx
 #: apps/web/src/lib/calls/tts.ts
 msgid "Could not play that clip."
 msgstr "לא ניתן להשמיע את הקטע."
@@ -4571,6 +4670,7 @@ msgid "Could not send that"
 msgstr "לא ניתן לשלוח את זה"
 
 #: apps/mobile/components/media/audio-attachment.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 msgid "Could not share file"
 msgstr "לא ניתן לשתף את הקובץ"
 
@@ -4637,6 +4737,10 @@ msgstr "לא ניתן להתחיל OAuth"
 msgid "Could not start sign-in"
 msgstr "לא ניתן להתחיל את ההתחברות"
 
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Could not start signing in"
+msgstr "לא ניתן להתחיל את ההתחברות"
+
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not start teaching"
 msgstr "לא ניתן להתחיל לימוד"
@@ -4664,6 +4768,10 @@ msgstr "לא ניתן להחליף את {failedNames}. אפשר לנסות שו�
 #: apps/mobile/app/computer.tsx
 msgid "Could not switch computer"
 msgstr "לא ניתן להחליף מחשב"
+
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Could not switch servers"
+msgstr "לא ניתן להחליף שרת"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/index.tsx
@@ -5352,6 +5460,7 @@ msgstr "נדחה"
 
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Deny"
 msgstr "דחייה"
 
@@ -5474,6 +5583,7 @@ msgstr "בוטל"
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/settings/McpClientsSettings.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -5483,9 +5593,18 @@ msgstr "בוטל"
 msgid "Disconnect"
 msgstr "ניתוק"
 
+#. placeholder {0}: selected.label
+#: apps/web/src/components/settings/McpClientsSettings.tsx
+msgid "Disconnect {0}?"
+msgstr "לנתק את {0}?"
+
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Disconnect {disconnectName}?"
 msgstr "לנתק את {disconnectName}?"
+
+#: apps/web/src/components/settings/McpClientsSettings.tsx
+msgid "Disconnect {name}"
+msgstr "ניתוק {name}"
 
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
@@ -5597,9 +5716,10 @@ msgstr "אין חשבון?"
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
+#: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
-#: apps/web/src/pages/shell/bots/grok-bot-picker.tsx
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 #: apps/web/src/pages/space/ticket-status.ts
 #: packages/i18n/src/activity.ts
@@ -5651,10 +5771,6 @@ msgstr "הטיוטה מוכנה"
 msgid "Draft revision"
 msgstr "טיוטת גרסה"
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Draft skill"
-msgstr "טיוטת מיומנות"
-
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Drag, drop, or paste an image"
 msgstr "אפשר לגרור, לשחרר או להדביק תמונה"
@@ -5678,8 +5794,10 @@ msgstr "גרסה קודמת"
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Edit"
@@ -5857,6 +5975,22 @@ msgstr "שגיאה"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Escape"
 msgstr "Escape"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Event"
+msgstr "אירוע"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Event arguments must be a JSON object"
+msgstr "הארגומנטים של האירוע חייבים להיות אובייקט JSON"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Event arguments must be JSON"
+msgstr "הארגומנטים של האירוע חייבים להיות JSON"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Event filters (JSON)"
+msgstr "מסנני אירועים (JSON)"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -6048,10 +6182,6 @@ msgstr "העצירה נכשלה"
 msgid "Failed."
 msgstr "נכשל."
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Failure handling"
-msgstr "טיפול בכשלים"
-
 #: apps/mobile/components/cards/feedback-receipt-card.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
 msgid "Feedback sent"
@@ -6183,6 +6313,7 @@ msgid "Free"
 msgstr "חינם"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Free access"
 msgstr "גישה חינם"
 
@@ -6511,6 +6642,10 @@ msgstr "הסתרת התמליל"
 msgid "Hide transcript: {title}, {duration}"
 msgstr "הסתרת התמליל: {title}, {duration}"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Hide trigger settings"
+msgstr "הסתרת הגדרות הטריגר"
+
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Hide webhook key"
 msgstr "הסתרת מפתח ה-webhook"
@@ -6571,8 +6706,8 @@ msgid "How other bots see it"
 msgstr "איך בוטים אחרים רואים אותו"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "How to check"
-msgstr "איך לבדוק"
+msgid "How to know it worked"
+msgstr "איך לדעת שזה עבד"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -6610,6 +6745,10 @@ msgstr "סיימתי"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Icon set"
 msgstr "ערכת סמלים"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "If something goes wrong"
+msgstr "אם משהו משתבש"
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
@@ -6671,11 +6810,11 @@ msgstr "ייבוא CSV"
 msgid "Import data"
 msgstr "ייבוא נתונים"
 
-#: apps/web/src/pages/shell/bots/grok-bot-picker.tsx
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Imported"
 msgstr "יובא"
 
-#: apps/web/src/pages/shell/bots/grok-bot-picker.tsx
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Importing…"
 msgstr "מייבא…"
 
@@ -6741,10 +6880,6 @@ msgstr "שיחה נכנסת"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Input"
 msgstr "קלט"
-
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Inputs"
-msgstr "קלטים"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 #: apps/web/src/pages/PageAppPage.tsx
@@ -6928,6 +7063,10 @@ msgstr "השיחה, הקבצים והרוטינות שלו יימחקו לצמי
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "השיחה, הקבצים והרוטינות שלו יימחקו לצמיתות. מה לעשות עם הזיכרונות שלו?"
+
+#: apps/web/src/lib/bots/agent-import-errors.ts
+msgid "Its instructions are longer than a bot can have."
+msgstr "ההנחיות שלו ארוכות מהמותר לבוט."
 
 #: apps/mobile/app/pages.tsx
 msgid "Its link stops working. This cannot be undone."
@@ -7231,6 +7370,14 @@ msgstr "טוען תמונה…"
 msgid "Loading integrations…"
 msgstr "טוען אינטגרציות…"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Loading MCP events…"
+msgstr "טוען אירועי MCP…"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Loading MCP servers…"
+msgstr "טוען שרתי MCP…"
+
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Loading meetings…"
@@ -7256,6 +7403,7 @@ msgstr "טוען עמוד…"
 msgid "Loading plugins…"
 msgstr "טוען תוספים…"
 
+#: apps/mobile/components/media/video-attachment.tsx
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Loading preview…"
 msgstr "טוען תצוגה מקדימה…"
@@ -7492,9 +7640,21 @@ msgstr "מספר טוקנים מרבי בפלט"
 msgid "Maximum output tokens must be below the context limit."
 msgstr "מספר הטוקנים המרבי בפלט חייב להיות נמוך ממגבלת ההקשר."
 
+#: apps/web/src/components/settings/McpClientsSettings.tsx
+msgid "MCP client"
+msgstr "לקוח MCP"
+
+#: apps/web/src/components/settings/McpClientsSettings.tsx
+msgid "MCP clients"
+msgstr "לקוחות MCP"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "MCP endpoint"
 msgstr "נקודת קצה של MCP"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "MCP events"
+msgstr "אירועי MCP"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8219,6 +8379,10 @@ msgstr "רמת החשיבה הבאה"
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Next week"
 msgstr "בשבוע הבא"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "No"
+msgstr "לא"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -9240,6 +9404,14 @@ msgstr "בחירת צ׳אט"
 msgid "Pick a tool to check"
 msgstr "יש לבחור כלי לבדיקה"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Pick an MCP event"
+msgstr "יש לבחור אירוע MCP"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Pick an MCP server"
+msgstr "יש לבחור שרת MCP"
+
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
@@ -9270,6 +9442,7 @@ msgid "Play"
 msgstr "הפעלה"
 
 #: apps/mobile/components/media/audio-attachment.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Play {name}"
 msgstr "הפעלת {name}"
@@ -9295,6 +9468,7 @@ msgstr "תוסף"
 msgid "Plugin GitHub URL"
 msgstr "כתובת GitHub של התוסף"
 
+#: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/plugins/AdminPluginsPage.tsx
 msgid "Plugin submissions"
 msgstr "הגשות תוספים"
@@ -9525,6 +9699,7 @@ msgstr "ציטוט הבחירה"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Rakazo"
 msgstr "Rakazo"
@@ -10146,6 +10321,11 @@ msgstr "הבקשה חרגה מזמן ההמתנה"
 msgid "Requests"
 msgstr "בקשות"
 
+#. placeholder {0}: requiredInJson.join(", ")
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Required fields: {0}"
+msgstr "שדות חובה: {0}"
+
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Research & writing"
 msgstr "מחקר וכתיבה"
@@ -10316,6 +10496,7 @@ msgstr "חידוש ההתראות"
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/vault/VaultItemActivity.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/auth/Invite.tsx
 #: apps/web/src/pages/auth/JoinOrganization.tsx
@@ -10348,13 +10529,13 @@ msgstr "חזרה לשיחה עם {0}"
 msgid "Return to inbox"
 msgstr "חזרה לתיבת הדואר הנכנס"
 
+#: apps/web/src/pages/integrations/ConnectionCallback.tsx
 #: apps/web/src/pages/integrations/McpOAuthCallback.tsx
-#: apps/web/src/pages/integrations/SlackInstallCallback.tsx
 msgid "Return to Rakazo"
 msgstr "חזרה ל-Rakazo"
 
 #. placeholder {0}: bot.name
-#: apps/web/src/pages/shell/bots/grok-bot-picker.tsx
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Review {0}"
 msgstr "סקירת {0}"
 
@@ -10406,10 +10587,10 @@ msgstr "החלפת מפתח"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/routine.tsx
+#: apps/web/src/lib/routines/routine-draft.ts
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
-#: apps/web/src/pages/shell/use-routine-editor.ts
 #: packages/i18n/src/identity-display.ts
 #: packages/i18n/src/search.ts
 msgid "Routine"
@@ -10565,7 +10746,6 @@ msgstr "שבת"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
-#: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
@@ -10606,6 +10786,10 @@ msgstr "שמירת שם המקטע"
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Save session"
 msgstr "שמירת סשן"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "Save skill"
+msgstr "שמירת מיומנות"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -11005,6 +11189,10 @@ msgstr "שם השרת"
 msgid "Server URL"
 msgstr "URL של השרת"
 
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Server: {title}"
+msgstr "שרת: {title}"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Session"
@@ -11101,6 +11289,7 @@ msgstr "שיתוף „{title}”"
 
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 msgid "Share {name}"
 msgstr "שיתוף {name}"
 
@@ -11293,6 +11482,16 @@ msgstr "התחברות ב-{host}"
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Sign in at {host}, then paste the code it shows you here."
 msgstr "יש להתחבר ב-{host} ואז להדביק כאן את הקוד שמוצג שם."
+
+#. placeholder {0}: descriptor.displayName
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Sign in to {0}"
+msgstr "התחברות אל {0}"
+
+#. placeholder {0}: descriptor.displayName
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Sign in to {0} again"
+msgstr "התחברות מחדש אל {0}"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -11562,6 +11761,10 @@ msgstr "ממיין אימיילים חדשים ומנסח טיוטות לתשו�
 msgid "Sound for alerts that need attention"
 msgstr "צליל להתראות שדורשות תשומת לב"
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Source"
+msgstr "מקור"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: packages/i18n/src/identity-display.ts
@@ -11682,6 +11885,10 @@ msgstr "להתחיל את התוכנית עכשיו"
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Start recording"
 msgstr "התחלת הקלטה"
+
+#: apps/web/src/pages/auth/McpConsent.tsx
+msgid "Start the connection from your MCP client."
+msgstr "יש להתחיל את החיבור מלקוח ה-MCP."
 
 #: apps/mobile/app/paywall.tsx
 msgid "Start using Rakazo"
@@ -11880,6 +12087,10 @@ msgstr "להחליף בכל זאת"
 msgid "Switch model"
 msgstr "החלפת מודל"
 
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Switch servers"
+msgstr "החלפת שרת"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
 msgstr "לעבור ל-{name}?"
@@ -11984,10 +12195,6 @@ msgstr "תבניות"
 msgid "Terms"
 msgstr "תנאים"
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "Test"
-msgstr "בדיקה"
-
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Test connection"
@@ -12013,6 +12220,10 @@ msgstr "הכתובת הזו לא זמינה"
 #: apps/mobile/lib/api/endpoint.ts
 msgid "That doesn’t look like a URL"
 msgstr "זה לא נראה כמו כתובת URL"
+
+#: apps/web/src/lib/bots/agent-import-errors.ts
+msgid "That isn't a bot export from Rakazo."
+msgstr "זה לא ייצוא בוט מ-Rakazo."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12119,6 +12330,14 @@ msgstr "הספק דחה את המפתח שבו הבוט הזה השתמש לתש
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
 msgstr "נראה שהתשובה נקטעה. יש לבקש מהבוט את ההמשך ואז להדביק את שני החלקים."
 
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "The saved MCP event is unavailable"
+msgstr "אירוע ה-MCP השמור אינו זמין"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "The saved MCP server is unavailable"
+msgstr "שרת ה-MCP השמור אינו זמין"
+
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/lib/computers/computer-screen.ts
 msgid "The screen connection closed."
@@ -12158,6 +12377,11 @@ msgstr "אירעה בעיה בשרת. כדאי לנסות שוב בעוד רגע
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "הקישור המשותף יפסיק לעבוד"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The sign-in token expired or was revoked. Connect that model provider again."
+msgstr "אסימון ההתחברות פג או בוטל. יש לחבר מחדש את ספק המודל הזה."
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -12240,6 +12464,10 @@ msgstr "לא ניתן לקרוא את הגיבוי הזה."
 #: packages/i18n/src/vault.ts
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
 msgstr "הבוט הזה לא יכול להשתמש בפריט הזה. אפשר לשנות זאת בכספת או לדחות את הבקשה."
+
+#: apps/web/src/lib/bots/agent-import-errors.ts
+msgid "This bot has no name. Review it to give it one."
+msgstr "לבוט הזה אין שם. יש לבדוק אותו כדי לתת לו שם."
 
 #: apps/web/src/pages/shell/computers/computer-view.tsx
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
@@ -12473,6 +12701,10 @@ msgstr "הפעולה תסיר את המרחב לכולם."
 msgid "This reset link is invalid or expired"
 msgstr "קישור האיפוס אינו תקין או שפג תוקפו"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "This routine checks a connected service for new events and runs when it finds a match."
+msgstr "הרוטינה הזו בודקת שירות מחובר לאיתור אירועים חדשים ופועלת כשהיא מוצאת התאמה."
+
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "הרוטינה הזו כבר לא קיימת"
@@ -12485,6 +12717,10 @@ msgstr "לא ניתן להקצות את השרת הזה בלי בוט."
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "This server did not request browser authorization."
 msgstr "השרת הזה לא ביקש הרשאה דרך הדפדפן."
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "This server has no events Rakazo can watch"
+msgstr "לשרת הזה אין אירועים ש-Rakazo יכול לעקוב אחריהם"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."
@@ -12622,6 +12858,10 @@ msgstr "מחר"
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
 msgstr "יותר מדי ניסיונות. כדאי לנסות שוב בעוד כמה דקות."
+
+#: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+msgid "Too many for one import. Untick some, then import the rest after."
+msgstr "יותר מדי לייבוא אחד. יש לבטל את הסימון של חלק, ולייבא את השאר אחר כך."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
@@ -12799,6 +13039,7 @@ msgstr "לנסות שוב"
 #: apps/mobile/components/media/attachment-file.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
+#: apps/mobile/components/media/video-attachment.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-header.tsx
 #: apps/mobile/lib/bots/bot-lifecycle.ts
@@ -12810,6 +13051,10 @@ msgstr "לנסות שוב"
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Try again."
 msgstr "כדאי לנסות שוב."
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "Try it"
+msgstr "לנסות"
 
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
@@ -13133,6 +13378,10 @@ msgstr "שימוש בשרת ברירת המחדל"
 msgid "Use in this bot"
 msgstr "שימוש בבוט הזה"
 
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "Use it when: {when}"
+msgstr "להשתמש כאשר: {when}"
+
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Use latest"
 msgstr "שימוש בגרסה העדכנית"
@@ -13299,6 +13548,11 @@ msgstr "גרסה"
 msgid "Versions"
 msgstr "גרסאות"
 
+#. placeholder {0}: server.name
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Via {0}"
+msgstr "דרך {0}"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
 msgid "Video model"
@@ -13463,6 +13717,10 @@ msgstr "במה הכי חשוב לך ש-Rakazo יעזור?"
 msgid "What do you want me on first?"
 msgstr "במה להתחיל קודם?"
 
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "What it needs"
+msgstr "מה זה צריך"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "What it remembers"
 msgstr "מה הוא זוכר"
@@ -13484,13 +13742,13 @@ msgstr "למה הבוט הזה משמש"
 msgid "What to recall"
 msgstr "מה לשלוף"
 
-#: apps/web/src/components/teach/SkillDraftCard.tsx
-msgid "What to return"
-msgstr "מה להחזיר"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "What to watch"
 msgstr "על מה לעקוב"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "What you get back"
+msgstr "מה מקבלים בחזרה"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "What your bots remember between chats."
@@ -13529,10 +13787,13 @@ msgstr "מתי להריץ"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
-#: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "When to use"
+msgstr "מתי להשתמש"
+
+#: apps/web/src/components/teach/SkillDraftCard.tsx
+msgid "When to use it"
 msgstr "מתי להשתמש"
 
 #: packages/i18n/src/routine-approval.ts
@@ -13625,6 +13886,10 @@ msgstr "עובד עם המינוי שלך ל-ChatGPT או ל-Claude."
 msgid "Workspace"
 msgstr "סביבת עבודה"
 
+#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+msgid "Workspace files"
+msgstr "קבצי סביבת העבודה"
+
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
 msgid "Write a comment"
@@ -13646,6 +13911,10 @@ msgstr "שנתי"
 #: apps/mobile/app/paywall.tsx
 msgid "Yearly −{percent}%"
 msgstr "שנתי −{percent}%"
+
+#: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
+msgid "Yes"
+msgstr "כן"
 
 #: apps/mobile/components/thread/time-separator.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx

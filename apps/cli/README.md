@@ -1,6 +1,6 @@
 # Rakazo CLI
 
-Chat with your Rakazo bots and delegate tasks from a terminal or script.
+Chat with your [Rakazo](https://rakazo.com) bots and delegate tasks from a terminal or script.
 
 ## Install
 

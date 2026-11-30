@@ -2,7 +2,7 @@ import type { DesktopMenuCommand, DesktopUpdateState } from "@rakazo/contracts";
 import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
-import { showSetupWindow } from "../setup/setup-window.js";
+import { leftBehindStopSettled, showSetupWindow } from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
@@ -18,11 +18,16 @@ function checkForUpdatesFromMenu() {
   });
   return menuUpdateCheck;
 }
+/** Only attach a sheet to a window the user can see; a hidden or minimized parent hides the alert. */
+function alertParent() {
+  const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+  return win?.isVisible() && !win.isMinimized() ? win : null;
+}
 async function runMenuUpdateCheck() {
-  const alert = (options: Electron.MessageBoxOptions) =>
-    desktop.mainWindow && !desktop.mainWindow.isDestroyed()
-      ? dialog.showMessageBox(desktop.mainWindow, options)
-      : dialog.showMessageBox(options);
+  const alert = (options: Electron.MessageBoxOptions) => {
+    const parent = alertParent();
+    return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+  };
   let state = await desktop.desktopUpdater.check(true);
   // A found update starts downloading on its own; wait for it so the answer can be "restart".
   if (state.phase === "available" || state.phase === "downloading") {
@@ -70,6 +75,7 @@ async function runMenuUpdateCheck() {
 export async function installUpdate() {
   if (desktop.desktopUpdater.state().phase !== "ready") return desktop.desktopUpdater.state();
   desktop.quitting = true;
+  await leftBehindStopSettled();
   // Another install already replaced the app on disk: open that one instead of this download.
   if (desktop.desktopUpdater.installedElsewhere()) {
     app.relaunch();
