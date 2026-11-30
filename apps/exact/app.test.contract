@@ -1109,3 +1109,29 @@ test "a chat's menu pins it, moves it to a section, snoozes it and archives it"
   tap "organize-archive"
   clock data
   expect tree missing "chat-b1"
+
+test "a refused change to a chat leaves the list as the server has it"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 403 {"json": {"message": "Not allowed"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-pin"
+  clock data
+  expect tree missing "pinned"
+
+test "marking a snoozed chat read keeps it snoozed"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "sectionId": null, "snoozedUntil": "2099-01-02T09:00:00.000Z", "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "snoozed"
+  tap "chat-b1" contextmenu
+  tap "organize-read"
+  clock data
+  expect tree has "snoozed"
+  expect text "organize-unsnooze" == "Unsnooze"

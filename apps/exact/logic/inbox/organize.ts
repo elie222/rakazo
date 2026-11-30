@@ -52,41 +52,58 @@ function presetWake(preset: string, now: number): number {
     : 0;
 }
 
-function update(kind: string, id: string, change: { pinned?: boolean; sectionId?: string | null }) {
-  return async (store: Parameters<typeof rpc>[0]) => {
-    if (kind === "group") await rpc(store, "groups/update", { groupId: id, ...change });
-    else await rpc(store, "bots/update", { botId: id, ...change });
-  };
+type Store = Parameters<typeof rpc>[0];
+
+function update(
+  store: Store,
+  space: string,
+  kind: string,
+  id: string,
+  change: { pinned?: boolean; sectionId?: string | null },
+) {
+  return kind === "group"
+    ? rpc(store, "groups/update", { groupId: id, ...change }, { space })
+    : rpc(store, "bots/update", { botId: id, ...change }, { space });
 }
 
+// Each write takes the Space it was chosen in, which a queued one may no longer have selected.
 export const organizeSources: Pick<
   Sources,
   "pinChat" | "markChat" | "snoozeChat" | "moveChat" | "archiveChat"
 > = {
-  pinChat: ([kind, id, pinned], store) => reply(() => update(kind, id, { pinned })(store)),
-
-  markChat: ([kind, id, unread], store) =>
+  pinChat: ([space, kind, id, pinned], store) =>
     reply(async () => {
-      await rpc(store, unread ? "threads/markUnread" : "threads/markRead", threadTarget(kind, id));
+      await update(store, space, kind, id, { pinned });
     }),
 
-  // `preset` is one of the snooze presets, or "" to wake the chat now; `now` is when it was chosen.
-  snoozeChat: ([kind, id, preset, now], store) =>
+  markChat: ([space, kind, id, unread], store) =>
     reply(async () => {
-      const wake = presetWake(preset, now);
-      await rpc(store, "threads/snooze", {
-        ...threadTarget(kind, id),
-        until: wake ? new Date(wake).toISOString() : null,
+      await rpc(store, unread ? "threads/markUnread" : "threads/markRead", threadTarget(kind, id), {
+        space,
       });
     }),
 
-  moveChat: ([kind, id, sectionId], store) =>
-    reply(() => update(kind, id, { sectionId: sectionId || null })(store)),
-
-  archiveChat: ([kind, id], store) =>
+  // `preset` is one of the snooze presets, or "" to wake the chat now; `now` is when it was chosen.
+  snoozeChat: ([space, kind, id, preset, now], store) =>
     reply(async () => {
-      if (kind === "group") await rpc(store, "groups/archive", { groupId: id });
-      else await rpc(store, "bots/archive", { botId: id });
+      const wake = presetWake(preset, now);
+      await rpc(
+        store,
+        "threads/snooze",
+        { ...threadTarget(kind, id), until: wake ? new Date(wake).toISOString() : null },
+        { space },
+      );
+    }),
+
+  moveChat: ([space, kind, id, sectionId], store) =>
+    reply(async () => {
+      await update(store, space, kind, id, { sectionId: sectionId || null });
+    }),
+
+  archiveChat: ([space, kind, id], store) =>
+    reply(async () => {
+      if (kind === "group") await rpc(store, "groups/archive", { groupId: id }, { space });
+      else await rpc(store, "bots/archive", { botId: id }, { space });
     }),
 };
 
@@ -94,18 +111,20 @@ type Change = (chat: Chat) => Chat | null;
 
 /** What a write does to its chat, or undefined for a write that is not the chat list's. */
 function changeOf(source: string, args: readonly unknown[]): Change | undefined {
-  if (source === "pinChat") return (chat) => ({ ...chat, pinned: args[2] as boolean });
-  // A read ends a snooze that has woken, as the server does.
+  if (source === "pinChat") return (chat) => ({ ...chat, pinned: args[3] as boolean });
+  // A read ends a snooze that has woken, as the server does; one still ahead stays.
   if (source === "markChat")
     return (chat) =>
-      args[2] ? { ...chat, unread: true } : { ...chat, unread: false, woke: false, wake: 0 };
+      args[3]
+        ? { ...chat, unread: true }
+        : { ...chat, unread: false, ...(chat.woke ? { woke: false, wake: 0 } : {}) };
   if (source === "snoozeChat")
     return (chat) => ({
       ...chat,
-      wake: presetWake(args[2] as string, args[3] as number),
+      wake: presetWake(args[3] as string, args[4] as number),
       woke: false,
     });
-  if (source === "moveChat") return (chat) => ({ ...chat, sectionId: args[2] as string });
+  if (source === "moveChat") return (chat) => ({ ...chat, sectionId: args[3] as string });
   if (source === "archiveChat") return () => null;
   return undefined;
 }
@@ -117,9 +136,11 @@ export const inboxOverlay: Overlay = (source, _args, answer, writes) => {
   let chats: Chat[] = shown.chats;
   let changed = false;
   for (const write of writes) {
+    // A refused write shows nothing: the list goes back to what the server has.
+    if ((write.reply as { error?: string } | undefined)?.error) continue;
     const change = changeOf(write.source, write.args as readonly unknown[]);
     if (!change) continue;
-    const [kind, id] = write.args as unknown as [string, string];
+    const [, kind, id] = write.args as unknown as [string, string, string];
     const at = chats.findIndex((chat) => chat.id === id && chat.kind === kind);
     if (at < 0) continue;
     const before = chats[at] as Chat;

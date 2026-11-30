@@ -129,6 +129,7 @@ component App
     query = v
   action pick(id: string)
     picked = id
+    heldUnread = ""
     routineBot = ""
   action toggleSearch
     searching = not searching
@@ -141,18 +142,22 @@ component App
     refresh inbox
   // The chat list's own writes: each shows at once, and they reach the server in the order made.
   mutation organized as shape Reply queue refreshes inbox
+  // Each write names the Space it was chosen in, so one still queued when the Space changes keeps to it.
   action pinChosen(kind: string, id: string, pinned: bool)
-    send organized = pinChat(kind, id, pinned)
+    send organized = pinChat(inbox.spaceId, kind, id, pinned)
+  // The open chat marked unread by hand stays unread until it is opened again.
+  state heldUnread = ""
   action unreadChosen(kind: string, id: string, unread: bool)
-    send organized = markChat(kind, id, unread)
+    heldUnread = unread ? id : heldUnread == id ? "" : heldUnread
+    send organized = markChat(inbox.spaceId, kind, id, unread)
   action snoozeChosen(kind: string, id: string, preset: string)
-    send organized = snoozeChat(kind, id, preset, time.epochAtZero + performanceNow())
+    send organized = snoozeChat(inbox.spaceId, kind, id, preset, time.epochAtZero + performanceNow())
   action moveChosen(kind: string, id: string, sectionId: string)
-    send organized = moveChat(kind, id, sectionId)
+    send organized = moveChat(inbox.spaceId, kind, id, sectionId)
   action archiveChosen(kind: string, id: string)
     if picked == id
       picked = ""
-    send organized = archiveChat(kind, id)
+    send organized = archiveChat(inbox.spaceId, kind, id)
   // A snoozed chat returns to the list when its time comes.
   task wakeSnoozed when inbox.nextWake > 0 key=inbox.nextWake
     every(30000, checkWake)
@@ -236,7 +241,8 @@ component App
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
-                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
+                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
+                    holdRead=(heldUnread == pickedChat.id))
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
