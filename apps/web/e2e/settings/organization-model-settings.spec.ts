@@ -41,7 +41,7 @@ test("choose and clear an organization model in settings", async ({ page }, test
   await page.getByRole("menuitem", { name: "Remove" }).click();
   await expect(main.getByTestId("model-role-organization")).toHaveCount(0);
   await openUserSettings(page, "organization");
-  await page.getByRole("button", { name: "Models" }).click();
+  await page.getByTestId("organization-settings").getByRole("button", { name: "Models" }).click();
   await expect(page.getByTestId("organization-models")).toContainText("Team model");
   await captureScreenshot(page, testInfo, "organization-models");
 });
