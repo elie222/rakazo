@@ -248,11 +248,10 @@ export async function offlineUserComputerCalls(
       if (named.length && !named.some((computer) => computer.connected)) offline.add(call.id);
       continue;
     }
-    // Without an id the call runs on the bound computer, so it waits until that one can run it,
-    // while any paired computer could. With none that could, the call reports it.
-    if (!computers.some((computer) => !userComputerMismatch(call.name, computer))) continue;
-    const bound = computers.find((computer) => computer.bound);
-    if (!bound || userComputerMismatch(call.name, bound)) offline.add(call.id);
+    // Without an id it waits while a paired computer could run it but none of those is connected.
+    // Otherwise it resumes, and a refusal tells the bot which computerId to pass.
+    const able = computers.filter((computer) => !userComputerMismatch(call.name, computer));
+    if (able.length && !able.some((computer) => computer.connected)) offline.add(call.id);
   }
   return offline;
 }

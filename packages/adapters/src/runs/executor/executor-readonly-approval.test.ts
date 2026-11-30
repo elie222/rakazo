@@ -5187,7 +5187,7 @@ describe("user_computer_shell", () => {
     expect(requests).toEqual([]);
   });
 
-  it("does not resume a paused screen call while the computer it would run on has no screen control", async () => {
+  it("resumes a paused screen call while a connected computer with screen control is not the bound one", async () => {
     const { gateway, requests } = devices(true, true);
     const f = fixture({ ...ownRun, userDevices: gateway });
     f.setCalls([call("ls")]);
@@ -5203,7 +5203,7 @@ describe("user_computer_shell", () => {
     ];
     f.setCalls([]);
     await f.run(true);
-    expect(f.runtimeRun.mock.calls.at(-1)?.[0].turnCheckpoint).toBeUndefined();
+    expect(f.runtimeRun.mock.calls.at(-1)?.[0].turnCheckpoint).toBeDefined();
     expect(requests).toEqual([]);
   });
 
