@@ -410,3 +410,18 @@ it("passes over a first line that does not read on as events, and reads on to th
     })}`,
   );
 });
+
+it("redacts a pasted event note with CRLF line endings", () => {
+  const token = 'quoted"cred\nwqential-0123456789';
+  const noteOf = (data: string, gap: boolean) =>
+    routineMcpEventNote({ events: [{ eventId: "one", timestamp: now.toISOString(), data }], gap })
+      .trimStart()
+      .replaceAll("\n", "\r\n");
+  const pasted = noteOf(JSON.stringify({ token }), true);
+  const shown = noteOf(JSON.stringify({ token: "[redacted]" }), true);
+  const saved = `Summarize the build.\r\n\r\nWhich note?\r\nAnswer: ${pasted}\r\nThanks`;
+
+  expect(redactMcpEventNote(saved, [token])).toBe(
+    `Summarize the build.\r\n\r\nWhich note?\r\nAnswer: ${shown}\r\nThanks`,
+  );
+});

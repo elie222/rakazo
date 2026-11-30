@@ -246,6 +246,27 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(poll.events.map((event) => event.data)).toEqual(['"[redacted]"', "20"]);
   });
 
+  it("keeps event data valid JSON when a hidden value spans JSON structure", async () => {
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { status: "ready", next: "queued" } }],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => ['"status":"ready"']);
+
+    const data = poll.events[0]?.data;
+    expect(data).toBeDefined();
+    expect(() => JSON.parse(data!)).not.toThrow();
+    expect(data).not.toContain('"status":"ready"');
+    expect(data).not.toContain('\\"status\\":\\"ready\\"');
+    expect(JSON.parse(data!)).toBe('{[redacted],"next":"queued"}');
+  });
+
   it("replaces a payload too deeply nested to serialize again, and still returns the batch", async () => {
     // Deeper than any call stack holds a frame per level, and still inside the response's size
     // limit.
