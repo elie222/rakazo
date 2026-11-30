@@ -1,0 +1,185 @@
+import { randomUUID } from "node:crypto";
+import type { MessageBlock } from "@rakazo/contracts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { PrismaClient } from "../database/client.js";
+import { createDb } from "../database/client.js";
+import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
+import { provisionMessagingIdentity } from "../messaging/messaging.js";
+import { sendUserMessage } from "../threads/events.js";
+import { readRunSourceImage } from "./run-source-image.js";
+
+const databaseUrl = process.env.DATABASE_URL;
+const describePostgres =
+  process.env.VERIFY_DATABASE === "1" && databaseUrl ? describe : describe.skip;
+
+describePostgres("leased owner-DM image source (PostgreSQL)", () => {
+  const address = `+1556${String(Date.now()).slice(-7)}`;
+  let db: ReturnType<typeof createDb>;
+  let system: PrismaClient;
+  let owner: { spaceId: string; userId: string; botId: string; threadId: string };
+
+  beforeAll(async () => {
+    db = createDb(databaseUrl!);
+    system = asSystem(db.prisma);
+    owner = await runAsSystem("test fixture", () =>
+      provisionMessagingIdentity(db.prisma, { provider: "sendblue", address }),
+    );
+  });
+
+  afterAll(async () => {
+    try {
+      if (owner) {
+        await system.messagingIdentity.deleteMany({ where: { provider: "sendblue", address } });
+        await system.organization.deleteMany({ where: { id: owner.spaceId } });
+        await system.user.deleteMany({ where: { id: owner.userId } });
+      }
+    } finally {
+      await db?.prisma.$disconnect();
+      await db?.pool.end();
+    }
+  });
+
+  async function fixture(options: { groupUpload?: boolean; confirmation?: boolean } = {}) {
+    await system.run.updateMany({
+      where: { threadId: owner.threadId },
+      data: { status: "cancelled" },
+    });
+    const group = options.groupUpload
+      ? await system.chatGroup.create({
+          data: { spaceId: owner.spaceId, userId: owner.userId, name: "Another chat" },
+          select: { id: true },
+        })
+      : null;
+    const artifact = await system.artifact.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        botId: owner.botId,
+        groupId: group?.id,
+        name: "image.png",
+        mimeType: "image/png",
+        size: 32,
+        hash: "b".repeat(64),
+        storageKey: randomUUID(),
+      },
+    });
+    const blocks: MessageBlock[] = [
+      { kind: "text", text: "Describe the image" },
+      {
+        kind: "image",
+        name: artifact.name,
+        artifactId: artifact.id,
+        mimeType: artifact.mimeType,
+        ...(options.confirmation === false ? {} : { imageHandling: "confirm" }),
+      },
+    ];
+    const model = { provider: "fixture-provider", id: "fixture-image-model" };
+    const sent = await runAsTenant(owner, () =>
+      sendUserMessage(db.prisma, {
+        ...owner,
+        authorUserId: owner.userId,
+        trigger: "user",
+        blocks,
+        prompt: "Describe the image",
+        modelPin: { modelProvider: model.provider, modelId: model.id, thinkingLevel: null },
+      }),
+    );
+    if (!sent.runId) throw new Error("Fixture did not start a run");
+    const lease = { owner: "worker-current", fence: 2 };
+    await system.run.update({
+      where: { id: sent.runId },
+      data: {
+        status: "running",
+        leaseOwner: lease.owner,
+        leaseFence: lease.fence,
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    return {
+      sent,
+      artifact,
+      blocks,
+      run: { ...owner, id: sent.runId, lease, model },
+    };
+  }
+
+  const read = (run: Parameters<typeof readRunSourceImage>[1]) =>
+    runAsTenant(owner, () => readRunSourceImage(db.prisma, run));
+
+  it("uses the run's source, not a newer message or an unscoped client", async () => {
+    const { sent, artifact, blocks, run } = await fixture();
+    await runAsTenant(owner, () =>
+      sendUserMessage(db.prisma, {
+        ...owner,
+        authorUserId: owner.userId,
+        blocks: [{ kind: "text", text: "A later message" }],
+        prompt: "A later message",
+        trigger: "user",
+        createRun: false,
+      }),
+    );
+    await expect(read(run)).resolves.toEqual({
+      source: { id: sent.messageId, blocks },
+      artifact: {
+        id: artifact.id,
+        size: artifact.size,
+        mimeType: artifact.mimeType,
+        hash: artifact.hash,
+        storageKey: artifact.storageKey,
+      },
+    });
+    await expect(readRunSourceImage(db.prisma, run)).resolves.toBeNull();
+    await expect(
+      runAsTenant({ ...owner, userId: "another-user" }, () => readRunSourceImage(db.prisma, run)),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses a superseded worker and an expired lease", async () => {
+    const { run } = await fixture();
+    await expect(read({ ...run, lease: { ...run.lease, fence: 1 } })).resolves.toBeNull();
+    await system.run.update({
+      where: { id: run.id },
+      data: { leaseExpiresAt: new Date(0) },
+    });
+    await expect(read(run)).resolves.toBeNull();
+  });
+
+  it("only returns a source to the pinned model", async () => {
+    const { run } = await fixture();
+    await expect(
+      read({ ...run, model: { ...run.model, id: "different-model" } }),
+    ).resolves.toBeNull();
+    await system.run.update({ where: { id: run.id }, data: { modelPinned: false } });
+    await expect(read(run)).resolves.toBeNull();
+  });
+
+  it("does not return a group upload even if the same owner and bot can see it", async () => {
+    const { run } = await fixture({ groupUpload: true });
+    await expect(read(run)).resolves.toBeNull();
+  });
+
+  it("does not treat an image without confirmation as native input", async () => {
+    const { run } = await fixture({ confirmation: false });
+    await expect(read(run)).resolves.toBeNull();
+  });
+
+  it("does not take the original image after a real send has attached steering", async () => {
+    const { run } = await fixture();
+    const later = await runAsTenant(owner, () =>
+      sendUserMessage(db.prisma, {
+        ...owner,
+        authorUserId: owner.userId,
+        blocks: [{ kind: "text", text: "Wait, there is more" }],
+        prompt: "Wait, there is more",
+        trigger: "user",
+      }),
+    );
+    expect(later.runId).toBe(run.id);
+    expect(
+      await system.steeringMessage.findFirst({
+        where: { messageId: later.messageId, botId: owner.botId },
+      }),
+    ).toBeTruthy();
+    await expect(read(run)).resolves.toBeNull();
+  });
+});
