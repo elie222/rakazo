@@ -28,14 +28,9 @@ describe("toolAskFor", () => {
     expect(toolAskFor(ctx)).toBeTypeOf("function");
   });
 
-  // requestPassedOnByOwner (bot-message-origin.test.ts) decides these from stored links: the
-  // receiving run keeps the owner as its user in every one of them.
-  it.each([
-    "a routine run",
-    "a webhook run",
-    "a chat-app channel run",
-    "an approved bot of someone else",
-  ])("has nobody to ask in a bot message run handed off from %s", (_origin) => {
+  // requestPassedOnByOwner decides this from stored links (bot-message-origin.test.ts covers each
+  // origin): the receiving run keeps the owner as its user whatever the hand-off began with.
+  it("has nobody to ask in a bot message run whose hand-off the owner did not start", () => {
     const ctx = context(
       { trigger: "bot_message", userId: "user-1" },
       { ownerStartedRun: false, messagingChannelRun: false, requestPassedOn: false },
