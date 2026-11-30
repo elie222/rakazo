@@ -525,6 +525,8 @@ export interface HomeExportOptions {
   /** Omit files larger than this many bytes, including files that grow while being read. */
   maxFileBytes?: number;
   onOversizedFile?: (sizeAtLeast: number) => void;
+  /** Stops a restore of a stored copy not cached here, leaving nothing half restored. */
+  signal?: AbortSignal;
 }
 
 export interface AgentHomeStore {

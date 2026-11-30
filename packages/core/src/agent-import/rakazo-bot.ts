@@ -10,12 +10,19 @@ import {
   RakazoBotImportSchema,
   ROUTINE_NAME_MAX_LENGTH,
 } from "@rakazo/contracts";
+import { abortableDelay } from "../primitives/async.js";
 import { isRecord } from "../primitives/records.js";
+import { textHash } from "../primitives/text-hash.js";
 import {
   InvalidRecurringCronError,
   isOneShotRoutineCron,
   nextCronDateAcrossStrict,
 } from "../routines/schedule.js";
+import {
+  AGENT_IMPORT_ARCHIVE_LIMITS,
+  AgentImportArchiveError,
+  openExportArchive,
+} from "./archive.js";
 import { looksLikeCredential } from "./credentials.js";
 import { GrokBotExportError, routineLeftovers } from "./grok-bot.js";
 import type { AgentImportParse } from "./types.js";
@@ -59,6 +66,107 @@ export function readRakazoBotExport(source: string): RakazoBotImport {
   const parsed = RakazoBotImportSchema.safeParse({ ...document, leftOut });
   if (!parsed.success) throw new GrokBotExportError("not_export");
   return parsed.data;
+}
+
+/** Keeps each synchronous JSON parse bounded, including the workspace and history it drops. */
+export const RAKAZO_BOT_EXPORT_MAX_BYTES = 16 * 1024 * 1024;
+/** The most bots one .zip of exports is made of: more than an import takes at once. */
+export const RAKAZO_BOTS_EXPORT_MAX = 1000;
+
+/** Stays clear of every system's file name limit, with room for a number and the ending. */
+const EXPORT_NAME_MAX_BYTES = 100;
+/** Names Windows keeps for devices, whatever follows the first dot. */
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
+
+/**
+ * The file name each bot's export gets in a .zip of them, in order: one any system can save,
+ * never a folder, hidden file or device, and none repeated however it is written or cased.
+ */
+export function rakazoBotExportPaths(names: readonly string[]): string[] {
+  const encoder = new TextEncoder();
+  const taken = new Set<string>();
+  return names.map((name) => {
+    const characters = [
+      ...name
+        .normalize("NFC")
+        .toLowerCase()
+        .replace(/[\\/:*?"<>|\p{Cc}\s]+/gu, "-")
+        .replace(/^[.-]+/, ""),
+    ];
+    while (encoder.encode(characters.join("")).length > EXPORT_NAME_MAX_BYTES) characters.pop();
+    const [head = "", ...rest] = (characters.join("").replace(/[.-]+$/, "") || "bot").split(".");
+    const stem = [WINDOWS_DEVICE_NAME.test(head) ? `${head}-bot` : head, ...rest].join(".");
+    let path = `${stem}-export.json`;
+    for (let copy = 2; taken.has(path); copy += 1) path = `${stem}-${copy}-export.json`;
+    taken.add(path);
+    return path;
+  });
+}
+
+/**
+ * Takes `bytes` out of what the files chosen together may still decode, or refuses them all
+ * as too large; checked before anything is read.
+ */
+export function spendRakazoReadBudget(budget: { bytes: number }, bytes: number): void {
+  if (bytes > budget.bytes) throw new AgentImportArchiveError("too_large");
+  budget.bytes -= bytes;
+}
+
+export type RakazoBotArchiveEntry = { path: string } & (
+  | { hash: number; exported: RakazoBotImport }
+  | { error: GrokBotExportError | AgentImportArchiveError }
+);
+
+/**
+ * The bot exports in a .zip of them, each read as its own file would be. Other JSON inside is
+ * skipped; a .zip with no export is not one. What its JSON holds comes out of `budget`, shared by
+ * every file chosen with it. Only each export's hash is kept of its text, and the page gets a turn
+ * between files.
+ */
+export async function readRakazoBotArchive(
+  data: Uint8Array,
+  budget: { bytes: number },
+): Promise<RakazoBotArchiveEntry[]> {
+  const archive = openExportArchive(data, {
+    ...AGENT_IMPORT_ARCHIVE_LIMITS,
+    fileBytes: RAKAZO_BOT_EXPORT_MAX_BYTES,
+    readBytes: budget.bytes,
+  });
+  // Checked up front, so a failure while reading one file is that file's own.
+  // A file refused as too large is never read, so it takes none of the budget.
+  const sizes = archive.paths
+    .map((path) => archive.size(path) ?? 0)
+    .filter((size) => size <= RAKAZO_BOT_EXPORT_MAX_BYTES);
+  spendRakazoReadBudget(
+    budget,
+    sizes.reduce((sum, size) => sum + size, 0),
+  );
+  const entries: RakazoBotArchiveEntry[] = [];
+  for (const path of archive.paths) {
+    await abortableDelay(0);
+    let text: string;
+    try {
+      if ((archive.size(path) ?? 0) > RAKAZO_BOT_EXPORT_MAX_BYTES) {
+        throw new GrokBotExportError("too_large");
+      }
+      text = archive.read(path);
+    } catch (error) {
+      if (!(error instanceof GrokBotExportError || error instanceof AgentImportArchiveError)) {
+        throw error;
+      }
+      // Unread, a file is known as an export only by the name an export is saved under.
+      if (path.toLowerCase().endsWith("-export.json")) entries.push({ path, error });
+      continue;
+    }
+    try {
+      entries.push({ path, hash: textHash(text), exported: readRakazoBotExport(text) });
+    } catch (error) {
+      if (!(error instanceof GrokBotExportError)) throw error;
+      if (error.code !== "not_export") entries.push({ path, error });
+    }
+  }
+  if (entries.length === 0) throw new GrokBotExportError("not_export");
+  return entries;
 }
 
 export function readRakazoBotImportJson(source: string): RakazoBotImport | null {

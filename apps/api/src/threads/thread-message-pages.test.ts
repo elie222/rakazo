@@ -53,6 +53,71 @@ describe("thread message pages", () => {
     expect(byId.get("gone")).not.toHaveProperty("author");
   });
 
+  it("reads a history only as far as its byte budget, never a whole page past it", async () => {
+    const text = "Bed 3 gets afternoon shade. ".repeat(40);
+    const rows = [3, 2, 1].map((seq) => ({
+      id: `message-${seq}`,
+      threadId: "thread-1",
+      seq,
+      role: "user",
+      blocks: [{ kind: "text", text }],
+      botId: null,
+      authorUserId: null,
+      replyToMessageId: null,
+      replyQuote: null,
+      replyTo: null,
+      runId: null,
+      createdAt: new Date("2026-10-22T00:00:00.000Z"),
+    }));
+    const findMany = vi.fn(
+      async ({ where, take }: { where: { seq?: { lt: number } }; take: number }) =>
+        rows.filter((row) => row.seq < (where.seq?.lt ?? Infinity)).slice(0, take),
+    );
+    const prisma = {
+      $queryRaw: vi.fn(async () => rows.map((row) => ({ seq: row.seq, bytes: text.length + 20 }))),
+      message: { findMany },
+      user: { findMany: vi.fn(async () => []) },
+    } as unknown as PrismaClient;
+    let used = 0;
+    const budget = {
+      room: () => 3_000 - used,
+      take: (messages: unknown[]) => {
+        used += JSON.stringify(messages).length;
+        if (used > 3_000) throw new Error("too large");
+      },
+      refuse: (): never => {
+        throw new Error("too large");
+      },
+    };
+
+    await expect(loadAllMessages(prisma, "thread-1", 500, budget)).rejects.toThrow("too large");
+    expect(findMany.mock.calls.map(([args]) => args.take)).toEqual([2]);
+  });
+
+  it("counts the message each reply loads, refusing before a page of short replies to a long one", async () => {
+    const findMany = vi.fn(async () => []);
+    // Ten short replies to one long message: each row loads the long one's blocks too.
+    const sizes = [
+      ...Array.from({ length: 10 }, (_, index) => ({ seq: 11 - index, bytes: 40 + 5_000 })),
+      { seq: 1, bytes: 5_000 },
+    ];
+    const prisma = {
+      $queryRaw: vi.fn(async () => sizes),
+      message: { findMany },
+      user: { findMany: vi.fn(async () => []) },
+    } as unknown as PrismaClient;
+    const budget = {
+      room: () => 8_000,
+      take: () => undefined,
+      refuse: (): never => {
+        throw new Error("too large");
+      },
+    };
+
+    await expect(loadAllMessages(prisma, "thread-1", 500, budget)).rejects.toThrow("too large");
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
   it("loads a page whose row holds no block list as a message without blocks", async () => {
     const row = (id: string, seq: number, blocks: unknown) => ({
       id,

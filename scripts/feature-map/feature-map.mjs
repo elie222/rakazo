@@ -590,7 +590,7 @@ export const areas = [
         mobile: ["(settings)/space", "space-members"],
         exact: ["pane:space"],
         status: "partial",
-        gap: "Rename and list members. No invites, member changes, overrides or delete.",
+        gap: "Rename and list members. No invites, member changes, overrides, delete or bot export.",
       },
       {
         id: "models",

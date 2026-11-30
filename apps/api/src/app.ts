@@ -101,9 +101,8 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
-import { mountAccountExportRoute } from "./account/account-export.js";
 import { mountAccountImportRoute } from "./account/account-import.js";
-import { mountAuditExportRoute } from "./account/audit-export.js";
+import { mountExportRoutes } from "./account/export-routes.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
   authLibraryLogger,
@@ -870,8 +869,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   }
   mountRpcRoute(app, router, requestSession, env);
   mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
-  mountAccountExportRoute(app, { prisma, auth, artifacts, home });
-  mountAuditExportRoute(app, { prisma, sessionActor });
+  mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor });
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
   mountAccountImportRoute(
     app,

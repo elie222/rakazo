@@ -6,10 +6,13 @@ import {
   ROUTINE_NAME_MAX_LENGTH,
 } from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { parseSkillMd } from "../skills/agent-skill.js";
 import {
+  AGENT_IMPORT_ARCHIVE_LIMITS,
   AGENT_IMPORT_PROMPT,
+  AgentImportArchiveError,
   agentImportFolder,
   agentImportUpload,
   chooseAgentImportFiles,
@@ -20,12 +23,16 @@ import {
   mcpServerImportable,
   parseAgentImport,
   parseDotEnv,
+  RAKAZO_BOT_EXPORT_MAX_BYTES,
+  rakazoBotExportPaths,
   rakazoRoutineName,
   readAgentImportConfig,
   readAgentImportFolder,
+  readRakazoBotArchive,
   readRakazoBotExport,
   renameSkillMd,
   resolveAgentImportNames,
+  spendRakazoReadBudget,
   stripAgentImportSecrets,
 } from "./index.js";
 
@@ -1251,6 +1258,107 @@ describe("a Rakazo bot's export", () => {
 
   it("refuses versioned JSON without a Rakazo export manifest", () => {
     expect(() => readRakazoBotExport('{"version":2}')).toThrow("not_export");
+  });
+
+  const budget = () => ({ bytes: AGENT_IMPORT_ARCHIVE_LIMITS.archiveBytes });
+
+  it("reads each export in a .zip of them, past another app's settings and other JSON", async () => {
+    const otter = { ...exported, bot: { ...exported.bot, name: "Otter" } };
+    const entries = await readRakazoBotArchive(
+      zipSync({
+        "juniper-export.json": strToU8(JSON.stringify(exported)),
+        "otter-export.json": strToU8(JSON.stringify(otter)),
+        "other/openclaw.json": strToU8('{ "agents": {} }'),
+        "garden-notes.json": strToU8('{"title":"Garden notes"}'),
+      }),
+      budget(),
+    );
+    expect(entries.map((entry) => [entry.path, "exported" in entry && entry.exported])).toEqual([
+      ["juniper-export.json", readRakazoBotExport(JSON.stringify(exported))],
+      ["otter-export.json", readRakazoBotExport(JSON.stringify(otter))],
+    ]);
+  });
+
+  it("refuses a .zip that holds no export", async () => {
+    const files = { "garden-notes.json": strToU8('{"title":"Garden notes"}') };
+    await expect(readRakazoBotArchive(zipSync(files), budget())).rejects.toThrow("not_export");
+  });
+
+  it("shares one read budget between a .zip and a file chosen with it, in either order", async () => {
+    const json = JSON.stringify(exported);
+    const zipped = zipSync({ "juniper-export.json": strToU8(json) });
+    const zipFirst = { bytes: json.length * 1.5 };
+    expect(await readRakazoBotArchive(zipped, zipFirst)).toHaveLength(1);
+    expect(() => spendRakazoReadBudget(zipFirst, json.length)).toThrow(AgentImportArchiveError);
+    const fileFirst = { bytes: json.length * 1.5 };
+    spendRakazoReadBudget(fileFirst, json.length);
+    await expect(readRakazoBotArchive(zipped, fileFirst)).rejects.toThrow(AgentImportArchiveError);
+  });
+
+  it("refuses an export too large to read without spending what its neighbours need", async () => {
+    const json = JSON.stringify(exported);
+    const zipped = zipSync({
+      "bramble-export.json": strToU8("x".repeat(RAKAZO_BOT_EXPORT_MAX_BYTES + 1)),
+      "juniper-export.json": strToU8(json),
+    });
+    const shared = { bytes: json.length };
+    const entries = await readRakazoBotArchive(zipped, shared);
+    expect(entries.map((entry) => [entry.path, "error" in entry && entry.error.message])).toEqual([
+      ["bramble-export.json", "too_large"],
+      ["juniper-export.json", false],
+    ]);
+    expect(shared.bytes).toBe(0);
+  });
+
+  it("names a damaged export in a .zip and still reads the others", async () => {
+    const damaged = strToU8(
+      JSON.stringify({ ...exported, bot: { ...exported.bot, name: "Moss" } }),
+    );
+    const zipped = zipSync({
+      "juniper-export.json": [strToU8(JSON.stringify(exported)), { level: 0 }],
+      "moss-export.json": [damaged, { level: 0 }],
+      "notes.json": [strToU8('{"title":"Garden notes"}'), { level: 0 }],
+    });
+    // Flip a byte of each stored body after the first, so their checksums no longer match.
+    for (const marker of ["Moss", "Garden notes"]) {
+      const at = Buffer.from(zipped).indexOf(marker);
+      zipped[at] = zipped[at]! ^ 1;
+    }
+    expect(
+      (await readRakazoBotArchive(zipped, budget())).map((entry) => [
+        entry.path,
+        "error" in entry && entry.error.message,
+      ]),
+    ).toEqual([
+      ["juniper-export.json", false],
+      ["moss-export.json", "The backup could not be read."],
+    ]);
+  });
+
+  it("names each zipped export once, as a file any system can save", () => {
+    expect(
+      rakazoBotExportPaths([
+        "Juniper",
+        "juniper",
+        "../Otter",
+        'C: <drive>?|"*',
+        "Fern\u0007. ",
+        "é".repeat(60),
+        "e\u0301".repeat(60),
+        "CON",
+        "Aux.notes",
+      ]),
+    ).toEqual([
+      "juniper-export.json",
+      "juniper-2-export.json",
+      "otter-export.json",
+      "c-drive-export.json",
+      "fern-export.json",
+      `${"é".repeat(50)}-export.json`,
+      `${"é".repeat(50)}-2-export.json`,
+      "con-bot-export.json",
+      "aux-bot.notes-export.json",
+    ]);
   });
 
   it("shortens imported routine names to the creation limit", () => {

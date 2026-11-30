@@ -9,6 +9,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import { DeleteSpaceDialog } from "../shell/create-delete-dialogs";
+import { ExportBotsDialog } from "./ExportBotsDialog";
 import { SpaceSettingOverrides } from "./SpaceSettingOverrides";
 
 /**
@@ -43,9 +44,11 @@ export function SpaceSettingsPanel({
   });
   const pending = rename.pending;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [exportingBots, setExportingBots] = useState(false);
+  const [exportPending, setExportPending] = useState(false);
   const [overridesBusy, setOverridesBusy] = useState(false);
-  // A rename in flight holds the dialog open, so a failure is shown instead of lost on leaving.
-  const busy = pending || overridesBusy;
+  // A rename or export in flight holds the dialog open, so a failure is shown, not lost on leaving.
+  const busy = pending || overridesBusy || exportPending;
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
@@ -112,6 +115,30 @@ export function SpaceSettingsPanel({
         onClose={onClose}
         onBusyChange={setOverridesBusy}
       />
+      {space.botCount !== 0 ? (
+        <SettingsGroup>
+          <SettingsRow
+            label={<Trans>Bots</Trans>}
+            control={
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={t`Export bots`}
+                onClick={() => setExportingBots(true)}
+              >
+                <Trans>Export</Trans>
+              </Button>
+            }
+          />
+        </SettingsGroup>
+      ) : null}
+      {exportingBots ? (
+        <ExportBotsDialog
+          spaceId={space.id}
+          onClose={() => setExportingBots(false)}
+          onPendingChange={setExportPending}
+        />
+      ) : null}
       {space.canDelete ? (
         <Button variant="destructive-secondary" onClick={() => setConfirmingDelete(true)}>
           <Trash2 data-icon="inline-start" />

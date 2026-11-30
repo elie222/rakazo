@@ -42,12 +42,14 @@ const tooLarge = () => new AgentImportArchiveError("too_large");
 type Entry = { path: string; size?: number; data?: Uint8Array };
 
 /**
- * Paths are mapped under `.openclaw/` or `.hermes/` when the layout is known. Files outside
- * what an import reads were never kept, so reading them fails.
+ * Paths are mapped under `.openclaw/` or `.hermes/` when the layout is known, unless `findHome`
+ * is off. Files outside what an import reads were never kept, so reading them fails. A text is
+ * kept for a second read unless `keepTexts` is off.
  */
 export function openAgentImportArchive(
   data: Uint8Array,
   limits: AgentImportArchiveLimits = AGENT_IMPORT_ARCHIVE_LIMITS,
+  { findHome = true, keepTexts = true } = {},
 ): {
   paths: string[];
   read: (path: string) => string;
@@ -59,7 +61,7 @@ export function openAgentImportArchive(
   if (!isZip && !isGzip) throw unreadable();
   const zip = isZip ? zipEntries(data, limits) : null;
   const entries = zip ? zip.entries : tarEntries(data, limits);
-  const layout = archiveLayout(entries);
+  const layout = findHome ? archiveLayout(entries) : (path: string) => path;
   const paths: string[] = [];
   const byVirtual = new Map<string, Entry>();
   for (const entry of entries) {
@@ -86,10 +88,25 @@ export function openAgentImportArchive(
       read += bytes.length;
       if (read > limits.readBytes) throw tooLarge();
       const text = decoder.decode(bytes);
-      texts.set(path, text);
+      if (keepTexts) texts.set(path, text);
       return text;
     },
   };
+}
+
+/**
+ * The JSON files of a .zip of exports, each at its own path: no agent's home is looked for, so
+ * another app's file inside never hides them. Each is read once, so none is kept.
+ */
+export function openExportArchive(data: Uint8Array, limits: AgentImportArchiveLimits) {
+  const archive = openAgentImportArchive(data, limits, { findHome: false, keepTexts: false });
+  const paths = archive.paths.filter((path) => {
+    const name = path.split("/").at(-1) ?? "";
+    return (
+      name.toLowerCase().endsWith(".json") && !name.startsWith(".") && !path.includes("__MACOSX/")
+    );
+  });
+  return { ...archive, paths };
 }
 
 /**

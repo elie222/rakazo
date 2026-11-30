@@ -101,15 +101,65 @@ export async function loadMessagePage(
   }
 }
 
+/**
+ * A byte budget for a read of a whole history: `room` is what is left, `take` charges a page and
+ * throws to stop the read, and `refuse` stops it before a read that could not fit.
+ */
+export type MessageReadBudget = {
+  room(): number;
+  take(messages: ThreadMessage[]): void;
+  refuse(): never;
+};
+
 export async function loadAllMessages(
   prisma: PrismaClient,
   threadId: string,
   pageSize: number,
+  budget?: MessageReadBudget,
 ): Promise<ThreadMessage[]> {
+  if (budget) return loadMessagesWithin(prisma, threadId, pageSize, budget);
   const pages: ThreadMessage[][] = [];
   let before: number | undefined;
   do {
     const page = await loadMessagePage(prisma, threadId, before, pageSize, undefined, true);
+    pages.push(page.messages);
+    before = page.olderCursor ?? undefined;
+  } while (before !== undefined);
+  return pages.reverse().flat();
+}
+
+/**
+ * Pages cut by what each row loads as stored, its blocks and those of the message it replies to,
+ * which is never less than they read as. A page of `count` reads one row more, to know whether
+ * older ones remain, so that row is counted too, and no page read holds more than the room left.
+ */
+async function loadMessagesWithin(
+  prisma: PrismaClient,
+  threadId: string,
+  pageSize: number,
+  budget: MessageReadBudget,
+): Promise<ThreadMessage[]> {
+  const sizes = await prisma.$queryRaw<{ seq: number; bytes: number }[]>`
+    SELECT m.seq,
+      (octet_length(m.blocks::text) + coalesce(octet_length(r.blocks::text), 0))::int AS bytes
+    FROM messages m LEFT JOIN messages r ON r.id = m."replyToMessageId"
+    WHERE m."threadId" = ${threadId} ORDER BY m.seq DESC`;
+  const size = (index: number) => sizes[index]?.bytes ?? 0;
+  const pages: ThreadMessage[][] = [];
+  let before: number | undefined;
+  let at = 0;
+  do {
+    while (at < sizes.length && before !== undefined && sizes[at]!.seq >= before) at += 1;
+    let count = 1;
+    let bytes = size(at) + size(at + 1);
+    if (bytes > budget.room()) budget.refuse();
+    while (count < pageSize && at + count + 1 < sizes.length) {
+      if (bytes + size(at + count + 1) > budget.room()) break;
+      bytes += size(at + count + 1);
+      count += 1;
+    }
+    const page = await loadMessagePage(prisma, threadId, before, count, undefined, true);
+    budget.take(page.messages);
     pages.push(page.messages);
     before = page.olderCursor ?? undefined;
   } while (before !== undefined);

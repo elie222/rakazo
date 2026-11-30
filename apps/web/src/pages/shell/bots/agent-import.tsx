@@ -405,7 +405,7 @@ export function AgentImportForm({
             ref={setRakazoInput}
             type="file"
             multiple
-            accept=".json,application/json"
+            accept=".json,.zip,application/json,application/zip"
             data-testid="agent-import-rakazo-file"
             className="hidden"
             onChange={(event) => {
