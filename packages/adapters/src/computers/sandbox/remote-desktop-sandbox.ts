@@ -872,8 +872,8 @@ const ARCHIVE_TOLERATED_ERRORS = [
 /**
  * Writes the files a save keeps as a gzipped pax tar split into numbered parts beside `archive`,
  * and prints how many parts there are. tar stores hard links as files and never selects a
- * symbolic link. A file that vanished or changed mid-archive is left out, as the browsers can
- * still be closing; any other error fails it.
+ * symbolic link. A file or folder that vanished mid-walk or mid-archive is left out; any other
+ * error fails it.
  */
 export function archiveRemoteWorkspaceCommand(
   archive: string,
@@ -887,7 +887,8 @@ export function archiveRemoteWorkspaceCommand(
     // Archives an interrupted export left behind.
     `find /tmp -maxdepth 1 -name '${path.posix.basename(REMOTE_ARCHIVE_PREFIX)}*' -mmin +60 -delete 2>/dev/null`,
     `cd ${shellQuote(workspace)} || exit 2`,
-    `${workspaceSaveFindCommand()} -print0 > "$archive.list" || exit 2`,
+    // An entry that vanishes mid-walk, as a bot's own command can remove one, is left out.
+    `${workspaceSaveFindCommand()} -print0 > "$archive.list" 2> "$archive.find-errors" || { [ $? -eq 1 ] && ! grep -qv -e ${shellQuote("No such file or directory$")} "$archive.find-errors"; } || exit 2`,
     "set -o pipefail",
     // tar's own status tells a vanished file (1, or 2 with only tolerated errors) from a failure.
     `{ tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --file=- 2> "$archive.errors"; echo $? > "$archive.status"; } | gzip -1 | split -b ${REMOTE_ARCHIVE_PART_BYTES} -d -a 4 - "$archive.part." || exit 1`,
