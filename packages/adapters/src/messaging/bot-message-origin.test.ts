@@ -13,10 +13,35 @@ type FakeRun = {
 };
 
 /** Two bots of one owner and one of someone else, wired the way messageBot and the agent connection write them. */
-function world(runs: FakeRun[], messages: Record<string, unknown>) {
+type RunMessage = {
+  id: string;
+  runId: string;
+  threadId: string;
+  seq: number;
+  role: string;
+  authorUserId: string | null;
+  clientNonce: string | null;
+  blocks: unknown[];
+};
+
+function world(runs: FakeRun[], messages: Record<string, unknown>, runMessages: RunMessage[] = []) {
   const prisma = {
     message: {
       findUnique: async ({ where }: { where: { id: string } }) => messages[where.id] ?? null,
+      findFirst: async ({
+        where,
+      }: {
+        where: { runId: string; threadId: string; role: string; seq: { lt: number } };
+      }) =>
+        runMessages
+          .filter(
+            (m) =>
+              m.runId === where.runId &&
+              m.threadId === where.threadId &&
+              m.role === where.role &&
+              m.seq < where.seq.lt,
+          )
+          .sort((a, b) => b.seq - a.seq)[0] ?? null,
     },
     run: {
       findUnique: async ({ where }: { where: { id: string } }) => {
@@ -46,7 +71,25 @@ const received = (fromBotId: string, returnToMessageId?: string, intent?: string
     },
   ],
 });
-const sent = (botId: string, runId: string | null) => ({ role: "bot", botId, runId });
+const sent = (botId: string, runId: string | null) => ({
+  role: "bot",
+  botId,
+  runId,
+  threadId: "thread-a",
+  seq: 10,
+});
+/** A message stored the way the app's send route writes it into a run that is waiting or active. */
+const typedInApp = (overrides: Partial<RunMessage> = {}): RunMessage => ({
+  id: "m-typed",
+  runId: "run-a",
+  threadId: "thread-a",
+  seq: 5,
+  role: "user",
+  authorUserId: "owner-1",
+  clientNonce: "nonce-1",
+  blocks: [{ kind: "text", text: "also do this" }],
+  ...overrides,
+});
 
 const OWNER = "owner-1";
 const handoff = (senderTrigger: string, senderUser = OWNER, senderRole?: string) => {
@@ -189,5 +232,74 @@ describe("requestPassedOnByOwner", () => {
         OWNER,
       ),
     ).toBe(false);
+  });
+
+  describe("when the owner typed into the sender's run", () => {
+    // The sender run began with a bot's result, so only the typed message can make it the owner's.
+    const waiting = () => handoff("bot_message");
+    const check = async (typed: RunMessage[], trigger = "bot_message") => {
+      const w = waiting();
+      w.runs[0]!.trigger = trigger;
+      (w.messages as Record<string, unknown>)["m-0"] = received("bot-z", undefined, "result");
+      return requestPassedOnByOwner(world(w.runs, w.messages, typed), w.receiving, OWNER);
+    };
+
+    it("is true for a message typed in the app before the hand-off", async () => {
+      expect(await check([typedInApp()])).toBe(true);
+    });
+
+    it.each(["routine", "webhook", "messaging"])("counts in a %s run too", async (trigger) => {
+      expect(await check([typedInApp()], trigger)).toBe(true);
+    });
+
+    it("is false without a typed message", async () => {
+      expect(await check([])).toBe(false);
+    });
+
+    it("is false when the message came from a chat app", async () => {
+      expect(await check([typedInApp({ clientNonce: "messaging:telegram:42" })])).toBe(false);
+      expect(
+        await check([
+          typedInApp({
+            blocks: [{ kind: "channel_message", channelId: "c1", fromAddress: "a" }],
+          }),
+        ]),
+      ).toBe(false);
+    });
+
+    it("is false when the newest message is a bot's hand-off", async () => {
+      const received2 = typedInApp({
+        id: "m-bot",
+        seq: 6,
+        authorUserId: null,
+        clientNonce: null,
+        blocks: [{ kind: "bot_message_received", fromBotId: "bot-z", text: "x", hop: 1 }],
+      });
+      expect(await check([typedInApp(), received2])).toBe(false);
+      // Even one that carries the owner as author is not a typed message.
+      expect(await check([{ ...received2, authorUserId: OWNER }])).toBe(false);
+    });
+
+    it("is false when the message was typed after the hand-off", async () => {
+      expect(await check([typedInApp({ seq: 11 })])).toBe(false);
+    });
+
+    it("is false when another person typed it", async () => {
+      expect(await check([typedInApp({ authorUserId: "member-2" })])).toBe(false);
+      expect(await check([typedInApp({ authorUserId: null })])).toBe(false);
+    });
+
+    it("is false for a message of another run or thread", async () => {
+      expect(await check([typedInApp({ runId: "run-other" })])).toBe(false);
+      expect(await check([typedInApp({ threadId: "thread-other" })])).toBe(false);
+    });
+
+    it("still declines a result, which hands no work over", async () => {
+      const w = waiting();
+      const messages = { ...w.messages, "m-in": received("bot-a", "m-out", "result") };
+      expect(
+        await requestPassedOnByOwner(world(w.runs, messages, [typedInApp()]), w.receiving, OWNER),
+      ).toBe(false);
+    });
   });
 });

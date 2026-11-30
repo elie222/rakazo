@@ -1,5 +1,6 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
 import {
+  BACKGROUND_HELPER_TRIGGER,
   BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
@@ -8,6 +9,7 @@ import {
   botMessageWaitingText,
   buildBotMessageWakePrompt,
   clampBotMessage,
+  HELPER_RESULT_TRIGGER,
   nextBotMessageHop,
   resolveBotAddress,
   retry,
@@ -18,6 +20,7 @@ import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  readMessageBlocks,
   spaceTakesWork,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -75,8 +78,9 @@ export async function loadBotMessageContext(
  * passed through bots of that same user. Each hop is read back from stored links the server wrote
  * (the received message's returnToMessageId, the sent message's run), never from the sender's
  * claim: a message from another person's bot, or one with no such link, is not a hand-off.
- * The chain ends at a run the person started in the app; routines, webhooks, email and chat-app
- * channels end it as "no".
+ * The chain ends at a run the person started in the app, or one that took in a message they typed
+ * in the app before it sent the hand-off; routines, webhooks, email and chat-app channels with no
+ * such message end it as "no".
  */
 export async function requestPassedOnByOwner(
   prisma: PrismaClient,
@@ -102,7 +106,7 @@ export async function requestPassedOnByOwner(
     if (intent !== "request" && intent !== "question") return false;
     const sent = await prisma.message.findUnique({
       where: { id: context.returnToMessageId },
-      select: { role: true, botId: true, runId: true },
+      select: { role: true, botId: true, runId: true, threadId: true, seq: true },
     });
     if (sent?.role !== "bot" || sent.botId !== context.fromBotId || !sent.runId) return false;
     const sender = await prisma.run.findUnique({
@@ -119,10 +123,50 @@ export async function requestPassedOnByOwner(
     if (!sender || sender.botId !== context.fromBotId) return false;
     if (sender.userId !== ownerId || sender.bot.userId !== ownerId) return false;
     if (sender.trigger === "user" || sender.trigger === "call_end") return true;
-    if (sender.trigger === "follow_up") return sender.sourceMessage?.role === "user";
+    if (sender.trigger === "follow_up" && sender.sourceMessage?.role === "user") return true;
+    if (
+      !isHelperRun(sender.trigger) &&
+      (await ownerTypedIntoRun(
+        prisma,
+        { runId: sent.runId, threadId: sent.threadId, seq: sent.seq },
+        ownerId,
+      ))
+    )
+      return true;
+    if (sender.trigger !== "bot_message") return false;
     current = sender;
   }
   return false;
+}
+
+const isHelperRun = (trigger: string) =>
+  trigger === BACKGROUND_HELPER_TRIGGER || trigger === HELPER_RESULT_TRIGGER;
+
+/**
+ * Whether the newest message attached to the sender's run before it sent the hand-off is one the
+ * owner typed in the app (an answer or a steering message). Read from what the server stored: the
+ * message is a user message the owner authored in that run's thread, carries no channel or bot
+ * marker, and was not delivered by a chat app (its nonce). A bot writes none of those fields.
+ */
+async function ownerTypedIntoRun(
+  prisma: PrismaClient,
+  sent: { runId: string; threadId: string; seq: number },
+  ownerId: string,
+): Promise<boolean> {
+  const typed = await prisma.message.findFirst({
+    where: { runId: sent.runId, threadId: sent.threadId, role: "user", seq: { lt: sent.seq } },
+    orderBy: { seq: "desc" },
+    select: { id: true, blocks: true, authorUserId: true, clientNonce: true },
+  });
+  if (!typed || typed.authorUserId !== ownerId) return false;
+  if (typed.clientNonce?.startsWith("messaging:")) return false;
+  const { blocks, intact } = readMessageBlocks(typed);
+  return (
+    intact &&
+    !blocks.some(
+      (block) => block.kind === "channel_message" || block.kind === "bot_message_received",
+    )
+  );
 }
 
 /** Bots named in a resolution error; a large Space must not turn one tool result into a wall. */

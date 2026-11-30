@@ -107,7 +107,9 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
 
   // A run of the owner's other bot hands a request to this bot the way messageBot stores it:
   // the sender's own message with its run, and the received message pointing back at it.
-  const handoffFrom = (senderTrigger: string) =>
+  // `typed` adds the owner's own message in the sender's run (as the app's send route stores it
+  // for a waiting run) before the hand-off, and a run that began with another bot's result.
+  const handoffFrom = (senderTrigger: string, typed = false) =>
     fixture(async () => {
       const sender = await prisma.bot.create({
         data: {
@@ -129,6 +131,25 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
           status: "running",
         },
       });
+      const began = typed
+        ? await prisma.message.create({
+            data: {
+              threadId: sender.thread!.id,
+              seq: 1,
+              role: "user",
+              blocks: [
+                {
+                  kind: "bot_message_received",
+                  fromBotId: run.botId,
+                  fromBotName: "Asker",
+                  text: "done",
+                  hop: 1,
+                  intent: "result",
+                },
+              ],
+            },
+          })
+        : null;
       const senderRun = await prisma.run.create({
         data: {
           spaceId,
@@ -138,12 +159,26 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
           taskId: senderTask.id,
           status: "running",
           trigger: senderTrigger,
+          sourceMessageId: began?.id,
         },
       });
+      if (typed) {
+        await prisma.message.create({
+          data: {
+            threadId: sender.thread!.id,
+            seq: 2,
+            role: "user",
+            authorUserId: userId,
+            runId: senderRun.id,
+            clientNonce: randomUUID(),
+            blocks: [{ kind: "text", text: "Also pass this on" }],
+          },
+        });
+      }
       const outbound = await prisma.message.create({
         data: {
           threadId: sender.thread!.id,
-          seq: 1,
+          seq: 3,
           role: "bot",
           botId: sender.id,
           runId: senderRun.id,
@@ -272,6 +307,11 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     );
     await createThreadEvents(prisma, realtime).notify(committed!.threadId, committed!.seq);
     expect(await answer).toEqual({ action: "accept", values: { approve: true } });
+  });
+
+  it("asks when the owner typed into a waiting bot message run before it passed the request on", async () => {
+    const handoff = await handoffFrom("bot_message", true);
+    expect(await fixture(() => requestPassedOnByOwner(prisma, handoff, userId))).toBe(true);
   });
 
   it("has nobody to ask when the hand-off came from a routine run", async () => {
