@@ -54,6 +54,7 @@ import { FeedbackReceiptCard } from "../cards/feedback-receipt-card";
 import { ImportSetupCard } from "../cards/ImportSetupCard";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { OutgoingDraftCard } from "../cards/OutgoingDraftCard";
+import { ResultCards, StatusCard } from "../cards/ResultCards";
 import { RoutineApprovalDetail } from "../cards/routine-approval-detail";
 import { ToolQuestionCard } from "../cards/ToolQuestionCard";
 import { AttachmentFile } from "../media/attachment-file";
@@ -156,6 +157,8 @@ function isOwnCardBlock(block: MessageBlock): boolean {
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
     block.kind === "app" ||
+    block.kind === "card" ||
+    block.kind === "result_cards" ||
     block.kind === "feedback_receipt" ||
     block.kind === "tool_question"
   );
@@ -178,6 +181,12 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
     const first = blocks[0]!;
     if (first.kind === "page")
       return <PageCard key={`page-${index}`} block={first} messageId={message.id} />;
+    if (first.kind === "card" || first.kind === "result_cards")
+      return (
+        <View key={`${first.kind}-${index}`} {...props.actionProps}>
+          {first.kind === "card" ? <StatusCard block={first} /> : <ResultCards block={first} />}
+        </View>
+      );
     if (first.kind === "feedback_receipt")
       return (
         <FeedbackReceiptCard key={first.reportId} block={first} actionProps={props.actionProps} />

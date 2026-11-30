@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { messageReplyExcerpt } from "../messages/message-quote.js";
 import { foldPeerReplies } from "../messages/message-visibility.js";
 import { isPeerReplyBlock, unreturnedPeerReplies } from "./peer-exchanges.js";
 
@@ -70,7 +71,9 @@ export function peerMessagesFrom(messages: readonly PeerSource[]): PeerMessage[]
         peerBotName: wake.fromBotName,
         createdAt: reply.createdAt,
         blocks,
-        text: blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n"),
+        text:
+          blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n") ||
+          messageReplyExcerpt(blocks, "bot"),
       });
     }
   }
