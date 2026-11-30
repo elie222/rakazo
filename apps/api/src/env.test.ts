@@ -46,6 +46,16 @@ describe("loadEnv", () => {
     },
   );
 
+  it("accepts an inbound email domain with an internationalized ending", () => {
+    const secret = "fake-inbound-email-secret-0000000000";
+    const source = {
+      ...base,
+      INBOUND_EMAIL_DOMAIN: "Bots.Example.XN--P1AI",
+      INBOUND_EMAIL_SECRET: secret,
+    };
+    expect(loadEnv(source).inboundEmail).toEqual({ domain: "bots.example.xn--p1ai", secret });
+  });
+
   it("keeps calls off unless explicitly enabled", () => {
     expect(loadEnv(base).phoneCallsEnabled).toBe(false);
     for (const value of ["false", "1", ""]) {

@@ -1046,6 +1046,7 @@ function loadComputer(prisma: PrismaClient, computerId: string) {
       homeKey: true,
       providerRef: true,
       kind: true,
+      ownConnection: true,
       scope: true,
       state: true,
       spaceId: true,

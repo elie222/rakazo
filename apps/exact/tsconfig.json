@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "paths": {
+      "@rakazo/contracts": ["./shared/contracts"],
+      "@rakazo/contracts/network-host": ["./shared/network-host"],
+      "@rakazo/core/app-catalog": ["./shared/app-catalog"],
+      "@rakazo/core/avatar-art": ["./shared/avatar-art"],
+      "@rakazo/core/live-thread": ["./shared/live-thread"],
+      "@rakazo/core/routine-presets": ["./shared/routine-presets"],
+      "@rakazo/core/thread-cards": ["./shared/thread-cards"]
+    }
+  }
+}

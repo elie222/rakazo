@@ -74,6 +74,42 @@
     },
     {
       "locale": "en",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, one {# filter} other {# filters}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "0 filters"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, one {# filter} other {# filters}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "1 filter"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, one {# filter} other {# filters}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "2 filters"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, one {# filter} other {# filters}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "5 filters"
+    },
+    {
+      "locale": "en",
       "msgid": "{0, plural, one {# free month earned} other {# free months earned}}",
       "message": "{0, plural, one {# free month earned} other {# free months earned}}",
       "values": {
@@ -323,6 +359,42 @@
         "0": 5
       },
       "expected": "5 tools"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "Import 0 bots"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "Import 1 bot"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "Import 2 bots"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "Import 5 bots"
     },
     {
       "locale": "en",
@@ -866,6 +938,42 @@
     },
     {
       "locale": "en",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "values": {
+        "moreSteps": 0
+      },
+      "expected": "and 0 more"
+    },
+    {
+      "locale": "en",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "values": {
+        "moreSteps": 1
+      },
+      "expected": "and 1 more"
+    },
+    {
+      "locale": "en",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "values": {
+        "moreSteps": 2
+      },
+      "expected": "and 2 more"
+    },
+    {
+      "locale": "en",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "values": {
+        "moreSteps": 5
+      },
+      "expected": "and 5 more"
+    },
+    {
+      "locale": "en",
       "msgid": "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}",
       "message": "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}",
       "values": {
@@ -992,6 +1100,15 @@
     },
     {
       "locale": "en",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, one {# filter} other {# filters}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "3 filters"
+    },
+    {
+      "locale": "en",
       "msgid": "{0, plural, one {# free month earned} other {# free months earned}}",
       "message": "{0, plural, one {# free month earned} other {# free months earned}}",
       "values": {
@@ -1052,6 +1169,15 @@
         "0": 3
       },
       "expected": "3 tools"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "Import 3 bots"
     },
     {
       "locale": "en",
@@ -1253,6 +1379,16 @@
         "0": 3
       },
       "expected": "3, paused until you turn it on"
+    },
+    {
+      "locale": "en",
+      "msgid": "{0}: {1}",
+      "message": "{0}: {1}",
+      "values": {
+        "0": 3,
+        "1": 3
+      },
+      "expected": "3: 3"
     },
     {
       "locale": "en",
@@ -1790,6 +1926,15 @@
     },
     {
       "locale": "en",
+      "msgid": "{label} (optional)",
+      "message": "{label} (optional)",
+      "values": {
+        "label": "value"
+      },
+      "expected": "value (optional)"
+    },
+    {
+      "locale": "en",
       "msgid": "{label}, above",
       "message": "{label}, above",
       "values": {
@@ -1824,6 +1969,15 @@
         "limit": "value"
       },
       "expected": "value of value left"
+    },
+    {
+      "locale": "en",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "values": {
+        "moreSteps": 3
+      },
+      "expected": "and 3 more"
     },
     {
       "locale": "en",
@@ -2731,6 +2885,15 @@
     },
     {
       "locale": "en",
+      "msgid": "Allow {client} to list your bots, send them messages, and read your tasks?",
+      "message": "Allow {client} to list your bots, send them messages, and read your tasks?",
+      "values": {
+        "client": "value"
+      },
+      "expected": "Allow value to list your bots, send them messages, and read your tasks?"
+    },
+    {
+      "locale": "en",
       "msgid": "Allow {name} on mobile",
       "message": "Allow {name} on mobile",
       "values": {
@@ -2936,6 +3099,15 @@
         "0": 3
       },
       "expected": "Check failed: 3"
+    },
+    {
+      "locale": "en",
+      "msgid": "Choose at most {max} exports at a time.",
+      "message": "Choose at most {max} exports at a time.",
+      "values": {
+        "max": 8
+      },
+      "expected": "Choose at most 8 exports at a time."
     },
     {
       "locale": "en",
@@ -3426,12 +3598,30 @@
     },
     {
       "locale": "en",
+      "msgid": "Disconnect {0}?",
+      "message": "Disconnect {0}?",
+      "values": {
+        "0": 3
+      },
+      "expected": "Disconnect 3?"
+    },
+    {
+      "locale": "en",
       "msgid": "Disconnect {disconnectName}?",
       "message": "Disconnect {disconnectName}?",
       "values": {
         "disconnectName": "value"
       },
       "expected": "Disconnect value?"
+    },
+    {
+      "locale": "en",
+      "msgid": "Disconnect {name}",
+      "message": "Disconnect {name}",
+      "values": {
+        "name": "Ada"
+      },
+      "expected": "Disconnect Ada"
     },
     {
       "locale": "en",
@@ -4630,6 +4820,15 @@
     },
     {
       "locale": "en",
+      "msgid": "Required fields: {0}",
+      "message": "Required fields: {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "Required fields: 3"
+    },
+    {
+      "locale": "en",
       "msgid": "Resets {0}",
       "message": "Resets {0}",
       "values": {
@@ -4861,6 +5060,15 @@
     },
     {
       "locale": "en",
+      "msgid": "Server: {title}",
+      "message": "Server: {title}",
+      "values": {
+        "title": "value"
+      },
+      "expected": "Server: value"
+    },
+    {
+      "locale": "en",
       "msgid": "Settings for {0}",
       "message": "Settings for {0}",
       "values": {
@@ -4985,6 +5193,24 @@
         "host": "chat.example.com"
       },
       "expected": "Sign in at chat.example.com, then paste the code it shows you here."
+    },
+    {
+      "locale": "en",
+      "msgid": "Sign in to {0}",
+      "message": "Sign in to {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "Sign in to 3"
+    },
+    {
+      "locale": "en",
+      "msgid": "Sign in to {0} again",
+      "message": "Sign in to {0} again",
+      "values": {
+        "0": 3
+      },
+      "expected": "Sign in to 3 again"
     },
     {
       "locale": "en",
@@ -5414,6 +5640,15 @@
     },
     {
       "locale": "en",
+      "msgid": "Use it when: {when}",
+      "message": "Use it when: {when}",
+      "values": {
+        "when": "value"
+      },
+      "expected": "Use it when: value"
+    },
+    {
+      "locale": "en",
       "msgid": "Used {0}",
       "message": "Used {0}",
       "values": {
@@ -5459,6 +5694,15 @@
         "freeUntil": "value"
       },
       "expected": "Using your API key. Free plan ends value."
+    },
+    {
+      "locale": "en",
+      "msgid": "Via {0}",
+      "message": "Via {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "Via 3"
     },
     {
       "locale": "en",
@@ -5866,6 +6110,42 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 个筛选器}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "0 个筛选器"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 个筛选器}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "1 个筛选器"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 个筛选器}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "2 个筛选器"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 个筛选器}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "5 个筛选器"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "{0, plural, one {# free month earned} other {# free months earned}}",
       "message": "{0, plural, one {已获得 # 个月免费} other {已获得 # 个月免费}}",
       "values": {
@@ -6115,6 +6395,42 @@
         "0": 5
       },
       "expected": "5 个工具"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "导入 0 个 Bot"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "导入 1 个 Bot"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "导入 2 个 Bot"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "导入 5 个 Bot"
     },
     {
       "locale": "zh-CN",
@@ -6658,6 +6974,42 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {还有 # 步}}",
+      "values": {
+        "moreSteps": 0
+      },
+      "expected": "还有 0 步"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {还有 # 步}}",
+      "values": {
+        "moreSteps": 1
+      },
+      "expected": "还有 1 步"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {还有 # 步}}",
+      "values": {
+        "moreSteps": 2
+      },
+      "expected": "还有 2 步"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {还有 # 步}}",
+      "values": {
+        "moreSteps": 5
+      },
+      "expected": "还有 5 步"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}",
       "message": "{moved, plural, other {# 个 Bot 现已使用空间默认模型。}}",
       "values": {
@@ -6784,6 +7136,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 个筛选器}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "3 个筛选器"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "{0, plural, one {# free month earned} other {# free months earned}}",
       "message": "{0, plural, one {已获得 # 个月免费} other {已获得 # 个月免费}}",
       "values": {
@@ -6844,6 +7205,15 @@
         "0": 3
       },
       "expected": "3 个工具"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {导入 # 个 Bot}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "导入 3 个 Bot"
     },
     {
       "locale": "zh-CN",
@@ -7045,6 +7415,16 @@
         "0": 3
       },
       "expected": "3，开启前保持暂停"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{0}: {1}",
+      "message": "{0}：{1}",
+      "values": {
+        "0": 3,
+        "1": 3
+      },
+      "expected": "3：3"
     },
     {
       "locale": "zh-CN",
@@ -7582,6 +7962,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "{label} (optional)",
+      "message": "{label}（可选）",
+      "values": {
+        "label": "value"
+      },
+      "expected": "value（可选）"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "{label}, above",
       "message": "{label}，上方",
       "values": {
@@ -7616,6 +8005,15 @@
         "limit": "value"
       },
       "expected": "剩余 value（共 value）"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {还有 # 步}}",
+      "values": {
+        "moreSteps": 3
+      },
+      "expected": "还有 3 步"
     },
     {
       "locale": "zh-CN",
@@ -8523,6 +8921,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "Allow {client} to list your bots, send them messages, and read your tasks?",
+      "message": "允许 {client} 列出你的 Bot、向它们发送消息并读取你的任务？",
+      "values": {
+        "client": "value"
+      },
+      "expected": "允许 value 列出你的 Bot、向它们发送消息并读取你的任务？"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "Allow {name} on mobile",
       "message": "在手机上允许 {name}",
       "values": {
@@ -8728,6 +9135,15 @@
         "0": 3
       },
       "expected": "检查失败：3"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Choose at most {max} exports at a time.",
+      "message": "一次最多选择 {max} 个导出文件。",
+      "values": {
+        "max": 8
+      },
+      "expected": "一次最多选择 8 个导出文件。"
     },
     {
       "locale": "zh-CN",
@@ -9218,12 +9634,30 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "Disconnect {0}?",
+      "message": "断开 {0}？",
+      "values": {
+        "0": 3
+      },
+      "expected": "断开 3？"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "Disconnect {disconnectName}?",
       "message": "断开 {disconnectName}？",
       "values": {
         "disconnectName": "value"
       },
       "expected": "断开 value？"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Disconnect {name}",
+      "message": "断开 {name}",
+      "values": {
+        "name": "Ada"
+      },
+      "expected": "断开 Ada"
     },
     {
       "locale": "zh-CN",
@@ -10422,6 +10856,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "Required fields: {0}",
+      "message": "必填字段：{0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "必填字段：3"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "Resets {0}",
       "message": "{0} 重置",
       "values": {
@@ -10653,6 +11096,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "Server: {title}",
+      "message": "服务器：{title}",
+      "values": {
+        "title": "value"
+      },
+      "expected": "服务器：value"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "Settings for {0}",
       "message": "{0} 的设置",
       "values": {
@@ -10777,6 +11229,24 @@
         "host": "chat.example.com"
       },
       "expected": "在 chat.example.com 登录，然后将页面显示的验证码粘贴到这里。"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Sign in to {0}",
+      "message": "登录 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "登录 3"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Sign in to {0} again",
+      "message": "重新登录 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "重新登录 3"
     },
     {
       "locale": "zh-CN",
@@ -11206,6 +11676,15 @@
     },
     {
       "locale": "zh-CN",
+      "msgid": "Use it when: {when}",
+      "message": "适用场景：{when}",
+      "values": {
+        "when": "value"
+      },
+      "expected": "适用场景：value"
+    },
+    {
+      "locale": "zh-CN",
       "msgid": "Used {0}",
       "message": "{0}使用过",
       "values": {
@@ -11251,6 +11730,15 @@
         "freeUntil": "value"
       },
       "expected": "正在使用你的 API 密钥。免费方案将于 value 结束。"
+    },
+    {
+      "locale": "zh-CN",
+      "msgid": "Via {0}",
+      "message": "通过 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "通过 3"
     },
     {
       "locale": "zh-CN",
@@ -11658,6 +12146,42 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 個篩選器}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "0 個篩選器"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 個篩選器}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "1 個篩選器"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 個篩選器}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "2 個篩選器"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 個篩選器}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "5 個篩選器"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "{0, plural, one {# free month earned} other {# free months earned}}",
       "message": "{0, plural, one {已獲得 # 個月免費} other {已獲得 # 個月免費}}",
       "values": {
@@ -11907,6 +12431,42 @@
         "0": 5
       },
       "expected": "5 個工具"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 0
+      },
+      "expected": "匯入 0 個機器人"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 1
+      },
+      "expected": "匯入 1 個機器人"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 2
+      },
+      "expected": "匯入 2 個機器人"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 5
+      },
+      "expected": "匯入 5 個機器人"
     },
     {
       "locale": "zh-TW",
@@ -12450,6 +13010,42 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {還有 # 個步驟}}",
+      "values": {
+        "moreSteps": 0
+      },
+      "expected": "還有 0 個步驟"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {還有 # 個步驟}}",
+      "values": {
+        "moreSteps": 1
+      },
+      "expected": "還有 1 個步驟"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {還有 # 個步驟}}",
+      "values": {
+        "moreSteps": 2
+      },
+      "expected": "還有 2 個步驟"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {還有 # 個步驟}}",
+      "values": {
+        "moreSteps": 5
+      },
+      "expected": "還有 5 個步驟"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}",
       "message": "{moved, plural, other {# 個機器人現已使用空間預設模型。}}",
       "values": {
@@ -12576,6 +13172,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "{0, plural, one {# filter} other {# filters}}",
+      "message": "{0, plural, other {# 個篩選器}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "3 個篩選器"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "{0, plural, one {# free month earned} other {# free months earned}}",
       "message": "{0, plural, one {已獲得 # 個月免費} other {已獲得 # 個月免費}}",
       "values": {
@@ -12636,6 +13241,15 @@
         "0": 3
       },
       "expected": "3 個工具"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0, plural, one {Import # bot} other {Import # bots}}",
+      "message": "{0, plural, other {匯入 # 個機器人}}",
+      "values": {
+        "0": 3
+      },
+      "expected": "匯入 3 個機器人"
     },
     {
       "locale": "zh-TW",
@@ -12837,6 +13451,16 @@
         "0": 3
       },
       "expected": "3，開啟前保持暫停"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{0}: {1}",
+      "message": "{0}：{1}",
+      "values": {
+        "0": 3,
+        "1": 3
+      },
+      "expected": "3：3"
     },
     {
       "locale": "zh-TW",
@@ -13374,6 +13998,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "{label} (optional)",
+      "message": "{label}（選填）",
+      "values": {
+        "label": "value"
+      },
+      "expected": "value（選填）"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "{label}, above",
       "message": "{label}，上方",
       "values": {
@@ -13408,6 +14041,15 @@
         "limit": "value"
       },
       "expected": "剩餘 value（共 value）"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "{moreSteps, plural, one {and # more} other {and # more}}",
+      "message": "{moreSteps, plural, other {還有 # 個步驟}}",
+      "values": {
+        "moreSteps": 3
+      },
+      "expected": "還有 3 個步驟"
     },
     {
       "locale": "zh-TW",
@@ -14315,6 +14957,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "Allow {client} to list your bots, send them messages, and read your tasks?",
+      "message": "要允許 {client} 列出你的機器人、傳送訊息給它們，並讀取你的任務嗎？",
+      "values": {
+        "client": "value"
+      },
+      "expected": "要允許 value 列出你的機器人、傳送訊息給它們，並讀取你的任務嗎？"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "Allow {name} on mobile",
       "message": "在手機上允許 {name}",
       "values": {
@@ -14520,6 +15171,15 @@
         "0": 3
       },
       "expected": "檢查失敗：3"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Choose at most {max} exports at a time.",
+      "message": "一次最多選擇 {max} 個匯出檔。",
+      "values": {
+        "max": 8
+      },
+      "expected": "一次最多選擇 8 個匯出檔。"
     },
     {
       "locale": "zh-TW",
@@ -15010,12 +15670,30 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "Disconnect {0}?",
+      "message": "要中斷 {0} 嗎？",
+      "values": {
+        "0": 3
+      },
+      "expected": "要中斷 3 嗎？"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "Disconnect {disconnectName}?",
       "message": "要中斷 {disconnectName} 的連線嗎？",
       "values": {
         "disconnectName": "value"
       },
       "expected": "要中斷 value 的連線嗎？"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Disconnect {name}",
+      "message": "中斷 {name}",
+      "values": {
+        "name": "Ada"
+      },
+      "expected": "中斷 Ada"
     },
     {
       "locale": "zh-TW",
@@ -16214,6 +16892,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "Required fields: {0}",
+      "message": "必填欄位：{0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "必填欄位：3"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "Resets {0}",
       "message": "{0} 重設",
       "values": {
@@ -16445,6 +17132,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "Server: {title}",
+      "message": "伺服器：{title}",
+      "values": {
+        "title": "value"
+      },
+      "expected": "伺服器：value"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "Settings for {0}",
       "message": "{0} 的設定",
       "values": {
@@ -16569,6 +17265,24 @@
         "host": "chat.example.com"
       },
       "expected": "在 chat.example.com 登入，然後將頁面顯示的驗證碼貼到這裡。"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Sign in to {0}",
+      "message": "登入 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "登入 3"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Sign in to {0} again",
+      "message": "重新登入 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "重新登入 3"
     },
     {
       "locale": "zh-TW",
@@ -16998,6 +17712,15 @@
     },
     {
       "locale": "zh-TW",
+      "msgid": "Use it when: {when}",
+      "message": "適用情況：{when}",
+      "values": {
+        "when": "value"
+      },
+      "expected": "適用情況：value"
+    },
+    {
+      "locale": "zh-TW",
       "msgid": "Used {0}",
       "message": "{0}使用過",
       "values": {
@@ -17043,6 +17766,15 @@
         "freeUntil": "value"
       },
       "expected": "正在使用你的 API 金鑰。免費方案將於 value 結束。"
+    },
+    {
+      "locale": "zh-TW",
+      "msgid": "Via {0}",
+      "message": "透過 {0}",
+      "values": {
+        "0": 3
+      },
+      "expected": "透過 3"
     },
     {
       "locale": "zh-TW",

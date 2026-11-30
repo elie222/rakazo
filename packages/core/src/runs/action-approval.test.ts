@@ -281,6 +281,16 @@ describe("isApprovalAskBlock", () => {
       }),
     ).toBe(true);
     expect(isApprovalAskBlock({ kind: "ask" })).toBe(false);
+    expect(isApprovalAskBlock({ kind: "ask", approvalEffectId: "effect-1", actions: [] })).toBe(
+      false,
+    );
+    expect(
+      isApprovalAskBlock({
+        kind: "ask",
+        approvalEffectId: "effect-1",
+        nativeKind: "permission",
+      }),
+    ).toBe(false);
     expect(
       isApprovalAskBlock({
         kind: "ask",
@@ -1276,6 +1286,16 @@ describe("approvalRuleEffectChoices", () => {
     ]);
     expect(approvalRuleEffectChoices(rule("category", "email"))).toEqual([]);
   });
+
+  it.each(["resume", "mcp__demo__resume", "installed__install-1__resume", "installed.resume.2"])(
+    "omits standing approval for %s",
+    (matchValue) => {
+      expect(approvalRuleEffectChoices({ effect: "deny", matchKind: "tool", matchValue })).toEqual([
+        "require_approval",
+        "deny",
+      ]);
+    },
+  );
 });
 
 describe("unattendedApprovalExpireAfterMs", () => {

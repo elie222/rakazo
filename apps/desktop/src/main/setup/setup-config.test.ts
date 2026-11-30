@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
+  isLoopbackAliasOfManagedStack,
   isRakazoHealth,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
@@ -88,10 +89,60 @@ describe("managed local open URL", () => {
     );
   });
 
+  it("accepts the configured origin exactly, wherever the stack answers", () => {
+    expect(managedLocalOpenUrl("http://10.0.0.8:3100/", "http://10.0.0.8:3100")).toBe(
+      "http://10.0.0.8:3100",
+    );
+    expect(managedLocalOpenUrl("https://rakazo.lan:8443", "https://rakazo.lan:8443")).toBe(
+      "https://rakazo.lan:8443",
+    );
+  });
+
   it("rejects a different loopback origin even when both are local", () => {
     expect(managedLocalOpenUrl("http://127.0.0.1:5199", DEFAULT_LOCAL_WEB_URL)).toBeNull();
     expect(managedLocalOpenUrl("http://localhost:5173", DEFAULT_LOCAL_WEB_URL)).toBeNull();
     expect(managedLocalOpenUrl("https://rakazo.example.com", DEFAULT_LOCAL_WEB_URL)).toBeNull();
+  });
+});
+
+describe("loopback alias of the managed local stack", () => {
+  const STACK = "http://127.0.0.1:45173";
+
+  it("accepts loopback spellings of the stack's origin as candidates", () => {
+    expect(isLoopbackAliasOfManagedStack("http://localhost:45173", STACK)).toBe(true);
+    expect(isLoopbackAliasOfManagedStack("http://[::1]:45173", STACK)).toBe(true);
+    expect(isLoopbackAliasOfManagedStack("http://127.0.0.2:45173", STACK)).toBe(true);
+    expect(isLoopbackAliasOfManagedStack("http://LOCALHOST:45173/bots", STACK)).toBe(true);
+    expect(isLoopbackAliasOfManagedStack("localhost:45173", STACK)).toBe(true);
+  });
+
+  it("is never the configured origin itself, which is matched exactly instead", () => {
+    expect(isLoopbackAliasOfManagedStack(STACK, STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack(`${STACK}/`, STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack("http://10.0.0.8:3100", "http://10.0.0.8:3100")).toBe(
+      false,
+    );
+  });
+
+  it("rejects a different port or scheme, or a host outside loopback", () => {
+    expect(isLoopbackAliasOfManagedStack("http://localhost:5173", STACK)).toBe(false);
+    // No port is the scheme's default port, not the stack's.
+    expect(isLoopbackAliasOfManagedStack("http://localhost", STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack("https://localhost:45173", STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack("http://192.168.1.5:45173", STACK)).toBe(false);
+    // A trailing dot is not the loopback name.
+    expect(isLoopbackAliasOfManagedStack("http://localhost.:45173", STACK)).toBe(false);
+  });
+
+  it("requires the configured origin to be on loopback too", () => {
+    expect(isLoopbackAliasOfManagedStack("http://localhost:3100", "http://10.0.0.8:3100")).toBe(
+      false,
+    );
+  });
+
+  it("rejects values that are not server addresses", () => {
+    expect(isLoopbackAliasOfManagedStack("not a url", STACK)).toBe(false);
+    expect(isLoopbackAliasOfManagedStack(STACK, "not a url")).toBe(false);
   });
 });
 
@@ -289,6 +340,37 @@ describe("startup target", () => {
         saved: { mode: "new", serverUrl: "http://192.168.1.20:3100" },
       }),
     ).toEqual({ kind: "setup" });
+  });
+
+  it("re-runs setup for an unreadable saved file before any packaged default", () => {
+    const defaultUrl = "https://app.example.com/";
+    expect(resolveStartupTarget({ saved: null, hasSetupFile: true, defaultUrl })).toEqual({
+      kind: "setup",
+    });
+    expect(resolveStartupTarget({ saved, hasSetupFile: true, defaultUrl })).toMatchObject({
+      source: "saved",
+    });
+    expect(
+      resolveStartupTarget({ saved: null, hasSetupFile: true, envUrl: "http://127.0.0.1:4321" }),
+    ).toMatchObject({ source: "env" });
+    // Nothing saved at all is still a first launch: Cloud without a packaged default.
+    expect(resolveStartupTarget({ saved: null, hasSetupFile: false })).toEqual({
+      kind: "app",
+      url: RAKAZO_CLOUD_URL,
+      source: "cloud",
+    });
+  });
+
+  it("starts at the packaged release server before an unreadable saved file", () => {
+    const defaultUrl = "https://app.example.com/";
+    expect(
+      resolveStartupTarget({
+        saved: null,
+        hasSetupFile: true,
+        defaultUrl,
+        startAtDefaultServer: true,
+      }),
+    ).toEqual({ kind: "app", url: "https://app.example.com", source: "fixed" });
   });
 });
 
