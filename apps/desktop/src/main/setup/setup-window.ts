@@ -33,8 +33,8 @@ type StopLeftBehind = (
  */
 const leftBehindDecided = new Set<Promise<unknown>>();
 /**
- * The stack stops those checks began, until each has ended. A quit waits for all of them, so
- * quitting cannot cut a stop short and leave the bots running.
+ * Switches that can leave a stack running, including their pending stops. Quit and update
+ * installation wait for these together so a switch can finish registering its stop.
  */
 const leftBehindSettled = new Set<Promise<unknown>>();
 
@@ -42,14 +42,17 @@ function trackLeftBehindStop(stop: LeftBehindStop | undefined) {
   if (stop === undefined) return;
   // A rejected check must not hold back the next switch or a quit, so both are best effort here.
   const decided = bestEffort("stop the stack left behind", stop.decided);
-  const settled = bestEffort("stop the stack left behind", stop.settled);
   leftBehindDecided.add(decided);
-  leftBehindSettled.add(settled);
+  trackLeftBehindWork(bestEffort("stop the stack left behind", stop.settled));
   void decided.finally(() => {
     leftBehindDecided.delete(decided);
   });
-  void settled.finally(() => {
-    leftBehindSettled.delete(settled);
+}
+
+function trackLeftBehindWork(work: Promise<unknown>) {
+  leftBehindSettled.add(work);
+  void work.finally(() => {
+    leftBehindSettled.delete(work);
   });
 }
 
@@ -59,7 +62,7 @@ function leftBehindChecksDecided(): Promise<unknown> | null {
   return drainAll(leftBehindDecided);
 }
 
-/** Resolves once every stack stop a switch left behind has ended, or null when none is in flight. A quit waits for it. */
+/** Waits for exits from the managed stack and their stops, or returns null when none is in flight. */
 export function leftBehindStopSettled(): Promise<unknown> | null {
   if (leftBehindSettled.size === 0) return null;
   return drainAll(leftBehindSettled);
@@ -207,24 +210,31 @@ export function registerSetupIpc({
     return probeServer(url, undefined, parsedHeaders);
   });
 
-  handleIpc("desktop.setup.save", async (_event, payload) => {
-    // A launch still loading counts too: the switch must open and check its own server.
-    if (setupSaveInProgress || appOpener.busy())
+  handleIpc("desktop.setup.save", (_event, payload) => {
+    if (desktop.quitting || setupSaveInProgress || appOpener.busy())
       return { ok: false, error: t("A connection attempt is already running.") };
+    const setup = parseSetupInput(payload);
+    if (setup === null) {
+      return {
+        ok: false,
+        error: t(
+          "Enter a valid server address. Public servers require HTTPS; a new local instance must use localhost.",
+        ),
+      };
+    }
+    const saving = saveSetup(setup);
+    if (setup.mode === "existing") {
+      trackLeftBehindWork(bestEffort("complete the server switch before quitting", saving));
+    }
+    return saving;
+  });
+
+  async function saveSetup(setup: DesktopSetup) {
     setupSaveInProgress = true;
     desktop.setupError = null;
     const previousSetup = desktop.currentSetup;
     const previousUrl = desktop.currentTargetUrl;
     try {
-      const setup = parseSetupInput(payload);
-      if (setup === null) {
-        return {
-          ok: false,
-          error: t(
-            "Enter a valid server address. Public servers require HTTPS; a new local instance must use localhost.",
-          ),
-        };
-      }
       // The left-behind checks of earlier switches settle first, or one could stop the stack chosen now.
       const deciding = leftBehindChecksDecided();
       if (deciding !== null) await deciding;
@@ -305,7 +315,7 @@ export function registerSetupIpc({
       setupSaveInProgress = false;
       if (desktop.setupWindow === null) onAppReadyCallback?.();
     }
-  });
+  }
 
   handleIpc("desktop.setup.quit", () => {
     app.quit();

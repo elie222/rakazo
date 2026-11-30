@@ -221,6 +221,28 @@ describe("app readiness after setup", () => {
     }
   });
 
+  it("waits through a pending switch and the stack stop it registers", async () => {
+    const stopped = deferred<void>();
+    stopStackLeftBehind.mockReturnValue({ decided: Promise.resolve(), settled: stopped.promise });
+    const saving = openSetup().save();
+    let quitReady = false;
+    const quitting = leftBehindStopSettled()?.then(() => {
+      quitReady = true;
+    });
+    try {
+      expect(quitting).toBeDefined();
+      opening.resolve(true);
+      await expect(saving).resolves.toEqual({ ok: true });
+      expect(quitReady).toBe(false);
+    } finally {
+      opening.resolve(false);
+      stopped.resolve();
+      await saving;
+      await quitting;
+    }
+    expect(quitReady).toBe(true);
+  });
+
   it("waits for a failed save before notifying when setup closed during the save", async () => {
     const { save, close } = openSetup();
     const result = save();
