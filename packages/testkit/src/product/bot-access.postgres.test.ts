@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { createApp } from "@rakazo/api/app";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
 
@@ -70,6 +71,21 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     api("/chat/completions", {
       method: "POST",
       body: JSON.stringify({ model, stream, messages: [{ role: "user", content }] }),
+    });
+  const mcp = (bearer?: string) =>
+    handles.app.request("/api/mcp", {
+      method: "POST",
+      headers: {
+        ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_bots", arguments: {} },
+      }),
     });
 
   beforeAll(async () => {
@@ -143,26 +159,233 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
   });
 
   it("serves the MCP tools with the key", async () => {
-    const response = await handles.app.request("/api/mcp", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${key.key}`,
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "list_bots", arguments: {} },
-      }),
-    });
+    const response = await mcp(key.key);
     expect(response.status).toBe(200);
     expect(JSON.stringify(await response.json())).toContain(botId);
+  });
+
+  it("keeps the API key challenge when an explicit MCP key is invalid", async () => {
+    const response = await mcp("rkz_invalid_fixture_key");
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="rakazo"');
+  });
+
+  async function connectMcpClient() {
+    const resource = `${origin}/api/mcp`;
+    const discovery = await handles.app.request(`${origin}/.well-known/oauth-authorization-server`);
+    const endpoints = (await discovery.json()) as {
+      registration_endpoint: string;
+      authorization_endpoint: string;
+      token_endpoint: string;
+    };
+    const redirectUri = "https://client.example.test/callback";
+    const registration = await handles.app.request(endpoints.registration_endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: "none" }),
+    });
+    expect(registration.status).toBe(201);
+    const { client_id: clientId } = (await registration.json()) as { client_id: string };
+    async function authorize() {
+      const verifier = "v".repeat(43);
+      const request = new URL(endpoints.authorization_endpoint);
+      request.search = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+        code_challenge_method: "S256",
+        resource,
+        scope: "mcp:use offline_access",
+        state: "test-state",
+      }).toString();
+      const authorize = await handles.app.request(request, { headers: { accept: "text/html" } });
+      expect(authorize.status).toBe(302);
+      const consent = new URL(authorize.headers.get("location")!);
+      expect(consent.pathname).toBe("/mcp/connect");
+      const approved = await owner.call("mcpConsent", {
+        accept: true,
+        query: consent.search.slice(1),
+      });
+      expect(approved.status).toBe(200);
+      const callback = new URL((approved.body as { url: string }).url);
+      expect(callback.origin + callback.pathname).toBe(redirectUri);
+      expect(callback.searchParams.get("state")).toBe("test-state");
+      const code = callback.searchParams.get("code");
+      expect(code).toBeTruthy();
+      const exchange = await handles.app.request(endpoints.token_endpoint, {
+        method: "POST",
+        body: new URLSearchParams({
+          client_id: clientId,
+          grant_type: "authorization_code",
+          redirect_uri: redirectUri,
+          code: code!,
+          code_verifier: verifier,
+          resource,
+        }),
+      });
+      expect(exchange.status).toBe(200);
+      return (await exchange.json()) as { access_token: string; refresh_token: string };
+    }
+    return { clientId, authorize, tokenUrl: endpoints.token_endpoint, resource };
+  }
+
+  it("authorizes an MCP client with PKCE and restricts its token to MCP", async () => {
+    const unauthorized = await mcp();
+    expect(unauthorized.status).toBe(401);
+    const metadataUrl = unauthorized.headers
+      .get("www-authenticate")
+      ?.match(/resource_metadata="([^"]+)"/)?.[1];
+    expect(metadataUrl).toBe(`${origin}/.well-known/oauth-protected-resource/api/mcp`);
+    const resourceMetadata = await handles.app.request(metadataUrl!);
+    const resource = `${origin}/api/mcp`;
+    expect(await resourceMetadata.json()).toMatchObject({
+      authorization_servers: [origin],
+      resource,
+    });
+    const { authorize } = await connectMcpClient();
+    const { access_token: token } = await authorize();
+    const list = await mcp(token);
+    expect(list.status).toBe(200);
+    const result = (await list.json()) as {
+      result: { structuredContent: { bots: Array<{ id: string }> } };
+    };
+    expect(result.result.structuredContent.bots.map(({ id }) => id)).toEqual([botId]);
+    expect((await api("/models", {}, token)).status).toBe(401);
+  });
+
+  it("keeps a disconnected client's credentials revoked after it is approved again", async () => {
+    const { clientId, authorize, tokenUrl, resource } = await connectMcpClient();
+    const old = await authorize();
+    expect(old.refresh_token).toBeTruthy();
+    expect((await owner.call("mcpClients/list")).body).toContainEqual({
+      id: clientId,
+      label: "client.example.test",
+    });
+    expect((await owner.call("mcpClients/disconnect", { id: clientId })).status).toBe(200);
+    const current = await authorize();
+    expect((await mcp(current.access_token)).status).toBe(200);
+    expect((await mcp(old.access_token)).status).toBe(401);
+    const refresh = await handles.app.request(tokenUrl, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId,
+        grant_type: "refresh_token",
+        resource,
+        refresh_token: old.refresh_token,
+      }),
+    });
+    expect(refresh.status).toBe(400);
+  });
+
+  it("revokes an MCP client's refresh token, with and without a token type hint", async () => {
+    const revocations = async (clientId: string) =>
+      (
+        await handles.prisma.oauthRefreshToken.findMany({
+          where: { clientId },
+          select: { revoked: true },
+        })
+      ).map((row) => row.revoked !== null);
+    const revoked = async (token_type_hint?: string) => {
+      const { clientId, authorize, tokenUrl, resource } = await connectMcpClient();
+      const post = (url: string, params: Record<string, string>) =>
+        handles.app.request(url, {
+          method: "POST",
+          body: new URLSearchParams({ client_id: clientId, ...params }),
+        });
+      const { refresh_token } = await authorize();
+      expect(await revocations(clientId)).toEqual([false]);
+
+      const response = await post(`${origin}/api/auth/oauth2/revoke`, {
+        token: refresh_token,
+        ...(token_type_hint ? { token_type_hint } : {}),
+      });
+
+      // RFC 7009 answers a revocation with an empty body.
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("");
+      expect(await revocations(clientId)).toEqual([true]);
+      const refreshed = await post(tokenUrl, {
+        grant_type: "refresh_token",
+        resource,
+        refresh_token,
+      });
+      expect(refreshed.status).toBe(400);
+    };
+
+    await revoked("refresh_token");
+    // Without a hint the endpoint tries the token as an access token, then as a refresh token.
+    await revoked();
+  });
+
+  it("answers an MCP access token at the revocation endpoint with unsupported_token_type", async () => {
+    const { clientId, authorize } = await connectMcpClient();
+    const { access_token } = await authorize();
+
+    const response = await handles.app.request(`${origin}/api/auth/oauth2/revoke`, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId,
+        token: access_token,
+        token_type_hint: "access_token",
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "unsupported_token_type" });
+  });
+
+  it("limits signed-in MCP requests per account and client", async () => {
+    const { authorize } = await connectMcpClient();
+    const { access_token: token } = await authorize();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      const first = await Promise.all(Array.from({ length: 60 }, () => mcp(token)));
+      expect(first.every((response) => response.status === 200)).toBe(true);
+      const limited = await mcp(token);
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("refuses a revoked key", async () => {
     expect((await owner.call("apiKeys/revoke", { id: key.id })).status).toBe(200);
     expect((await api("/models")).status).toBe(401);
+  });
+
+  it("refuses backchannel logout callbacks in MCP client registration", async () => {
+    const response = await handles.app.request(`${origin}/api/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        redirect_uris: ["https://client.example.test/callback"],
+        token_endpoint_auth_method: "none",
+        backchannel_logout_uri: "https://client.example.test/logout",
+      }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("prunes abandoned anonymous client registrations when a new client registers", async () => {
+    const abandoned = await handles.prisma.oauthClient.create({
+      data: {
+        id: "abandoned-mcp-client",
+        clientId: "abandoned-mcp-client-id",
+        createdAt: new Date(0),
+        redirectUris: ["https://client.example.test/callback"],
+      },
+    });
+    const response = await handles.app.request(`${origin}/api/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        redirect_uris: ["https://client.example.test/callback"],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+    expect(response.status).toBe(201);
+    expect(await handles.prisma.oauthClient.findUnique({ where: { id: abandoned.id } })).toBeNull();
   });
 });

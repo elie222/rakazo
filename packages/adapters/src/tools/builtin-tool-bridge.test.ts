@@ -69,14 +69,15 @@ describe("built-in tool bridge", () => {
     // most used deferred tool, and a lookup before each message cost a step; schedule_create says
     // whether a routine runs in its chat, and takes the events (webhook, Git, chat, email) a
     // routine can start on, saying a Git event needs no connected app; schedule_list reaches a
-    // managed bot's routines; update_bot carries the settings its owner can change;
+    // managed bot's routines; update_bot carries the settings its owner can change and says
+    // another bot's are read with list_fleet;
     // update_preferences includes the chat model picker and reply streaming; remember takes a
     // list of operations so one call can make room and add, each with an optional end, and edits
     // the Space's shared memory too, and says what stays out of memory and how to make room
     // without abbreviating; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
     // stretch is one routine; find_tool also finds apps and paid services.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_343);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_379);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
     );
@@ -89,6 +90,21 @@ describe("built-in tool bridge", () => {
   it("lists every tool when none is deferred", () => {
     const core = ownerChat.filter((tool) => CORE_BUILTIN_TOOL_NAMES.has(tool.name));
     expect(partitionTools(core)).toEqual({ listed: core, deferred: [] });
+  });
+
+  it("offers search when paid services are enabled and there are no deferred tools", () => {
+    const paidTool = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+      paidServicesEnabled: true,
+    }).filter((tool) => tool.name === "service_call");
+    expect(partitionTools(paidTool).listed.map((tool) => tool.name)).toEqual([
+      "service_call",
+      FIND_TOOL,
+    ]);
   });
 
   it("names deferred tools by area in find_tool, without schemas", () => {

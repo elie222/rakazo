@@ -30,6 +30,7 @@ import {
   routineEndInZone,
   runBeforeEnd,
 } from "../routines/routine-end.js";
+import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineEditChange, routineEdited } from "../routines/routine-notice.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
@@ -47,6 +48,7 @@ import {
 import {
   firstWatchCheck,
   parseRoutineWatch,
+  parseRoutineWatchState,
   validateRoutineWatch,
   watchWithInterval,
 } from "../routines/routine-watch.js";
@@ -318,7 +320,7 @@ export interface ScheduleToolDeps {
   /** Where this server receives mail, if it does; an email trigger needs it. */
   inboundEmailDomain?: string;
   /** Holds the bot's webhook key, made when a routine first needs one. */
-  secretStore?: Pick<SecretStore, "put">;
+  secretStore?: Pick<SecretStore, "put" | "delete" | "isRemote">;
 }
 
 const ONE_SHOT_FIELDS = ["runAt", "delayMinutes", "delaySeconds"] as const;
@@ -352,7 +354,7 @@ async function routineEventsFor(
 function webhookKeyStore(
   deps: Pick<ScheduleToolDeps, "secretStore">,
   events: RoutineEvents,
-): { store?: Pick<SecretStore, "put"> } | { error: string } {
+): { store?: NonNullable<ScheduleToolDeps["secretStore"]> } | { error: string } {
   if (!events.webhookEnabled && !events.githubEnabled) return {};
   if (!deps.secretStore) return { error: "Webhook keys are not available on this server." };
   return { store: deps.secretStore };
@@ -876,7 +878,7 @@ function scheduleWatch(
       };
     }
   }
-  const parsed = RoutineWatchSchema.safeParse(raw);
+  const parsed = ScheduleWatchSchema.safeParse(raw);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((issue) => issue.message).join("; ") };
   }
@@ -1013,6 +1015,7 @@ export async function listSchedulesFromTool(
     where: { spaceId: input.spaceId, botId: input.botId },
     orderBy: { createdAt: "desc" },
   });
+  const lastRunErrors = await failurePausedRunErrors(deps.prisma, rows);
   return {
     ...(input.groupThreadId ? { note: GROUP_LIST_NOTE } : {}),
     routines: rows.map((row) => ({
@@ -1022,10 +1025,14 @@ export async function listSchedulesFromTool(
       crons: row.crons,
       inChat: row.inChat,
       active: row.active,
+      ...(lastRunErrors.has(row.id) ? { lastRunError: lastRunErrors.get(row.id) } : {}),
       nextRunAt: row.nextRunAt?.toISOString() ?? null,
       oneShot: isOneShotRoutineCrons(row.crons),
+      ...(row.modelProvider && row.modelId
+        ? { model: { provider: row.modelProvider, id: row.modelId } }
+        : {}),
       ...describeRoutineTiming(row),
-      ...(row.watch ? { watch: row.watch, lastCheck: row.watchState ?? null } : {}),
+      ...(row.watch ? { watch: row.watch, lastCheck: parseRoutineWatchState(row.watchState) } : {}),
       ...(hasRoutineEvents(row) ? { on: routineEventsView(row) } : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
@@ -1372,6 +1379,8 @@ export async function updateScheduleFromTool(
     active !== existing.active ||
     nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
 
+  const expectedPrompt = editsPrompt ? existing.prompt : input.expected?.prompt;
+
   // The owner is part of the write, so a routine that changed hands since the read is left alone.
   // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
   // a timing edit applies only if no run advanced the routine since the read.
@@ -1387,9 +1396,7 @@ export async function updateScheduleFromTool(
       ...(inChat ? { watch: { equals: Prisma.DbNull } } : {}),
       ...(watchChanged ? { watch: { equals: existing.watch as Prisma.InputJsonValue } } : {}),
       ...(input.expected?.name !== undefined ? { name: input.expected.name } : {}),
-      ...(input.expected?.prompt !== undefined ? { prompt: input.expected.prompt } : {}),
-      // Edits were applied to the prompt as read, so they are saved only over that prompt.
-      ...(editsPrompt ? { prompt: existing.prompt } : {}),
+      ...(expectedPrompt !== undefined ? { prompt: expectedPrompt } : {}),
     },
     data: {
       ...(name === undefined ? {} : { name }),
@@ -1504,6 +1511,11 @@ export async function cancelScheduleFromTool(
   return { ok: true as const, routineId: existing.id, name: existing.name };
 }
 
+// MCP event setup uses the routine editor's server discovery and validation.
+const ScheduleWatchSchema = RoutineWatchSchema.safeExtend({
+  kind: RoutineWatchSchema.shape.kind.exclude(["mcp"]),
+});
+
 /** The watch a `schedule_create` call asks for, including JSON tool input. */
 export function watchFromTool(value: unknown): RoutineWatch | undefined {
   if (typeof value === "string") {
@@ -1513,7 +1525,7 @@ export function watchFromTool(value: unknown): RoutineWatch | undefined {
       return undefined;
     }
   }
-  const parsed = RoutineWatchSchema.safeParse(value);
+  const parsed = ScheduleWatchSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 

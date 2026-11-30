@@ -35,18 +35,24 @@ export const AuditEventSchema = z.object({
 });
 export type AuditEvent = z.infer<typeof AuditEventSchema>;
 
+/** Postgres stores no NUL byte in text, so a filter or cursor holding one can match no event. */
+const FilterText = z
+  .string()
+  .max(128)
+  .refine((value) => !value.includes("\u0000"), "Must not contain a NUL byte");
+
 export const AuditEventFilterSchema = z.object({
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
-  spaceId: z.string().max(128).optional(),
-  actorId: z.string().max(128).optional(),
-  action: z.string().max(128).optional(),
+  spaceId: FilterText.optional(),
+  actorId: FilterText.optional(),
+  action: FilterText.optional(),
 });
 export type AuditEventFilter = z.infer<typeof AuditEventFilterSchema>;
 
 export const AuditEventListInputSchema = AuditEventFilterSchema.extend({
   /** The id of the last event on the previous page; the next page starts just after it. */
-  cursor: z.string().max(128).optional(),
+  cursor: FilterText.optional(),
   limit: z.number().int().min(1).max(500).default(100),
 });
 export type AuditEventListInput = z.infer<typeof AuditEventListInputSchema>;

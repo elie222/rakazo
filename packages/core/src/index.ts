@@ -7,7 +7,6 @@ export * from "./account/product-analytics.js";
 export * from "./account/signup-attribution.js";
 export * from "./account/signup-policy.js";
 export * from "./account/space-availability.js";
-export * from "./account/user-device-client.js";
 export * from "./agent-import/index.js";
 export * from "./agent-import/setup.js";
 export * from "./asks/answerable-ask.js";
@@ -18,6 +17,7 @@ export * from "./avatars/avatar-life.js";
 export * from "./avatars/avatar-shape.js";
 export * from "./avatars/bot-avatar-colors.js";
 export * from "./avatars/bot-avatar-shapes.js";
+export * from "./avatars/group-avatar-layout.js";
 export * from "./avatars/logo-avatar-activity.js";
 export * from "./avatars/logo-avatar-activity-store.js";
 export * from "./avatars/logo-avatar-art.js";
@@ -65,6 +65,7 @@ export * from "./computers/screen-reconnect.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
 export * from "./deployment/self-update.js";
+export * from "./devices/user-device-client.js";
 export * from "./integrations/app-connect.js";
 export * from "./integrations/cloud-agent.js";
 export * from "./integrations/connected-apps.js";
@@ -129,6 +130,7 @@ export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";
+export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,
   isEndOfZonedDay,

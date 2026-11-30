@@ -150,6 +150,7 @@ export function computerRoutes(ctx: RouterContext) {
           throw error;
         } finally {
           await releaseComputerExecutionLease(deps.prisma, lease);
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "computerUpdates");
         }
         return computerStatus(deps, context.actor, input.botId);
       }),
@@ -697,6 +698,7 @@ export function computerRoutes(ctx: RouterContext) {
             },
             undefined,
             session.headers,
+            session.tunnel,
           ),
         };
       }),
@@ -747,6 +749,7 @@ export function computerRoutes(ctx: RouterContext) {
             },
             undefined,
             session.headers,
+            session.tunnel,
           ),
           // The view is part of what a screen shows: taking or releasing control changes it.
           ...(session.singleUseSignIn

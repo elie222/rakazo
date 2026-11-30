@@ -50,7 +50,7 @@ function script(steps: Array<string | undefined>) {
     const path = steps.shift();
     const call: Pick<ToolCall, "name" | "arguments"> =
       path === "ask"
-        ? { name: "ask_user", arguments: { question: "Which?", options: ["a", "b"] } }
+        ? { name: "ask_user", arguments: { question: "Which plan?", options: ["Basic", "Pro"] } }
         : { name: "list_files", arguments: { path: path ?? "" } };
     const message: AssistantMessage = {
       role: "assistant",

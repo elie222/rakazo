@@ -83,7 +83,6 @@ export const taskTools: ToolHandlers = {
       botId: bot.id,
       userId: run.userId,
       ...(thread.groupId ? { groupThreadId: thread.id } : {}),
-      tools: ctx.tools.offered,
     });
   },
   async scratchpad_list(ctx, call) {
@@ -229,7 +228,15 @@ export const taskTools: ToolHandlers = {
     const saved = await onScheduleUpdateCall(ctx, call.args, (deps, input) =>
       updateScheduleFromTool(deps, input),
     );
-    return call.finish(textEditsGiven(call.args.promptEdits) ? withoutPromptTexts(saved) : saved);
+    if ("error" in saved) return call.finish(saved);
+    const prompt = saved.changes.prompt?.after;
+    if (textEditsGiven(call.args.promptEdits) && typeof prompt === "string") {
+      return call.finish({
+        ...saved,
+        changes: { ...saved.changes, prompt: { promptLength: prompt.length } },
+      });
+    }
+    return call.finish(saved);
   },
   async schedule_list(ctx, call) {
     const { deps, run } = ctx;
@@ -336,14 +343,6 @@ function routinesTarget(ctx: RunContext, name: string, args: Record<string, unkn
   return findRoutinesTarget({ prisma: deps.prisma, fleetRun, botId: bot.id, thread }, name, args);
 }
 
-/** A save by edits answers with the new prompt's length: the call already holds what changed. */
-function withoutPromptTexts<T extends object>(saved: T): T {
-  const changes = "changes" in saved ? (saved.changes as Record<string, { after: unknown }>) : {};
-  const after = changes.prompt?.after;
-  if (typeof after !== "string") return saved;
-  return { ...saved, changes: { ...changes, prompt: { promptLength: after.length } } };
-}
-
 /** A schedule_update call's fields, as its save and its preview both take them. */
 function scheduleUpdateInput(args: Record<string, unknown>) {
   const expected = args.expected as { name?: unknown; prompt?: unknown } | undefined;
@@ -447,17 +446,11 @@ export async function scheduleUpdatePreview(
   const storedName = typeof changes.name?.before === "string" ? changes.name.before : planned.name;
   const pinned: RoutineBaseline = {
     ...(isScheduleValueProvided(args.name) ? { name: storedName } : {}),
-    ...(isScheduleValueProvided(args.prompt)
-      ? {
-          prompt:
-            typeof changes.prompt?.before === "string"
-              ? changes.prompt.before
-              : String(args.prompt).trim(),
-        }
-      : {}),
-    ...(textEditsGiven(args.promptEdits) && typeof changes.prompt?.before === "string"
+    ...(typeof changes.prompt?.before === "string"
       ? { prompt: changes.prompt.before }
-      : {}),
+      : isScheduleValueProvided(args.prompt)
+        ? { prompt: String(args.prompt).trim() }
+        : {}),
   };
   const plain = Object.keys(pinned).length ? { pinned } : {};
   if (PLAIN_CARD_FIELDS.some((field) => isScheduleValueProvided(args[field]))) return plain;

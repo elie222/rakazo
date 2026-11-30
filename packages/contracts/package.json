@@ -11,6 +11,11 @@
       "default": "./src/index.ts"
     },
     "./local-settings": "./src/clients/local-settings.js",
+    "./mcp-paths": {
+      "types": "./src/bot-access/mcp-paths.ts",
+      "development": "./src/bot-access/mcp-paths.ts",
+      "default": "./src/bot-access/mcp-paths.ts"
+    },
     "./client-build": {
       "types": "./src/clients/client-build.ts",
       "development": "./src/clients/client-build.ts",
@@ -22,9 +27,9 @@
       "default": "./src/clients/network-host.ts"
     },
     "./user-devices": {
-      "types": "./src/account/user-devices.ts",
-      "development": "./src/account/user-devices.ts",
-      "default": "./src/account/user-devices.ts"
+      "types": "./src/devices/user-devices.ts",
+      "development": "./src/devices/user-devices.ts",
+      "default": "./src/devices/user-devices.ts"
     },
     "./test-timing": {
       "types": "./src/testing/timing.test-support.ts",

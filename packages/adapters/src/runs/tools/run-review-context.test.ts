@@ -54,11 +54,16 @@ describe("routinePromptsForReview", () => {
   it("applies edits before redacting, as the save does, when a find holds part of a secret", async () => {
     const ctx = reviewRun();
     (ctx as { secrets: string[] }).secrets = ["Child"];
-    const edited = await routinePromptsForReview(ctx, "schedule_update", {
-      bot_id: "child",
-      routineId: "child",
-      promptEdits: [{ find: "ild prompt", replace: "ild task" }],
-    });
+    const edited = await routinePromptsForReview(
+      ctx,
+      "schedule_update",
+      {
+        bot_id: "child",
+        routineId: "child",
+        promptEdits: [{ find: "ild prompt", replace: "ild task" }],
+      },
+      "Child prompt",
+    );
     expect(edited.current).not.toContain("Child");
     expect(edited.edited).toBe(edited.current?.replace("prompt", "task"));
   });

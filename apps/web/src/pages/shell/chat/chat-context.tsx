@@ -5,6 +5,7 @@ import {
   isPageOriginReply,
   isPeerReceiptBlocks,
   replyLabel,
+  replyLineLabel,
 } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
 import { X } from "lucide-react";
@@ -160,12 +161,10 @@ export function ReplyLine({
       >{t`Original message unavailable`}</div>
     );
   const attachment = message.replyPreview?.attachment;
-  const text = replyLabel(
-    message.replyQuote,
-    message.replyPreview?.text || (attachment ? undefined : fallbackText),
-    attachment,
-    { photo: t`Photo`, attachment: t`Attachment` },
-  );
+  const text = replyLineLabel(message, fallbackText, {
+    photo: t`Photo`,
+    attachment: t`Attachment`,
+  });
   const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
   // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (

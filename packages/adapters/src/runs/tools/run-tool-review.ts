@@ -24,6 +24,7 @@ import type { AppliedEffect } from "./run-tool-gate.js";
 export type ToolReview = {
   name: string;
   args: Record<string, unknown>;
+  routinePrompt?: string;
   connectorKind: ReturnType<typeof connectorKindFromToolName>;
   /** A URL to a site the run was not given, judged on its own against the owner's words. */
   newSiteUrl: string | undefined;
@@ -95,7 +96,10 @@ export async function reviewToolCall(
             review.pageUrl && redactSecrets(review.pageUrl, ctx.secrets),
           )
         : redacted;
-    const routine = targetArgs === redacted ? await routinePromptsForReview(ctx, name, args) : {};
+    const routine =
+      targetArgs === redacted
+        ? await routinePromptsForReview(ctx, name, args, review.routinePrompt)
+        : {};
     const reviewArgs =
       targetArgs === redacted
         ? changedTextReviewArgs(name, redacted, routine.current, routine.edited)

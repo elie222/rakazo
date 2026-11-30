@@ -5,6 +5,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
   HELPER_RESULT_TRIGGER,
+  isAppConnectionFollowUp,
   isCallClientNonce,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
@@ -12,7 +13,7 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
@@ -44,6 +45,7 @@ import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
+import { ROUTINE_MCP_EVENT_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import { filterStrategicInitiativeTools } from "../../routines/strategic-initiative.js";
 import {
   createEarlierFileQueue,
@@ -71,7 +73,11 @@ import {
 } from "../tools/run-tool-selection.js";
 import { historyMyChatsAllowed } from "../tools/run-tools-memory.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
-import { USER_COMPUTER_SHELL_TOOL, userComputerOwner } from "../tools/run-tools-user-computer.js";
+import {
+  hasScreenControl,
+  USER_COMPUTER_SHELL_TOOL,
+  userComputerOwner,
+} from "../tools/run-tools-user-computer.js";
 import {
   modelCreditBillingEnabled,
   resolvedModelRunFields,
@@ -263,6 +269,7 @@ export async function prepareRunComputer(
             runFence: hold.fence,
           },
           context.signal,
+          deps.realtime,
         );
         context.screenLeaseId = screenLeaseIdForRun(hold.computerLease, runId, hold.fence);
       }
@@ -521,7 +528,9 @@ export async function resolveRunCapabilities(
         })
       : null;
   // Calls carry no schema flag: the sending client encodes them in the clientNonce.
-  const sourceClientNonce = sourceMessage?.clientNonce ?? null;
+  const sourceClientNonce = isAppConnectionFollowUp(run)
+    ? null
+    : (sourceMessage?.clientNonce ?? null);
   // A follow-up can be queued by a bot (group handoffs); only the user's own counts.
   const ownerStartedRun = isOwnerStartedRun(
     conversationRun.trigger,
@@ -566,21 +575,27 @@ export async function resolveRunCapabilities(
   let userComputer: UserComputerState;
   let userComputerShell = false;
   let userComputerScreen = false;
+  let userComputerConnected: boolean | undefined;
   if (
     userComputerOwnerId &&
     deps.userDevices &&
     !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
   ) {
-    const device = await deps.userDevices.connected(userComputerOwnerId).catch(() => null);
-    if (device) {
-      userComputer = "connected";
-      userComputerShell = !device.screenOnly;
-      // The macOS and Windows desktops fetch a screen driver; Linux has none yet.
-      const computers = await deps.userDevices.list(userComputerOwnerId);
-      userComputerScreen = [device, ...computers.filter((computer) => computer.connected)].some(
-        (computer) => computer.platform === "darwin" || computer.platform === "win32",
-      );
-    } else userComputer = "offline";
+    // Offered by what is paired, never by what is connected now: a desktop connecting or
+    // disconnecting would otherwise change the tools and system prompt, the provider's whole
+    // cached prefix. Each call checks the connection again, and the turn says whether it is up.
+    const computers = await bestEffort(
+      "list the user's paired computers",
+      deps.userDevices.list(userComputerOwnerId),
+    );
+    if (computers?.length) {
+      userComputerShell = computers.some((computer) => !computer.screenOnly);
+      userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
+      if (userComputerShell || userComputerScreen) {
+        userComputer = "paired";
+        userComputerConnected = computers.some((computer) => computer.connected);
+      }
+    } else if (computers) userComputer = "unpaired";
   }
   const cloudAgent = await cloudAgentPromise;
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
@@ -625,6 +640,7 @@ export async function resolveRunCapabilities(
     userComputer,
     userComputerShell,
     userComputerScreen,
+    userComputerConnected,
     cloudAgent,
     cloudAgentCleanupEnabled,
   };
@@ -807,10 +823,14 @@ export async function selectRunTools(
   // Outbound destinations this run may reach without asking. See outboundSiteGate and
   // connectorReadRequiresApproval; approvals from earlier attempts are read back from effects.
   const searchResultUrls = new Set<string>();
+  // The task keeps the event note from when the run fired, even if the routine changes later.
+  const hasMcpEventInput =
+    run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
   const initiallyTainted =
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
     !ownerStartedRun ||
+    hasMcpEventInput ||
     Boolean(turnCheckpoint) ||
     Boolean(checkpointLoadError) ||
     historyReplaysOutsideContent(history);

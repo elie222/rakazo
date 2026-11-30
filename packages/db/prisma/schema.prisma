@@ -21,14 +21,34 @@ model AiDataConsent {
   @@map("ai_data_consents")
 }
 
+model AiDataDecline {
+  userId String
+  spaceId String
+  recipientKey String
+  version String
+  declinedAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@id([userId, spaceId, recipientKey])
+  @@map("ai_data_declines")
+}
+
 model User {
+  oauthClients OauthClient[]
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens OauthAccessToken[]
+  oauthConsents OauthConsent[]
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   pages          Page[]
   pageGrants PageGrant[]
   pageComments PageComment[]
   pageReaderStates PageReaderState[]
+  pageApps         PageApp[]
   id                          String                       @id
   name                        String
   email                       String
@@ -140,6 +160,8 @@ model SignupSurvey {
 }
 
 model Session {
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens OauthAccessToken[]
   id                   String   @id
   expiresAt            DateTime
   token                String
@@ -310,6 +332,189 @@ model Passkey {
   @@unique([credentialID])
   @@index([userId])
   @@map("passkey")
+}
+
+// OAuth authorization-server records, stored by the auth library.
+model OauthClient {
+  oauthClientResources OauthClientResource[]
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens OauthAccessToken[]
+  oauthConsents OauthConsent[]
+  id String @id
+  clientId String @unique
+  clientSecret String?
+  clientDiscoveryId String?
+  disabled Boolean? @default(false)
+  skipConsent Boolean?
+  enableEndSession Boolean?
+  subjectType String?
+  scopes String[] @default([])
+  clientCredentialsScopes String[] @default([])
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime?
+  updatedAt DateTime?
+  name String?
+  uri String?
+  icon String?
+  contacts String[] @default([])
+  tos String?
+  policy String?
+  softwareId String?
+  softwareVersion String?
+  softwareStatement String?
+  redirectUris String[] @default([])
+  postLogoutRedirectUris String[] @default([])
+  backchannelLogoutUri String?
+  backchannelLogoutSessionRequired Boolean?
+  tokenEndpointAuthMethod String?
+  applicationType String?
+  jwks String?
+  jwksUri String?
+  grantTypes String[] @default([])
+  responseTypes String[] @default([])
+  requirePKCE Boolean?
+  dpopBoundAccessTokens Boolean? @default(false)
+  referenceId String?
+  metadata Json?
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("oauthClient")
+}
+
+model OauthResource {
+  oauthClientResources OauthClientResource[]
+  id String @id
+  identifier String @unique
+  name String
+  accessTokenTtl Int?
+  refreshTokenTtl Int?
+  signingAlgorithm String?
+  signingKeyId String?
+  allowedScopes String[] @default([])
+  customClaims Json?
+  dpopBoundAccessTokensRequired Boolean? @default(false)
+  disabled Boolean? @default(false)
+  createdAt DateTime?
+  updatedAt DateTime?
+  policyVersion Int? @default(1)
+  metadata Json?
+
+  @@map("oauthResource")
+}
+
+model OauthClientResource {
+  id String @id
+  clientId String
+  client OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  resourceId String
+  resource OauthResource @relation(fields: [resourceId], references: [identifier], onDelete: Cascade)
+  metadata Json?
+  createdAt DateTime?
+
+  @@index([clientId])
+  @@index([resourceId])
+  @@unique([clientId, resourceId])
+  @@map("oauthClientResource")
+}
+
+model OauthRefreshToken {
+  oauthAccessTokens OauthAccessToken[]
+  id String @id
+  token String @unique
+  clientId String
+  client OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId String?
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId String?
+  authorizationCodeId String?
+  resources String[] @default([])
+  requestedUserInfoClaims String[] @default([])
+  expiresAt DateTime
+  createdAt DateTime
+  revoked DateTime?
+  rotatedAt DateTime?
+  rotationReplayResponse String?
+  rotationReplayExpiresAt DateTime?
+  authTime DateTime?
+  confirmation Json?
+  scopes String[] @default([])
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@map("oauthRefreshToken")
+}
+
+model OauthAccessToken {
+  id String @id
+  token String @unique
+  clientId String
+  client OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId String?
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId String?
+  authorizationCodeId String?
+  resources String[] @default([])
+  requestedUserInfoClaims String[] @default([])
+  refreshId String?
+  refresh OauthRefreshToken? @relation(fields: [refreshId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime
+  revoked DateTime?
+  confirmation Json?
+  scopes String[] @default([])
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@index([refreshId])
+  @@map("oauthAccessToken")
+}
+
+model OauthConsent {
+  id String @id
+  clientId String
+  client OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId String?
+  resources String[] @default([])
+  requestedUserInfoClaims String[] @default([])
+  scopes String[] @default([])
+  createdAt DateTime
+  updatedAt DateTime
+
+  @@index([clientId])
+  @@index([userId])
+  @@index([clientId, userId])
+  @@map("oauthConsent")
+}
+
+model OauthClientAssertion {
+  id String @id
+  expiresAt DateTime
+
+  @@map("oauthClientAssertion")
+}
+
+model Jwks {
+  id String @id
+  publicKey String
+  privateKey String
+  createdAt DateTime
+  expiresAt DateTime?
+  alg String?
+  crv String?
+
+  @@map("jwks")
 }
 
 /// Better Auth API keys, which let scripts and other agents use the account's bots. `key` holds
@@ -740,6 +945,7 @@ model Space {
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
   aiDataConsents              AiDataConsent[]
+  aiDataDeclines              AiDataDecline[]
   id                          String                       @id
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -843,6 +1049,7 @@ model SpaceMember {
   modelPreferences SpaceModelPreference[]
   voicePreferences SpaceVoicePreference[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   modelRoleChoices SpaceModelRoleChoice[]
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
@@ -2031,6 +2238,8 @@ model Computer {
   diskFreeBytes           BigInt?
   /// How full the disk was when the user hid its warning; the warning returns once it is fuller.
   diskDismissedPercent    Int?
+  /// The running machine is on a provider account its owner connected, which pays for it.
+  ownConnection           Boolean                  @default(false)
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   bots                    Bot[]
@@ -2095,6 +2304,8 @@ model ComputerRun {
   /// Null for older runs or providers that do not bill by size.
   size       String?
   providerRef String?
+  /// Ran on a provider account its owner connected: counted, but free against the allowance.
+  ownConnection Boolean @default(false)
   startedAt  DateTime
   /// Null while running. When the end was not seen as it happened, this is when it was detected.
   endedAt    DateTime?
@@ -2173,6 +2384,9 @@ model Page {
   groupId        String?
   group          ChatGroup?    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   title          String
+  /// A page-kit icon name the bot chose for the page's app icon.
+  icon           String?
+  iconColor      String?
   visibility     String        @default("private")
   shareTokenHash String?       @unique
   /// The link token itself, sealed in the secret store so the owner can copy the link again.
@@ -2188,6 +2402,7 @@ model Page {
   comments       PageComment[]
   readerStates   PageReaderState[]
   images         PageImage[]
+  apps           PageApp[]
 
   @@index([spaceId, userId, updatedAt])
   @@index([botId])
@@ -2205,6 +2420,8 @@ model PageVersion {
   /// The source compiled for the viewer when it was saved, so reads never run the compiler.
   code      String
   images    Json?
+  /// What this version may ask its host for, read from its source when it was saved.
+  abilities String[] @default([])
   createdAt DateTime @default(now())
 
   @@unique([pageId, version])
@@ -2257,6 +2474,29 @@ model PageReaderState {
   @@unique([pageId, userId])
   @@index([userId])
   @@map("page_reader_states")
+}
+
+/// A page installed as its own app on one of the owner's devices, reading it with its own token.
+model PageApp {
+  id         String    @id @default(cuid())
+  pageId     String
+  page       Page      @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId    String
+  /// The sign-in it was installed through: ending that sign-in ends the app, as it does a paired
+  /// computer.
+  sessionId  String?
+  tokenHash  String    @unique
+  /// Abilities the owner approved; a page version's own list says which it uses.
+  abilities  String[]  @default([])
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([userId])
+  @@index([pageId])
+  @@index([sessionId])
+  @@map("page_apps")
 }
 
 model PageComment {
@@ -2338,7 +2578,7 @@ model UsageRecord {
   agentId            String?
   createdAt          DateTime @default(now())
 
-  @@index([spaceId, userId, createdAt])
+  // usage_records_spaceId_userId_createdAt_covering_idx is raw SQL: Prisma cannot express INCLUDE columns.
   @@map("usage_records")
 }
 
@@ -2500,7 +2740,7 @@ model BotMcpServer {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  @@unique([botId, serverId])
+  @@unique([botId, serverId, userId])
   @@index([spaceId, userId, botId])
   @@map("bot_mcp_servers")
 }

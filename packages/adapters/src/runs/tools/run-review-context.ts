@@ -39,19 +39,22 @@ export async function reviewOwnerContext(
   };
 }
 
-/**
- * The stored prompt a routine edit replaces and, for a call that sends edits, the prompt they make
- * of it, each redacted like the call, so the review can show only the change. Edits are applied
- * before redacting, as the save applies them. Found as the update finds it (this bot's or a
- * managed bot's routine, this thread's in a group); a failed lookup leaves the review of the call
- * as it was sent.
- */
+/** Use the pinned prompt for partial edits so the reviewer sees what the save can apply. */
 export async function routinePromptsForReview(
   ctx: RunContext,
   toolName: string,
   args: Record<string, unknown>,
+  pinnedPrompt?: string,
 ): Promise<{ current?: string; edited?: string }> {
   if (toolName !== "schedule_update" || !writesRoutinePrompt(args)) return {};
+  if (textEditsGiven(args.promptEdits)) {
+    if (pinnedPrompt === undefined) return {};
+    const edited = editText(pinnedPrompt, args.promptEdits, "promptEdits", "the prompt");
+    return {
+      current: redactSecrets(pinnedPrompt, ctx.secrets),
+      ...(edited.ok ? { edited: redactSecrets(edited.text, ctx.secrets) } : {}),
+    };
+  }
   const routineId = typeof args.routineId === "string" ? args.routineId.trim() : "";
   if (!routineId) return {};
   const routine = await bestEffort(
@@ -74,12 +77,5 @@ export async function routinePromptsForReview(
           }),
     ),
   );
-  if (!routine) return {};
-  const edited = textEditsGiven(args.promptEdits)
-    ? editText(routine.prompt, args.promptEdits, "promptEdits", "the prompt")
-    : undefined;
-  return {
-    current: redactSecrets(routine.prompt, ctx.secrets),
-    ...(edited?.ok ? { edited: redactSecrets(edited.text, ctx.secrets) } : {}),
-  };
+  return routine ? { current: redactSecrets(routine.prompt, ctx.secrets) } : {};
 }

@@ -149,14 +149,12 @@ export function createUserDeviceAccess(deps: {
   confirm: (host: string) => Promise<boolean>;
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
+  serverHeaders: (url: string) => Record<string, string>;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   connect: (
     origin: string,
     token: string,
-    events: {
-      onRevoked: UserDeviceClientOptions["onRevoked"];
-      authorize: () => Promise<boolean>;
-    },
+    events: Pick<UserDeviceClientOptions, "onRevoked" | "authorize" | "serverHeaders">,
   ) => { close(): void; cancelAll(): void };
 }) {
   let current: string | null = null;
@@ -191,6 +189,7 @@ export function createUserDeviceAccess(deps: {
       cancelAll: () => connection.cancelAll(),
     };
     const connection = deps.connect(origin, token, {
+      serverHeaders: deps.serverHeaders,
       onRevoked: (reason) => {
         if (client === active) client = undefined;
         paired.delete(origin);
@@ -317,7 +316,7 @@ export function createUserDeviceAccess(deps: {
       const response = await deps.fetch(new URL(USER_DEVICE_SESSION_PATH, origin).href, {
         method: "POST",
         credentials: "include",
-        headers: { authorization: `Bearer ${token}` },
+        headers: { ...deps.serverHeaders(origin), authorization: `Bearer ${token}` },
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
@@ -354,7 +353,7 @@ export function createUserDeviceAccess(deps: {
       const response = await deps.fetch(new URL(USER_DEVICE_PAIR_PATH, origin).href, {
         method: "POST",
         credentials: "include",
-        headers: { "content-type": "application/json" },
+        headers: { ...deps.serverHeaders(origin), "content-type": "application/json" },
         body: JSON.stringify({ ...(await deps.device()), pairingKey }),
         redirect: "error",
         signal: AbortSignal.timeout(15_000),
@@ -414,7 +413,7 @@ export function createUserDeviceAccess(deps: {
       const response = await deps.fetch(new URL(`${USER_DEVICE_PATH}/self`, origin).href, {
         method: "DELETE",
         credentials: "omit",
-        headers: { authorization: `Bearer ${token}` },
+        headers: { ...deps.serverHeaders(origin), authorization: `Bearer ${token}` },
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });

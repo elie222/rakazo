@@ -2,7 +2,13 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clearSetup, readSetup, setupFilePath, writeSetup } from "./setup-store.js";
+import {
+  clearSetup,
+  readSetup,
+  savedStartupTarget,
+  setupFilePath,
+  writeSetup,
+} from "./setup-store.js";
 
 let userData: string;
 
@@ -83,6 +89,16 @@ describe("setup store", () => {
   it("falls back to setup when the saved file is corrupt", async () => {
     await writeFile(setupFilePath(userData), "{ not json", "utf8");
     await expect(readSetup(userData)).resolves.toBeNull();
+  });
+
+  it("opens setup for a saved file it cannot read, and Cloud only on a first launch", async () => {
+    await expect(savedStartupTarget(userData, { saved: null })).resolves.toMatchObject({
+      source: "cloud",
+    });
+    await writeFile(setupFilePath(userData), "{ not json", "utf8");
+    await expect(
+      savedStartupTarget(userData, { saved: await readSetup(userData) }),
+    ).resolves.toEqual({ kind: "setup" });
   });
 
   it("does not buffer an oversized saved setup", async () => {

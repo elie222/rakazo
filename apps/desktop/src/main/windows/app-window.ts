@@ -14,6 +14,7 @@ import {
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t, withDetail } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { PAGE_APPS_ARGUMENT, pageAppsSupported } from "../page-apps/page-apps-support.js";
 import {
   probeFailureMessage,
   safeExternalUrl,
@@ -164,6 +165,14 @@ export async function resolveSessionForTarget(targetUrl: string) {
     }
   }
   return { partition, value: session.fromPartition(partition) };
+}
+/** Gets the showing window's session when available, without opening a profile probe window. */
+export function sessionLoading(url: string): Session {
+  const showing = desktop.mainWindow;
+  if (showing !== null && !showing.isDestroyed() && appWindowTargets.get(showing) === url)
+    return showing.webContents.session;
+  const partition = sessionPartitionForServerUrl(url);
+  return partition === null ? session.defaultSession : session.fromPartition(partition);
 }
 function defaultSessionProfileExists() {
   const root = app.getPath("userData");
@@ -331,6 +340,7 @@ export function createWindow(url: string, partition: string | null) {
       // seen them run a few times, so the launch right after an update is fast too.
       v8CacheOptions: "bypassHeatCheck",
       ...(partition === null ? {} : { partition }),
+      ...(pageAppsSupported() ? { additionalArguments: [PAGE_APPS_ARGUMENT] } : {}),
     },
   });
   if (saved?.maximized === true && !saved.fullScreen) win.maximize();

@@ -18,13 +18,15 @@ import {
   resolveActionApprovalForTools,
   SITE_SENDING_TOOLS,
   savedContextWriteNeedsReview,
+  textEditsGiven,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   writesRoutinePrompt,
 } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
-import { runSecretKind } from "@rakazo/db";
+import { readJsonColumn, runSecretKind } from "@rakazo/db";
+import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
@@ -82,9 +84,17 @@ import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
-import { USER_COMPUTER_TOOLS, userComputerGate } from "./run-tools-user-computer.js";
+import {
+  USER_COMPUTER_TOOLS,
+  userComputerCallRefusal,
+  userComputerGate,
+} from "./run-tools-user-computer.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
+
+const RoutineEditRequestSchema = z.object({
+  expected: z.object({ prompt: z.string(), name: z.string().optional() }),
+});
 
 /** A tool call that passed its approval gate, as tool handlers receive it. */
 export interface ToolCall {
@@ -149,6 +159,8 @@ export async function gateToolCall(
     connectorCall.route,
   );
   const approvalToolNames = batch?.actions.length ? batch.actions : [approvalName];
+  const explicitApproval =
+    toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   // Search and load return a list or a schema. They never call the connector.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&
@@ -213,6 +225,7 @@ export async function gateToolCall(
       )
     : viaConnector &&
         !unidentifiedAction &&
+        !explicitApproval &&
         (catalogControlRead ||
           approvalToolNames.every(
             (toolName) => !connectorToolRequiresApproval(toolName, declaredReadOnlyFor(toolName)),
@@ -305,6 +318,7 @@ export async function gateToolCall(
     request.heldForApproval ||
     paying ||
     unattendedWatch ||
+    explicitApproval ||
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
@@ -317,7 +331,7 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || unattendedWatch || toolRequiresExplicitApproval(name);
+  const mandatoryInAnyRun = paying || unattendedWatch || explicitApproval;
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
   const ignoresAllowRules = routineWrittenAfterOutside || request.ignoresAllowRules;
@@ -409,6 +423,20 @@ export async function gateToolCall(
           : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
       ),
     };
+  }
+  // Refused before its card and before any effect, which a later call would count as approval.
+  // A resumed approval skips this; the call checks again when it runs.
+  if (
+    plan === "ask" &&
+    USER_COMPUTER_TOOLS.has(name) &&
+    nextApprovedTool !== name &&
+    !approvedEffectKey
+  ) {
+    const mismatch = await userComputerCallRefusal(ctx, name, args);
+    if (mismatch) {
+      await auditToolCall(ctx, name, "denied", { reason: "user_computer_unsupported" });
+      return { result: refusal("user_computer_unsupported", mismatch) };
+    }
   }
   // A pay click counts against the user's spending limit, unless it pays with a wallet purchase,
   // which was counted when it was requested. One the limit refuses is refused before the card; the
@@ -525,10 +553,22 @@ export async function gateToolCall(
     return { result: refusal("action_denied_repeat", DENIED_ACTION_ERROR) };
   }
 
+  // The effect pins the prompt used for the preview. Auto Review and the eventual write must
+  // use that same prompt, even when an earlier attempt already recorded a verdict.
+  const routineBaseline =
+    name === "schedule_update" && textEditsGiven(args.promptEdits) && needsApprovalEarly && applied
+      ? readJsonColumn(
+          RoutineEditRequestSchema,
+          applied.effect.request,
+          { table: "ExternalEffect", column: "request", id: applied.effect.id },
+          "reject",
+        ).expected
+      : undefined;
   const runAutoReview = async () => {
     const judged = await reviewToolCall(ctx, {
       name,
       args,
+      routinePrompt: routineBaseline?.prompt,
       connectorKind,
       newSiteUrl: siteGate === "new" ? fetchUrl : newPageUrl,
       savedContextWrite: savedContextWriteReviewed,
@@ -575,7 +615,7 @@ export async function gateToolCall(
   const needsApproval = gateDecision === "ask";
   const call = createToolCall(ctx, {
     name,
-    args,
+    args: routineBaseline && !needsApproval ? { ...args, expected: routineBaseline } : args,
     executionId,
     observer,
     connectorCall,
@@ -589,7 +629,7 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime,
+    onceOnly: asksEveryTime || explicitApproval,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

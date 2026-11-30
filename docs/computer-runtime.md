@@ -108,6 +108,10 @@ The E2B adapter uses `@e2b/desktop` and the Novita adapter uses `novita-sandbox`
 
 The Daytona adapter uses `@daytona/sdk` for lifecycle, commands, and files. It creates sandboxes from `DAYTONA_SNAPSHOT` when set, with Daytona's auto-stop and auto-delete turned off, so Rakazo's idle timer decides when a computer stops and a leaked sandbox bills until it is removed. Waking a sandbox Daytona has archived copies its disk back first, so start allows up to 10 minutes. Bot commands run through Daytona's process API and return their output when they finish rather than streaming it. The shared Linux runtime installs the desktop if the snapshot lacks it, which makes the first start slower, and serves each bot's screen through a signed Daytona preview URL that expires after an hour and is revoked on stop.
 
+## DigitalOcean backend
+
+The DigitalOcean adapter calls the Harness Runtime REST API directly; there is no SDK. Each computer is a sandbox on DigitalOcean's stock Ubuntu image, created from one environment config per size, with DigitalOcean's idle pause off so Rakazo's idle timer decides when it pauses. Commands and file transfers stream over the sandbox's command endpoint and run for at most 15 minutes. DigitalOcean gives a sandbox's ports no public address, so each screen capability seals a `wss:` port tunnel and its token, and the web server's screen proxy carries the screen through that tunnel instead of dialing the computer.
+
 ## Boat backend
 
 The Boat adapter uses Boat's official TypeScript SDK for lifecycle, command, and file operations. It creates and resumes sandboxes with `noEnv: true`, as required when a third party supplies the API key, and keeps a two-hour TTL refreshed while the computer is active. The shared runtime creates each bot's display and noVNC transports, exposed through protected Boat port hosting. Rakazo's encrypted screen capability proxy binds the view/control policy and keeps the provider credentials out of browser-visible URLs. Observations and actions target the assigned bot display.
