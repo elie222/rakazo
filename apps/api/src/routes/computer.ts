@@ -459,6 +459,11 @@ export function computerRoutes(ctx: RouterContext) {
           throw new ORPCError("FORBIDDEN");
         }
         if (!computer.providerRef) return { ok: true as const };
+        // Side panel lab: input on a shared screen, from any client, makes the bot wait and look
+        // again, exactly like the panel's own activity reports. Exclusive control is unchanged.
+        if (computer.controlMode === "shared") {
+          await reportComputerActivity(deps, context.actor, input.botId);
+        }
         const sensitive = input.payload.sensitive === true;
         const skillId =
           typeof input.payload.skillId === "string" && input.payload.skillId
