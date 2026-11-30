@@ -60,6 +60,7 @@ describe("crossSiteCookieGet", () => {
       { ...session, "sec-fetch-site": "same-origin" },
       { ...session, "sec-fetch-site": "none" },
       { ...session, "sec-fetch-site": "same-site", origin: app },
+      { ...session, "sec-fetch-site": "cross-site", origin: app },
       { ...session, authorization: "Bearer token", "sec-fetch-site": "cross-site" },
       { "sec-fetch-site": "cross-site" },
     ]) {

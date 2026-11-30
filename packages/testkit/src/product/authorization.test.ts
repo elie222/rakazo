@@ -2631,13 +2631,14 @@ describeWithDatabase("API authorization and resource isolation", () => {
       { ...withSpace, "sec-fetch-site": "same-origin" },
       { ...withSpace, "sec-fetch-site": " NONE " },
       { ...withSpace, "sec-fetch-site": "same-site", origin: appOrigin },
+      { ...withSpace, "sec-fetch-site": "cross-site", origin: appOrigin },
     ];
     for (const headers of allowed) {
       const response = await exportLog(headers);
       expect(response.status, caseName(headers)).toBe(200);
       await response.text();
     }
-    expect(await exports()).toBe(5);
+    expect(await exports()).toBe(6);
 
     // A bearer token is not something a browser attaches on its own, and needs no Space header.
     const phone = await phoneSession(app, `audit-origin-phone-${stamp}@rakazo.test`);

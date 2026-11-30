@@ -99,8 +99,8 @@ export function crossSiteCookieRequest(
 /**
  * `crossSiteCookieRequest`, and also a GET that a navigation or an embedded element started on
  * another site. A browser sends no Origin on those, so the Fetch Metadata header says where the
- * request began: `cross-site` is refused, and `same-site` (a sibling subdomain) unless a trusted
- * page's Origin comes with it. A request that carries neither header is judged by its Origin.
+ * request began: `cross-site` and `same-site` are refused unless a trusted page's Origin came with
+ * the request. An untrusted Origin is already refused by `crossSiteCookieRequest`.
  */
 export function crossSiteCookieGet(
   request: Request,
@@ -109,6 +109,5 @@ export function crossSiteCookieGet(
   if (crossSiteCookieRequest(request, env)) return true;
   if (!cookieAuthenticated(request)) return false;
   const site = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
-  if (site === "cross-site") return true;
-  return site === "same-site" && request.headers.get("origin") === null;
+  return (site === "cross-site" || site === "same-site") && request.headers.get("origin") === null;
 }
