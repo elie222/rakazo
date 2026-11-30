@@ -248,9 +248,12 @@ describe("requestPassedOnByOwner", () => {
       expect(await check([typedInApp()])).toBe(true);
     });
 
-    it.each(["routine", "webhook", "messaging"])("counts in a %s run too", async (trigger) => {
-      expect(await check([typedInApp()], trigger)).toBe(true);
-    });
+    it.each(["routine", "webhook", "messaging"])(
+      "is false in a %s run, whatever is typed into it",
+      async (trigger) => {
+        expect(await check([typedInApp()], trigger)).toBe(false);
+      },
+    );
 
     it("is false without a typed message", async () => {
       expect(await check([])).toBe(false);
