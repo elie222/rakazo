@@ -132,11 +132,13 @@ vi.mock("../api/api", () => ({
     }
     if (procedure === "models/setRole") {
       const {
-        role: _role,
+        role,
         scope: _scope,
         expectedUserId: _user,
         ...patch
       } = input as ModelRoleView & { role: string; scope: string; expectedUserId: string };
+      // Choosing a main model replaces the organization model, as the server does.
+      if (role === "main" && "primary" in patch) saved.organization.selectedId = null;
       saved.roleSettings = { ...saved.roleSettings, ...patch };
       return saved.roleSettings;
     }
@@ -1358,8 +1360,8 @@ it("runs the main model on an organization model until another model is picked",
     second.onSelect(second.choices.find((choice) => choice.label.startsWith("Example"))!);
   });
   expect(saved.organization.selectedId).toBeNull();
-  expect(rpcCalls.map(([procedure]) => procedure)).toEqual(
-    expect.arrayContaining(["models/organizationConnections/select", "models/setRole"]),
-  );
+  const procedures = rpcCalls.map(([procedure]) => procedure);
+  expect(procedures).toContain("models/setRole");
+  expect(procedures).not.toContain("models/organizationConnections/select");
   expect(saved.roleSettings.primary).toEqual(personal);
 });

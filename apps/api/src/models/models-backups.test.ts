@@ -51,6 +51,21 @@ describe("model backup settings API", () => {
     expect((await read.response.json()).json).toMatchObject({ primary, deploymentPrimary: null });
   });
 
+  it("replaces a Space's organization model only when a main model is chosen", async () => {
+    const { call, prisma } = setup();
+    const primary = { provider: availableModel.provider, modelId: availableModel.id };
+    await call("models/setRole", { role: "main", backups: [] });
+    await call("models/setRole", { role: "approval", primary });
+    expect(prisma.spaceMember.updateMany).not.toHaveBeenCalled();
+
+    expect((await call("models/setRole", { role: "main", primary })).response.status).toBe(200);
+    expect(prisma.spaceMember.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ organizationModelConnectionId: null }),
+      }),
+    );
+  });
+
   it("rejects a compatible catalog placeholder outside the enabled list", async () => {
     const { call, userModelRoleChoice } = setup({
       compatible: { enabledModelIds: ["enabled"], defaultModel: "enabled" },

@@ -155,25 +155,3 @@ export const organizationChoiceKey = (connectionId: string) =>
 /** The organization connection a choice key names, or null for any other model. */
 export const organizationChoiceId = (key: string | undefined) =>
   key?.startsWith(ORGANIZATION_CHOICE) ? key.slice(ORGANIZATION_CHOICE.length) : null;
-
-/**
- * Selects an organization model for the main model, or clears it. A replacing model is saved
- * first, and the selection changes only once that save is confirmed, so a failed save leaves the
- * organization model running.
- */
-export async function switchOrganizationModel(
-  pick: { id: string | null; next?: ModelRoleChoice },
-  role: {
-    setPrimary: (choice: ModelRoleChoice) => Promise<unknown>;
-    snapshot: () => ModelRoleState;
-    select: (id: string | null) => Promise<unknown>;
-  },
-) {
-  if (pick.next) {
-    await role.setPrimary(pick.next);
-    const { settings, error } = role.snapshot();
-    if (!settings?.primary || !sameModelRoleChoice(settings.primary, pick.next))
-      throw new Error(error ?? "Could not save models");
-  }
-  await role.select(pick.id);
-}

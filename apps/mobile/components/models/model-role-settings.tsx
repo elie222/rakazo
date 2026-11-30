@@ -31,7 +31,6 @@ import {
   organizationChoiceId,
   organizationChoiceKey,
   sameModelRoleChoice,
-  switchOrganizationModel,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -191,12 +190,8 @@ export function ModelRoleSettings({
   const organizationChoice = organizationConnections.find((entry) => entry.id === organizationId);
   const selectOrganization = useSave({
     target: { scope: "space", spaceId },
-    save: (pick: { id: string | null; next?: ModelRoleChoice }, sendSave) =>
-      switchOrganizationModel(pick, {
-        setPrimary,
-        snapshot: controller.snapshot,
-        select: (id) => sendSave("models/organizationConnections/select", { id }),
-      }),
+    save: (id: string | null, sendSave) =>
+      sendSave("models/organizationConnections/select", { id }),
     stale: [organizationRead.queryKey, rpcQuery("me", undefined, spaceId).queryKey],
     onSaved: () => onChanged?.(),
   });
@@ -378,7 +373,7 @@ export function ModelRoleSettings({
       onSelect: (choice) => {
         const chosen = organizationChoiceId(choice.key);
         if (chosen) {
-          selectOrganization.run({ id: chosen });
+          selectOrganization.run(chosen);
           return;
         }
         if (choice.key === "default") {
@@ -393,7 +388,9 @@ export function ModelRoleSettings({
           ...(option.creditOfferingId ? { creditOfferingId: option.creditOfferingId } : {}),
           ...(option.credentialId ? { credentialId: option.credentialId } : {}),
         };
-        if (primarySlot && organizationId) selectOrganization.run({ id: null, next: picked });
+        // Saving a main model replaces the organization model on the server.
+        if (primarySlot && organizationId)
+          void setPrimary(picked).then(() => organizationQuery.refetch());
         else if (!current || !sameModelRoleChoice(current, picked)) void fill(slot, picked);
       },
     };
@@ -450,7 +447,7 @@ export function ModelRoleSettings({
               onPress={() => pick("empty")}
               accessibilityActions={[{ name: "remove", label: t`Remove` }]}
               onAccessibilityAction={() => {
-                if (!locked) selectOrganization.run({ id: null });
+                if (!locked) selectOrganization.run(null);
               }}
             />
           </View>
@@ -459,7 +456,7 @@ export function ModelRoleSettings({
             connection={organizationChoice ? t`Organization` : ""}
             actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
             disabled={locked}
-            onAction={() => selectOrganization.run({ id: null })}
+            onAction={() => selectOrganization.run(null)}
           />
         </View>
       ) : null}

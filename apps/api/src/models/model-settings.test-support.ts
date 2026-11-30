@@ -116,6 +116,7 @@ export function setupModelSettings(
     userModelRoleChoice,
     spaceModelRoleChoice,
     spaceSettingOverride,
+    spaceMember: { updateMany: vi.fn(async () => ({ count: 0 })) },
     userModelCredential: {
       findMany: vi.fn(
         async ({ where }: { where: { userId: string; provider?: string | { in: string[] } } }) =>

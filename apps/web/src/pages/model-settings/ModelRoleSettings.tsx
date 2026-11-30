@@ -24,7 +24,6 @@ import {
   organizationChoiceId,
   organizationChoiceKey,
   sameModelRoleChoice,
-  switchOrganizationModel,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -245,22 +244,18 @@ export function ModelRoleSettings({
   );
   const primaryOptions = [...organizationOptions, ...options];
   const selectOrganization = useSave({
-    save: (pick: { id: string | null; next?: ModelRoleChoice }, client) =>
-      switchOrganizationModel(pick, {
-        setPrimary,
-        snapshot: controller.snapshot,
-        select: (id) => client.models.organizationConnections.select({ id }),
-      }),
+    save: (id: string | null, client) => client.models.organizationConnections.select({ id }),
     stale: [organizationQueries.available.key(), spaceQueries(userId, spaceId).me.key()],
     onSaved: () => onChanged?.(),
   });
   // An organization model takes the main model's place until another model is picked.
   const pickPrimary = (option: RoleModelOption | null) => {
     const chosen = organizationChoiceId(option?.credentialId);
-    if (chosen) return selectOrganization.run({ id: chosen });
-    if (organizationId)
-      return selectOrganization.run({ id: null, next: option ? choiceOf(option) : undefined });
-    void setPrimary(option ? choiceOf(option) : null);
+    if (chosen) return selectOrganization.run(chosen);
+    // Saving a main model replaces the organization model on the server.
+    void setPrimary(option ? choiceOf(option) : null).then(() =>
+      organizationId ? organizationQuery.refetch() : undefined,
+    );
   };
   // A pinned row runs on its connection; others on the provider's newest.
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
@@ -435,7 +430,7 @@ export function ModelRoleSettings({
               <DropdownMenuContent align="end" className="min-w-[200px]">
                 <DropdownMenuItem
                   variant="destructive"
-                  onClick={() => selectOrganization.run({ id: null })}
+                  onClick={() => selectOrganization.run(null)}
                 >
                   <Trans>Remove</Trans>
                 </DropdownMenuItem>

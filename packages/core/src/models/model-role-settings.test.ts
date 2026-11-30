@@ -5,7 +5,6 @@ import {
   createModelRoleSettings,
   modelRoleListPatch,
   sameModelRoleChoice,
-  switchOrganizationModel,
 } from "./model-role-settings.js";
 
 const empty: ModelRoleSettings = { primary: null, backups: [] };
@@ -182,26 +181,4 @@ describe("sameModelRoleChoice", () => {
     expect(sameModelRoleChoice(model, { ...model })).toBe(true);
     expect(sameModelRoleChoice(model, { ...model, credentialId: "key-2" })).toBe(false);
   });
-});
-
-it("keeps the organization model selected when its replacement fails to save", async () => {
-  const select = vi.fn();
-  const next = { provider: "openrouter", modelId: "chat" };
-  await expect(
-    switchOrganizationModel(
-      { id: null, next },
-      {
-        setPrimary: async () => undefined,
-        snapshot: () => ({
-          settings: { primary: null, backups: [] },
-          catalog: [],
-          busy: false,
-          stale: false,
-          error: "Could not save",
-        }),
-        select,
-      },
-    ),
-  ).rejects.toThrow("Could not save");
-  expect(select).not.toHaveBeenCalled();
 });

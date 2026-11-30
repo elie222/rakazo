@@ -148,7 +148,9 @@ beforeEach(() => {
   });
   api.setRole
     .mockReset()
-    .mockImplementation(async ({ role: _r, expectedUserId: _u, scope: _s, ...patch }) => {
+    .mockImplementation(async ({ role, expectedUserId: _u, scope: _s, ...patch }) => {
+      // Choosing a main model replaces the organization model, as the server does.
+      if (role === "main" && "primary" in patch) organizationModel = null;
       saved = { ...saved, ...patch };
       return saved;
     });
@@ -197,7 +199,7 @@ describe("shared role editor", () => {
 
     await pick("Change Main model", "Mini");
     await vi.waitFor(() => expect(rows()).toEqual(["MiniOpenRouter"]));
-    expect(api.organizationConnections.select).toHaveBeenLastCalledWith({ id: null });
+    expect(api.organizationConnections.select).toHaveBeenCalledTimes(1);
   });
   it("does not show the unconfigured label before the first load", async () => {
     const hold = new Promise<never>(() => undefined);
