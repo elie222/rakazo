@@ -2,7 +2,7 @@
 use Row from "./shapes.contract"
 use TextField, FieldLabel from "../ui/fields.contract"
 
-// A question with its choices. Lettered choices stay in place once answered, the chosen one
+// A question with its choices, or a tool's form, whose words are its server's and never read as Markdown. Lettered choices stay in place once answered, the chosen one
 // marked; an approval's buttons give way to what was decided. A request for something typed holds
 // its fields, sent with the button pressed; a secret is cleared from the card once it is sent.
 component AskCard
@@ -15,7 +15,8 @@ component AskCard
   // ten fields.
   // exact-accept lower-row-own-list
   derive shown = row.fields.map((f, i) => match typed.at(i) { case some(v) => v, case none => f.value })
-  derive ready = row.fields.filter((f, i) => f.required and shown.at(i) == some("")).length == 0
+  // A yes or no is always answered: off is "".
+  derive ready = row.fields.filter((f, i) => f.required and f.kind != "toggle" and shown.at(i) == some("")).length == 0
   action type(at: number, v: string)
     typed = shown.map((old, i) => i == at ? v : old)
   action flip(at: number, on: bool)
@@ -29,7 +30,7 @@ component AskCard
   view
     column align-self="flex-start" margin="3px 0" padding="14px 14px 12px" gap=8 border-radius="radius.bubble" width="100%"
       box-sizing="border-box" max-width="26.25rem" background-color="card" testId=`ask-${row.id}`
-      text row.text markup="markdown" overflow-wrap="break-word" color="card-foreground" user-select="text"
+      text row.text markup=(row.kind == "form" ? "none" : "markdown") overflow-wrap="break-word" color="card-foreground" user-select="text"
         testId=`ask-text-${row.id}`
       if row.detail != ""
         if row.code

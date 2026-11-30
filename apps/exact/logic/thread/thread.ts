@@ -177,7 +177,11 @@ export const threadSources: Pick<
   },
 
   // The files are saved first, each as an artifact of the chat, and the message names them.
-  sendMessage: ([kind, id, text, paths, names, types, clientNonce, replyTo], store, storage) =>
+  sendMessage: (
+    [kind, id, text, paths, names, types, clientNonce, replyTo, picked],
+    store,
+    storage,
+  ) =>
     reply(async () => {
       const thread = openThread(kind, id);
       const artifactIds: string[] = [];
@@ -185,7 +189,7 @@ export const threadSources: Pick<
         const file = { path, name: names[at] ?? "File", type: types[at] ?? "" };
         artifactIds.push(await upload(store, storage, kind, id, file, `${clientNonce}-${at}`));
       }
-      const mentions = await messageMentions(store, kind, id, text);
+      const mentions = await messageMentions(store, kind, id, text, picked);
       const receipt = await rpc(store, "threads/send", {
         ...threadTarget(kind, id),
         text,

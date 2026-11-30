@@ -144,7 +144,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         break;
       case "tool_question":
         rows.push({
-          ...blankRow(id, "ask", at),
+          ...blankRow(id, "form", at),
           ...toolQuestionRow(block, reading.answerable.has(message.id)),
         });
         break;

@@ -145,7 +145,10 @@ component ThreadPane
       changeDraft()
   action changeDraft
     draftRevision = draftRevision + 1
-  action mentionPicked(name: string)
+  // The bots picked by name, so a name two bots share sends the one picked.
+  state mentioned = []
+  action mentionPicked(optionId: string, name: string)
+    mentioned = mentioned.concat([optionId])
     let suffix = draft.slice(mention.end)
     edit(`${draft.slice(0, mention.start)}@${name}${suffix == "" ? " " : ""}${suffix}`)
     focus("composer")
@@ -153,13 +156,14 @@ component ThreadPane
     if not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent)
       let target = replyShown ? replyingId : ""
       sentReplyId = target
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target)
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned)
   action afterSend
     if sendError == ""
       draft = ""
       attachedPaths = []
       attachedNames = []
       attachedTypes = []
+      mentioned = []
       if replyId == sentReplyId
         replyId = ""
       changeDraft()
@@ -409,7 +413,7 @@ component ThreadPane
           if mentioning
             column padding="6px 6px 0" gap=2 aria-label="Mention" testId="mention-picker"
               for o in mention.options key=o.id
-                button press=mentionPicked(o.name) appearance="none" display="flex" align-items="center" gap=10
+                button press=mentionPicked(o.id, o.name) appearance="none" display="flex" align-items="center" gap=10
                   min-height="control.lg" padding="0 10px" border-radius="radius.inset" background-color="transparent"
                   color="foreground" text-align="start" retainFocus=true testId=`mention-${o.id}`
                   :hover
