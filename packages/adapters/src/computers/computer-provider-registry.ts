@@ -25,14 +25,21 @@ export function computerProviderDescriptor(id: string) {
   return descriptor;
 }
 
-export function computerProviderDescriptors(perAccount = false): ComputerProviderDescriptor[] {
+/** `signIn` says which providers the deployment registered an app with, so accounts sign in. */
+export function computerProviderDescriptors(
+  perAccount = false,
+  signIn: (id: string) => boolean = () => false,
+): ComputerProviderDescriptor[] {
   return computerProviderRegistry
     .filter((entry) => !perAccount || entry.capabilities.perAccount)
     .map(({ id, displayName, fields, capabilities }) => ({
       id,
       displayName,
       fields,
-      capabilities,
+      capabilities: {
+        ...capabilities,
+        signIn: perAccount && capabilities.perAccount && signIn(id),
+      },
     }));
 }
 
@@ -41,7 +48,7 @@ function settingsProvider(
   id: string,
   { env = {}, settings }: ComputerProviderDefinition,
 ): SettingsComputerProvider {
-  const { displayName, perAccount = false, fields, validate, verifyConnection } = settings!;
+  const { displayName, perAccount = false, fields, signIn, validate, verifyConnection } = settings!;
   const options = new Map(fields.map((field) => [field.key, field.option]));
   const publicFields: ComputerProviderField[] = fields.map(({ option, ...field }) => ({
     ...field,
@@ -51,8 +58,16 @@ function settingsProvider(
   return {
     id,
     displayName,
-    capabilities: { perAccount },
+    capabilities: { perAccount, signIn: false },
     fields: publicFields,
+    ...(signIn ? { signIn } : {}),
+    signedInOptions(accessToken) {
+      // Cleared rather than left out, so the deployment's own keys never reach these computers.
+      const cleared = Object.fromEntries(
+        [...options.values()].map((option) => [option, undefined]),
+      );
+      return { ...cleared, accessToken };
+    },
     verify(values) {
       validate?.(values);
       for (const key of Object.keys(values)) {

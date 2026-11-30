@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { AppBootstrap, Bot, Group } from "@rakazo/contracts";
+import type { AppBootstrap, Bot, Group, Me } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentType } from "react";
 import { act, lazy, StrictMode, Suspense, useLayoutEffect, useRef, useState } from "react";
@@ -23,12 +23,14 @@ const state = vi.hoisted(() => ({
   storageWritable: true,
   take: vi.fn(),
   prime: vi.fn(),
+  applyAccount: vi.fn(),
 }));
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
 }));
 vi.mock("../../../lib/bootstrap", () => ({
   takeInitialBootstrap: state.take,
+  applyAccountCapabilities: state.applyAccount,
   primeSpaceBootstrap: state.prime,
   discardPrimedBootstrap: () => {},
 }));
@@ -57,6 +59,7 @@ vi.mock("../../../lib/query/user-error", () => ({ errorText: () => "" }));
 let server: Record<string, { bots: string[]; groups: string[] }>;
 let root: Root;
 let shell: {
+  me: Me | null | undefined;
   signals: RosterSignals;
   refreshBots: () => Promise<void>;
   navigate: NavigateFunction;
@@ -98,6 +101,9 @@ function rpcOf(spaceId: string) {
         return { current: { bots, groups, botSections }, spaces: [] };
       },
     },
+    bots: { listArchived: async () => [] },
+    groups: { listArchived: async () => [] },
+    me: async () => bootstrapOf(spaceId).me,
   } as unknown as ReturnType<typeof createSpaceRpc>;
 }
 
@@ -151,7 +157,13 @@ function SpaceShell() {
   useLayoutEffect(() => {
     openSpaceChatRef.current = openSpaceChat;
   }, [openSpaceChat]);
-  shell = { signals, refreshBots: roster.refreshBots, navigate, openSpaceChat };
+  shell = {
+    me: roster.bootstrapMe,
+    signals,
+    refreshBots: roster.refreshBots,
+    navigate,
+    openSpaceChat,
+  };
   return null;
 }
 
@@ -436,6 +448,13 @@ describe("a roster re-read while the shell opens a chat in another space", () =>
   });
 });
 
+it("keeps the linked pricing plan when the shell opens an existing chat", async () => {
+  await openApp("/app?plans=pro&interval=month");
+  expect(window.location.pathname + window.location.search).toBe(
+    "/app/home?plans=pro&interval=month",
+  );
+});
+
 describe("a first load that sends an empty space to onboarding", () => {
   let answerFirstLoad: () => void;
   beforeEach(() => {
@@ -457,6 +476,14 @@ describe("a first load that sends an empty space to onboarding", () => {
     });
     expect(window.location.pathname).toBe("/onboarding");
     expect(pageShown).toBe("onboarding");
+  });
+
+  it("carries the linked pricing plan into onboarding", async () => {
+    await openApp("/app?plans=pro&interval=month");
+    await act(async () => answerFirstLoad());
+    expect(window.location.pathname + window.location.search).toBe(
+      "/onboarding?plans=pro&interval=month",
+    );
   });
 
   it("stays on onboarding when the roster is re-read while onboarding's code loads", async () => {
@@ -692,4 +719,14 @@ describe("a link to a group chat in another space", () => {
       expect(window.location.pathname).toBe("/app/home");
     },
   );
+});
+
+describe("a first load that fails", () => {
+  it("loads the account with the roster, so what it shows in Settings comes back", async () => {
+    state.take.mockRejectedValueOnce(new Error("offline"));
+    await open("/app/home");
+    const me = bootstrapOf("personal").me;
+    await vi.waitFor(() => expect(shell.me).toEqual(me));
+    expect(state.applyAccount).toHaveBeenCalledWith(me);
+  });
 });

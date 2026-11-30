@@ -10,6 +10,7 @@ export const AiConsentQuerySchema = z
     botId: z.string().optional(),
     groupId: z.string().optional(),
     routineId: z.string().optional(),
+    pageId: z.string().optional(),
     uses: z.array(AiDataUseSchema).optional(),
     /** Which copy of the member's settings names the recipients; omitted means the one that applies. */
     settingsScope: SettingsScopeSchema.optional(),
@@ -23,6 +24,10 @@ export const AiRecipientSchema = z.object({
   detail: z.string(),
   privacyUrl: z.string().url().optional(),
   allowed: z.boolean(),
+  /** Only helpers and backup models can use it, so the request runs without it. */
+  optional: z.boolean().optional(),
+  /** Declined in this Space; helpers and backup models skip it. */
+  declined: z.boolean().optional(),
 });
 export type AiRecipient = z.infer<typeof AiRecipientSchema>;
 export const AiConsentStatusSchema = z.object({

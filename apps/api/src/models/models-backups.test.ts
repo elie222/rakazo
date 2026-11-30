@@ -51,6 +51,31 @@ describe("model backup settings API", () => {
     expect((await read.response.json()).json).toMatchObject({ primary, deploymentPrimary: null });
   });
 
+  it("replaces a Space's organization model only when a main model is chosen", async () => {
+    const { call, prisma } = setup();
+    const primary = { provider: availableModel.provider, modelId: availableModel.id };
+    await call("models/setRole", { role: "main", backups: [] });
+    await call("models/setRole", { role: "approval", primary });
+    expect(prisma.spaceMember.updateMany).not.toHaveBeenCalled();
+
+    expect((await call("models/setRole", { role: "main", primary })).response.status).toBe(200);
+    expect(prisma.spaceMember.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ organizationModelConnectionId: null }),
+      }),
+    );
+  });
+
+  it("keeps the organization model when the saved list is not the one the Space runs", async () => {
+    const { call, prisma } = setup({
+      overrides: [{ userId: owner.userId, spaceId: owner.spaceId }],
+    });
+    const primary = { provider: availableModel.provider, modelId: availableModel.id };
+    const save = await call("models/setRole", { role: "main", primary, scope: "account" });
+    expect(save.response.status).toBe(200);
+    expect(prisma.spaceMember.updateMany).not.toHaveBeenCalled();
+  });
+
   it("rejects a compatible catalog placeholder outside the enabled list", async () => {
     const { call, userModelRoleChoice } = setup({
       compatible: { enabledModelIds: ["enabled"], defaultModel: "enabled" },
@@ -360,6 +385,36 @@ describe("role-based model settings API", () => {
         });
       },
     );
+
+    it.each([true, false])(
+      "says whether the deployment pays for its approval default with credits on: %s",
+      async (credits) => {
+        clearApprovalEnvironment();
+        vi.stubEnv("OPENROUTER_API_KEY", "fake-key");
+        const { call } = setup({ credits });
+        for (const procedure of ["models/role", "models/setRole"]) {
+          const { response } = await call(procedure, { role: "approval" });
+          expect(response.status).toBe(200);
+          const view = (await response.json()).json;
+          expect(view.deploymentPrimary).toMatchObject({ provider: "openrouter" });
+          expect(view.deploymentIncluded).toBe(credits ? true : undefined);
+        }
+        const main = await call("models/role", { role: "main" });
+        expect((await main.response.json()).json.deploymentIncluded).toBeUndefined();
+      },
+    );
+
+    it("marks a verifier the deployment pays for as included", async () => {
+      clearApprovalEnvironment();
+      vi.stubEnv("RAKAZO_AUTO_REVIEW_PROVIDER", "jev");
+      vi.stubEnv("TYPESAFE_API_KEY", "fake-key");
+      const { call } = setup({ credits: true });
+      const { response } = await call("models/role", { role: "approval" });
+      expect((await response.json()).json).toMatchObject({
+        deploymentPrimary: { provider: "jev" },
+        deploymentIncluded: true,
+      });
+    });
 
     it("preserves a saved approval model when its connection is unavailable", async () => {
       clearApprovalEnvironment();

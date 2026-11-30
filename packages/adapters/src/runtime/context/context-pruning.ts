@@ -1,4 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
+import { modelImageLimitError } from "@rakazo/core";
 import {
   SCREENSHOT_REMOVED_NOTE,
   STALE_PAGE_STATE_NOTE,
@@ -90,9 +91,7 @@ export function pruneComputerScreenshotContext(
       0,
     );
     if (userImages > imageLimit) {
-      throw new ModelImageLimitError(
-        `The configured model image limit is ${imageLimit}, but the prompt contains ${userImages} user images.`,
-      );
+      throw new ModelImageLimitError(modelImageLimitError(imageLimit));
     }
     remaining = Math.min(remaining, imageLimit - userImages);
   }
@@ -105,17 +104,26 @@ export function pruneComputerScreenshotContext(
       remaining -= images;
       continue;
     }
+    // Keep this result's latest images that still fit the budget, then close it: every older
+    // result is pruned.
+    const keepFromImage = images - remaining;
+    let imagesSeen = 0;
     transformed ??= [...messages];
     transformed[index] = {
       ...message,
       content: [
-        ...message.content.filter((part) => part.type !== "image"),
+        ...message.content.filter((part) => {
+          if (part.type !== "image") return true;
+          imagesSeen += 1;
+          return imagesSeen > keepFromImage;
+        }),
         {
           type: "text",
           text: isComputerScreenshot(message) ? SCREENSHOT_REMOVED_NOTE : TOOL_IMAGE_REMOVED_NOTE,
         },
       ],
     };
+    remaining = 0;
   }
   return transformed ?? messages;
 }

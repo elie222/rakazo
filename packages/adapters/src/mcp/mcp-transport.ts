@@ -1,6 +1,6 @@
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -135,7 +135,13 @@ export interface McpClientOptions {
 }
 
 const DEFAULT_HEADERS = ["accept", "content-type", "authorization", "user-agent"];
-const RESOURCE_HEADERS = new Set(["mcp-session-id", "mcp-protocol-version", "last-event-id"]);
+const RESOURCE_HEADERS = new Set([
+  "mcp-session-id",
+  "mcp-protocol-version",
+  "mcp-method",
+  "mcp-name",
+  "last-event-id",
+]);
 const DEFAULT_MAX_URL_LENGTH = 2_048;
 /**
  * An authorization URL is opened by the browser, not fetched by the server, and carries
@@ -235,7 +241,7 @@ export function secureFetch(
     const headers = new Headers();
     for (const [name, value] of source.headers) {
       const normalized = name.toLowerCase();
-      if (RESOURCE_HEADERS.has(normalized)) {
+      if (RESOURCE_HEADERS.has(normalized) || normalized.startsWith("mcp-param-")) {
         if (url.origin !== resourceUrl.origin) continue;
       } else if (!allowed.has(normalized)) continue;
       if (url.origin !== resourceUrl.origin && configuredCredentialValues.has(value)) continue;
@@ -429,7 +435,6 @@ export class McpSession {
     const originFetch = withEndpointOriginFallback(url.origin, safeFetch);
     const fetch = options.authProvider?.wrapFetch?.(originFetch) ?? originFetch;
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
-    let usedFallback = false;
     const connect = async (kind: McpRemoteTransport): Promise<void> => {
       const requestInit: RequestInit = { headers: options.headerPolicy?.headers };
       const transport =
@@ -449,18 +454,26 @@ export class McpSession {
       await this.client.connect(transport, { signal, timeout: options.timeoutMs ?? 15_000 });
       this.connected = true;
     };
+    const requested = options.transport ?? "streamable-http";
+    let used = requested;
     this.connecting = (async () => {
       try {
-        await connect(options.transport ?? "streamable-http");
+        await connect(requested);
       } catch (error) {
-        const canFallback =
-          (options.fallbackToSse ?? true) &&
-          options.allowLegacySse &&
-          (options.transport ?? "streamable-http") === "streamable-http";
+        const alternate =
+          requested === "streamable-http"
+            ? (options.fallbackToSse ?? true) && options.allowLegacySse
+              ? "sse"
+              : undefined
+            : // A Streamable HTTP server refuses the legacy SSE GET with 405, so an endpoint
+              // saved as SSE that has since moved to Streamable HTTP still connects.
+              error instanceof SseError && error.code === 405
+              ? "streamable-http"
+              : undefined;
         await closeMcpResource(() => this.client.close());
         this.connected = false;
         this.transport = undefined;
-        if (!canFallback) {
+        if (!alternate) {
           if (this.remoteFetch) {
             const remoteFetch = this.remoteFetch;
             await closeMcpResource(() => remoteFetch.close());
@@ -468,12 +481,12 @@ export class McpSession {
           this.remoteFetch = undefined;
           throw error;
         }
-        usedFallback = true;
+        used = alternate;
         // The SDK's documented fallback uses a fresh Client after a failed
-        // Streamable HTTP handshake; a Client cannot be reconnected safely.
+        // handshake; a Client cannot be reconnected safely.
         this.client = this.newClient();
         try {
-          await connect("sse");
+          await connect(alternate);
         } catch (fallbackError) {
           await this.close();
           throw fallbackError;
@@ -483,10 +496,7 @@ export class McpSession {
       }
     })();
     await this.connecting;
-    return {
-      transport: usedFallback ? "sse" : (options.transport ?? "streamable-http"),
-      usedFallback,
-    };
+    return { transport: used, usedFallback: used !== requested };
   }
 
   async connectStdio(options: McpStdioOptions): Promise<void> {
@@ -526,7 +536,11 @@ export class McpSession {
     if (cached && this.open && !options?.refresh && Date.now() < cached.freshUntil)
       return { ...cached.result, cached: true };
     const version = this.toolListVersion;
-    const { tools, ttlMs } = await listMcpTools(this.client, { signal: options?.signal });
+    const { tools, ttlMs } = await listMcpTools(
+      this.client,
+      { signal: options?.signal },
+      this.clientOptions.elicitation === true,
+    );
     const result = { tools };
     if (version === this.toolListVersion)
       this.toolList = {
@@ -543,7 +557,8 @@ export class McpSession {
   ): Promise<CallToolResult> {
     this.assertConnected();
     const timeout = options?.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
-    return (await callMcpToolAsking(this.client, this.elicitation, name, args, {
+    const router = this.clientOptions.elicitation ? this.elicitation : undefined;
+    return (await callMcpToolAsking(this.client, router, name, args, {
       signal: options?.signal,
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),

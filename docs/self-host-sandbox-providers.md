@@ -26,7 +26,7 @@ and remote providers. This stack credential does not replace a remote provider's
 ## Settings configuration
 
 Set `COMPUTER_SETTINGS_ENABLED=true` on the API to turn this on. Admins can then choose
-**Settings → Computer → New computers run on** and save a supported provider's fields.
+**Settings → Computers → New computers run on** and save a supported provider's fields.
 The API supplies the provider's field descriptors and validates values server-side. Credentials are encrypted in the secret store and
 never returned; a blank secret field keeps its saved value for the same provider and destination.
 Changing a URL requires credentials again. **Default** uses `SANDBOX_PROVIDER`.
@@ -35,6 +35,22 @@ for desktop and fake deployments.
 
 The account form offers only providers that declare support for account-owned computers.
 Team Computers follow their owner's account choice; Private Computers use the deployment choice. See [Wuying setup](./wuying-computers.md) for that adapter's fields and requirements.
+
+A computer on an account's own provider connection is billed by that provider to the account.
+Its running time is still recorded, but it costs nothing against the organization's computer
+allowance.
+
+### Signing in instead of pasting keys
+
+A provider can offer OAuth sign-in for accounts. Once the deployment registers an app with that
+provider, the account form shows **Sign in to <provider>** in place of the key fields. Rakazo
+keeps the tokens encrypted, refreshes them once across all processes, and ends the sign-in at the
+provider when the account switches away from it.
+
+Boat supports this. Register an app with the redirect URI `<WEB_ORIGIN>/computers/sign-in/callback`
+(`boat app create "<name>" --redirect-uri <that URI>`), then set `BOAT_OAUTH_CLIENT_ID` and
+`BOAT_OAUTH_CLIENT_SECRET` on the API and worker. Rakazo asks only for the scopes it uses, and may
+delete only sandboxes it created.
 
 ## Choosing a provider
 
@@ -411,7 +427,7 @@ bot's uid 1000 cannot change it.
 ## `wuying`
 
 Bot computers run on one existing Wuying (无影) cloud computer. An admin can also set this up in
-**Settings → Computer** instead of these variables; see [Wuying cloud computers](./wuying-computers.md)
+**Settings → Computers** instead of these variables; see [Wuying cloud computers](./wuying-computers.md)
 for the full setup. Each computer's home is a folder
 under the desktop user's profile (`%USERPROFILE%\rakazo\<home>`), and the desktop's own disk
 keeps it between stops, so nothing is copied in or out. Commands run in PowerShell; files,

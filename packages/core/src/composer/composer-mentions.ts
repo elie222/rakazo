@@ -27,6 +27,8 @@ export type ComposerMention = {
   authStatus?: "connected" | "needs_auth";
   /** On `everyone`: the words that name it in this group (see everyoneWords). */
   aliases?: readonly string[];
+  /** Catalog position before promoting group members for the empty picker. */
+  searchOrder?: number;
 };
 
 export type MentionPickerBot = {
@@ -168,7 +170,7 @@ function pickerWords(value: string): string[] {
  * answers to its `aliases`. An empty query keeps every target in order.
  */
 export function filterComposerMentionTargets<
-  T extends Pick<ComposerMention, "kind" | "name" | "aliases">,
+  T extends Pick<ComposerMention, "kind" | "name" | "aliases" | "searchOrder">,
 >(targets: readonly T[], query: string): T[] {
   const words = pickerWords(query);
   if (words.length === 0) return [...targets];
@@ -190,7 +192,7 @@ export function filterComposerMentionTargets<
         return [];
       }
     }
-    return [{ target, index, score }];
+    return [{ target, index: target.searchOrder ?? index, score }];
   });
   return scored.sort((a, b) => b.score - a.score || a.index - b.index).map(({ target }) => target);
 }
@@ -247,17 +249,37 @@ export function removeComposerMention(
   return result;
 }
 
+function removeSendMention(text: string, { start, end }: ComposerMentionRange): string {
+  // Consume at most one separator introduced around a removed chip. Other spaces, tabs
+  // and line endings can be meaningful in code, Markdown, and quoted text.
+  if (text[end] === " " && (text[start - 1] === " " || start === 0 || text[start - 1] === "\n")) {
+    end += 1;
+  } else if (text[start - 1] === " " && (end === text.length || /[\r\n]/.test(text[end] ?? ""))) {
+    start -= 1;
+  }
+  return text.slice(0, start) + text.slice(end);
+}
+
+function stripSendMentionName(
+  text: string,
+  mentionName: string,
+  knownMentions: readonly MentionName[],
+): string {
+  const normalized = mentionName.trim().toLowerCase();
+  if (!normalized) return text;
+  const spans = composerMentionSpans(text, [...knownMentions, { name: normalized }]);
+  for (const span of spans.reverse()) {
+    if (span.name === normalized) text = removeSendMention(text, span);
+  }
+  return text;
+}
+
 export function stripMentionToken(
   text: string,
   mentionName: string,
   knownMentions: readonly MentionName[] = [],
 ): string {
-  const normalized = mentionName.trim();
-  if (!normalized) return text.trim();
-  return removeComposerMention(text, { name: normalized }, knownMentions)
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/[^\S\n]*\n/g, "\n")
-    .trim();
+  return stripSendMentionName(text, mentionName, knownMentions).trim();
 }
 
 export function stripMentionKinds(
@@ -282,15 +304,14 @@ export function stripMentionKinds(
   let previousStart = text.length;
   for (const range of ranges) {
     if (range.end > previousStart) continue;
-    result = result.slice(0, range.start) + result.slice(range.end);
+    result = removeSendMention(result, range);
     previousStart = range.start;
   }
   for (const mention of mentions) {
     if (kinds.includes(mention.kind) && mention.ranges === undefined) {
-      result = stripMentionToken(result, mention.name, mentions);
+      result = stripSendMentionName(result, mention.name, mentions);
     }
   }
-  if (ranges.length) result = result.replace(/[^\S\n]+/g, " ").replace(/[^\S\n]*\n/g, "\n");
   return result.trim();
 }
 
@@ -384,6 +405,7 @@ export function buildComposerMentionOptions(input: {
    * the message is routed (see everyoneWords); bots outside the group do not.
    */
   groupMemberNames?: readonly string[];
+  groupMemberBotIds?: readonly string[];
   /** Localized schedule words for routine subtitles; English when omitted. */
   cronLabels?: CronLabels;
   /** When omitted, return every match (catalog build). When set, apply after query filter. */
@@ -405,18 +427,24 @@ export function buildComposerMentionOptions(input: {
     });
   }
 
-  for (const bot of input.bots) {
+  const memberIds = new Set(!query && input.currentGroupId ? input.groupMemberBotIds : undefined);
+  const otherBots: ComposerMention[] = [];
+  const botOffset = options.length;
+  for (const [index, bot] of input.bots.entries()) {
     const name = displayName(bot.name, "Bot");
     if (!matches(name)) continue;
-    options.push({
+    const target = !memberIds.size || memberIds.has(bot.id) ? options : otherBots;
+    target.push({
       kind: "bot",
       id: bot.id,
       name,
       subtitle: "Bot",
       color: bot.color,
       avatarSet: bot.avatarSet,
+      ...(memberIds.size ? { searchOrder: botOffset + index } : {}),
     });
   }
+  for (const bot of otherBots) options.push(bot);
 
   for (const group of input.groups) {
     if (input.currentGroupId && group.id === input.currentGroupId) continue;

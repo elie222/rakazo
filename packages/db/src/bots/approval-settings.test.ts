@@ -1,3 +1,4 @@
+import { APPROVAL_RULES_CHANGED } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import {
@@ -107,6 +108,49 @@ describe("approval rules", () => {
     expect(client.spaceSettingOverride.findUnique).not.toHaveBeenCalled();
     expect(client.userActionApprovalRule.findMany).toHaveBeenCalled();
     expect(client.actionApprovalRule.findMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects a requested scope that disagrees with the displayed target", async () => {
+    const client = confirmationsClient({ overridden: true });
+
+    await expect(
+      saveApprovalRule(client.prisma, scope, rule, "account", {
+        scope: "space",
+        spaceId: scope.spaceId,
+      }),
+    ).rejects.toMatchObject({ kind: "CONFLICT", code: APPROVAL_RULES_CHANGED });
+  });
+
+  it("rejects saving always_allow for a renamed MCP continuation while allowing deny", async () => {
+    const client = confirmationsClient();
+
+    await expect(
+      saveApprovalRule(client.prisma, scope, {
+        effect: "always_allow",
+        matchKind: "tool",
+        matchValue: "installed__install-1__resume",
+      }),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+    expect(client.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+
+    await saveApprovalRule(client.prisma, scope, {
+      effect: "deny",
+      matchKind: "tool",
+      matchValue: "installed__install-1__resume",
+    });
+    expect(client.userActionApprovalRule.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects resetting a displayed rule that no longer exists", async () => {
+    const client = confirmationsClient({ overridden: true });
+    client.actionApprovalRule.deleteMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(
+      removeApprovalRule(client.prisma, scope, "rule-1", undefined, {
+        scope: "space",
+        spaceId: scope.spaceId,
+      }),
+    ).rejects.toMatchObject({ kind: "CONFLICT", code: APPROVAL_RULES_CHANGED });
   });
 });
 
