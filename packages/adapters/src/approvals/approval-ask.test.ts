@@ -672,4 +672,15 @@ describe("connector approval titles", () => {
       approvalActionName(model, {}, undefined, [], { name: "Acme_Desk", tool: "search_tickets" }),
     ).toBe("Acme_Desk: search tickets");
   });
+
+  it("redacts a secret in the tool's name before putting it in words", () => {
+    for (const tool of ["send_TopSecret_note", "sendTopSecretNote"]) {
+      const connector = { name: "Acme", tool };
+      const block = buildApprovalAskBlock("effect-1", model, {}, ["TopSecret"], { connector });
+      const alert = approvalActionName(model, {}, undefined, ["TopSecret"], connector);
+      expect(alert).toBe("Acme: send [redacted] note");
+      expect(JSON.stringify(block).toLowerCase()).not.toMatch(/top ?secret/);
+      expect(JSON.stringify(block)).toContain("redacted");
+    }
+  });
 });

@@ -11,6 +11,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   instructionUpdateDiff,
   messagingProviderName,
+  REDACTED_MARKER,
   redactSecrets,
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
@@ -352,7 +353,15 @@ function connectorApprovalAction(
 ): string | undefined {
   if (!connector) return undefined;
   const name = titleWords(connector.name, secrets, 40);
-  const action = titleWords(readableToolName(connector.tool).toLowerCase(), secrets, 40);
+  // Redact before putting the tool in words: a secret split into words would no longer match.
+  const action = titleWords(
+    redactSecrets(connector.tool, secrets)
+      .split(REDACTED_MARKER)
+      .map((part) => readableToolName(part).toLowerCase())
+      .join(` ${REDACTED_MARKER} `),
+    secrets,
+    40,
+  );
   if (!name || !/[\p{L}\p{N}]/u.test(action)) return undefined;
   const mark = (text: string) =>
     escapeMarkdown ? text.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&") : text;
