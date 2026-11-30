@@ -1319,6 +1319,44 @@ describe("MCP connector session cache", () => {
       }
     });
 
+    it("clears the cached health observation on recordHealth: false so discovery writes again", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("unauthorized", { status: 401 })),
+      );
+      const writes = vi.fn().mockResolvedValue({ count: 1 });
+      const connector = new McpConnector(
+        {
+          botMcpServer: { findMany: vi.fn(async () => [ASSIGNMENT]) },
+          mcpServer: { ...NO_SHARED_SERVERS, updateMany: writes },
+        } as never,
+        {} as never,
+        { network: TEST_NETWORK },
+      );
+      try {
+        // First discovery populates the per-server health-write dedupe cache.
+        await connector.discoverTools(context);
+        expect(writes).toHaveBeenCalledTimes(1);
+        // A manual probe whose caller writes health itself invalidates that cache.
+        await connector.probe({ ...SERVER, revision: 1 } as never, {
+          spaceId: "w1",
+          userId: "u1",
+          recordHealth: false,
+        });
+        expect(writes).toHaveBeenCalledTimes(1);
+        // Clear discovery backoff so the next discovery observes the same state immediately.
+        (
+          connector as unknown as { discoveryBackoff: Map<string, unknown> }
+        ).discoveryBackoff.clear();
+        await connector.discoverTools(context);
+        expect(writes).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        await connector.close();
+      }
+    });
+
     it("suppresses stdio installer health writes too when recordHealth is false", async () => {
       let callbacksRan = 0;
       vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {

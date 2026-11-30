@@ -358,6 +358,17 @@ describe("MCP server health", () => {
       expect(h.row()).toEqual(before);
     });
 
+    it("still returns the accessible server when persisting health fails", async () => {
+      const h = organizationServer("admin");
+      h.updateMany.mockRejectedValueOnce(new Error("connection reset"));
+
+      const tested = await h.client.mcp.servers.test({ id: "server-1" });
+
+      expect(h.probe).toHaveBeenCalledTimes(1);
+      expect(tested.id).toBe("server-1");
+      expect(tested.manageable).toBe(true);
+    });
+
     it("returns an error health instead of a 500 when the probe throws", async () => {
       const { client } = harness({
         probe: async () => {

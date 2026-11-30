@@ -40,6 +40,35 @@ export type McpServerHealthUpdate = {
 };
 
 /**
+ * Write the last launch/discovery outcome of an MCP server. Propagates database errors so callers
+ * inside an interactive transaction roll back cleanly rather than aborting a subsequent statement.
+ */
+export async function writeMcpServerHealth(
+  prisma: Pick<PrismaClient, "mcpServer">,
+  serverId: string,
+  update: McpServerHealthUpdate,
+  /** Only record it while the server still has this revision, so a result about old
+   * settings never replaces one about the current settings. */
+  revision?: number,
+): Promise<void> {
+  // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
+  // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
+  // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
+  await prisma.mcpServer.updateMany({
+    where: { id: serverId, ...(revision === undefined ? {} : { revision }) },
+    data: {
+      healthStatus: update.status,
+      healthMessage:
+        update.status === "ok" || !update.message
+          ? null
+          : update.message.slice(0, HEALTH_MESSAGE_MAX),
+      healthToolCount: update.toolCount ?? null,
+      healthCheckedAt: new Date(),
+    },
+  });
+}
+
+/**
  * Persist the last launch/discovery outcome of an MCP server so the settings UI can show it.
  * Never throws: a health write must not turn a working tool call into a failure.
  */
@@ -52,21 +81,7 @@ export async function recordMcpServerHealth(
   revision?: number,
 ): Promise<void> {
   try {
-    // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
-    // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
-    // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
-    await prisma.mcpServer.updateMany({
-      where: { id: serverId, ...(revision === undefined ? {} : { revision }) },
-      data: {
-        healthStatus: update.status,
-        healthMessage:
-          update.status === "ok" || !update.message
-            ? null
-            : update.message.slice(0, HEALTH_MESSAGE_MAX),
-        healthToolCount: update.toolCount ?? null,
-        healthCheckedAt: new Date(),
-      },
-    });
+    await writeMcpServerHealth(prisma, serverId, update, revision);
   } catch (error) {
     getLogger().error("mcp server health write failed", error, { "mcp.server.id": serverId });
   }

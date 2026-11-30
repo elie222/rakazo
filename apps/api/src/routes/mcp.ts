@@ -6,6 +6,7 @@ import {
   persistPreparedSecret,
   recordMcpServerHealth,
   wakeRun,
+  writeMcpServerHealth,
 } from "@rakazo/adapters";
 import type { Actor, McpOAuthClientKind } from "@rakazo/contracts";
 import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
@@ -627,32 +628,53 @@ export function mcpRoutes(ctx: RouterContext) {
             healthUpdate = await probeMcpServer(server, actor, { recordHealth: false });
           }
           // Re-check management access before persisting health or returning the row, because an
-          // organization admin may have been demoted while the probe ran.
-          const { fresh, viewer } = await deps.prisma.$transaction(async (tx) => {
-            const managedOrganization = server.organizationId
-              ? await lockManagedOrganization(tx, actor)
-              : await managedOrganizationId(tx, actor);
-            const currentViewer = {
-              spaceId: actor.spaceId,
-              managedOrganizationId: managedOrganization,
-            };
+          // organization admin may have been demoted while the probe ran. Write with the throwing
+          // helper inside the transaction so a DB error rolls back cleanly instead of aborting the
+          // subsequent read, then fall back to a fresh authorized read.
+          const readFresh = async () => {
+            const currentViewer = await mcpViewer(deps.prisma, actor);
             const currentScope = {
               id: input.id,
               ...personalOrManagedOrganizationItemIn(actor, currentViewer.managedOrganizationId),
             };
-            const authorized = await tx.mcpServer.findFirst({
-              where: currentScope,
-              select: { id: true, revision: true },
-            });
-            if (!authorized) throw new IsolationError();
-            if (authorized.revision === server.revision) {
-              await recordMcpServerHealth(tx, server.id, healthUpdate, server.revision);
-            }
-            const row = await tx.mcpServer.findFirst({ where: currentScope });
+            const row = await deps.prisma.mcpServer.findFirst({ where: currentScope });
             if (!row) throw new IsolationError();
             return { fresh: row, viewer: currentViewer };
-          });
-          return mcpServerDto(fresh, oauth, viewer);
+          };
+          let result: Awaited<ReturnType<typeof readFresh>>;
+          try {
+            result = await deps.prisma.$transaction(async (tx) => {
+              const managedOrganization = server.organizationId
+                ? await lockManagedOrganization(tx, actor)
+                : await managedOrganizationId(tx, actor);
+              const currentViewer = {
+                spaceId: actor.spaceId,
+                managedOrganizationId: managedOrganization,
+              };
+              const currentScope = {
+                id: input.id,
+                ...personalOrManagedOrganizationItemIn(actor, currentViewer.managedOrganizationId),
+              };
+              const authorized = await tx.mcpServer.findFirst({
+                where: currentScope,
+                select: { id: true, revision: true },
+              });
+              if (!authorized) throw new IsolationError();
+              if (authorized.revision === server.revision) {
+                await writeMcpServerHealth(tx, server.id, healthUpdate, server.revision);
+              }
+              const row = await tx.mcpServer.findFirst({ where: currentScope });
+              if (!row) throw new IsolationError();
+              return { fresh: row, viewer: currentViewer };
+            });
+          } catch (error) {
+            if (error instanceof IsolationError) throw error;
+            getLogger().error("mcp server health write failed", error, {
+              "mcp.server.id": server.id,
+            });
+            result = await readFresh();
+          }
+          return mcpServerDto(result.fresh, oauth, result.viewer);
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };

@@ -866,6 +866,10 @@ export class McpConnector implements ConnectorProvider {
     const update = await promise;
     if (recordHealth) {
       await this.recordHealth(server.id, update, { force: true, revision: server.revision });
+    } else {
+      // The caller may persist this result itself; forget the cached observation so the next
+      // discovery write is never skipped against a stale in-memory value.
+      this.healthWrites.delete(server.id);
     }
     return update;
   }
