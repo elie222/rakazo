@@ -45,7 +45,9 @@ function isBareJsonScalar(text: string): boolean {
  */
 function asJsonString(redacted: string, redact: (text: string) => string): string {
   const inQuoted = redactJsonText(JSON.stringify(redacted), redact);
-  return isValidJson(inQuoted) ? inQuoted : JSON.stringify("[redacted]");
+  return redact(inQuoted) === inQuoted && isValidJson(inQuoted)
+    ? inQuoted
+    : JSON.stringify("[redacted]");
 }
 
 /**
@@ -59,9 +61,12 @@ export function redactEventPayload(payload: string, redact: (text: string) => st
   if (isBareJsonScalar(payload)) {
     if (redact(payload) === payload) return payload;
     const inQuoted = redactJsonText(JSON.stringify(payload), redact);
-    return isValidJson(inQuoted) ? inQuoted : JSON.stringify("[redacted]");
+    return redact(inQuoted) === inQuoted && isValidJson(inQuoted)
+      ? inQuoted
+      : JSON.stringify("[redacted]");
   }
-  const redacted = redactJsonText(payload, redact);
+  const inDocument = redactJsonText(payload, redact);
+  const redacted = redact(inDocument) === inDocument ? inDocument : redact(payload);
   if (redacted === payload || !isValidJson(payload) || isValidJson(redacted)) return redacted;
   return asJsonString(redacted, redact);
 }
