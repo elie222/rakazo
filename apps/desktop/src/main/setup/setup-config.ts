@@ -160,6 +160,9 @@ export function resolveStartupTarget(input: {
     return { kind: "app", url, source: "fixed" };
   }
 
+  // An earlier choice that cannot be read must be made again, never replaced by a default.
+  if (input.saved == null && input.hasSetupFile === true) return { kind: "setup" };
+
   if (input.saved != null) {
     const saved = parseSetupInput(input.saved);
     if (saved !== null) return { kind: "app", url: saved.serverUrl, source: "saved" };
@@ -169,8 +172,6 @@ export function resolveStartupTarget(input: {
     const url = typeof input.defaultUrl === "string" ? normalizeServerUrl(input.defaultUrl) : null;
     return url === null ? { kind: "setup" } : { kind: "app", url, source: "default" };
   }
-  // An earlier choice that cannot be read must be made again, never replaced by Cloud.
-  if (input.hasSetupFile === true) return { kind: "setup" };
   return { kind: "app", url: RAKAZO_CLOUD_URL, source: "cloud" };
 }
 

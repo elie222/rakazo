@@ -341,6 +341,37 @@ describe("startup target", () => {
       }),
     ).toEqual({ kind: "setup" });
   });
+
+  it("re-runs setup for an unreadable saved file before any packaged default", () => {
+    const defaultUrl = "https://app.example.com/";
+    expect(resolveStartupTarget({ saved: null, hasSetupFile: true, defaultUrl })).toEqual({
+      kind: "setup",
+    });
+    expect(resolveStartupTarget({ saved, hasSetupFile: true, defaultUrl })).toMatchObject({
+      source: "saved",
+    });
+    expect(
+      resolveStartupTarget({ saved: null, hasSetupFile: true, envUrl: "http://127.0.0.1:4321" }),
+    ).toMatchObject({ source: "env" });
+    // Nothing saved at all is still a first launch: Cloud without a packaged default.
+    expect(resolveStartupTarget({ saved: null, hasSetupFile: false })).toEqual({
+      kind: "app",
+      url: RAKAZO_CLOUD_URL,
+      source: "cloud",
+    });
+  });
+
+  it("starts at the packaged release server before an unreadable saved file", () => {
+    const defaultUrl = "https://app.example.com/";
+    expect(
+      resolveStartupTarget({
+        saved: null,
+        hasSetupFile: true,
+        defaultUrl,
+        startAtDefaultServer: true,
+      }),
+    ).toEqual({ kind: "app", url: "https://app.example.com", source: "fixed" });
+  });
 });
 
 describe("bundled renderer eligibility", () => {

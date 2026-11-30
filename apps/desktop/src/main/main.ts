@@ -45,6 +45,7 @@ import {
 } from "./setup/setup-config.js";
 import {
   clearSetup,
+  hasSavedSetup,
   readSetup,
   readUiLocale,
   writeSetup,
@@ -625,6 +626,7 @@ app.whenReady().then(async () => {
   const target = resolvePackagedStartupTarget(app.getAppPath(), {
     envUrl: process.env.RAKAZO_WEB_URL,
     saved: desktop.currentSetup,
+    hasSetupFile: await hasSavedSetup(userDataDir),
     forceSetup: process.env.RAKAZO_FORCE_SETUP === "1",
   });
   if (target.kind === "app" && target.source === "fixed") {

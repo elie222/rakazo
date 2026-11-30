@@ -99,6 +99,13 @@ describe("setup store", () => {
     await expect(
       savedStartupTarget(userData, { saved: await readSetup(userData) }),
     ).resolves.toEqual({ kind: "setup" });
+    // What the startup path passes with a packaged default: the corrupt file wins.
+    await expect(
+      savedStartupTarget(userData, {
+        saved: await readSetup(userData),
+        defaultUrl: "https://app.example.com/",
+      }),
+    ).resolves.toEqual({ kind: "setup" });
   });
 
   it("does not buffer an oversized saved setup", async () => {
