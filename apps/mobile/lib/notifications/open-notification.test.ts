@@ -17,12 +17,13 @@ vi.mock("expo-router/react-navigation", () => ({
   CommonActions: { reset: (payload: unknown) => ({ type: "RESET", payload }) },
 }));
 vi.mock("../api/session", () => ({
+  currentSessionGeneration: vi.fn(() => 1),
   loadSessionToken: vi.fn(),
 }));
 
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
-import { loadSessionToken } from "../api/session";
+import { currentSessionGeneration, loadSessionToken } from "../api/session";
 import { threadRouteId } from "./notification-open";
 import { openNotificationResponse as openResponse } from "./open-notification";
 
@@ -92,6 +93,7 @@ function tap(id: string, data: Record<string, unknown> = { botId: "bot-1", threa
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(currentSessionGeneration).mockReturnValue(1);
   navigation.getRootState.mockReset();
 });
 
@@ -268,6 +270,37 @@ describe("opening a notification tap", () => {
     await expect(openNotificationResponse(response)).resolves.toBe(true);
     expect(router.push).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["original delivery is last", "newer delivery is last", "session read rejects"])(
+    "drops a tap spanning a session change when the %s",
+    async (scenario) => {
+      const token = deferred<string>();
+      vi.mocked(loadSessionToken).mockReturnValueOnce(token.promise);
+      const id = `tap-session-change-${scenario}`;
+      const older = tap(id, { botId: "bot-1", deliveryId: "old" });
+      const newer = tap(id, { botId: "bot-2", deliveryId: "new" });
+      vi.mocked(Notifications.getLastNotificationResponse).mockReturnValue(older);
+      const pending = openNotificationResponse(older);
+
+      vi.mocked(currentSessionGeneration).mockReturnValue(2);
+      const hasNewerDelivery = scenario === "newer delivery is last";
+      if (hasNewerDelivery)
+        vi.mocked(Notifications.getLastNotificationResponse).mockReturnValue(newer);
+      if (scenario === "session read rejects") token.reject(new Error("locked"));
+      else token.resolve("token");
+      await expect(pending).resolves.toBe(false);
+      expect(Notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(
+        hasNewerDelivery ? 0 : 1,
+      );
+      expect(router.push).not.toHaveBeenCalled();
+      expect(navigation.dispatch).not.toHaveBeenCalled();
+
+      vi.mocked(loadSessionToken).mockResolvedValue("new-session");
+      await expect(openNotificationResponse(older)).resolves.toBe(false);
+      await expect(openNotificationResponse(newer)).resolves.toBe(true);
+      expect(router.push).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("leaves the last response in place when the tap cannot be opened or the session read fails", async () => {
     vi.mocked(loadSessionToken).mockResolvedValue("");

@@ -3,7 +3,7 @@ import { router, useNavigationContainerRef } from "expo-router";
 import type { NavigationState, PartialState } from "expo-router/react-navigation";
 import { CommonActions } from "expo-router/react-navigation";
 import { useEffect } from "react";
-import { loadSessionToken } from "../api/session";
+import { currentSessionGeneration, loadSessionToken } from "../api/session";
 import { closeSettingsSheet } from "../settings/settings-sheet";
 import type { NotificationRoute } from "./notification-open";
 import { notificationResponseRoute, threadRouteId } from "./notification-open";
@@ -90,12 +90,17 @@ export async function openNotificationResponse(
   // Claim before the session read so a cold-start hook and the tap listener
   // cannot both open the same response.
   openedResponses.add(key);
+  const generation = currentSessionGeneration();
   try {
-    if (!(await loadSessionToken())) {
-      // Expo keeps this tap as the last response. Leaving it there would open
-      // the thread on a later cold start, after sign-in, with no new tap.
-      // A newer delivery can become last while this session read is in flight.
+    const token = await loadSessionToken().catch(() => undefined);
+    if (generation !== currentSessionGeneration()) {
+      // Consume this delivery so a second callback cannot open it in the replacement session.
       clearNotificationResponseIfCurrent(response);
+      return false;
+    }
+    if (!token) {
+      // Clear a signed-out tap before a later sign-in. A rejected read can retry.
+      if (token === "") clearNotificationResponseIfCurrent(response);
       openedResponses.delete(key);
       return false;
     }
@@ -103,7 +108,7 @@ export async function openNotificationResponse(
     clearNotificationResponseIfCurrent(response);
     return true;
   } catch {
-    openedResponses.delete(key);
+    if (generation === currentSessionGeneration()) openedResponses.delete(key);
     return false;
   }
 }
