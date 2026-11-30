@@ -71,6 +71,10 @@ import {
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
+import {
+  prepareApprovalRuleSuggestion,
+  SUGGEST_APPROVAL_RULE,
+} from "./run-tools-approval-rules.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
@@ -567,6 +571,13 @@ export async function prepareToolRequest(
     }
   }
   if (name === "update_preferences") request.settingsChange = true;
+  // The card shows the rule as it would be saved; an approved replay writes exactly that.
+  if (name === SUGGEST_APPROVAL_RULE && nextApprovedTool !== name) {
+    const prepared = await prepareApprovalRuleSuggestion(ctx, args);
+    if ("error" in prepared) return refusal("approval_rule_suggestion_refused", prepared.error);
+    args = prepared.args;
+    request.fleetSummary = prepared.summary;
+  }
   if (name === "save_page") {
     const refused = await holdSharedPageSave(ctx, request);
     if (refused) return refused;
@@ -717,6 +728,7 @@ export async function prepareToolRequest(
   request.args = args;
   if (
     name === "respond_agent_connection" ||
+    name === SUGGEST_APPROVAL_RULE ||
     name === "update_bot" ||
     name === "schedule_create" ||
     name === "schedule_update" ||

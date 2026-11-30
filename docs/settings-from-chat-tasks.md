@@ -49,9 +49,12 @@ rest on demand. Every step is measured with tool-choice evals before and after.
   the existing owner-approval hold for self-changes.
 - A bot never widens its own powers from chat: credentials, disabled tools,
   fleet management, cross-space communication, computer mode and approval
-  preferences stay UI-only. Export and clear are not settings.
+  preferences stay UI-only. Export and clear are not settings. A bot may
+  suggest an approval rule with `suggest_approval_rule`, but only the
+  person's tap on its card saves it, in every approval mode.
 - User settings from chat cover low-risk preferences only. Email, password,
-  sign-in, billing, deletion and approval rules are excluded.
+  sign-in, billing, deletion and approval rules are excluded from
+  `update_preferences`.
 - Settings change only when the user asks. One prompt line says so; evals
   enforce it.
 - Product questions use a built-in help skill, not a new tool.
