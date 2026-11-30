@@ -9,6 +9,7 @@ import {
   loopbackIpAddress,
   provesStackIdentity,
 } from "@rakazo/core/node/desktop-stack-identity";
+import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import {
   desktopStackImageTag,
@@ -25,7 +26,7 @@ type AliasSession = Pick<Session, "resolveHost" | "resolveProxy">;
 
 /** Verifies the managed address or its alias without sending the token. */
 export function stackAddressVerifier(stackDir: string, sessionFor: (url: string) => AliasSession) {
-  return async (url: string, origin: string): Promise<boolean> => {
+  async function verify(url: string, origin: string): Promise<boolean> {
     const targetOrigin = normalizeServerUrl(url);
     if (targetOrigin === null) return false;
     const exact = managedLocalOpenUrl(targetOrigin, origin);
@@ -33,12 +34,12 @@ export function stackAddressVerifier(stackDir: string, sessionFor: (url: string)
     const target = new URL(targetOrigin);
     const pinned = loopbackIpAddress(new URL(origin).hostname);
     if (pinned === null) return false;
+    // A default fallback origin alone is no reason to probe an existing server.
+    if (exact !== null && (await readStackWebUrl(stackDir, "")) !== exact) return false;
+    const token = await readStackToken(stackDir);
+    if (token === null) return false;
+    const signal = AbortSignal.timeout(2_000);
     try {
-      // A default fallback origin alone is no reason to probe an existing server.
-      if (exact !== null && (await readStackWebUrl(stackDir, "")) !== exact) return false;
-      const token = await readStackToken(stackDir);
-      if (token === null) return false;
-      const signal = AbortSignal.timeout(2_000);
       const session = sessionFor(target.origin);
       if ((await withAbort(session.resolveProxy(target.origin), signal)) !== "DIRECT") return false;
       const literal = loopbackIpAddress(target.hostname);
@@ -57,10 +58,14 @@ export function stackAddressVerifier(stackDir: string, sessionFor: (url: string)
         [...alternatives].map((address) => address === null || hasListener(address, port, signal)),
       );
       return !competing.some(Boolean) && (await ask(target, pinned, port, token, signal));
-    } catch {
-      return false;
+    } catch (error) {
+      if (signal.aborted) return false;
+      throw error;
     }
-  };
+  }
+
+  return async (url: string, origin: string) =>
+    (await bestEffort("verify the local stack address", verify(url, origin))) ?? false;
 }
 
 function hasListener(address: string, port: number, signal: AbortSignal): Promise<boolean> {
@@ -92,6 +97,7 @@ function ask(
         host,
         port,
         path: PROBE_PATH,
+        // HTTPS derives the TLS servername from Host while the connection uses the pinned IP.
         headers: { host: target.host, [DESKTOP_STACK_CHALLENGE_HEADER]: challenge },
         agent: false,
         signal,
@@ -122,6 +128,7 @@ function ask(
         }
       },
     );
+    // An unreachable listener or failed TLS handshake cannot prove the stack's identity.
     request.on("error", () => resolve(false));
   });
 }
