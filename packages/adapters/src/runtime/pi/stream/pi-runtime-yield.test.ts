@@ -57,7 +57,7 @@ function script(steps: Array<string | undefined>) {
     const path = steps.shift();
     const call: Pick<ToolCall, "name" | "arguments"> =
       path === "ask"
-        ? { name: "ask_user", arguments: { question: "Which?", options: ["a", "b"] } }
+        ? { name: "ask_user", arguments: { question: "Which plan?", options: ["Basic", "Pro"] } }
         : path === "search"
           ? { name: "search_history", arguments: { query: "report", scope: "my_chats" } }
           : { name: "list_files", arguments: { path: path ?? "" } };

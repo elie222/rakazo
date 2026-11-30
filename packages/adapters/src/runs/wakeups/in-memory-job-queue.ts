@@ -160,6 +160,9 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     return queuedAhead(this.ordered(queueName), exceptKey);
   }
 
+  /** Single-process and synchronous in memory, so no queue-order lock is needed. */
+  async lockQueueIn(_tx: JobTransaction, _queueName: string): Promise<void> {}
+
   /** Like Graphile's, though not transactional: the followers move as soon as this is called. */
   async releaseFollowersIn(_tx: JobTransaction, queueName: string, exceptKey?: string) {
     const head = headFollowers(this.ordered(queueName), exceptKey);

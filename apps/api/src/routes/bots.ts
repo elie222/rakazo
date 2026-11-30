@@ -66,6 +66,7 @@ import type { AgentImportServices } from "../bots/agent-import.js";
 import {
   agentImportSetupState,
   createImportedBot,
+  createImportedBots,
   previewAgentImport,
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
@@ -359,6 +360,9 @@ export function botsRoutes(ctx: RouterContext) {
       // An imported bot starts inert: no intro run, paused routines, unapproved servers.
       importCreate: authed.bots.importCreate.handler(async ({ context, input }) =>
         createImportedBot(agentImportServices, context.actor, input, context.signal),
+      ),
+      importMany: authed.bots.importMany.handler(async ({ context, input }) =>
+        createImportedBots(agentImportServices, context.actor, input, context.signal),
       ),
       importSetupState: authed.bots.importSetupState.handler(async ({ context, input }) =>
         agentImportSetupState(agentImportServices as AgentImportServices, context.actor, input),
@@ -837,8 +841,12 @@ export function botsRoutes(ctx: RouterContext) {
         return uses;
       }),
       remove: authed.vault.remove.handler(async ({ context, input }) => {
-        await forgetBotSecret(deps.prisma, vaultScope(context.actor, input.scope), input.name);
-        return { ok: true as const };
+        const { removed } = await forgetBotSecret(
+          deps.prisma,
+          vaultScope(context.actor, input.scope),
+          input.name,
+        );
+        return { ok: true as const, removed };
       }),
     },
     botSecrets: {
@@ -853,8 +861,12 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       remove: authed.botSecrets.remove.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
-        await forgetBotSecret(deps.prisma, vaultScope(context.actor), input.name);
-        return { ok: true as const };
+        const { removed } = await forgetBotSecret(
+          deps.prisma,
+          vaultScope(context.actor),
+          input.name,
+        );
+        return { ok: true as const, removed };
       }),
     },
   };

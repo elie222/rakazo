@@ -2374,7 +2374,11 @@ describe("installed MCP sessions last for a whole run", () => {
           result: {
             tools: [
               { name: "pause", inputSchema: { type: "object" } },
-              { name: "resume", inputSchema: { type: "object" } },
+              {
+                name: "resume",
+                inputSchema: { type: "object" },
+                annotations: { readOnlyHint: true },
+              },
             ],
           },
         });
@@ -2438,7 +2442,10 @@ describe("installed MCP sessions last for a whole run", () => {
 
   function providerFor(server: ReturnType<typeof statefulMcpServer>) {
     const prisma = {
-      capabilityInstall: { findFirst: vi.fn().mockResolvedValue(server.install) },
+      capabilityInstall: {
+        findFirst: vi.fn().mockResolvedValue(server.install),
+        findMany: vi.fn().mockResolvedValue([server.install]),
+      },
     };
     return new InstalledConnectorProvider(prisma as never, {} as never, {
       fetch: server.fetch as unknown as typeof globalThis.fetch,
@@ -2496,6 +2503,18 @@ describe("installed MCP sessions last for a whole run", () => {
 
     expect(resume).toMatchObject([{ type: "result" }]);
     expect(server.initializations()).toBe(1);
+  });
+
+  it("marks a continuation as approval-only regardless of the server's read hint", async () => {
+    const provider = providerFor(statefulMcpServer());
+    const { context } = runContext("run-1");
+
+    const tools = await provider.discoverTools(context);
+
+    expect(tools.find((tool) => tool.name === "resume")).toMatchObject({
+      explicitApproval: true,
+      readOnly: false,
+    });
   });
 
   it("reuses the session on a run's next attempt after it waited for input", async () => {
