@@ -367,6 +367,16 @@ describe("desktop plain-HTTP hosts", () => {
     );
   });
 
+  it("drops a lone-dot entry so it whitelists nothing", () => {
+    const loneDot = { RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS: "." };
+    expect(desktopPlainHttpHostSuffixes(loneDot)).toEqual([]);
+    expect(
+      desktopPlainHttpHostSuffixes({ RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS: ".ok.example,." }),
+    ).toEqual([".ok.example"]);
+    // A lone dot would otherwise match any host typed with a trailing dot.
+    expect(isDesktopPlainHttpHost("any.host.", loneDot)).toBe(false);
+  });
+
   it("matches a listed suffix by host ending regardless of case", () => {
     expect(isDesktopPlainHttpHost("app.example-tunnel.net", desktop)).toBe(true);
     expect(isDesktopPlainHttpHost("App.Example-Tunnel.NET", desktop)).toBe(true);

@@ -340,10 +340,13 @@ export function isDevPlainHttpHost(
  */
 export function desktopPlainHttpHostSuffixes(env?: NodeJS.ProcessEnv): readonly string[] {
   const raw = env?.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS ?? process.env.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS;
-  return (raw ?? "")
-    .split(",")
-    .map((entry: string) => entry.trim().toLowerCase())
-    .filter((entry: string) => entry.startsWith("."));
+  return (
+    (raw ?? "")
+      .split(",")
+      .map((entry: string) => entry.trim().toLowerCase())
+      // A lone "." would match any host typed with a trailing dot, so it whitelists nothing.
+      .filter((entry: string) => entry.startsWith(".") && entry.length > 1)
+  );
 }
 
 /** Whether a hostname is a build-time desktop plain-HTTP host (a listed tunnel suffix). */

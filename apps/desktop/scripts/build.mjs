@@ -19,13 +19,15 @@ const localeTags = await emitDesktopLocaleCatalogs(path.join(root, "dist", "loca
 
 // A plain-HTTP tunnel host list must be a list of dot-prefixed host suffixes when set,
 // like RAKAZO_PASSKEY_RP_ID must be a domain (see src/main/auth/passkeys.ts).
+// A lone "." is invalid: a URL keeps a trailing dot, so it would match any host.
 const plainHttpHostsRaw = process.env.RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS ?? "";
+const plainHttpHostEntries = plainHttpHostsRaw
+  .split(",")
+  .map((entry) => entry.trim())
+  .filter((entry) => entry !== "");
 if (
-  plainHttpHostsRaw.trim() !== "" &&
-  !plainHttpHostsRaw
-    .split(",")
-    .map((entry) => entry.trim())
-    .some((entry) => entry.startsWith("."))
+  plainHttpHostEntries.length > 0 &&
+  !plainHttpHostEntries.every((entry) => entry.startsWith(".") && entry.length > 1)
 ) {
   throw new Error(
     "RAKAZO_DESKTOP_PLAIN_HTTP_HOSTS entries must be dot-prefixed host suffixes, e.g. .example.com",
