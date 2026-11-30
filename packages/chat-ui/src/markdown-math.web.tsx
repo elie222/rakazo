@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 
 type Katex = typeof katex;
 
+const MAX_EQUATION_LENGTH = 4096;
+
 let loaded: Katex | undefined;
 let loading: Promise<Katex | undefined> | undefined;
 
@@ -17,7 +19,7 @@ function loadMath() {
 }
 
 function renderMath(renderer: Katex | undefined, tex: string, displayMode: boolean) {
-  if (!renderer || !tex) return undefined;
+  if (!renderer || !tex || tex.length > MAX_EQUATION_LENGTH) return undefined;
   try {
     return renderer.renderToString(tex, {
       displayMode,

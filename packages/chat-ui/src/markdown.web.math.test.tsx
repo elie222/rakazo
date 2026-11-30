@@ -64,6 +64,28 @@ it.each(["5$, 10$", "$HOME/$USER"])("keeps %s literal next to a formula", async 
   });
 });
 
+it("keeps parenthesized price tiers literal next to a display equation", async () => {
+  await withMarkdown(async ({ container, render }) => {
+    const prices = "Pizza ($$) or Sushi ($$)";
+    await render(`${prices}. Then $$x^2$$.`);
+    await vi.waitFor(() => expect(container.querySelector("math")).not.toBeNull());
+    expect(container.querySelectorAll("math")).toHaveLength(1);
+    expect(container.querySelector("math")?.querySelector("annotation")?.textContent).toBe("x^2");
+    expect(container.textContent).toContain(prices);
+  });
+});
+
+it("keeps an oversized equation readable without typesetting it", async () => {
+  await withMarkdown(async ({ container, render }) => {
+    const tex = "x+".repeat(4096);
+    const large = `$$${tex}x$$`;
+    await render(`$x^2$\n\n${large}`);
+    await vi.waitFor(() => expect(container.querySelector("math")).not.toBeNull());
+    expect(container.querySelectorAll("math")).toHaveLength(1);
+    expect(container.textContent).toContain(large);
+  });
+});
+
 it("keeps a display equation as source until the closing delimiter arrives", async () => {
   await withMarkdown(async ({ container, render }) => {
     const partial = "Previous paragraph.\n\n$$\n\\frac{1}{2}\n";

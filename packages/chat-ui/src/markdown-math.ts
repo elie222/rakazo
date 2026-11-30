@@ -19,6 +19,7 @@ const openParen = 40;
 const closeParen = 41;
 const openBracket = 91;
 const closeBracket = 93;
+const closeBrace = 125;
 
 function space(code: Code) {
   return code === null || code < 0 || code === 32;
@@ -41,30 +42,48 @@ function wordCharacter(code: Code) {
 }
 
 const tokenizer: Extension = {
+  disable: { null: ["mathText"] },
   text: {
     [dollar]: {
       tokenize(effects, ok, nok) {
+        let opener: Token;
         let previous: Code;
         return (code) => {
           if (this.previous === dollar || digit(this.previous)) return nok(code);
-          effects.enter("chatInlineMath");
+          opener = effects.enter("chatInlineMath");
           effects.consume(code);
-          return first;
+          return opening;
         };
 
-        // Tight delimiters and the adjacent characters distinguish formulas from prices
-        // and shell variables.
-        function first(code: Code) {
-          if (space(code) || code === dollar) return nok(code);
+        function opening(code: Code): State | undefined {
+          if (code === dollar) {
+            opener.type = "chatDisplayMath";
+            effects.consume(code);
+            return first;
+          }
+          return first(code);
+        }
+
+        // Parenthesized price tiers close immediately after their dollar signs.
+        function first(code: Code): State | undefined {
+          if (code === dollar) return nok(code);
+          if (opener.type === "chatDisplayMath") {
+            if (code === 32) {
+              effects.consume(code);
+              return first;
+            }
+            if (code === closeParen || code === closeBracket || code === closeBrace)
+              return nok(code);
+          } else if (space(code)) return nok(code);
           return body(code);
         }
 
         function body(code: Code): State | undefined {
           if (code === null || code < 0) return nok(code);
           if (code === dollar) {
-            if (space(previous)) return nok(code);
+            if (opener.type === "chatInlineMath" && space(previous)) return nok(code);
             effects.consume(code);
-            return after;
+            return opener.type === "chatDisplayMath" ? closeDisplay : after;
           }
           previous = code;
           effects.consume(code);
@@ -78,9 +97,15 @@ const tokenizer: Extension = {
           return body;
         }
 
+        function closeDisplay(code: Code) {
+          if (code !== dollar) return nok(code);
+          effects.consume(code);
+          return after;
+        }
+
         function after(code: Code) {
           if (code === dollar || wordCharacter(code)) return nok(code);
-          effects.exit("chatInlineMath");
+          effects.exit(opener.type);
           return ok(code);
         }
       },
@@ -172,7 +197,7 @@ const fromMarkdown: MarkdownExtension = {
 
 function writeMath(this: CompileContext, token: Token) {
   const source = this.sliceSerialize(token).trimEnd();
-  const delimiterLength = source.startsWith("$") ? 1 : 2;
+  const delimiterLength = source.startsWith("$") && token.type === "chatInlineMath" ? 1 : 2;
   const value = source.slice(delimiterLength, -delimiterLength);
   this.enter(
     {
@@ -199,10 +224,7 @@ const remarkChatMath: Plugin = function () {
   data.fromMarkdownExtensions.push(fromMarkdown);
 };
 
-export const chatMathSyntax: PluggableList = [
-  [remarkMath, { singleDollarTextMath: false }],
-  remarkChatMath,
-];
+export const chatMathSyntax: PluggableList = [remarkMath, remarkChatMath];
 
 // remark-math handles double-dollar fences, including ones in lists and quotes.
 // A fence ending at EOF can be incomplete, which should stay visible as source.
@@ -212,10 +234,7 @@ export function rehypeDisplayMath() {
     function walk(node: HastNode) {
       const code = node.tagName === "pre" ? node.children?.[0] : node;
       const classes = code?.properties?.className;
-      if (
-        Array.isArray(classes) &&
-        (classes.includes("math-display") || classes.includes("math-inline"))
-      ) {
+      if (Array.isArray(classes) && classes.includes("math-display")) {
         const start = node.position?.start?.offset;
         const end = node.position?.end?.offset;
         let raw = start === undefined || end === undefined ? "" : source.slice(start, end);
