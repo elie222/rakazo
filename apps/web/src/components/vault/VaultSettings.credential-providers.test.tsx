@@ -299,6 +299,18 @@ describe("VaultSettings with a credential provider", () => {
     expect(find("vault-item-detail")).not.toBeNull();
   });
 
+  it("opens no login with Show when the providers can't be read, and offers to try again", async () => {
+    credentialProviders.status.mockRejectedValue(new Error("offline"));
+    await render();
+    await click(rowNamed("bank"));
+    expect(find("vault-item-show")).toBeNull();
+    expect(find("vault-provider-pending")?.textContent).toContain("Could not load credentials.");
+    credentialProviders.status.mockImplementation(async () => status());
+    await click(button("Try again"));
+    await settle();
+    expect(find("vault-provider-login")).not.toBeNull();
+  });
+
   it("keeps a typed login on its usual page", async () => {
     await render();
     await click(rowNamed("github"));

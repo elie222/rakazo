@@ -34,6 +34,10 @@ const bots = vi.hoisted(() => ({
 }));
 const spaces = vi.hoisted(() => ({ list: vi.fn() }));
 const spaceSettings = vi.hoisted(() => ({ overrides: vi.fn() }));
+// A deployment that names no credential provider.
+const credentialProviders = vi.hoisted(() => ({
+  status: vi.fn(async () => ({ available: false, origins: [], connections: [] })),
+}));
 
 // The dialog itself is tested on its own; here it is a pair of buttons that settle it.
 vi.mock("../account/ConfirmIdentityDialog", async () => {
@@ -64,9 +68,9 @@ vi.mock("../account/ConfirmIdentityDialog", async () => {
 });
 
 vi.mock("../../lib/query/rpc", () => ({
-  rpc: { vault, bots, spaces, spaceSettings },
-  rpcForSpace: () => ({ vault, bots, spaces, spaceSettings }),
-  createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings }),
+  rpc: { vault, bots, spaces, spaceSettings, credentialProviders },
+  rpcForSpace: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
+  createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
   selectedSpaceId: () => null,
 }));
 vi.mock("@lingui/react/macro", () => {

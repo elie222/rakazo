@@ -531,3 +531,37 @@ it("says when provider logins can't be read, opens no login, and reads them agai
   await render();
   expect(dialog("Provider login bank")).not.toBeNull();
 });
+
+it("opens no login while the providers can't be read, and reads them again", async () => {
+  let fail = true;
+  const answer = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, ...rest: unknown[]) => {
+    if (proc === "credentialProviders/status" && fail) throw new Error("offline");
+    return answer(proc, ...rest);
+  });
+  await render();
+  await act(async () => row("Bank").click());
+  expect(container.querySelector("dialog")).toBeNull();
+  expect(state.alert.mock.lastCall![0]).toBe("Something went wrong. Try again.");
+  fail = false;
+  const retry = (state.alert.mock.lastCall![2] as { text: string; onPress?: () => void }[]).find(
+    (entry) => entry.text === "Retry",
+  )!;
+  await act(async () => retry.onPress!());
+  await render();
+  await act(async () => row("Bank").click());
+  await render();
+  expect(dialog("Provider login bank")).not.toBeNull();
+});
+
+it("opens logins as usual on a server without credential providers", async () => {
+  const answer = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, ...rest: unknown[]) => {
+    if (proc === "credentialProviders/status")
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    return answer(proc, ...rest);
+  });
+  await render();
+  await act(async () => row("Bank").click());
+  expect(dialog("Detail bank")).not.toBeNull();
+});

@@ -44,14 +44,18 @@ export function useCredentialProviderVault({
 }) {
   const { t } = useLingui();
   const scope = target.scope;
-  // A server without these procedures shows nothing of them; provider logins are read only
-  // where providers are available.
+  // A server without these procedures answers 404 and shows nothing of them; provider logins are
+  // read only where providers are available.
   const statusRead = useScreenQuery(accountRpcQuery("credentialProviders/status"));
-  // Undefined while it is read; null where the deployment names no provider for this person.
-  const status: CredentialProvidersStatus | null | undefined = statusRead.isPending
-    ? undefined
-    : statusRead.data?.available
-      ? statusRead.data
+  const statusFailed =
+    !statusRead.data &&
+    statusRead.isError &&
+    (statusRead.error as { status?: number }).status !== 404;
+  // Undefined until it is known; null where the deployment names no provider for this person.
+  const status: CredentialProvidersStatus | null | undefined = statusRead.data?.available
+    ? statusRead.data
+    : statusRead.isPending || statusFailed
+      ? undefined
       : null;
   const loginsRead = useScreenQuery(
     targetRpcQuery(target, "credentialProviders/logins", { scope }),
@@ -108,14 +112,15 @@ export function useCredentialProviderVault({
      */
     open(item: BotSecretMetadata): boolean {
       if (item.auth?.type !== "login" || status === null) return false;
-      if (status === undefined || logins === "loading") return true;
-      if (logins === "failed") {
+      const failed = statusFailed ? statusRead : logins === "failed" ? loginsRead : undefined;
+      if (failed) {
         Alert.alert(t`Something went wrong. Try again.`, undefined, [
           { text: t`Cancel`, style: "cancel" },
-          { text: t`Retry`, onPress: () => void loginsRead.refetch() },
+          { text: t`Retry`, onPress: () => void failed.refetch() },
         ]);
         return true;
       }
+      if (status === undefined || logins === "loading") return true;
       if (!logins.some((login) => login.name === item.name)) return false;
       setOpened(item.name);
       return true;

@@ -125,15 +125,17 @@ export function useProviderLoginPages({
   // Where providers are available, a login must not offer Show or Edit until it is known not
   // to be a provider login.
   const available = status.data?.available === true;
-  if (status.isPending || (available && (logins.isPending || logins.isError)))
+  if (!status.data || (available && (logins.isPending || logins.isError))) {
+    const failed = status.data ? logins : status;
     return (
       <ProviderLoginPending
         title={opened.title}
-        failed={logins.isError}
+        failed={failed.isError}
         onClose={onClose}
-        onRetry={() => void logins.refetch()}
+        onRetry={() => void failed.refetch()}
       />
     );
+  }
   const login = available ? logins.data?.find((entry) => entry.name === opened.name) : undefined;
   return login ? (
     <ProviderLoginPage
