@@ -77,6 +77,12 @@ export function mountRpcRoute(
   });
 }
 
+/** Sends the browser's cookies and no bearer token, so another page may have started it. */
+export function cookieAuthenticated(request: Request): boolean {
+  if (!request.headers.has("cookie")) return false;
+  return !request.headers.get("authorization")?.startsWith("Bearer ");
+}
+
 /**
  * SameSite=Lax still sends cookies on a form post from a sibling subdomain, and the RPC
  * handler reads form bodies as full input, so a cookie request must come from a trusted page.
@@ -85,8 +91,24 @@ export function crossSiteCookieRequest(
   request: Request,
   env: Parameters<typeof isTrustedOrigin>[1],
 ): boolean {
-  if (!request.headers.has("cookie")) return false;
-  if (request.headers.get("authorization")?.startsWith("Bearer ")) return false;
+  if (!cookieAuthenticated(request)) return false;
   const origin = request.headers.get("origin");
   return origin !== null && !isTrustedOrigin(origin, env);
+}
+
+/**
+ * `crossSiteCookieRequest`, and also a GET that a navigation or an embedded element started on
+ * another site. A browser sends no Origin on those, so the Fetch Metadata header says where the
+ * request began: `cross-site` is refused, and `same-site` (a sibling subdomain) unless a trusted
+ * page's Origin comes with it. A request that carries neither header is judged by its Origin.
+ */
+export function crossSiteCookieGet(
+  request: Request,
+  env: Parameters<typeof isTrustedOrigin>[1],
+): boolean {
+  if (crossSiteCookieRequest(request, env)) return true;
+  if (!cookieAuthenticated(request)) return false;
+  const site = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (site === "cross-site") return true;
+  return site === "same-site" && request.headers.get("origin") === null;
 }
