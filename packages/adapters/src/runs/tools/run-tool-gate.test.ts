@@ -6,6 +6,11 @@ import type { ToolRequest } from "./run-tool-request.js";
 
 const plans = vi.hoisted(() => [] as string[]);
 const reviewOnly = vi.hoisted(() => [] as (boolean | undefined)[]);
+const recordEffectMock = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error("asks the user");
+  }),
+);
 vi.mock("@rakazo/core", async (importOriginal) => {
   const core = await importOriginal<typeof Core>();
   return {
@@ -25,9 +30,15 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
 // Recording the effect a person answers is where an ask begins; the test stops there.
 vi.mock("../lifecycle/run-effects.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  recordEffect: vi.fn(async () => {
-    throw new Error("asks the user");
-  }),
+  recordEffect: recordEffectMock,
+}));
+vi.mock("../lifecycle/run-lifecycle.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  renewRunLease: vi.fn(async () => true),
+}));
+vi.mock("../assembly/run-context.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  persistTurnCheckpoint: vi.fn(async () => {}),
 }));
 
 const loginUse = {
@@ -285,6 +296,84 @@ describe("gateToolCall: bot management held for the owner", () => {
       result: { error: expect.stringContaining("is blocked in this space") },
     });
     expect(plans).toEqual(["deny"]);
+  });
+
+  it("hides Always allow on an owner-only archive_bot card in Auto", async () => {
+    const executionId = JSON.stringify(["pi-tool", "main", "call-archive"]);
+    const pausedBlocks: unknown[][] = [];
+    recordEffectMock.mockResolvedValueOnce({
+      duplicate: false,
+      effect: { id: "effect-archive-1", status: "intended" },
+    } as never);
+    const request: ToolRequest = {
+      name: "archive_bot",
+      args: { bot_id: "bot-2" },
+      executionId,
+      connectorCall: {
+        tool: "archive_bot",
+        args: { bot_id: "bot-2" },
+        executionId,
+        route: undefined,
+      },
+      effectRequest: { bot_id: "bot-2" },
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: "archive_bot",
+      fleetSummary: undefined,
+      heldForApproval: true,
+      settingsChange: false,
+      ignoresAllowRules: true,
+      requiresOwnerApproval: true,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: {
+        prisma: { externalEffect: { findMany: vi.fn(async () => []) } },
+        autoReview: {},
+        events: {
+          pauseRunForInput: vi.fn(async (input: { blocks: unknown[] }) => {
+            pausedBlocks.push(input.blocks);
+            return null;
+          }),
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "bot_message" },
+      runId: "run-1",
+      attempt: { id: "attempt-1" },
+      workerId: "worker-1",
+      fence: 1,
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      replyMode: "silent",
+      secrets: [],
+      computer: { checkpoint: { flush: vi.fn(async () => {}) } },
+      settleRunningHelpers: vi.fn(async () => {}),
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: false },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: {
+        tainted: true,
+        approval: { request: undefined },
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        loadApprovalRules: async () => [],
+        loadAutoReviewPreference: async () => ({ enabled: true, skipApprovals: false }),
+      },
+    };
+    await expect(gateToolCall(ctx as never, request, undefined)).rejects.toThrow(
+      "Could not pause this run for approval",
+    );
+    expect(pausedBlocks).toHaveLength(1);
+    const card = pausedBlocks[0]?.[0] as {
+      actions?: Array<{ id?: string; label?: string }>;
+    };
+    expect(card.actions?.some((action) => action.id === "always")).toBe(false);
+    expect(card.actions?.some((action) => action.id === "allow")).toBe(true);
   });
 });
 
