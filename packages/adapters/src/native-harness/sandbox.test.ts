@@ -16,7 +16,7 @@ it("preserves the generic provider when initialization is disabled or the comput
     expect(
       await createInitializedRunSandbox(kind, {
         prisma: {} as PrismaClient,
-        secrets: { load: vi.fn(), onChange: vi.fn(() => () => {}) },
+        secrets: { load: vi.fn(), put: vi.fn(), onChange: vi.fn(() => () => {}) },
         initialization: { url: "https://app.example.test", signingKey: "fake-signing-key" },
       }),
     ).toBe(provider);
@@ -61,7 +61,7 @@ it("prepares the selected provider before installing an owner-scoped grant witho
       findFirst: vi.fn(async () => ({ id: "external-fixture", createdAt: credentialCreatedAt })),
     },
   } as unknown as PrismaClient;
-  const secrets = { load: vi.fn(), onChange: vi.fn(() => () => {}) };
+  const secrets = { load: vi.fn(), put: vi.fn(), onChange: vi.fn(() => () => {}) };
   const sandbox = await createInitializedRunSandbox("docker", {
     prisma,
     secrets,
