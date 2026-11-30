@@ -107,6 +107,27 @@ describe("buildApprovalAskBlock", () => {
     expect(line?.length).toBeLessThanOrEqual(120);
   });
 
+  it("keeps two long skill names apart", () => {
+    const name = (region: string) => `Customer onboarding checklist for ${region}`;
+    const block = buildApprovalAskBlock(
+      "effect",
+      "skill_manage",
+      {
+        operations: [
+          { action: "patch", name: name("EMEA"), old_string: "a", new_string: "b" },
+          { action: "patch", name: name("APAC"), old_string: "a", new_string: "b" },
+        ],
+      },
+      [],
+    );
+
+    const detail = block.kind === "ask" ? (block.detail ?? "") : "";
+    const [first, second] = detail.split("\n");
+    expect(first).not.toBe(second);
+    expect(first).toContain("EMEA");
+    expect(second).toContain("APAC");
+  });
+
   it("keeps a stored name on one action line", () => {
     const block = buildApprovalAskBlock(
       "effect",

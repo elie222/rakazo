@@ -30,7 +30,7 @@ export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
  * review reason inside the detail the card shows. Each part is cut on its own: a long name cannot
  * push the file a call edits, or its replace-all or category scope, off the card.
  */
-const SKILL_NAME_REF_LIMIT = 32;
+const SKILL_NAME_REF_LIMIT = 40;
 const SKILL_FILE_REF_LIMIT = 36;
 const SKILL_CATEGORY_REF_LIMIT = 24;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
@@ -362,7 +362,8 @@ function formatApprovalDetail(
       if (!operation || typeof operation !== "object") continue;
       const op = operation as Record<string, unknown>;
       const action = typeof op.action === "string" ? op.action : "unknown";
-      const name = truncate(
+      // Both ends stay, so two long names that differ late still read as different skills.
+      const name = shortRef(
         redactSecrets(typeof op.name === "string" ? op.name : "unnamed skill", secrets),
         SKILL_NAME_REF_LIMIT,
       );
