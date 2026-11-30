@@ -488,6 +488,26 @@ describe("LocalStackController", () => {
     return stack;
   }
 
+  it("reclaims a running Docker stack at a verified saved alias", async () => {
+    const onReuseConfirmed = vi.fn();
+    const stack = controller({ verifyAlias: async () => true, onReuseConfirmed });
+
+    expect(await stack.servesAddress("http://localhost:5173")).toBe(true);
+    expect(stack.managedStackRunning()).toBe(true);
+    expect(onReuseConfirmed).toHaveBeenCalledOnce();
+  });
+
+  it("discards an alias verification from before a stop", async () => {
+    const proof = deferred<boolean>();
+    const stack = controller({ verifyAlias: () => proof.promise });
+    const verification = stack.servesAddress("http://localhost:5173");
+
+    await stack.stop();
+    proof.resolve(true);
+    expect(await verification).toBe(false);
+    expect(stack.managedStackRunning()).toBe(false);
+  });
+
   it("passes the native connection only to Compose and reconciles a changed bridge", async () => {
     const hostComputer = { url: "http://host.docker.internal:45175", token: "ab".repeat(32) };
     const stack = controller({ hostComputer });
