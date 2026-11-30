@@ -523,7 +523,7 @@ test "a login request asks for each field and can be used without saving it"
   expect disabled "option-m2#0-submit"
   type "field-m2#0-login-0" "ada"
   type "field-m2#0-login-1" "lovelace"
-  type "field-m2#0-remember" "false"
+  tap "field-m2#0-remember"
   answer fetch "https://rakazo.test/rpc/threads/answer" with 200 {"json": {"ok": true}}
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 4, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Sign me in"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Sign in to the shop", "input": "secret", "status": "answered", "credential": {"name": "shop", "origin": "https://www.shop.example", "auth": {"type": "login"}}, "answer": "", "remembered": false}]}]}}
   tap "option-m2#0-submit"

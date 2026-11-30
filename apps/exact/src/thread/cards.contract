@@ -2,6 +2,7 @@
 use Row from "./shapes.contract"
 use TextField, FieldLabel from "../ui/fields.contract"
 use SmallButton from "../ui/buttons.contract"
+use Switch from "../ui/switch.contract"
 
 // A question with its choices, or a tool's form, whose words are its server's and never read as
 // Markdown. Lettered choices stay in place once answered, the chosen one marked; an approval's
@@ -11,6 +12,8 @@ component AskCard
   props
     row: Row
     busy: bool
+    // Whether this host's own switch is drawn (iOS's), not the app's.
+    nativeSwitch: bool
     answer: action
   state typed = row.fields.map(f => f.value)
   // A card drawn before its question opened starts its fields when they arrive. A form holds at most
@@ -62,8 +65,8 @@ component AskCard
               if f.kind == "toggle"
                 row align-items="center" gap=10 justify-content="space-between"
                   text f.label font="-exact-subheadline" color="card-foreground"
-                  input type="checkbox" switch checked=(shown.at(i) == some("true")) change=flip(i) disabled=busy
-                    aria-label=f.label testId=`field-${row.id}-${f.key}`
+                  Switch(checked=(shown.at(i) == some("true")), label=f.label, enabled=(not busy),
+                    native=nativeSwitch, toggle=flip(i), testId=`field-${row.id}-${f.key}`)
               else if f.kind == "choice"
                 column
                   FieldLabel(label=f.label)
