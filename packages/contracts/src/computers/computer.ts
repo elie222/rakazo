@@ -85,7 +85,8 @@ export const ComputerProviderDescriptorSchema = z.object({
   id: z.string(),
   displayName: z.string(),
   fields: z.array(ComputerProviderFieldSchema),
-  capabilities: z.object({ perAccount: z.boolean() }),
+  /** `signIn`: an account connects it by signing in to the provider instead of entering keys. */
+  capabilities: z.object({ perAccount: z.boolean(), signIn: z.boolean() }),
 });
 export type ComputerProviderDescriptor = z.infer<typeof ComputerProviderDescriptorSchema>;
 export const ComputerProviderSettingsSchema = z.object({
@@ -94,6 +95,8 @@ export const ComputerProviderSettingsSchema = z.object({
   providers: z.array(ComputerProviderDescriptorSchema),
   values: z.record(z.string(), z.string()),
   savedSecrets: z.record(z.string(), z.boolean()),
+  /** How the saved connection was made by signing in; `expired` once the provider ended it. */
+  signedIn: z.enum(["active", "expired"]).nullable(),
 });
 export type ComputerProviderSettings = z.infer<typeof ComputerProviderSettingsSchema>;
 export const ComputerProviderUpdateSchema = z.object({
@@ -101,6 +104,12 @@ export const ComputerProviderUpdateSchema = z.object({
   values: z.record(z.string().max(64), z.string().trim().max(4096)).default({}),
 });
 export type ComputerProviderUpdate = z.infer<typeof ComputerProviderUpdateSchema>;
+/** The web page a computer provider sends a sign-in back to: its registered redirect URI. */
+export const COMPUTER_SIGN_IN_CALLBACK_PATH = "/computers/sign-in/callback";
+export const ComputerSignInCompleteSchema = z.object({
+  state: z.string().min(1).max(1024),
+  code: z.string().min(1).max(4096),
+});
 
 /**
  * The Space's cloud computers whose size can be chosen. `available` is what the plan allows;

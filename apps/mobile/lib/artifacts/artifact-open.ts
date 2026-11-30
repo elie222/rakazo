@@ -38,6 +38,7 @@ type ArtifactScope = {
   selectionId: string | null;
   namespace: string;
   userId: string;
+  downloads: Map<string, Promise<File>>;
 };
 let identity: { key: string; scope: Promise<ArtifactScope> } | undefined;
 
@@ -72,12 +73,13 @@ function artifactScope(): Promise<ArtifactScope> {
     const me = await rpc("me", {}, { requestContext: context });
     if (generation !== currentSessionGeneration()) throw new Error("Artifact session changed");
     if (!me.userId) throw new Error("Missing artifact owner");
-    const result = {
+    const result: ArtifactScope = {
       context,
       generation,
       selectionId,
       userId: me.userId,
       namespace: await artifactCacheSession(token),
+      downloads: new Map(),
     };
     assertCurrent(result);
     return result;
@@ -108,6 +110,12 @@ async function cacheMobileArtifact(
   const scope = cachedScope ?? (await artifactScope());
   assertCurrent(scope);
   const key = requestKey(target, artifactId, mimeType);
+  const pending = scope.downloads.get(key);
+  if (pending) {
+    const file = await pending;
+    assertCurrent(scope);
+    return file;
+  }
   const root = new Directory(
     Paths.cache,
     "artifact-previews",
@@ -129,19 +137,29 @@ async function cacheMobileArtifact(
       // A corrupt sidecar is a cache miss.
     }
   }
-  const artifact = await rpc(
-    "artifacts/get",
-    { ...target, artifactId },
-    { timeoutMs: ARTIFACT_DOWNLOAD_TIMEOUT_MS, requestContext: scope.context },
-  );
-  assertCurrent(scope);
-  // Invalidate first so an interrupted overwrite cannot leave valid metadata for wrong bytes.
-  if (metadata.exists) metadata.delete();
-  file.create({ overwrite: true });
-  file.writeSync(artifact.contentBase64, { encoding: "base64" });
-  metadata.create({ overwrite: true });
-  metadata.writeSync(JSON.stringify({ key }));
-  return file;
+  const download = (async () => {
+    const artifact = await rpc(
+      "artifacts/get",
+      { ...target, artifactId },
+      { timeoutMs: ARTIFACT_DOWNLOAD_TIMEOUT_MS, requestContext: scope.context },
+    );
+    assertCurrent(scope);
+    // Invalidate first so an interrupted overwrite cannot leave valid metadata for wrong bytes.
+    if (metadata.exists) metadata.delete();
+    file.create({ overwrite: true });
+    file.writeSync(artifact.contentBase64, { encoding: "base64" });
+    metadata.create({ overwrite: true });
+    metadata.writeSync(JSON.stringify({ key }));
+    return file;
+  })();
+  scope.downloads.set(key, download);
+  try {
+    const downloaded = await download;
+    assertCurrent(scope);
+    return downloaded;
+  } finally {
+    scope.downloads.delete(key);
+  }
 }
 
 /** An artifact's text, read through the same authenticated, session-scoped cache. */
@@ -154,7 +172,7 @@ export async function textMobileArtifact(
 }
 
 /** Local playback URI using the same authenticated, session-scoped artifact cache. */
-export async function audioArtifactUri(
+export async function playableArtifactUri(
   target: MobileArtifactTarget,
   artifactId: string,
   mimeType: string,

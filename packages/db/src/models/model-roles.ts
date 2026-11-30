@@ -13,6 +13,7 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
@@ -159,14 +160,41 @@ export async function writeLockedModelRole(
   patch: Partial<ModelRoleSettings>,
 ): Promise<ModelRoleSettings> {
   await lockSpaceSettings(tx, target);
-  const resolved = await modelRoleTarget(tx, target, target.scope);
+  const resolved = await modelRoleTarget(
+    tx,
+    { userId: target.userId, spaceId: target.spaceId },
+    target.scope,
+  );
+  // The account's list is shared by every Space, so its saves also queue on the user.
+  // At ReadCommitted, the rewrite after these locks observes the previous writer's list.
   if (resolved.scope === "account") {
     const users = await tx.$queryRaw<Array<{ locked: number }>>`
       SELECT 1 AS locked FROM "user" WHERE "id" = ${target.userId} FOR UPDATE
     `;
     if (users.length !== 1) throw new Error("Model settings owner not found");
   }
-  return writeModelRole(tx, resolved, role, patch);
+  const saved = await writeModelRole(tx, resolved, role, patch);
+  // A main model chosen for the list this Space runs replaces its organization model.
+  if (
+    role === "main" &&
+    patch.primary !== undefined &&
+    (target.scope === undefined || (await settingsTarget(tx, target, "models")) === resolved.scope)
+  )
+    await runAsSystemInTransaction(tx, "replace a Space's organization model", () =>
+      tx.spaceMember.updateMany({
+        where: {
+          spaceId: target.spaceId,
+          userId: target.userId,
+          organizationModelConnectionId: { not: null },
+        },
+        data: {
+          organizationModelConnectionId: null,
+          organizationModelProvider: null,
+          organizationModelId: null,
+        },
+      }),
+    );
+  return saved;
 }
 
 /**

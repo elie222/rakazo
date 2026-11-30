@@ -307,3 +307,38 @@ function ranges(entries: readonly (readonly [string, number])[]) {
 function inRanges(value: Ipv4, list: ReturnType<typeof ranges>): boolean {
   return list.some(({ network, mask }) => (value & mask) >>> 0 === network);
 }
+
+const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
+
+/**
+ * Accepts what a person would actually type ("localhost:5173", "rakazo.example.com")
+ * and returns a canonical http(s) origin, or null when the input can never
+ * securely address a Rakazo server.
+ */
+export function normalizeServerUrl(input: string): string | null {
+  const trimmed = input.trim();
+  if (trimmed === "") return null;
+
+  let url: URL;
+  try {
+    if (SCHEME.test(trimmed)) {
+      url = new URL(trimmed);
+    } else {
+      const candidate = new URL(`http://${trimmed}`);
+      url = isPrivateNetworkHost(candidate.hostname) ? candidate : new URL(`https://${trimmed}`);
+    }
+  } catch {
+    return null;
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.hostname === "") return null;
+  // Embedded credentials would be written to disk in cleartext.
+  if (url.username !== "" || url.password !== "") return null;
+  // Public login cookies and API traffic must never cross a cleartext connection.
+  if (url.protocol === "http:" && !isPrivateNetworkHost(url.hostname)) return null;
+
+  // Rakazo serves its renderer, RPC, and auth routes from one origin. Keeping a
+  // user-supplied path would make the setup probe and the loaded app disagree.
+  return url.origin;
+}

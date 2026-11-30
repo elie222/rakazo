@@ -1,0 +1,27 @@
+// What the settings sections read.
+
+shape Account
+  name: string
+  email: string
+
+shape Member
+  id: string
+  name: string
+  email: string
+  initial: string
+  owner: bool
+
+shape SpaceSettings
+  name: string
+  canRename: bool
+  members: Member[]
+
+shape Server
+  address: string
+  version: string
+
+// One settings section, as the list of sections names it.
+shape Pane
+  id: string
+  title: string
+  symbol: string

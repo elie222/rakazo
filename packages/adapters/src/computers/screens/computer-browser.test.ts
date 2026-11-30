@@ -172,6 +172,49 @@ describe("computer browser provider", () => {
     ).toMatchObject({ ok: true, completed: 1, tree, loading: true });
   });
 
+  it("samples browser health once per time bucket and keeps it out of the tool result", async () => {
+    const info = vi.fn();
+    vi.spyOn(Logging, "getLogger").mockReturnValue({ info } as never);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    const computer: ComputerRef = {
+      id: "health-computer",
+      botId: "health-bot",
+      kind: "boat",
+      providerRef: "health-vm",
+    };
+    const provider = new ComputerBrowserProvider({
+      pages,
+      liveDriver: async () => ({
+        ok: true,
+        url: "https://example.test/",
+        title: "Private title",
+        tree: "",
+        elements: [],
+        browserHealth: { tabCount: 12, memoryAvailableBytes: 512, memoryTotalBytes: 4096 },
+      }),
+    });
+    const result = await provider.snapshot(computer, {}, baseContext);
+    expect(result).not.toHaveProperty("browserHealth");
+    await provider.snapshot(computer, {}, baseContext);
+    clock.mockReturnValue(60_000);
+    await provider.snapshot(computer, {}, baseContext);
+    expect(info.mock.calls).toEqual(
+      Array.from({ length: 2 }, () => [
+        "computer.page_browser_health",
+        {
+          "sandbox.id": "health-computer",
+          "sandbox.provider_ref": "health-vm",
+          provider: "boat",
+          "browser.command": "snapshot",
+          "browser.tabs": 12,
+          "computer.memory.available_bytes": 512,
+          "computer.memory.total_bytes": 4096,
+        },
+      ]),
+    );
+    vi.restoreAllMocks();
+  });
+
   it("logs why a live page browser call failed, without the page's words", async () => {
     const info = vi.fn();
     vi.spyOn(Logging, "getLogger").mockReturnValue({ info } as never);
@@ -182,7 +225,11 @@ describe("computer browser provider", () => {
       liveDriver: vi
         .fn()
         .mockRejectedValueOnce(new Error("Page browser timed out; the page may be busy."))
-        .mockResolvedValueOnce({ ok: false, error: 'Element "Pay Alice" not found' }),
+        .mockResolvedValueOnce({
+          ok: false,
+          error: 'Element "Pay Alice" not found',
+          browserHealth: { tabCount: 4, memoryAvailableBytes: 256, memoryTotalBytes: 4096 },
+        }),
     });
     await provider.snapshot(computer, {}, context);
     await provider.act(computer, { actions: [{ kind: "click", ref: "e1" }] }, context);
@@ -193,7 +240,12 @@ describe("computer browser provider", () => {
         "browser.command": "snapshot",
         "browser.failure": "timeout",
       }),
-      expect.objectContaining({ "browser.command": "act", "browser.failure": "refused" }),
+      expect.objectContaining({
+        "browser.command": "act",
+        "browser.failure": "refused",
+        "browser.tabs": 4,
+        "computer.memory.available_bytes": 256,
+      }),
     ]);
     expect(JSON.stringify(logged)).not.toContain("Alice");
     vi.restoreAllMocks();

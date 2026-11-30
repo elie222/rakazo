@@ -83,6 +83,7 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
         <McpApprovalCard
           botId="bot"
           threadId="thread"
+          messageId="message"
           block={{
             kind: "mcp_approval",
             name: "Example",
@@ -97,6 +98,9 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
     );
     await act(async () => host.querySelector("button")?.click());
     await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(calls.oauthBegin).toHaveBeenCalledWith(
+      expect.objectContaining({ card: { botId: "bot", threadId: "thread", messageId: "message" } }),
+    );
     expect(calls.approve).not.toHaveBeenCalled();
     await act(async () =>
       channels[0]?.onmessage?.({
@@ -107,6 +111,7 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
       botId: "bot",
       serverId: "server",
       threadId: "thread",
+      messageId: "message",
     });
     expect(vi.getTimerCount()).toBe(0);
   } finally {

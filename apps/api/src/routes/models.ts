@@ -36,6 +36,7 @@ import {
 import { ClientError, clampCatalogThinkingLevel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  accountPreferencesChangesScope,
   appliedModelRole,
   defaultModelCredentialCandidates,
   deleteUnreferencedCredentialSecret,
@@ -230,6 +231,12 @@ export function modelsRoutes(ctx: RouterContext) {
               },
             )
           : await updateModelRole(deps.prisma, target, role, patch);
+        // The save may have replaced this Space's organization model.
+        if (role === "main" && primary !== undefined)
+          await deps.events?.publishSpaceChange?.(
+            accountPreferencesChangesScope(context.actor.userId),
+            "preferences",
+          );
         return withImageInput(context.actor, role, { ...settings, ...deployment }, reads);
       }),
       media: authed.models.media.handler(async ({ context, input }) => {

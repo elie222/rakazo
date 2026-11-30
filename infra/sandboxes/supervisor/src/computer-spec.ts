@@ -608,11 +608,12 @@ export function computerPortBindings(publishControlPort = false) {
   return { ExposedPorts, PortBindings };
 }
 
-export function computerHomeStorage(
+export async function computerHomeStorage(
   serviceHomePath: string,
   dataDir: string,
   info: Docker.ContainerInspectInfo | undefined,
-): { homePath: string; homeVolume?: { name: string; subpath: string } } {
+  apiVersion: () => Promise<string>,
+): Promise<{ homePath: string; homeVolume?: { name: string; subpath: string } }> {
   const relative = path.relative(dataDir, serviceHomePath);
   if (
     !relative ||
@@ -625,16 +626,23 @@ export function computerHomeStorage(
   const mount = info?.Mounts.find((entry) => entry.Destination === dataDir);
   if (mount?.Type === "volume") {
     if (!mount.Name) throw new Error("computer data volume has no name");
-    return { homePath: serviceHomePath, homeVolume: { name: mount.Name, subpath: relative } };
+    if (supportsVolumeSubpaths(await apiVersion())) {
+      return { homePath: serviceHomePath, homeVolume: { name: mount.Name, subpath: relative } };
+    }
+    // An older API (Docker Engine before 26, Podman's compatible API) could ignore
+    // the subpath and expose the whole volume, so bind the bot's own directory in it.
+    if (!mount.Source) {
+      throw new Error("Docker Engine 26+ (API 1.45+) is required for bot home volume subpaths");
+    }
   }
   return { homePath: mount?.Source ? path.join(mount.Source, relative) : serviceHomePath };
 }
 
-export function assertVolumeSubpathSupport(apiVersion: string) {
+function supportsVolumeSubpaths(apiVersion: string) {
   const match = /^(\d+)\.(\d+)$/.exec(apiVersion);
-  if (!match || Number(match[1]) < 1 || (Number(match[1]) === 1 && Number(match[2]) < 45)) {
-    throw new Error("Docker Engine 26+ (API 1.45+) is required for bot home volume subpaths");
-  }
+  return Boolean(
+    match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= 45)),
+  );
 }
 
 export function homeVolumeMatches(

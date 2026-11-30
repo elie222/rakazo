@@ -8,6 +8,7 @@ import {
   defaultRoutineEndDay,
   draftFromRoutine,
   emptyRoutineDraft,
+  errorCode,
   formatRoutineEnd,
   isOneShotRoutineCrons,
   routineCanEnd,
@@ -30,6 +31,7 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../components/settings/settings-group";
+import { WebhookKeyButton } from "../components/thread/routine-event-row";
 import { GrowingTextInput } from "../components/ui/growing-text-input";
 import { MenuPickerMenu } from "../components/ui/menu-picker";
 import { errorText } from "../lib/api/user-error";
@@ -42,11 +44,11 @@ import { useSave } from "../lib/query/query";
 import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
+  draftWebTriggers,
   routineDraftChanged,
   routineDraftEventTriggered,
   routineSaveRequest,
   routineScheduleLocked,
-  routineWithDraftTriggers,
 } from "../lib/routines/routine-draft";
 import {
   removeBotRoutine,
@@ -181,6 +183,9 @@ function RoutineView({
     onFailed: (cause) => Alert.alert(t`Could not run routine`, errorText(cause, t`Try again.`)),
   });
   const triggers = routineTriggerRows(routine, deviceTimeZone());
+  const webhookLabel = routineWebTriggers(routine).find(
+    (trigger) => trigger.key === "webhookEnabled",
+  )?.label;
   const nextRun =
     !routine.active || !routine.nextRunAt
       ? null
@@ -266,7 +271,20 @@ function RoutineView({
       </View>
       <SettingsGroup label={t`When to run`}>
         {triggers.map((trigger) => (
-          <SettingsRow key={trigger} title={trigger} />
+          <SettingsRow
+            key={trigger}
+            title={trigger}
+            trailing={
+              // The key is the bot creator's, whoever owns the routine, as in the chat row.
+              trigger === webhookLabel ? (
+                <WebhookKeyButton
+                  botId={botId}
+                  title={routine.name}
+                  color={tokens.mutedForeground}
+                />
+              ) : undefined
+            }
+          />
         ))}
         {nextRun ? <SettingsRow key="next" title={t`Next run`} value={nextRun} /> : null}
         {routine.endsAt ? (
@@ -362,12 +380,12 @@ function RoutineEditor({
   const locked = routineScheduleLocked(base);
   // Triggers set up on web stay listed here so the person sees them and can remove them.
   const source = base ?? template;
-  const kept = source ? routineWithDraftTriggers(source, draft) : null;
-  const webTriggers = kept ? routineWebTriggers(kept) : [];
+  const kept = draftWebTriggers(source, draft);
+  const webTriggers = routineWebTriggers(kept);
   const draftCrons = draft.schedules.map(cronFromPreset);
   const repeats =
     !locked &&
-    routineCanEnd(draftCrons, Boolean(kept?.watch), routineDraftEventTriggered(draft, source));
+    routineCanEnd(draftCrons, Boolean(kept.watch), routineDraftEventTriggered(draft, source));
   const zone = draft.timezone ?? deviceTimeZone() ?? "UTC";
 
   // On Android, back leaves the form for the routine instead of leaving the routine.
@@ -403,13 +421,18 @@ function RoutineEditor({
       onCancel();
       return;
     }
+    const addsWebhook = Boolean(draft.webhookEnabled && !base?.webhookEnabled);
     busy.current = true;
     setSaving(true);
     setSaveError(null);
     try {
-      onSaved(await saveBotRoutine(botId, request));
+      onSaved(await saveBotRoutine(botId, request, { addsWebhook }));
     } catch (cause) {
-      setSaveError(errorText(cause, t`Could not save routine`));
+      setSaveError(
+        addsWebhook && errorCode(cause) === "FORBIDDEN"
+          ? t`Only the bot's creator can set its webhook key.`
+          : errorText(cause, t`Could not save routine`),
+      );
     } finally {
       busy.current = false;
       setSaving(false);
@@ -447,6 +470,21 @@ function RoutineEditor({
   const awaitingAddress =
     Boolean(draft.emailSenders) && !base?.emailSenders && !email.address?.address;
   const canSave = dirty && !saving && !awaitingAddress;
+  const addChoices = [
+    // A change trigger checks on its own interval, so it never shares a schedule.
+    ...(kept.watch ? [] : [{ key: "schedule", label: t`On a schedule` }]),
+    ...(email.address && !draft.emailSenders
+      ? [{ key: "email", label: t({ message: "Email", context: "routine trigger" }) }]
+      : []),
+    ...(kept.webhookEnabled ? [] : [{ key: "webhook", label: t`Webhook` }]),
+  ];
+  function addTrigger(key: string) {
+    if (key === "schedule") update({ schedules: [...draft.schedules, defaultCronPreset()] });
+    // A bot that outside events start never gets the owner's computer.
+    // Turned off, not left unset, so the save revokes the approval as web does.
+    if (key === "email") update({ emailSenders: "owner", useComputer: false });
+    if (key === "webhook") update({ webhookEnabled: true, useComputer: false });
+  }
   return (
     <>
       <Stack.Screen
@@ -586,28 +624,23 @@ function RoutineEditor({
               onChange={(endsOn) => update({ endsOn })}
             />
           ) : null}
-          {locked ? null : (
+          {locked || !addChoices.length ? null : (
             <SettingsGroup>
-              {/* A change trigger checks on its own interval, so it never shares a schedule. */}
-              {kept?.watch ? null : (
+              <MenuPickerMenu
+                key="add"
+                label={t`Add trigger`}
+                value=""
+                choices={addChoices}
+                onChange={addTrigger}
+              >
                 <SettingsRow
-                  key="add"
-                  accessibilityRole="button"
+                  title={t`Add trigger`}
                   tinted
-                  title={t`Add schedule`}
-                  onPress={() => update({ schedules: [...draft.schedules, defaultCronPreset()] })}
-                />
-              )}
-              {email.address && !draft.emailSenders ? (
-                <SettingsRow
-                  key="email"
+                  accessible
                   accessibilityRole="button"
-                  tinted
-                  title={t`Add email trigger`}
-                  // An email trigger's bot never gets the owner's computer.
-                  onPress={() => update({ emailSenders: "owner", useComputer: undefined })}
+                  accessibilityLabel={t`Add trigger`}
                 />
-              ) : null}
+              </MenuPickerMenu>
             </SettingsGroup>
           )}
         </View>
@@ -623,7 +656,10 @@ function RoutineEditor({
         />
       ) : null}
       {/* Only the owner, with a computer paired, sees it; a watch's runs never get the computer. */}
-      {base?.useComputer !== undefined && !base.inChat && !kept?.watch && !draft.emailSenders ? (
+      {base?.useComputer !== undefined &&
+      !base.inChat &&
+      !kept.watch &&
+      !routineDraftEventTriggered(draft, source) ? (
         <SettingsGroup>
           <SettingsSwitch
             key="computer"

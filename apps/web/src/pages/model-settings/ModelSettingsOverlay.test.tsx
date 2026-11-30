@@ -46,6 +46,7 @@ vi.mock("../../lib/query/rpc", () => {
     autoReview,
     bots: { list: vi.fn(async () => []), update: vi.fn() },
     me: vi.fn(),
+    spaceSettings: { overrides: vi.fn(async () => []) },
   };
   return {
     selectedSpaceId: () => "space-1",

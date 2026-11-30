@@ -9,6 +9,7 @@ import RoutineDetail from "../../app/routine";
 
 const state = vi.hoisted(() => ({
   useBotRoutines: vi.fn(),
+  saveBotRoutine: vi.fn(),
   removeBotRoutine: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
@@ -23,7 +24,7 @@ const element =
 
 vi.mock("./routine-store", () => ({
   useBotRoutines: state.useBotRoutines,
-  saveBotRoutine: vi.fn(),
+  saveBotRoutine: state.saveBotRoutine,
   removeBotRoutine: state.removeBotRoutine,
   setRoutineActive: vi.fn(),
 }));
@@ -40,8 +41,12 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 vi.mock("./routine", () => ({
   deviceTimeZone: () => "UTC",
-  routineTriggerRows: () => ["Every day at 9:00 AM"],
-  routineWebTriggers: () => [],
+  routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
+    "Every day at 9:00 AM",
+    ...(routine.webhookEnabled ? ["Webhook"] : []),
+  ],
+  routineWebTriggers: (routine: { webhookEnabled?: boolean }) =>
+    routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : [],
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
@@ -52,14 +57,41 @@ vi.mock("../../components/settings/settings-group", () => ({
     title,
     value,
     onPress,
+    trailing,
   }: {
     title: string;
     value?: string;
     onPress?: () => void;
-  }) => createElement("button", { type: "button", onClick: onPress }, title, value),
+    trailing?: ReactNode;
+  }) => [
+    createElement("button", { key: "row", type: "button", onClick: onPress }, title, value),
+    trailing,
+  ],
   SettingsSwitch: () => null,
 }));
-vi.mock("../../components/ui/menu-picker", () => ({ MenuPickerMenu: () => null }));
+vi.mock("../../components/ui/menu-picker", () => ({
+  MenuPickerMenu: ({
+    choices,
+    onChange,
+    children,
+  }: {
+    choices: Array<{ key: string; label: string }>;
+    onChange: (key: string) => void;
+    children?: ReactNode;
+  }) => [
+    children,
+    ...choices.map((choice) =>
+      createElement(
+        "button",
+        { key: choice.key, type: "button", onClick: () => onChange(choice.key) },
+        choice.label,
+      ),
+    ),
+  ],
+}));
+vi.mock("../../components/thread/routine-event-row", () => ({
+  WebhookKeyButton: () => createElement("span", null, "Show webhook key"),
+}));
 vi.mock("../../components/ui/growing-text-input", () => ({ GrowingTextInput: () => null }));
 vi.mock("../../components/routines/routine-end-date", () => ({ RoutineEndDate: () => null }));
 vi.mock("../../components/routines/routine-email-trigger", () => ({
@@ -73,10 +105,23 @@ vi.mock("../../components/routines/routine-schedule-editor", () => ({
   RoutineScheduleEditor: () => null,
 }));
 vi.mock("../../components/native/glass-icon-button", () => ({ GlassIconButton: () => null }));
-vi.mock("../../components/native/native-action-button", () => ({ NativeActionButton: () => null }));
+vi.mock("../../components/native/native-action-button", () => ({
+  NativeActionButton: ({
+    label,
+    disabled,
+    onPress,
+  }: {
+    label: string;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => createElement("button", { type: "button", disabled, onClick: onPress }, label),
+}));
 vi.mock("../../components/routines/routine-run-history", () => ({ RoutineRunHistory: () => null }));
 vi.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) =>
+      options?.headerRight?.() ?? null,
+  },
   useLocalSearchParams: () => state.params,
   useFocusEffect: (effect: () => () => void) =>
     useEffect(() => {
@@ -116,6 +161,7 @@ beforeEach(async () => {
   state.back.mockReset();
   state.alert.mockReset();
   state.removeBotRoutine.mockReset();
+  state.saveBotRoutine.mockReset().mockImplementation(async () => routine);
   state.params = { botId: "bot-1", routineId: "routine-1", origin: "profile" };
   state.useBotRoutines
     .mockReset()
@@ -166,16 +212,61 @@ it("uses the shared routine store with focus-scoped polling enabled", () => {
   expect(state.useBotRoutines).toHaveBeenCalledWith("bot-1");
 });
 
+async function press(label: string) {
+  const button = [...container.querySelectorAll("button")].find(
+    (node) => node.textContent === label,
+  );
+  expect(button).toBeDefined();
+  await act(async () => button?.click());
+}
+
+it("adds a webhook, makes the bot's key on save, then saves the trigger", async () => {
+  await press("Edit routine");
+  await press("Webhook");
+  expect(container.textContent).toContain("Remove Webhook");
+  await press("Save");
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", webhookEnabled: true } },
+    { addsWebhook: true },
+  );
+});
+
+it("turns Use my computer off when a webhook is added, revoking its approval", async () => {
+  const approved = { ...routine, useComputer: true };
+  state.useBotRoutines.mockReturnValue({ routines: [approved] });
+  await act(async () => root.render(createElement(RoutineDetail)));
+  await press("Edit routine");
+  await press("Webhook");
+  await press("Save");
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", webhookEnabled: true, useComputer: false } },
+    { addsWebhook: true },
+  );
+});
+
+it("says only the bot's creator can make its key when the save is refused", async () => {
+  state.saveBotRoutine.mockRejectedValue(
+    Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
+  );
+  await press("Edit routine");
+  await press("Webhook");
+  await press("Save");
+  expect(container.textContent).toContain("Only the bot's creator can set its webhook key.");
+});
+
+it("offers the webhook key on another member's routine, for the bot's creator", async () => {
+  state.useBotRoutines.mockReturnValue({
+    routines: [{ ...routine, webhookEnabled: true, editable: false }],
+  });
+  await act(async () => root.render(createElement(RoutineDetail)));
+  expect(container.textContent).toContain("Show webhook key");
+});
+
 async function startDelete() {
   const held = deferred();
   state.removeBotRoutine.mockReturnValue(held.promise);
-  const press = async (label: string) => {
-    const button = [...container.querySelectorAll("button")].find(
-      (node) => node.textContent === label,
-    );
-    expect(button).toBeDefined();
-    await act(async () => button?.click());
-  };
   await press("Edit routine");
   await press("Delete routine");
   await act(async () =>

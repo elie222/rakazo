@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import type {
   AdapterContext,
   CommandRequest,
@@ -9,7 +10,9 @@ import type {
   SandboxProvider,
   ScreenRequest,
   ScreenSession,
+  StreamedPortableFile,
   TerminalRequest,
+  WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
@@ -17,7 +20,11 @@ import { retry } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { installPageBrowserCommand, privatePageInput } from "../../browser/page-browser-install.js";
-import { shouldSkipPortableWorkspaceFile } from "../../storage/workspace-save-policy.js";
+import { readWorkspaceArchive } from "../../storage/workspace-archive.js";
+import {
+  shouldSkipPortableWorkspaceFile,
+  workspaceSaveFindCommand,
+} from "../../storage/workspace-save-policy.js";
 import { sandboxIdleMs } from "../computer-idle.js";
 import { writePortableFilesInBatches } from "../computer-workspace.js";
 import { PAGE_BROWSER_INTERRUPTED } from "../screens/computer-screens.js";
@@ -46,6 +53,10 @@ const DISPLAY_START = 20;
 const PAGE_BROWSER_INSTALL_MS = 120_000;
 const REMOTE_WORKSPACE = "/home/user/rakazo-home";
 const REMOTE_BROWSER_PROFILES = `${REMOTE_WORKSPACE}/.browser-profiles`;
+const REMOTE_ARCHIVE_PREFIX = "/tmp/rakazo-workspace-export-";
+/** Each part is one read, held in memory until the archive reader has consumed it. */
+const REMOTE_ARCHIVE_PART_BYTES = 32 * 1024 * 1024;
+const REMOTE_ARCHIVE_TIMEOUT_MS = 30 * 60_000;
 
 /** Common boundary used by the E2B, Novita and instabox desktop SDKs. */
 export interface CommandResult {
@@ -611,13 +622,56 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   async *exportWorkspace(
     computer: ComputerRef,
     context: AdapterContext,
-  ): AsyncIterable<PortableFile> {
+    limits?: WorkspaceExportLimits,
+  ): AsyncIterable<PortableFile | StreamedPortableFile> {
     const desktop = await this.box(computer);
     await this.desktops.stopBrowsers(computer, context);
     try {
-      yield* keepingAwake(desktop, walkRemoteWorkspace(desktop, "", context));
+      yield* keepingAwake(desktop, this.readWorkspaceArchive(computer, desktop, context, limits));
     } catch (error) {
       throw await this.recover(computer, desktop, error);
+    }
+  }
+
+  /**
+   * One archive, read in a few large parts: a request per file pays the provider's round trip
+   * thousands of times for the browser profiles, which held a Team computer for minutes.
+   */
+  private async *readWorkspaceArchive(
+    computer: ComputerRef,
+    desktop: RemoteDesktop,
+    context: AdapterContext,
+    limits: WorkspaceExportLimits | undefined,
+  ): AsyncIterable<PortableFile | StreamedPortableFile> {
+    const archive = `${REMOTE_ARCHIVE_PREFIX}${randomUUID()}`;
+    try {
+      const result = await this.run(
+        computer,
+        `bash -c ${shellQuote(archiveRemoteWorkspaceCommand(archive))}`,
+        { signal: context.signal, timeoutMs: REMOTE_ARCHIVE_TIMEOUT_MS },
+      );
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `could not archive ${this.config.label} workspace (exit ${result.exitCode})`,
+        );
+      }
+      const parts = Number(result.stdout.trim());
+      async function* chunks() {
+        for (let part = 0; part < parts; part++) {
+          yield await desktop.files.read(remoteArchivePart(archive, part), {
+            format: "bytes",
+            signal: context.signal,
+          });
+        }
+      }
+      for await (const file of readWorkspaceArchive(chunks(), limits)) {
+        if (!shouldSkipPortableWorkspaceFile(file.path)) yield file;
+      }
+    } finally {
+      await bestEffort(
+        "remove remote workspace archive",
+        desktop.commands.run(`rm -f -- ${archive}.*`, { timeoutMs: 10_000 }),
+      );
     }
   }
 
@@ -807,43 +861,46 @@ function extendEveryMs(): number {
   return Math.min(60_000, sandboxIdleMs() / 3);
 }
 
-async function* walkRemoteWorkspace(
-  desktop: RemoteDesktop,
-  directory: string,
-  context: AdapterContext,
-): AsyncIterable<PortableFile> {
-  const entries = await desktop.files.list(workspacePath(REMOTE_WORKSPACE, directory), {
-    signal: context.signal,
-  });
-  const files: Array<{ relative: string; mode: number }> = [];
-  const directories: string[] = [];
-  for (const entry of entries) {
-    const relative = normalizeWorkspacePath(directory ? `${directory}/${entry.name}` : entry.name);
-    if (shouldSkipPortableWorkspaceFile(relative, entry.type === "dir")) continue;
-    if (entry.type === "dir") directories.push(relative);
-    else if (entry.type === "file") files.push({ relative, mode: entry.mode });
-  }
-  for (let index = 0; index < files.length; index += 8) {
-    const batch = await Promise.all(
-      files.slice(index, index + 8).map(async ({ relative, mode }) => {
-        const content = await desktop.files
-          .read(workspacePath(REMOTE_WORKSPACE, relative), {
-            format: "bytes",
-            signal: context.signal,
-          })
-          .catch((error) => {
-            if (relative.startsWith(".browser-profiles/")) return undefined;
-            throw error;
-          });
-        if (!content) return undefined;
-        return { path: relative, content, executable: Boolean(mode & 0o100) };
-      }),
-    );
-    for (const file of batch) {
-      if (file) yield file;
-    }
-  }
-  for (const relative of directories) yield* walkRemoteWorkspace(desktop, relative, context);
+/** tar reports these for a file that vanished or changed while it was archived. */
+const ARCHIVE_TOLERATED_ERRORS = [
+  "No such file or directory",
+  "File removed before we read it",
+  "file changed as we read it",
+  "Exiting with failure status due to previous errors",
+];
+
+/**
+ * Writes the files a save keeps as a gzipped pax tar split into numbered parts beside `archive`,
+ * and prints how many parts there are. tar stores hard links as files and never selects a
+ * symbolic link. A file or folder that vanished mid-walk or mid-archive is left out; any other
+ * error fails it.
+ */
+export function archiveRemoteWorkspaceCommand(
+  archive: string,
+  workspace = REMOTE_WORKSPACE,
+): string {
+  const tolerated = ARCHIVE_TOLERATED_ERRORS.map((error) => `-e ${shellQuote(`${error}$`)}`).join(
+    " ",
+  );
+  return [
+    `archive=${archive}`,
+    // Archives an interrupted export left behind.
+    `find /tmp -maxdepth 1 -name '${path.posix.basename(REMOTE_ARCHIVE_PREFIX)}*' -mmin +60 -delete 2>/dev/null`,
+    `cd ${shellQuote(workspace)} || exit 2`,
+    // An entry that vanishes mid-walk, as a bot's own command can remove one, is left out.
+    `${workspaceSaveFindCommand()} -print0 > "$archive.list" 2> "$archive.find-errors" || { [ $? -eq 1 ] && ! grep -qv -e ${shellQuote("No such file or directory$")} "$archive.find-errors"; } || exit 2`,
+    "set -o pipefail",
+    // tar's own status tells a vanished file (1, or 2 with only tolerated errors) from a failure.
+    `{ tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --file=- 2> "$archive.errors"; echo $? > "$archive.status"; } | gzip -1 | split -b ${REMOTE_ARCHIVE_PART_BYTES} -d -a 4 - "$archive.part." || exit 1`,
+    'tar_status=$(cat "$archive.status")',
+    `if [ "$tar_status" -eq 2 ] && ! grep -qv ${tolerated} "$archive.errors"; then tar_status=0; fi`,
+    'if [ "$tar_status" -gt 1 ]; then exit 1; fi',
+    'ls -1 "$archive".part.* | wc -l',
+  ].join("\n");
+}
+
+function remoteArchivePart(archive: string, part: number): string {
+  return `${archive}.part.${String(part).padStart(4, "0")}`;
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {

@@ -24,6 +24,7 @@ import {
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
   MODEL_REQUIRED_SEND_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
   modelFallbackFailure,
   modelImageLimitError,
@@ -147,6 +148,11 @@ describe("normalizeRunError", () => {
     ["Request timed out", "Your model provider took too long to respond. Try again."],
     [
       '504: {"message":"Gateway error"}',
+      "Your model provider took too long to respond. Try again.",
+    ],
+    [
+      // The gateway answered; only its own upstream never took the connection.
+      '504: {"error":{"message":"Upstream connection failed (UND_ERR_CONNECT_TIMEOUT)"}}',
       "Your model provider took too long to respond. Try again.",
     ],
     [
@@ -298,6 +304,8 @@ describe("normalizeRunError", () => {
       "connect ENETUNREACH 10.0.0.5:8000",
       "getaddrinfo EAI_AGAIN vllm",
       "Connection refused",
+      // The server never accepted the connection, so it was not slow to answer.
+      "Request timed out.: Connect Timeout Error (attempted address: 192.168.1.20:8000, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)",
     ])("says an unreachable provider %s should be checked", (details) => {
       expect(classify(details)).toEqual({
         summary: "Your model provider couldn't be reached. Check that it's running.",
@@ -1023,6 +1031,14 @@ describe("the one action that fixes a failed run", () => {
       });
     },
   );
+
+  it("says a model sign-in expired and opens the connections", () => {
+    expect(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR)).toEqual({
+      summary: MODEL_SIGN_IN_EXPIRED_ERROR,
+      details: MODEL_SIGN_IN_EXPIRED_ERROR,
+      recovery: "connection",
+    });
+  });
 });
 
 it("reads a reset date after spacing and a separator, and stays fast on long spacing", () => {

@@ -698,6 +698,17 @@ async function request(
               : input,
           consentContext,
         ),
+      decline: (input) =>
+        rpc(
+          "aiConsent/decline",
+          {
+            ...input,
+            botId: consentTarget.botId,
+            groupId: consentTarget.groupId,
+            routineId: consentTarget.routineId,
+          },
+          { requestContext: consentContext },
+        ),
       coalesceKey: consentContext ? aiConsentCoalesceKey(consentContext) : undefined,
     });
   }

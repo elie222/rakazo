@@ -52,6 +52,11 @@ export const duckDuckGoHtmlSearchBackend: KeylessHtmlSearchBackend = {
   parse: parseDuckDuckGoResults,
 };
 
+/** Every PDF starts with `%PDF-`, whatever type the server labels it. */
+function isPdf(body: Uint8Array): boolean {
+  return new TextDecoder().decode(body.subarray(0, 5)) === "%PDF-";
+}
+
 /** No API key, no sandbox, no JS execution. */
 export class KeylessHttpWebProvider implements WebProvider {
   private readonly fetchImpl?: typeof globalThis.fetch;
@@ -123,6 +128,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
     if (mediaType?.startsWith("image/") && mediaType !== "image/svg+xml")
       throw new Error(`${url} is an image in a format that cannot be read (${mediaType}).`);
+    if (isPdf(response.body)) throw new Error(`${url} is a PDF, which cannot be read as text.`);
     const body = decodeWebText(response.body, contentType);
     if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
     const extracted =
