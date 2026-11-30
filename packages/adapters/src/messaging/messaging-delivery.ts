@@ -15,12 +15,14 @@ import {
   RetryJobLaterError,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
+import { pageWebAppUrl } from "@rakazo/contracts";
 import {
+  BOT_MESSAGE_MAX_HOPS,
   botMessageHopExhausted,
-  botMessageMaxHops,
   chatAppAskText,
   chatAppTakeoverText,
   nextBotMessageHop,
+  pageLink,
   pageLinksAsTitles,
   teamChatResponseText,
 } from "@rakazo/core";
@@ -50,7 +52,7 @@ import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { loadBotMessageContext } from "./bot-messages.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
-import { splitOutboundBody } from "./messaging-platforms.js";
+import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
@@ -111,6 +113,8 @@ const SWEEP_BATCH = 100;
 
 /** Statuses of a message waiting for a send. */
 const WAITING = ["pending", "retry"];
+type PageLinker = (page: { id: string; title: string }) => string;
+
 const TERMINAL_RUN = ["completed", "failed", "cancelled"];
 
 /**
@@ -166,6 +170,8 @@ export interface MessagingDeliveryDeps {
   artifacts: Pick<ArtifactStore, "get">;
   /** The process's database outage streak; defaults to the shared one. */
   outage?: DatabaseOutage;
+  /** The web app's origin, so an ask sent to a chat app links to its bot's chat and a page to itself. */
+  webOrigin?: string | undefined;
 }
 
 type IdentityRow = {
@@ -198,6 +204,10 @@ export class MessagingDelivery {
 
   constructor(private readonly deps: MessagingDeliveryDeps) {
     this.outage = deps.outage ?? databaseOutage;
+  }
+
+  private platformFor(provider: string) {
+    return this.deps.messaging.platforms().find((platform) => platform.provider === provider);
   }
 
   /**
@@ -330,7 +340,7 @@ export class MessagingDelivery {
                 where: { runId: origin.id },
                 select: {
                   replyThreadId: true,
-                  externalConversation: { select: { conversationId: true } },
+                  externalConversation: { select: { provider: true, conversationId: true } },
                 },
               });
               if (external) {
@@ -941,7 +951,7 @@ export class MessagingDelivery {
    * after it goes ahead of it.
    */
   private async recordDirectRun(
-    run: { id: string; botId: string; userId: string; status: string },
+    run: { id: string; spaceId: string; botId: string; userId: string; status: string },
     progress: boolean,
     onlyAsks = false,
   ): Promise<OutboundLane | undefined> {
@@ -955,9 +965,7 @@ export class MessagingDelivery {
       where: { runId: run.id, role: "bot" },
       orderBy: { seq: "asc" },
     });
-    const sendsFiles = this.deps.messaging
-      .platforms()
-      .some((platform) => platform.provider === identity.provider && platform.capabilities.files);
+    const platform = this.platformFor(identity.provider);
     const linkedPages = linkedPageIds(messages);
     // A run that ended, such as one cancelled or expired while it waited, leaves its question
     // pending with nothing to resume, so the chat app is not asked it.
@@ -965,8 +973,12 @@ export class MessagingDelivery {
     const rowsByMessage = messages.map((message) => {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
+        pageLink: this.pageLink(run.spaceId, platform),
+        appUrl:
+          this.deps.webOrigin &&
+          new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
       });
-      const parts = body ? splitOutboundBody(identity.provider, body) : [];
+      const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
       return {
         parts: parts.map((part, index) => ({
           idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
@@ -975,15 +987,16 @@ export class MessagingDelivery {
           body: part,
           sourceMessageId: message.id,
         })),
-        files: (sendsFiles && !onlyAsks ? extractArtifactIds(message.blocks) : []).map(
-          (artifactId) => ({
-            idempotencyKey: `msg:${message.id}:file:${artifactId}`,
-            kind: "dm",
-            identityId: identity.id,
-            body: "",
-            sourceMessageId: message.id,
-          }),
-        ),
+        files: (platform?.capabilities.files && !onlyAsks
+          ? extractArtifactIds(message.blocks)
+          : []
+        ).map((artifactId) => ({
+          idempotencyKey: `msg:${message.id}:file:${artifactId}`,
+          kind: "dm",
+          identityId: identity.id,
+          body: "",
+          sourceMessageId: message.id,
+        })),
       };
     });
     const sends = (reply: ReplyRows) => reply.parts.length + reply.files.length > 0;
@@ -1032,7 +1045,7 @@ export class MessagingDelivery {
    * shared bot-message hop budget.
    */
   private async recordChannelRun(
-    run: { id: string; botId: string },
+    run: { id: string; spaceId: string; botId: string },
     channelBlock: Extract<MessageBlock, { kind: "channel_message" }>,
   ): Promise<OutboundLane | undefined> {
     const { prisma } = this.deps;
@@ -1067,23 +1080,28 @@ export class MessagingDelivery {
     )
       return undefined;
     const linkedPages = linkedPageIds(replies);
+    const platform = this.platformFor(identity.provider);
+    const pageLink = this.pageLink(run.spaceId, platform);
     const messages = replies
-      .map((message) => ({ message, text: extractText(message.blocks, linkedPages) }))
+      .map((message) => ({ message, text: extractText(message.blocks, linkedPages, { pageLink }) }))
       .filter((entry) => entry.text);
     if (messages.length === 0) return undefined;
     // One row per platform-sized part, like the DM path: the adapter truncates an oversized body
     // instead of failing, which would drop the reply's tail.
     const lane = { identityId: null, threadId: channel.threadId };
+    const outbound = platform?.outbound;
     await this.recordReplies(
       lane,
       messages.map(({ message, text }) => ({
-        parts: splitOutboundBody(identity.provider, `${fromLabel}: ${text}`).map((part, index) => ({
-          idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
-          kind: "group",
-          threadId: channel.threadId,
-          body: part,
-          sourceMessageId: message.id,
-        })),
+        parts: splitOutboundBody(outbound, attributedReply(outbound, fromLabel, text)).map(
+          (part, index) => ({
+            idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
+            kind: "group",
+            threadId: channel.threadId,
+            body: part,
+            sourceMessageId: message.id,
+          }),
+        ),
         files: [],
       })),
     );
@@ -1211,6 +1229,7 @@ export class MessagingDelivery {
    */
   private async recordTeamChatReply(run: {
     id: string;
+    spaceId: string;
     status: string;
     sourceMessageId: string | null;
     bot: { name: string };
@@ -1218,7 +1237,7 @@ export class MessagingDelivery {
       id: string;
       kind: string;
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: { provider: string; conversationId: string };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
@@ -1240,7 +1259,7 @@ export class MessagingDelivery {
     const ambient = message.kind === "ambient";
     const body =
       run.status === "completed"
-        ? teamChatResponseText(reply ? storedMessageBlocks(reply) : [], run.bot.name, ambient)
+        ? await this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -1274,13 +1293,14 @@ export class MessagingDelivery {
   private async recordDelegatedReply(
     run: {
       id: string;
+      spaceId: string;
       status: string;
       sourceMessageId: string | null;
       bot: { name: string };
     },
     externalOrigin?: {
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: { provider: string; conversationId: string };
     },
   ): Promise<OutboundLane | undefined> {
     const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
@@ -1296,7 +1316,7 @@ export class MessagingDelivery {
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
-        : teamChatResponseText(reply ? storedMessageBlocks(reply) : [], run.bot.name, true);
+        : await this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
     if (!body) return undefined;
     const lane = {
       identityId: null,
@@ -1321,12 +1341,59 @@ export class MessagingDelivery {
     return recorded ? lane : undefined;
   }
 
+  /**
+   * A page as a chat app links it, to the page by itself in the web app: as Markdown where the app
+   * renders it, else as its title then the address.
+   */
+  private pageLink(
+    spaceId: string,
+    platform: { outbound?: { markdown?: boolean } | undefined } | undefined,
+  ): PageLinker | undefined {
+    const origin = this.deps.webOrigin;
+    if (!origin) return undefined;
+    return (page) => {
+      const href = new URL(pageWebAppUrl(page.id, spaceId), origin).href;
+      return platform?.outbound?.markdown ? pageLink(page, href) : `${page.title} (${href})`;
+    };
+  }
+
+  /** A team-chat reply's text with its pages linked where they open, then the cards it does not link. */
+  private async teamChatReplyText(
+    reply: { id: string; blocks: unknown } | null,
+    run: { id: string; spaceId: string; bot: { name: string } },
+    provider: string,
+    allowSilence: boolean,
+  ): Promise<string> {
+    const blocks = reply ? storedMessageBlocks(reply) : [];
+    const link = this.pageLink(run.spaceId, this.platformFor(provider));
+    // The run's pages, each once with its newest card, wherever in the run it was shown.
+    const pages = new Map<string, MessageBlock>();
+    const messages = reply
+      ? await this.deps.prisma.message.findMany({
+          where: { runId: run.id, role: "bot" },
+          orderBy: { seq: "asc" },
+          select: { id: true, blocks: true },
+        })
+      : [];
+    for (const message of messages)
+      for (const block of storedMessageBlocks(message))
+        if (block.kind === "page") {
+          pages.delete(block.pageId);
+          pages.set(block.pageId, block);
+        }
+    const cards = extractText([...pages.values()], linkedPageIds([{ blocks }]), {
+      pageLink: link,
+    });
+    // A reply that only shows a page still sends it.
+    const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
+    return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
+  }
+
   private async findExternalOrigin(sourceMessageId: string | null) {
     const { prisma } = this.deps;
     let current: string | null = sourceMessageId;
     const visited = new Set<string>();
-    const maxHops = botMessageMaxHops();
-    for (let depth = 0; current && depth <= maxHops; depth += 1) {
+    for (let depth = 0; current && depth <= BOT_MESSAGE_MAX_HOPS; depth += 1) {
       const source = await prisma.message.findUnique({
         where: { id: current },
         select: { replyTo: { select: { runId: true } } },
@@ -1336,7 +1403,10 @@ export class MessagingDelivery {
       visited.add(parentRunId);
       const external = await prisma.externalMessage.findUnique({
         where: { runId: parentRunId },
-        select: { replyThreadId: true, externalConversation: { select: { conversationId: true } } },
+        select: {
+          replyThreadId: true,
+          externalConversation: { select: { provider: true, conversationId: true } },
+        },
       });
       if (external) return external;
       const parent = await prisma.run.findUnique({
@@ -1509,16 +1579,20 @@ function linkedPageIds(messages: readonly { blocks: unknown }[]): Set<string> {
 function extractText(
   blocks: unknown,
   linkedPages: ReadonlySet<string>,
-  options: { asks?: boolean } = {},
+  options: {
+    asks?: boolean;
+    appUrl?: string | undefined;
+    pageLink?: PageLinker | undefined;
+  } = {},
 ): string {
   if (!Array.isArray(blocks)) return "";
   return blocks
     .flatMap(
       (block: { kind?: unknown; text?: unknown; pageId?: unknown; title?: unknown } | null) => {
         if (block?.kind === "text" && typeof block.text === "string")
-          return [pageLinksAsTitles(block.text)];
+          return [pageLinksAsTitles(block.text, options.pageLink)];
         if (options.asks && block?.kind === "ask") {
-          const ask = chatAppAskText(block as MessageBlock);
+          const ask = chatAppAskText(block as MessageBlock, options.appUrl);
           return ask ? [ask] : [];
         }
         if (options.asks && block?.kind === "computer") {
@@ -1531,7 +1605,7 @@ function extractText(
           typeof block.pageId === "string" &&
           !linkedPages.has(block.pageId)
         )
-          return [block.title];
+          return [options.pageLink?.({ id: block.pageId, title: block.title }) ?? block.title];
         return [];
       },
     )

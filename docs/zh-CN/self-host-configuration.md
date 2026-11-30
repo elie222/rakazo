@@ -38,7 +38,7 @@ RAKAZO_EXTRA_AUTH_ORIGINS=   # 额外允许登录和调用 API 的来源；见�
 SIGNUPS_ENABLED=true
 SIGNUP_ALLOWLIST=you@example.com,@company.com
 SCIM_BEARER_TOKEN=        # 允许身份提供商增删账号；见“登录与账号”
-SANDBOX_PROVIDER=docker   # 也可为 none、e2b、novita、daytona、createos、boat。fake 仅用于 pnpm test
+SANDBOX_PROVIDER=docker   # none、docker、e2b、novita、daytona、createos、boat、boxd、instabox、wuying、incus、local-vm、kubernetes、railway；desktop 在本主机上运行命令；fake 仅用于 pnpm test。各提供商自己的密钥见 .env.example
 AGENT_RUNTIME=pi          # scripted 仅用于 pnpm test
 WAKEUP_DRIVER=graphile
 SANDBOX_IDLE_MS=600000    # 空闲 10 分钟后暂停或停止；0 表示禁用空闲休眠
@@ -46,10 +46,9 @@ SANDBOX_IDLE_MS=600000    # 空闲 10 分钟后暂停或停止；0 表示禁用�
 # E2B、CreateOS 和 Boat 仍会应用自己的超时。
 COMPUTER_MAX_ACTIVE_MS=7200000 # 按运行时长计费的提供商的运行上限；最小 60000；0 表示禁用
 COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # 不按运行时长计费的提供商（Docker、Kubernetes、Incus）的运行上限；最小 60000；默认 0 表示禁用；需开启 SANDBOX_IDLE_MS
-SANDBOX_COMMAND_TIMEOUT_MS=300000 # 5 分钟后停止 shell 命令
-MAX_TOOL_CALLS_PER_TURN=  # 可选的 Pi 单轮工具调用熔断值；未设置或为 0 表示不限
+SANDBOX_COMMAND_TIMEOUT_MS=300000 # 5 分钟后停止 shell 命令；超过 3600000（1 小时）的值按 3600000 处理
+MAX_TOOL_CALLS_PER_TURN=  # 可选的 Pi 单轮工具调用熔断值；未设置或为 0 表示不限；非整数值会导致启动失败
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user 的长度上限；旁白仍为 500
-BOT_MESSAGE_MAX_HOPS=6    # 一条 bot 到 bot 消息链最多可经过的跳数，超过后拒绝下一条
 E2B_API_KEY=              # SANDBOX_PROVIDER=e2b 时使用
 NOVITA_API_KEY=           # SANDBOX_PROVIDER=novita 时使用；需先构建其模板
 DAYTONA_API_KEY=          # SANDBOX_PROVIDER=daytona 时使用
@@ -57,7 +56,7 @@ CREATEOS_SANDBOX_API_KEY= # SANDBOX_PROVIDER=createos 时使用
 BOAT_API_KEY=             # SANDBOX_PROVIDER=boat 时使用
 ```
 
-`STUCK_WORK_NOTIFY_AFTER_MS`（默认 `14400000`，4 小时）决定排队中的运行多久后让 worker 发送“仍在等待”提醒。`STUCK_WORK_EXPIRE_AFTER_MS`（默认 `86400000`，24 小时）决定多久后由 worker 停止该运行、在会话中留下状态行，并释放机器人的计算机。两者的范围都是 `60000` 到 `2592000000`（30 天）毫秒；其他值会保留默认值。过期时间小于提醒时间时，会跳过提醒。无人处理的接管请求仍在 30 分钟后停止。超过 4 小时的排队运行会在活动列表中持续标记。机器人提出的问题会保持打开，直到有人回答；但如果其运行持有仅为自己申请的登录或验证码，该运行仍会在过期时停止。
+`STUCK_WORK_NOTIFY_AFTER_MS`（默认 `14400000`，4 小时）决定排队中的运行多久后让 worker 发送“仍在等待”提醒。`STUCK_WORK_EXPIRE_AFTER_MS`（默认 `86400000`，24 小时）决定多久后由 worker 停止该运行、在会话中留下状态行，并释放机器人的计算机。两者的范围都是 `60000` 到 `2592000000`（30 天）毫秒；其他值会保留默认值。过期时间小于提醒时间时，会跳过提醒。无人处理的接管请求仍在 30 分钟后停止。`UNATTENDED_APPROVAL_EXPIRE_AFTER_MS`（默认 `1800000`，30 分钟）决定无人值守运行发出的审批卡片保持打开多久，之后该操作会被放弃；范围同样是 `60000`–`2592000000`，而来自有人在场的聊天的卡片会一直保持打开，直到有人回答。超过 4 小时的排队运行会在活动列表中持续标记。机器人提出的问题会保持打开，直到有人回答；但如果其运行持有仅为自己申请的登录或验证码，该运行仍会在过期时停止。
 
 `MODEL_STREAM_MAX_RETRIES`（0 到 5，默认 `1`）会在模型流中途失败时重试。更多重试可以让长回合在提供商短暂故障后继续。
 
@@ -79,12 +78,13 @@ RAKAZO_EXTRA_AUTH_ORIGINS=https://rakazo.your-tailnet.ts.net,http://192.168.1.20
 
 ## 功能开关
 
-| 变量                   | 默认值      | 效果                                                                                                      |
-| ---------------------- | ----------- | --------------------------------------------------------------------------------------------------------- |
-| `TICKET_BOARD_ENABLED` | `false`     | 为所有账号开启工单板。否则每个人在 **Settings → Labs** 中自行开启。需设置在 API 和 worker 上。            |
-| `USER_DEVICES_ENABLED` | 开启        | `false` 阻止已登录的桌面应用允许机器人在用户自己的计算机上运行命令。需设置在 API 和 worker 上。           |
-| `PI_SESSION_RECORDING` | 关闭        | `true` 会把智能体会话记录为 `DATA_DIR/pi-sessions` 下的 JSONL。文件未加密，不要在共享或多租户部署中使用。 |
-| `PRIVACY_POLICY_URL`   | Rakazo 政策 | AI 数据共享提示中链接的隐私政策。设置在 API 上。                                                          |
+| 变量                      | 默认值         | 效果                                                                                                      |
+| ------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- |
+| `TICKET_BOARD_ENABLED`    | `false`        | 为所有账号开启工单板。否则每个人在 **Settings → Labs** 中自行开启。需设置在 API 和 worker 上。            |
+| `USER_DEVICES_ENABLED`    | 开启           | `false` 阻止已登录的桌面应用允许机器人在用户自己的计算机上运行命令。需设置在 API 和 worker 上。           |
+| `PI_SESSION_RECORDING`    | 关闭           | `true` 会把智能体会话记录为 `DATA_DIR/pi-sessions` 下的 JSONL。文件未加密，不要在共享或多租户部署中使用。 |
+| `PRIVACY_POLICY_URL`      | Rakazo 政策    | AI 数据共享提示中链接的隐私政策。设置在 API 上。                                                          |
+| `AUTH_RATE_LIMIT_ENABLED` | 生产环境中开启 | 对登录及其他凭据路由限流。`true` 会在未设置 `NODE_ENV=production` 的部署中开启它。设置在 API 上。         |
 
 ## 聊天历史保留
 
@@ -150,4 +150,18 @@ HTTPS_PROXY=http://proxy.example.com:3128
 NO_PROXY=localhost,127.0.0.1,postgres,supervisor,api,worker,web
 ```
 
+受保护的抓取会通过隧道连接到已通过公网地址检查的地址，因此代理不会解析主机名。按 CONNECT 目标对流量分类的代理会丢弃纯地址。对于代理按名称放行的 HTTPS 主机，请把 `RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS` 设为这些主机的逗号分隔列表。`*.example.com` 这样的条目只匹配子域名。单独的 `*` 和 `*.com` 这类公共后缀会被拒绝。列出的主机仍会按本地 DNS 和证书检查，纯 HTTP 仍固定使用已检查的地址。不设置时，所有隧道都使用已检查的地址。
+
+```env
+RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS=api.example.com,*.downloads.example.com
+```
+
 安装器和镜像的镜像源见[受限网络](./self-host-restricted-network.md)。
+
+## 共享登录的受保护登录
+
+组织拥有者和管理员可以在网页版和桌面版的组织设置中保存和撤销共享登录会话。登录表单支持在同一页面上有用户名字段、密码字段和提交按钮的网站。它会等待你在登录后页面上指定的标题出现，然后再保存。
+
+要启用受保护登录，请在可信的 Linux 主机上运行 API，并让它能访问本机容器引擎和一个宿主可见的临时目录。用 `infra/sandboxes/protected-browser/Dockerfile` 构建镜像，然后把 `PROTECTED_BROWSER_IMAGE` 设为本地镜像名，把 `PROTECTED_BROWSER_SECCOMP_PROFILE` 设为受保护浏览器流程所用 Chromium 沙箱配置文件在宿主上的绝对路径。API 会在全新的容器中启动每次登录，并用部署加密密钥加密保存的会话。在 Rakazo 中删除已保存的会话会同时删除其本地副本。
+
+每个组织同一时间只能运行一次登录。本机容器引擎最多同时运行两个受保护浏览器，由所有使用其 socket 的 API 副本共享。达到任一上限的请求会立即返回，可以重试。之后的登录可以回收创建至少两分钟但从未启动的受保护浏览器容器，包括容器创建缓慢或 API 中断后留下的容器。如果旧版部署遗留了容器，请在确认其登录已经结束后删除它。

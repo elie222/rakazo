@@ -10,12 +10,12 @@ import { useIdentityConfirmation } from "../../../components/account/ConfirmIden
 import { REVEAL_MS } from "../../../components/vault/VaultItemDetail";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorCode, errorText } from "../../../lib/query/user-error";
-import { botInboundUrl } from "../../../lib/routines/inbound-url";
+import { appBotInboundUrl, useInboundOrigin } from "../../../lib/routines/inbound-url";
 import { InboundKeyRows } from "../../routines/routine-editor/trigger-cards";
 
 type RoutineEventBlock = Extract<MessageBlock, { kind: "routine_event" }>;
 
-/** The one-line chat row for a routine that was created, changed, switched on or off, or deleted. */
+/** The one-line chat row for a routine that was created, changed, switched on or off, deleted or ended. */
 export function RoutineEventRow({
   block,
   botId,
@@ -34,6 +34,7 @@ export function RoutineEventRow({
     enabled: t`Enabled routine "${name}"`,
     disabled: t`Disabled routine "${name}"`,
     deleted: t`Deleted routine "${name}"`,
+    ended: t`Routine "${name}" ended`,
   }[block.change];
   const text = (
     <span dir="auto" className="min-w-0 break-words text-center">
@@ -71,6 +72,7 @@ function WebhookKey({
   children: ReactNode;
 }) {
   const { t } = useLingui();
+  const inboundOrigin = useInboundOrigin();
   const { withIdentityConfirmation, cancel, identityDialog } = useIdentityConfirmation();
   const [open, setOpen] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
@@ -147,7 +149,7 @@ function WebhookKey({
         <div className="w-full max-w-md">
           <InboundKeyRows
             kind="webhook"
-            path={botInboundUrl(botId, "webhook")}
+            path={appBotInboundUrl(inboundOrigin, botId, "webhook")}
             secret={secret}
             onReveal={() => void reveal()}
             onHide={hide}

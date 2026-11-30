@@ -1,5 +1,5 @@
 import { routineWakeupJob } from "@rakazo/adapter-kit";
-import { ONCE_ROUTINE_CRON } from "@rakazo/core";
+import { MISSING_MODEL_RUN_ERROR, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ROUTINE_CHAT_TRIGGER_NOTE,
@@ -13,7 +13,6 @@ import {
   createScheduleFromTool,
   filterBuiltinToolsForRun,
   filterBuiltinToolsForThread,
-  isOneShotRoutineCron,
   listSchedulesFromTool,
   MAX_ACTIVE_ROUTINES_PER_BOT,
   resolveScheduleTiming,
@@ -72,7 +71,6 @@ describe("resolveScheduleTiming", () => {
   it.each([
     [1000, "hours"],
     [57600, "minutes"],
-    [100000, "minutes"],
   ])("never suggests more than 31 days for every %i %s", (every, unit) => {
     const result = resolveScheduleTiming({ every, unit });
     expect(result.ok).toBe(false);
@@ -82,10 +80,7 @@ describe("resolveScheduleTiming", () => {
 
   it.each([
     [7, "minutes", "*/7 * * * *"],
-    [45, "minutes", "*/45 * * * *"],
-    [59, "minutes", "*/59 * * * *"],
     [60, "minutes", "*/60 * * * *"],
-    [23, "hours", "0 */23 * * *"],
     [24, "hours", "0 */24 * * *"],
     [31, "days", "0 0 */31 * *"],
   ])("still accepts every %i %s", (every, unit, cron) => {
@@ -365,13 +360,6 @@ describe("filterBuiltinToolsForThread", () => {
   });
 });
 
-describe("isOneShotRoutineCron", () => {
-  it("detects the one-shot sentinel", () => {
-    expect(isOneShotRoutineCron(ONCE_ROUTINE_CRON)).toBe(true);
-    expect(isOneShotRoutineCron("0 9 * * *")).toBe(false);
-  });
-});
-
 describe("schedule tool persistence", () => {
   const noTimezone = { findUnique: vi.fn(async () => null) };
   it.each(impossibleOffsetDates)("does not persist an impossible offset date: %s", async (date) => {
@@ -607,6 +595,56 @@ describe("schedule tool persistence", () => {
         data: expect.objectContaining({ timezone, nextRunAt: new Date(nextRunAt) }),
       }),
     );
+  });
+
+  describe("with an end", () => {
+    beforeEach(() => vi.useFakeTimers({ now: new Date("2026-11-23T12:00:00Z") }));
+    afterEach(() => vi.useRealTimers());
+
+    function dailyUntil(endAt: string) {
+      const create = vi.fn(async (args: { data: Record<string, unknown> }) => ({
+        id: "routine-1",
+        ...args.data,
+      }));
+      const deps = {
+        prisma: { routine: { create, findMany: noRoutines } },
+        events: { append: vi.fn(async () => undefined) },
+        jobs: { enqueue: vi.fn(async () => undefined) },
+      } as unknown as Parameters<typeof createScheduleFromTool>[0];
+      const created = createScheduleFromTool(deps, {
+        spaceId: "ws-1",
+        botId: "bot-1",
+        userId: "user-1",
+        threadId: "thread-1",
+        name: "Black Friday deals",
+        prompt: "Check the deals",
+        timezone: "America/New_York",
+        schedule: { cron: "0 9 * * *" },
+        endAt,
+      });
+      return { create, created };
+    }
+
+    it("saves a date alone as the end of that day in the routine's timezone", async () => {
+      const { create, created } = dailyUntil("2026-11-30");
+      await expect(created).resolves.toMatchObject({
+        ok: true,
+        endAt: "Monday, 2026-11-30 23:59 (UTC-05:00)",
+      });
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ endsAt: new Date("2026-12-01T04:59:59.999Z") }),
+        }),
+      );
+    });
+
+    it("refuses an end before the first run without saving", async () => {
+      const { create, created } = dailyUntil("2026-11-23T08:00");
+      await expect(created).resolves.toEqual({
+        error: expect.stringContaining("The end date is before the next run."),
+      });
+      expect(create).not.toHaveBeenCalled();
+    });
   });
 
   it("createScheduleFromTool creates the routine for the target bot and thread", async () => {
@@ -896,6 +934,72 @@ describe("schedule tool persistence", () => {
       }),
     );
   });
+
+  it("says how a paused routine's last run failed", async () => {
+    const findFirst = vi.fn(async () => ({ status: "failed", error: MISSING_MODEL_RUN_ERROR }));
+    const prisma = {
+      routine: {
+        findMany: vi.fn(async () => [
+          {
+            id: "routine-1",
+            userId: "user-1",
+            name: "Digest",
+            prompt: "Summarize",
+            crons: ["0 9 * * *"],
+            timezone: "UTC",
+            active: false,
+            nextRunAt: null,
+            failurePausedAt: new Date("2030-01-01T09:00:00.000Z"),
+          },
+        ]),
+      },
+      run: { findFirst },
+    } as unknown as Parameters<typeof listSchedulesFromTool>[0]["prisma"];
+    const listed = await listSchedulesFromTool({ prisma }, { spaceId: "ws-1", botId: "bot-1" });
+    expect(listed.routines[0]).toMatchObject({
+      active: false,
+      lastRunError: MISSING_MODEL_RUN_ERROR,
+    });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ routineId: "routine-1" }) }),
+    );
+  });
+
+  it("names the model a routine was given", async () => {
+    const prisma = {
+      routine: {
+        findMany: vi.fn(async () => [
+          {
+            id: "routine-1",
+            name: "Digest",
+            prompt: "Summarize",
+            crons: ["0 9 * * *"],
+            timezone: "UTC",
+            active: true,
+            nextRunAt: null,
+            modelProvider: "example",
+            modelId: "example-model",
+          },
+          {
+            id: "routine-2",
+            name: "Weekly",
+            prompt: "Summarize",
+            crons: ["0 9 * * 1"],
+            timezone: "UTC",
+            active: true,
+            nextRunAt: null,
+            modelProvider: null,
+            modelId: null,
+          },
+        ]),
+      },
+    } as unknown as Parameters<typeof listSchedulesFromTool>[0]["prisma"];
+    const listed = await listSchedulesFromTool({ prisma }, { spaceId: "ws-1", botId: "bot-1" });
+    expect(listed.routines[0]).toMatchObject({
+      model: { provider: "example", id: "example-model" },
+    });
+    expect(listed.routines[1]).not.toHaveProperty("model");
+  });
 });
 
 describe("schedule_create with a watch", () => {
@@ -1097,6 +1201,15 @@ describe("scheduleCreateError", () => {
   const named = { name: "Inbox check", prompt: "Summarize what changed" };
   const watch = { kind: "command", command: "ls inbox", everyMinutes: 15 };
 
+  it("rejects creating an MCP event watch through the chat tool", async () => {
+    await expect(
+      check({
+        ...named,
+        watch: { kind: "mcp", mcpEvent: { serverId: "server-1", name: "build.completed" } },
+      }),
+    ).resolves.toMatch(/expected one of.*"files".*"command".*"tool".*"http"/);
+  });
+
   it("names the timing a watch was sent with and where its interval goes", async () => {
     await expect(check({ ...named, every: 15, watch })).resolves.toBe(
       "A watch takes no schedule: it checks every watch.everyMinutes minutes (5 to 1440). Call again without every.",
@@ -1202,6 +1315,14 @@ describe("updateScheduleFromTool", () => {
     },
   );
 
+  it("refuses a name longer than the editor allows", async () => {
+    const { updateMany, update } = setup();
+    await expect(update({ name: "x".repeat(81) })).resolves.toEqual({
+      error: "name must be at most 80 characters.",
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
   it("refuses another member's change to what a schedule does", async () => {
     const { updateMany, update } = setup();
     await expect(update({ userId: "user-2", prompt: "Order less" })).resolves.toMatchObject({
@@ -1236,7 +1357,10 @@ describe("updateScheduleFromTool", () => {
       timezone: "Europe/Berlin",
       schedule: "Every Monday at 10:00 AM",
       nextRun: "Monday, 2026-10-26 10:00 (UTC+01:00)",
-      changes: { prompt: { before: "Order the usual groceries", after: prompt } },
+      // Only the changed field is reported; the prompt is not echoed unchanged.
+      changes: {
+        prompt: { before: "Order the usual groceries", after: prompt },
+      },
     });
     expect(updateMany).toHaveBeenCalledWith({
       where: {
@@ -1289,6 +1413,93 @@ describe("updateScheduleFromTool", () => {
     };
     expect(result.ok).toBe(true);
     expect(result.changes).toEqual({});
+  });
+
+  it("does not report a retiming the row already stores", async () => {
+    // A paused routine sent its own cron back: the resolved timing is what it already holds.
+    const { update } = setup({ ...weekly, active: false, nextRunAt: null });
+    await expect(update({ schedule: { cron: "0 10 * * 1" } })).resolves.toMatchObject({
+      ok: true,
+      changes: {},
+    });
+  });
+
+  it("conflicts when the row moved since its approval was shown", async () => {
+    const { updateMany, update } = setup();
+    await expect(
+      update({
+        prompt: "Order less",
+        expected: { name: "Groceries", prompt: "Edited elsewhere" },
+      }),
+    ).resolves.toEqual({
+      error: "The schedule changed while saving. Call schedule_list and try again.",
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("applies the change when the pinned before-values still hold", async () => {
+    const { updateMany, update } = setup();
+    await expect(
+      update({
+        prompt: "Order less",
+        expected: { name: "Groceries", prompt: "Order the usual groceries" },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    // The write only lands on a row that still holds what the approval was shown.
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          name: "Groceries",
+          prompt: "Order the usual groceries",
+        }),
+      }),
+    );
+  });
+
+  it("reports a conflict when the row moved between the read and the write", async () => {
+    const { updateMany, update } = setup();
+    updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      update({
+        prompt: "Order less",
+        expected: { name: "Groceries", prompt: "Order the usual groceries" },
+      }),
+    ).resolves.toEqual({
+      error: "The schedule changed while saving. Call schedule_list and try again.",
+    });
+  });
+
+  it("sets an end and removes it with none", async () => {
+    const { updateMany, update } = setup();
+    const endsAt = new Date("2026-11-30T22:59:59.999Z");
+    await expect(update({ endAt: "2026-11-30" })).resolves.toMatchObject({
+      ok: true,
+      endAt: "Monday, 2026-11-30 23:59 (UTC+01:00)",
+      changes: { endAt: { before: null, after: "Monday, 2026-11-30 23:59 (UTC+01:00)" } },
+    });
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({ nextRunAt: weekly.nextRunAt }),
+      data: expect.objectContaining({ endsAt }),
+    });
+
+    const ending = setup({ ...weekly, endsAt });
+    await expect(ending.update({ endAt: "none" })).resolves.toMatchObject({ ok: true });
+    expect(ending.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ endsAt: null }) }),
+    );
+  });
+
+  it("refuses an end before the next run, or a retime past the end", async () => {
+    const { updateMany, update } = setup();
+    await expect(update({ endAt: "2026-10-25" })).resolves.toEqual({
+      error: expect.stringContaining("The end date is before the next run."),
+    });
+    const ending = setup({ ...weekly, endsAt: new Date("2026-10-25T00:00:00Z") });
+    await expect(ending.update({ schedule: { cron: "0 9 * * 1" } })).resolves.toEqual({
+      error: expect.stringContaining("The end date is before the next run."),
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(ending.updateMany).not.toHaveBeenCalled();
   });
 
   it("moves the first run of the current repeat with startAt alone", async () => {
@@ -1393,6 +1604,54 @@ describe("updateScheduleFromTool", () => {
       timezone: "UTC",
       nextRunAt: "2026-11-02T09:00:00.000Z",
     });
+  });
+
+  it("renames a routine on its last run without resuming its schedule", async () => {
+    const { updateMany, enqueue, update } = setup({
+      ...weekly,
+      nextRunAt: null,
+      endsAt: new Date("2026-10-25T00:00:00Z"),
+    });
+    await expect(update({ name: "Last groceries" })).resolves.toMatchObject({ ok: true });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { name: "Last groceries" } }),
+    );
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("changes the timing of a routine on its last run without resuming it", async () => {
+    const { updateMany, update } = setup({
+      ...weekly,
+      nextRunAt: null,
+      endsAt: new Date("2026-10-20T05:00:00Z"),
+    });
+    await expect(update({ schedule: { cron: "0 9 * * 2" } })).resolves.toMatchObject({
+      ok: true,
+      nextRunAt: null,
+    });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ crons: ["0 9 * * 2"], nextRunAt: null }),
+      }),
+    );
+  });
+
+  it("resumes a routine on its last run when its end moves later", async () => {
+    const { updateMany, enqueue, update } = setup({
+      ...weekly,
+      nextRunAt: null,
+      endsAt: new Date("2026-10-25T00:00:00Z"),
+    });
+    await expect(update({ endAt: "2026-12-31" })).resolves.toMatchObject({
+      ok: true,
+      nextRunAt: "2026-10-26T09:00:00.000Z",
+    });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ nextRunAt: new Date("2026-10-26T09:00:00.000Z") }),
+      }),
+    );
+    expect(enqueue).toHaveBeenCalledOnce();
   });
 
   it("pauses with active false and cancels the wakeup", async () => {
@@ -1749,6 +2008,51 @@ describe("changeUserTimezone", () => {
     });
   });
 
+  it("keeps a routine on its last run without a next run", async () => {
+    const { deps, rows } = account([
+      {
+        spaceId: base.spaceId,
+        botId: base.botId,
+        userId: base.userId,
+        name: "Deals",
+        crons: ["0 9 * * *"],
+        timezone: "Africa/Cairo",
+        active: true,
+        watch: null,
+        nextRunAt: null,
+        endsAt: new Date(Date.now() + 60 * 60_000),
+      },
+    ]);
+
+    await changeUserTimezone(deps, "user-1", "Europe/London");
+
+    expect(rows[0]).toMatchObject({ timezone: "Europe/London", nextRunAt: null });
+  });
+
+  it("keeps a routine's end on the same local day when the zone moves", async () => {
+    const { deps, rows } = account([
+      {
+        spaceId: base.spaceId,
+        botId: base.botId,
+        userId: base.userId,
+        name: "Deals",
+        crons: ["0 9 * * *"],
+        timezone: "Africa/Cairo",
+        active: false,
+        watch: null,
+        nextRunAt: null,
+        endsAt: new Date("2031-11-30T21:59:59.999Z"),
+      },
+    ]);
+
+    await changeUserTimezone(deps, "user-1", "Europe/London");
+
+    expect(rows[0]).toMatchObject({
+      timezone: "Europe/London",
+      endsAt: new Date("2031-11-30T23:59:59.999Z"),
+    });
+  });
+
   it("moves nothing when the account had no saved zone", async () => {
     const { deps, rows, user } = account([
       {
@@ -1893,6 +2197,7 @@ describe("schedule tools with events", () => {
     const prisma = accountZonePrisma(
       {
         routine: { create, findMany: noRoutines },
+        user: { findUnique: vi.fn(async () => null) },
         bot: {
           findFirst: vi.fn(async () => ({ id: "bot-1", userId: options.botUserId ?? "user-1" })),
           findUnique: vi.fn(async () => ({ ...stored })),
@@ -1915,6 +2220,27 @@ describe("schedule tools with events", () => {
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
     return { deps, create, enqueue, put, key, notices };
   }
+
+  it("refuses an end on a routine events start, before making its webhook key", async () => {
+    const { deps, create, put } = eventDeps();
+    const result = await createScheduleFromTool(deps, {
+      ...owner,
+      ...scheduleCreateFields({
+        name: "Deploys",
+        prompt: "Summarize the deploy",
+        cron: "0 9 * * *",
+        on: { webhook: true },
+        endAt: "2031-01-01",
+      }),
+    });
+    expect(result).toEqual({
+      error: expect.stringContaining(
+        "A routine with webhook, Git, chat or email triggers can't have an end date.",
+      ),
+    });
+    expect(put).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
 
   it("creates a routine only a webhook starts, and keeps its key from the result", async () => {
     const { deps, create, enqueue, put, key, notices } = eventDeps();

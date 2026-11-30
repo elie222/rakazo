@@ -2,8 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
+import { chargeMedia, mediaChargedMicros } from "./media-charges.js";
 import {
   grantComputerAllowance,
+  mediaAllowancePlan,
   sandboxAllowancePlan,
   sandboxRunHours,
   sandboxRunHoursByComputer,
@@ -89,9 +91,9 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     expect(hours).toHaveLength(3);
     expect(hours).toEqual(
       expect.arrayContaining([
-        { kind: "boat", size: null, hours: 1 },
-        { kind: "boat", size: "standard", hours: 2 },
-        { kind: "e2b", size: null, hours: 4 },
+        { kind: "boat", size: null, ownConnection: false, hours: 1 },
+        { kind: "boat", size: "standard", ownConnection: false, hours: 2 },
+        { kind: "e2b", size: null, ownConnection: false, hours: 4 },
       ]),
     );
     const byComputer = await runAsTenant({ spaceId: spaceId, userId: "user" }, () =>
@@ -99,9 +101,15 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     );
     expect(byComputer).toEqual(
       expect.arrayContaining([
-        { computerId: `a-${suffix}`, kind: "boat", size: null, hours: 1 },
-        { computerId: `a-${suffix}`, kind: "boat", size: "standard", hours: 2 },
-        { computerId: `b-${suffix}`, kind: "e2b", size: null, hours: 4 },
+        { computerId: `a-${suffix}`, kind: "boat", size: null, ownConnection: false, hours: 1 },
+        {
+          computerId: `a-${suffix}`,
+          kind: "boat",
+          size: "standard",
+          ownConnection: false,
+          hours: 2,
+        },
+        { computerId: `b-${suffix}`, kind: "e2b", size: null, ownConnection: false, hours: 4 },
       ]),
     );
     expect(byComputer).toHaveLength(3);
@@ -139,6 +147,12 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
       expect(await speechAllowancePlan(prisma, organizationId, now)).toEqual({
         limitMicros: 9_800_000n,
         since: periodStart,
+      });
+      // Media gets its own dollar balance on the same period, apart from computer hours.
+      expect(await mediaAllowancePlan(prisma, organizationId, now)).toEqual({
+        limitMicros: 1_000_000,
+        since: periodStart,
+        trial: false,
       });
       await grantComputerAllowance(prisma, organizationId, 2_500);
       const grant = await prisma.computerAllowanceGrant.findFirstOrThrow({
@@ -251,5 +265,64 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
         await prisma.deploymentSettings.update({ where: { id: "default" }, data: settings });
       else await prisma.deploymentSettings.delete({ where: { id: "default" } });
     }
+  });
+
+  it("gives granted credit without a plan a speech share spent since the first grant", async () => {
+    const settings = await prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: { modelCreditsEnabled: true },
+    });
+    await prisma.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", modelCreditsEnabled: true },
+      update: { modelCreditsEnabled: true },
+    });
+    const firstAppliedAt = new Date("2026-02-01T00:00:00Z");
+    await prisma.accessGrant.createMany({
+      data: [
+        {
+          email: `first-${otherOrganizationId}@rakazo.test`,
+          organizationId: otherOrganizationId,
+          creditCents: 3_000,
+          appliedAt: firstAppliedAt,
+        },
+        {
+          email: `second-${otherOrganizationId}@rakazo.test`,
+          organizationId: otherOrganizationId,
+          creditCents: 2_000,
+          appliedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+      ],
+    });
+    try {
+      expect(await speechAllowancePlan(prisma, otherOrganizationId, now)).toEqual({
+        limitMicros: 10_000_000n,
+        since: firstAppliedAt,
+      });
+    } finally {
+      await prisma.accessGrant.deleteMany({ where: { organizationId: otherOrganizationId } });
+      if (settings)
+        await prisma.deploymentSettings.update({ where: { id: "default" }, data: settings });
+      else await prisma.deploymentSettings.delete({ where: { id: "default" } });
+    }
+  });
+
+  it("charges hosted media once per source, kept apart from the Space", async () => {
+    const charge = {
+      organizationId,
+      source: `media:${suffix}`,
+      kind: "image",
+      amountMicros: 40_000,
+    };
+    await prisma.$transaction((tx) => chargeMedia(tx, charge));
+    await prisma.$transaction((tx) => chargeMedia(tx, charge));
+    expect(await mediaChargedMicros(prisma, organizationId, since)).toBe(40_000);
+    expect(await mediaChargedMicros(prisma, otherOrganizationId, since)).toBe(0);
+    // Tenants never read the ledger directly.
+    expect(
+      await runAsTenant({ userId: "nobody", spaceId }, () =>
+        db.mediaCharge.count({ where: { organizationId } }),
+      ),
+    ).toBe(0);
   });
 });

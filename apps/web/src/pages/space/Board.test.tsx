@@ -48,13 +48,22 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Button: (props: ComponentProps<"button">) => <button {...props} />,
     Dialog: ({
       children,
+      disablePointerDismissal,
       onOpenChange,
     }: {
       children?: ReactNode;
+      disablePointerDismissal?: boolean;
       onOpenChange: (open: boolean) => void;
     }) => (
       <div>
         {children}
+        <button
+          type="button"
+          aria-label="Dialog backdrop"
+          onClick={() => {
+            if (!disablePointerDismissal) onOpenChange(false);
+          }}
+        />
         <button type="button" aria-label="Close" onClick={() => onOpenChange(false)} />
       </div>
     ),
@@ -115,7 +124,11 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
-async function renderBoard(stream?: AsyncIterable<{ ticketId?: string }>, refusal?: unknown) {
+async function renderBoard(
+  stream?: AsyncIterable<{ ticketId?: string }>,
+  refusal?: unknown,
+  entry = "/app/board",
+) {
   api.boards.subscribe.mockReset();
   api.boards.subscribe.mockResolvedValue(
     stream ?? {
@@ -129,7 +142,7 @@ async function renderBoard(stream?: AsyncIterable<{ ticketId?: string }>, refusa
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/app/board"]}>
+        <MemoryRouter initialEntries={[entry]}>
           <BoardPage />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -145,6 +158,46 @@ async function renderBoard(stream?: AsyncIterable<{ ticketId?: string }>, refusa
     },
   };
 }
+
+it.each(["/app/board", "/app/board?view=table"])(
+  "shows loading until the first ticket list confirms %s is empty",
+  async (entry) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+    const firstList = deferred<{ tickets: ReturnType<typeof ticket>[] }>();
+    api.tickets.list.mockReset().mockReturnValue(firstList.promise);
+    const page = await renderBoard(undefined, undefined, entry);
+    try {
+      expect(page.container.textContent).not.toContain("No tickets yet");
+      expect(page.container.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+
+      await act(async () => firstList.resolve({ tickets: [] }));
+      await settle();
+      expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
+      expect(page.container.textContent).toContain("No tickets yet");
+    } finally {
+      await page.cleanup();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it("does not show loading or an empty board after the first ticket list fails", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockReset().mockRejectedValue(new Error("Tickets unavailable"));
+  const page = await renderBoard();
+  try {
+    expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Tickets unavailable",
+    );
+    expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(page.container.textContent).not.toContain("No tickets yet");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("renders status columns and opens a ticket with comments", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -452,6 +505,76 @@ it.each([
   }
 });
 
+it("backs off while subscribing keeps failing, up to the cap", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  api.bots.list.mockResolvedValue([]);
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [] });
+  const page = await renderBoard(undefined, new Error("Down"));
+  api.boards.subscribe.mockRejectedValue(new Error("Down"));
+  try {
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTimeAsync(3_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    // 8 s, then 16 s, then every later wait sits at the 30 s cap.
+    await act(async () => vi.advanceTimersByTimeAsync(8_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(5);
+    await act(async () => vi.advanceTimersByTimeAsync(16_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(6);
+    await act(async () => vi.advanceTimersByTimeAsync(29_999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(6);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(7);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(8);
+  } finally {
+    if (page.container.isConnected) await page.cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it("starts its subscribe backoff over after the board stream opened and dropped", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  api.bots.list.mockResolvedValue([]);
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [] });
+  const live = liveStream();
+  const page = await renderBoard(live.stream, new Error("Down"));
+  api.boards.subscribe.mockRejectedValueOnce(new Error("Down"));
+  try {
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(3);
+    await settle();
+    expect(page.container.querySelector('[role="alert"]')).toBeNull();
+    // The opened stream ends cleanly; the next open follows at once.
+    api.boards.subscribe.mockRejectedValue(new Error("Down"));
+    await act(async () => live.end());
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    // The outage starts from the first wait again, not from the earlier failures.
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(4);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(api.boards.subscribe).toHaveBeenCalledTimes(5);
+  } finally {
+    if (page.container.isConnected) await page.cleanup();
+    vi.useRealTimers();
+  }
+});
+
 it("renders the back control as a plain link", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.bots.list.mockResolvedValue([]);
@@ -486,6 +609,8 @@ it("reopens with cached tickets and refreshes them in the background", async () 
   try {
     // Painted from the cache while the refresh is still out.
     expect(page.container.textContent).toContain("Cached");
+    expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(page.container.textContent).not.toContain("No tickets yet");
     await act(async () => finish?.resolve({ tickets: [ticket("Fresh", "ticket-1")] }));
     await act(async () => {
       await vi.waitFor(() => expect(page.container.textContent).toContain("Fresh"));
@@ -496,7 +621,7 @@ it("reopens with cached tickets and refreshes them in the background", async () 
   }
 });
 
-async function openTicketAndComment(page: { container: HTMLElement }, text: string) {
+async function openTicketAndTypeComment(page: { container: HTMLElement }, text: string) {
   await act(async () =>
     (
       page.container.querySelector('[data-testid="board-card-ticket-1"]') as HTMLButtonElement
@@ -508,6 +633,11 @@ async function openTicketAndComment(page: { container: HTMLElement }, text: stri
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
     box.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  return box;
+}
+
+async function openTicketAndComment(page: { container: HTMLElement }, text: string) {
+  const box = await openTicketAndTypeComment(page, text);
   const form = box.closest("form")!;
   await act(async () =>
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
@@ -598,6 +728,47 @@ async function openNewTicket(page: { container: HTMLElement }, title: string) {
       ),
   };
 }
+
+it("keeps an unsaved title when the new ticket dialog backdrop is clicked", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockResolvedValue({ tickets: [] });
+  const page = await renderBoard();
+  try {
+    await openNewTicket(page, "Launch");
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('[aria-label="Dialog backdrop"]')!.click(),
+    );
+    expect(page.container.querySelector<HTMLInputElement>('input[id$="-title"]')?.value).toBe(
+      "Launch",
+    );
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps an unsaved comment when the existing ticket dialog backdrop is clicked", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockResolvedValue({
+    tickets: [ticket("Ship", "ticket-1", "todo", "RAK-1", "bot-1")],
+  });
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  const page = await renderBoard();
+  try {
+    await openTicketAndTypeComment(page, "A draft comment");
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('[aria-label="Dialog backdrop"]')!.click(),
+    );
+    expect(
+      page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]')?.value,
+    ).toBe("A draft comment");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("creates one ticket when submitted twice, holds the form meanwhile, then lists it and closes", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -809,6 +980,78 @@ it("holds the comment box while a comment posts, and says when it fails", async 
     );
     expect(post()?.disabled).toBe(false);
     expect(box?.value).toBe("New note");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps a comment typed while the last one posts, then clears an unchanged box", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  api.tickets.list.mockReset().mockResolvedValue({
+    tickets: [ticket("Ship", "ticket-1", "todo", "RAK-1", "bot-1")],
+  });
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  const posted = { id: "comment-1", body: "", authorName: "Board tester", createdAt: "" };
+  let posting!: Deferred<typeof posted>;
+  api.tickets.comment.mockReset().mockImplementation(() => {
+    posting = deferred();
+    return posting.promise;
+  });
+  const page = await renderBoard();
+  try {
+    const box = await openTicketAndTypeComment(page, "First note");
+    await act(async () =>
+      box.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(api.tickets.comment).toHaveBeenCalledExactlyOnceWith({
+      ticketId: "ticket-1",
+      body: "First note",
+    });
+
+    // The next comment is typed while the first is still in flight.
+    async function retype(value: string) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+          box,
+          value,
+        );
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await retype("Second note, already here");
+    api.tickets.comments.mockResolvedValue([{ ...posted, body: "First note" }]);
+    await act(async () =>
+      posting.resolve({ ...posted, body: "First note", createdAt: "2026-10-10T10:01:00Z" }),
+    );
+    await settle();
+    expect(box.value).toBe("Second note, already here");
+
+    // A box still holding exactly what was sent empties when the post lands.
+    await act(async () =>
+      box.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(api.tickets.comment).toHaveBeenCalledTimes(2);
+    expect(api.tickets.comment).toHaveBeenLastCalledWith({
+      ticketId: "ticket-1",
+      body: "Second note, already here",
+    });
+    api.tickets.comments.mockResolvedValue([
+      { ...posted, body: "First note" },
+      { ...posted, id: "comment-2", body: "Second note, already here" },
+    ]);
+    await act(async () =>
+      posting.resolve({
+        ...posted,
+        id: "comment-2",
+        body: "Second note, already here",
+        createdAt: "2026-10-10T10:02:00Z",
+      }),
+    );
+    await settle();
+    expect(commentsText(page)).toContain("Second note, already here");
+    expect(box.value).toBe("");
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();

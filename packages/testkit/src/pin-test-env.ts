@@ -1,6 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { afterAll } from "vitest";
+import { afterAll, afterEach, vi } from "vitest";
 import { pinLocalSecretStore } from "./pin-secret-store.js";
+
+// Files that share loaded modules must not leave fake timers behind for the next file. Vitest
+// undoes spies and stubs only before each test, so a file's last ones are undone here as well.
+afterEach(() => {
+  vi.useRealTimers();
+});
+afterAll(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 const dom = (
   globalThis as typeof globalThis & {
@@ -53,6 +64,8 @@ delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 delete process.env.OTEL_EXPORTER_OTLP_HEADERS;
 delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
 delete process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS;
+delete process.env.OTEL_EXPORTER_OTLP_PROTOCOL;
+delete process.env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL;
 delete process.env.OTEL_CAPTURE_CONTENT;
 delete process.env.AXIOM_TOKEN;
 delete process.env.AXIOM_DATASET;

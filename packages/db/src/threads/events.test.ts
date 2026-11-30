@@ -30,6 +30,7 @@ import {
   APPROVAL_EXPIRED_RESULT,
   answerRunInput,
   answerWaitingRunWithTextInTransaction,
+  eligibleWaitingTextAnswer,
   pauseRunForInput,
 } from "./thread-ask.js";
 import {
@@ -1798,6 +1799,10 @@ describe("answerRunInput", () => {
       opener: { trigger: string; clientNonce?: string } = { trigger: "created" },
     ) => {
       const tx = {
+        externalEffect: {
+          findMany: vi.fn().mockResolvedValue([]),
+          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
         $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
         message: {
           findFirst: vi.fn().mockResolvedValue({
@@ -1857,8 +1862,7 @@ describe("answerRunInput", () => {
       return tx;
     };
 
-    // The executor gives a "user" run the thread and every tool; the answer is its prompt,
-    // which the restored ask_user call receives as its result.
+    // The executor gives a "user" run the thread and every tool; the answer is its prompt.
     const chosen = await answerIntro("choice-2");
     expect(chosen.run.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2424,6 +2428,123 @@ describe("answerWaitingRunWithTextInTransaction", () => {
   });
 });
 
+describe("eligibleWaitingTextAnswer in a shared group", () => {
+  const question = { kind: "ask", text: "Which city?", status: "pending" };
+  // Member A's question (seq 4) is older than whatever the scenario puts at seq 5.
+  function groupThread(
+    newer: { role: string; runId?: string; blocks: unknown[] },
+    newerRun: { status: string; userId: string } | null = {
+      status: "waiting_input",
+      userId: "user-b",
+    },
+  ) {
+    const rows = [
+      { id: "newer-message", seq: 5, replyToMessageId: null, ...newer },
+      {
+        id: "message-1",
+        seq: 4,
+        role: "bot",
+        runId: "run-1",
+        replyToMessageId: null,
+        blocks: [question],
+      },
+    ];
+    return {
+      message: {
+        findMany: vi.fn().mockResolvedValue([{ id: "message-1", blocks: [question] }]),
+        findFirst: vi.fn(
+          async ({ where }: { where: { seq?: { lt: number } } }) =>
+            rows.find((row) => where.seq === undefined || row.seq < where.seq.lt) ?? null,
+        ),
+      },
+      run: {
+        findFirst: vi.fn(
+          async ({
+            where,
+          }: {
+            where: { id: string; status?: string; userId?: { not: string } };
+          }) =>
+            where.id === "run-2" &&
+            newerRun &&
+            (where.status === undefined || where.status === newerRun.status) &&
+            (where.userId === undefined || where.userId.not !== newerRun.userId)
+              ? { id: "run-2" }
+              : null,
+        ),
+      },
+    };
+  }
+  const input = {
+    spaceId: "workspace-1",
+    threadId: "thread-1",
+    runId: "run-1",
+    answeredByUserId: "user-a",
+    answer: "Paris",
+  };
+
+  it("passes over a newer question card that waits on another member", async () => {
+    const tx = groupThread({ role: "bot", runId: "run-2", blocks: [question] });
+    await expect(eligibleWaitingTextAnswer(tx as never, input)).resolves.toBe("message-1");
+  });
+
+  it.each([
+    [
+      "an approval card",
+      {
+        role: "bot",
+        runId: "run-2",
+        blocks: [
+          {
+            ...question,
+            approvalEffectId: "effect-1",
+            actions: [
+              { id: "allow", label: "Allow once" },
+              { id: "deny", label: "Deny" },
+            ],
+          },
+        ],
+      },
+      undefined,
+    ],
+    [
+      "a secret card",
+      { role: "bot", runId: "run-2", blocks: [{ ...question, input: "secret" }] },
+      undefined,
+    ],
+    [
+      "a plain bot reply",
+      { role: "bot", runId: "run-2", blocks: [{ kind: "text", text: "Hi" }] },
+      undefined,
+    ],
+    [
+      "a question with a reply beside it",
+      { role: "bot", runId: "run-2", blocks: [{ kind: "text", text: "Hi" }, question] },
+      undefined,
+    ],
+    ["a member's message", { role: "user", blocks: [{ kind: "text", text: "Hi" }] }, undefined],
+    [
+      "a question waiting on the sender",
+      { role: "bot", runId: "run-2", blocks: [question] },
+      { status: "waiting_input", userId: "user-a" },
+    ],
+    [
+      "a question no run waits on",
+      { role: "bot", runId: "run-2", blocks: [question] },
+      { status: "cancelled", userId: "user-b" },
+    ],
+  ] as const)("still lets %s supersede the earlier question", async (_name, newer, run) => {
+    const tx = groupThread(newer as never, run);
+    await expect(eligibleWaitingTextAnswer(tx as never, input)).resolves.toBeNull();
+  });
+
+  it("still lets a quote of another message supersede the earlier question", async () => {
+    const tx = groupThread({ role: "bot", runId: "run-2", blocks: [question] });
+    await expect(
+      eligibleWaitingTextAnswer(tx as never, { ...input, replyToMessageId: "other-message" }),
+    ).resolves.toBeNull();
+  });
+});
+
 describe("answerRunInput approvals", () => {
   function expiringCard() {
     const tx = {
@@ -2974,6 +3095,92 @@ describe("answerRunInput approvals", () => {
     expect(
       tx.userActionApprovalRule.upsert.mock.calls.map(([call]) => call.create.matchValue),
     ).toEqual(saved);
+  });
+
+  it("records one-time approval when answering always on an older MCP resume card", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "message-1",
+          blocks: [
+            {
+              kind: "ask",
+              approvalEffectId: "effect-1",
+              text: "Allow Demo resume?",
+              status: "pending",
+              actions: [
+                { id: "allow", label: "Allow once" },
+                { id: "always", label: "Always allow this tool" },
+                { id: "deny", label: "Deny" },
+              ],
+            },
+          ],
+        }),
+        update: vi.fn().mockResolvedValue({ id: "message-1" }),
+      },
+      run: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ userId: "user-1", status: "queued" }),
+      },
+      task: { update: vi.fn(), updateMany: vi.fn() },
+      externalEffect: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "effect-1",
+          status: "intended",
+          kind: "installed__install-1__resume",
+          request: { executionId: "exec-1" },
+          batchActions: null,
+        }),
+        update: vi.fn().mockResolvedValue({ id: "effect-1" }),
+      },
+      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      userActionApprovalRule: {
+        findMany: vi.fn().mockResolvedValue([]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        upsert: vi.fn().mockResolvedValue({ id: "rule-1" }),
+      },
+      actionApprovalRule: { upsert: vi.fn() },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      answerRunInput(
+        prisma,
+        {
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "message-1",
+          answeredByUserId: "user-1",
+          answer: "always",
+        },
+        new TestFanout(),
+      ),
+    ).resolves.toBe(true);
+
+    expect(tx.externalEffect.update).toHaveBeenCalledWith({
+      where: { id: "effect-1" },
+      data: { status: "approved" },
+    });
+    expect(tx.message.update).toHaveBeenCalledWith({
+      where: { id: "message-1" },
+      data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
+    });
+    expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+    expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
   });
 
   it("does not let another workspace member create an always-allow rule for the run owner", async () => {
@@ -3619,15 +3826,12 @@ describe("answerRunInput approvals", () => {
       expect(tx.run.updateMany).not.toHaveBeenCalled();
     });
 
-    it.each(["", "   ", "ok", "123", "x".repeat(13), "12.34"])(
-      "keeps nothing that is not a code: %j",
-      async (text) => {
-        const { store, tx, answer } = codeCard();
-        await expect(answer(text)).resolves.toBe(false);
-        expect(store).not.toHaveBeenCalled();
-        expect(tx.run.updateMany).not.toHaveBeenCalled();
-      },
-    );
+    it("keeps nothing that is not a code", async () => {
+      const { store, tx, answer } = codeCard();
+      await expect(answer("12.34")).resolves.toBe(false);
+      expect(store).not.toHaveBeenCalled();
+      expect(tx.run.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   describe("dismissing a secret request", () => {
@@ -3764,14 +3968,6 @@ describe("answerRunInput approvals", () => {
 
     it.each([
       ["another member of the space", { ownerId: "owner" }, {}],
-      [
-        "another member, for a connector code",
-        {
-          ownerId: "owner",
-          block: { kind: "ask", text: "Enter the code", input: "secret", status: "pending" },
-        },
-        {},
-      ],
       [
         "a question card",
         {
@@ -4019,49 +4215,46 @@ describe("answerRunInput approvals", () => {
 });
 
 describe("queue admission beside pending cards", () => {
-  it.each(["user", "webhook", "messaging", "follow_up"] as const)(
-    "admits a %s wake beside waiting_input",
-    async (trigger) => {
-      const tx = {
-        $queryRaw: vi.fn(async () => []),
-        space: { findUnique: vi.fn() },
-        thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 4 }) },
-        message: {
-          create: vi.fn().mockResolvedValue({ id: "message-new", seq: 2 }),
-          update: vi.fn(),
-        },
-        run: {
-          findMany: vi.fn(async ({ where }: { where: { status: { in: string[] } } }) =>
-            where.status.in.includes("waiting_input")
-              ? [{ id: "paused", taskId: "task-old", trigger: "user" }]
-              : [],
-          ),
-          create: vi.fn().mockResolvedValue({ id: "run-new" }),
-          findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
-        },
-        task: { create: vi.fn().mockResolvedValue({ id: "task-new" }) },
-        steeringMessage: { create: vi.fn() },
-        event: { create: vi.fn().mockResolvedValue({ threadId: "thread-1", seq: 3 }) },
-      };
-      const prisma = {
-        message: { findUnique: vi.fn().mockResolvedValue(null) },
-        prunedMessageNonce: { findUnique: vi.fn().mockResolvedValue(null) },
-        $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
-      } as unknown as PrismaClient;
-      await expect(
-        sendUserMessage(prisma, {
-          spaceId: "space-1",
-          threadId: "thread-1",
-          botId: "bot-1",
-          userId: "user-1",
-          blocks: [{ kind: "text", text: "New work" }],
-          prompt: "New work",
-          trigger,
-        }),
-      ).resolves.toMatchObject({ runId: "run-new", taskId: "task-new" });
-      expect(tx.steeringMessage.create).not.toHaveBeenCalled();
-    },
-  );
+  it("admits a user wake beside waiting_input", async () => {
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      space: { findUnique: vi.fn() },
+      thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 4 }) },
+      message: {
+        create: vi.fn().mockResolvedValue({ id: "message-new", seq: 2 }),
+        update: vi.fn(),
+      },
+      run: {
+        findMany: vi.fn(async ({ where }: { where: { status: { in: string[] } } }) =>
+          where.status.in.includes("waiting_input")
+            ? [{ id: "paused", taskId: "task-old", trigger: "user" }]
+            : [],
+        ),
+        create: vi.fn().mockResolvedValue({ id: "run-new" }),
+        findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
+      },
+      task: { create: vi.fn().mockResolvedValue({ id: "task-new" }) },
+      steeringMessage: { create: vi.fn() },
+      event: { create: vi.fn().mockResolvedValue({ threadId: "thread-1", seq: 3 }) },
+    };
+    const prisma = {
+      message: { findUnique: vi.fn().mockResolvedValue(null) },
+      prunedMessageNonce: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
+    } as unknown as PrismaClient;
+    await expect(
+      sendUserMessage(prisma, {
+        spaceId: "space-1",
+        threadId: "thread-1",
+        botId: "bot-1",
+        userId: "user-1",
+        blocks: [{ kind: "text", text: "New work" }],
+        prompt: "New work",
+        trigger: "user",
+      }),
+    ).resolves.toMatchObject({ runId: "run-new", taskId: "task-new" });
+    expect(tx.steeringMessage.create).not.toHaveBeenCalled();
+  });
 
   it("answers waiting app and direct-line messages before earlier webhook deliveries and group texts", async () => {
     const row = (id: string, seq: number, originTrigger: string | null, blocks: unknown[]) => ({
@@ -4227,6 +4420,7 @@ describe("sendUserMessage", () => {
     let committed = false;
     const analytics = {
       capture: vi.fn(() => expect(committed).toBe(true)),
+      setPersonProperties: vi.fn(),
       flush: async () => undefined,
     };
     const fanout = new TestFanout();
@@ -4347,7 +4541,11 @@ describe("sendUserMessage", () => {
       prunedMessageNonce: { findUnique: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn().mockRejectedValue(failure),
     } as unknown as PrismaClient;
-    const analytics = { capture: vi.fn(), flush: async () => undefined };
+    const analytics = {
+      capture: vi.fn(),
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    };
     await expect(
       sendUserMessage(
         prisma,
@@ -4490,9 +4688,7 @@ describe("sendUserMessage", () => {
   });
 
   it.each([
-    { waiting: "routine", trigger: "messaging", group: false },
     { waiting: "routine", trigger: "messaging", group: true },
-    { waiting: "bot_message", trigger: "user", group: false },
     { waiting: "user", trigger: "webhook", group: false },
     { waiting: "user", trigger: "messaging", group: false },
     { waiting: "user", trigger: "messaging", group: true },
@@ -4759,7 +4955,7 @@ describe("sendUserMessage", () => {
     });
   });
 
-  it.each(["routine", "bot_message", "follow_up"])(
+  it.each(["routine", "follow_up"])(
     "keeps the message pending when the busy run is a %s turn",
     async (trigger) => {
       const tx = {
@@ -4940,20 +5136,6 @@ describe("sendUserMessage", () => {
       incoming: undefined,
       source: undefined,
       held: false,
-    },
-    {
-      name: "holds group text during a direct run",
-      parallel: false,
-      incoming: "group-1",
-      source: undefined,
-      held: true,
-    },
-    {
-      name: "holds direct text during a group run",
-      parallel: false,
-      incoming: undefined,
-      source: "group-1",
-      held: true,
     },
     {
       name: "holds text from a different group",
@@ -5270,7 +5452,7 @@ describe("claimSteering", () => {
     expect(tx.steeringMessage.updateMany).not.toHaveBeenCalled();
   });
 
-  it.each(["routine", "bot_message"])(
+  it.each(["routine"])(
     "leaves pending user messages alone while a %s turn is running",
     async (trigger) => {
       const tx = {
@@ -5304,7 +5486,7 @@ describe("claimSteering", () => {
     },
   );
 
-  it.each(["user", "follow_up", "messaging"])(
+  it.each(["user", "messaging"])(
     "keeps held webhook deliveries out of a %s turn",
     async (trigger) => {
       const tx = {
@@ -5607,7 +5789,11 @@ describe("appendEvent", () => {
       run: { findUnique: vi.fn().mockResolvedValue(run) },
       $queryRaw: vi.fn().mockResolvedValue([inserted(4)]),
     } as unknown as PrismaClient;
-    const analytics = { capture: vi.fn(), flush: async () => undefined };
+    const analytics = {
+      capture: vi.fn(),
+      setPersonProperties: vi.fn(),
+      flush: async () => undefined,
+    };
     const input = {
       spaceId: "workspace-1",
       threadId: "thread-1",

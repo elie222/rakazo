@@ -1,13 +1,12 @@
 import { BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH,
+  BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
   botMessageAllowsSilence,
   botMessageHopExhausted,
-  botMessageMaxHops,
   clampBotMessage,
-  DEFAULT_BOT_MESSAGE_MAX_HOPS,
   nextBotMessageHop,
   resolveBotAddress,
 } from "./bot-messages.js";
@@ -71,10 +70,7 @@ describe("bot message silence", () => {
   });
 });
 
-describe("hop bounding", () => {
-  beforeEach(() => vi.stubEnv("BOT_MESSAGE_MAX_HOPS", undefined));
-  afterEach(() => vi.unstubAllEnvs());
-
+describe("hop numbering", () => {
   it("starts a chain at 1 when a person's message woke the sender", () => {
     expect(nextBotMessageHop(undefined)).toBe(1);
     expect(nextBotMessageHop(0)).toBe(1);
@@ -83,36 +79,14 @@ describe("hop bounding", () => {
   it("extends a chain the sender was already part of", () => {
     expect(nextBotMessageHop(1)).toBe(2);
     expect(nextBotMessageHop(5)).toBe(6);
+    expect(nextBotMessageHop(6)).toBe(7);
   });
 
-  it("refuses only past the limit", () => {
-    expect(botMessageHopExhausted(DEFAULT_BOT_MESSAGE_MAX_HOPS)).toBe(false);
-    expect(botMessageHopExhausted(DEFAULT_BOT_MESSAGE_MAX_HOPS + 1)).toBe(true);
+  it("lets a long handoff run and refuses only past the safety ceiling", () => {
+    expect(botMessageHopExhausted(7)).toBe(false);
+    expect(botMessageHopExhausted(BOT_MESSAGE_MAX_HOPS)).toBe(false);
+    expect(botMessageHopExhausted(BOT_MESSAGE_MAX_HOPS + 1)).toBe(true);
   });
-
-  it("defaults to six hops when BOT_MESSAGE_MAX_HOPS is unset", () => {
-    vi.stubEnv("BOT_MESSAGE_MAX_HOPS", undefined);
-    expect(botMessageMaxHops()).toBe(6);
-  });
-
-  it.each([
-    ["1", 1],
-    ["10", 10],
-    [" 12 ", 12],
-  ])("reads BOT_MESSAGE_MAX_HOPS=%j", (value, expected) => {
-    vi.stubEnv("BOT_MESSAGE_MAX_HOPS", value);
-    expect(botMessageMaxHops()).toBe(expected);
-    expect(botMessageHopExhausted(expected)).toBe(false);
-    expect(botMessageHopExhausted(expected + 1)).toBe(true);
-  });
-
-  it.each(["", " ", "0", "-1", "2.5", "NaN", "Infinity", "ten", "8hops"])(
-    "falls back to the default for BOT_MESSAGE_MAX_HOPS=%j",
-    (value) => {
-      vi.stubEnv("BOT_MESSAGE_MAX_HOPS", value);
-      expect(botMessageMaxHops()).toBe(DEFAULT_BOT_MESSAGE_MAX_HOPS);
-    },
-  );
 
   it("stops a two-bot volley in a bounded number of deliveries", () => {
     let hop = nextBotMessageHop(undefined);
@@ -121,7 +95,7 @@ describe("hop bounding", () => {
       delivered += 1;
       hop = nextBotMessageHop(hop);
     }
-    expect(delivered).toBe(DEFAULT_BOT_MESSAGE_MAX_HOPS);
+    expect(delivered).toBe(BOT_MESSAGE_MAX_HOPS);
   });
 });
 
@@ -179,17 +153,34 @@ describe("addressing", () => {
 describe("directory", () => {
   it("lists teammates with ids and says delivery is asynchronous", () => {
     const directory =
-      renderBotDirectory([
-        { ...bots[0]!, description: "Investigates source-backed questions" },
-        bots[1]!,
-      ]) ?? "";
+      renderBotDirectory(
+        [{ ...bots[0]!, description: "Investigates source-backed questions" }, bots[1]!],
+        [{ name: "message_bot" }, { name: "create_child_routine" }],
+      ) ?? "";
     expect(directory).toContain("Researcher (id: b_1): Investigates source-backed questions");
     expect(directory).toContain("Investigates source-backed questions");
     expect(directory).toContain("Analyst (id: b_2)");
     expect(directory).toContain("async");
     expect(directory).toContain("does not end your turn");
-    expect(directory).toContain("Later updates only if they add something new");
+    expect(directory).toContain("not each step");
   });
+
+  it.each([
+    { available: [], expected: [] },
+    { available: ["message_bot"], expected: ["message_bot"] },
+    { available: ["create_child_routine"], expected: ["create_child_routine"] },
+  ])(
+    "keeps the roster and names only tools the run can use ($available)",
+    ({ available, expected }) => {
+      const directory =
+        renderBotDirectory(
+          bots,
+          available.map((name) => ({ name })),
+        ) ?? "";
+      expect(directory).toContain("Researcher (id: b_1)");
+      expect([...new Set(directory.match(/message_bot|create_child_routine/g))]).toEqual(expected);
+    },
+  );
 
   it("treats directory fields as untrusted prompt data", () => {
     const directory =

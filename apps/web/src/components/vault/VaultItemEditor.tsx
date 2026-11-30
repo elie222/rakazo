@@ -36,6 +36,7 @@ import type { AgentAccess } from "../integrations/agent-access";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import type { VaultAuth } from "./kinds";
 import { LoginFieldsInput } from "./LoginFieldsInput";
+import { passwordManagerIgnore } from "./password-manager-ignore";
 import { VaultItemAccess } from "./VaultItemAccess";
 
 /** What the editor hands back: a destination and the value to save, in the shape vault.put takes. */
@@ -471,6 +472,7 @@ function EditorForm({
         data-testid="vault-editor-value"
         type="password"
         autoComplete="new-password"
+        {...passwordManagerIgnore}
         spellCheck={false}
         disabled={busy}
         placeholder={placeholder}
@@ -515,6 +517,7 @@ function EditorForm({
                 ? text("otp", t`Authenticator key`, otp, setOtp, {
                     type: "password",
                     autoComplete: "new-password",
+                    ...passwordManagerIgnore,
                     "aria-invalid": keyUnreadable ? true : undefined,
                     "aria-describedby": keyUnreadable ? keyErrorId : undefined,
                   })
@@ -600,8 +603,9 @@ function EditorForm({
               t`Expiry`,
               expiry,
               (next) => {
-                // MM/YY as typed; a pasted MM/YYYY keeps its four-digit year.
-                const digits = digitsOf(next, 6);
+                // MM/YY as typed; a pasted MM/YYYY keeps its four-digit year. A one-digit month
+                // closed by a separator gets its zero, so the year's digits do not join it.
+                const digits = digitsOf(next.replace(/^\s*(\d)\s*(?=[/.-])/, "0$1"), 6);
                 setExpiry(digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits);
               },
               { inputMode: "numeric", placeholder: "MM/YY", autoComplete: "cc-exp" },

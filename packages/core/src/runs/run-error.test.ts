@@ -24,8 +24,10 @@ import {
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
   MODEL_REQUIRED_SEND_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
   modelFallbackFailure,
+  modelImageLimitError,
   normalizeRunError,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
@@ -146,6 +148,11 @@ describe("normalizeRunError", () => {
     ["Request timed out", "Your model provider took too long to respond. Try again."],
     [
       '504: {"message":"Gateway error"}',
+      "Your model provider took too long to respond. Try again.",
+    ],
+    [
+      // The gateway answered; only its own upstream never took the connection.
+      '504: {"error":{"message":"Upstream connection failed (UND_ERR_CONNECT_TIMEOUT)"}}',
       "Your model provider took too long to respond. Try again.",
     ],
     [
@@ -279,7 +286,6 @@ describe("normalizeRunError", () => {
       ["socket hang up", tookTooLong],
       ["fetch failed", tookTooLong],
       ["Model stream ended without a terminal event", tookTooLong],
-      ["Request timed out.", tookTooLong],
     ])("summarizes %s without recovery advice", (details, summary) => {
       expect(classify(details)).toEqual({
         summary,
@@ -298,6 +304,8 @@ describe("normalizeRunError", () => {
       "connect ENETUNREACH 10.0.0.5:8000",
       "getaddrinfo EAI_AGAIN vllm",
       "Connection refused",
+      // The server never accepted the connection, so it was not slow to answer.
+      "Request timed out.: Connect Timeout Error (attempted address: 192.168.1.20:8000, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)",
     ])("says an unreachable provider %s should be checked", (details) => {
       expect(classify(details)).toEqual({
         summary: "Your model provider couldn't be reached. Check that it's running.",
@@ -313,7 +321,6 @@ describe("normalizeRunError", () => {
           kind: "rate",
         },
       ],
-      ['504: {"message":"Gateway error"}', { summary: tookTooLong }],
       [
         "Rate limit reached for example-model in organization org-example on tokens per min (TPM): Limit 60000, Used 51552, Requested 12568. Please try again in 4.12s. You can increase your rate limit by adding a payment method to your account at https://platform.openai.com/account/billing.",
         {
@@ -417,6 +424,7 @@ describe("normalizeRunError", () => {
         status: "PERMISSION_DENIED",
       }),
       '400: {"message":"The model `example/model` requires terms acceptance.","type":"invalid_request_error","code":"model_terms_required"}',
+      '400: {"type":"invalid_request_error","message":"This example model trains on request data. Turn on \\"Allow paid endpoints that train on request data\\" at https://example.test/settings/privacy to use it."}',
     ])("explains a provider refusing the model to the account: %s", (details) => {
       expect(normalizeRunError(details)).toMatchObject({
         summary: "Your model provider denied access to this model.",
@@ -449,6 +457,14 @@ describe("normalizeRunError", () => {
       expect(normalizeRunError(details)).toEqual({
         summary: details,
         details,
+        kind: "context",
+        recovery: "model",
+      });
+    });
+
+    it("offers another model when the user's images exceed its image limit", () => {
+      expect(normalizeRunError(modelImageLimitError(5))).toMatchObject({
+        summary: modelImageLimitError(5),
         kind: "context",
         recovery: "model",
       });
@@ -495,6 +511,7 @@ describe("normalizeRunError", () => {
       "SAFETY",
       "PROHIBITED_CONTENT",
       '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
+      "Output data may contain inappropriate content.",
       MODEL_OUTPUT_LIMIT_ERROR,
       "Upstream error from Example: HttpError: HTTP 400: Tool calls cutoff by max_tokens.",
     ])("calls unusable model output what it is: %s", (details) => {
@@ -1014,6 +1031,14 @@ describe("the one action that fixes a failed run", () => {
       });
     },
   );
+
+  it("says a model sign-in expired and opens the connections", () => {
+    expect(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR)).toEqual({
+      summary: MODEL_SIGN_IN_EXPIRED_ERROR,
+      details: MODEL_SIGN_IN_EXPIRED_ERROR,
+      recovery: "connection",
+    });
+  });
 });
 
 it("reads a reset date after spacing and a separator, and stays fast on long spacing", () => {

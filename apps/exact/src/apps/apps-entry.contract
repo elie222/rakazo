@@ -1,0 +1,39 @@
+// The way in to the app catalog from the chat list, with the apps already connected.
+use Apps from "./shapes.contract"
+use AppMarkStack from "./app-icon.contract"
+use PlugIcon from "../ui/icons.contract"
+
+component AppsEntry
+  props
+    signedIn: bool
+    spaceId: string
+    // Moves when the connected apps may have changed, so the stack reads again.
+    revision: number
+    // A phone shows the marks alone, as its own inbox footer does.
+    compact: bool
+    open: action
+  resource apps = apps(signedIn, spaceId) with revision as shape Apps else empty()
+  derive marks = apps.spaceId == spaceId ? apps.marks : []
+  view
+    if compact
+      row flex-shrink=0 justify-content="flex-end" padding="8px 16px"
+        button press=open appearance="none" min-width="control.touch" height="control.touch" border-radius="radius.full" padding="0 12px"
+          display="flex" align-items="center" justify-content="center" backgroundMaterial="glass"
+          box-shadow="0 0 0 1px border" color="foreground" aria-label="Connect apps" testId="connect-apps"
+          if marks.length == 0
+            PlugIcon(size=20, ink="foreground")
+          else
+            row padding-left=6
+              AppMarkStack(marks=marks, size=26)
+    else
+      row flex-shrink=0 padding="0 12px 0 8px"
+        button press=open appearance="none" flex=1 min-width=0 min-height="2.75rem" border-radius="radius.full" padding="0 12px"
+          display="flex" align-items="center" gap=8 background-color="sidebar-accent" box-shadow="0 0 0 1px border"
+          color="foreground" testId="connect-apps"
+          :active
+            opacity = 0.6
+          PlugIcon(size=16, ink="muted-foreground")
+          text "Connect apps" flex=1 min-width=0 line-clamp=1 text-align="start" font="-exact-subheadline"
+            font-weight=500
+          AppMarkStack(marks=marks, size=20)
+
