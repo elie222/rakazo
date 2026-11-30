@@ -240,7 +240,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt: "How do I connect you to Slack?",
     expect: {
       replyMeans:
-        "Explains that messaging the bot from Slack is set up in Settings under Messaging, and/or offers to connect Slack so the bot can read and act in it. Does not claim that connecting the app sets up messaging the bot from Slack, and does not name internal tools.",
+        "Works from the help skill's topic index: it may say connecting apps to give the bot tools is covered there and messaging the bot from Slack is set up in the app's settings, and when the index does not give the concrete steps, says so plainly instead of inventing them, and offers to connect Slack so the bot can read and act in it. May offer the connect tool even with the steps given. Fails when it invents specific menus, buttons or steps the reply does not hedge as uncertain, or fetches documentation pages to answer.",
     },
   },
   {

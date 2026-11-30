@@ -1,9 +1,16 @@
-import { buildSkillMd, formatSkillsCatalogInstruction, parseSkillMd } from "@rakazo/core";
+import {
+  buildSkillMd,
+  expandSkillReferencesInPrompt,
+  formatSkillsCatalogInstruction,
+  parseSkillMd,
+} from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import {
+  builtinAgentSkillRecords,
   listAgentSkillRecords,
+  mapLegacyBuiltinSkillMentions,
   skillCreateFromTool,
   skillDeleteFromTool,
   skillReadFromTool,
@@ -678,5 +685,31 @@ describe("skill tools", () => {
         newName: longName,
       }),
     ).toEqual({ error: "Skill name must be at most 80 characters." });
+  });
+});
+
+describe("mapLegacyBuiltinSkillMentions", () => {
+  const botone = builtinAgentSkillRecords().find((skill) => skill.name === "BotONE")!;
+
+  it("expands a saved prompt's @Rakazo mention as the renamed built-in skill", () => {
+    const prompt = "Check what @Rakazo says about routines, then report.";
+    const expanded = expandSkillReferencesInPrompt(mapLegacyBuiltinSkillMentions(prompt, []), [
+      botone,
+    ]);
+    expect(expanded).toContain(`Use skill: BotONE`);
+    expect(expanded).toContain(botone.content.trim());
+    expect(expanded).not.toMatch(/@Rakazo/i);
+  });
+
+  it("leaves a stored skill named Rakazo alone", () => {
+    const stored = { name: "Rakazo", content: "My own notes about Rakazo." };
+    const prompt = "Run @Rakazo for me.";
+    expect(mapLegacyBuiltinSkillMentions(prompt, [stored])).toBe(prompt);
+  });
+
+  it("leaves a stored skill named BotONE alone instead of pointing @Rakazo at it", () => {
+    const stored = { name: "BotONE", content: "Someone else's BotONE skill." };
+    const prompt = "Run @Rakazo for me.";
+    expect(mapLegacyBuiltinSkillMentions(prompt, [stored])).toBe(prompt);
   });
 });

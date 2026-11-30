@@ -75,6 +75,31 @@ export function builtinAgentSkillRecords(): Array<SkillRecord & { id: string }> 
   }));
 }
 
+/**
+ * Built-in skill names saved prompts may still carry, with the skill they mean today. A stored
+ * custom skill of the same name wins and is left untouched.
+ */
+const LEGACY_BUILTIN_SKILL_NAMES: ReadonlyMap<string, string> = new Map([["rakazo", "BotONE"]]);
+
+/** Points `@Rakazo` mentions in a saved prompt at the renamed built-in skill it means. */
+export function mapLegacyBuiltinSkillMentions(
+  prompt: string,
+  skills: readonly { name: string }[],
+): string {
+  const stored = new Set(skills.map((skill) => skill.name.trim().toLowerCase()));
+  const renames = new Map(
+    [...LEGACY_BUILTIN_SKILL_NAMES]
+      .filter(([from]) => !stored.has(from))
+      .map(([from, to]) => [
+        from,
+        // No rename when the target name is itself taken by a stored skill: the mention
+        // would flip to a different skill than the one the name still selects.
+        stored.has(to.toLowerCase()) ? from : to,
+      ]),
+  );
+  return renameRoutineSkillMentions(prompt, renames);
+}
+
 function rejectOversizedContent(content: string): string | undefined {
   if (content.length > MAX_SKILL_CONTENT_CHARS) {
     return `Skill content must be at most ${MAX_SKILL_CONTENT_CHARS} characters.`;

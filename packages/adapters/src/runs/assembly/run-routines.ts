@@ -36,7 +36,7 @@ import {
   parseRoutineWatch,
   tickRoutineWatch,
 } from "../../routines/routine-watch.js";
-import { listAgentSkillRecords } from "../../tools/skill-tools.js";
+import { listAgentSkillRecords, mapLegacyBuiltinSkillMentions } from "../../tools/skill-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { wakeRun } from "../wakeups/wake-run.js";
@@ -264,8 +264,10 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     });
     if (!current) return null;
     const routinePrompt =
-      expandSkillReferencesInPrompt(current.prompt, skillRecords) +
-      (watchTick?.run ? watchTick.note : "");
+      expandSkillReferencesInPrompt(
+        mapLegacyBuiltinSkillMentions(current.prompt, skillRecords),
+        skillRecords,
+      ) + (watchTick?.run ? watchTick.note : "");
     const timerTick = routine.watch == null && !isOneShotRoutineCrons(routine.crons);
     const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
     if (timerNonce) {
