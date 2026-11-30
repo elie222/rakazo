@@ -63,12 +63,13 @@ async function startSession(
   base: string,
   route: "sign-in/email" | "sign-up/email",
   body: Record<string, string>,
+  headers?: Record<string, string>,
 ): Promise<boolean> {
   const answer = await auth<SessionBody>(
     store,
     route,
     { method: "POST", body },
-    { base, token: null },
+    { base, token: null, headers },
   );
   if (route === "sign-up/email" && signupRequiresEmailVerification(answer.body)) return false;
   const header = answer.headers.get("set-auth-token");
@@ -78,6 +79,13 @@ async function startSession(
   store.set(KEPT.server, base);
   store.set(KEPT.token, token);
   return true;
+}
+
+/** The sign-up surface the server records, as web and mobile send it. */
+function signupSurface(platform: string): "web" | "desktop" | "ios" | "android" {
+  if (platform === "macos") return "desktop";
+  if (platform === "ios" || platform === "android") return platform;
+  return "web";
 }
 
 async function capabilities(
@@ -177,16 +185,23 @@ export const sessionSources: Pick<
       return startSession(store, storage, base, "sign-in/email", body.demoAccount);
     }),
 
-  signUp: ([server, name, email, password], store, storage) =>
+  signUp: ([server, name, email, password, platform], store, storage) =>
     entered(async () => {
       const base = normalizeServer(server);
       if (!base) throw new Refusal("Enter your server’s address.");
       const address = email.trim();
-      return startSession(store, storage, base, "sign-up/email", {
-        email: address,
-        password,
-        name: name.trim() || address.split("@")[0] || "User",
-      });
+      return startSession(
+        store,
+        storage,
+        base,
+        "sign-up/email",
+        {
+          email: address,
+          password,
+          name: name.trim() || address.split("@")[0] || "User",
+        },
+        { "x-rakazo-signup-surface": signupSurface(platform) },
+      );
     }),
 
   requestPasswordReset: ([server, email], store) =>

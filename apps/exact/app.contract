@@ -88,7 +88,7 @@ component App
       if authMode == "forgot"
         send resetRequested = requestPasswordReset(serverText, email)
       else if password != "" and authMode == "up"
-        send signedIn = signUp(serverText, name, email, password)
+        send signedIn = signUp(serverText, name, email, password, page.platform)
       else if password != ""
         send signedIn = signIn(serverText, email, password)
   action signInDemo
