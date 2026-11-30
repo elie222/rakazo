@@ -1105,7 +1105,7 @@ test "the model picker stays out of the composer unless it is turned on"
 
 test "a bot's settings pick its model and thinking, and each saves at once" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": false, "streamReplies": null}}}
-  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep-2", "label": "Acme: Deep 2", "thinkingLevels": ["low", "medium", "high"]}, {"provider": "acme", "id": "acme-deep-1", "label": "Acme: Deep 1", "thinkingLevels": ["low", "medium", "high"]}]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -1120,14 +1120,22 @@ test "a bot's settings pick its model and thinking, and each saves at once" on w
   expect text "bot-model-name" == "Swift"
   expect tree missing "bot-thinking"
   answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
-  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep", "thinkingLevel": null}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep-1", "thinkingLevel": null}}
   tap "bot-model"
-  tap "model-acme::acme-deep"
+  // An older release is listed beside the newest.
+  expect tree has "model-acme::acme-deep-2"
+  tap "model-acme::acme-deep-1"
   clock data
-  expect text "bot-model-name" == "Deep"
+  expect text "bot-model-name" == "Deep 1"
   expect tree has "bot-thinking"
   answer fetch "https://rakazo.test/rpc/bots/update" with 400 {"json": {"message": "That level is not available"}}
   type "bot-thinking" "high"
   clock data
   expect text "bot-model-error" == "That level is not available"
   expect tree has "bot-settings"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
+  // A later pick that saves clears the refusal before it.
+  tap "bot-model"
+  tap "model-acme::acme-deep-2"
+  clock data
+  expect tree missing "bot-model-error"

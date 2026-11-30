@@ -1,10 +1,6 @@
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { botModelPick, botModelState } from "@rakazo/core/bot-model";
-import {
-  collapseOlderModels,
-  groupModelChoices,
-  modelOptionKey,
-} from "@rakazo/core/model-providers";
+import { groupModelChoices, modelOptionKey } from "@rakazo/core/model-providers";
 import type { Sources } from "../../app.contract.d.ts";
 import { reply, rpc } from "../api/client.ts";
 
@@ -19,8 +15,9 @@ const THINKING_LABELS: Record<ThinkingLevel, string> = {
 };
 
 export const botModelSources: Pick<Sources, "botModel" | "saveBotModel" | "saveBotThinking"> = {
-  // The models a bot can switch to, grouped by connection with older versions held back, as the
-  // other clients' pickers list them, and the thinking levels the model in effect offers.
+  // The models a bot can switch to, grouped by connection, and the thinking levels the model in
+  // effect offers. Every release is listed, since a menu has no room for the other clients'
+  // "Show more".
   botModel: async ([botId], store) => {
     const [bot, me, catalog, credentials] = await Promise.all([
       rpc(store, "bots/get", { botId }),
@@ -33,11 +30,7 @@ export const botModelSources: Pick<Sources, "botModel" | "saveBotModel" | "saveB
     const state = botModelState({ credentials, catalog, me, modelKey });
     const defaultKey =
       state.choices.find((choice) => state.savedModelKey(choice.key) === "")?.key ?? "";
-    const groups = collapseOlderModels(
-      groupModelChoices(state.choices, ""),
-      state.shownKey,
-      new Set(),
-    ).map((group) => ({
+    const groups = groupModelChoices(state.choices, "").map((group) => ({
       key: group.key,
       heading: group.heading ?? "",
       choices: group.data.map((choice) => ({

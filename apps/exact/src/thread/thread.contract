@@ -443,19 +443,19 @@ component ComposerModel
     botId: string
     revision: number
   resource model = botModel(botId) with revision as shape BotModel else empty()
+  // One slot for both picks, so what it shows is the latest pick's outcome.
   mutation modelSaved as shape Reply refreshes model
-  mutation thinkingSaved as shape Reply refreshes model
-  derive busy = pending(modelSaved) or pending(thinkingSaved)
-  derive saveError = match modelSaved { case some(r) => r.error, case none => "" } + match thinkingSaved { case some(r) => r.error, case none => "" }
+  derive busy = pending(modelSaved)
+  derive saveError = match modelSaved { case some(r) => r.error, case none => "" }
   action pickModel(key: string)
     if not busy and key != model.shownKey
       send modelSaved = saveBotModel(botId, key, model.defaultKey)
   action pickThinking(level: string)
     if not busy and level != model.thinking
-      send thinkingSaved = saveBotThinking(botId, level, model.defaultThinking)
+      send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
   view
-    if model.inComposer and model.shownKey != ""
-      column padding="6px 0" min-width=0 flex-shrink=1
+    column padding="6px 0" min-width=0 flex-shrink=1
+      if model.inComposer and model.shownKey != ""
         ModelMenu(model=model, menuId="composer-model-menu", thinking=true, enabled=(not busy),
           pickModel=pickModel, pickThinking=pickThinking, testId="composer-model")
           row align-items="center" gap=4 height=30 padding="0 8px" min-width=0 font="-exact-footnote"
@@ -463,5 +463,5 @@ component ComposerModel
             if model.thinkingTitle != ""
               text model.thinkingTitle flex-shrink=0 testId="composer-thinking"
             image "symbol:chooser" font="-exact-caption2" aria-hidden="true"
-        if saveError != "" and not busy
-          text saveError color="destructive" font="-exact-caption2" role="alert" testId="composer-model-error"
+      if saveError != "" and not busy
+        text saveError color="destructive" font="-exact-caption2" role="alert" testId="composer-model-error"

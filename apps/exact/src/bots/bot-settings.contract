@@ -26,8 +26,8 @@ component BotSettings
   mutation saved as shape Reply refreshes bot then afterSave
   // The model and thinking save as soon as one is picked, as on the other clients.
   resource model = botModel(botId) with revision as shape BotModel else empty()
+  // One slot for both picks, so what it shows is the latest pick's outcome.
   mutation modelSaved as shape Reply refreshes model then afterModel
-  mutation thinkingSaved as shape Reply refreshes model then afterModel
   mutation archived as shape Reply then afterGone
   mutation deleted as shape Reply then afterGone
   derive name = nameEdited ? nameDraft : bot.name
@@ -35,8 +35,8 @@ component BotSettings
   derive loaded = bot.id != ""
   derive dirty = name.trim() != bot.name or instructions.trim() != bot.instructions.trim()
   derive busy = pending(saved) or pending(archived) or pending(deleted)
-  derive modelBusy = pending(modelSaved) or pending(thinkingSaved)
-  derive modelError = match modelSaved { case some(r) => r.error, case none => "" } + match thinkingSaved { case some(r) => r.error, case none => "" }
+  derive modelBusy = pending(modelSaved)
+  derive modelError = match modelSaved { case some(r) => r.error, case none => "" }
   derive canSave = loaded and dirty and name.trim() != "" and not busy
   derive saveError = match saved { case some(r) => r.error, case none => "" }
   derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
@@ -54,7 +54,7 @@ component BotSettings
       send modelSaved = saveBotModel(botId, key, model.defaultKey)
   action pickThinking(level: string)
     if not modelBusy and level != model.thinking
-      send thinkingSaved = saveBotThinking(botId, level, model.defaultThinking)
+      send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
   action afterModel
     if modelError == ""
       changed()
@@ -112,8 +112,8 @@ component BotSettings
                     testId="bot-thinking"
                     for level in model.levels key=level.key
                       option level.title value=level.key
-            if modelError != "" and not modelBusy
-              SettingsError(message=modelError, testId="bot-model-error")
+          if modelError != "" and not modelBusy
+            SettingsError(message=modelError, testId="bot-model-error")
           SettingsSection(title="")
             link href=path("botRoutines", botId) display="flex" align-items="center" gap=12 min-height="row.default"
               padding="8px 16px" color="foreground" text-decoration="none" testId="bot-routines"
