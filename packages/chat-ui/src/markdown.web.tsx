@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
@@ -186,9 +187,7 @@ function MarkdownPre({
 }: React.ComponentPropsWithoutRef<"pre"> & { node?: MarkdownHast }) {
   const streamingSource = useContext(StreamingSourceContext);
   const diagram = mermaidFenceSource(node);
-  // Prose an author wrote in a fence reads as prose; code keeps the monospaced font.
   const prose = diagram === undefined && isProseFence(fenceLanguage(node));
-  // An empty fence has nothing to copy.
   const codeBlock = (
     <CodeBlock {...props} copyable={/\S/.test(codeText(codeElement(node)))} prose={prose} />
   );
@@ -762,6 +761,7 @@ const remarkPlugins: PluggableList = [
   remarkGfm,
   [remarkMath, { singleDollarTextMath: false }],
   remarkChatMath,
+  remarkBreaks,
 ];
 const blockParser = unified().use(remarkParse).use(remarkPlugins);
 const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath];

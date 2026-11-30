@@ -1,0 +1,8 @@
+// What the right panel shows of a bot.
+
+// A bot's computer. `screen` is a still of it as an image address, "" when there is none to show.
+shape Computer
+  state: string
+  label: string
+  running: bool
+  screen: string

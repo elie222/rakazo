@@ -25,7 +25,7 @@ import {
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Unplug, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -78,6 +78,8 @@ export function ModelSettingsOverlay({
     credentials,
     disconnectCredential,
     disconnectName,
+    disconnectPreviewLoading,
+    disconnectWarning,
     endpointPresets,
     error,
     groups,
@@ -222,12 +224,12 @@ export function ModelSettingsOverlay({
         <ConnectionNameField key={credential.id} credential={credential} disabled={busy} />
         <Button
           type="button"
-          variant="ghost"
+          variant="destructive-secondary"
           size="sm"
-          className="text-destructive"
           disabled={busy}
           onClick={() => setConfirmDisconnect(true)}
         >
+          <Unplug data-icon="inline-start" />
           {pending === "disconnect" ? <Trans>Disconnecting…</Trans> : <Trans>Disconnect</Trans>}
         </Button>
       </div>
@@ -485,8 +487,13 @@ export function ModelSettingsOverlay({
       open={confirmDisconnect}
       onCancel={() => setConfirmDisconnect(false)}
       title={<Trans>Disconnect {disconnectName}?</Trans>}
-      description={<Trans>This removes the connection from every space.</Trans>}
-      confirmDisabled={pending === "disconnect"}
+      description={
+        <>
+          <Trans>This removes the connection from every space.</Trans>
+          {disconnectWarning ? <> {disconnectWarning}</> : null}
+        </>
+      }
+      confirmDisabled={pending === "disconnect" || disconnectPreviewLoading}
       onConfirm={() => {
         setConfirmDisconnect(false);
         setConnectionAt(null);

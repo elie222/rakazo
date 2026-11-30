@@ -12,6 +12,7 @@ import {
 } from "../messages/events.js";
 import { mergeThreadHistory, upsertMessageById } from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
+import { isFeedbackReceiptMessage } from "../messages/message-text.js";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isActive,
@@ -101,6 +102,14 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   // The replay cursor follows every applied event, including ones that change nothing visible.
   const cursor = event.seq ?? prev.cursor;
   const advanced = () => (cursor === prev.cursor ? prev : { ...prev, cursor });
+  if (
+    prev.run?.retryable &&
+    ((event.type === "thread.message.created" && payload.role === "user") ||
+      (event.type === "run.started" && event.botId === prev.run.botId))
+  ) {
+    // Group chats can retain the failure banner after the conversation has moved on.
+    prev = { ...prev, run: { ...prev.run, retryable: false } };
+  }
   if (stopsRunHelpers(event)) {
     const messages = settleRunSubagents(prev.messages, event.runId);
     if (messages !== prev.messages) prev = { ...prev, messages };
@@ -280,7 +289,12 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       // why it stopped, matching what threads.get returns on the next load.
       run:
         endedRun && failure
-          ? { ...endedRun, status: "failed", error: failure }
+          ? {
+              ...endedRun,
+              status: "failed",
+              error: failure,
+              ...(payload.retryable === true ? { retryable: true } : {}),
+            }
           : primaryEnded
             ? (activeRuns?.[0] ?? null)
             : prev.run,
@@ -348,7 +362,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const replacedSubagentIds = new Set(
       blocks.filter((block) => block.kind === "subagent").map((block) => block.agentId),
     );
-    const { remaining } = takeLiveMessage(prev.messages, progressMessageId(event));
+    const { previous: live, remaining } = takeLiveMessage(prev.messages, progressMessageId(event));
     // A live subagent placeholder gives way to the saved card; the saved card itself stays put.
     const without = remaining.filter(
       (message) => message.id === id || !replacedSubagent(message, replacedSubagentIds),
@@ -365,10 +379,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const activeRuns = answeredHelper
       ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
       : prev.activeRuns;
+    const messages = upsertMessageById(without, next);
+    // A receipt is posted mid-turn. The streamed reply keeps growing below it.
+    if (live && isFeedbackReceiptMessage(blocks)) messages.push(live);
     return {
       ...prev,
       cursor,
-      messages: upsertMessageById(without, next),
+      messages,
       activeRuns,
       run: answeredHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
     };

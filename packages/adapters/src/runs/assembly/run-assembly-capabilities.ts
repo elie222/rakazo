@@ -5,6 +5,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
   HELPER_RESULT_TRIGGER,
+  isAppConnectionFollowUp,
   isCallClientNonce,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
@@ -31,7 +32,10 @@ import { teamWorkspaceInstruction } from "../../computers/screens/computer-suppo
 import type { RunMediaSources } from "../../media/media-sources.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
-import { selectConfiguredModel } from "../../models/model-roles.js";
+import {
+  ORGANIZATION_MODEL_CONNECTION_PREFIX,
+  selectConfiguredModel,
+} from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
   PINNED_PROVIDER_NOT_CONNECTED,
@@ -39,9 +43,9 @@ import {
 } from "../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
-import { desktopGuardApplies } from "../../providers/computer/desktop/desktop-command-guard.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
+import { ROUTINE_MCP_EVENT_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import { filterStrategicInitiativeTools } from "../../routines/strategic-initiative.js";
 import {
   createEarlierFileQueue,
@@ -85,7 +89,6 @@ import { lazyRunComputer } from "./run-computer.js";
 import {
   BOT_DIRECTORY_LIMIT,
   COMPUTER_USE_INSTRUCTION,
-  desktopGuardShellInstruction,
   dockerComputerToolInstruction,
   hostComputerInstruction,
   PRIVATE_WORKSPACE_INSTRUCTION,
@@ -179,6 +182,9 @@ export async function startTurnModel(
     { settings, deployment: runDeployment },
     scripted,
     registerRunSecrets,
+    (pinnedComputerModels?.main.connectionId ?? selected.connectionId)?.startsWith(
+      ORGANIZATION_MODEL_CONNECTION_PREFIX,
+    ),
   );
   const started = await startRunModel(
     deps,
@@ -259,6 +265,7 @@ export async function prepareRunComputer(
             runFence: hold.fence,
           },
           context.signal,
+          deps.realtime,
         );
         context.screenLeaseId = screenLeaseIdForRun(hold.computerLease, runId, hold.fence);
       }
@@ -517,7 +524,9 @@ export async function resolveRunCapabilities(
         })
       : null;
   // Calls carry no schema flag: the sending client encodes them in the clientNonce.
-  const sourceClientNonce = sourceMessage?.clientNonce ?? null;
+  const sourceClientNonce = isAppConnectionFollowUp(run)
+    ? null
+    : (sourceMessage?.clientNonce ?? null);
   // A follow-up can be queued by a bot (group handoffs); only the user's own counts.
   const ownerStartedRun = isOwnerStartedRun(
     conversationRun.trigger,
@@ -803,10 +812,14 @@ export async function selectRunTools(
   // Outbound destinations this run may reach without asking. See outboundSiteGate and
   // connectorReadRequiresApproval; approvals from earlier attempts are read back from effects.
   const searchResultUrls = new Set<string>();
+  // The task keeps the event note from when the run fired, even if the routine changes later.
+  const hasMcpEventInput =
+    run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
   const initiallyTainted =
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
     !ownerStartedRun ||
+    hasMcpEventInput ||
     Boolean(turnCheckpoint) ||
     Boolean(checkpointLoadError) ||
     historyReplaysOutsideContent(history);
@@ -888,14 +901,6 @@ export async function loadComputerInstructions(
     disabledBuiltinTools,
     offeredToolNames,
   );
-  const guardInstruction = desktopGuardApplies({
-    graphical,
-    stored: storedComputer,
-    kind: computerKind,
-    lazy: runComputer,
-  })
-    ? desktopGuardShellInstruction(offeredToolNames)
-    : undefined;
   const hostEnvironment = sandboxKindCapabilities(computerKind).nativeShell
     ? await deps.sandbox
         .environment?.(
@@ -922,7 +927,6 @@ export async function loadComputerInstructions(
       : dockerToolInstruction
         ? `${baseComputerInstruction} ${dockerToolInstruction}`
         : baseComputerInstruction,
-    guardInstruction,
     diskNoteInstruction(storedComputer),
   ]
     .filter(Boolean)

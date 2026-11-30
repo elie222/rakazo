@@ -91,9 +91,9 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     expect(hours).toHaveLength(3);
     expect(hours).toEqual(
       expect.arrayContaining([
-        { kind: "boat", size: null, hours: 1 },
-        { kind: "boat", size: "standard", hours: 2 },
-        { kind: "e2b", size: null, hours: 4 },
+        { kind: "boat", size: null, ownConnection: false, hours: 1 },
+        { kind: "boat", size: "standard", ownConnection: false, hours: 2 },
+        { kind: "e2b", size: null, ownConnection: false, hours: 4 },
       ]),
     );
     const byComputer = await runAsTenant({ spaceId: spaceId, userId: "user" }, () =>
@@ -101,9 +101,15 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     );
     expect(byComputer).toEqual(
       expect.arrayContaining([
-        { computerId: `a-${suffix}`, kind: "boat", size: null, hours: 1 },
-        { computerId: `a-${suffix}`, kind: "boat", size: "standard", hours: 2 },
-        { computerId: `b-${suffix}`, kind: "e2b", size: null, hours: 4 },
+        { computerId: `a-${suffix}`, kind: "boat", size: null, ownConnection: false, hours: 1 },
+        {
+          computerId: `a-${suffix}`,
+          kind: "boat",
+          size: "standard",
+          ownConnection: false,
+          hours: 2,
+        },
+        { computerId: `b-${suffix}`, kind: "e2b", size: null, ownConnection: false, hours: 4 },
       ]),
     );
     expect(byComputer).toHaveLength(3);
@@ -255,6 +261,46 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.accessGrant.deleteMany({ where: { organizationId } });
+      if (settings)
+        await prisma.deploymentSettings.update({ where: { id: "default" }, data: settings });
+      else await prisma.deploymentSettings.delete({ where: { id: "default" } });
+    }
+  });
+
+  it("gives granted credit without a plan a speech share spent since the first grant", async () => {
+    const settings = await prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: { modelCreditsEnabled: true },
+    });
+    await prisma.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", modelCreditsEnabled: true },
+      update: { modelCreditsEnabled: true },
+    });
+    const firstAppliedAt = new Date("2026-02-01T00:00:00Z");
+    await prisma.accessGrant.createMany({
+      data: [
+        {
+          email: `first-${otherOrganizationId}@rakazo.test`,
+          organizationId: otherOrganizationId,
+          creditCents: 3_000,
+          appliedAt: firstAppliedAt,
+        },
+        {
+          email: `second-${otherOrganizationId}@rakazo.test`,
+          organizationId: otherOrganizationId,
+          creditCents: 2_000,
+          appliedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+      ],
+    });
+    try {
+      expect(await speechAllowancePlan(prisma, otherOrganizationId, now)).toEqual({
+        limitMicros: 10_000_000n,
+        since: firstAppliedAt,
+      });
+    } finally {
+      await prisma.accessGrant.deleteMany({ where: { organizationId: otherOrganizationId } });
       if (settings)
         await prisma.deploymentSettings.update({ where: { id: "default" }, data: settings });
       else await prisma.deploymentSettings.delete({ where: { id: "default" } });

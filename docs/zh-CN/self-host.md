@@ -7,7 +7,8 @@ Rakazo 需要持续运行的后端服务，不是静态网站；`apps/www` 中�
 
 ## 准备条件
 
-- Docker Engine 26 或更新版本（API 1.45+）、Compose 插件、curl 和 OpenSSL。使用已发布镜像时不需要 Node.js。
+- 一台 2 vCPU、4 GB 内存的服务器。Rakazo 本身约占 1 GB；每台运行中的机器人计算机最多可用 2 GB（`RAKAZO_COMPUTER_MEMORY`），因此有多个繁忙机器人时请增加内存，或使用远程计算机提供商。
+- Docker Engine 26 或更新版本（API 1.45+）、Compose 插件、curl 和 OpenSSL。在 Linux 上以 root 运行安装器时会自动安装 Docker。使用已发布镜像时不需要 Node.js。
 - 可用的模型：注册后在应用中连接提供商，或使用自己运行的模型服务器，见[模型接入](./self-host-models.md)。
 - 对公网提供服务时，需要域名和 TLS，见[生产部署（英文）](../self-host-production.md)。
 
@@ -41,7 +42,7 @@ bash install-images.sh
 无论选择哪种提供商，这套 Compose 都要求配置 `SANDBOX_SUPERVISOR_TOKEN`；留空会拒绝启动。
 
 也可以设置 `OPENROUTER_API_KEY`；如需使用插件，再设置 `COMPOSIO_API_KEY`。
-也可以注册后在界面中连接模型。
+也可以注册后在界面中连接模型。Claude Pro 或 Max 以及符合条件的 ChatGPT 套餐可以在 **Settings → Models** 中用各自的账号登录连接（见[模型订阅（英文）](../model-subscriptions.md)）。
 
 默认镜像标签是 `latest`，仅跟随稳定发布版本；发布的镜像同时支持 `amd64` 和 `arm64`。
 安装前必须已有稳定发布版本；安装器不会回退到主分支构建。默认不启用自动更新；如需启用，
@@ -71,10 +72,53 @@ app.example.com {
 
 在应用前再加一层 Cookie 登录门（例如 Google / oauth2-proxy）时，必须把计算机屏幕路径 `/novnc/session/*` 单独转发到 Rakazo，由应用校验屏幕能力 URL，否则画面会一直被外层登录重定向挡住。见[登录门与计算机屏幕](./self-host-login-gate.md)。
 
+### 从 Docker 面板部署
+
+能从 URL 部署 Compose 文件的服务器面板（Hostinger 的 Docker Manager、Coolify、Dokploy 等）不需要 shell、安装器或 `.env`。粘贴：
+
+```text
+https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/docker-compose.standalone.yml
+```
+
+它就是镜像版 Compose 文件，只多一项：首次启动时，一次性的 `secrets` 服务会把安装器会生成的所有密钥（见[密钥清单](./self-host-secrets.md)）生成到 `secrets` 卷中。之后的启动会复用它们，绝不替换。每个服务只拿到自己用到的密钥副本。你在面板中设为环境变量的值总是优先于生成值，因此要么在首次启动前设置，要么不设置：修改数据库密码或 `ENCRYPTION_KEY` 会破坏已有安装。
+
+只要用户不是通过 `127.0.0.1` 访问 Rakazo，就要把 `RAKAZO_PUBLIC_URL` 设为用户打开的地址，例如 `https://app.example.com`：它会设置 `BETTER_AUTH_URL`、`WEB_ORIGIN` 和 `API_URL` 并允许该主机；不设置时应用会拒绝该地址。可选变量：
+
+- `OPENROUTER_API_KEY`，或注册后在应用中添加模型。
+- `RAKAZO_WEB_BIND`：网页端口保持在 `127.0.0.1:5173`，在你决定之前不会公开。如果面板的代理通过 Docker 网络访问 `web` 服务的 5173 端口，保持不变即可。要直接通过服务器地址打开应用，请设置 `RAKAZO_WEB_BIND=0.0.0.0` 和 `RAKAZO_PUBLIC_URL=http://<server-address>:5173`。这样会通过明文 HTTP 提供登录，因此只用于试用 Rakazo，正式使用前请在前面加上 TLS。
+
+`secrets` 卷保存 `ENCRYPTION_KEY`，因此要和数据库一起备份：没有它就无法读取加密内容。删除该栈的卷会同时删除两者。
+
+[管理命令](#管理命令)通过同一个启动步骤运行，它会读取生成的密钥：`docker compose exec api sh /run/rakazo-secrets/start node dist/cli/admin.js …`。
+
 ### 受限网络
 
 安装脚本、Compose 文件或镜像无法下载时，见[受限网络与镜像下载](./self-host-restricted-network.md)。
 下载镜像设置不会自动解决模型和远程计算机提供商的网络访问问题。
+
+## 托管平台
+
+如果不想自己管理服务器，可以[部署到 Railway](https://railway.com/new/template/rakazo-template)（[设置指南（英文）](../../infra/railway/README.md)）或[部署到 Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[设置指南（英文）](../../infra/render/README.md)）。
+
+## 任意 VPS：粘贴 user data
+
+DigitalOcean、Vultr、Akamai（Linode）、Hetzner 和 Hostinger 等主机商在创建服务器时可以接收 cloud-init “user data” 脚本。创建一台 Ubuntu 22.04 或更新版本、[满足上述配置](#准备条件)的服务器，把 [`infra/cloud-init/user-data.yaml`](../../infra/cloud-init/user-data.yaml) 粘贴到该字段中，Rakazo 会在首次启动时自行安装到 `/opt/rakazo`，无需 SSH。`/var/log/cloud-init-output.log` 显示进度。
+
+它的两个设置都是可选的。`OPENROUTER_API_KEY` 为所有人提供模型；user data 始终可以从主机的元数据服务读取，因此你也可以改为在应用中连接模型。不设置 `RAKAZO_DOMAIN` 时，Rakazo 只监听服务器的回环地址：用 `ssh -N -L 5173:127.0.0.1:5173 root@SERVER_IP` 打开 SSH 隧道，然后访问 `http://127.0.0.1:5173`。
+
+要公开提供服务，把域名的 DNS 指向该服务器并运行：
+
+```bash
+sudo bash /opt/rakazo/setup-server.sh --domain app.example.com
+```
+
+它会在 `.env` 中设置公开地址、重启服务栈并启动 Caddy，由 Caddy 为该域名自动申请 HTTPS 证书。在 user data 中设置 `RAKAZO_DOMAIN` 会在首次启动时完成同样的操作。注册默认开放，因此创建好自己的账号后请关闭注册：
+
+```bash
+sudo bash /opt/rakazo/setup-server.sh --close-signup
+```
+
+该脚本可以安全地重复运行，登录提示也会重复给出下一步。
 
 ## 从源码运行
 
@@ -100,6 +144,8 @@ pnpm dev
 开发服务运行时，可用 `pnpm --filter @rakazo/desktop dev` 启动桌面端，并选择“现有实例”。
 桌面端的“这台电脑”选项会自行安装镜像版服务，默认使用 `45173` 端口，与开发服务不同。
 该服务只监听回环地址，手机无法连接；见[桌面端“这台电脑”服务（英文）](../self-host-clients.md#desktop-this-computer-servers)。
+
+在直接运行 API 和 worker 的无头 Linux 主机上，请安装 Fontconfig 和一种拉丁字体，用于 PNG 图表标签。Debian 和 Ubuntu 上安装 `fontconfig` 和 `fonts-dejavu-core`。
 
 在 WSL 中开发时，将仓库和 `data` 放在 Linux 文件系统中，例如 `~/rakazo`，并以普通用户运行。
 宿主机运行的监督服务会让机器人容器使用该用户的 UID/GID。
@@ -138,8 +184,35 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml \
 - [升级](./self-host-upgrading.md)
 - [受限网络与镜像下载](./self-host-restricted-network.md)
 - [无影云电脑](../wuying-computers.zh-CN.md)
-- [配置](./self-host-configuration.md)、[密钥清单](./self-host-secrets.md)、[账号与登录](./self-host-accounts.md)（含[设置团队](../self-host-accounts.md#set-up-a-team)）、[工具集成](./self-host-integrations.md)
+- [配置](./self-host-configuration.md)、[密钥清单](./self-host-secrets.md)、[账号与登录](./self-host-accounts.md)（含[设置团队](./self-host-accounts.md#设置团队)）、[工具集成](./self-host-integrations.md)
 - [存储与加密](../self-host-storage.md)、[日志与监控](../self-host-observability.md)、[客户端](../self-host-clients.md)（英文）
+
+## 管理命令
+
+`admin.js` 在 API 容器中执行操作者任务。它需要服务器的 shell 访问权限，不开放任何端口。
+
+```bash
+docker compose --env-file .env -f docker-compose.images.yml exec api \
+  node dist/cli/admin.js bot webhook-key <bot-id> [--rotate] [--json]
+```
+
+`bot webhook-key` 为没有 webhook 密钥的机器人生成新密钥，并打印其 webhook URL（有[已发布的 webhook 地址（英文）](../self-host-webhooks.md)时使用该地址，否则使用 `API_URL`，再加上 `/api/v1/bots/<bot-id>/webhook`）和密钥。机器人已有密钥时只打印 URL；`--rotate` 会替换密钥，旧密钥随即失效。`--json` 打印一行 `{"botId","url","key","created"}`，便于通过管道传给其他程序，让密钥不出现在聊天和日志中。每个新密钥都会记录为带 `by: operator` 的 `credential.changed` [安全事件（英文）](../self-host-observability.md#security-events)。
+
+### 删除账号与计费
+
+用 `node dist/cli/admin.js access grant <email> <free-months> [standard|pro|max|ultra]` 赠送自带密钥使用权限。例如，`node dist/cli/admin.js access grant person@example.test 6 max` 会在不创建订阅的情况下提供六个 30 天月的 Max 权益。同一命名档位的赠送会延长其到期时间。当组织使用自己的 API 密钥，且没有有效订阅或等待计费恢复的订阅时，适用未过期的最高命名档位。省略档位时使用原来的 Standard 权限赠送。
+
+以下命令在 API 容器中运行。省略 `--confirm` 可以预览目标和操作。
+
+```sh
+node dist/cli/admin.js account delete person@example.test --confirm
+node dist/cli/admin.js billing cancel person@example.test --confirm
+node dist/cli/admin.js billing refund person@example.test EXAMPLE-0001 --confirm
+```
+
+- **删除账号**使用与 Settings 相同的清理流程。它会永久删除该账号及其相关 Space，取消其订阅，并且需要数据库任务运行器。
+- **取消计费**会立即结束所选组织的订阅，并让其未完成的结账失效。如果该账号拥有多个计费组织，请在邮箱后传入组织 ID。
+- **计费退款**会全额退还一张已支付、只有一笔无争议卡费的发票。确认前请检查发票和额度使用情况。模型额度购买的退款会通过常规计费同步对账。要结束周期性套餐，请使用单独的取消命令。
 
 ## 报告问题
 
@@ -149,6 +222,11 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml \
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js
 ```
 
-源码版改用 `-f infra/compose/docker-compose.yml`，生产部署使用对应的生产文件。
+源码版改为在仓库根目录运行下面的命令，生产部署换用 `infra/compose/docker-compose.prod.yml`：
+
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
+```
+
 报告包含版本、功能开关、迁移状态、MCP 健康状态与最近运行情况；不会输出密钥、设置值、姓名、地址、路径或消息内容。
 用户让机器人报告问题时，反馈只保存在本服务器的 `feedback_reports` 表中，不会自动发送给 Rakazo 项目。
