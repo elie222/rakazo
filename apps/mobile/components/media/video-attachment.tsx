@@ -1,12 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { PressableProps } from "react-native";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import type { PressableProps, ViewInstance } from "react-native";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/artifact-open";
 import { useMobileTokens } from "../../lib/native/native";
+import { ThreadMediaViewportContext } from "../../lib/thread/scroll/thread-media-viewport";
 import { GlassIconButton } from "../native/glass-icon-button";
 import { VideoPreview, videoPlayerAvailable } from "./video-preview";
 
@@ -33,6 +34,8 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   >({ status: "idle" });
   const [playRequested, setPlayRequested] = useState(false);
   const loading = useRef(false);
+  const frame = useRef<ViewInstance>(null);
+  const viewport = useContext(ThreadMediaViewportContext);
   const { accessibilityActions, onAccessibilityAction, ...touchProps } = pressableProps ?? {};
   async function loadVideo() {
     if (loading.current) return;
@@ -47,10 +50,12 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
       loading.current = false;
     }
   }
-  const preload = useEffectEvent(() => void loadVideo());
+  const preload = useEffectEvent(() => {
+    if (state.status === "idle") void loadVideo();
+  });
   useEffect(() => {
-    preload();
-  }, []);
+    if (frame.current) return viewport?.observe(frame.current, () => preload());
+  }, [viewport]);
   const playing = playRequested && state.status === "ready";
 
   function play() {
@@ -59,7 +64,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   }
 
   return (
-    <View style={styles.attachment}>
+    <View ref={frame} collapsable={false} onLayout={viewport?.refresh} style={styles.attachment}>
       <Pressable
         {...touchProps}
         accessible={false}
