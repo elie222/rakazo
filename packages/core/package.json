@@ -35,6 +35,16 @@
       "development": "./src/models/model-providers.ts",
       "default": "./src/models/model-providers.ts"
     },
+    "./bot-sections": {
+      "types": "./src/bots/bot-sections.ts",
+      "development": "./src/bots/bot-sections.ts",
+      "default": "./src/bots/bot-sections.ts"
+    },
+    "./chat-snooze": {
+      "types": "./src/threads/chat-snooze.ts",
+      "development": "./src/threads/chat-snooze.ts",
+      "default": "./src/threads/chat-snooze.ts"
+    },
     "./routine-presets": {
       "types": "./src/routines/routine-presets.ts",
       "development": "./src/routines/routine-presets.ts",

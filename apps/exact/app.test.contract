@@ -1063,6 +1063,79 @@ test "a kept session the server refuses returns to the sign-in form"
   clock data
   expect tree has "sign-in"
 
+test "the chat list shows pinned chats, sections and snoozed chats under their headings"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "botSections": [{"id": "sec1", "name": "Writing"}], "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "", "unread": false, "status": "idle", "color": "#3EC5A8", "pinned": true, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "sectionId": "sec1", "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "b3", "name": "Digest", "preview": "", "unread": false, "status": "idle", "color": "#7A6CF0", "pinned": false, "sectionId": null, "snoozedUntil": "2099-01-02T09:00:00.000Z", "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T07:00:00.000Z"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree has "pinned"
+  expect text "group-section:sec1" == "Writing"
+  expect text "group-unassigned" == "Unassigned"
+  expect tree missing "chat-b3"
+  tap "snoozed"
+  expect tree has "chat-b3"
+
+test "a chat's menu pins it, moves it to a section, snoozes it and archives it"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "botSections": [{"id": "sec1", "name": "Writing"}], "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1"}}
+  answer fetch "https://rakazo.test/rpc/threads/snooze" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
+  answer fetch "https://rakazo.test/rpc/bots/archive" with 200 {"json": {"ok": true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  expect tree missing "pinned"
+  tap "chat-b1" contextmenu
+  expect text "organize-read" == "Mark as Read"
+  tap "organize-pin"
+  clock data
+  expect tree has "pinned"
+  tap "chat-b2" contextmenu
+  tap "organize-move"
+  tap "move-sec1"
+  clock data
+  expect tree has "group-section:sec1"
+  tap "chat-b2" contextmenu
+  tap "organize-snooze"
+  tap "snooze-tomorrow"
+  clock data
+  expect tree has "snoozed"
+  expect tree missing "chat-b2"
+  tap "chat-b1" contextmenu
+  tap "organize-archive"
+  clock data
+  expect tree missing "chat-b1"
+
+test "a refused change to a chat leaves the list as the server has it"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 403 {"json": {"message": "Not allowed"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1" contextmenu
+  tap "organize-pin"
+  clock data
+  expect tree missing "pinned"
+
+test "marking a snoozed chat read keeps it snoozed"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "sectionId": null, "snoozedUntil": "2099-01-02T09:00:00.000Z", "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "sectionId": null, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "snoozed"
+  tap "chat-b1" contextmenu
+  tap "organize-read"
+  clock data
+  expect tree has "snoozed"
+  expect text "organize-unsnooze" == "Unsnooze"
+
 test "the model picker in chat shows the bot's model and saves a pick from its menu"
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}

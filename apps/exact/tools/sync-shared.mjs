@@ -9,6 +9,8 @@
 //   routine-presets.js  the routine schedule presets of `@rakazo/core`, with routine-presets.d.ts
 //   bot-model.js     a bot's model and thinking choices from `@rakazo/core`, with bot-model.d.ts
 //   model-providers.js how `@rakazo/core` groups model choices by provider, with model-providers.d.ts
+//   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
+//   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
@@ -33,6 +35,8 @@ const CODE = {
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
   "model-providers": "core/src/models/model-providers",
+  "chat-snooze": "core/src/threads/chat-snooze",
+  "bot-sections": "core/src/bots/bot-sections",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 

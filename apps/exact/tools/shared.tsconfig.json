@@ -19,6 +19,8 @@
     "../../../packages/core/src/routines/routine-presets.ts",
     "../../../packages/core/src/bots/bot-model.ts",
     "../../../packages/core/src/models/model-providers.ts",
+    "../../../packages/core/src/threads/chat-snooze.ts",
+    "../../../packages/core/src/bots/bot-sections.ts",
     "../../../packages/contracts/src/index.ts"
   ]
 }

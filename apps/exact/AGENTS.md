@@ -80,7 +80,7 @@ Data module rules:
 
 - `grants` is a literal array joined with `"\n"`. Every kept name needs a `secret.keep` line.
 - No `setInterval`, `WebSocket` or `EventSource`. A live stream is `fetch(url, { exactStream })` returned as a resource's answer. An `overlay` may not read the clock.
-- A source answers a shape exactly: every field, no extras.
+- A source answers a shape exactly: every field, no extras. The build types each source from its shape (`Sources`, `Result<"name">`) and fails on any difference, so shapes are written by hand and need no generator. Keep that check: never answer through a cast (`as never`) without first typing the value as its `Result`.
 - An `image` takes a public address as it is (an app's logo). A picture the server gives only to a signed-in request (a chat's artifact) is shown from a file: write its bytes under `app:/cache` (`fs.write`) and give `image` the path. A picked file is read from `app:/tmp/picked` (`fs.read`). A native request holds 4 MiB.
 - Tests answer requests with `answer fetch "<url prefix>" with <status> <json>`. Streams have no fixture, so code must work when a stream fails to open.
 - The app holds one `notifications/subscribe` stream (`inboxSignals`). Its answer counts each signal kind a screen reads on (`seq` for the roster, `integrations`); to re-read on another kind, add a count to `Signals` and pass it to the screen as its resource's `with`. Never open a second stream.
