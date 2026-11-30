@@ -206,7 +206,7 @@ test("a model server Rakazo cannot reach says so, with what the check found", as
   // What the worker records when the user's own server never took the connection.
   const runError = [
     "Request timed out.: Connect Timeout Error (attempted address: 192.168.1.20:8000, timeout: 30000ms) (UND_ERR_CONNECT_TIMEOUT)",
-    "Checked again from inside Rakazo: no answer within 8 seconds.",
+    "Checked again from inside BotONE: no answer within 8 seconds.",
   ].join("\n");
   await page.route("**/rpc/threads/get", async (route) => {
     const response = await route.fetch();

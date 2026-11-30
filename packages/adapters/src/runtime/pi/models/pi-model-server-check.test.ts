@@ -82,7 +82,7 @@ describe("model server check", () => {
       new AbortController().signal,
     );
     expect(checked).toBe(
-      `${error}\nChecked again from inside Rakazo: the server answered with response code 401.`,
+      `${error}\nChecked again from inside BotONE: the server answered with response code 401.`,
     );
     expect(paths).toEqual(["/v1/models"]);
     expect(normalizeRunError(checked).summary).toBe(
@@ -104,7 +104,7 @@ describe("model server check", () => {
     deadline.abort(new DOMException("The operation timed out.", "TimeoutError"));
     const checked = await checking;
     expect(checked).toBe(
-      `${connectTimeout(host)}\nChecked again from inside Rakazo: no answer within 8 seconds.`,
+      `${connectTimeout(host)}\nChecked again from inside BotONE: no answer within 8 seconds.`,
     );
     expect(timeout).toHaveBeenCalledWith(8_000);
     expectSameMeaning(connectTimeout(host), checked);
@@ -120,7 +120,7 @@ describe("model server check", () => {
       new AbortController().signal,
     );
     expect(checked).toBe(
-      `${connectTimeout(host)}\nChecked again from inside Rakazo: the request failed (ECONNREFUSED).`,
+      `${connectTimeout(host)}\nChecked again from inside BotONE: the request failed (ECONNREFUSED).`,
     );
     expectSameMeaning(connectTimeout(host), checked);
   });
@@ -138,7 +138,7 @@ describe("model server check", () => {
         new AbortController().signal,
       ),
     ).toBe(
-      `${connectTimeout(host)}\nChecked again from inside Rakazo: the server answered with response code 302.`,
+      `${connectTimeout(host)}\nChecked again from inside BotONE: the server answered with response code 302.`,
     );
     expect(paths).toEqual(["/v1/models"]);
     expect(elsewhere.paths).toEqual([]);
@@ -156,7 +156,7 @@ describe("model server check", () => {
         new AbortController().signal,
       ),
     ).toBe(
-      `${connectTimeout(host)}\nChecked again from inside Rakazo: the server answered with a redirect.`,
+      `${connectTimeout(host)}\nChecked again from inside BotONE: the server answered with a redirect.`,
     );
     expect(paths).toEqual(["/v1/models"]);
     expect(elsewhere.paths).toEqual([]);

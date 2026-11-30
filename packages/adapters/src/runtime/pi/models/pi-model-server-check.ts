@@ -14,7 +14,7 @@ const MODEL_SERVER_CHECK_TIMEOUT_MS = 8_000;
  * read as a quota or billing word) and no status word next to a code (it would read as the run's
  * own status). The error above it already names the address.
  */
-const CHECKED = "Checked again from inside Rakazo:";
+const CHECKED = "Checked again from inside BotONE:";
 
 type CheckedModel = Pick<AgentRunModel, "provider" | "baseUrl" | "allowPrivateEndpoint">;
 
