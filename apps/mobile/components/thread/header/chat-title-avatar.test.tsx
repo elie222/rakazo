@@ -111,10 +111,10 @@ it("draws the bot's avatar on the very first render when the inbox already loade
   expect(avatar()?.getAttribute("data-muted")).toBe("true");
 });
 
-it("draws the avatar lazy: still at rest, moving while its bot works", () => {
+it("draws the avatar attentive: blinking at rest, moving while its bot works", () => {
   setSearchInbox([space("space-1", [helper], true)]);
   render();
-  expect(avatar()?.getAttribute("data-motion")).toBe("lazy");
+  expect(avatar()?.getAttribute("data-motion")).toBe("attentive");
 });
 
 it("holds the avatar's place at its final size until an unknown bot arrives", () => {

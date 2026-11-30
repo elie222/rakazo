@@ -71,9 +71,29 @@ describe("avatar state", () => {
     expect(avatarClock({ ...row, settling: true })).toBe("running");
   });
 
-  it("lets only the call card blink at rest, and the activity mark always moves", () => {
+  it("lets the call card and the chat header blink at rest, and the activity mark always moves", () => {
     expect(avatarClock({ ...row, mode: "live" })).toBe("parked");
+    expect(avatarClock({ ...row, mode: "attentive" })).toBe("parked");
     expect(avatarClock({ ...row, mode: "running" })).toBe("running");
+  });
+
+  it("moves an attentive avatar while its bot works and settles it after, like a lazy one", () => {
+    const attentive = { ...row, mode: "attentive" as const };
+    expect(avatarClock({ ...attentive, state: "working" })).toBe("running");
+    expect(avatarClock({ ...attentive, settling: true })).toBe("running");
+  });
+
+  it("keeps a resting avatar a picture under Reduce Motion, except the call card", () => {
+    for (const mode of ["attentive", "running"] as const)
+      expect(avatarClock({ ...row, mode, reducedMotion: true })).toBe("still");
+    expect(avatarClock({ ...row, mode: "live", reducedMotion: true })).toBe("parked");
+  });
+
+  it("keeps attentive avatars still off screen, with no eyes, or at the still size", () => {
+    const attentive = { ...row, mode: "attentive" as const };
+    expect(avatarClock({ ...attentive, onScreen: false })).toBe("still");
+    expect(avatarClock({ ...attentive, hasEyes: false })).toBe("still");
+    expect(avatarClock({ ...attentive, size: AVATAR_STILL_MAX_SIZE })).toBe("still");
   });
 
   it("keeps static, hidden, eyeless and tiny avatars still, even while busy", () => {
@@ -96,6 +116,9 @@ describe("avatar state", () => {
       AVATAR_CLIP_POOLS.compactIdle,
     );
     expect(avatarClipPool("idle", AVATAR_COMPACT_SIZE, "live")).toBe(AVATAR_CLIP_POOLS.idle);
+    for (const mode of ["attentive", "running"] as const)
+      expect(avatarClipPool("idle", 28, mode)).toBe(AVATAR_CLIP_POOLS.idle);
+    expect(avatarClipPool("idle", 28, "lazy")).toBe(AVATAR_CLIP_POOLS.settling);
   });
 });
 
@@ -354,7 +377,7 @@ describe("authored motion", () => {
   });
 
   it("keeps every avatar at rest still, without a blink, except the call card", () => {
-    for (const mode of ["static", "lazy", "running"] as const)
+    for (const mode of ["static", "lazy"] as const)
       for (const size of [28, 62, 96])
         for (const name of avatarClipPool("idle", size, mode)) {
           expect(avatarClip(name).blinks ?? [], name).toEqual([]);
@@ -363,10 +386,11 @@ describe("authored motion", () => {
             name,
           ).toBe(true);
         }
-    for (const size of [28, 62])
-      expect(
-        avatarClipPool("idle", size, "live").some((name) => avatarClip(name).blinks?.length),
-      ).toBe(true);
+    for (const mode of ["live", "attentive", "running"] as const)
+      for (const size of [28, 62])
+        expect(
+          avatarClipPool("idle", size, mode).some((name) => avatarClip(name).blinks?.length),
+        ).toBe(true);
   });
 
   it("offers several distinct working clips, and small avatars a subset of the resting ones", () => {

@@ -170,18 +170,80 @@ describe("avatar motion on mobile", () => {
   });
 
   it("moves the chat header's avatar while its bot works, keeping the working dot", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
+    render(
+      <BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="attentive" />,
+    );
     expect(clockStarted()).toBe(true);
     expect(awake()).toBe(1);
     expect(workingDot()).not.toBeNull();
   });
 
-  it("settles the chat header's avatar once its bot rests", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="lazy" />);
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="completed" motion="lazy" />);
+  it("settles the chat header's avatar into a resting blink once its bot rests", () => {
+    render(
+      <BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="attentive" />,
+    );
+    render(
+      <BotAvatar color={SHAPE} identity="bot-1" size={28} status="completed" motion="attentive" />,
+    );
     wait(AVATAR_SETTLE_MS + 100);
     expect(awake()).toBe(0);
+    expect(clockStarted()).toBe(true);
     expect(workingDot()).toBeNull();
+  });
+
+  it("lets the chat header's avatar blink at rest, without moving", () => {
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} motion="attentive" />);
+    expect(clockStarted()).toBe(true);
+    expect(awake()).toBe(0);
+  });
+
+  it("lets the activity mark blink when its bot rests", () => {
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} motion="running" />);
+    expect(clockStarted()).toBe(true);
+  });
+
+  it("keeps resting header and activity avatars still under Reduce Motion", () => {
+    motion.reducedMotion = true;
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} motion="attentive" />);
+    render(<BotAvatar color={SHAPE} identity="bot-2" size={28} motion="running" />);
+    expect(clockStarted()).toBe(false);
+  });
+
+  it("keeps a resting header avatar at the still size, and one without eyes, a picture", () => {
+    render(
+      <>
+        <BotAvatar color={SHAPE} identity="bot-1" size={AVATAR_STILL_MAX_SIZE} motion="attentive" />
+        <BotAvatar
+          color="data:image/png;base64,AAAA"
+          identity="bot-2"
+          size={62}
+          motion="attentive"
+        />
+      </>,
+    );
+    expect(clockStarted()).toBe(false);
+  });
+
+  it("stops a resting header avatar's blink on a screen behind the visible one", () => {
+    const navigation = { isFocused: () => false, addListener: () => () => undefined };
+    render(
+      <AvatarScreenFocus navigation={navigation}>
+        <BotAvatar color={SHAPE} identity="bot-1" size={28} motion="attentive" />
+      </AvatarScreenFocus>,
+    );
+    expect(clockStarted()).toBe(false);
+  });
+
+  it("plays one clock for every copy of a bot's blink", () => {
+    render(
+      <>
+        <BotAvatar color={SHAPE} identity="bot-1" size={28} motion="attentive" />
+        <BotAvatar color={SHAPE} identity="bot-1" size={62} motion="live" />
+      </>,
+    );
+    const runs = motion.timings.filter(([, duration]) => duration === CLOCK_MS);
+    expect(runs).toHaveLength(2);
+    expect(runs[0]![0]).toBe(runs[1]![0]);
   });
 
   it("draws the working dot as a green disc ringed in the surface colour, sized for the avatar", () => {
@@ -230,7 +292,7 @@ describe("avatar motion on mobile", () => {
         identity="bot-1"
         size={28}
         status="running"
-        motion="lazy"
+        motion="attentive"
         composing
       />,
     );

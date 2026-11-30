@@ -34,17 +34,17 @@ export function avatarLifeState(
 /**
  * How an avatar is allowed to move:
  * - static: always a picture (the default: profiles, pickers, group faces);
- * - lazy: a picture at rest, moving while its bot is busy (inbox rows, pinned chats, the chat
- *   header);
- * - live: blinks at rest too (the call card);
- * - running: always moving (the activity mark in a chat).
+ * - lazy: a picture at rest, moving while its bot is busy (inbox rows, pinned chats);
+ * - attentive: lazy, and blinks at rest too (the chat header, where one bot is looked at);
+ * - live: blinks at rest too, and any size above the still limit keeps its blink (the call card);
+ * - running: always moving (the activity mark in a chat), blinking when its bot rests.
  */
-export type AvatarMotionMode = "static" | "lazy" | "live" | "running";
+export type AvatarMotionMode = "static" | "lazy" | "attentive" | "live" | "running";
 
 /**
  * How an avatar moves right now:
  * - still: a picture;
- * - parked: no motion, but it blinks (a live avatar at rest, or anything under Reduce Motion);
+ * - parked: no motion, but it blinks (a live or attentive avatar at rest, or a busy one under Reduce Motion);
  * - running: it plays its clips.
  */
 export type AvatarClock = "still" | "parked" | "running";
@@ -68,14 +68,17 @@ export function avatarClock(input: {
   const { mode } = input;
   if (mode === "static" || !input.onScreen || !input.hasEyes) return "still";
   if (input.size <= AVATAR_STILL_MAX_SIZE) return "still";
-  const resting = input.state === "idle" && !input.settling && mode !== "running";
-  if (resting) return mode === "live" ? "parked" : "still";
+  const resting = input.state === "idle" && !input.settling;
+  // Reduce Motion keeps a resting avatar a picture, except the call card, which is all blink.
+  if (resting && input.reducedMotion && mode !== "live") return "still";
+  if (resting && mode !== "running")
+    return mode === "live" || mode === "attentive" ? "parked" : "still";
   return input.reducedMotion ? "parked" : "running";
 }
 
 /**
- * The clips a state plays. At rest only a live avatar (the call card) blinks; any other
- * avatar that still moves at rest (settling, or the chat's running avatars) holds still.
+ * The clips a state plays. At rest the call card, the chat header and the chat's activity
+ * mark blink; any other avatar that still moves at rest (settling) holds still.
  */
 export function avatarClipPool(
   state: AvatarLifeState,
@@ -84,6 +87,7 @@ export function avatarClipPool(
 ): readonly AvatarClipName[] {
   if (state === "working") return AVATAR_CLIP_POOLS.working;
   if (state === "thinking") return AVATAR_CLIP_POOLS.thinking;
+  if (mode === "attentive" || mode === "running") return AVATAR_CLIP_POOLS.idle;
   if (mode !== "live") return AVATAR_CLIP_POOLS.settling;
   return size < AVATAR_COMPACT_SIZE ? AVATAR_CLIP_POOLS.compactIdle : AVATAR_CLIP_POOLS.idle;
 }
