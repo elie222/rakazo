@@ -11,8 +11,8 @@ import {
 } from "@rakazo/contracts";
 import { isRecord } from "../primitives/records.js";
 import {
-  hasMixedOneShotSchedule,
-  isOneShotRoutineCrons,
+  InvalidRecurringCronError,
+  isOneShotRoutineCron,
   nextCronDateAcrossStrict,
 } from "../routines/schedule.js";
 import { looksLikeCredential } from "./credentials.js";
@@ -22,41 +22,47 @@ import { memoryItem } from "./types.js";
 
 type RakazoRoutine = RakazoBotImport["routines"][number];
 
+function parseExportJson(source: string): unknown {
+  try {
+    return JSON.parse(source);
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
 /**
  * A bot's Export file, read on the device: only what an import uses is kept, and whether the
  * export also had workspace files or chat history.
  */
 export function readRakazoBotExport(source: string): RakazoBotImport {
-  let document: unknown;
-  try {
-    document = JSON.parse(source.replace(/^\uFEFF/, ""));
-  } catch {
+  const document = parseExportJson(source.replace(/^\uFEFF/, ""));
+  if (
+    !isRecord(document) ||
+    !isRecord(document.bot) ||
+    !Array.isArray(document.memory) ||
+    !Array.isArray(document.routines)
+  ) {
     throw new GrokBotExportError("not_export");
   }
-  if (!isRecord(document)) throw new GrokBotExportError("not_export");
   if (typeof document.version === "number" && document.version > 1) {
     throw new GrokBotExportError("newer_version");
   }
-  const count = (key: string) => {
-    const items = document[key];
-    return Array.isArray(items) ? items.length : 0;
-  };
-  if (Math.max(count("memory"), count("routines")) > AGENT_IMPORT_MAX_FILES) {
+  if (Math.max(document.memory.length, document.routines.length) > AGENT_IMPORT_MAX_FILES) {
     throw new GrokBotExportError("too_large");
   }
-  const leftOut = (["files", "history"] as const).filter((key) => count(key) > 0);
+  const leftOut = (["files", "history"] as const).filter((key) => {
+    const items = document[key];
+    return Array.isArray(items) && items.length > 0;
+  });
   const parsed = RakazoBotImportSchema.safeParse({ ...document, leftOut });
   if (!parsed.success) throw new GrokBotExportError("not_export");
   return parsed.data;
 }
 
 export function readRakazoBotImportJson(source: string): RakazoBotImport | null {
-  try {
-    const parsed = RakazoBotImportSchema.safeParse(JSON.parse(source));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  const parsed = RakazoBotImportSchema.safeParse(parseExportJson(source));
+  return parsed.success ? parsed.data : null;
 }
 
 /** A routine's name as shown and saved; one shaped like a key is never echoed. */
@@ -67,13 +73,12 @@ export function rakazoRoutineName(routine: RakazoRoutine, index: number): string
 /** Passes the checks a routine save runs, so it can be created paused on these schedules. */
 export function rakazoRoutineSchedulable(routine: RakazoRoutine): boolean {
   const { crons } = routine;
-  if (!crons.length || hasMixedOneShotSchedule(crons) || isOneShotRoutineCrons(crons)) {
-    return false;
-  }
+  if (!crons.length || crons.some(isOneShotRoutineCron)) return false;
   try {
     return nextCronDateAcrossStrict(crons, new Date(), "UTC") !== null;
-  } catch {
-    return false;
+  } catch (error) {
+    if (error instanceof InvalidRecurringCronError) return false;
+    throw error;
   }
 }
 

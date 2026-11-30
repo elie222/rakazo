@@ -1243,6 +1243,10 @@ describe("a Rakazo bot's export", () => {
     );
   });
 
+  it("refuses versioned JSON without a Rakazo export manifest", () => {
+    expect(() => readRakazoBotExport('{"version":2}')).toThrow("not_export");
+  });
+
   it("imports the instructions verbatim and hands schedules a save refuses to the chat", () => {
     const parsed = plan([
       {
