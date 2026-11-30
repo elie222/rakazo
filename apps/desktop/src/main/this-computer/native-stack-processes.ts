@@ -171,3 +171,26 @@ export class Service {
     return path.join(this.ctx.runDir, `${this.spec.name}.pid`);
   }
 }
+
+/**
+ * Stops every service, the database last and with a longer grace. A service leaves `services`
+ * only once its stop succeeded, so the next stop retries the ones whose cleanup failed. Once all
+ * of them ended, the first failure is thrown.
+ */
+export async function stopAll(services: Service[]): Promise<void> {
+  const database = services.filter((service) => service.spec.name === "postgres");
+  const others = services.filter((service) => !database.includes(service));
+  const stopService = async (service: Service, graceMs?: number) => {
+    await service.stop(graceMs);
+    const index = services.indexOf(service);
+    if (index !== -1) services.splice(index, 1);
+  };
+  const otherResults = await Promise.allSettled(others.map((service) => stopService(service)));
+  const dbResults = await Promise.allSettled(
+    database.map((service) => stopService(service, 30_000)),
+  );
+  const failure = [...otherResults, ...dbResults].find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failure) throw failure.reason;
+}
