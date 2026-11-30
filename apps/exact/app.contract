@@ -171,9 +171,10 @@ component App
     heldUnread = ""
     routineBot = ""
     send kept = keepChat(inbox.spaceId, id)
-  // The chat a window showed in this Space last time opens again, if it is still listed.
+  // The chat a window showed in this Space last time opens again, if it is still listed. It waits
+  // for the first picture, so a launch from the kept list shows the list without building the chat first.
   mutation kept as shape Reply
-  task restoreChat when session.signedIn and inbox.lastChat != "" key=inbox.spaceId
+  task restoreChat when page.presented and session.signedIn and inbox.lastChat != "" key=inbox.spaceId
     change(restoreKept)
   action restoreKept
     if pickedChat.name == "" and inbox.lastChat != ""
@@ -302,6 +303,12 @@ component App
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
                 openApps=openApps, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
                 archive=archiveChosen)
+            else if not page.presented
+              // The window's first picture is only its panes' ground, so a launch from kept answers
+              // shows the window as soon as one without them, and draws the panes just after.
+              row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+                background-color="background"
+                column width="20rem" flex-shrink=0 background-color="sidebar" border-right="1px solid sidebar-border"
             else
               // A window: the chats, the chat picked, and what belongs to its bot, side by side.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
