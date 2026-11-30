@@ -20,7 +20,7 @@ export function paidServiceSource(
         context,
         await billing(),
       );
-      return services.slice(0, limit).map(serviceHit);
+      return { hits: services.slice(0, limit).map(serviceHit) };
     },
     async find(ids) {
       const billed = await billing();
@@ -28,11 +28,14 @@ export function paidServiceSource(
         ids.map((name) =>
           bestEffort(
             `find_tool service ${name}`,
-            findServiceByName(provider, name, context, billed),
+            findServiceByName(provider, name, context, billed).then((service) => service ?? null),
           ),
         ),
       );
-      return services.filter((service) => service !== undefined).map(serviceHit);
+      return {
+        hits: services.flatMap((service) => (service ? [serviceHit(service)] : [])),
+        incomplete: services.includes(undefined),
+      };
     },
   };
 }

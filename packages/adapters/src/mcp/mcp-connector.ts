@@ -80,7 +80,7 @@ import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
-import { mcpToolAllowed } from "./mcp-tool-permissions.js";
+import { mcpContinuationApproval, mcpToolAllowed } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError, mcpToolFields } from "./remote-mcp.js";
@@ -592,6 +592,7 @@ export class McpConnector implements ConnectorProvider {
               name: `mcp__${assignment.server.slug}__${tool.name}`,
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint),
+              ...mcpContinuationApproval(tool.name),
               route: {
                 connectorId: "mcp",
                 resourceId: assignment.serverId,

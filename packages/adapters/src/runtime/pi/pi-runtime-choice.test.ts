@@ -156,6 +156,18 @@ describe("Pi choice asks", () => {
     expect(events.some((event) => event.type === "ask")).toBe(false);
   });
 
+  it("rejects schema filler instead of pausing the run on it", async () => {
+    fakeAgentState.question = "placeholder";
+    fakeAgentState.options = ["x", "y"];
+    const runtime = new PiAgentRuntime();
+    const events: AgentRuntimeEvent[] = [];
+
+    await expect(async () => {
+      for await (const event of runtime.run(runRequest, runContext)) events.push(event);
+    }).rejects.toThrow("ask_user needs the actual question and choices");
+    expect(events.some((event) => event.type === "ask")).toBe(false);
+  });
+
   it("rejects an empty choice set before emitting an ask", async () => {
     fakeAgentState.options = [];
     const runtime = new PiAgentRuntime();

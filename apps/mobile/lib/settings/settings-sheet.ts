@@ -30,7 +30,6 @@ const settingsScreens = new Set([
   "models",
   "model-account",
   "organization",
-  "organization-members",
   "plugin",
   "profile",
   "signup-survey",

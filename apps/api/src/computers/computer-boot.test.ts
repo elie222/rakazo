@@ -4,6 +4,7 @@ import { SandboxDamagedError } from "@rakazo/adapter-kit";
 import type * as Adapters from "@rakazo/adapters";
 import { ComputerBusyError, ComputerRecoveryRequiredError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,10 +37,13 @@ const actor = {
   isDeploymentOwner: true,
 } satisfies Actor;
 
-function routerDeps(prisma: PrismaClient) {
+type PublishSpaceChange = NonNullable<RouterDeps["events"]["publishSpaceChange"]>;
+
+function routerDeps(prisma: PrismaClient, publishSpaceChange: PublishSpaceChange = vi.fn()) {
   return {
     prisma,
     jobs: { enqueue: vi.fn() },
+    events: { publishSpaceChange },
     env: {
       defaultProvider: "fake",
       defaultModel: "fake-model",
@@ -51,8 +55,8 @@ function routerDeps(prisma: PrismaClient) {
   } as unknown as RouterDeps;
 }
 
-async function boot(prisma: PrismaClient) {
-  const handler = new RPCHandler(createRouter(routerDeps(prisma)), {
+async function boot(prisma: PrismaClient, publishSpaceChange?: PublishSpaceChange) {
+  const handler = new RPCHandler(createRouter(routerDeps(prisma, publishSpaceChange)), {
     clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
   });
   const { response } = await handler.handle(
@@ -173,6 +177,24 @@ describe("computer boot", () => {
     expect(response?.status).toBe(409);
     expect(lifecycle.acquireComputerExecutionLease).toHaveBeenCalledOnce();
     expect(lifecycle.provisionComputer).not.toHaveBeenCalled();
+  });
+
+  it("signals the Space when an in-progress boot settles", async () => {
+    const provision = deferred();
+    lifecycle.provisionComputer.mockReturnValue(provision.promise);
+    const publishSpaceChange = vi.fn();
+    const prisma = {
+      spaceMember: { count: vi.fn(async () => 1) },
+      bot: { findFirst: vi.fn().mockResolvedValue(stoppedBot) },
+    } as unknown as PrismaClient;
+
+    const response = boot(prisma, publishSpaceChange);
+    await vi.waitFor(() => expect(lifecycle.provisionComputer).toHaveBeenCalledOnce());
+    expect(publishSpaceChange).not.toHaveBeenCalled();
+
+    provision.reject(new ComputerRecoveryRequiredError());
+    expect((await response)?.status).toBe(409);
+    expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(actor.spaceId, "computerUpdates");
   });
 
   it("reports a computer removed while the boot waited as not found", async () => {

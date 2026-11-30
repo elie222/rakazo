@@ -53,6 +53,7 @@ export function mountRpcRoute(
       context: {
         actor,
         sessionId: session?.sessionId,
+        browserSessionCookie: c.req.header("authorization") ? undefined : c.req.header("cookie"),
         nativeSessionId:
           c.req.header("origin") === "rakazo://" &&
           c.req.header("authorization")?.startsWith("Bearer ")
