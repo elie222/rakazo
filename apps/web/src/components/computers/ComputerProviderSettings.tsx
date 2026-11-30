@@ -210,7 +210,23 @@ export function ComputerProviderSettings({
         ) : null}
         <div className="flex items-center gap-3">
           {signsIn && descriptor ? (
-            signedIn === "active" ? null : (
+            signedIn === "active" ? (
+              <>
+                <span className="text-body-sm text-muted-foreground">
+                  <Trans>Connected</Trans>
+                </span>
+                {/* Ending the sign-in sends the account's computers back to the deployment. */}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive-secondary"
+                  disabled={pending}
+                  onClick={() => save.run({ provider: "default", values: {} })}
+                >
+                  <Trans>Disconnect</Trans>
+                </Button>
+              </>
+            ) : (
               <Button
                 type="button"
                 size="sm"
