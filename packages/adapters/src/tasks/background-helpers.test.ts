@@ -964,7 +964,7 @@ describe("listing and cancelling background helpers", () => {
     });
   });
 
-  it("finishes post-commit cleanup when publishSpaceChange rejects", async () => {
+  it("finishes post-commit cleanup when publishSpaceChange, jobs.cancel, or releaseScreen fail", async () => {
     const h = controlHarness({
       active: [makeHelper({ id: "helper-1", name: "scout", sourceMessageId: "msg-card-1" })],
       leases: [{ computerId: "comp-1", botId: "bot-1", runId: "helper-1", fence: 2 }],
@@ -972,6 +972,12 @@ describe("listing and cancelling background helpers", () => {
       withSandbox: true,
     });
     h.publishSpaceChange.mockRejectedValueOnce(new Error("realtime down"));
+    h.cancelJob.mockImplementationOnce(() => {
+      throw new Error("queue unavailable");
+    });
+    h.releaseScreen.mockImplementationOnce(() => {
+      throw new Error("screen unavailable");
+    });
 
     await expect(cancelBackgroundHelper(h.ctx, { id: "helper-1" })).resolves.toEqual({
       ok: true,

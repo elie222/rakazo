@@ -464,9 +464,13 @@ export async function cancelBackgroundHelper(
     );
   }
   if (deps.jobs) {
+    const jobs = deps.jobs;
     await Promise.all(
       committed.cancelled.map((helper) =>
-        bestEffort("cancel subagent wake job", deps.jobs.cancel(runJobKey(helper.id))),
+        bestEffort(
+          "cancel subagent wake job",
+          Promise.resolve().then(() => jobs.cancel(runJobKey(helper.id))),
+        ),
       ),
     );
   }
@@ -508,9 +512,10 @@ export async function cancelBackgroundHelper(
         const ref = toComputerRef(computer);
         await cancelComputerRunWork(deps.sandbox, ref, computer.id, lease.runId, context);
         if (deps.sandbox.releaseScreen) {
+          const releaseScreen = deps.sandbox.releaseScreen;
           await bestEffort(
             "release cancelled subagent screen",
-            deps.sandbox.releaseScreen(ref, context),
+            Promise.resolve().then(() => releaseScreen(ref, context)),
           );
         }
       }),
