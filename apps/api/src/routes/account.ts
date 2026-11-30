@@ -56,12 +56,11 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { aiConsentStatus, allowAiConsent } from "../account/ai-consent.js";
+import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
 import { createAccessGrant, listAccessGrants, revokeAccessGrant } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
 import {
-  accountVoiceCatalog,
   disconnectVoiceCredential,
   effectiveVoiceStatus,
   loadDefaultVoiceCredential,
@@ -72,11 +71,11 @@ import {
   toVoiceStatus,
   updateVoiceSpeechModel,
   voiceContext,
-  voiceCredentialHasKey,
   voiceCredentialServer,
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
+import { accountVoiceCatalog, voiceCredentialLink } from "../calls/voice-model-connection.js";
 import {
   recordCreditsChoice,
   recordSignInStep,
@@ -105,13 +104,19 @@ export function accountRoutes(ctx: RouterContext) {
       allow: authed.aiConsent.allow.handler(({ context, input }) =>
         allowAiConsent(deps, context.actor, input),
       ),
+      decline: authed.aiConsent.decline.handler(({ context, input }) =>
+        declineAiConsent(deps, context.actor, input),
+      ),
       revoke: authed.aiConsent.revoke.handler(async ({ context, input }) => {
-        await deps.prisma.aiDataConsent.deleteMany({
-          where: {
-            userId: context.actor.userId,
-            spaceId: context.actor.spaceId,
-            recipientKey: input.key ?? undefined,
-          },
+        const where = {
+          userId: context.actor.userId,
+          spaceId: context.actor.spaceId,
+          recipientKey: input.key ?? undefined,
+        };
+        // Withdrawing starts over: every recipient is asked about again.
+        await deps.prisma.$transaction(async (tx) => {
+          await tx.aiDataConsent.deleteMany({ where });
+          await tx.aiDataDecline.deleteMany({ where });
         });
         return aiConsentStatus(deps, context.actor);
       }),
@@ -203,9 +208,24 @@ export function accountRoutes(ctx: RouterContext) {
         await billing.changeTier(context.actor, input.tier);
         return billing.status(context.actor);
       }),
+      renewTrial: authed.billing.renewTrial.handler(async ({ context, input }) => {
+        const billing = requireBilling(deps);
+        await billing.renewTrial(context.actor, input.tier, input.interval);
+        return billing.status(context.actor);
+      }),
       claimReferral: authed.billing.claimReferral.handler(async ({ context, input }) => {
         await requireBilling(deps).claimReferral(context.actor, input.code);
         return { ok: true as const };
+      }),
+      redeemCreditCode: authed.billing.redeemCreditCode.handler(async ({ context, input }) => {
+        const billing = requireBilling(deps);
+        const code = billing.modelCreditsEnabled
+          ? deps.env.creditCodes?.get(input.code.toUpperCase())
+          : undefined;
+        if (!code)
+          throw new ClientError("NOT_FOUND", "That code isn't valid", "CREDIT_CODE_INVALID");
+        await billing.redeemCreditCode(context.actor, code);
+        return { creditCents: code.creditCents };
       }),
     },
     accessGrants: {
@@ -654,7 +674,7 @@ export function accountRoutes(ctx: RouterContext) {
               voiceId: preference?.voiceId ?? "",
               speechModel: preference?.speechModel ?? "",
               server: await voiceCredentialServer(deps, context.actor, row),
-              hasKey: await voiceCredentialHasKey(deps, context.actor, row),
+              ...(await voiceCredentialLink(deps, context.actor, row)),
             });
           }),
         );
@@ -663,6 +683,7 @@ export function accountRoutes(ctx: RouterContext) {
         persistVoiceCredential(deps, context.actor, {
           provider: input.provider,
           plaintext: input.apiKey,
+          modelCredentialId: input.modelCredentialId,
           voiceId: input.voiceId,
           speechModel: input.speechModel,
           baseUrl: input.baseUrl,

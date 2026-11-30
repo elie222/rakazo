@@ -20,9 +20,10 @@ import {
 import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { clearThread, planComputerSize } from "@rakazo/db";
+import { clearThread, computerLeaseTopic, planComputerSize } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
+import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
 import {
@@ -1477,6 +1478,7 @@ describe("computer provisioning", () => {
           state: "running",
           providerRef: next.providerRef,
           kind: next.kind,
+          ownConnection: false,
           restorePending: false,
           runningSince: expect.any(Date),
           ...(next.kind === "boat" && {
@@ -1748,6 +1750,7 @@ describe("computer provisioning", () => {
         kind: "e2b" as const,
         providerRef: "new-provider-1",
         fresh: true,
+        ownConnection: true,
       };
       const updateMany = vi.fn().mockResolvedValue({ count: 1 });
       const prisma = transactional({
@@ -1807,6 +1810,8 @@ describe("computer provisioning", () => {
             state: unsafeStop ? "quarantined" : "error",
             providerRef: "new-provider-1",
             kind: "e2b",
+            // Routing reads where the kept machine was made from this row.
+            ownConnection: true,
             restorePending: true,
           },
         });
@@ -2238,6 +2243,37 @@ describe("Team Computer wake", () => {
     expect(harness.sandbox.provision).not.toHaveBeenCalled();
   });
 
+  it("does not start on the deployment's account past the allowance when the owner disconnects mid-start", async () => {
+    // The deployment's connection cannot reach the owner's sandbox, so it makes a new one.
+    const harness = wakeHarness("stopped", undefined, { fresh: true });
+    Object.assign(harness.sandbox, {
+      billsWhileRunning: () => true,
+      // Checked as the owner's own account, then provisioned after they disconnected.
+      ownConnection: vi.fn().mockResolvedValue(true),
+      destroy: vi.fn().mockResolvedValue(undefined),
+    });
+    Object.assign(harness.prisma, {
+      space: { findUnique: vi.fn().mockResolvedValue({ organizationId: "organization-1" }) },
+      deploymentSettings: { findUnique: vi.fn().mockResolvedValue({ modelCreditsEnabled: true }) },
+      organization: {
+        findUnique: vi.fn().mockResolvedValue({
+          modelCredits: { mode: "credits" },
+          billing: { creditAmountCents: 5000 },
+        }),
+      },
+      computerAllowanceGrant: {
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amountCents: null } }),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([{ kind: "e2b", hours: 100 }]),
+    });
+
+    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxAllowanceUsedError);
+
+    expect(harness.sandbox.provision).toHaveBeenCalledOnce();
+    expect(harness.sandbox.destroy).toHaveBeenCalled();
+    expect(activation(harness)).toBeUndefined();
+  });
+
   it("starts the computer at the size its plan provides", async () => {
     const harness = wakeHarness("stopped");
     vi.mocked(planComputerSize).mockResolvedValueOnce("large");
@@ -2313,11 +2349,23 @@ describe("Team Computer wake", () => {
           userId: "user-1",
           kind: "e2b",
           providerRef: "sandbox-1",
+          ownConnection: false,
           startedAt,
         },
       ],
       skipDuplicates: true,
     });
+  });
+
+  it("records a run on the owner's own provider account as theirs", async () => {
+    const harness = wakeHarness("stopped", undefined, { ownConnection: true });
+
+    await boot(harness);
+
+    expect(activation(harness)).toMatchObject({ ownConnection: true });
+    expect(vi.mocked(harness.prisma.computerRun.createMany)).toHaveBeenCalledWith(
+      expect.objectContaining({ data: [expect.objectContaining({ ownConnection: true })] }),
+    );
   });
 
   it("records the sandbox the provider returned, not the one the computer had before", async () => {
@@ -3016,9 +3064,8 @@ describe("computer execution leases", () => {
           .mockResolvedValueOnce([{ id: "run-resumed-card" }]),
         computerExecutionLease: {
           updateManyAndReturn: vi.fn().mockResolvedValue(live ? [] : [{ fence: 8 }]),
-          create: vi
-            .fn()
-            .mockRejectedValue(Object.assign(new Error("lease exists"), { code: "P2002" })),
+          findUnique: vi.fn().mockResolvedValue({ id: "lease-1" }),
+          create: vi.fn(),
         },
         run: {
           update: vi.fn().mockResolvedValue({}),
@@ -3037,6 +3084,8 @@ describe("computer execution leases", () => {
       });
       if (live) await expect(acquiring).rejects.toBeInstanceOf(ComputerBusyError);
       else await expect(acquiring).resolves.toMatchObject({ runId: "run-resumed-card", fence: 8 });
+      // A held lease is answered without reading the bot's run history.
+      expect(tx.run.aggregate).not.toHaveBeenCalled();
       expect(tx.computerExecutionLease.updateManyAndReturn).toHaveBeenCalledWith({
         where: {
           computerId: "computer-1",
@@ -4404,10 +4453,82 @@ it("fails a changed computer once instead of retrying it as a transient error", 
   }));
   await expect(
     waitForRunComputerLease(
-      { bot: { findUnique } } as unknown as PrismaClient,
+      {
+        bot: { findUnique },
+        run: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      } as unknown as PrismaClient,
       { computerId: "original", botId: "bot", runId: "run", workerId: "worker", runFence: 1 },
       new AbortController().signal,
     ),
   ).rejects.toThrow("computer changed");
   expect(findUnique).toHaveBeenCalledOnce();
+});
+
+it("looks again at once when the computer it waits for is signalled, not on its slow backup", async () => {
+  vi.useFakeTimers();
+  try {
+    const bot = { computerId: "computer", archivedAt: null, computerSwitching: true };
+    const findUnique = vi.fn(async () => ({ ...bot }));
+    const realtime = new (class extends InMemoryRealtimeFanout {
+      override describe() {
+        return { ...super.describe(), capabilities: { distributed: true, push: true } };
+      }
+    })();
+    const waiting = waitForRunComputerLease(
+      {
+        bot: { findUnique },
+        run: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      } as unknown as PrismaClient,
+      { computerId: "computer", botId: "bot", runId: "run", workerId: "worker", runFence: 1 },
+      new AbortController().signal,
+      realtime,
+    );
+    const changed = expect(waiting).rejects.toThrow("computer changed");
+    // The backoff reaches its 30 second backup by the eighth look, about a minute in.
+    await vi.advanceTimersByTimeAsync(62_000);
+    const looks = findUnique.mock.calls.length;
+    bot.computerId = "replacement";
+    bot.computerSwitching = false;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(findUnique).toHaveBeenCalledTimes(looks);
+    await realtime.publish(computerLeaseTopic("computer"), "");
+    await vi.advanceTimersByTimeAsync(0);
+    await changed;
+    expect(findUnique).toHaveBeenCalledTimes(looks + 1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("starts its backoff over after a signalled look that still finds the computer busy", async () => {
+  vi.useFakeTimers();
+  try {
+    const bot = { computerId: "computer", archivedAt: null, computerSwitching: true };
+    const findUnique = vi.fn(async () => ({ ...bot }));
+    const realtime = new (class extends InMemoryRealtimeFanout {
+      override describe() {
+        return { ...super.describe(), capabilities: { distributed: true, push: true } };
+      }
+    })();
+    const waiting = waitForRunComputerLease(
+      {
+        bot: { findUnique },
+        run: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      } as unknown as PrismaClient,
+      { computerId: "computer", botId: "bot", runId: "run", workerId: "worker", runFence: 1 },
+      new AbortController().signal,
+      realtime,
+    );
+    const changed = expect(waiting).rejects.toThrow("computer changed");
+    await vi.advanceTimersByTimeAsync(62_000);
+    // Another waiter won the signalled look, so this one still finds the computer busy.
+    await realtime.publish(computerLeaseTopic("computer"), "");
+    await vi.advanceTimersByTimeAsync(0);
+    bot.computerId = "replacement";
+    bot.computerSwitching = false;
+    await vi.advanceTimersByTimeAsync(250);
+    await changed;
+  } finally {
+    vi.useRealTimers();
+  }
 });

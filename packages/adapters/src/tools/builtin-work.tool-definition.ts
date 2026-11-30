@@ -116,7 +116,6 @@ const endAtSpec = { type: "string", description: endAtDescription };
 export function scheduleCreateBranch(
   active: readonly (keyof typeof scheduleTimingSpecs)[],
   extraProperties: Record<string, unknown> = {},
-  ends = true,
 ) {
   const activeNames = new Set<string>(active);
   const properties: Record<string, unknown> = { ...extraProperties, ...scheduleCreateProperties };
@@ -130,8 +129,7 @@ export function scheduleCreateBranch(
   const repeats = activeNames.has("cron") || activeNames.has("every");
   properties.on = repeats || activeNames.has("watch") ? optionalRoutineEvents : blankScheduleTiming;
   properties.startAt = repeats ? startAtSpec : blankScheduleTiming;
-  properties.endAt =
-    ends && (repeats || activeNames.has("watch")) ? endAtSpec : blankScheduleTiming;
+  properties.endAt = repeats || activeNames.has("watch") ? endAtSpec : blankScheduleTiming;
   return {
     type: "object",
     properties,
@@ -167,7 +165,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "task_catalog",
     description:
-      "Read-only inventory and source of truth for this bot's real open tasks, saved routines, taught skills, reusable skills, and currently exposed tools. Call it before claiming a task or skill exists. Use the returned ids and exact names; do not infer capabilities from memory or conversation text.",
+      "Read-only inventory and source of truth for this bot's real open tasks, saved routines, taught skills, and reusable skills. Call it before claiming a task or skill exists. Use the returned ids and exact names; do not infer capabilities from memory or conversation text.",
     inputSchema: { type: "object", properties: {} },
     readOnly: true,
   },

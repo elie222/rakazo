@@ -1,0 +1,8 @@
+// What a server offers on its sign-in form.
+shape SignInOptions
+  demo: bool
+
+// What the server said of a kept session after it opened: `changed` when it was revoked or its
+// name or email moved, so the app reads the session again.
+shape SessionCheck
+  changed: bool
