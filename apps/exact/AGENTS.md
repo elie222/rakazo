@@ -57,6 +57,7 @@ The loop:
 - `bun exact.mjs contract build app.contract` compiles the screens and type-checks `logic/`. Fix every error it names; it reports many at once.
 - `bun exact.mjs test web|macos|ios` runs `app.test.contract`. `bun exact.mjs agent <host> --storage <name> "<op>" …` drives the app by hand: `clock data` waits for requests, `clock settle` for transitions, `tree` lists test ids, `logs` shows requests and refusals, `screenshot <png>` captures. On macOS add `--chrome platform` and `screenshot <png> window` for the real window.
 - `bun exact.mjs contract vocab <name>` answers a tag, attribute or recipe. `.exact/checkout/docs/` has the guides.
+- A simulator keeps the asset catalog it first read for an app id until its `splashboardd` restarts, through uninstalls. So a launch image added to `app.json` launches as a flat colour on a simulator that ran an older build, even though the bundle is right. Before judging the launch screen, run `kill -9 $(pgrep -f usr/libexec/splashboardd)` (it restarts by itself) and reinstall. A snapshot of about 2 KB in the app container's `Library/SplashBoard` is a flat colour.
 
 Contract rules that cost time:
 

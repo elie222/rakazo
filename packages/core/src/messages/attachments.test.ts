@@ -200,6 +200,18 @@ describe("attachment helpers", () => {
       expect(inferAttachmentMimeType(name, "")).toBeNull();
   });
 
+  it("accepts EPUB books by type or by extension", () => {
+    expect(inferAttachmentMimeType("Oranges.epub", "application/epub+zip")).toBe(
+      "application/epub+zip",
+    );
+    expect(inferAttachmentMimeType("Who Knew.EPUB", "")).toBe("application/epub+zip");
+    expect(inferAttachmentMimeType("book.epub", "application/octet-stream")).toBe(
+      "application/epub+zip",
+    );
+    expect(attachmentExtensionForMimeType("application/epub+zip")).toBe(".epub");
+    expect(artifactTypeLabel("application/epub+zip")).toBe("EPUB");
+  });
+
   it("stores an Office file under its type's own extension", () => {
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     expect(attachmentStoredName("Invoice.docm", docx)).toBe("Invoice.docx");

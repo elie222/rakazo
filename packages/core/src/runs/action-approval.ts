@@ -8,6 +8,10 @@ import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
+import { toolAllowsStandingApproval, toolRequiresExplicitApproval } from "./explicit-approval.js";
+
+export { toolAllowsStandingApproval, toolRequiresExplicitApproval } from "./explicit-approval.js";
+
 import { humanizeToolName } from "../messages/events.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
@@ -102,12 +106,6 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "send_email",
   "create_space",
   "set_child_bot_model",
-]);
-const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
-  // Permanent: the owner sees the exact address before it is theirs for good.
-  "claim_email_address",
-  "respond_agent_connection",
-  "set_child_instructions",
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -229,11 +227,6 @@ function innerToolSlugs(args: unknown): string[] {
     const slug = (item as { tool_slug?: unknown } | null)?.tool_slug;
     return typeof slug === "string" && slug.trim() ? [slug.trim().toUpperCase()] : [];
   });
-}
-
-/** Security-boundary changes cannot be auto-reviewed or permanently allowed. */
-export function toolRequiresExplicitApproval(toolName: string): boolean {
-  return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
 }
 
 /**
@@ -872,7 +865,7 @@ export function approvalRuleEffectChoices(
   rule: ActionApprovalRule,
 ): ReadonlyArray<ActionApprovalRule["effect"]> {
   if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && toolRequiresExplicitApproval(rule.matchValue)) {
+  if (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) {
     return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
   }
   return APPROVAL_RULE_EFFECTS;

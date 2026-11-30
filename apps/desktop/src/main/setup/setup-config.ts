@@ -30,6 +30,32 @@ export function managedLocalOpenUrl(requestedUrl: string, localWebUrl: string): 
 }
 
 /**
+ * A loopback spelling of the managed origin: the same scheme and effective port on a loopback
+ * host, while the managed origin is loopback too. It is only a candidate. Another server can
+ * listen on another loopback address, so the stack itself must confirm that it answers there.
+ * The managed origin is not its own alias; `managedLocalOpenUrl` matches that exactly.
+ */
+export function isLoopbackAliasOfManagedStack(requestedUrl: string, localWebUrl: string): boolean {
+  const managed = normalizeServerUrl(localWebUrl);
+  const requested = normalizeServerUrl(requestedUrl);
+  if (managed === null || requested === null || requested === managed) return false;
+  const managedUrl = new URL(managed);
+  const targetUrl = new URL(requested);
+  return (
+    targetUrl.protocol === managedUrl.protocol &&
+    effectivePort(targetUrl) === effectivePort(managedUrl) &&
+    isLoopbackHost(targetUrl.hostname) &&
+    isLoopbackHost(managedUrl.hostname)
+  );
+}
+
+/** Explicit port, or the scheme's default when the URL omits one. */
+function effectivePort(url: URL): string {
+  if (url.port !== "") return url.port;
+  return url.protocol === "https:" ? "443" : "80";
+}
+
+/**
  * The private managed-stack token may travel over HTTPS anywhere, or over HTTP
  * only to loopback. Private-network and .local HTTP stay cleartext on a LAN, so
  * they must not receive the token.

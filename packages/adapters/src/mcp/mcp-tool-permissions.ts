@@ -8,3 +8,10 @@ export function mcpToolAllowed(
     (Array.isArray(assignment.allowedTools) && assignment.allowedTools.includes(tool))
   );
 }
+
+/** A continuation can confirm a different action every time it runs. */
+export function mcpContinuationApproval(toolName: string) {
+  return toolName.trim().toLowerCase() === "resume"
+    ? { explicitApproval: true, readOnly: false }
+    : {};
+}
