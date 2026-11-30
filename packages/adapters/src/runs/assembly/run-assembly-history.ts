@@ -1,8 +1,13 @@
 import { botMessageAllowsSilence, userTurnMessageForRun } from "@rakazo/core";
-import { isPartialReplyClientNonce, storedMessageBlocks } from "@rakazo/db";
+import {
+  isPartialReplyClientNonce,
+  loadCurrentRunImageMessages,
+  storedMessageBlocks,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { loadAgentMemoryContext } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
+import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   historyWindowSize,
@@ -19,10 +24,15 @@ import {
   neutralizeSpeakerLabels,
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
+import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
 import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
-import { messageToAgentHistorySegments, messageToAgentHistoryText } from "./reply-context.js";
+import {
+  messageToAgentHistorySegments,
+  messageToAgentHistoryText,
+  messageTranscript,
+} from "./reply-context.js";
 import type { ConnectedRun, RunRecords } from "./run-assembly-records.js";
 import { threadContextForRun } from "./run-instructions.prompt.js";
 import { DELEGATED_EMPTY_NOTICE, runAllowsSilentEmpty } from "./run-replies.prompt.js";
@@ -76,6 +86,18 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
                       })),
                     },
               );
+        // The turn exactly as this bot's model was sent it, so the next request extends it. In a
+        // group, what tools returned and the bot wrote may not pose as a speaker either.
+        const stored =
+          m.role === "bot" && !speaker && replaysToolHistory && !partial
+            ? messageTranscript(m)
+            : undefined;
+        const transcript =
+          stored && speakers
+            ? mapTurnTranscript(stored, (value, kind) =>
+                kind === "result" || kind === "reply" ? neutral(value) : value,
+              )
+            : stored;
         return {
           id: m.id,
           createdAt: m.createdAt?.toISOString(),
@@ -90,6 +112,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
             : {}),
+          ...(transcript ? { transcript } : {}),
         };
       }),
       summary: thread.historyCompactionSummary,
@@ -131,13 +154,14 @@ export async function loadTurnContext(
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
-    ({ id, role, content, createdAt, speaker, segments }) => ({
+    ({ id, role, content, createdAt, speaker, segments, transcript }) => ({
       id,
       createdAt,
       role,
       content,
       ...(speaker ? { speaker } : {}),
       ...(segments ? { segments } : {}),
+      ...(transcript ? { transcript } : {}),
     }),
   );
   const historyMessages = messages
@@ -159,19 +183,12 @@ export async function loadTurnContext(
   // A run owns its source message and steering bound to it, including waiting-input
   // replies. message.runId alone is display linkage: a send during background work
   // points at that run but waits for its continuation. Read independently of history.
-  const currentRunImageMessages = await deps.prisma.message.findMany({
-    where: {
-      threadId: thread.id,
-      OR: [
-        ...(run.sourceMessageId ? [{ id: run.sourceMessageId }] : []),
-        ...(run.trigger === "helper" ? [{ runId }] : []),
-        { steeringMessages: { some: { runId, botId: run.botId } } },
-      ],
-      role: "user",
-      blocks: { array_contains: [{ kind: "image" }] },
-    },
-    select: { id: true, blocks: true },
-    orderBy: { seq: "asc" },
+  const currentRunImageMessages = await loadCurrentRunImageMessages(deps.prisma, {
+    id: runId,
+    threadId: thread.id,
+    botId: run.botId,
+    trigger: run.trigger,
+    sourceMessageId: run.sourceMessageId,
   });
   // The content extension decrypts imageHandling after filtering on plain kind.
   const confirmedRunImages = currentRunImageMessages.flatMap((message) =>
@@ -259,7 +276,7 @@ export async function loadTurnContext(
       // conversation was this bot's own. Storage cannot promote it to owner authority.
       recalledMemory = stored.length ? formatRecalledMemory(stored) : "";
     } else {
-      getLogger().error("semantic memory recall failed", recalled.error);
+      reportRecallFailure(recalled);
     }
   }
   if (!compactedHistory.usedLocalSummary) {

@@ -1,0 +1,65 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, buttonVariants } from "@rakazo/ui-web";
+import { cn } from "@rakazo/ui-web/lib/utils";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Link, Navigate } from "react-router-dom";
+import { ErrorNotice } from "../../components/ErrorNotice";
+import { PageLoading } from "../../components/PageLoading";
+import { WindowChrome } from "../../components/WindowChrome";
+import { useSpaceQueries } from "../../lib/query/query";
+import { errorDetails } from "../../lib/query/user-error";
+
+export function AdminPage() {
+  const { t } = useLingui();
+  const me = useQuery(useSpaceQueries().me.queryOptions());
+  if (me.isPending) return <PageLoading />;
+  if (me.data && !me.data.isAdmin) return <Navigate to="/app" replace />;
+
+  const linkClass = cn(buttonVariants({ variant: "ghost", size: "xl" }), "w-full justify-between");
+
+  return (
+    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
+      <WindowChrome />
+      <header className="flex items-center gap-3 border-b px-4 py-3">
+        <Link
+          to="/app"
+          className={buttonVariants({ variant: "ghost", size: "icon" })}
+          aria-label={t`Back`}
+        >
+          <ChevronLeft className="rtl:rotate-180" />
+        </Link>
+        <h1 className="font-medium">
+          <Trans>Admin</Trans>
+        </h1>
+      </header>
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-3xl px-4 py-6">
+          {me.isLoadingError ? (
+            <ErrorNotice error={errorDetails(me.error, t`Could not check admin access`)}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={me.isFetching}
+                onClick={() => void me.refetch()}
+              >
+                <Trans>Retry</Trans>
+              </Button>
+            </ErrorNotice>
+          ) : (
+            <nav className="space-y-1">
+              <Link to="/admin/access" className={linkClass}>
+                <Trans>Free access</Trans>
+                <ChevronRight aria-hidden="true" className="text-muted-foreground rtl:rotate-180" />
+              </Link>
+              <Link to="/admin/plugins" className={linkClass}>
+                <Trans>Plugin submissions</Trans>
+                <ChevronRight aria-hidden="true" className="text-muted-foreground rtl:rotate-180" />
+              </Link>
+            </nav>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { ComputerModeSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
 import {
   AgentImportCreateInput,
+  AgentImportManyInput,
   AgentImportPlanSchema,
   AgentImportPreviewInput,
 } from "../integrations/agent-import.js";
@@ -60,6 +61,16 @@ export const botsRpc = {
     create: oc.input(CreateBotInput).output(BotSchema),
     importPreview: oc.input(AgentImportPreviewInput).output(AgentImportPlanSchema),
     importCreate: oc.input(AgentImportCreateInput).output(BotSchema),
+    /** In input order; one agent that cannot be created does not stop the others. */
+    importMany: oc.input(AgentImportManyInput).output(
+      z.array(
+        z.union([
+          z.object({ bot: BotSchema }),
+          /** `data` is what the same refusal carries from `importCreate`, such as its reason. */
+          z.object({ error: z.string(), data: z.record(z.string(), z.unknown()).optional() }),
+        ]),
+      ),
+    ),
     importSetupState: oc.input(AgentImportSetupStateInput).output(AgentImportSetupStateSchema),
     templates: oc.output(z.array(BotTemplateListingSchema)),
     createFromTemplate: oc.input(CreateBotFromTemplateInput).output(CreateBotFromTemplateOutput),
@@ -99,6 +110,14 @@ export const botsRpc = {
     rotateWebhookSecret: oc.input(botId).output(
       z.object({
         secret: z.string(),
+        path: z.string(),
+        webhookConfigured: z.literal(true),
+      }),
+    ),
+    /** Makes the bot's webhook key if it has none; `secret` is set only when this call made it. */
+    ensureWebhookSecret: oc.input(botId).output(
+      z.object({
+        secret: z.string().optional(),
         path: z.string(),
         webhookConfigured: z.literal(true),
       }),
@@ -202,7 +221,7 @@ export const botsRpc = {
       .output(z.array(VaultUse).max(VAULT_ACTIVITY_LIMIT)),
     remove: oc
       .input(settingsScopeInput.extend({ name: StoredBotSecretName }))
-      .output(z.object({ ok: z.literal(true) })),
+      .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {
@@ -210,6 +229,6 @@ export const botsRpc = {
     put: oc.input(BotSecretPutInput).output(BotSecretMetadata),
     remove: oc
       .input(z.object({ botId: Id, name: StoredBotSecretName }))
-      .output(z.object({ ok: z.literal(true) })),
+      .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
 };

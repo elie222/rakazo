@@ -54,6 +54,14 @@ const McpOAuthBeginSchema = z.discriminatedUnion("status", [
   z.object({ status: z.enum(["already_connected", "authorization_not_requested"]) }),
 ]);
 
+/** A decision on a chat's MCP card; `messageId` names the card when it came from one. */
+const McpCardDecisionInput = z.object({
+  botId: Id,
+  serverId: Id,
+  threadId: Id.optional(),
+  messageId: Id.optional(),
+});
+
 /** Which agents can use an MCP server: all of them, or only `botIds`. */
 const McpServerAccessInput = z.object({
   allBots: z.boolean(),
@@ -63,6 +71,16 @@ const McpServerAccessInput = z.object({
 const approvalRuleWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
+});
+
+const ConnectionBeginInput = z.object({
+  connectorId: z.string().optional(),
+  provider: z.string(),
+  displayName: ConnectionLabelSchema,
+});
+const ConnectionBeginOutput = z.object({
+  connectionId: Id,
+  authorizationUrl: z.string().nullable(),
 });
 
 export const integrationsRpc = {
@@ -107,6 +125,7 @@ export const integrationsRpc = {
             .regex(/^sha256:[a-f0-9]{64}$/)
             .optional(),
           /** Plugins only: which parts to add; all supported parts when omitted. */
+          organization: z.boolean().optional(),
           pluginParts: z.array(PluginPartSchema).min(1).max(2).optional(),
         }),
       )
@@ -133,6 +152,9 @@ export const integrationsRpc = {
           z.object({ config: McpServerConfigInput, botIds: McpServerAccessInput.shape.botIds }),
         )
         .output(McpServerSchema),
+      /** `create` owned by the organization, for its owner and admins. Every member's agents in
+       * each of its Spaces can use it. */
+      createForOrganization: oc.input(McpServerConfigInput).output(McpServerSchema),
       /** Adds a remote server by URL, or reuses the one already added, and starts its sign-in.
        * The bot gets the server once the sign-in finishes, or at once when none is needed. */
       connect: oc
@@ -170,12 +192,8 @@ export const integrationsRpc = {
     assignments: {
       list: oc.input(botId).output(z.array(BotMcpServerSchema)),
       all: oc.output(z.array(BotMcpServerSchema)),
-      approve: oc
-        .input(z.object({ botId: Id, serverId: Id, threadId: Id.optional() }))
-        .output(BotMcpServerSchema),
-      dismiss: oc
-        .input(z.object({ botId: Id, serverId: Id, threadId: Id.optional() }))
-        .output(z.object({ ok: z.literal(true) })),
+      approve: oc.input(McpCardDecisionInput).output(BotMcpServerSchema),
+      dismiss: oc.input(McpCardDecisionInput).output(z.object({ ok: z.literal(true) })),
       replace: oc
         .input(
           z.object({
@@ -196,6 +214,7 @@ export const integrationsRpc = {
         .input(
           z.object({
             serverId: Id,
+            card: z.object({ botId: Id, threadId: Id, messageId: Id }).optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,
@@ -217,16 +236,9 @@ export const integrationsRpc = {
       .input(z.object({ query: z.string().optional(), connectorId: z.string().optional() }))
       .output(z.array(ConnectionCatalogItemSchema)),
     list: oc.output(z.array(ConnectionSchema)),
-    begin: oc
-      .input(
-        z.object({
-          /** Omitted for the server's default connector. */
-          connectorId: z.string().optional(),
-          provider: z.string(),
-          displayName: ConnectionLabelSchema,
-        }),
-      )
-      .output(z.object({ connectionId: Id, authorizationUrl: z.string().nullable() })),
+    begin: oc.input(ConnectionBeginInput).output(ConnectionBeginOutput),
+    beginForOrganization: oc.input(ConnectionBeginInput).output(ConnectionBeginOutput),
+    reconnectOrganization: oc.input(z.object({ connectionId: Id })).output(ConnectionBeginOutput),
     complete: oc
       .input(z.object({ connectionId: Id, code: z.string().optional() }))
       .output(ConnectionSchema),

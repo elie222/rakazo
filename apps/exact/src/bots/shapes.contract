@@ -1,0 +1,18 @@
+use BotAvatar from "../shapes.contract"
+
+// A bot as its settings and the New bot sheet read it.
+
+shape BotDetails
+  id: string
+  name: string
+  instructions: string
+
+// A bot that was asked for: `id` is the new bot's, "" when `error` says why there is none.
+shape Created
+  error: string
+  id: string
+
+shape BotLook
+  id: string
+  color: string
+  avatar: BotAvatar

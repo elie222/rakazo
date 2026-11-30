@@ -1,4 +1,5 @@
 import type * as db from "@rakazo/db";
+import { personalOrOrganizationItemIn } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   queueMcpConnectedRun,
@@ -15,6 +16,7 @@ type MessageQuery = { where?: { blocks?: { array_contains?: unknown } } };
 
 function fixture(blocks: unknown[]) {
   const tx = {
+    run: { findMany: vi.fn(async (): Promise<{ id: string; userId: string }[]> => []) },
     message: {
       findMany: vi.fn(
         async (_query: MessageQuery): Promise<unknown[]> => [
@@ -90,7 +92,9 @@ describe("resolveMcpApprovalCards", () => {
       select: { id: true, botId: true },
     });
     expect(tx.message.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { threadId: "group-thread" } }),
+      expect.objectContaining({
+        where: { threadId: "group-thread", blocks: { array_contains: [{ kind: "mcp_approval" }] } },
+      }),
     );
     expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "card-message" },
@@ -169,6 +173,43 @@ describe("resolveMcpApprovalCards", () => {
     );
     expect(effect).toHaveBeenCalledWith(tx, { assign: false, resolved: false });
     expect(tx.message.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a dismissal without a thread when only another member has an open card", async () => {
+    const blocks = [{ kind: "mcp_approval", name: "A", serverId: "srv-a", status: "pending" }];
+    const { deps, actor, tx } = fixture(blocks);
+    tx.message.findMany.mockResolvedValue([{ id: "card", botId: "bot", runId: "run", blocks }]);
+    tx.run.findMany.mockResolvedValue([{ id: "run", userId: "another-member" }]);
+    await expect(
+      resolveMcpApprovalCards(deps, actor, {
+        botId: "bot",
+        serverId: "srv-a",
+        status: "dismissed",
+      }),
+    ).rejects.toThrow("Only the person who asked can answer this card.");
+    expect(tx.message.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a legacy approval when a teammate's card message lost a block", async () => {
+    const blocks = [{ kind: "mcp_approval", serverId: "other-server" }, null];
+    const { deps, actor, tx } = fixture(blocks);
+    tx.message.findMany.mockResolvedValue([{ id: "card", botId: "bot", runId: "run", blocks }]);
+    tx.run.findMany.mockResolvedValue([{ id: "run", userId: "another-member" }]);
+    const assign = vi.fn();
+    await expect(
+      resolveMcpApprovalCards(
+        deps,
+        actor,
+        {
+          botId: "bot",
+          serverId: "srv-a",
+          threadId: "group-thread",
+          status: "connected",
+        },
+        assign,
+      ),
+    ).rejects.toThrow("Only the person who asked can answer this card.");
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("still assigns from settings after a card was dismissed", async () => {
@@ -254,15 +295,7 @@ describe("resolveMcpApprovalCards", () => {
       threadId: "group-thread",
     });
     expect(deps.prisma.mcpServer.findFirst).toHaveBeenCalledWith({
-      where: {
-        id: "srv-a",
-        userId: "user",
-        OR: [
-          { spaceId: "space" },
-          { allSpaces: true },
-          { availableIn: { some: { spaceId: "space" } } },
-        ],
-      },
+      where: { id: "srv-a", ...personalOrOrganizationItemIn(actor) },
       select: { id: true },
     });
     expect(deps.prisma.thread.findMany).not.toHaveBeenCalled();

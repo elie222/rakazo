@@ -164,14 +164,26 @@ describe("bot media tools", () => {
     await generateMediaFromTool({ ...options, executionId: "hosted" });
     expect(attach.mock.calls[1]![2].spend).toBeUndefined();
   });
-  it("counts an own-key image whose response names no cost at the model's saved price", async () => {
+  it("counts an own-key image whose response names no cost at the model's listed price", async () => {
     const { options, provider, attach } = setup();
-    Object.assign(provider, { prices: { imageMicros: 52_000, videoMicros: 0 } });
+    Object.assign(provider, {
+      prices: { imageMicros: 52_000, videoMicros: 0 },
+      pricesListed: { image: true, video: false },
+    });
     await generateMediaFromTool({
       ...options,
       source: { kind: "connection", connectionId: "connection", model: "lab/draw" },
     });
     expect(attach.mock.calls[0]![2].spend).toMatchObject({ costMicros: 52_000, estimated: true });
+  });
+  it("leaves an own-key image's cost unknown when neither the response nor a listed price says", async () => {
+    const { options, provider, attach } = setup();
+    Object.assign(provider, { prices: { imageMicros: 200_000, videoMicros: 0 } });
+    await generateMediaFromTool({
+      ...options,
+      source: { kind: "connection", connectionId: "connection", model: "lab/draw" },
+    });
+    expect(attach.mock.calls[0]![2].spend.costMicros).toBeUndefined();
   });
   it("names an attached image after the format the provider returned", async () => {
     const { options, provider, attach } = setup();

@@ -36,6 +36,8 @@ it("bounds the titles pages send out by the cap a saved title has", () => {
       currentVersion: 1,
       pinned: false,
       chatUpdates: true,
+      icon: null,
+      iconColor: null,
       createdAt: at,
       updatedAt: at,
     }).success;
