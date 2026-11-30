@@ -63,7 +63,7 @@ jobs:
           node-version: 24
       - name: Audit the browser image's npm lockfile
         working-directory: infra/sandboxes/protected-browser
-        run: npm audit --audit-level high
+        run: npm audit --audit-level high --registry=https://registry.npmjs.org/
 
   image-tags:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
