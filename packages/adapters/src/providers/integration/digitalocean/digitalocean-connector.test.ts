@@ -43,6 +43,7 @@ class FakeActionGateway {
   invokes: Array<{ endpoint: string | null; actor: string | null; body: unknown }> = [];
   created: unknown[] = [];
   invokeResult: unknown = { status: "succeeded", output: { ok: true } };
+  invokeNotFound = false;
 
   readonly fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
@@ -126,6 +127,8 @@ class FakeActionGateway {
         actor: request.headers.get("x-actor-id"),
         body: json,
       });
+      if (this.invokeNotFound)
+        return Response.json({ id: "not_found", message: "Not found" }, { status: 404 });
       return Response.json({ results: [{ index: 0, result: this.invokeResult }] });
     }
     return Response.json({ id: "not_found", message: `Unhandled ${route}` }, { status: 404 });
@@ -253,6 +256,21 @@ describe("DigitalOceanConnector", () => {
       actor: gateway.endpoints[0]?.actor_id,
       body: { tools: [{ tool: "linear_list_issues", arguments: { team: "eng" } }] },
     });
+  });
+
+  it("does not resend a call after a 404 while its endpoint still exists", async () => {
+    const { gateway, connector } = setup();
+    const connected = await connect(gateway, connector, "linear");
+    const [tool] = await connector.discoverTools(connected);
+    gateway.invokeNotFound = true;
+    const events = await collect(
+      connector.execute(
+        { executionId: "execution-1", tool: tool?.name ?? "", args: {}, route: tool?.route },
+        connected,
+      ),
+    );
+    expect(events).toEqual([{ type: "error", message: expect.any(String) }]);
+    expect(gateway.invokes).toHaveLength(1);
   });
 
   it("asks to reconnect when the gateway needs the person to sign in again", async () => {

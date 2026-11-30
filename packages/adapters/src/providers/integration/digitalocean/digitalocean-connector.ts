@@ -338,26 +338,26 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
     args: unknown,
   ): Promise<ToolResult | undefined> {
     const actorId = this.actorId(context);
-    const send = async () =>
+    const send = async (endpointId: string) =>
       this.request<{ results?: Array<{ result?: ToolResult }> }>(
         `${ACTIONS_BASE}/tools/invoke`,
         {
           method: "POST",
-          headers: {
-            "x-endpoint-id": await this.endpointFor(actorId, context.signal),
-            "x-actor-id": actorId,
-          },
+          headers: { "x-endpoint-id": endpointId, "x-actor-id": actorId },
           body: JSON.stringify({ tools: [{ tool, arguments: args ?? {} }] }),
         },
         context.signal,
       );
+    const endpointId = await this.endpointFor(actorId, context.signal);
     try {
-      return (await send()).results?.[0]?.result;
+      return (await send(endpointId)).results?.[0]?.result;
     } catch (error) {
       if (!(error instanceof DigitalOceanHttpError && error.status === 404)) throw error;
-      // Someone deleted the endpoint at DigitalOcean; make a new one.
+      // Resend only when the endpoint was really gone, so an approved write never runs twice.
       this.endpoints.delete(actorId);
-      return (await send()).results?.[0]?.result;
+      const replacement = await this.endpointFor(actorId, context.signal);
+      if (replacement === endpointId) throw error;
+      return (await send(replacement)).results?.[0]?.result;
     }
   }
 
