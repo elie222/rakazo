@@ -17,7 +17,6 @@ import {
 } from "./computer-locale.js";
 import {
   assertComputerMountSources,
-  assertVolumeSubpathSupport,
   COMPUTER_GID,
   COMPUTER_IMAGE,
   COMPUTER_UID,
@@ -32,6 +31,7 @@ import {
   computerNetworkOwnerFor,
   containerCreateOptions,
   containerNameFor,
+  containerNetworkName,
   controlPortPublicationMatches,
   homeVolumeMatches,
   hostComputerUser,
@@ -189,10 +189,12 @@ app.post("/computers", async (c) => {
       // do so as the same user, but a root supervisor must never create or chown
       // user-controlled paths at runtime; Compose data-init handles legacy data.
       if (hostUid !== 0) await mkdir(serviceHomePath, { recursive: true });
-      const storage = computerHomeStorage(serviceHomePath, dataDir, runtimeInfo);
-      if (storage.homeVolume) {
-        assertVolumeSubpathSupport((await docker.version()).ApiVersion);
-      }
+      const storage = await computerHomeStorage(
+        serviceHomePath,
+        dataDir,
+        runtimeInfo,
+        async () => (await docker.version()).ApiVersion,
+      );
       const computerUser = runtimeInfo ? COMPUTER_USER : hostComputerUser(hostUid, hostGid);
       const existing = await findBotContainer(body.botId, body.spaceId);
       if (existing) {
@@ -257,7 +259,7 @@ app.post("/computers", async (c) => {
           // deleted mid-recreate leaves HostConfig.NetworkMode set while
           // NetworkSettings is empty, and resuming that yields no connectivity.
           (!networkMode ||
-            (info.HostConfig.NetworkMode === networkMode &&
+            (containerNetworkName(info) === networkMode &&
               (reconnect || Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
           restrictedBridgeOk &&
           info.Config.User === computerUser &&

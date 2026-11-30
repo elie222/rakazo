@@ -83,7 +83,7 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
   );
-  if (!deferred.length) return tools;
+  if (!listed.some((tool) => tool.name === USE_TOOL && !tool.route)) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
       .filter((tool) => tool.name !== FIND_TOOL && tool.name !== USE_TOOL)
@@ -254,7 +254,6 @@ export function describeToolActivity(
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
   if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
   if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
-  if (toolName === "service_search") return `Finding a service: ${detail(record.query)}`;
   if (toolName === "service_call") return `Using service: ${detail(record.service)}`;
   if (toolName === "skill_read")
     return record.file
@@ -564,6 +563,16 @@ function toAgentTool(
                   // A blank question is a card nobody can answer, not a way to end quietly.
                   throw new Error(
                     `ask_user requires a question for the person. To finish without a message where staying silent is allowed, reply exactly ${NO_RESPONSE} instead.`,
+                  );
+                }
+                // Schema filler such as "placeholder" with "x"/"y" pauses the run on a card
+                // that asks nothing; a real question has more than one word or real choices.
+                if (
+                  !/\s/.test(args.question.trim()) &&
+                  options.every((option) => option.length === 1)
+                ) {
+                  throw new Error(
+                    "ask_user needs the actual question and choices for the person. If you do not need to ask, continue without it.",
                   );
                 }
                 host.pausePending = true;

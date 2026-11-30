@@ -252,6 +252,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         includeEveryone: inGroup,
         currentGroupId: groupId,
         groupMemberNames: groupMembers?.map((member) => member.name),
+        groupMemberBotIds: groupMembers?.map((member) => member.botId),
         bots: mentionBots.map((bot) => ({
           id: bot.id,
           name: bot.name,

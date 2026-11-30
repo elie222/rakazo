@@ -105,6 +105,7 @@ export function createRouterContext(deps: RouterDeps) {
     actor: Actor | null;
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
+    browserSessionCookie?: string;
     nativeSessionId?: string;
     signal?: AbortSignal;
     /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
@@ -629,7 +630,7 @@ export function createRouterContext(deps: RouterDeps) {
 
   const authed = os.use(signedIn).use(async ({ context, next, path }, input) => {
     const result = await next();
-    const event = procedureSecurityEvent(path, input, context.actor);
+    const event = procedureSecurityEvent(path, input, context.actor, result.output);
     if (event) await recordSecurityEvent(event);
     const rosterChange = rosterChangeFor(path, context.actor, input, result.output);
     if (rosterChange) void deps.events?.publishRosterChange?.(rosterChange);

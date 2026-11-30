@@ -4,7 +4,8 @@ sources:
   colors: packages/ui-tokens/src/index.ts # webDarkTokens / webLightTokens (web, Electron); darkTokens / lightTokens (mobile)
   colors-css: packages/ui-tokens/src/tokens.css # generated, do not edit
   tailwind-theme: packages/ui-web/src/styles.css # @theme: type scale, radius, color utilities
-  control-sizes: packages/ui-web/src/lib/control-size.ts
+  sizes: packages/ui-tokens/src/layout.ts # control and row heights, corner radii (web reads control heights through packages/ui-web/src/lib/control-size.ts)
+  icons: packages/ui-tokens/src/icons.ts # icon roles: the web's Lucide name, mobile's SF Symbol, Exact's symbol
   components: packages/ui-web/src/components/ui
 default-theme: dark
 surfaces: # bottom to top in dark mode; see "Surfaces" for light
