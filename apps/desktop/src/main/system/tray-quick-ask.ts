@@ -3,7 +3,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { BrowserWindow, MenuItemConstructorOptions, WebContents } from "electron";
 import { app, globalShortcut, Menu, nativeImage, Tray } from "electron";
 import { desktop } from "../desktop-state.js";
-import { t } from "../i18n.js";
+import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
@@ -116,6 +116,14 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
 
   return function startTray() {
     if (desktop.quitting) return;
+    const detachLocale = onDesktopLocaleChange(() => {
+      if (!tray) return;
+      try {
+        refreshMenu();
+      } catch (error) {
+        getLogger().warn("could not update desktop tray", { error });
+      }
+    });
     try {
       shortcutRegistered = globalShortcut.register(QUICK_ASK_SHORTCUT, () => reveal(true));
     } catch (error) {
@@ -139,6 +147,7 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
       getLogger().warn("could not create desktop tray", { error });
     }
     app.once("will-quit", () => {
+      detachLocale();
       if (shortcutRegistered) globalShortcut.unregister(QUICK_ASK_SHORTCUT);
       tray?.destroy();
       tray = undefined;

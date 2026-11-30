@@ -3,6 +3,7 @@
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
+import { createLocaleHandler, startDesktopLocale } from "../i18n.js";
 import type { IpcHandler } from "../ipc/ipc.js";
 import { registerDesktopTrayQuickAsk } from "./tray-quick-ask.js";
 
@@ -157,5 +158,19 @@ describe("desktop tray quick ask", () => {
     cleanup();
     expect(native.unregister).toHaveBeenCalledWith("CommandOrControl+Shift+Space");
     expect(native.tray.destroy).toHaveBeenCalledOnce();
+  });
+
+  it("rebuilds the tray menu when the desktop locale changes", async () => {
+    startDesktopLocale("en", "en-US");
+    registerDesktopTrayQuickAsk(vi.fn())();
+    native.tray.setContextMenu.mockClear();
+
+    const setLocale = createLocaleHandler(async () => undefined, vi.fn());
+    await setLocale({}, "fr");
+    expect(native.tray.setContextMenu).toHaveBeenCalledOnce();
+
+    const [, cleanup] = native.onQuit.mock.calls.at(-1)!;
+    cleanup();
+    startDesktopLocale("en", "en-US");
   });
 });
