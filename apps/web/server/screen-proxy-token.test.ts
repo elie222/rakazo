@@ -336,6 +336,25 @@ describe("a screen behind its provider's tunnel", () => {
     expect(opened).toEqual(["/port-forward/6100", "/port-forward/6100"]);
   });
 
+  it("closes the browser's socket when the tunnel ends before the screen answers", async () => {
+    const { origin } = await startProxy();
+    const nothing = createHttpServer();
+    const deadScreen = await listen(nothing);
+    await close(nothing);
+    const page = new URL(
+      addScreenProxyCapability(
+        providerUrl("http://screen.invalid:6100", "vnc.html", "view"),
+        secret,
+        origin,
+        screenScope("view"),
+        undefined,
+        { authorization: `Bearer ${tunnelToken}` },
+        await providerTunnel(deadScreen, []),
+      ),
+    );
+    expect(await upgrade(origin, novncSocketPath(page))).toBe("");
+  });
+
   it("shows the screen unavailable when the tunnel refuses its credentials", async () => {
     const { origin, screenOrigin } = await startProxy();
     const tunnel = await providerTunnel(screenOrigin, []);

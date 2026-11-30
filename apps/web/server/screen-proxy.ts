@@ -124,6 +124,11 @@ export function openScreenUpstream(target: ScreenProxyTarget): Duplex {
     });
     const stream = createWebSocketStream(socket);
     socket.once("open", () => stream.emit("ready"));
+    // The stream never emits close itself, so the proxy would never learn the tunnel ended.
+    socket.once("close", () => {
+      stream.destroy();
+      stream.emit("close");
+    });
     return stream;
   }
   const socket =
