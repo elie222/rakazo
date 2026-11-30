@@ -361,6 +361,24 @@ describe("MCP server health", () => {
       expect(tested.health.message).toMatch(/account/);
     });
 
+    it("waits for sign-in when a deployment default covers the server", async () => {
+      const { client, probe } = harness({
+        oauth: {
+          status: "none",
+          clientId: null,
+          credential: false,
+          hasBearerToken: false,
+          defaultClient: true,
+        },
+      });
+
+      const tested = await client.mcp.servers.test({ id: "server-1" });
+
+      expect(probe).not.toHaveBeenCalled();
+      expect(tested.health.status).toBe("unknown");
+      expect(tested.health.message).toMatch(/account/);
+    });
+
     it.each([
       [{ secret: "fake-token" }, true],
       [{ headers: { Authorization: "fake-token" } }, true],
