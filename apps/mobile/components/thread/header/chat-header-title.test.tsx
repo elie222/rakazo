@@ -37,7 +37,20 @@ vi.mock("react-native", () => ({
       children,
     ),
 }));
-vi.mock("expo-router", () => ({ useRouter: () => ({ push }) }));
+const navigation = vi.hoisted(() => ({ focused: true }));
+vi.mock("expo-router", () => ({
+  useRouter: () => ({ push }),
+  useNavigation: () => ({ isFocused: () => navigation.focused }),
+}));
+vi.mock("../../../lib/bots/avatar-life", () => ({
+  AvatarScreenFocus: ({
+    navigation: nav,
+    children,
+  }: {
+    navigation: { isFocused(): boolean };
+    children?: ReactNode;
+  }) => createElement("section", { "data-focused": String(nav.isFocused()) }, children),
+}));
 vi.mock("../../native/glass-surface", () => ({
   GlassSurface: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
 }));
@@ -83,6 +96,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   push.mockClear();
+  navigation.focused = true;
   setSearchInbox([]);
   container = document.createElement("div");
   root = createRoot(container);
@@ -114,6 +128,16 @@ it("draws the inbox's bot from the route alone, before the chat publishes anythi
   expect(name()?.getAttribute("data-placeholder")).toBe("false");
   expect(button().getAttribute("aria-label")).toBe("Helper");
   expect(button().getAttribute("aria-description")).toBe("Profile");
+});
+
+it("hands the avatar its route's focus, so a chat covered by another screen stops its avatar", () => {
+  setSearchInbox(inbox([helper]));
+  render({ botId: "bot-1" });
+  expect(container.querySelector("section")?.getAttribute("data-focused")).toBe("true");
+  navigation.focused = false;
+  render({ botId: "bot-1" });
+  expect(container.querySelector("section i")).not.toBeNull();
+  expect(container.querySelector("section")?.getAttribute("data-focused")).toBe("false");
 });
 
 it("reserves the avatar for an unknown bot and marks a missing name as a placeholder", () => {

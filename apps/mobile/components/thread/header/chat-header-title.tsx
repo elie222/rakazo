@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot } from "@rakazo/contracts";
 import { displayName as safeDisplayName } from "@rakazo/core";
-import { useRouter } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
 import { Pressable } from "react-native";
 import type { MobileBot, MobileGroup } from "../../../lib/api/mobile-types";
+import { AvatarScreenFocus } from "../../../lib/bots/avatar-life";
 import { useThemedStyles } from "../../../lib/native/native";
 import type { ChatTitleRoute } from "../../../lib/navigation/chat-settings-route";
 import { chatTitleRoute } from "../../../lib/navigation/chat-settings-route";
@@ -74,6 +75,9 @@ export function ChatHeaderTitle({
 }) {
   const { t } = useLingui();
   const router = useRouter();
+  // The native header is mounted beside the screen, outside the stack's AvatarScreenFocus, so its
+  // avatar takes the route's focus from here and stops when another screen covers the chat.
+  const navigation = useNavigation();
   const styles = useThemedStyles(createThreadHeaderStyles);
   const published = useSyncExternalStore(subscribe, () => titles.get(routeKey));
   const inboxBot = useInboxBot(params.botId);
@@ -107,7 +111,9 @@ export function ChatHeaderTitle({
     >
       <GlassSurface style={styles.titleCapsule} fallbackStyle={styles.titleCapsuleFill}>
         {!inGroup && params.botId ? (
-          <ChatTitleAvatar bot={title.bot} status={title.status} composing={title.composing} />
+          <AvatarScreenFocus navigation={navigation}>
+            <ChatTitleAvatar bot={title.bot} status={title.status} composing={title.composing} />
+          </AvatarScreenFocus>
         ) : null}
         {inGroup ? <GroupSeats members={members ?? []} size={CHAT_TITLE_AVATAR_SIZE} /> : null}
         <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />
