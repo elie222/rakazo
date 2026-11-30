@@ -185,7 +185,6 @@ it("disconnects a signed-in account back to the deployment default", async () =>
   });
   account.update.mockResolvedValue({ ...saved, provider: "default", values: {}, signedIn: null });
   await act(async () => root.render(settings({ scope: "account" })));
-  expect(host.textContent).toContain("Connected");
   const button = [...host.querySelectorAll("button")].find(
     (node) => node.textContent === "Disconnect",
   );

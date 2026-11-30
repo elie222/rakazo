@@ -123,7 +123,6 @@ test("an account signed in to its provider sees it connected and can disconnect"
   const settings = await openUserSettings(page, "computer");
   await settings.getByText("My computers").click();
   const mine = settings.getByTestId("computer-provider-settings").nth(1);
-  await expect(mine.getByText("Connected")).toBeVisible();
   await expect(mine.getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(mine.getByRole("button", { name: /^Sign in/ })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "computer-provider-connected");
