@@ -4,7 +4,9 @@ import { toolAskFor } from "./run-tool-questions.js";
 
 function context(
   run: { trigger: string; userId: string },
-  source: { ownerStartedRun: boolean; messagingChannelRun: boolean } | undefined,
+  source:
+    | { ownerStartedRun: boolean; messagingChannelRun: boolean; requestPassedOn?: boolean }
+    | undefined,
 ) {
   return { run, bot: { userId: "user-1" }, source } as unknown as RunContext;
 }
@@ -21,15 +23,30 @@ describe("toolAskFor", () => {
   it("asks the person whose request another of their bots passed on", () => {
     const ctx = context(
       { trigger: "bot_message", userId: "user-1" },
-      { ownerStartedRun: false, messagingChannelRun: false },
+      { ownerStartedRun: false, messagingChannelRun: false, requestPassedOn: true },
     );
     expect(toolAskFor(ctx)).toBeTypeOf("function");
+  });
+
+  // requestPassedOnByOwner (bot-message-origin.test.ts) decides these from stored links: the
+  // receiving run keeps the owner as its user in every one of them.
+  it.each([
+    "a routine run",
+    "a webhook run",
+    "a chat-app channel run",
+    "an approved bot of someone else",
+  ])("has nobody to ask in a bot message run handed off from %s", (_origin) => {
+    const ctx = context(
+      { trigger: "bot_message", userId: "user-1" },
+      { ownerStartedRun: false, messagingChannelRun: false, requestPassedOn: false },
+    );
+    expect(toolAskFor(ctx)).toBeUndefined();
   });
 
   it("has nobody to ask in a bot message run of someone else's bot", () => {
     const ctx = context(
       { trigger: "bot_message", userId: "user-2" },
-      { ownerStartedRun: false, messagingChannelRun: false },
+      { ownerStartedRun: false, messagingChannelRun: false, requestPassedOn: false },
     );
     expect(toolAskFor(ctx)).toBeUndefined();
   });
@@ -41,7 +58,7 @@ describe("toolAskFor", () => {
       toolAskFor(
         context(
           { trigger: "bot_message", userId: "user-1" },
-          { ownerStartedRun: false, messagingChannelRun: true },
+          { ownerStartedRun: false, messagingChannelRun: true, requestPassedOn: true },
         ),
       ),
     ).toBeUndefined();

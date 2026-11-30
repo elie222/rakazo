@@ -1,5 +1,6 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
 import {
+  BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -67,6 +68,58 @@ export async function loadBotMessageContext(
         (block.intent === undefined || block.intent === "request" || block.intent === "question"),
     );
   return { ...context, repliesToRequest };
+}
+
+/**
+ * Whether a bot_message run carries a request that its user's own message in the app started,
+ * passed through bots of that same user. Each hop is read back from stored links the server wrote
+ * (the received message's returnToMessageId, the sent message's run), never from the sender's
+ * claim: a message from another person's bot, or one with no such link, is not a hand-off.
+ * The chain ends at a run the person started in the app; routines, webhooks, email and chat-app
+ * channels end it as "no".
+ */
+export async function requestPassedOnByOwner(
+  prisma: PrismaClient,
+  run: { trigger: string; userId: string; sourceMessageId: string | null },
+  ownerId: string,
+): Promise<boolean> {
+  let current = run;
+  for (let hop = 0; hop <= BOT_MESSAGE_MAX_HOPS; hop += 1) {
+    if (current.trigger !== "bot_message" || current.userId !== ownerId) return false;
+    if (!current.sourceMessageId) return false;
+    const received = await prisma.message.findUnique({
+      where: { id: current.sourceMessageId },
+      select: { blocks: true },
+    });
+    const context = received
+      ? botMessageContext(
+          storedMessageBlocks({ id: current.sourceMessageId, blocks: received.blocks }),
+        )
+      : undefined;
+    if (!context?.returnToMessageId) return false;
+    const sent = await prisma.message.findUnique({
+      where: { id: context.returnToMessageId },
+      select: { role: true, botId: true, runId: true },
+    });
+    if (sent?.role !== "bot" || sent.botId !== context.fromBotId || !sent.runId) return false;
+    const sender = await prisma.run.findUnique({
+      where: { id: sent.runId },
+      select: {
+        trigger: true,
+        userId: true,
+        botId: true,
+        sourceMessageId: true,
+        sourceMessage: { select: { role: true } },
+        bot: { select: { userId: true } },
+      },
+    });
+    if (!sender || sender.botId !== context.fromBotId) return false;
+    if (sender.userId !== ownerId || sender.bot.userId !== ownerId) return false;
+    if (sender.trigger === "user" || sender.trigger === "call_end") return true;
+    if (sender.trigger === "follow_up") return sender.sourceMessage?.role === "user";
+    current = sender;
+  }
+  return false;
 }
 
 /** Bots named in a resolution error; a large Space must not turn one tool result into a wall. */

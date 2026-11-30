@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { MessageBlock, ToolQuestion } from "@rakazo/contracts";
 import { answerToolQuestion, createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { requestPassedOnByOwner } from "../../messaging/bot-messages.js";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { withRunLease } from "../assembly/run-messages.js";
@@ -80,7 +81,7 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
   });
 
   function runContext(
-    source: { ownerStartedRun: boolean; messagingChannelRun: boolean },
+    source: { ownerStartedRun: boolean; messagingChannelRun: boolean; requestPassedOn?: boolean },
     signal = new AbortController().signal,
     own: { trigger?: string; runUserId?: string } = {},
   ) {
@@ -103,6 +104,73 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
       source,
     } as unknown as RunContext;
   }
+
+  // A run of the owner's other bot hands a request to this bot the way messageBot stores it:
+  // the sender's own message with its run, and the received message pointing back at it.
+  const handoffFrom = (senderTrigger: string) =>
+    fixture(async () => {
+      const sender = await prisma.bot.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Sender",
+          color: "ink",
+          thread: { create: { spaceId, userId } },
+        },
+        include: { thread: true },
+      });
+      const senderTask = await prisma.task.create({
+        data: {
+          spaceId,
+          userId,
+          botId: sender.id,
+          threadId: sender.thread!.id,
+          prompt: "Pass it on",
+          status: "running",
+        },
+      });
+      const senderRun = await prisma.run.create({
+        data: {
+          spaceId,
+          userId,
+          botId: sender.id,
+          threadId: sender.thread!.id,
+          taskId: senderTask.id,
+          status: "running",
+          trigger: senderTrigger,
+        },
+      });
+      const outbound = await prisma.message.create({
+        data: {
+          threadId: sender.thread!.id,
+          seq: 1,
+          role: "bot",
+          botId: sender.id,
+          runId: senderRun.id,
+          blocks: [
+            { kind: "bot_message_sent", toBotId: run.botId, toBotName: "Asker", text: "go" },
+          ],
+        },
+      });
+      const inbound = await prisma.message.create({
+        data: {
+          threadId: run.threadId,
+          seq: 1000 + Math.floor(Math.random() * 1_000_000),
+          role: "user",
+          blocks: [
+            {
+              kind: "bot_message_received",
+              fromBotId: sender.id,
+              fromBotName: "Sender",
+              text: "go",
+              hop: 1,
+              returnToMessageId: outbound.id,
+            },
+          ],
+        },
+      });
+      return { userId, trigger: "bot_message", sourceMessageId: inbound.id };
+    });
 
   const pendingCard = () =>
     fixture(async () => {
@@ -172,10 +240,17 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
   });
 
   it("asks the person whose request another of their bots passed on", async () => {
+    const handoff = await handoffFrom("user");
+    const requestPassedOn = await fixture(() => requestPassedOnByOwner(prisma, handoff, userId));
+    expect(requestPassedOn).toBe(true);
     const ask = toolAskFor(
-      runContext({ ownerStartedRun: false, messagingChannelRun: false }, undefined, {
-        trigger: "bot_message",
-      }),
+      runContext(
+        { ownerStartedRun: false, messagingChannelRun: false, requestPassedOn },
+        undefined,
+        {
+          trigger: "bot_message",
+        },
+      ),
     )!;
     expect(ask).toBeTypeOf("function");
     const stop = new AbortController();
@@ -199,6 +274,11 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     expect(await answer).toEqual({ action: "accept", values: { approve: true } });
   });
 
+  it("has nobody to ask when the hand-off came from a routine run", async () => {
+    const handoff = await handoffFrom("routine");
+    expect(await fixture(() => requestPassedOnByOwner(prisma, handoff, userId))).toBe(false);
+  });
+
   it("has nobody to ask in a bot message run of someone else's bot", () => {
     expect(
       toolAskFor(
@@ -213,9 +293,13 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
   it("refuses an answer from anyone but the run's user", async () => {
     const stop = new AbortController();
     const ask = toolAskFor(
-      runContext({ ownerStartedRun: false, messagingChannelRun: false }, undefined, {
-        trigger: "bot_message",
-      }),
+      runContext(
+        { ownerStartedRun: false, messagingChannelRun: false, requestPassedOn: true },
+        undefined,
+        {
+          trigger: "bot_message",
+        },
+      ),
     )!;
     const answer = runAsSystem("agent run tool call", () => ask(QUESTION, stop.signal));
     const posted = await vi.waitFor(async () => {

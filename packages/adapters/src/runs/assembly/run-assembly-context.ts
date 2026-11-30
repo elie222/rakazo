@@ -114,6 +114,7 @@ export async function createRunContext(
     disabledBuiltinTools,
     graphicalToolsAllowed,
     ownerStartedRun,
+    requestPassedOn,
     pageBrowserAllowed,
     replyMode,
     userComputerOwnerId,
@@ -193,6 +194,7 @@ export async function createRunContext(
     secrets: runSecrets,
     source: {
       ownerStartedRun,
+      requestPassedOn,
       meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
       channelId,

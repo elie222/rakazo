@@ -18,19 +18,18 @@ export const TOOL_QUESTION_WAIT_MS = 10 * 60_000;
 
 /**
  * Who a tool's server may ask mid-call: the person whose own message in the app started this
- * run, and the person whose request another of their bots passed on (a bot_message run, which
- * keeps that person as its user): the card is posted in the asking bot's own chat with a
- * notification, as for an approval. Routines, webhooks and email, bots of someone else (the person
- * could not see that chat) and chat-app channels, which cannot show the card, have nobody to ask,
- * so their questions are declined.
+ * run, and the person whose such request another of their bots passed on (a bot_message run that
+ * source.requestPassedOn traces back to it): the card is posted in the asking bot's own chat with
+ * a notification, as for an approval. Everything else (routines, webhooks, email, chat-app
+ * channels, bots of someone else, and hand-offs from any of those) has nobody to ask, so its
+ * questions are declined.
  */
 export function toolAskFor(ctx: RunContext): ToolAsk | undefined {
   const { source } = ctx;
   if (!source || source.messagingChannelRun) return undefined;
   if (ctx.run.trigger === "routine" || ctx.run.trigger === "messaging") return undefined;
   const startedInApp = source.ownerStartedRun === true;
-  const passedOn = ctx.run.trigger === "bot_message" && ctx.run.userId === ctx.bot.userId;
-  if (!startedInApp && !passedOn) return undefined;
+  if (!startedInApp && !source.requestPassedOn) return undefined;
   return (question, signal) => askInRun(ctx, question, signal);
 }
 
