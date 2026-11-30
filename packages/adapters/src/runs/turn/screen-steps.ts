@@ -60,6 +60,9 @@ export async function runComputerActionsStepwise(input: {
   return { completed };
 }
 
+/** How the page browser's result notes an alert it closed (its own words, copied here). */
+const PAGE_ALERT_CLOSED = "The page showed an alert";
+
 /**
  * Runs a browser_act batch one action at a time. The merged result counts actions across the
  * whole batch, so callers that index fills, codes and purchases by step see the same numbers as a
@@ -100,6 +103,16 @@ export async function actBrowserStepwise(input: {
     if (result.note) notes.push(result.note);
     last = result;
     if (!result.ok || result.completed < 1 || result.dialog) return merged(result);
+    // The page browser closes an alert by itself and, in one call, stops the rest of the batch.
+    // Split into single steps it cannot know more steps follow, so stop here the same way.
+    if (i < actions.length - 1 && result.note?.includes(PAGE_ALERT_CLOSED)) {
+      return {
+        ...merged(result),
+        ok: false,
+        uncertain: result.uncertain ?? false,
+        error: `${result.note} The remaining steps did not run.`,
+      };
+    }
   }
   return merged(last!);
 }

@@ -140,11 +140,36 @@ describe("actBrowserStepwise", () => {
   it("merges a full run into one result like a single call", async () => {
     let n = 0;
     const act = vi.fn(async () =>
-      page(1, n++ === 1 ? { downloads: [{ path: "a.pdf" } as never], note: "alert closed" } : {}),
+      page(1, n++ === 1 ? { downloads: [{ path: "a.pdf" } as never], note: "Saved a file." } : {}),
     );
     const result = await actBrowserStepwise({ request, act, personArrived: async () => false });
-    expect(result).toMatchObject({ ok: true, completed: 3, note: "alert closed" });
+    expect(result).toMatchObject({ ok: true, completed: 3, note: "Saved a file." });
     expect(result.downloads).toHaveLength(1);
+  });
+
+  it("stops after a step whose page showed an alert, like one call does", async () => {
+    const alert = 'The page showed an alert, now closed: "Saved".';
+    let n = 0;
+    // A step on its own: the page browser closed the alert and reported success.
+    const act = vi.fn(async () => page(1, n++ === 0 ? { note: alert } : {}));
+    const result = await actBrowserStepwise({ request, act, personArrived: async () => false });
+    // The remaining fills (or an approved purchase click) never run.
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      ok: false,
+      uncertain: false,
+      completed: 1,
+      error: `${alert} The remaining steps did not run.`,
+    });
+  });
+
+  it("an alert on the final step stays a success, as in one call", async () => {
+    const alert = 'The page showed an alert, now closed: "Done".';
+    let n = 0;
+    const act = vi.fn(async () => page(1, n++ === 2 ? { note: alert } : {}));
+    const result = await actBrowserStepwise({ request, act, personArrived: async () => false });
+    expect(act).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ ok: true, completed: 3, note: alert });
   });
 
   it("hands back a failed step as the page answered it, with the batch's count", async () => {
