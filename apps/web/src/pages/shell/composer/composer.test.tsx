@@ -28,6 +28,7 @@ import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
 import { FileDropZoneContext } from "./use-composer-file-drop";
+import { COMPOSER_GROW_TIMING } from "./use-composer-layout";
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -2871,4 +2872,60 @@ it("preserves mixed file and text paste without offering to attach the text agai
   expect(onAttachmentPick).toHaveBeenCalledWith([file]);
   expect(textarea.value).toBe(text);
   expect(container!.querySelector('[aria-label="Large paste"]')).toBeNull();
+});
+
+describe("composer growth motion", () => {
+  function stubGrowth(reducedMotion: boolean) {
+    const animate = vi.fn(() => ({ playState: "finished", cancel() {} }));
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }),
+    });
+    // jsdom has no layout: a second line reads as a taller scroll height.
+    Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 60,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+      Reflect.deleteProperty(window, "matchMedia");
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, "scrollHeight");
+    });
+    return animate;
+  }
+
+  it("eases the bar's height and the field's position over the shared growth timing", () => {
+    const animate = stubGrowth(false);
+    const textarea = renderComposer(async () => true);
+    const bar = container!.querySelector('[data-testid="composer-bar"]');
+    expect(bar?.getAttribute("data-expanded")).toBe("false");
+    type(textarea, "a second line of text");
+    expect(bar?.getAttribute("data-expanded")).toBe("true");
+    expect(animate).toHaveBeenCalledTimes(2);
+    for (const [, timing] of animate.mock.calls as unknown as [unknown, unknown][]) {
+      expect(timing).toEqual(COMPOSER_GROW_TIMING);
+    }
+  });
+
+  it("eases the bar's corner radius with the same length, and not at all under reduced motion", () => {
+    stubGrowth(false);
+    renderComposer(async () => true);
+    const className = container!.querySelector('[data-testid="composer-bar"]')?.className ?? "";
+    expect(className).toContain(`border-radius_${COMPOSER_GROW_TIMING.duration}ms_`);
+    expect(className).toContain("data-[expanded=true]:rounded-[18px]");
+    expect(className).toContain(
+      "motion-reduce:[transition:border-color_150ms,background-color_150ms]",
+    );
+  });
+
+  it("jumps straight to the grown bar under reduced motion", () => {
+    const animate = stubGrowth(true);
+    const textarea = renderComposer(async () => true);
+    type(textarea, "a second line of text");
+    expect(
+      container!.querySelector('[data-testid="composer-bar"]')?.getAttribute("data-expanded"),
+    ).toBe("true");
+    expect(animate).not.toHaveBeenCalled();
+  });
 });

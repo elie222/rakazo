@@ -742,7 +742,7 @@ const ComposerBody = memo(function Composer({
           event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input [&_button:disabled]:pointer-events-auto ${
+        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 [transition:border-color_150ms,background-color_150ms,border-radius_220ms_cubic-bezier(0.22,0.61,0.36,1)] motion-reduce:[transition:border-color_150ms,background-color_150ms] data-[expanded=true]:rounded-[18px] focus-within:border-input [&_button:disabled]:pointer-events-auto ${
           docked ? "bg-card" : "bg-background dark:bg-card"
         } ${
           expanded
