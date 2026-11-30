@@ -9,6 +9,10 @@ import { rpc } from "../../../lib/query/rpc";
 import { Transcript } from "./transcript";
 
 const messageRenders = vi.hoisted(() => new Map<string, number>());
+// jsdom has no AnimationEvent, and without it React never delivers animationend.
+vi.hoisted(() => {
+  window.AnimationEvent ??= Event as unknown as typeof AnimationEvent;
+});
 
 vi.mock("./message-view", async () => {
   const { createElement, memo } = await import("react");
@@ -231,4 +235,60 @@ it("reserves the hover actions' room beside a full-width question card", () => {
   );
   expect(bubbleFrame?.className).toContain("calc(100%_-_8rem)");
   expect(cardFrame?.className).toContain("calc(100%_-_8rem)");
+});
+
+function fresh(id: string, text: string, role: ThreadMessage["role"] = "bot"): ThreadMessage {
+  return { ...message(id, text), role, createdAt: new Date().toISOString() };
+}
+
+function rowClass(id: string) {
+  return container.querySelector(`[data-message-id="${id}"]`)?.className ?? "";
+}
+
+it("plays the enter motion only for a message that arrives while the chat is open", () => {
+  const history = [fresh("first", "One"), fresh("second", "Two")];
+  act(() => root.render(<Host messages={history} />));
+  expect(rowClass("first")).not.toContain("animate-in");
+  expect(rowClass("second")).not.toContain("animate-in");
+
+  act(() => root.render(<Host messages={[...history, fresh("third", "Three")]} />));
+  expect(rowClass("third")).toContain("animate-in");
+  expect(rowClass("third")).toContain("motion-reduce:animate-none");
+  expect(rowClass("second")).not.toContain("animate-in");
+
+  // Streaming growth rewrites the same row and never restarts or adds motion.
+  act(() => root.render(<Host messages={[...history, fresh("third", "Three, and more")]} />));
+  expect(rowClass("third")).toContain("animate-in");
+  expect(rowClass("second")).not.toContain("animate-in");
+
+  const row = container.querySelector('[data-message-id="third"]');
+  act(() => {
+    row?.dispatchEvent(new Event("animationend", { bubbles: true }));
+  });
+  expect(rowClass("third")).not.toContain("animate-in");
+});
+
+it("stays still for older rows, late history and a stale catch-up", () => {
+  const history = [fresh("second", "Two")];
+  act(() => root.render(<Host messages={[]} />));
+  act(() => root.render(<Host messages={history} />));
+  expect(rowClass("second")).not.toContain("animate-in");
+
+  act(() => root.render(<Host messages={[fresh("first", "One"), ...history]} />));
+  expect(rowClass("first")).not.toContain("animate-in");
+
+  const caughtUp = message("caught-up", "Sent while offline");
+  act(() => root.render(<Host messages={[fresh("first", "One"), ...history, caughtUp]} />));
+  expect(rowClass("caught-up")).not.toContain("animate-in");
+});
+
+it("does not replay the motion when a pending send turns into its stored message", () => {
+  const history = [fresh("first", "One")];
+  const pending = fresh("pending:nonce", "Hello", "user");
+  act(() => root.render(<Host messages={history} />));
+  act(() => root.render(<Host messages={[...history, pending]} />));
+  expect(rowClass("pending:nonce")).toContain("animate-in");
+
+  act(() => root.render(<Host messages={[...history, fresh("stored", "Hello", "user")]} />));
+  expect(rowClass("stored")).not.toContain("animate-in");
 });
