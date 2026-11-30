@@ -170,6 +170,14 @@ component App
     picked = id
     heldUnread = ""
     routineBot = ""
+    send kept = keepChat(inbox.spaceId, id)
+  // The chat a window showed in this Space last time opens again, if it is still listed.
+  mutation kept as shape Reply
+  task restoreChat when session.signedIn and inbox.lastChat != "" key=inbox.spaceId
+    change(restoreKept)
+  action restoreKept
+    if pickedChat.name == "" and inbox.lastChat != ""
+      picked = inbox.lastChat
   action toggleSearch
     searching = not searching
     query = ""
@@ -185,7 +193,18 @@ component App
     botsChanged = botsChanged + 1
     refresh inbox
   // The chat list's own writes: each shows at once, and they reach the server in the order made.
-  mutation organized as shape Reply queue refreshes inbox
+  mutation organized as shape Reply queue refreshes inbox then afterOrganized
+  // A refused change says so for a moment, as the web does, while the list goes back.
+  state notice = ""
+  state noticed = 0
+  action afterOrganized
+    if match organized { case some(r) => r.error, case none => "" } != ""
+      notice = "Could not save"
+      noticed = noticed + 1
+  task hideNotice when notice != "" key=noticed
+    after(4000, clearNotice)
+  action clearNotice
+    notice = ""
   // Each write names the Space it was chosen in, so one still queued when the Space changes keeps to it.
   action pinChosen(kind: string, id: string, pinned: bool)
     send organized = pinChat(inbox.spaceId, kind, id, pinned)
@@ -201,6 +220,7 @@ component App
   action archiveChosen(kind: string, id: string)
     if picked == id
       picked = ""
+      send kept = keepChat(inbox.spaceId, "")
     send organized = archiveChat(inbox.spaceId, kind, id)
   // A snoozed chat returns to the list when its time comes.
   task wakeSnoozed when inbox.nextWake > 0 key=inbox.nextWake
@@ -243,6 +263,7 @@ component App
   action afterCreate
     if createError == "" and createdId != "" and top(nav).name == "newBot"
       picked = createdId
+      send kept = keepChat(inbox.spaceId, createdId)
       nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
   action chooseSpace(id: string)
     send spaceChosen = chooseSpace(id)
@@ -325,3 +346,7 @@ component App
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)
+      if notice != ""
+        text notice role="alert" position="absolute" bottom=96 left="50%" translate="-50% 0" padding="10px 16px"
+          border-radius="radius.card" background-color="foreground" color="background" font="-exact-subheadline"
+          font-weight=500 testId="notice"

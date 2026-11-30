@@ -29,6 +29,7 @@ export const grants = [
   "secret.keep session.server",
   "secret.keep session.profile",
   "secret.keep session.space",
+  "secret.keep session.chats",
 ].join("\n");
 
 const sources: Sources = {
