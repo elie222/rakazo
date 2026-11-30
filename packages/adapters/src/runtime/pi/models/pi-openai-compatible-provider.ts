@@ -25,6 +25,7 @@ import {
   MODEL_KEY_REJECTED_ERROR,
   parseModelHeaders,
 } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
 import type { ListedModelDetails } from "../../../models/endpoints/listed-model-details.js";
@@ -41,9 +42,13 @@ import {
   PRIVATE_MODEL_ENDPOINT_MESSAGE,
 } from "../../../models/endpoints/openai-compatible-url.js";
 import { declaredVisionModelIds, inputModalities } from "../../../models/model-modalities.js";
+import { releaseTransportWithBody } from "../../../network/local-service-endpoint.js";
 import type { ResolvedAddress, ResolveHostname } from "../../../network/network-address.js";
 import { createAddressCheckedLookup } from "../../../network/network-address.js";
-import { createCheckedProxyDispatcher } from "../../../network/proxy-dispatcher.js";
+import {
+  captureProxySettings,
+  createCheckedProxyDispatcher,
+} from "../../../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../../../network/undici-fetch.js";
 import {
   MODEL_CONNECT_TIMEOUT_MS,
@@ -53,6 +58,11 @@ import {
 } from "../pi-runtime-limits.js";
 import { splitLeadingThinkBlock } from "../stream/pi-think-tags.js";
 import { guardToolCallNames } from "../tools/pi-tool-call-guard.js";
+import {
+  compatibleTransportTls,
+  GATEWAY_KEEP_ALIVE,
+  withCompatibleTransport,
+} from "./pi-compatible-transport-pool.js";
 import { REASONING_THINKING_LEVELS } from "./pi-local-provider.js";
 
 export { OPENAI_COMPATIBLE_PROVIDER_ID };
@@ -302,27 +312,10 @@ export function createOpenAiCompatibleFetch(
     }
     const hostname = url.hostname.replace(/^\[|\]$/g, "");
     const responseTimeouts = opts?.modelStream ? MODEL_STREAM_AGENT_TIMEOUTS : undefined;
-    // Local model servers stay on the direct route; public endpoints honor HTTP(S)_PROXY.
-    const dispatcher: Dispatcher = isPrivateOpenAiCompatibleHostname(hostname)
-      ? new Agent({
-          ...responseTimeouts,
-          connect: {
-            timeout: modelConnectTimeoutMs(),
-            ...(ipVersion(hostname) === 0
-              ? { lookup: createOpenAiCompatibleLookup(url, resolve, opts) }
-              : {}),
-          },
-        })
-      : createCheckedProxyDispatcher(
-          resolve,
-          openAiCompatibleAddressCheck(url, opts),
-          modelConnectTimeoutMs(),
-          responseTimeouts,
-        );
-    // Node's fetch rejects this package Agent. Use its matching fetch;
-    // a caller-supplied fetch stays in charge.
+    const direct = isPrivateOpenAiCompatibleHostname(hostname);
+    const connectTimeout = modelConnectTimeoutMs();
     const transport = fetchPairedWithDispatcher(baseFetch);
-    try {
+    const send = async (dispatcher: Dispatcher) => {
       const requestInit = await requestInitFor(input, init);
       let headers = requestInit.headers;
       if (customHeaders !== undefined && Object.keys(customHeaders).length > 0) {
@@ -330,15 +323,69 @@ export function createOpenAiCompatibleFetch(
         for (const [name, value] of Object.entries(customHeaders)) merged.set(name, value);
         headers = merged;
       }
-      const response = await transport(url, {
+      return transport(url, {
         ...requestInit,
         headers,
         redirect: "error",
         dispatcher,
       } as RequestInit & { dispatcher: Dispatcher });
-      return await closeDispatcherWithResponse(response, dispatcher);
+    };
+
+    const proxy = direct ? undefined : captureProxySettings();
+    const createDispatcher = (
+      tlsPolicy?: ReturnType<typeof compatibleTransportTls>,
+    ): Dispatcher => {
+      const tls = tlsPolicy && {
+        rejectUnauthorized: tlsPolicy.rejectUnauthorized,
+        ...(tlsPolicy.certificates && { ca: [...tlsPolicy.certificates] }),
+      };
+      if (proxy) {
+        return createCheckedProxyDispatcher(
+          resolve,
+          openAiCompatibleAddressCheck(url, opts),
+          connectTimeout,
+          responseTimeouts,
+          tls && {
+            proxy,
+            tls,
+            servername: ipVersion(hostname) === 0 ? hostname : undefined,
+            keepAlive: GATEWAY_KEEP_ALIVE,
+          },
+        );
+      }
+      return new Agent({
+        ...responseTimeouts,
+        ...(tls && GATEWAY_KEEP_ALIVE),
+        connect: {
+          timeout: connectTimeout,
+          ...tls,
+          ...(ipVersion(hostname) === 0
+            ? { lookup: createOpenAiCompatibleLookup(url, resolve, opts) }
+            : {}),
+        },
+      });
+    };
+
+    if (transport === dispatcherFetch) {
+      const tls = compatibleTransportTls();
+      const signal =
+        init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
+      return withCompatibleTransport(
+        resolve,
+        [url.origin, opts?.allowPrivate === true, opts?.modelStream === true, connectTimeout],
+        proxy,
+        () => createDispatcher(tls),
+        send,
+        signal,
+      );
+    }
+
+    const dispatcher = createDispatcher();
+    try {
+      const response = await send(dispatcher);
+      return releaseTransportWithBody(response, () => dispatcher.close());
     } catch (error) {
-      await dispatcher.destroy().catch(() => undefined);
+      await bestEffort("destroy compatible gateway transport", dispatcher.destroy());
       throw error;
     }
   };
@@ -359,51 +406,6 @@ async function requestInitFor(input: RequestInfo | URL, init?: RequestInit): Pro
     body,
     signal: request.signal,
   };
-}
-
-async function closeDispatcherWithResponse(
-  response: Response,
-  dispatcher: Dispatcher,
-): Promise<Response> {
-  if (!response.body) {
-    await dispatcher.close();
-    return response;
-  }
-  const reader = response.body.getReader();
-  let closed = false;
-  const close = async () => {
-    if (closed) return;
-    closed = true;
-    await dispatcher.close().catch(() => undefined);
-  };
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const result = await reader.read();
-        if (result.done) {
-          controller.close();
-          await close();
-        } else {
-          controller.enqueue(result.value);
-        }
-      } catch (error) {
-        controller.error(error);
-        await close();
-      }
-    },
-    async cancel(reason) {
-      try {
-        await reader.cancel(reason);
-      } finally {
-        await close();
-      }
-    },
-  });
-  return new Response(body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
 }
 
 /** Always-visible catalog provider with a placeholder model entry. */

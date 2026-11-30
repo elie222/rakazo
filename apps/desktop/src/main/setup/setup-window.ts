@@ -1,12 +1,14 @@
 import path from "node:path";
 import type { DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import { app, BrowserWindow, screen, shell } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopDirection, desktopLocale, desktopMessages, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { dockerDownloadUrl, isDesktopSetupLink } from "../this-computer/docker-cli.js";
+import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
 import { markOnce, windowIcon } from "../windows/app-window.js";
 import { setupWindowOptions } from "../windows/window-options.js";
@@ -19,18 +21,69 @@ let quitAfterStackStop = false;
 let reloadSetupAfterStop = false;
 let reloadSetupAfterSave = false;
 let pendingLeftBehindStop: { previousMode: DesktopSetup["mode"] | undefined } | null = null;
-let stopLeftBehindCallback: ((previousMode: DesktopSetup["mode"] | undefined) => void) | undefined;
+let stopLeftBehindCallback: StopLeftBehind | undefined;
 let onAppReadyCallback: (() => void) | undefined;
+
+export function isSetupSaveInProgress(): boolean {
+  return setupSaveInProgress;
+}
+
+/** Stops the stack a switch left behind, and tells when that has decided and when it has settled. */
+type StopLeftBehind = (
+  previousMode: DesktopSetup["mode"] | undefined,
+) => LeftBehindStop | undefined;
+/**
+ * The left-behind checks of switches that have not decided yet. Another switch and a stack start
+ * wait for all of them, so a check still running cannot stop the stack chosen after it. A check
+ * leaves the set once it has decided, so none of them waits any longer.
+ */
+const leftBehindDecided = new Set<Promise<unknown>>();
+/**
+ * Switches that can leave a stack running, including their pending stops. Quit and update
+ * installation wait for these together so a switch can finish registering its stop.
+ */
+const leftBehindSettled = new Set<Promise<unknown>>();
+
+function trackLeftBehindStop(stop: LeftBehindStop | undefined) {
+  if (stop === undefined) return;
+  // A rejected check must not hold back the next switch or a quit, so both are best effort here.
+  const decided = bestEffort("stop the stack left behind", stop.decided);
+  leftBehindDecided.add(decided);
+  trackLeftBehindWork(bestEffort("stop the stack left behind", stop.settled));
+  void decided.finally(() => {
+    leftBehindDecided.delete(decided);
+  });
+}
+
+function trackLeftBehindWork(work: Promise<unknown>) {
+  leftBehindSettled.add(work);
+  void work.finally(() => {
+    leftBehindSettled.delete(work);
+  });
+}
+
+/** Resolves once every left-behind check still running has decided, or null when none is. */
+function leftBehindChecksDecided(): Promise<unknown> | null {
+  if (leftBehindDecided.size === 0) return null;
+  return drainAll(leftBehindDecided);
+}
+
+/** Waits for exits from the managed stack and their stops, or returns null when none is in flight. */
+export function leftBehindStopSettled(): Promise<unknown> | null {
+  if (leftBehindSettled.size === 0) return null;
+  return drainAll(leftBehindSettled);
+}
+
+/** A stop may begin while another is being waited out, so the set is drained until it empties. */
+async function drainAll(stops: Set<Promise<unknown>>): Promise<void> {
+  while (stops.size > 0) await Promise.all([...stops]);
+}
 
 function flushPendingLeftBehindStop() {
   const pending = pendingLeftBehindStop;
   if (pending === null) return;
   pendingLeftBehindStop = null;
-  stopLeftBehindCallback?.(pending.previousMode);
-}
-
-export function isSetupSaveInProgress(): boolean {
-  return setupSaveInProgress;
+  trackLeftBehindStop(stopLeftBehindCallback?.(pending.previousMode));
 }
 
 function createSetupWindow() {
@@ -159,7 +212,7 @@ type SetupIpcDeps = {
     previousSetup: DesktopSetup | null,
     previousUrl: string | null,
   ) => Promise<string>;
-  stopStackLeftBehind: (previousMode: DesktopSetup["mode"] | undefined) => void;
+  stopStackLeftBehind: StopLeftBehind;
   rebuildMenu: () => void;
   /** Picks the stack This computer runs on, if launch left that open. */
   settleLocalStack: () => Promise<void>;
@@ -206,10 +259,26 @@ export function registerSetupIpc({
     return probeServer(url, undefined, parsedHeaders);
   });
 
-  handleIpc("desktop.setup.save", async (_event, payload) => {
-    // A launch still loading counts too: the switch must open and check its own server.
-    if (setupSaveInProgress || stackStopInProgress || appOpener.busy())
+  handleIpc("desktop.setup.save", (_event, payload) => {
+    if (desktop.quitting || setupSaveInProgress || stackStopInProgress || appOpener.busy())
       return { ok: false, error: t("A connection attempt is already running.") };
+    const setup = parseSetupInput(payload);
+    if (setup === null) {
+      return {
+        ok: false,
+        error: t(
+          "Enter a valid server address. Public servers require HTTPS; a new local instance must use localhost.",
+        ),
+      };
+    }
+    const saving = saveSetup(setup);
+    if (setup.mode === "existing") {
+      trackLeftBehindWork(bestEffort("complete the server switch before quitting", saving));
+    }
+    return saving;
+  });
+
+  async function saveSetup(setup: DesktopSetup) {
     setupSaveInProgress = true;
     quitAfterStackStop = false;
     reloadSetupAfterSave = false;
@@ -217,15 +286,9 @@ export function registerSetupIpc({
     const previousSetup = desktop.currentSetup;
     const previousUrl = desktop.currentTargetUrl;
     try {
-      const setup = parseSetupInput(payload);
-      if (setup === null) {
-        return {
-          ok: false,
-          error: t(
-            "Enter a valid server address. Public servers require HTTPS; a new local instance must use localhost.",
-          ),
-        };
-      }
+      // The left-behind checks of earlier switches settle first, or one could stop the stack chosen now.
+      const deciding = leftBehindChecksDecided();
+      if (deciding !== null) await deciding;
 
       // Only open the exact origin selected and authenticated by the managed stack.
       let openSetup = setup;
@@ -299,7 +362,7 @@ export function registerSetupIpc({
           pendingLeftBehindStop = { previousMode: leftBehindMode };
         } else {
           pendingLeftBehindStop = null;
-          stopStackLeftBehind(leftBehindMode);
+          trackLeftBehindStop(stopStackLeftBehind(leftBehindMode));
         }
         return { ok: true };
       } catch {
@@ -321,7 +384,7 @@ export function registerSetupIpc({
       if (desktop.setupWindow === null) onAppReadyCallback?.();
       else if (shouldReload && !desktop.setupWindow.isDestroyed()) desktop.setupWindow.reload();
     }
-  });
+  }
 
   handleIpc("desktop.setup.quit", () => {
     app.quit();
@@ -337,6 +400,8 @@ export function registerSetupIpc({
     if (stackStopInProgress) return desktop.localStack.state();
     quitAfterStackStop = false;
     pendingLeftBehindStop = null;
+    const deciding = leftBehindChecksDecided();
+    if (deciding !== null) await deciding;
     await settleLocalStack();
     // Respond right away; the setup window polls `stack.state` until a terminal phase.
     void desktop.localStack.start();

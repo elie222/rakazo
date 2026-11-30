@@ -1,15 +1,16 @@
 import type { DesktopLocalStackState } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
-import { applicationMenuInstaller } from "./app-menu.js";
+import { applicationMenuInstaller, installUpdate } from "./app-menu.js";
 
 const mocks = vi.hoisted(() => ({
   template: [] as MenuItemConstructorOptions[],
   quit: vi.fn(),
   showMessageBox: vi.fn(),
   showSetupWindow: vi.fn(),
+  leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
 }));
 
 vi.mock("electron", () => ({
@@ -25,7 +26,10 @@ vi.mock("electron", () => ({
 }));
 
 vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "en" }));
-vi.mock("../setup/setup-window.js", () => ({ showSetupWindow: mocks.showSetupWindow }));
+vi.mock("../setup/setup-window.js", () => ({
+  leftBehindStopSettled: mocks.leftBehindStopSettled,
+  showSetupWindow: mocks.showSetupWindow,
+}));
 vi.mock("../system/monitoring.js", () => ({ reportDesktopError: vi.fn() }));
 vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
 vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
@@ -63,6 +67,8 @@ afterEach(() => {
   desktop.mainWindow = null;
   desktop.setupWindow = null;
   desktop.desktopUpdater = undefined as never;
+  desktop.quitting = false;
+  mocks.leftBehindStopSettled.mockReset();
   mocks.showMessageBox.mockReset();
 });
 
@@ -307,4 +313,27 @@ describe("the Check for Updates menu item", () => {
       expect.objectContaining({ message: "Rakazo is up to date." }),
     );
   });
+});
+
+it("waits for a pending stack stop before installing an update", async () => {
+  const stopped = deferred<void>();
+  const ready = {
+    phase: "ready",
+    currentVersion: "0.16.0",
+    availableVersion: "0.17.0",
+    percent: null,
+    message: null,
+  } as const;
+  const install = vi.fn(async () => ready);
+  desktop.desktopUpdater = {
+    state: () => ready,
+    installedElsewhere: () => false,
+    install,
+  } as unknown as typeof desktop.desktopUpdater;
+  mocks.leftBehindStopSettled.mockReturnValue(stopped.promise);
+  const installing = installUpdate();
+  expect(install).not.toHaveBeenCalled();
+  stopped.resolve();
+  await installing;
+  expect(install).toHaveBeenCalledOnce();
 });
