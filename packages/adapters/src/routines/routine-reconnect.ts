@@ -1,5 +1,5 @@
-import { routineHoldAlertJob, routineHoldAlertJobKey } from "@rakazo/adapter-kit";
 import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
+import { routineHoldAlertJob, routineHoldAlertJobKey } from "@rakazo/adapter-kit";
 import {
   anySignal,
   deadlineSignal,
@@ -7,12 +7,7 @@ import {
   isOneShotRoutineCrons,
   withAbort,
 } from "@rakazo/core";
-import {
-  JsonColumnMismatchError,
-  Prisma,
-  readJsonColumn,
-  reportJsonColumnOnce,
-} from "@rakazo/db";
+import { JsonColumnMismatchError, Prisma, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { appSignIn } from "../integrations/connect-app.js";

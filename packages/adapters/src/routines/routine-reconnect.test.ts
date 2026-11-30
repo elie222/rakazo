@@ -8,9 +8,7 @@ vi.mock("../runs/lifecycle/run-notifications.js", () => ({
 }));
 
 beforeEach(() => vi.clearAllMocks());
-afterEach(() =>
-  installLogger(createLogger({ service: "test", level: "off", sinks: [] })),
-);
+afterEach(() => installLogger(createLogger({ service: "test", level: "off", sinks: [] })));
 
 const SINCE = "2027-01-06T10:00:00.000Z";
 
@@ -162,9 +160,12 @@ it("stays on hold when the stored hold cannot be read", async () => {
   // A value that no longer matches its schema cannot name the app, so running would use a
   // sign-in nobody checked. It is reported and the routine keeps waiting.
   expect(
-    await routineWaitsForApp(
-      {} as Parameters<typeof routineWaitsForApp>[0],
-      { id: "routine", spaceId: "space", userId: "owner", botId: "bot", reconnectApp: { app: 1 } },
-    ),
+    await routineWaitsForApp({} as Parameters<typeof routineWaitsForApp>[0], {
+      id: "routine",
+      spaceId: "space",
+      userId: "owner",
+      botId: "bot",
+      reconnectApp: { app: 1 },
+    }),
   ).toBe(true);
 });
