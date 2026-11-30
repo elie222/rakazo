@@ -237,8 +237,17 @@ it("reserves the hover actions' room beside a full-width question card", () => {
   expect(cardFrame?.className).toContain("calc(100%_-_8rem)");
 });
 
+// A pinned clock, so "created in the last few seconds" does not depend on how fast the run is.
+const NOW = new Date("2026-11-30T12:00:00.000Z");
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 function fresh(id: string, text: string, role: ThreadMessage["role"] = "bot"): ThreadMessage {
-  return { ...message(id, text), role, createdAt: new Date().toISOString() };
+  return { ...message(id, text), role, createdAt: NOW.toISOString() };
 }
 
 function rowClass(id: string) {
@@ -313,6 +322,15 @@ it("plays the motion for another person's message that lands with the stored sen
   );
   expect(rowClass("theirs")).toContain("animate-in");
   expect(rowClass("stored")).not.toContain("animate-in");
+});
+
+it("plays the motion for a message that lands while a send is still pending", () => {
+  const history = [fresh("first", "One")];
+  const pending = fresh("pending:nonce", "Hello", "user");
+  act(() => root.render(<Host messages={history} />));
+  act(() => root.render(<Host messages={[...history, pending]} />));
+  act(() => root.render(<Host messages={[...history, fresh("reply", "Hi"), pending]} />));
+  expect(rowClass("reply")).toContain("animate-in");
 });
 
 it("does not replay the motion when a pending send turns into its stored message", () => {

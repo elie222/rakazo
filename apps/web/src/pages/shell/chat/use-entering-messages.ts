@@ -21,7 +21,8 @@ type Known = {
 export function arrivedRowIds(previous: Known, rows: readonly ThreadMessage[], now: number) {
   if (!previous.ids.length) return [];
   const known = new Set(previous.ids);
-  const lastKnown = rows.findLastIndex((row) => known.has(row.id));
+  // A pending send is drawn last, so a message that lands while it waits sits before it.
+  const lastKnown = rows.findLastIndex((row) => known.has(row.id) && !isPendingSendMessage(row));
   if (lastKnown === -1) return [];
   const present = new Set(rows.map((row) => row.id));
   const replacedTexts = [...previous.pendingTexts]
@@ -30,6 +31,7 @@ export function arrivedRowIds(previous: Known, rows: readonly ThreadMessage[], n
   return rows
     .slice(lastKnown + 1)
     .filter((row) => {
+      if (known.has(row.id)) return false;
       const replaced = row.role === "user" ? replacedTexts.indexOf(messageText(row)) : -1;
       if (replaced !== -1) {
         replacedTexts.splice(replaced, 1);
