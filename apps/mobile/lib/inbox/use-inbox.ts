@@ -52,6 +52,9 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
   const inboxRequestId = useRef(0);
   const inboxLoaded = useRef(false);
+  // Spaces whose section order is being saved: a read of the roster meanwhile would show the
+  // older order, and the next move would build on it.
+  const sectionSaves = useRef(new Set<string>());
 
   const loadBots = useCallback(async () => {
     const badgeGeneration = appBadgeGeneration();
@@ -97,7 +100,9 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
           .catch(() => undefined);
       }
       setBots((current) => retainInboxValue(current, navigation.current.bots));
-      setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
+      if (!sectionSaves.current.has(selectedSpaceId() ?? "")) {
+        setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
+      }
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
       setSpaces((current) => retainInboxValue(current, navigation.spaces));
       setMe((current) => retainInboxValue(current, nextMe));
@@ -191,6 +196,7 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     badgeLoad,
     inboxRequestId,
     inboxLoaded,
+    sectionSaves,
     loadBots,
     refreshBots,
   };

@@ -108,6 +108,7 @@ async function handlers(
     (next: (typeof lists)[K] | ((current: (typeof lists)[K]) => (typeof lists)[K])) => {
       lists[key] = typeof next === "function" ? next(lists[key]) : next;
     };
+  const sectionSaves = { current: new Set<string>() };
   const loadBots = vi.fn<() => Promise<unknown>>(async () => {});
   let actions: Actions | undefined;
   function Harness() {
@@ -119,6 +120,7 @@ async function handlers(
       setSpaces: update("spaces"),
       botSections: lists.sections,
       setBotSections: update("sections"),
+      sectionSaves,
     });
     return null;
   }
@@ -129,6 +131,7 @@ async function handlers(
   const current = () => actions!;
   return {
     loadBots,
+    sectionSaves,
     state: Object.defineProperties(lists, {
       // The hook's own state, as last rendered.
       overrides: { get: () => current().unreadOverrides },
@@ -710,4 +713,59 @@ it("does not move a section past either end", async () => {
   await h.moveSection("missing", 1);
   expect(rpc).not.toHaveBeenCalled();
   expect(h.state.sections.map((section) => section.id)).toEqual(["s1", "s2", "s3"]);
+});
+
+/** Answers section saves like the server, and notes the space each one was sent to. */
+function sectionServer(slow?: ReturnType<typeof deferred<unknown>>) {
+  const saves: Array<{ ids: string[]; space: string }> = [];
+  const respond = async (_procedure: string, input: unknown, options?: unknown) => {
+    const ids = (input as { sectionIds: string[] }).sectionIds;
+    const headers = (options as { requestContext?: { headers: Record<string, string> } })
+      ?.requestContext?.headers;
+    saves.push({ ids, space: headers?.["x-rakazo-space-id"] ?? session.space });
+    return ids.join() === "s2,s1,s3" && slow ? slow.promise : {};
+  };
+  return { saves, respond };
+}
+
+it("sends a queued order to the space it was made in, also after a switch", async () => {
+  const first = deferred<unknown>();
+  const server = sectionServer(first);
+  const h = await handlers(server.respond);
+  const moves = [h.moveSection("s1", 1, "space-a"), h.moveSection("s1", 1, "space-a")];
+  session.space = "space-b";
+  first.resolve({});
+  await Promise.all(moves);
+  expect(server.saves).toEqual([
+    { ids: ["s2", "s1", "s3"], space: "space-a" },
+    { ids: ["s2", "s3", "s1"], space: "space-a" },
+  ]);
+});
+
+it("keeps each space's newest order when moves in two spaces are queued", async () => {
+  const first = deferred<unknown>();
+  const server = sectionServer(first);
+  const h = await handlers(server.respond);
+  const moves = [h.moveSection("s1", 1, "space-a"), h.moveSection("s1", 1, "space-a")];
+  session.space = "space-b";
+  moves.push(h.moveSection("s3", -1, "space-b"));
+  first.resolve({});
+  await Promise.all(moves);
+  expect(server.saves.map((save) => save.space)).toEqual(["space-a", "space-a", "space-b"]);
+});
+
+it("marks a space's section order as being saved until its last save is done", async () => {
+  const first = deferred<unknown>();
+  const h = await handlers(sectionServer(first).respond);
+  const seen: string[][] = [];
+  h.loadBots.mockImplementation(async () => {
+    seen.push([...h.sectionSaves.current]);
+  });
+  const moves = [h.moveSection("s1", 1, "space-a"), h.moveSection("s1", 1, "space-a")];
+  expect([...h.sectionSaves.current]).toEqual(["space-a"]);
+  first.resolve({});
+  await Promise.all(moves);
+  // The reload that follows is not held back, and nothing else read the roster before it.
+  expect(seen).toEqual([[]]);
+  expect(h.loadBots).toHaveBeenCalledTimes(1);
 });

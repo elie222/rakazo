@@ -1265,9 +1265,9 @@ it("offers Move up and Move down on a section, off at its end of the list", () =
     "Delete section",
   ]);
   act(() => ui.rowMenus[1]!.onAction("up"));
-  expect(moveSection).toHaveBeenLastCalledWith("s1", -1);
+  expect(moveSection).toHaveBeenLastCalledWith("s1", -1, "space-home");
   act(() => ui.rowMenus[1]!.onAction("down"));
-  expect(moveSection).toHaveBeenLastCalledWith("s1", 1);
+  expect(moveSection).toHaveBeenLastCalledWith("s1", 1, "space-home");
   // Nothing happens for the end that is off.
   act(() => ui.rowMenus[0]!.onAction("up"));
   expect(moveSection).toHaveBeenCalledTimes(2);

@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { createSnoozeQueue } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { BotOrganizationUpdate } from "../../components/inbox/bot-organize-modal";
@@ -43,6 +43,7 @@ export function useInboxChatActions({
   setSpaces,
   botSections,
   setBotSections,
+  sectionSaves,
 }: {
   confirmationActive?: boolean;
   loadBots: () => Promise<unknown>;
@@ -51,6 +52,8 @@ export function useInboxChatActions({
   setSpaces: ListUpdate<MobileSpace>;
   botSections: MobileBotSection[];
   setBotSections: ListUpdate<MobileBotSection>;
+  /** Spaces whose section order has a save queued or on its way; shared with the inbox load. */
+  sectionSaves: RefObject<Set<string>>;
 }) {
   const { t } = useLingui();
   const leaveDeletedChat = useLeaveDeletedChat();
@@ -354,7 +357,9 @@ export function useInboxChatActions({
   // The order the list shows now, so quick taps in a row build on each other.
   const sectionOrder = useRef(botSections);
   sectionOrder.current = botSections;
-  const pendingSectionOrder = useRef<string[] | null>(null);
+  // The newest order per space, kept with the space it was made in: a move made just before a
+  // switch is still saved there, and does not replace another space's queued order.
+  const pendingSectionOrder = useRef(new Map<string, string[]>());
   const savingSectionOrder = useRef(false);
   // One save at a time with only the newest order kept, so a slow first answer cannot land
   // after a later one and leave the server on the older order.
@@ -362,13 +367,23 @@ export function useInboxChatActions({
     if (savingSectionOrder.current) return;
     savingSectionOrder.current = true;
     try {
-      while (pendingSectionOrder.current) {
-        const sectionIds = pendingSectionOrder.current;
-        pendingSectionOrder.current = null;
+      for (;;) {
+        const next = pendingSectionOrder.current.entries().next();
+        if (next.done) break;
+        const [spaceKey, sectionIds] = next.value;
+        pendingSectionOrder.current.delete(spaceKey);
         try {
-          await rpc("botSections/reorder", { sectionIds });
+          // Headers for the space the order was made in, whatever is selected by now.
+          const requestContext = await captureApiRequestContext(spaceKey || null);
+          await rpc(
+            "botSections/reorder",
+            { sectionIds },
+            { requestContext, skipSpaceAuthRecovery: spaceKey !== (selectedSpaceId() ?? "") },
+          );
         } catch (err) {
           Alert.alert(t`Could not move section`, errorText(err, t`Try again.`));
+        } finally {
+          if (!pendingSectionOrder.current.has(spaceKey)) sectionSaves.current.delete(spaceKey);
         }
       }
     } finally {
@@ -376,10 +391,10 @@ export function useInboxChatActions({
     }
     // A read while a save is on its way would undo that move; the last save settles the list.
     await bestEffort("re-read the roster after a section move", loadBots());
-  }, [loadBots, t]);
-  /** Moves a section of the selected space one place up or down; the list changes at once. */
+  }, [loadBots, sectionSaves, t]);
+  /** Moves a section of a space one place up or down; the list changes at once. */
   const moveSection = useCallback(
-    (sectionId: string, offset: -1 | 1) => {
+    (sectionId: string, offset: -1 | 1, spaceId?: string) => {
       const current = sectionOrder.current;
       const index = current.findIndex((section) => section.id === sectionId);
       if (index < 0 || !current[index + offset]) return Promise.resolve();
@@ -387,10 +402,15 @@ export function useInboxChatActions({
       next.splice(index + offset, 0, ...next.splice(index, 1));
       sectionOrder.current = next;
       setBotSections(next);
-      pendingSectionOrder.current = next.map((section) => section.id);
+      const spaceKey = spaceId ?? selectedSpaceId() ?? "";
+      sectionSaves.current.add(spaceKey);
+      pendingSectionOrder.current.set(
+        spaceKey,
+        next.map((section) => section.id),
+      );
       return flushSectionOrder();
     },
-    [flushSectionOrder, setBotSections],
+    [flushSectionOrder, sectionSaves, setBotSections],
   );
   return {
     unreadOverrides,

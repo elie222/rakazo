@@ -355,8 +355,11 @@ export function useInboxRenderItem({
         const index = sections.findIndex((section) => section.id === sectionId);
         if (sharing || index < 0) return undefined;
         return {
-          up: index > 0 ? () => void moveSection(sections[index]!.id, -1) : null,
-          down: index < sections.length - 1 ? () => void moveSection(sections[index]!.id, 1) : null,
+          up: index > 0 ? () => void moveSection(sections[index]!.id, -1, spaceId) : null,
+          down:
+            index < sections.length - 1
+              ? () => void moveSection(sections[index]!.id, 1, spaceId)
+              : null,
         };
       };
       return item.type === "pinned" ? (
