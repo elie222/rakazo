@@ -1,5 +1,5 @@
 import { deferred } from "@rakazo/core/test-async";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
@@ -257,7 +257,13 @@ describePostgres("deleteBotSection (PostgreSQL)", () => {
       settled = true;
     });
     const outcome = expect(reordering).rejects.toBeInstanceOf(IsolationError);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // The reorder is waiting on the delete's row lock: Postgres says so, not a guess at timing.
+    await vi.waitFor(async () => {
+      const rows = await prisma.$queryRaw<Array<{ waiting: number }>>`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query LIKE '%FROM bot_sections%FOR UPDATE%'`;
+      expect(rows[0]?.waiting).toBe(1);
+    });
     expect(settled).toBe(false);
     gate.resolve();
     await deleting;
