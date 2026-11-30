@@ -44,6 +44,7 @@ class FakeActionGateway {
   created: unknown[] = [];
   invokeResult: unknown = { status: "succeeded", output: { ok: true } };
   invokeNotFound = false;
+  endpointFiltersIgnored = false;
 
   readonly fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
@@ -107,7 +108,8 @@ class FakeActionGateway {
     if (route === `GET ${base}/endpoints`) {
       const found = this.endpoints.filter(
         ({ name, actor_id }) =>
-          name === url.searchParams.get("name") && actor_id === url.searchParams.get("actor_id"),
+          this.endpointFiltersIgnored ||
+          (name === url.searchParams.get("name") && actor_id === url.searchParams.get("actor_id")),
       );
       return Response.json({ endpoints: found, next_page_token: "" });
     }
@@ -256,6 +258,26 @@ describe("DigitalOceanConnector", () => {
       actor: gateway.endpoints[0]?.actor_id,
       body: { tools: [{ tool: "linear_list_issues", arguments: { team: "eng" } }] },
     });
+  });
+
+  it("never sends a call through another person's endpoint", async () => {
+    const { gateway, connector } = setup();
+    gateway.endpoints.push({
+      id: "endpoint-other",
+      name: "rkz_other",
+      actor_id: "rkz_other",
+      body: {},
+    });
+    gateway.endpointFiltersIgnored = true;
+    const connected = await connect(gateway, connector, "linear");
+    const [tool] = await connector.discoverTools(connected);
+    await collect(
+      connector.execute(
+        { executionId: "execution-1", tool: tool?.name ?? "", args: {}, route: tool?.route },
+        connected,
+      ),
+    );
+    expect(gateway.invokes[0]?.endpoint).toBe("endpoint-2");
   });
 
   it("does not resend a call after a 404 while its endpoint still exists", async () => {

@@ -396,13 +396,14 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
   }
 
   private async findEndpoint(actorId: string, signal: AbortSignal): Promise<string | undefined> {
-    const query = new URLSearchParams({ name: actorId, actor_id: actorId, page_size: "1" });
-    const response = await this.request<{ endpoints?: Array<{ id: string }> }>(
+    const query = new URLSearchParams({ name: actorId, actor_id: actorId });
+    const response = await this.request<{ endpoints?: Array<{ id: string; name?: string }> }>(
       `${API_BASE}/endpoints?${query}`,
       {},
       signal,
     );
-    return response.endpoints?.[0]?.id;
+    // The list filters are not trusted to match exactly; another actor's endpoint must never be used.
+    return response.endpoints?.find((endpoint) => endpoint.name === actorId)?.id;
   }
 
   private async connectedTools(context: AdapterContext): Promise<ConnectorTool[]> {
