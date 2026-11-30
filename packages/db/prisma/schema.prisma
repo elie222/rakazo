@@ -21,6 +21,20 @@ model AiDataConsent {
   @@map("ai_data_consents")
 }
 
+model AiDataDecline {
+  userId String
+  spaceId String
+  recipientKey String
+  version String
+  declinedAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@id([userId, spaceId, recipientKey])
+  @@map("ai_data_declines")
+}
+
 model User {
   oauthClients OauthClient[]
   oauthRefreshTokens OauthRefreshToken[]
@@ -29,6 +43,7 @@ model User {
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   pages          Page[]
   pageGrants PageGrant[]
   pageComments PageComment[]
@@ -930,6 +945,7 @@ model Space {
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
   aiDataConsents              AiDataConsent[]
+  aiDataDeclines              AiDataDecline[]
   id                          String                       @id
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1033,6 +1049,7 @@ model SpaceMember {
   modelPreferences SpaceModelPreference[]
   voicePreferences SpaceVoicePreference[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   modelRoleChoices SpaceModelRoleChoice[]
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
