@@ -452,6 +452,8 @@ export async function takeComputerControl(
         controlUserId: null,
         controlLeaseExpiresAt: null,
         controlBotId: null,
+        controlMode: "exclusive",
+        controlActiveUntil: null,
       },
     });
     throw error;

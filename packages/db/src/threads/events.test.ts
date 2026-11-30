@@ -1095,6 +1095,9 @@ describe("releaseUserControl", () => {
         controlUserId: null,
         controlLeaseExpiresAt: null,
         controlBotId: null,
+        // Side panel lab: nothing of a shared lease stays behind.
+        controlMode: "exclusive",
+        controlActiveUntil: null,
       },
     });
     expect(tx.event.create).toHaveBeenCalledWith(

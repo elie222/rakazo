@@ -440,6 +440,17 @@ describeJourneys("required product journeys", () => {
     computer = await computerOf();
     expect(computer.controlHolder).toBe("user");
     expect(computer.controlMode).toBe("shared");
+    // Input through computer/input (the phone, or any client without the panel's reports) is
+    // activity too: it opens the window and moves the fence so the bot looks again.
+    const fence = computer.controlFence;
+    await rpc(app, cookie, "computer/input", {
+      botId: bot.id,
+      kind: "pointer",
+      payload: { x: 5, y: 5, type: "move" },
+    });
+    computer = await computerOf();
+    expect(computer.controlActiveUntil?.getTime() ?? 0).toBeGreaterThan(Date.now());
+    expect(computer.controlFence).toBe(fence + 1);
     const activity = await rpc<{ activeUntil: string }>(app, cookie, "computer/activity", {
       botId: bot.id,
     });
@@ -448,6 +459,9 @@ describeJourneys("required product journeys", () => {
     computer = await computerOf();
     expect(computer.controlHolder).not.toBe("user");
     expect(computer.controlLeaseId).toBeNull();
+    // Nothing of the shared lease stays behind.
+    expect(computer.controlMode).toBe("exclusive");
+    expect(computer.controlActiveUntil).toBeNull();
   });
 
   it("maintenance leaves a run waiting on control", async () => {

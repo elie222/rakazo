@@ -188,6 +188,10 @@ export async function releaseUserControl(
         controlUserId: null,
         controlLeaseExpiresAt: null,
         controlBotId: null,
+        // Side panel lab: a released lease leaves no shared mode or activity window behind.
+        // Without the lab these already hold these values, so nothing changes.
+        controlMode: "exclusive",
+        controlActiveUntil: null,
       },
     });
     if (cleared.count !== 1) return null;
