@@ -680,10 +680,7 @@ app.whenReady().then(async () => {
       (desktop.mainWindow && !desktop.mainWindow.isDestroyed()
         ? desktop.mainWindow.webContents.session
         : net
-      ).fetch(url, {
-        ...init,
-        bypassCustomProtocolHandlers: true,
-      }),
+      ).fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
     connect: (origin, token, events) =>
       startUserDeviceClient({
         serverUrl: origin,
