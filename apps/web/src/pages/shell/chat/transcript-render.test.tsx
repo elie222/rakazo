@@ -282,6 +282,19 @@ it("stays still for older rows, late history and a stale catch-up", () => {
   expect(rowClass("caught-up")).not.toContain("animate-in");
 });
 
+it("marks no row with reduced motion, where no animation would end to retire it", () => {
+  const matchMedia = vi
+    .spyOn(window, "matchMedia")
+    .mockImplementation(
+      (query) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList,
+    );
+  const history = [fresh("first", "One")];
+  act(() => root.render(<Host messages={history} />));
+  act(() => root.render(<Host messages={[...history, fresh("second", "Two")]} />));
+  expect(rowClass("second")).not.toContain("animate-in");
+  matchMedia.mockRestore();
+});
+
 it("does not replay the motion when a pending send turns into its stored message", () => {
   const history = [fresh("first", "One")];
   const pending = fresh("pending:nonce", "Hello", "user");

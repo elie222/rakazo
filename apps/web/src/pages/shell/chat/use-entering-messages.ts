@@ -44,7 +44,9 @@ export function useEnteringMessages(rows: readonly Row[]) {
   });
   const ids = rows.map((row) => row.id);
   if (ids.length !== state.ids.length || ids.some((id, index) => id !== state.ids[index])) {
-    const arrived = arrivedRowIds(state.ids, rows, Date.now());
+    // With reduced motion no animation runs, so nothing would ever retire the row.
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const arrived = reducedMotion ? [] : arrivedRowIds(state.ids, rows, Date.now());
     const entering = new Set(state.entering);
     for (const id of arrived) entering.add(id);
     for (const id of entering) if (!ids.includes(id)) entering.delete(id);
