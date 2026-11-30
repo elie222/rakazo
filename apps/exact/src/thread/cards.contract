@@ -17,7 +17,7 @@ component AskCard
   // ten fields.
   // exact-accept lower-row-own-list
   derive shown = row.fields.map((f, i) => match typed.at(i) { case some(v) => v, case none => f.value })
-  // A yes or no is always answered: off is "".
+  // A yes or no is always answered: off is "false", or "" before it is touched.
   derive ready = row.fields.filter((f, i) => f.required and f.kind != "toggle" and shown.at(i) == some("")).length == 0
   action type(at: number, v: string)
     typed = shown.map((old, i) => i == at ? v : old)
@@ -34,7 +34,7 @@ component AskCard
     type(at, "")
     pasted = pasted.filter(k => k != key)
   action flip(at: number, on: bool)
-    type(at, on ? "true" : "")
+    type(at, on ? "true" : "false")
   action choose(optionId: string)
     answer(row.id, optionId, shown)
     typed = row.fields.map((f, i) => f.kind == "secret" or f.kind == "lines" ? "" : match shown.at(i) { case some(v) => v, case none => "" })
@@ -58,35 +58,39 @@ component AskCard
       if row.state == "open" and row.fields.length > 0
         column gap=10 margin="4px 0 2px" testId=`ask-fields-${row.id}`
           for f, i in row.fields key=f.key
-            if f.kind == "toggle"
-              row align-items="center" gap=10 justify-content="space-between"
-                text f.label font="-exact-subheadline" color="card-foreground"
-                input type="checkbox" switch checked=(shown.at(i) == some("true")) change=flip(i) disabled=busy
-                  aria-label=f.label testId=`field-${row.id}-${f.key}`
-            else if f.kind == "choice"
-              column
-                FieldLabel(label=f.label)
-                select value=(match shown.at(i) { case some(v) => v, case none => "" }) change=type(i) disabled=busy
-                  aria-label=f.label testId=`field-${row.id}-${f.key}`
-                  for c in f.choices key=c.id
-                    option c.label value=c.id
-            else if f.kind == "lines"
-              column gap=6 paste=pasteLines(i, f.key)
-                TextField(value=(match shown.at(i) { case some(v) => v.replaceAll("\n", " "), case none => "" }), label=f.label,
-                  placeholder=f.label, kind="password", align="start", limit=4096, focus=false,
-                  disabled=(busy or pasted.includes(f.key)), edit=type(i), submit=submit, testId=`field-${row.id}-${f.key}`)
-                if pasted.includes(f.key)
-                  row
-                    SmallButton(label="Clear", height=28, inset=12, font="-exact-subheadline", fill="secondary",
-                      busy=false, press=clearPasted(i, f.key), testId=`clear-${row.id}-${f.key}`)
-            else
-              column
-                if row.fields.length > 1
+            column gap=4
+              if f.kind == "toggle"
+                row align-items="center" gap=10 justify-content="space-between"
+                  text f.label font="-exact-subheadline" color="card-foreground"
+                  input type="checkbox" switch checked=(shown.at(i) == some("true")) change=flip(i) disabled=busy
+                    aria-label=f.label testId=`field-${row.id}-${f.key}`
+              else if f.kind == "choice"
+                column
                   FieldLabel(label=f.label)
-                TextField(value=(match shown.at(i) { case some(v) => v, case none => "" }), label=f.label,
-                  placeholder=(row.fields.length > 1 ? "" : f.label),
-                  kind=(f.kind == "secret" ? "password" : f.kind == "number" ? "number" : "text"), align="start",
-                  limit=4096, focus=false, disabled=busy, edit=type(i), submit=submit, testId=`field-${row.id}-${f.key}`)
+                  select value=(match shown.at(i) { case some(v) => v, case none => "" }) change=type(i) disabled=busy
+                    aria-label=f.label testId=`field-${row.id}-${f.key}`
+                    for c in f.choices key=c.id
+                      option c.label value=c.id
+              else if f.kind == "lines"
+                column gap=6 paste=pasteLines(i, f.key)
+                  TextField(value=(match shown.at(i) { case some(v) => v.replaceAll("\n", " "), case none => "" }), label=f.label,
+                    placeholder=f.label, kind="password", align="start", limit=4096, focus=false,
+                    disabled=(busy or pasted.includes(f.key)), edit=type(i), submit=submit, testId=`field-${row.id}-${f.key}`)
+                  if pasted.includes(f.key)
+                    row
+                      SmallButton(label="Clear", height=28, inset=12, font="-exact-subheadline", fill="secondary",
+                        busy=false, press=clearPasted(i, f.key), testId=`clear-${row.id}-${f.key}`)
+              else
+                column
+                  if row.fields.length > 1
+                    FieldLabel(label=f.label)
+                  TextField(value=(match shown.at(i) { case some(v) => v, case none => "" }), label=f.label,
+                    placeholder=(row.fields.length > 1 ? "" : f.label),
+                    kind=(f.kind == "secret" ? "password" : f.kind == "number" ? "number" : "text"), align="start",
+                    limit=4096, focus=false, disabled=busy, edit=type(i), submit=submit, testId=`field-${row.id}-${f.key}`)
+              if f.description != ""
+                text f.description font="-exact-footnote" white-space="pre-wrap" overflow-wrap="break-word"
+                  color="muted-foreground" margin="0 2px" testId=`field-help-${row.id}-${f.key}`
       if row.options.length > 0
         column gap=4 flex-direction=(first(row.options.filter(o => o.letter == "")) == none ? "column" : "row")
           flex-wrap="wrap" justify-content=(row.fields.length > 0 ? "flex-end" : "flex-start")

@@ -40,6 +40,7 @@ const field = (key: string, label: string, kind: string, required = true): Field
   value: "",
   required,
   choices: [],
+  description: "",
 });
 
 const CARD_FIELDS = [
@@ -207,9 +208,19 @@ export function secretRefusal(error: unknown): Refusal {
 }
 
 function questionField(entry: ToolQuestionField, start: ToolQuestionDraft[string]): Field {
-  const base = { key: entry.name, label: entry.label || entry.name, required: entry.required };
+  const base = {
+    key: entry.name,
+    label: entry.label || entry.name,
+    required: entry.required,
+    description: entry.description ?? "",
+  };
   if (entry.type === "boolean")
-    return { ...base, kind: "toggle", value: start === true ? "true" : "", choices: [] };
+    return {
+      ...base,
+      kind: "toggle",
+      value: start === undefined ? "" : String(start),
+      choices: [],
+    };
   if (entry.type === "choice")
     return {
       ...base,
@@ -272,9 +283,9 @@ export function toolQuestionAnswer(
     fields.map((entry, index) => {
       const value = values[index] ?? "";
       if (entry.type !== "boolean") return [entry.name, value];
-      // An optional yes or no left off sends nothing, as an untouched one does on the other clients.
-      const unset = !entry.required && entry.default === undefined;
-      return [entry.name, value === "true" ? true : unset ? undefined : false];
+      // An optional yes or no never touched sends nothing, as on the other clients; one turned off
+      // sends no.
+      return [entry.name, value === "" ? undefined : value === "true"];
     }),
   );
   return { action: "accept", values: toolQuestionSentValues(fields, draft) };

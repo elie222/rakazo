@@ -19,8 +19,8 @@ shape RowOption
   chosen: bool
 
 // One field of what a question asks for. `kind` is "text", "secret", "lines" (a secret that keeps a
-// pasted value's line breaks), "number", "toggle" ("true" when on) or "choice", whose options are
-// `choices`; `value` is what it starts with.
+// pasted value's line breaks), "number", "toggle" ("true" or "false", "" before it is touched) or
+// "choice", whose options are `choices`; `value` is what it starts with, `description` its help.
 shape RowField
   key: string
   label: string
@@ -28,6 +28,7 @@ shape RowField
   value: string
   required: bool
   choices: RowOption[]
+  description: string
 
 // `state` is "done", "failed" or "current".
 shape RowStep
