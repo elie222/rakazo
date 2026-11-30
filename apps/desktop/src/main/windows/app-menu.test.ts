@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
 }));
 vi.mock("electron", () => ({
-  app: { name: "Rakazo" },
+  app: { name: "Rakazo", setAboutPanelOptions: () => {} },
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
