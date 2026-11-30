@@ -43,6 +43,23 @@ export function advanceChips(chips: readonly ReactionChip[], next: Reactions): R
   return result;
 }
 
+type ChipBox = { left: number; top: number; width: number; height: number };
+
+/** The box of every chip in the row that is still in the flow, by emoji. */
+function chipBoxes(row: HTMLElement | null): Map<string, ChipBox> {
+  const boxes = new Map<string, ChipBox>();
+  for (const node of row?.querySelectorAll<HTMLElement>("[data-emoji]") ?? []) {
+    if (node.style.position === "absolute") continue;
+    boxes.set(node.dataset.emoji ?? "", {
+      left: node.offsetLeft,
+      top: node.offsetTop,
+      width: node.offsetWidth,
+      height: node.offsetHeight,
+    });
+  }
+  return boxes;
+}
+
 function sameReactions(chips: readonly ReactionChip[], next: Reactions) {
   const live = chips.filter((chip) => chip.motion !== "exit");
   return live.length === next.size && live.every((chip) => next.get(chip.emoji) === chip.count);
@@ -64,8 +81,15 @@ export function MessageReactionChips({
   const [chips, setChips] = useState<ReactionChip[]>(() =>
     [...next].map(([emoji, count]) => ({ emoji, count, motion: "still", bumps: 0 })),
   );
+  const rowRef = useRef<HTMLDivElement>(null);
+  // Where each chip is painted just before a change. A chip leaves from there, and not from where
+  // the same change pushes it (a sibling whose count gets a digit wider).
+  const [painted, setPainted] = useState<ReadonlyMap<string, ChipBox>>(new Map());
   // Derived during render, so a new chip's first paint already carries its animation.
-  if (!sameReactions(chips, next)) setChips(advanceChips(chips, next));
+  if (!sameReactions(chips, next)) {
+    setChips(advanceChips(chips, next));
+    setPainted(chipBoxes(rowRef.current));
+  }
   const removeChip = useCallback(
     (emoji: MessageReaction) =>
       setChips((current) =>
@@ -74,24 +98,24 @@ export function MessageReactionChips({
     [],
   );
 
-  // Before paint, every leaving chip is pinned where it is, so the row reflows without it and its
-  // siblings take their place at once. All are measured before any is pinned: pinning one moves
-  // the next.
-  const rowRef = useRef<HTMLDivElement>(null);
+  // Before paint, every leaving chip is pinned where it was, so the row reflows without it and
+  // its siblings take their place at once.
   useLayoutEffect(() => {
-    const leaving = [
-      ...(rowRef.current?.querySelectorAll<HTMLElement>('[data-motion="exit"]') ?? []),
-    ].filter((node) => node.style.position !== "absolute");
-    const boxes = leaving.map((node) => ({
-      left: `${node.offsetLeft}px`,
-      top: `${node.offsetTop}px`,
-      width: `${node.offsetWidth}px`,
-      height: `${node.offsetHeight}px`,
-    }));
-    leaving.forEach((node, index) => {
-      Object.assign(node.style, { position: "absolute", ...boxes[index] });
-    });
-  }, [chips]);
+    const row = rowRef.current;
+    const now = chipBoxes(row);
+    for (const node of row?.querySelectorAll<HTMLElement>('[data-motion="exit"]') ?? []) {
+      if (node.style.position === "absolute") continue;
+      const box = painted.get(node.dataset.emoji ?? "") ?? now.get(node.dataset.emoji ?? "");
+      if (!box) continue;
+      Object.assign(node.style, {
+        position: "absolute",
+        left: `${box.left}px`,
+        top: `${box.top}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+      });
+    }
+  }, [chips, painted]);
 
   if (chips.length === 0) return null;
   // The margin follows the live chips, so it does not drop when the last exiting chip unmounts.

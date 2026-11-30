@@ -142,6 +142,18 @@ describe("MessageReactionChips", () => {
     expect(row()?.className).not.toContain("mt-1");
   });
 
+  it("lets a chip leave from where it was painted, not from where the same change pushes it", async () => {
+    // A leaving chip reads 55 once the change has moved it; it was painted at 40.
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get");
+    offsetLeft.mockImplementation(function (this: HTMLElement) {
+      return this.dataset.motion === "exit" ? 55 : 40;
+    });
+    await render(reactions(["👍", 1], ["❤️", 1]));
+    await render(reactions(["❤️", 2]));
+    expect(container.querySelector<HTMLElement>('[data-motion="exit"]')?.style.left).toBe("40px");
+    offsetLeft.mockRestore();
+  });
+
   it("leaves no timer behind when the row unmounts during an exit", async () => {
     await render(reactions(["👍", 1]));
     await render(undefined);
