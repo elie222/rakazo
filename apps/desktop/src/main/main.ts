@@ -46,6 +46,7 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
+  serverHeadersFor,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
@@ -666,6 +667,7 @@ app.whenReady().then(async () => {
   desktop.userDevices = createUserDeviceAccess({
     userDataDir,
     cipher: deviceTokenCipher(),
+    serverHeaders: (url) => serverHeadersFor(url, desktop.currentSetup),
     device: async () => ({
       name: await deviceName(),
       platform:

@@ -6,6 +6,7 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as setupStore from "../setup/setup-store.js";
+import { serverHeadersFor } from "../setup/setup-config.js";
 import type { DeviceTokenCipher } from "./user-device.js";
 import {
   createUserDeviceAccess,
@@ -133,6 +134,7 @@ describe("remote computer access", () => {
     const access = createUserDeviceAccess({
       userDataDir: userData,
       cipher,
+      serverHeaders: () => ({}),
       device: async () => ({ name: "Test Mac", platform: "darwin" }),
       confirm: async () => true,
       fetch: async (url, init) => {
@@ -202,6 +204,23 @@ describe("remote computer access", () => {
       deviceId: "device-1",
       userId: null,
     });
+  });
+
+  it("uses the selected server's proxy authentication for native device pairing", async () => {
+    const headers = { "X-Access-Token": "test-only" };
+    const { access, requests } = setup({
+      serverHeaders: (url) =>
+        serverHeadersFor(url, { mode: "existing", serverUrl: origin, headers }),
+    });
+    await access.select(origin);
+    await access.pair();
+    await access.select(other);
+    await access.pair();
+    expect(
+      requests
+        .filter(({ url }) => url.endsWith("/pair"))
+        .map(({ init }) => new Headers(init.headers).get("x-access-token")),
+    ).toEqual(["test-only", null]);
   });
 
   it.each(["settings", "request"] as const)(
