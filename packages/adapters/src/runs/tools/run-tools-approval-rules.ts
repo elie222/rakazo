@@ -20,6 +20,7 @@ import {
   accountPreferencesChangesScope,
   findAutoReviewPreference,
   listApprovalRules,
+  lockApprovalRule,
   lockSpaceSettings,
   readEffectiveApprovalRules,
   removeApprovalRule,
@@ -83,6 +84,17 @@ const NOW: Record<Effect | "default", string> = {
   require_approval: "your rule asks first",
   deny: "your rule blocks it",
   default: "no rule; the approval mode decides",
+};
+
+/** What a saved site rule does at the gate: fetches and paid requests, routines, browser pages. */
+const SITE_COVERS: Record<Change, string> = {
+  block:
+    "Covers: fetching, paid requests and new routines that watch this site. Opening it in the browser is not blocked.",
+  allow:
+    "Covers: fetching and paid requests to this site, and the review of browser pages on it. Routines that watch it still ask.",
+  ask: "Covers: fetching, paid requests and new routines that watch this site. Browser pages are not affected.",
+  remove:
+    "Covers: fetching, paid requests, routines that watch this site and browser page review.",
 };
 
 function cardTitle(change: Change, label: string): string {
@@ -228,9 +240,7 @@ export async function prepareApprovalRuleSuggestion(
         target.scope === "account"
           ? "Applies to: your bots in every Space that follows your account approvals"
           : "Applies to: your bots in this Space",
-        ...(matchKind === "site"
-          ? ["Covers: fetching, paid requests and new routines that watch this site"]
-          : []),
+        ...(matchKind === "site" ? [SITE_COVERS[change]] : []),
         ...(why ? [`Why: ${why}`] : []),
         "You can change it later in Settings → Approvals.",
       ],
@@ -252,6 +262,8 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
     await deps.prisma.$transaction(async (tx) => {
       // The same lock every rule write takes, so nothing changes between this check and the write.
       await lockSpaceSettings(tx, scope);
+      // Another Space can change the account's rule, so the check waits on that rule's own lock too.
+      await lockApprovalRule(tx, scope, target.scope, { matchKind, matchValue });
       const current = rulesFor(await listApprovalRules(tx, scope, target.scope), matchKind, names);
       if (JSON.stringify(stateOf(current)) !== JSON.stringify(stateOf(shown)))
         throw new StaleSuggestionError();

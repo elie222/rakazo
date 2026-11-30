@@ -89,6 +89,23 @@ export async function listApprovalRules(
 }
 
 /**
+ * Serializes writes to one match in one copy until the caller's transaction ends. Take it after
+ * `lockSpaceSettings`, as every rule write does, so the two locks are always taken in one order.
+ */
+export async function lockApprovalRule(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  scope: Scope,
+  target: SettingsScope,
+  rule: { matchKind: string; matchValue: string },
+) {
+  const owner =
+    target === "account" ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
+  await tx.$queryRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${rule.matchValue.toLowerCase()}`}, 0))::text AS "lock"
+  `);
+}
+
+/**
  * Saves a rule once and drops any other effect on the same match in the same copy, so a match
  * has one rule. Matching ignores case, so the replacement does too; the lock keeps concurrent
  * saves of different effects from both landing. Runs inside the caller's transaction.
@@ -110,12 +127,10 @@ export async function saveApprovalRule(
       "This tool requires approval each time and cannot be always allowed.",
     );
   }
-  const account = (await approvalRuleWriteTarget(tx, scope, requested, expected)) === "account";
-  const owner = account ? `account:${scope.userId}` : `${scope.spaceId}:${scope.userId}`;
+  const target = await approvalRuleWriteTarget(tx, scope, requested, expected);
+  const account = target === "account";
   const value = rule.matchValue.toLowerCase();
-  await tx.$queryRaw(Prisma.sql`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-rule:${owner}:${rule.matchKind}:${value}`}, 0))::text AS "lock"
-  `);
+  await lockApprovalRule(tx, scope, target, rule);
   // One rule per match, whatever its effect or spelling. Compared here, not with Prisma's
   // insensitive mode: that is ILIKE, where "_" is a wildcard.
   const replaced = (rows: Array<{ id: string; effect: string; matchValue: string }>) =>

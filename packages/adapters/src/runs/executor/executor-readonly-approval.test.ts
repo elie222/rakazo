@@ -6347,6 +6347,46 @@ describe("suggest_approval_rule", () => {
     expect(JSON.stringify(f.results.at(-1))).toContain("changed after the card was shown");
   });
 
+  it("checks the card against the account rule only while holding that rule's lock", async () => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true });
+    f.setCalls([{ args: block, executionId: "call-1" }]);
+    await f.run();
+    f.prisma.userActionApprovalRule.findMany.mockClear();
+    await apply(f);
+    const { calls, invocationCallOrder } = f.prisma.$queryRaw.mock;
+    const advisory = calls.findIndex((call) =>
+      JSON.stringify(call[0]).includes("pg_advisory_xact_lock"),
+    );
+    expect(advisory).toBeGreaterThanOrEqual(0);
+    const reads = f.prisma.userActionApprovalRule.findMany.mock.invocationCallOrder;
+    expect(invocationCallOrder[advisory]).toBeLessThan(reads[0]!);
+  });
+
+  it.each([
+    [{ change: "block" }, "Opening it in the browser is not blocked"],
+    [{ change: "allow" }, "the review of browser pages on it. Routines that watch it still ask"],
+    [{ change: "ask" }, "Browser pages are not affected"],
+  ])("says what a %j site rule does at the gate", async (args, tail) => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true });
+    f.setCalls([{ args: { ...args, site: "example.com" }, executionId: "call-1" }]);
+    await f.run();
+    const lines = String(pausedCard(f)?.detail).split("\n");
+    expect(lines.filter((line) => line.startsWith("Covers:"))).toHaveLength(1);
+    expect(lines.find((line) => line.startsWith("Covers:"))).toContain(tail);
+  });
+
+  it("says what removing a site rule undoes", async () => {
+    const rules = [
+      { id: "rule-1", effect: "always_allow", matchKind: "site", matchValue: "example.com" },
+    ];
+    const f = fixture({ name: "suggest_approval_rule", builtin: true, rules: rules as never });
+    f.setCalls([{ args: { change: "remove", site: "example.com" }, executionId: "call-1" }]);
+    await f.run();
+    expect(String(pausedCard(f)?.detail)).toContain(
+      "Covers: fetching, paid requests, routines that watch this site and browser page review.",
+    );
+  });
+
   it("saves nothing when the space switched to Never ask after the card was shown", async () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true });
     f.setCalls([{ args: { change: "ask", tool: "shell" }, executionId: "call-1" }]);
