@@ -101,10 +101,11 @@ component App
         authMode = "in"
         sessionEpoch = sessionEpoch + 1
   action afterReset
-    let failure = match resetRequested { case some(r) => r.error, case none => "" }
-    authError = failure
-    if failure == ""
-      emailSent = true
+    if authMode == "forgot"
+      let failure = match resetRequested { case some(r) => r.error, case none => "" }
+      authError = failure
+      if failure == ""
+        emailSent = true
   action signOut
     picked = ""
     send signedOut = signOut()
