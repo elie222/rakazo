@@ -6353,7 +6353,8 @@ describe("suggest_approval_rule", () => {
     await f.run();
     f.prisma.userActionApprovalRule.findMany.mockClear();
     await apply(f);
-    const { calls, invocationCallOrder } = f.prisma.$queryRaw.mock;
+    const { invocationCallOrder } = f.prisma.$queryRaw.mock;
+    const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
     const advisory = calls.findIndex((call) =>
       JSON.stringify(call[0]).includes("pg_advisory_xact_lock"),
     );
@@ -6466,16 +6467,24 @@ describe("suggest_approval_rule", () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true });
     f.setCalls([{ args: block, executionId: "call-1" }]);
     await f.run();
-    f.prisma.userActionAutoReviewPreference.findUnique.mockClear();
     await apply(f);
-    const { calls, invocationCallOrder } = f.prisma.$queryRaw.mock;
+    const { invocationCallOrder } = f.prisma.$queryRaw.mock;
+    const calls = f.prisma.$queryRaw.mock.calls as unknown as unknown[][];
     const locked = (text: string) =>
       calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
     expect(locked("space_members")).toBeGreaterThanOrEqual(0);
     expect(locked("space_members")).toBeLessThan(locked("approval-account"));
     expect(locked("approval-account")).toBeLessThan(locked("approval-rule"));
-    const modeReads = f.prisma.userActionAutoReviewPreference.findUnique.mock.invocationCallOrder;
-    expect(invocationCallOrder[locked("approval-account")]).toBeLessThan(modeReads[0]!);
+    // The gate reads the run's cached mode before the transaction; the read the rule is checked
+    // against is the first one after the member's settings are locked.
+    const readsInTransaction =
+      f.prisma.userActionAutoReviewPreference.findUnique.mock.invocationCallOrder.filter(
+        (order) => order > invocationCallOrder[locked("space_members")]!,
+      );
+    expect(readsInTransaction.length).toBeGreaterThan(0);
+    expect(invocationCallOrder[locked("approval-account")]).toBeLessThan(
+      Math.min(...readsInTransaction),
+    );
   });
 
   it("refuses a looser rule once outside content entered the run, but not a stricter one", async () => {

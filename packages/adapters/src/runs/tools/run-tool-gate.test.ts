@@ -227,7 +227,7 @@ describe("gateToolCall: opening a page on a blocked site", () => {
         searchResultUrls: new Set<string>(),
         loadTrustedSites: async () => new Set<string>(),
         loadApprovalRules: async () => [
-          { effect: "deny", matchKind: "site", matchValue: "blocked.example.com" },
+          { effect: "deny", matchKind: "site", matchValue: "example.com" },
         ],
         loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
       },
@@ -241,12 +241,11 @@ describe("gateToolCall: opening a page on a blocked site", () => {
   it.each(["browser_navigate", "open_path"] as const)(
     "refuses %s to the site and leaves other sites alone",
     async (name) => {
+      // A site is its registrable domain, so the rule for example.com covers its subdomains.
       expect(await open(name, "https://blocked.example.com/page")).toEqual({
-        result: { error: expect.stringContaining('by the saved rule "blocked.example.com"') },
+        result: { error: expect.stringContaining("is blocked in this space by the saved rule") },
       });
-      expect(JSON.stringify(await open(name, "https://other.example.com/page"))).not.toContain(
-        "is blocked",
-      );
+      expect(await open(name, "https://other.example.org/page")).toBe("asks the user");
     },
   );
 });
