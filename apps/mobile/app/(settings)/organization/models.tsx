@@ -5,10 +5,7 @@ import type { OrganizationModelConnectInput } from "@rakazo/contracts";
 import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   OrganizationModelConnectInputSchema,
-  organizationModelProviders,
-  providerDisplayName,
 } from "@rakazo/contracts";
-import { popularModelProvidersFirst } from "@rakazo/core";
 import { organizationProviderChoices } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -33,7 +30,7 @@ import {
 import { useScreenHeader } from "../../../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../../../lib/query/query";
 import { useScreenQuery } from "../../../lib/query/screen-query";
-import { useOrganizations } from "../../../lib/spaces/organizations";
+import { activeOrganization, useOrganizations } from "../../../lib/spaces/organizations";
 
 type Draft = { label: string; modelId: string; apiKey: string; baseUrl: string };
 const emptyDraft: Draft = { label: "", modelId: "", apiKey: "", baseUrl: "" };
@@ -44,20 +41,43 @@ type Change =
 
 /** The organization's shared model keys, which its members can pick as a Space's main model. */
 export default function OrganizationModelsScreen() {
-  const { organizationId } = useLocalSearchParams<{ organizationId: string }>();
-  const organization = useOrganizations().data?.organizations.find(
-    (entry) => entry.id === organizationId,
-  );
+  const { organizationId } = useLocalSearchParams<{ organizationId?: string }>();
+  const organizations = useOrganizations();
+  const organization = organizationId
+    ? organizations.data?.organizations.find((entry) => entry.id === organizationId)
+    : activeOrganization(organizations.data);
   const spaceId = organization?.defaultSpaceId;
   // Its reads and saves all go to the organization's default Space.
-  return spaceId ? <OrganizationModels key={spaceId} spaceId={spaceId} /> : <Loading />;
+  if (spaceId) return <OrganizationModels key={spaceId} spaceId={spaceId} />;
+  return (
+    <Unavailable
+      error={organizations.error}
+      loading={!organizations.data}
+      onRetry={() => void organizations.refetch()}
+    />
+  );
 }
 
-function Loading() {
+function Unavailable({
+  error,
+  loading,
+  onRetry,
+}: {
+  error: Error | null;
+  loading: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <ActivityIndicator color={native.secondaryLabel} />
+      {error ? (
+        <LoadFailure message={errorText(error)} onRetry={onRetry} />
+      ) : loading ? (
+        <ActivityIndicator color={native.secondaryLabel} />
+      ) : (
+        <Text style={styles.error}>{t`Organization not found`}</Text>
+      )}
     </ScrollView>
   );
 }
@@ -70,7 +90,7 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
   const sideInsets = useSideInsets();
   const read = rpcQuery("models/organizationConnections/available", undefined, spaceId);
   const query = useScreenQuery(read);
-  const catalog = useScreenQuery(rpcQuery("models/list", undefined, spaceId)).data;
+  const catalog = useScreenQuery(rpcQuery("models/list", undefined, spaceId));
   const view = query.data;
   const [adding, setAdding] = useState(false);
   const [provider, setProvider] = useState("");
@@ -90,7 +110,7 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
       setAdding(false);
     },
   });
-  const providers = organizationProviderChoices(catalog ?? []);
+  const providers = organizationProviderChoices(catalog.data ?? []);
   const compatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
   const input = { ...draft, provider, baseUrl: compatible ? draft.baseUrl : undefined };
   const valid = Boolean(provider) && OrganizationModelConnectInputSchema.safeParse(input).success;
@@ -134,8 +154,11 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
       style={[styles.screen, sideInsets]}
       contentContainerStyle={styles.content}
     >
-      {query.error && !query.isFetching ? (
-        <LoadFailure message={errorText(query.error)} onRetry={() => void query.refetch()} />
+      {(query.error && !query.isFetching) || (catalog.error && !catalog.isFetching) ? (
+        <LoadFailure
+          message={errorText(query.error ?? catalog.error)}
+          onRetry={() => void Promise.all([query.refetch(), catalog.refetch()])}
+        />
       ) : null}
       {!view && !query.error ? <ActivityIndicator color={native.secondaryLabel} /> : null}
       {view ? (
@@ -172,7 +195,7 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
               title={t`Add model`}
               tinted
               leading={<NativeSymbol ios="plus" android="add" color={tokens.link} />}
-              disabled={save.pending}
+              disabled={save.pending || !catalog.data}
               accessibilityRole="button"
               onPress={() => {
                 save.reset();

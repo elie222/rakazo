@@ -219,14 +219,16 @@ export function ModelRoleSettings({
   }));
   // The organization's shared models; picking one runs this Space's main model on its key.
   const organizationQueries = spaceQueries(userId, spaceId).models.organizationConnections;
-  const organizationRead = useQuery({
+  const organizationQuery = useQuery({
     queryKey: organizationQueries.available.queryKey(),
     queryFn: () =>
       rpc.models.organizationConnections.available(undefined, { context: { spaceId } }),
     enabled: role === "main",
-  }).data;
+  });
   // The read is shared, so other roles would see its cached answer.
-  const organization = role === "main" ? organizationRead : undefined;
+  const organization = role === "main" ? organizationQuery.data : undefined;
+  // Until it is known whether an organization model runs, a pick could land behind it.
+  const organizationUnknown = role === "main" && !organizationQuery.data;
   const organizationOptions: RoleModelOption[] = (organization?.connections ?? []).map(
     (connection) => ({
       provider: connection.provider,
@@ -249,7 +251,8 @@ export function ModelRoleSettings({
         const next = pick.next;
         await setPrimary(next);
         const saved = controller.snapshot().settings?.primary;
-        if (!saved || !sameModelRoleChoice(saved, next)) return;
+        if (!saved || !sameModelRoleChoice(saved, next))
+          throw new Error(controller.snapshot().error ?? "Could not save models");
       }
       await client.models.organizationConnections.select({ id: pick.id });
     },
@@ -296,7 +299,7 @@ export function ModelRoleSettings({
   const busy = state.busy || state.stale || !settings;
   // Picks build their change from the settings loaded when they save, so a reload in flight
   // does not lock them; moves and removals use the rows on screen and wait for it.
-  const pickerLocked = state.stale || !settings;
+  const pickerLocked = state.stale || !settings || organizationUnknown;
 
   async function save(
     update: (current: ModelRoleSettingsValue) => Partial<ModelRoleSettingsValue>,
@@ -675,7 +678,15 @@ export function ModelRoleSettings({
         ) : null}
       </ol>
       {panel}
-      {selectOrganization.error ? (
+      {organizationQuery.error ? (
+        <div role="alert" className="mt-2 text-body text-destructive">
+          {errorText(organizationQuery.error, t`Could not load organization models`)}
+          <Button variant="ghost" onClick={() => void organizationQuery.refetch()}>
+            <Trans>Retry</Trans>
+          </Button>
+        </div>
+      ) : null}
+      {selectOrganization.error && !state.error ? (
         <p role="alert" className="mt-2 text-body text-destructive">
           {errorText(selectOrganization.error, t`Could not save organization model`)}
         </p>

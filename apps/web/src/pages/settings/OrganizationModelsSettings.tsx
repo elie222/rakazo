@@ -38,7 +38,7 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
   const queries = useSpaceQueries();
   const procedures = queries.models.organizationConnections;
   const read = useQuery(procedures.available.queryOptions());
-  const catalog = useQuery(queries.models.list.queryOptions()).data;
+  const catalog = useQuery(queries.models.list.queryOptions());
   const field = useId();
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -55,13 +55,23 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
       if (change.kind === "remove") setRemoving(null);
     },
   });
-  const providers = organizationProviderChoices(catalog ?? []);
+  const providers = organizationProviderChoices(catalog.data ?? []);
   const connections = read.data?.connections ?? [];
   return (
     <div className="space-y-4" data-testid="organization-models">
       <Button variant="ghost" onClick={onBack}>{t`Back`}</Button>
       <SectionHeading>{t`Models`}</SectionHeading>
-      {read.error ? <p role="alert">{errorText(read.error)}</p> : null}
+      {read.error || catalog.error ? (
+        <div role="alert" className="text-body-sm text-destructive">
+          {errorText(read.error ?? catalog.error)}
+          <Button
+            variant="ghost"
+            onClick={() => void Promise.all([read.refetch(), catalog.refetch()])}
+          >
+            {t`Retry`}
+          </Button>
+        </div>
+      ) : null}
       {connections.length || !adding ? (
         <ul className="divide-y divide-border rounded-xl border border-border">
           {connections.map((entry) => (
@@ -95,7 +105,7 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
             <li>
               <button
                 type="button"
-                disabled={save.pending || !read.data}
+                disabled={save.pending || !read.data || !catalog.data}
                 onClick={() => {
                   save.reset();
                   setAdding(true);

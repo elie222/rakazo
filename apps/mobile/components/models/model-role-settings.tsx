@@ -184,7 +184,8 @@ export function ModelRoleSettings({
 
   // The organization's shared models; picking one runs this Space's main model on its key.
   const organizationRead = rpcQuery("models/organizationConnections/available", undefined, spaceId);
-  const organization = useScreenQuery(organizationRead, { enabled: role === "main" }).data;
+  const organizationQuery = useScreenQuery(organizationRead, { enabled: role === "main" });
+  const organization = organizationQuery.data;
   const organizationConnections = role === "main" ? (organization?.connections ?? []) : [];
   const organizationId = role === "main" ? (organization?.selectedId ?? null) : null;
   const organizationChoice = organizationConnections.find((entry) => entry.id === organizationId);
@@ -196,7 +197,8 @@ export function ModelRoleSettings({
         const next = pick.next;
         await setPrimary(next);
         const saved = controller.snapshot().settings?.primary;
-        if (!saved || !sameModelRoleChoice(saved, next)) return;
+        if (!saved || !sameModelRoleChoice(saved, next))
+          throw new Error(controller.snapshot().error ?? "Could not save models");
       }
       await sendSave("models/organizationConnections/select", { id: pick.id });
     },
@@ -205,7 +207,8 @@ export function ModelRoleSettings({
   });
   // The saved main model stays behind an organization model, out of reach of moves.
   const hidden = organizationId && primary ? 1 : 0;
-  const locked = busy || selectOrganization.pending;
+  // Until it is known whether an organization model runs, a pick could land behind it.
+  const locked = busy || selectOrganization.pending || (role === "main" && !organizationQuery.data);
 
   const thinkingLevels =
     role === "main" && primary
@@ -552,7 +555,15 @@ export function ModelRoleSettings({
           onPress={() => pick("add")}
         />
       ) : null}
-      {selectOrganization.error ? (
+      {organizationQuery.error ? (
+        <SettingsRow
+          key="organization-retry"
+          title={t`Retry`}
+          detail={errorText(organizationQuery.error, t`Could not load organization models`)}
+          onPress={() => void organizationQuery.refetch()}
+        />
+      ) : null}
+      {selectOrganization.error && !state.error ? (
         <Text key="organization-error" accessibilityRole="alert" style={styles.error}>
           {errorText(selectOrganization.error, t`Could not save organization model`)}
         </Text>
