@@ -5,15 +5,17 @@ import {
   answerableAskMessageIds,
   canReactToThreadMessage,
   canRetryRun,
-  channelMessageSender,
   copyableMessageText,
   formatFileSize,
   isPageOriginReply,
   isRunWorking,
+  messageAuthorName,
   normalizeRunError,
   previewMessageText,
   projectMessageReactions,
+  replyAttachment,
   replyLabel,
+  replyLineLabel,
   separateAskAnswers,
 } from "@rakazo/core/thread-cards";
 import type { Result } from "../../app.contract.d.ts";
@@ -204,16 +206,11 @@ const LABELS = { photo: "Photo", attachment: "Attachment", message: "Message" };
 
 type Members = ReadonlyMap<string, { name: string }>;
 
-/** Who wrote a message, as a reply to it names them: a relayed channel message names its sender. */
-function authorName(
-  message: Pick<LiveThreadMessage, "role" | "botId" | "author"> & { blocks?: unknown[] },
-  members: Members,
-  botName: string,
-  viewerId: string,
-): string {
-  if (message.role !== "user") return members.get(message.botId ?? "")?.name ?? botName;
-  if (message.author && message.author.id !== viewerId) return message.author.name;
-  return channelMessageSender((message.blocks ?? []) as MessageBlock[]) ?? "You";
+const AUTHORS = { you: "You", bot: "Bot" };
+
+/** A message's text as one line of at most 120 characters. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/gu, " ").slice(0, 120);
 }
 
 /** The line over a reply: who it answers and what they said. */
@@ -226,36 +223,23 @@ function replyLine(
 ): string {
   if (!message.replyToMessageId && message.replyQuote == null) return "";
   if (isPageOriginReply(message)) return "";
-  const preview = message.replyPreview;
-  if (preview === null || !message.replyToMessageId) return "Original message unavailable";
+  if (message.replyPreview === null || !message.replyToMessageId)
+    return "Original message unavailable";
   const parent = messages.find((entry) => entry.id === message.replyToMessageId);
   const fallback = parent
     ? previewMessageText({ role: parent.role, blocks: parent.blocks as MessageBlock[] }, LABELS)
     : undefined;
-  const attachment = preview?.attachment;
-  const text = replyLabel(
-    message.replyQuote,
-    preview?.text || (attachment ? undefined : fallback),
-    attachment,
-    LABELS,
+  const author = messageAuthorName(
+    {
+      role: message.replyPreview?.role ?? parent?.role,
+      botId: message.replyPreview?.botId ?? parent?.botId,
+      author: message.replyPreview?.author ?? parent?.author,
+    },
+    viewerId,
+    (botId) => members.get(botId ?? "")?.name ?? (botName || undefined),
+    AUTHORS,
   );
-  const author = preview
-    ? authorName(
-        {
-          role: preview.role,
-          botId: preview.botId ?? parent?.botId,
-          author: preview.author ?? parent?.author,
-          blocks: parent?.blocks,
-        },
-        members,
-        botName,
-        viewerId,
-      )
-    : parent
-      ? authorName(parent, members, botName, viewerId)
-      : "";
-  const line = text.replace(/\s+/gu, " ").slice(0, 120);
-  return author ? `${author}: ${line}` : line;
+  return `${author}: ${oneLine(replyLineLabel(message, fallback, LABELS))}`;
 }
 
 /** What the composer shows while a reply to `messageId` is being written. */
@@ -269,11 +253,20 @@ export function replyTargetLabel(
   const message = snapshot?.messages.find((entry) => entry.id === messageId);
   if (!snapshot || !message) return "";
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
-  const text = previewMessageText(
-    { role: message.role, blocks: message.blocks as MessageBlock[] },
+  const blocks = message.blocks as MessageBlock[];
+  const author = messageAuthorName(
+    { ...message, blocks },
+    viewerId,
+    (botId) => members.get(botId ?? "")?.name ?? (botName || undefined),
+    AUTHORS,
+  );
+  const text = replyLabel(
+    undefined,
+    previewMessageText({ role: message.role, blocks }, LABELS),
+    replyAttachment(blocks),
     LABELS,
   );
-  return `${authorName(message, members, botName, viewerId)}: ${text.replace(/\s+/gu, " ").slice(0, 120)}`;
+  return `${author}: ${oneLine(text)}`;
 }
 
 export function threadView(

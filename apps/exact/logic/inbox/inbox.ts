@@ -1,6 +1,6 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
-import { chatUserBubbleColors } from "@rakazo/core/avatar-art";
-import { isRunWorking } from "@rakazo/core/thread-cards";
+import { chatUserBubbleColors, groupAvatarLayout } from "@rakazo/core/avatar-art";
+import { isRunWorking, previewSnippet } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { isUnauthorized, KEPT, reply, rpc, rpcStream } from "../api/client.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
@@ -28,40 +28,24 @@ export function forgetInbox(): void {
   signals = QUIET;
 }
 
-/** A preview as one clean line: what is left of Markdown's marks goes, and its line breaks. */
-function previewLine(text: string): string {
-  return text
-    .replace(/```\w*|`/g, "")
-    .replace(/(\*\*|__|~~)(.+?)\1/g, "$2")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/(^|\s)(#{1,6}|[-*_]{3,}|\|)(?=\s|$)/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+const PREVIEW_WORDS = 40;
 
 type Member = Space["groups"][number]["members"][number];
 
-/**
- * A group's members as one avatar, placed as the other clients place them: two on a diagonal,
- * three in a triangle, and past three the first two beside a count of the rest.
- */
+const OFFSET = { start: 0, center: 0.5, end: 1 } as const;
+
+/** A group's members as one avatar, placed as the other clients place them. */
 function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
-  const face = (member: Member, x: number, y: number, scale: number) => ({
-    avatar: botAvatar(member.botId, member.color),
-    x,
-    y,
-    scale,
-  });
-  const [first, second, third] = members;
-  if (!first) return { faces: [], more: "" };
-  if (!second) return { faces: [face(first, 0, 0, 1)], more: "" };
-  if (members.length === 2)
-    return { faces: [face(first, 0, 0, 0.65), face(second, 0.35, 0.35, 0.65)], more: "" };
-  const top = face(first, 0.23, 0, 0.54);
-  const left = face(second, 0, 0.46, 0.54);
-  return members.length === 3 && third
-    ? { faces: [top, left, face(third, 0.46, 0.46, 0.54)], more: "" }
-    : { faces: [top, left], more: `+${members.length - 2}` };
+  const { scale, shown, more } = groupAvatarLayout(members);
+  return {
+    faces: shown.map(({ member, slot }) => ({
+      avatar: botAvatar(member.botId, member.color),
+      x: OFFSET[slot.x] * (1 - scale),
+      y: OFFSET[slot.y] * (1 - scale),
+      scale,
+    })),
+    more: more ? `+${more}` : "",
+  };
 }
 
 /** A Space's chats. Pinned ones lead; within each part the most recently active is first. */
@@ -74,7 +58,7 @@ function chats(space: Space): Chat[] {
         id: bot.id,
         kind: "bot",
         name: bot.name,
-        preview: previewLine(bot.preview),
+        preview: previewSnippet(bot.preview, PREVIEW_WORDS),
         unread: bot.unread,
         working: isRunWorking(status) || status === "working",
         avatar: botAvatar(bot.id, bot.color),
@@ -91,7 +75,9 @@ function chats(space: Space): Chat[] {
       id: group.id,
       kind: "group",
       name: group.name,
-      preview: previewLine(group.preview) || group.members.map((member) => member.name).join(", "),
+      preview:
+        previewSnippet(group.preview, PREVIEW_WORDS) ||
+        group.members.map((member) => member.name).join(", "),
       unread: group.unread,
       working: false,
       avatar: NO_AVATAR,

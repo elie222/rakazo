@@ -3,15 +3,14 @@ import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
-  channelMessageSender,
   chatUserBubbleColors,
   isRunWaitingOnUser,
   isRunWorking,
   liveActivityLine,
   liveMessageComposing,
+  messageAuthorName,
   newClientId,
   newestPageCards,
-  otherAuthor,
   displayName as safeDisplayName,
   workingRoutineName,
 } from "@rakazo/core";
@@ -667,15 +666,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             notice={<ThreadFetchErrorNotice error={error} showingSaved={showingSaved} />}
             onHeight={setDockHeight}
             replyTarget={replyTarget}
-            replyAuthor={
-              replyTarget?.role === "user"
-                ? (otherAuthor(replyTarget.author, userId)?.name ??
-                  channelMessageSender(replyTarget.blocks) ??
-                  t`You`)
-                : (botDisplayName(snap?.members, mentionBots, replyTarget?.botId) ??
-                  displayName ??
-                  t`Bot`)
-            }
+            replyAuthor={messageAuthorName(
+              replyTarget ?? {},
+              userId,
+              (replyBotId) => botDisplayName(snap?.members, mentionBots, replyBotId) ?? displayName,
+              { you: t`You`, bot: t`Bot` },
+            )}
             replyQuote={replyQuote}
             threadTarget={artifactTarget}
             onDismissReply={() => {
