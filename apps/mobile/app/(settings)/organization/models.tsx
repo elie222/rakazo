@@ -9,7 +9,7 @@ import {
   providerDisplayName,
 } from "@rakazo/contracts";
 import { popularModelProvidersFirst } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { organizationProviderChoices } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text } from "react-native";
@@ -90,15 +90,7 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
       setAdding(false);
     },
   });
-  const providers = organizationModelProviders(
-    popularModelProvidersFirst(
-      [...new Map((catalog ?? []).map((entry) => [entry.provider, entry])).values()].map(
-        (entry) => ({ id: entry.provider, name: providerDisplayName(localizeModelEntry(entry)) }),
-      ),
-      (entry) => entry.id,
-      (entry) => entry.name,
-    ),
-  );
+  const providers = organizationProviderChoices(catalog ?? []);
   const compatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
   const input = { ...draft, provider, baseUrl: compatible ? draft.baseUrl : undefined };
   const valid = Boolean(provider) && OrganizationModelConnectInputSchema.safeParse(input).success;
@@ -148,29 +140,33 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
       {!view && !query.error ? <ActivityIndicator color={native.secondaryLabel} /> : null}
       {view ? (
         <SettingsGroup accessibilityLabel={t`Models`}>
-          {view.connections.map((connection) => (
-            <MenuView
-              key={connection.id}
-              shouldOpenOnLongPress
-              colorScheme={appearance}
-              actions={[
-                {
-                  id: "remove",
-                  title: t`Remove`,
-                  image: "trash",
-                  attributes: { destructive: true, disabled: save.pending },
-                },
-              ]}
-              onPressAction={() => confirmRemove(connection)}
-            >
-              <SettingsRow
-                title={connection.label}
-                accessibilityActions={[{ name: "remove", label: t`Remove` }]}
-                onAccessibilityAction={() => confirmRemove(connection)}
-              />
-            </MenuView>
-          ))}
-          {adding ? null : (
+          {view.connections.map((connection) =>
+            view.canManage ? (
+              <MenuView
+                key={connection.id}
+                shouldOpenOnLongPress
+                colorScheme={appearance}
+                actions={[
+                  {
+                    id: "remove",
+                    title: t`Remove`,
+                    image: "trash",
+                    attributes: { destructive: true, disabled: save.pending },
+                  },
+                ]}
+                onPressAction={() => confirmRemove(connection)}
+              >
+                <SettingsRow
+                  title={connection.label}
+                  accessibilityActions={[{ name: "remove", label: t`Remove` }]}
+                  onAccessibilityAction={() => confirmRemove(connection)}
+                />
+              </MenuView>
+            ) : (
+              <SettingsRow key={connection.id} title={connection.label} />
+            ),
+          )}
+          {adding || !view.canManage ? null : (
             <SettingsRow
               key="add"
               title={t`Add model`}

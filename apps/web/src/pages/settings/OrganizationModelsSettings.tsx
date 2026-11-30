@@ -7,7 +7,7 @@ import {
   providerDisplayName,
 } from "@rakazo/contracts";
 import { popularModelProvidersFirst } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { organizationProviderChoices } from "@rakazo/i18n/model-provider";
 import {
   Button,
   DropdownMenu,
@@ -55,15 +55,7 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
       if (change.kind === "remove") setRemoving(null);
     },
   });
-  const providers = organizationModelProviders(
-    popularModelProvidersFirst(
-      [...new Map((catalog ?? []).map((entry) => [entry.provider, entry])).values()].map(
-        (entry) => ({ id: entry.provider, name: providerDisplayName(localizeModelEntry(entry)) }),
-      ),
-      (entry) => entry.id,
-      (entry) => entry.name,
-    ),
-  );
+  const providers = organizationProviderChoices(catalog ?? []);
   const connections = read.data?.connections ?? [];
   return (
     <div className="space-y-4" data-testid="organization-models">

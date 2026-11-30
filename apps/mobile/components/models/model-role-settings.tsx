@@ -191,8 +191,14 @@ export function ModelRoleSettings({
   const selectOrganization = useSave({
     target: { scope: "space", spaceId },
     save: async (pick: { id: string | null; next?: ModelRoleChoice }, sendSave) => {
+      // The new model is saved first, so a failed save leaves the organization model running.
+      if (pick.next) {
+        const next = pick.next;
+        await setPrimary(next);
+        const saved = controller.snapshot().settings?.primary;
+        if (!saved || !sameModelRoleChoice(saved, next)) return;
+      }
       await sendSave("models/organizationConnections/select", { id: pick.id });
-      if (pick.next) await setPrimary(pick.next);
     },
     stale: [organizationRead.queryKey, rpcQuery("me", undefined, spaceId).queryKey],
     onSaved: () => onChanged?.(),

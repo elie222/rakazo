@@ -244,8 +244,14 @@ export function ModelRoleSettings({
   const primaryOptions = [...organizationOptions, ...options];
   const selectOrganization = useSave({
     save: async (pick: { id: string | null; next?: ModelRoleChoice }, client) => {
+      // The new model is saved first, so a failed save leaves the organization model running.
+      if (pick.next) {
+        const next = pick.next;
+        await setPrimary(next);
+        const saved = controller.snapshot().settings?.primary;
+        if (!saved || !sameModelRoleChoice(saved, next)) return;
+      }
       await client.models.organizationConnections.select({ id: pick.id });
-      if (pick.next) await setPrimary(pick.next);
     },
     stale: [organizationQueries.available.key(), spaceQueries(userId, spaceId).me.key()],
     onSaved: () => onChanged?.(),
@@ -355,7 +361,8 @@ export function ModelRoleSettings({
   const remove = (index: number) => void commit(rows.filter((_, item) => item !== index));
   const connectFor = (slot: "primary" | number | "add") => (provider: ConnectableProvider) =>
     onConnect(provider, {
-      makeDefault: role === "main" && slot === "primary" && !primary,
+      // Behind an organization model, the new connection waits for a pick that replaces it.
+      makeDefault: role === "main" && slot === "primary" && !primary && !organizationId,
       onConnected: async (choice) => {
         await controller.load();
         onChanged?.();
@@ -365,7 +372,7 @@ export function ModelRoleSettings({
   const reopenFor = (slot: "primary" | number | "add") =>
     reopen?.slot === slot ? { query: reopen.query, key: reopen.key } : undefined;
 
-  const canAdd = (primary || deployment) && backups.length < MAX_MODEL_BACKUPS;
+  const canAdd = (primary || deployment || organizationId) && backups.length < MAX_MODEL_BACKUPS;
   // Order only means something once there is more than one row.
   const ordered = rows.length + (primary ? 0 : 1) > 1;
   const rowClass = `flex min-h-[52px] items-center gap-2.5 py-2 pe-2 ${ordered ? "ps-2" : "ps-3"}`;
