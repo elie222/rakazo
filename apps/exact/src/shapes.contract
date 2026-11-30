@@ -20,6 +20,8 @@ shape Session
   server: string
   name: string
   email: string
+  // Whether they turned on the model picker in chat.
+  modelPicker: bool
 
 // A write's outcome: `error` says why it was refused, "" when it was not.
 shape Reply
@@ -74,17 +76,18 @@ shape ModelGroup
   choices: Choice[]
 
 // A bot's model as its pickers show it. `name` is the model in effect, `shownKey` its key, and
-// `defaultKey` the Space default's, saved as none. `thinking` is the level in use, `thinkingTitle`
-// its name ("" for a model with none to set), `levels` the
-// levels the model offers (none: the model has no thinking to set). `inComposer` is whether the
-// person turned on the model picker in chat.
+// `defaultKey` the Space default's. `savedKey` is what the bot stores, "" while it follows the
+// default. `thinking` is the level in use, `thinkingTitle` its name ("" for a model with none to
+// set), `savedThinking` the level the bot stores ("" while it follows the model's default), and
+// `levels` the levels the model offers.
 shape BotModel
   name: string
   shownKey: string
   defaultKey: string
+  savedKey: string
   groups: ModelGroup[]
   thinking: string
   thinkingTitle: string
   defaultThinking: string
+  savedThinking: string
   levels: Choice[]
-  inComposer: bool

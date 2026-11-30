@@ -1212,3 +1212,43 @@ test "a bot's settings pick its model and thinking, and each saves at once" on w
   tap "model-acme::acme-deep-2"
   clock data
   expect tree missing "bot-model-error"
+
+test "a bot with no model in a Space with no default can be given one" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": null, "defaultModel": null}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect text "bot-model-name" == "Choose a model"
+  tap "bot-model"
+  expect tree has "model-acme::acme-deep"
+
+test "a bot pinned to the model that is now the default can go back to following it" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-swift", "thinkingLevel": null}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  expect text "bot-model-name" == "Swift"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json": {"message": "The bot changed elsewhere"}}
+  tap "bot-model"
+  tap "model-acme::acme-swift"
+  clock data
+  expect text "bot-model-error" == "The bot changed elsewhere"

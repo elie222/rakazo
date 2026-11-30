@@ -43,12 +43,13 @@ export const botModelSources: Pick<Sources, "botModel" | "saveBotModel" | "saveB
       name: state.selectedName ?? "Choose a model",
       shownKey: state.shownKey,
       defaultKey,
+      savedKey: state.selectedModelKey,
       groups,
       thinking,
       thinkingTitle: state.thinkingLevels.length ? THINKING_LABELS[thinking] : "",
       defaultThinking: state.defaultThinkingLevel,
+      savedThinking: bot.thinkingLevel ?? "",
       levels: state.thinkingLevels.map((level) => ({ key: level, title: THINKING_LABELS[level] })),
-      inComposer: me.chatPreferences?.composerModelPicker === true,
     };
   },
 

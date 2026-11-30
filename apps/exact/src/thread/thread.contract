@@ -15,7 +15,9 @@ component ThreadScreen
     id: string
     chat: Chat
     time: Time
-    // Moves when a bot may have changed, so its model reads again.
+    // Whether the person turned on the model picker in chat.
+    modelPicker: bool
+    // Moves when a bot's settings changed here, so its model reads again.
     revision: number
     openBot: action
   view
@@ -30,7 +32,7 @@ component ThreadScreen
         else
           box role="status" aria-label=chat.name
             ChatAvatar(chat=chat, size=30)
-      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, revision=revision, holdRead=false)
+      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
@@ -41,7 +43,9 @@ component ThreadPane
     // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
     time: Time
-    // Moves when a bot may have changed, so its model reads again.
+    // Whether the person turned on the model picker in chat.
+    modelPicker: bool
+    // Moves when a bot's settings changed here, so its model reads again.
     revision: number
     // Marked unread by hand while open: it stays unread until the chat is opened again.
     holdRead: bool
@@ -420,7 +424,7 @@ component ThreadPane
             textarea id="composer" disabled=pending(sent) value=draft input=edit rows=1 field-sizing="content" max-height=140
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
-            if kind == "bot"
+            if kind == "bot" and modelPicker
               ComposerModel(botId=id, revision=revision)
             column padding="6px 0"
               if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
@@ -449,15 +453,17 @@ component ComposerModel
   mutation modelSaved as shape Reply refreshes model
   derive busy = pending(modelSaved)
   derive saveError = match modelSaved { case some(r) => r.error, case none => "" }
+  // A pick that saves what the bot already stores is no change. The Space default's model and the
+  // model's default level save as none, so the bot follows the default.
   action pickModel(key: string)
-    if not busy and key != model.shownKey
+    if not busy and (key == model.defaultKey ? "" : key) != model.savedKey
       send modelSaved = saveBotModel(botId, key, model.defaultKey)
   action pickThinking(level: string)
-    if not busy and level != model.thinking
+    if not busy and (level == model.defaultThinking ? "" : level) != model.savedThinking
       send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
   view
     column padding="6px 0" min-width=0 flex-shrink=1
-      if model.inComposer and model.shownKey != ""
+      if model.groups.length > 0
         ModelMenu(model=model, menuId="composer-model-menu", thinking=true, enabled=(not busy),
           pickModel=pickModel, pickThinking=pickThinking, testId="composer-model")
           row align-items="center" gap=4 height=30 padding="0 8px" min-width=0 font="-exact-footnote"

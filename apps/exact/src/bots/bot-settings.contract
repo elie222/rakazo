@@ -9,7 +9,7 @@ component BotSettings
   props
     entry: Entry
     botId: string
-    // Moves when the bot may have changed, so its model reads again.
+    // Moves when the bot's settings changed here, so its model reads again.
     revision: number
     done: action
     // The bot changed, so the chat list reads again.
@@ -49,11 +49,13 @@ component BotSettings
   action save
     if canSave
       send saved = saveBot(botId, name.trim(), instructions, bot.instructions)
+  // A pick that saves what the bot already stores is no change. The Space default's model and the
+  // model's default level save as none, so the bot follows the default.
   action pickModel(key: string)
-    if not modelBusy and key != model.shownKey
+    if not modelBusy and (key == model.defaultKey ? "" : key) != model.savedKey
       send modelSaved = saveBotModel(botId, key, model.defaultKey)
   action pickThinking(level: string)
-    if not modelBusy and level != model.thinking
+    if not modelBusy and (level == model.defaultThinking ? "" : level) != model.savedThinking
       send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
   action afterModel
     if modelError == ""
@@ -99,7 +101,7 @@ component BotSettings
             textarea value=instructions input=editInstructions rows=9 aria-label="Instructions" padding="10px 14px"
               box-sizing="border-box" border="1px solid input" border-radius="radius.card" background-color="dialog"
               color="foreground" testId="bot-instructions"
-          if model.shownKey != ""
+          if model.groups.length > 0
             SettingsSection(title="")
               SettingsRow(label="Model", first=true)
                 ModelMenu(model=model, menuId="bot-model-menu", thinking=false, enabled=(not modelBusy),

@@ -247,7 +247,7 @@ component App
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
-                    revision=signals.seq + botsChanged, holdRead=(heldUnread == pickedChat.id))
+                    modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id))
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
@@ -264,7 +264,7 @@ component App
                         routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id))
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
-            revision=signals.seq + botsChanged, openBot=openBotSettings(e.params.id))
+            modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id))
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, back=goBack)
@@ -275,7 +275,7 @@ component App
           SettingsScreen(entry=e, pane=e.params.pane, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
         if e.name == "botSettings" and session.signedIn
-          BotSettings(entry=e, botId=e.params.id, revision=signals.seq + botsChanged, done=goBack, changed=botDidChange,
+          BotSettings(entry=e, botId=e.params.id, revision=botsChanged, done=goBack, changed=botDidChange,
             removed=botRemoved)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, time=time,
