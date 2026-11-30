@@ -229,7 +229,7 @@ describe("userComputerShell", () => {
       throw new Error("database unavailable");
     };
     expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
-      error: expect.stringContaining("could not be checked"),
+      error: expect.stringContaining("Could not reach"),
     });
     expect(requests).toEqual([]);
   });
@@ -243,7 +243,7 @@ describe("userComputerShell", () => {
       screenOnly: true,
     });
     expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
-      error: expect.stringContaining("only screen control"),
+      error: expect.stringContaining("screen control only"),
     });
     expect(requests).toEqual([]);
   });

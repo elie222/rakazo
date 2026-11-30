@@ -333,7 +333,7 @@ function userComputerInstruction(state: UserComputerState): string | undefined {
 export function userComputerTurnInstruction(connected: boolean): string {
   return connected
     ? "The user's computer is connected."
-    : 'The user\'s computer is not connected right now. If the task needs it, ask them to open the Rakazo desktop app and turn on "Let bots use this computer" in its settings.';
+    : "The user's computer is offline. If the task needs it, ask them to open the Rakazo desktop app.";
 }
 
 function toolUsageLine(parts: {

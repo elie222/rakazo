@@ -4585,7 +4585,7 @@ describe("user_computer_shell", () => {
     expect(online.prefix).toContain("user_computer_shell");
     // The connection travels with the turn instead.
     expect(online.input).toContain("The user's computer is connected.");
-    expect(offline.input).toContain("The user's computer is not connected right now.");
+    expect(offline.input).toContain("The user's computer is offline.");
   });
 
   it.each<[string, Parameters<typeof fixture>[0]]>([
@@ -4666,7 +4666,7 @@ describe("user_computer_shell", () => {
       const f = fixture({ ...ownRoutine, userDevices: devices(false, true).gateway });
       await f.run();
       expect(f.offeredTools()).toContain("user_computer_shell");
-      expect(f.modelInput()).toContain("The user's computer is not connected right now.");
+      expect(f.modelInput()).toContain("The user's computer is offline.");
     });
 
     it.each<[string, Parameters<typeof fixture>[0]]>([

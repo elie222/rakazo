@@ -198,12 +198,12 @@ export async function userComputerCallRefusal(
     : undefined;
 }
 
-const LOOKUP_FAILED = "The user's computer could not be checked just now. Try again shortly.";
+const LOOKUP_FAILED = "Could not reach the user's computer just now. Try again shortly.";
 
 const TARGET_UNAVAILABLE =
   "The selected computer is disconnected or not allowed for this user. Use user_computer_list to see available computers.";
 const SCREEN_ONLY =
-  "That computer offers only screen control, so it cannot run commands. Use the screen tools there, or ask the user to connect a computer that can.";
+  "That computer allows screen control only. Use the screen tools, or pass another computerId from user_computer_list.";
 const NO_SCREEN_CONTROL =
   "That computer has no screen control. Use user_computer_list and pass the computerId of a Mac or Windows computer.";
 
