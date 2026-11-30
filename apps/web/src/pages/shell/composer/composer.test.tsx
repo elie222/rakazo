@@ -2911,8 +2911,12 @@ describe("composer growth motion", () => {
   it("eases the bar's corner radius with the same length, and not at all under reduced motion", () => {
     stubGrowth(false);
     renderComposer(async () => true);
-    const className = container!.querySelector('[data-testid="composer-bar"]')?.className ?? "";
-    expect(className).toContain(`border-radius_${COMPOSER_GROW_TIMING.duration}ms_`);
+    const bar = container!.querySelector<HTMLElement>('[data-testid="composer-bar"]');
+    const className = bar?.className ?? "";
+    expect(className).toContain("border-radius_var(--composer-grow)");
+    expect(bar?.style.getPropertyValue("--composer-grow")).toBe(
+      `${COMPOSER_GROW_TIMING.duration}ms ${COMPOSER_GROW_TIMING.easing}`,
+    );
     expect(className).toContain("data-[expanded=true]:rounded-[18px]");
     expect(className).toContain(
       "motion-reduce:[transition:border-color_150ms,background-color_150ms]",

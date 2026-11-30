@@ -16,7 +16,7 @@ import {
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { Box, Plus } from "lucide-react";
-import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
+import type { ClipboardEvent, ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
 import {
   memo,
   useEffect,
@@ -64,7 +64,7 @@ import {
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
 import { useComposerFileDrop } from "./use-composer-file-drop";
-import { useComposerLayout } from "./use-composer-layout";
+import { COMPOSER_GROW_TIMING, useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
@@ -729,6 +729,11 @@ const ComposerBody = memo(function Composer({
         ref={composerBarRef}
         data-testid="composer-bar"
         data-expanded={expanded}
+        style={
+          {
+            "--composer-grow": `${COMPOSER_GROW_TIMING.duration}ms ${COMPOSER_GROW_TIMING.easing}`,
+          } as CSSProperties
+        }
         onMouseDown={(event) => {
           if (event.button !== 0 || disabled || talk.recording) return;
           // Only the layout surfaces redirect focus. The textarea handles caret placement.
@@ -742,7 +747,7 @@ const ComposerBody = memo(function Composer({
           event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 [transition:border-color_150ms,background-color_150ms,border-radius_220ms_cubic-bezier(0.22,0.61,0.36,1)] motion-reduce:[transition:border-color_150ms,background-color_150ms] data-[expanded=true]:rounded-[18px] focus-within:border-input [&_button:disabled]:pointer-events-auto ${
+        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 [transition:border-color_150ms,background-color_150ms,border-radius_var(--composer-grow)] motion-reduce:[transition:border-color_150ms,background-color_150ms] data-[expanded=true]:rounded-[18px] focus-within:border-input [&_button:disabled]:pointer-events-auto ${
           docked ? "bg-card" : "bg-background dark:bg-card"
         } ${
           expanded
