@@ -7,6 +7,7 @@ import {
 import type * as Db from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type * as RunEffects from "../lifecycle/run-effects.js";
 import {
   claimEffect,
   completeEffect,
@@ -42,7 +43,7 @@ const realRunEffects = vi.hoisted(() => ({
   recordEffect: undefined as typeof recordEffect | undefined,
 }));
 vi.mock("../lifecycle/run-effects.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lifecycle/run-effects.js")>();
+  const actual = await importOriginal<typeof RunEffects>();
   realRunEffects.findRecordedEffect = actual.findRecordedEffect;
   realRunEffects.recordEffect = actual.recordEffect;
   return {
