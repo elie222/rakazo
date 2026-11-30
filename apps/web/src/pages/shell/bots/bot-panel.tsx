@@ -691,14 +691,14 @@ export function BotSettings({
                 }
               />
               <SwitchRow
-                id={`${ids}-allow-backup-models`}
-                label={<Trans>Allow backup models</Trans>}
-                checked={allowBackupModels}
+                id={`${ids}-prevent-backup-model-fallback`}
+                label={<Trans>Prevent backup model fallback</Trans>}
+                checked={!allowBackupModels}
                 disabled={saving}
                 onChange={(checked) =>
                   startTransition(async () => {
-                    showBackupChoice(checked);
-                    await enqueueSave({ allowBackupModels: checked });
+                    showBackupChoice(!checked);
+                    await enqueueSave({ allowBackupModels: !checked });
                   })
                 }
               />

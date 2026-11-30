@@ -587,10 +587,10 @@ function BotSettings() {
                 />
               ) : null}
               <SettingsSwitch
-                label={t`Allow backup models`}
-                value={backups.value}
+                label={t`Prevent backup model fallback`}
+                value={!backups.value}
                 disabled={!bot || saving.pending}
-                onChange={backups.set}
+                onChange={(preventFallback) => backups.set(!preventFallback)}
               />
             </SettingsGroup>
             <SettingsGroup>

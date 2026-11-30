@@ -318,7 +318,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Allow backup models", "Notifications", "Own computer"]);
+  ).toEqual(["Model", "Prevent backup model fallback", "Notifications", "Own computer"]);
 });
 
 describe("BotSettings model choices", () => {
@@ -525,12 +525,16 @@ it("shows the chosen backup setting while saving and restores it on failure", as
   await openSettings();
   const saving = deferred<undefined>();
   onSave.mockReturnValueOnce(saving.promise);
-  const toggle = container.querySelector<HTMLButtonElement>('button[id$="-allow-backup-models"]')!;
-  await act(async () => toggle.click());
+  const toggle = container.querySelector<HTMLButtonElement>(
+    'button[id$="-prevent-backup-model-fallback"]',
+  )!;
   expect(toggle.getAttribute("aria-checked")).toBe("false");
+  await act(async () => toggle.click());
+  expect(onSave.mock.lastCall?.[0]).toEqual({ allowBackupModels: false });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(toggle.disabled).toBe(true);
   await act(async () => saving.reject(new Error("offline")));
-  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
   expect(toggle.disabled).toBe(false);
 });
 
