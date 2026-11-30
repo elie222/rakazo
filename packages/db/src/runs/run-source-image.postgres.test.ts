@@ -144,6 +144,29 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
     await expect(read(run)).resolves.toBeNull();
   });
 
+  it("uses the same lease expiry in a database session outside UTC", async () => {
+    const { run } = await fixture();
+    const connection = new URL(databaseUrl!);
+    connection.searchParams.set("options", "-c TimeZone=Pacific/Honolulu");
+    const regional = createDb(connection.href);
+    try {
+      const load = () => runAsTenant(owner, () => readRunSourceImage(regional.prisma, run));
+      const [timezone] = await regional.pool
+        .query<{ zone: string }>("SELECT current_setting('TimeZone') AS zone")
+        .then((result) => result.rows);
+      expect(timezone?.zone).toBe("Pacific/Honolulu");
+      await expect(load()).resolves.not.toBeNull();
+      await system.run.update({
+        where: { id: run.id },
+        data: { leaseExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      await expect(load()).resolves.toBeNull();
+    } finally {
+      await regional.prisma.$disconnect();
+      await regional.pool.end();
+    }
+  });
+
   it("only returns a source to the pinned model", async () => {
     const { run } = await fixture();
     await expect(

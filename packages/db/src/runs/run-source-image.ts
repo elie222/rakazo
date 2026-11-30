@@ -37,6 +37,7 @@ export async function readRunSourceImage(prisma: PrismaClient, run: ImageSourceR
       FOR UPDATE
     `;
     if (!thread.length) return null;
+    // Run lease timestamps are UTC without a zone. Do not let the session infer one.
     const [locked] = await tx.$queryRaw<Array<{ sourceMessageId: string }>>`
       SELECT r."sourceMessageId"
       FROM runs r
@@ -49,7 +50,7 @@ export async function readRunSourceImage(prisma: PrismaClient, run: ImageSourceR
         AND r."modelPinned" AND r."modelProvider" = ${run.model.provider}
         AND r."modelId" = ${run.model.id}
         AND r."leaseOwner" = ${run.lease.owner} AND r."leaseFence" = ${run.lease.fence}
-        AND r."sourceMessageId" IS NOT NULL AND r."leaseExpiresAt" > clock_timestamp()
+        AND r."sourceMessageId" IS NOT NULL AND r."leaseExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
       FOR UPDATE OF r
     `;
     if (!locked) return null;
@@ -99,7 +100,7 @@ export async function readRunSourceImage(prisma: PrismaClient, run: ImageSourceR
     });
     if (!artifact) return null;
     const [lease] = await tx.$queryRaw<Array<{ active: boolean }>>`
-      SELECT "leaseExpiresAt" > clock_timestamp() AS active FROM runs WHERE id = ${run.id}
+      SELECT "leaseExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC') AS active FROM runs WHERE id = ${run.id}
     `;
     return lease?.active ? { source: { id: source.id, blocks: parsed.data }, artifact } : null;
   });
