@@ -30,7 +30,7 @@ msgstr "{0, plural, other {#個のファイル}}"
 #. placeholder {0}: filters.count
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "{0, plural, one {# filter} other {# filters}}"
-msgstr ""
+msgstr "{0, plural, other {#個のフィルター}}"
 
 #. placeholder {0}: referral.rewards
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -72,7 +72,7 @@ msgstr "{0, plural, other {#個のツール}}"
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Import # bot} other {Import # bots}}"
-msgstr ""
+msgstr "{0, plural, other {#件のボットをインポート}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -191,7 +191,7 @@ msgstr "{0}、オンにするまで一時停止中"
 #. placeholder {1}: filters.single.value
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "{0}: {1}"
-msgstr ""
+msgstr "{0}: {1}"
 
 #. placeholder {0}: dayLabel(point.date)
 #. placeholder {1}: number(point.totalTokens)
@@ -440,7 +440,7 @@ msgstr "{inviterName}さんから招待が届きました"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "{label} (optional)"
-msgstr ""
+msgstr "{label}（任意）"
 
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
@@ -460,7 +460,7 @@ msgstr "残り{left}（{limit}中）"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "{moreSteps, plural, one {and # more} other {and # more}}"
-msgstr ""
+msgstr "{moreSteps, plural, other {他#件}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}"
@@ -1308,7 +1308,7 @@ msgstr "サーバーURLを追加"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Add server…"
-msgstr ""
+msgstr "サーバーを追加…"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -1488,7 +1488,7 @@ msgstr "許可"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Allow {client} to list your bots, send them messages, and read your tasks?"
-msgstr ""
+msgstr "{client}に、ボットの一覧表示、ボットへのメッセージ送信、タスクの読み取りを許可しますか？"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "Allow {name} on mobile"
@@ -1496,7 +1496,7 @@ msgstr "モバイルで{name}を許可"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Allow access"
-msgstr ""
+msgstr "アクセスを許可"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -1636,7 +1636,7 @@ msgstr "連携ツール"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "An MCP event"
-msgstr ""
+msgstr "MCPイベント"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -1693,7 +1693,7 @@ msgstr "Anthropic Messages"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Any"
-msgstr ""
+msgstr "すべて"
 
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
@@ -1924,7 +1924,7 @@ msgstr "スリープ中"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Assign an MCP server to this bot first"
-msgstr ""
+msgstr "先にこのボットにMCPサーバーを割り当ててください"
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -2658,7 +2658,7 @@ msgstr "{name}からのチャット"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
-msgstr ""
+msgstr "チャット履歴"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -2720,7 +2720,7 @@ msgstr "状況を確認してください。"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Check the MCP event arguments"
-msgstr ""
+msgstr "MCPイベントの引数を確認してください"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
@@ -2729,7 +2729,7 @@ msgstr "ご自身で確認してください"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Check with me before"
-msgstr ""
+msgstr "事前に確認が必要なこと"
 
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
@@ -2804,19 +2804,19 @@ msgstr "セクションを選択"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose a value"
-msgstr ""
+msgstr "値を選択"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
-msgstr ""
+msgstr "イベントを選択"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an MCP server"
-msgstr ""
+msgstr "MCPサーバーを選択"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Choose at most {max} exports at a time."
-msgstr ""
+msgstr "一度に選択できるエクスポートは最大{max}件です。"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose backup"
@@ -2824,7 +2824,7 @@ msgstr "バックアップを選択"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
-msgstr ""
+msgstr "ボットのエクスポートを選択"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -3292,7 +3292,7 @@ msgstr "文字起こしに対応した音声プロバイダーを接続するか
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Connect an MCP client"
-msgstr ""
+msgstr "MCPクライアントを接続"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -3715,7 +3715,7 @@ msgstr "このページを閲覧できる人を変更できませんでした。
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Could not check admin access"
-msgstr ""
+msgstr "管理者権限を確認できませんでした"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
@@ -3786,7 +3786,7 @@ msgstr "コンピューターの画面に接続できませんでした"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Could not connect. Start again from your MCP client."
-msgstr ""
+msgstr "接続できませんでした。MCPクライアントからやり直してください。"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/computer.tsx
@@ -4145,7 +4145,7 @@ msgstr "連携を読み込めませんでした"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP events"
-msgstr ""
+msgstr "MCPイベントを読み込めませんでした"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
@@ -4739,7 +4739,7 @@ msgstr "ログインを開始できませんでした"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not start signing in"
-msgstr ""
+msgstr "ログインを開始できませんでした"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not start teaching"
@@ -4771,7 +4771,7 @@ msgstr "コンピューターを切り替えられませんでした"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Could not switch servers"
-msgstr ""
+msgstr "サーバーを切り替えられませんでした"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/index.tsx
@@ -5596,7 +5596,7 @@ msgstr "切断"
 #. placeholder {0}: selected.label
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
-msgstr ""
+msgstr "{0}を切断しますか？"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Disconnect {disconnectName}?"
@@ -5604,7 +5604,7 @@ msgstr "{disconnectName}を切断しますか？"
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {name}"
-msgstr ""
+msgstr "{name}を切断"
 
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
@@ -5978,19 +5978,19 @@ msgstr "Escape"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
-msgstr ""
+msgstr "イベント"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Event arguments must be a JSON object"
-msgstr ""
+msgstr "イベントの引数はJSONオブジェクトである必要があります"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Event arguments must be JSON"
-msgstr ""
+msgstr "イベントの引数はJSONである必要があります"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
-msgstr ""
+msgstr "イベントフィルター（JSON）"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -6644,7 +6644,7 @@ msgstr "文字起こしを非表示: {title}、{duration}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Hide trigger settings"
-msgstr ""
+msgstr "トリガー設定を隠す"
 
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Hide webhook key"
@@ -6707,7 +6707,7 @@ msgstr "他のボットからの見え方"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "How to know it worked"
-msgstr ""
+msgstr "成功の確認方法"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -6748,7 +6748,7 @@ msgstr "アイコンセット"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "If something goes wrong"
-msgstr ""
+msgstr "問題が起きた場合"
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
@@ -7066,7 +7066,7 @@ msgstr "会話、ファイル、ルーティンは完全に削除されます。
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
-msgstr ""
+msgstr "指示がボットに設定できる長さを超えています。"
 
 #: apps/mobile/app/pages.tsx
 msgid "Its link stops working. This cannot be undone."
@@ -7372,11 +7372,11 @@ msgstr "連携を読み込み中…"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Loading MCP events…"
-msgstr ""
+msgstr "MCPイベントを読み込み中…"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Loading MCP servers…"
-msgstr ""
+msgstr "MCPサーバーを読み込み中…"
 
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -7642,11 +7642,11 @@ msgstr "最大出力トークン数はコンテキスト上限より小さくし
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "MCP client"
-msgstr ""
+msgstr "MCPクライアント"
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "MCP clients"
-msgstr ""
+msgstr "MCPクライアント"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "MCP endpoint"
@@ -7654,7 +7654,7 @@ msgstr "MCPエンドポイント"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "MCP events"
-msgstr ""
+msgstr "MCPイベント"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8382,7 +8382,7 @@ msgstr "来週"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "No"
-msgstr ""
+msgstr "いいえ"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -9406,11 +9406,11 @@ msgstr "確認するツールを選択"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Pick an MCP event"
-msgstr ""
+msgstr "MCPイベントを選択してください"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Pick an MCP server"
-msgstr ""
+msgstr "MCPサーバーを選択してください"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
@@ -10324,7 +10324,7 @@ msgstr "リクエスト"
 #. placeholder {0}: requiredInJson.join(", ")
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Required fields: {0}"
-msgstr ""
+msgstr "必須フィールド: {0}"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Research & writing"
@@ -10789,7 +10789,7 @@ msgstr "セッションを保存"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Save skill"
-msgstr ""
+msgstr "スキルを保存"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -11191,7 +11191,7 @@ msgstr "サーバーURL"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}"
-msgstr ""
+msgstr "サーバー: {title}"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -11486,12 +11486,12 @@ msgstr "{host}でログインし、表示されたコードをここに貼り付
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Sign in to {0}"
-msgstr ""
+msgstr "{0}にログイン"
 
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Sign in to {0} again"
-msgstr ""
+msgstr "{0}に再ログイン"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -11763,7 +11763,7 @@ msgstr "要対応の通知音"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
-msgstr ""
+msgstr "ソース"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
@@ -11888,7 +11888,7 @@ msgstr "録画を開始"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Start the connection from your MCP client."
-msgstr ""
+msgstr "MCPクライアントから接続を開始してください。"
 
 #: apps/mobile/app/paywall.tsx
 msgid "Start using Rakazo"
@@ -12089,7 +12089,7 @@ msgstr "モデルを切り替え"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Switch servers"
-msgstr ""
+msgstr "サーバーを切り替え"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -12223,7 +12223,7 @@ msgstr "URLではないようです"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
-msgstr ""
+msgstr "これはRakazoのボットのエクスポートではありません。"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12332,11 +12332,11 @@ msgstr "返信が途中で切れているようです。ボットに続きを頼
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "The saved MCP event is unavailable"
-msgstr ""
+msgstr "保存されたMCPイベントは利用できません"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "The saved MCP server is unavailable"
-msgstr ""
+msgstr "保存されたMCPサーバーは利用できません"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/lib/computers/computer-screen.ts
@@ -12381,7 +12381,7 @@ msgstr "共有リンクは使えなくなります"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr ""
+msgstr "ログイントークンの有効期限が切れたか、取り消されました。そのモデルプロバイダーを再接続してください。"
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -12467,7 +12467,7 @@ msgstr "このボットはこの項目を使用できません。保管庫で変
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
-msgstr ""
+msgstr "このボットには名前がありません。確認して名前を付けてください。"
 
 #: apps/web/src/pages/shell/computers/computer-view.tsx
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
@@ -12703,7 +12703,7 @@ msgstr "このリセットリンクは無効か期限切れです"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "This routine checks a connected service for new events and runs when it finds a match."
-msgstr ""
+msgstr "このルーティンは接続済みのサービスで新しいイベントを確認し、一致するものが見つかると実行されます。"
 
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
@@ -12720,7 +12720,7 @@ msgstr "このサーバーはブラウザでの認可を要求しませんでし
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "This server has no events Rakazo can watch"
-msgstr ""
+msgstr "このサーバーにはRakazoが監視できるイベントがありません"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."
@@ -12861,7 +12861,7 @@ msgstr "試行回数が多すぎます。数分後にもう一度お試しくだ
 
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
-msgstr ""
+msgstr "一度にインポートできる数を超えています。いくつかのチェックを外し、残りは後でインポートしてください。"
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
@@ -13054,7 +13054,7 @@ msgstr "もう一度お試しください。"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Try it"
-msgstr ""
+msgstr "試す"
 
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
@@ -13380,7 +13380,7 @@ msgstr "このボットで使用"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Use it when: {when}"
-msgstr ""
+msgstr "使う場面: {when}"
 
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Use latest"
@@ -13551,7 +13551,7 @@ msgstr "バージョン"
 #. placeholder {0}: server.name
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Via {0}"
-msgstr ""
+msgstr "{0}経由"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -13719,7 +13719,7 @@ msgstr "まず何から取りかかりましょうか？"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What it needs"
-msgstr ""
+msgstr "必要なもの"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "What it remembers"
@@ -13748,7 +13748,7 @@ msgstr "監視する対象"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What you get back"
-msgstr ""
+msgstr "得られる結果"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "What your bots remember between chats."
@@ -13794,7 +13794,7 @@ msgstr "使用するタイミング"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "When to use it"
-msgstr ""
+msgstr "使う場面"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Where it runs"
@@ -13888,7 +13888,7 @@ msgstr "ワークスペース"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Workspace files"
-msgstr ""
+msgstr "ワークスペースのファイル"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
@@ -13914,7 +13914,7 @@ msgstr "年払い −{percent}%"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Yes"
-msgstr ""
+msgstr "はい"
 
 #: apps/mobile/components/thread/time-separator.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx

@@ -31,7 +31,7 @@ msgstr "{0, plural, other {# 個檔案}}"
 #. placeholder {0}: filters.count
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "{0, plural, one {# filter} other {# filters}}"
-msgstr ""
+msgstr "{0, plural, other {# 個篩選器}}"
 
 #. placeholder {0}: referral.rewards
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -73,7 +73,7 @@ msgstr "{0, plural, other {# 個工具}}"
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Import # bot} other {Import # bots}}"
-msgstr ""
+msgstr "{0, plural, other {匯入 # 個機器人}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -192,7 +192,7 @@ msgstr "{0}，開啟前保持暫停"
 #. placeholder {1}: filters.single.value
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "{0}: {1}"
-msgstr ""
+msgstr "{0}：{1}"
 
 #. placeholder {0}: dayLabel(point.date)
 #. placeholder {1}: number(point.totalTokens)
@@ -441,7 +441,7 @@ msgstr "{inviterName} 邀請了你"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "{label} (optional)"
-msgstr ""
+msgstr "{label}（選填）"
 
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
@@ -461,7 +461,7 @@ msgstr "剩餘 {left}（共 {limit}）"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "{moreSteps, plural, one {and # more} other {and # more}}"
-msgstr ""
+msgstr "{moreSteps, plural, other {還有 # 個步驟}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}"
@@ -1309,7 +1309,7 @@ msgstr "新增伺服器網址"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Add server…"
-msgstr ""
+msgstr "新增伺服器…"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -1489,7 +1489,7 @@ msgstr "允許"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Allow {client} to list your bots, send them messages, and read your tasks?"
-msgstr ""
+msgstr "要允許 {client} 列出你的機器人、傳送訊息給它們，並讀取你的任務嗎？"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "Allow {name} on mobile"
@@ -1497,7 +1497,7 @@ msgstr "在手機上允許 {name}"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Allow access"
-msgstr ""
+msgstr "允許存取"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -1637,7 +1637,7 @@ msgstr "整合工具"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "An MCP event"
-msgstr ""
+msgstr "MCP 事件"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -1694,7 +1694,7 @@ msgstr "Anthropic Messages"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Any"
-msgstr ""
+msgstr "任何"
 
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
@@ -1925,7 +1925,7 @@ msgstr "休眠中"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Assign an MCP server to this bot first"
-msgstr ""
+msgstr "請先為此機器人指派 MCP 伺服器"
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -2659,7 +2659,7 @@ msgstr "來自 {name} 的聊天"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
-msgstr ""
+msgstr "聊天紀錄"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -2721,7 +2721,7 @@ msgstr "報到。"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Check the MCP event arguments"
-msgstr ""
+msgstr "請檢查 MCP 事件參數"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
@@ -2730,7 +2730,7 @@ msgstr "請自行檢查"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Check with me before"
-msgstr ""
+msgstr "執行前先問我"
 
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
@@ -2805,19 +2805,19 @@ msgstr "選擇一個段落"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose a value"
-msgstr ""
+msgstr "選擇值"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
-msgstr ""
+msgstr "選擇事件"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an MCP server"
-msgstr ""
+msgstr "選擇 MCP 伺服器"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Choose at most {max} exports at a time."
-msgstr ""
+msgstr "一次最多選擇 {max} 個匯出檔。"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose backup"
@@ -2825,7 +2825,7 @@ msgstr "選擇備份"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
-msgstr ""
+msgstr "選擇機器人匯出檔"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -3293,7 +3293,7 @@ msgstr "請連接支援轉錄的語音供應商，或在語音設定中關閉自
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Connect an MCP client"
-msgstr ""
+msgstr "連線 MCP 用戶端"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -3716,7 +3716,7 @@ msgstr "無法變更誰可以檢視此頁面。請再試一次。"
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Could not check admin access"
-msgstr ""
+msgstr "無法檢查管理員權限"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
@@ -3787,7 +3787,7 @@ msgstr "無法連線至電腦螢幕"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Could not connect. Start again from your MCP client."
-msgstr ""
+msgstr "無法連線。請從你的 MCP 用戶端重新開始。"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/computer.tsx
@@ -4146,7 +4146,7 @@ msgstr "無法載入整合"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP events"
-msgstr ""
+msgstr "無法載入 MCP 事件"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
@@ -4740,7 +4740,7 @@ msgstr "無法開始登入"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not start signing in"
-msgstr ""
+msgstr "無法開始登入"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not start teaching"
@@ -4772,7 +4772,7 @@ msgstr "無法切換電腦"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Could not switch servers"
-msgstr ""
+msgstr "無法切換伺服器"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/index.tsx
@@ -5597,7 +5597,7 @@ msgstr "中斷"
 #. placeholder {0}: selected.label
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
-msgstr ""
+msgstr "要中斷 {0} 嗎？"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Disconnect {disconnectName}?"
@@ -5605,7 +5605,7 @@ msgstr "要中斷 {disconnectName} 的連線嗎？"
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {name}"
-msgstr ""
+msgstr "中斷 {name}"
 
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
@@ -5979,19 +5979,19 @@ msgstr "Esc"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
-msgstr ""
+msgstr "事件"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Event arguments must be a JSON object"
-msgstr ""
+msgstr "事件參數必須是 JSON 物件"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Event arguments must be JSON"
-msgstr ""
+msgstr "事件參數必須是 JSON"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
-msgstr ""
+msgstr "事件篩選器（JSON）"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -6645,7 +6645,7 @@ msgstr "隱藏文字紀錄：{title}，{duration}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Hide trigger settings"
-msgstr ""
+msgstr "隱藏觸發器設定"
 
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Hide webhook key"
@@ -6708,7 +6708,7 @@ msgstr "其他機器人如何瞭解它"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "How to know it worked"
-msgstr ""
+msgstr "如何確認成功"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -6749,7 +6749,7 @@ msgstr "圖示集"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "If something goes wrong"
-msgstr ""
+msgstr "如果出了問題"
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
@@ -7067,7 +7067,7 @@ msgstr "它的對話、檔案和例行任務將被永久刪除。記憶要如何
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
-msgstr ""
+msgstr "它的指令超過機器人允許的長度。"
 
 #: apps/mobile/app/pages.tsx
 msgid "Its link stops working. This cannot be undone."
@@ -7373,11 +7373,11 @@ msgstr "正在載入整合…"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Loading MCP events…"
-msgstr ""
+msgstr "正在載入 MCP 事件…"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Loading MCP servers…"
-msgstr ""
+msgstr "正在載入 MCP 伺服器…"
 
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -7643,11 +7643,11 @@ msgstr "最大輸出 token 數必須小於上下文長度限制。"
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "MCP client"
-msgstr ""
+msgstr "MCP 用戶端"
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "MCP clients"
-msgstr ""
+msgstr "MCP 用戶端"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "MCP endpoint"
@@ -7655,7 +7655,7 @@ msgstr "MCP 端點"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "MCP events"
-msgstr ""
+msgstr "MCP 事件"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8383,7 +8383,7 @@ msgstr "下週"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "No"
-msgstr ""
+msgstr "否"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -9407,11 +9407,11 @@ msgstr "選擇要檢查的工具"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Pick an MCP event"
-msgstr ""
+msgstr "請選擇 MCP 事件"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Pick an MCP server"
-msgstr ""
+msgstr "請選擇 MCP 伺服器"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
@@ -10325,7 +10325,7 @@ msgstr "請求"
 #. placeholder {0}: requiredInJson.join(", ")
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Required fields: {0}"
-msgstr ""
+msgstr "必填欄位：{0}"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Research & writing"
@@ -10790,7 +10790,7 @@ msgstr "儲存工作階段"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Save skill"
-msgstr ""
+msgstr "儲存技能"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -11192,7 +11192,7 @@ msgstr "伺服器 URL"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}"
-msgstr ""
+msgstr "伺服器：{title}"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -11487,12 +11487,12 @@ msgstr "在 {host} 登入，然後將頁面顯示的驗證碼貼到這裡。"
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Sign in to {0}"
-msgstr ""
+msgstr "登入 {0}"
 
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Sign in to {0} again"
-msgstr ""
+msgstr "重新登入 {0}"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -11764,7 +11764,7 @@ msgstr "需要處理的提醒提示音"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
-msgstr ""
+msgstr "來源"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
@@ -11889,7 +11889,7 @@ msgstr "開始錄製"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Start the connection from your MCP client."
-msgstr ""
+msgstr "請從你的 MCP 用戶端發起連線。"
 
 #: apps/mobile/app/paywall.tsx
 msgid "Start using Rakazo"
@@ -12090,7 +12090,7 @@ msgstr "切換模型"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Switch servers"
-msgstr ""
+msgstr "切換伺服器"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -12224,7 +12224,7 @@ msgstr "這看起來不像 URL"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
-msgstr ""
+msgstr "這不是 Rakazo 的機器人匯出檔。"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12333,11 +12333,11 @@ msgstr "回覆似乎被截斷了。請讓該 Bot 傳送其餘部分，然後把�
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "The saved MCP event is unavailable"
-msgstr ""
+msgstr "已儲存的 MCP 事件無法使用"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "The saved MCP server is unavailable"
-msgstr ""
+msgstr "已儲存的 MCP 伺服器無法使用"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/lib/computers/computer-screen.ts
@@ -12382,7 +12382,7 @@ msgstr "共用連結將失效"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr ""
+msgstr "登入權杖已過期或遭到撤銷。請重新連線該模型供應商。"
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -12468,7 +12468,7 @@ msgstr "此機器人無法使用此項目。請在保管庫中變更，或忽略
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
-msgstr ""
+msgstr "此機器人沒有名稱。請檢查並為它命名。"
 
 #: apps/web/src/pages/shell/computers/computer-view.tsx
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
@@ -12704,7 +12704,7 @@ msgstr "此重設連結無效或已過期"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "This routine checks a connected service for new events and runs when it finds a match."
-msgstr ""
+msgstr "此例行任務會檢查已連線的服務是否有新事件，並在找到相符項目時執行。"
 
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
@@ -12721,7 +12721,7 @@ msgstr "此伺服器未請求瀏覽器授權。"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "This server has no events Rakazo can watch"
-msgstr ""
+msgstr "此伺服器沒有 Rakazo 可監看的事件"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."
@@ -12862,7 +12862,7 @@ msgstr "嘗試次數過多。請過幾分鐘再試。"
 
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
-msgstr ""
+msgstr "單次匯入的數量過多。請取消勾選部分項目，之後再匯入其餘項目。"
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
@@ -13055,7 +13055,7 @@ msgstr "請重試。"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Try it"
-msgstr ""
+msgstr "試試看"
 
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
@@ -13381,7 +13381,7 @@ msgstr "在此機器人中使用"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Use it when: {when}"
-msgstr ""
+msgstr "適用情況：{when}"
 
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Use latest"
@@ -13552,7 +13552,7 @@ msgstr "版本"
 #. placeholder {0}: server.name
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Via {0}"
-msgstr ""
+msgstr "透過 {0}"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -13720,7 +13720,7 @@ msgstr "你想讓我先做什麼？"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What it needs"
-msgstr ""
+msgstr "所需內容"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "What it remembers"
@@ -13749,7 +13749,7 @@ msgstr "監視內容"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What you get back"
-msgstr ""
+msgstr "回傳結果"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "What your bots remember between chats."
@@ -13795,7 +13795,7 @@ msgstr "何時使用"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "When to use it"
-msgstr ""
+msgstr "何時使用"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Where it runs"
@@ -13889,7 +13889,7 @@ msgstr "工作空間"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Workspace files"
-msgstr ""
+msgstr "工作空間檔案"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
@@ -13915,7 +13915,7 @@ msgstr "按年 −{percent}%"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Yes"
-msgstr ""
+msgstr "是"
 
 #: apps/mobile/components/thread/time-separator.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx

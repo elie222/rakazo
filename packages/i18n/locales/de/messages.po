@@ -30,7 +30,7 @@ msgstr "{0, plural, one {# Datei} other {# Dateien}}"
 #. placeholder {0}: filters.count
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "{0, plural, one {# filter} other {# filters}}"
-msgstr ""
+msgstr "{0, plural, one {# Filter} other {# Filter}}"
 
 #. placeholder {0}: referral.rewards
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -72,7 +72,7 @@ msgstr "{0, plural, one {# Tool} other {# Tools}}"
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Import # bot} other {Import # bots}}"
-msgstr ""
+msgstr "{0, plural, one {# Bot importieren} other {# Bots importieren}}"
 
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
@@ -191,7 +191,7 @@ msgstr "{0}, pausiert, bis du sie einschaltest"
 #. placeholder {1}: filters.single.value
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "{0}: {1}"
-msgstr ""
+msgstr "{0}: {1}"
 
 #. placeholder {0}: dayLabel(point.date)
 #. placeholder {1}: number(point.totalTokens)
@@ -440,7 +440,7 @@ msgstr "{inviterName} hat dich eingeladen"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "{label} (optional)"
-msgstr ""
+msgstr "{label} (optional)"
 
 #: apps/mobile/components/inbox/unread-jump-overlay.tsx
 msgid "{label}, above"
@@ -460,7 +460,7 @@ msgstr "Noch {left} von {limit}"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "{moreSteps, plural, one {and # more} other {and # more}}"
-msgstr ""
+msgstr "{moreSteps, plural, one {und # weiterer} other {und # weitere}}"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}"
@@ -1308,7 +1308,7 @@ msgstr "Server-URL hinzufügen"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Add server…"
-msgstr ""
+msgstr "Server hinzufügen…"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -1488,7 +1488,7 @@ msgstr "Erlauben"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Allow {client} to list your bots, send them messages, and read your tasks?"
-msgstr ""
+msgstr "{client} erlauben, deine Bots aufzulisten, ihnen Nachrichten zu senden und deine Aufgaben zu lesen?"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "Allow {name} on mobile"
@@ -1496,7 +1496,7 @@ msgstr "{name} auf dem Handy erlauben"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Allow access"
-msgstr ""
+msgstr "Zugriff erlauben"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -1636,7 +1636,7 @@ msgstr "Ein Integrationstool"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "An MCP event"
-msgstr ""
+msgstr "Ein MCP-Ereignis"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -1693,7 +1693,7 @@ msgstr "Anthropic Messages"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Any"
-msgstr ""
+msgstr "Beliebig"
 
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Any model, with your own key"
@@ -1924,7 +1924,7 @@ msgstr "Schläft"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Assign an MCP server to this bot first"
-msgstr ""
+msgstr "Weise diesem Bot zuerst einen MCP-Server zu"
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -2658,7 +2658,7 @@ msgstr "Chat von {name}"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
-msgstr ""
+msgstr "Chatverlauf"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -2720,7 +2720,7 @@ msgstr "Melde dich."
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Check the MCP event arguments"
-msgstr ""
+msgstr "Prüfe die Argumente des MCP-Ereignisses"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
@@ -2729,7 +2729,7 @@ msgstr "Bitte selbst prüfen"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Check with me before"
-msgstr ""
+msgstr "Vorher bei mir nachfragen"
 
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
@@ -2804,19 +2804,19 @@ msgstr "Abschnitt wählen"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose a value"
-msgstr ""
+msgstr "Wert auswählen"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
-msgstr ""
+msgstr "Ereignis auswählen"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an MCP server"
-msgstr ""
+msgstr "MCP-Server auswählen"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Choose at most {max} exports at a time."
-msgstr ""
+msgstr "Wähle höchstens {max} Exporte auf einmal."
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose backup"
@@ -2824,7 +2824,7 @@ msgstr "Backup wählen"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose bot exports"
-msgstr ""
+msgstr "Bot-Exporte auswählen"
 
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -3292,7 +3292,7 @@ msgstr "Verbinde einen Sprachanbieter, der transkribiert, oder schalte die autom
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Connect an MCP client"
-msgstr ""
+msgstr "MCP-Client verbinden"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -3715,7 +3715,7 @@ msgstr "Konnte nicht ändern, wer diese Seite sehen kann. Versuche es erneut."
 
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Could not check admin access"
-msgstr ""
+msgstr "Admin-Zugriff konnte nicht geprüft werden"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
@@ -3786,7 +3786,7 @@ msgstr "Verbindung zum Computerbildschirm fehlgeschlagen"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Could not connect. Start again from your MCP client."
-msgstr ""
+msgstr "Verbindung fehlgeschlagen. Starte erneut über deinen MCP-Client."
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/computer.tsx
@@ -4145,7 +4145,7 @@ msgstr "Integrationen konnten nicht geladen werden"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP events"
-msgstr ""
+msgstr "MCP-Ereignisse konnten nicht geladen werden"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
@@ -4739,7 +4739,7 @@ msgstr "Anmeldung konnte nicht gestartet werden"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Could not start signing in"
-msgstr ""
+msgstr "Anmeldung konnte nicht gestartet werden"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not start teaching"
@@ -4771,7 +4771,7 @@ msgstr "Computer konnte nicht gewechselt werden"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Could not switch servers"
-msgstr ""
+msgstr "Server konnte nicht gewechselt werden"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/index.tsx
@@ -5596,7 +5596,7 @@ msgstr "Trennen"
 #. placeholder {0}: selected.label
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
-msgstr ""
+msgstr "{0} trennen?"
 
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Disconnect {disconnectName}?"
@@ -5604,7 +5604,7 @@ msgstr "{disconnectName} trennen?"
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {name}"
-msgstr ""
+msgstr "{name} trennen"
 
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
@@ -5978,19 +5978,19 @@ msgstr "Esc"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event"
-msgstr ""
+msgstr "Ereignis"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Event arguments must be a JSON object"
-msgstr ""
+msgstr "Ereignisargumente müssen ein JSON-Objekt sein"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Event arguments must be JSON"
-msgstr ""
+msgstr "Ereignisargumente müssen JSON sein"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Event filters (JSON)"
-msgstr ""
+msgstr "Ereignisfilter (JSON)"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
@@ -6644,7 +6644,7 @@ msgstr "Transkript ausblenden: {title}, {duration}"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Hide trigger settings"
-msgstr ""
+msgstr "Auslöser-Einstellungen ausblenden"
 
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Hide webhook key"
@@ -6707,7 +6707,7 @@ msgstr "So sehen andere Bots ihn"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "How to know it worked"
-msgstr ""
+msgstr "Woran man den Erfolg erkennt"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -6748,7 +6748,7 @@ msgstr "Icon-Set"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "If something goes wrong"
-msgstr ""
+msgstr "Wenn etwas schiefgeht"
 
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
@@ -7066,7 +7066,7 @@ msgstr "Unterhaltung, Dateien und Routinen werden endgültig gelöscht. Was soll
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
-msgstr ""
+msgstr "Die Anweisungen sind länger, als ein Bot haben kann."
 
 #: apps/mobile/app/pages.tsx
 msgid "Its link stops working. This cannot be undone."
@@ -7372,11 +7372,11 @@ msgstr "Integrationen werden geladen…"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Loading MCP events…"
-msgstr ""
+msgstr "MCP-Ereignisse werden geladen…"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Loading MCP servers…"
-msgstr ""
+msgstr "MCP-Server werden geladen…"
 
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -7642,11 +7642,11 @@ msgstr "Die maximalen Ausgabetokens müssen unter dem Kontextlimit liegen."
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "MCP client"
-msgstr ""
+msgstr "MCP-Client"
 
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "MCP clients"
-msgstr ""
+msgstr "MCP-Clients"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "MCP endpoint"
@@ -7654,7 +7654,7 @@ msgstr "MCP-Endpunkt"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "MCP events"
-msgstr ""
+msgstr "MCP-Ereignisse"
 
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
@@ -8382,7 +8382,7 @@ msgstr "Nächste Woche"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "No"
-msgstr ""
+msgstr "Nein"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -9406,11 +9406,11 @@ msgstr "Wähle ein Tool zum Prüfen"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Pick an MCP event"
-msgstr ""
+msgstr "Wähle ein MCP-Ereignis"
 
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Pick an MCP server"
-msgstr ""
+msgstr "Wähle einen MCP-Server"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
@@ -10324,7 +10324,7 @@ msgstr "Anfragen"
 #. placeholder {0}: requiredInJson.join(", ")
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Required fields: {0}"
-msgstr ""
+msgstr "Pflichtfelder: {0}"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Research & writing"
@@ -10789,7 +10789,7 @@ msgstr "Sitzung speichern"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Save skill"
-msgstr ""
+msgstr "Skill speichern"
 
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -11191,7 +11191,7 @@ msgstr "Server-URL"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Server: {title}"
-msgstr ""
+msgstr "Server: {title}"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
@@ -11486,12 +11486,12 @@ msgstr "Melde dich bei {host} an und füge dann den angezeigten Code hier ein."
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Sign in to {0}"
-msgstr ""
+msgstr "Bei {0} anmelden"
 
 #. placeholder {0}: descriptor.displayName
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Sign in to {0} again"
-msgstr ""
+msgstr "Erneut bei {0} anmelden"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -11763,7 +11763,7 @@ msgstr "Ton für Hinweise, die Aufmerksamkeit erfordern"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
-msgstr ""
+msgstr "Quelle"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
@@ -11888,7 +11888,7 @@ msgstr "Aufnahme starten"
 
 #: apps/web/src/pages/auth/McpConsent.tsx
 msgid "Start the connection from your MCP client."
-msgstr ""
+msgstr "Starte die Verbindung über deinen MCP-Client."
 
 #: apps/mobile/app/paywall.tsx
 msgid "Start using Rakazo"
@@ -12089,7 +12089,7 @@ msgstr "Modell wechseln"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Switch servers"
-msgstr ""
+msgstr "Server wechseln"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -12223,7 +12223,7 @@ msgstr "Das sieht nicht nach einer URL aus"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
-msgstr ""
+msgstr "Das ist kein Bot-Export aus Rakazo."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -12332,11 +12332,11 @@ msgstr "Die Antwort scheint abgeschnitten. Bitte den Bot um den Rest und füge d
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "The saved MCP event is unavailable"
-msgstr ""
+msgstr "Das gespeicherte MCP-Ereignis ist nicht verfügbar"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "The saved MCP server is unavailable"
-msgstr ""
+msgstr "Der gespeicherte MCP-Server ist nicht verfügbar"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/lib/computers/computer-screen.ts
@@ -12381,7 +12381,7 @@ msgstr "Der geteilte Link funktioniert dann nicht mehr"
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr ""
+msgstr "Das Anmeldetoken ist abgelaufen oder wurde widerrufen. Verbinde diesen Modellanbieter erneut."
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -12467,7 +12467,7 @@ msgstr "Dieser Bot kann diesen Eintrag nicht nutzen. Ändere das im Tresor oder 
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
-msgstr ""
+msgstr "Dieser Bot hat keinen Namen. Prüfe ihn, um ihm einen zu geben."
 
 #: apps/web/src/pages/shell/computers/computer-view.tsx
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
@@ -12703,7 +12703,7 @@ msgstr "Dieser Link zum Zurücksetzen ist ungültig oder abgelaufen"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "This routine checks a connected service for new events and runs when it finds a match."
-msgstr ""
+msgstr "Diese Routine prüft einen verbundenen Dienst auf neue Ereignisse und läuft, wenn sie eine Übereinstimmung findet."
 
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
@@ -12720,7 +12720,7 @@ msgstr "Dieser Server hat keine Browserautorisierung angefordert."
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "This server has no events Rakazo can watch"
-msgstr ""
+msgstr "Dieser Server hat keine Ereignisse, die Rakazo beobachten kann"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "This server is already connected. Disconnect it first to authorize again."
@@ -12861,7 +12861,7 @@ msgstr "Zu viele Versuche. Versuche es in ein paar Minuten erneut."
 
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
-msgstr ""
+msgstr "Zu viele für einen Import. Wähle einige ab und importiere den Rest danach."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
@@ -13054,7 +13054,7 @@ msgstr "Versuche es erneut."
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Try it"
-msgstr ""
+msgstr "Ausprobieren"
 
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
@@ -13380,7 +13380,7 @@ msgstr "In diesem Bot verwenden"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Use it when: {when}"
-msgstr ""
+msgstr "Verwenden, wenn: {when}"
 
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Use latest"
@@ -13551,7 +13551,7 @@ msgstr "Versionen"
 #. placeholder {0}: server.name
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Via {0}"
-msgstr ""
+msgstr "Über {0}"
 
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -13719,7 +13719,7 @@ msgstr "Womit soll ich anfangen?"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What it needs"
-msgstr ""
+msgstr "Was benötigt wird"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "What it remembers"
@@ -13748,7 +13748,7 @@ msgstr "Was überwachen"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "What you get back"
-msgstr ""
+msgstr "Was du zurückbekommst"
 
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "What your bots remember between chats."
@@ -13794,7 +13794,7 @@ msgstr "Einsatzzeitpunkt"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "When to use it"
-msgstr ""
+msgstr "Wann verwenden"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Where it runs"
@@ -13888,7 +13888,7 @@ msgstr "Workspace"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Workspace files"
-msgstr ""
+msgstr "Workspace-Dateien"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
@@ -13914,7 +13914,7 @@ msgstr "Jährlich −{percent} %"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Yes"
-msgstr ""
+msgstr "Ja"
 
 #: apps/mobile/components/thread/time-separator.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
