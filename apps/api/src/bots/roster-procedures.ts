@@ -46,6 +46,7 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "groups.remove": actorSpace,
   "botSections.create": actorSpace,
   "botSections.update": actorSpace,
+  "botSections.reorder": actorSpace,
   "botSections.remove": actorSpace,
   "externalConversations.updatePolicy": actorSpace,
   "organizations.create": actorOnly,

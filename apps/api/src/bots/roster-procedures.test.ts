@@ -30,6 +30,9 @@ describe("rosterChangeFor", () => {
     expect(rosterChangeFor(["bots", "reorder"], actor, { botIds: [] }, undefined)).toEqual({
       spaceIds: ["space-1"],
     });
+    expect(
+      rosterChangeFor(["botSections", "reorder"], actor, { sectionIds: [] }, undefined),
+    ).toEqual({ spaceIds: ["space-1"] });
     expect(rosterChangeFor(["threads", "markRead"], actor, { botId: "bot-1" }, undefined)).toEqual({
       userIds: ["user-1"],
     });

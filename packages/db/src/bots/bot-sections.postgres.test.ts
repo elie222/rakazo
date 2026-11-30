@@ -171,4 +171,59 @@ describePostgres("deleteBotSection (PostgreSQL)", () => {
       (await asSystem(prisma).bot.findUniqueOrThrow({ where: { id: strangerBot.id } })).sectionId,
     ).toBe(strangerSection.id);
   });
+
+  it("persists a reorder, lists in that order and appends new sections last", async () => {
+    const repos = createRepos(prisma);
+    const actor = actorFor(owner);
+    const { ids } = await runAsTenant(owner, async () => {
+      const bots = await Promise.all(
+        ["R1", "R2", "R3"].map((n) => repos.createBot(actor, botInput(n))),
+      );
+      const made = [];
+      for (const [i, bot] of bots.entries()) {
+        made.push(await repos.createBotSection(actor, { botId: bot.id, name: `Order ${i + 1}` }));
+      }
+      return { ids: made.map((section) => section.id) };
+    });
+    const mine = (all: Array<{ id: string }>) =>
+      all.map((s) => s.id).filter((id) => ids.includes(id));
+    const wanted = [ids[2]!, ids[0]!, ids[1]!];
+    const everything = (await runAsTenant(owner, () => repos.listBotSections(actor))).map(
+      (s) => s.id,
+    );
+    // A reorder names every section of the space, including ones made by earlier tests.
+    const reordered = [...wanted, ...everything.filter((id) => !ids.includes(id))];
+    await runAsTenant(owner, () => repos.reorderBotSections(actor, reordered));
+    expect(mine(await runAsTenant(owner, () => repos.listBotSections(actor)))).toEqual(wanted);
+
+    const added = await runAsTenant(owner, async () => {
+      const bot = await repos.createBot(actor, botInput("Late"));
+      return repos.createBotSection(actor, { botId: bot.id, name: "Order 4" });
+    });
+    const listed = await runAsTenant(owner, () => repos.listBotSections(actor));
+    expect(listed.at(-1)?.id).toBe(added.id);
+  });
+
+  it("rejects a reorder with a partial, unknown or other-space section list", async () => {
+    const repos = createRepos(prisma);
+    const actor = actorFor(owner);
+    const strangerSection = await runAsTenant(stranger, async () => {
+      const bot = await repos.createBot(actorFor(stranger), botInput("Away"));
+      return repos.createBotSection(actorFor(stranger), { botId: bot.id, name: "Away" });
+    });
+    const own = (await runAsTenant(owner, () => repos.listBotSections(actor))).map((s) => s.id);
+    const before = own.slice();
+    for (const attempt of [
+      own.slice(1),
+      [...own, strangerSection.id],
+      [...own.slice(1), "missing"],
+    ]) {
+      await expect(
+        runAsTenant(owner, () => repos.reorderBotSections(actor, attempt)),
+      ).rejects.toBeInstanceOf(IsolationError);
+    }
+    expect((await runAsTenant(owner, () => repos.listBotSections(actor))).map((s) => s.id)).toEqual(
+      before,
+    );
+  });
 });

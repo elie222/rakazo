@@ -591,6 +591,54 @@ describe("createRepos.reorderBots", () => {
   });
 });
 
+describe("createRepos.reorderBotSections", () => {
+  function reorderRepos(ids: string[]) {
+    const update = vi.fn().mockResolvedValue({});
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      spaceMember: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ organizationId: "org-1", space: { deletingAt: null } }),
+      },
+      botSection: {
+        findMany: vi.fn().mockResolvedValue(ids.map((id) => ({ id }))),
+        update,
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn((run: (client: typeof tx) => Promise<void>) => run(tx)),
+    };
+    return { repos: createRepos(prisma as unknown as PrismaClient), tx, update };
+  }
+
+  it("writes each section's requested position within the space", async () => {
+    const { repos, tx, update } = reorderRepos(["s-1", "s-2", "s-3"]);
+    await repos.reorderBotSections(actor, ["s-3", "s-1", "s-2"]);
+    expect(tx.botSection.findMany).toHaveBeenCalledWith({
+      where: { spaceId: actor.spaceId },
+      select: { id: true },
+    });
+    expect(update.mock.calls).toEqual([
+      [{ where: { id: "s-3" }, data: { position: 0 } }],
+      [{ where: { id: "s-1" }, data: { position: 1 } }],
+      [{ where: { id: "s-2" }, data: { position: 2 } }],
+    ]);
+  });
+
+  it("rejects partial, unknown or foreign lists before writing", async () => {
+    const { repos, update } = reorderRepos(["s-1", "s-2"]);
+    await expect(repos.reorderBotSections(actor, ["s-1"])).rejects.toBeInstanceOf(IsolationError);
+    await expect(repos.reorderBotSections(actor, ["s-1", "foreign"])).rejects.toBeInstanceOf(
+      IsolationError,
+    );
+    await expect(repos.reorderBotSections(actor, ["s-1", "s-1"])).rejects.toBeInstanceOf(
+      IsolationError,
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
 it("finds incoming calls independently of the sidebar message window", async () => {
   const blocks = [
     {
