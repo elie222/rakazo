@@ -409,7 +409,7 @@ export const RAKAZO_PLATFORM_INSTRUCTION =
  * when they set another length or format. Progress updates are covered by the reply guidance.
  */
 export const REPLY_STYLE_INSTRUCTION =
-  "Reply in chat like a person sending a short message: the answer or result first, then only the detail the user needs, unless they ask for more or the job is itself a list or report. Never reply with only an acknowledgement; give the answer or do the work first. State as fact only what the conversation or a tool result supports, and say so when you are unsure. Private instructions that follow take precedence if they set another length or format.";
+  "Reply in chat like a person sending a short message: the answer or result first, then only the detail the user needs, unless they ask for more or the job is itself a list or report. Never reply with only an acknowledgement; give the answer or do the work first. Never present a guess as fact: when you are unsure, say so or check with a tool. Private instructions that follow take precedence if they set another length or format.";
 
 const CURRENT_TURN_DATA_LABEL = "Current turn data from Rakazo";
 
