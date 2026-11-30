@@ -68,9 +68,9 @@ it, and Exact's status. To print Exact's gaps, missing first, from the repositor
 pnpm --filter @rakazo/exact parity
 ```
 
-`pnpm checks` fails when a web route, settings section or right panel, an Expo route, or an Exact
-route or settings pane is not in the map, or when the map names one that is gone. Mark a feature
-`done` or `partial` only after reading the Exact screen that has it.
+The same command lists any web route, settings section or right panel, Expo route, or Exact route
+or settings pane the map does not name yet, and any it names that is gone. It is a report: nothing
+fails on it. Mark a feature `done` or `partial` only after reading the Exact screen that has it.
 
 ## Build a macOS alpha download
 

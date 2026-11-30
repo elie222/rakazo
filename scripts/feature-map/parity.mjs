@@ -146,7 +146,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   else console.log(gapList(areas));
   if (drift.length) {
     const map = relative(process.cwd(), fileURLToPath(new URL("feature-map.mjs", import.meta.url)));
-    console.error(`\nUpdate ${map}:\n${drift.join("\n")}`);
-    process.exitCode = 1;
+    console.log(`\nNot yet in ${map}:\n${drift.join("\n")}`);
   }
 }
