@@ -15,6 +15,7 @@ import type * as DbModule from "@rakazo/db";
 import { runLoginKind } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApprovedEffectReplayQueue } from "../approvals/approval-effect.js";
 import { routineWatchNote } from "../routines/routine-watch.prompt.js";
 import type * as RunContextModule from "../runs/assembly/run-context.js";
 import type * as RunEffectsModule from "../runs/lifecycle/run-effects.js";
@@ -23,6 +24,7 @@ import { gateToolCall } from "../runs/tools/run-tool-gate.js";
 import type { ToolRequest } from "../runs/tools/run-tool-request.js";
 import { prepareToolRequest } from "../runs/tools/run-tool-request.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
+import { applyTool } from "../runs/tools/run-tools.js";
 import { pageBrowserTool } from "../runs/tools/run-tools-computer.js";
 import {
   encodeRunLogin,
@@ -271,6 +273,7 @@ async function world(options: WorldOptions = {}) {
       builtins: (options.offered ?? ["browser_act", "browser_snapshot"]).map((name) => ({ name })),
       connector: new Map(),
       connectedPlugins: [],
+      approvedReplays: createApprovedEffectReplayQueue([]),
     },
     trust: {
       loadApprovalRules: async () => [],
@@ -711,6 +714,28 @@ describe("a browser_act call that fills a provider login", () => {
       expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
       await navigate("https://news.example.test/post");
       await refused(w, /outside content/);
+    });
+
+    it("does not count a call refused before it touched the page", async () => {
+      // The run read the login page, then a first sign-in was refused.
+      const w = await world({ tainted: true, calledTools: ["browser_navigate"] });
+      const first = JSON.stringify(["pi-tool", "main", "call-0"]);
+      w.ctx.deps.prisma.event.findMany = async () => [
+        { payload: { name: "browser_navigate", executionId: "earlier-0" } },
+        { payload: { name: "browser_act", executionId: first } },
+      ];
+      const noCode = [{ kind: "fill_code", ref: "e4", secret: "bank" }];
+      // Refused before the gate.
+      expect(await applyTool(w.ctx as never, "browser_act", { actions: noCode }, first)).toEqual({
+        error: NO_AUTHENTICATOR_KEY,
+      });
+      expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
+      // Refused at the fill: the provider said no, so nothing was typed.
+      w.provider.control.behavior = "refused";
+      const atFill = await prepare(w, { actions: signIn() }, { executionId: first });
+      expect(seen((await callTool(w, atFill.request)).result)).toContain(PROVIDER_FILL_FAILED);
+      expect(w.acts).toEqual([]);
+      expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
     });
 
     it("lets a run of one of the owner's saved routines fill, and no other routine run", async () => {

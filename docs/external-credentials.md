@@ -95,11 +95,11 @@ Before the call is gated and again at the fill, all of these must hold:
    (a connector's or MCP server's tool, a paid service, an app to connect) does. Which sites each
    page read came from, and which `find_tool` calls found only built-in tools, is kept with the
    run's paused turn, so an approved call that resumes later still knows them; a call whose
-   results are not known counts as outside content. Once outside content entered the run, its
-   fills are refused and the bot is told to ask the user to sign in with `request_takeover`, or
-   to clear the conversation and send the request again: a new run in the same thread would
-   replay what was read. A bot that is not a strict login bot is told that instead, since
-   clearing would not help it.
+   results are not known counts as outside content, and a call refused before it ran read
+   nothing. Once outside content entered the run, its fills are refused and the bot is told to
+   ask the user to sign in with `request_takeover`, or to clear the conversation and send the
+   request again: a new run in the same thread would replay what was read. A bot that is not a
+   strict login bot is told that instead, since clearing would not help it.
 
 A provider login asks for no approval of its own: the call is gated like any other `browser_act`
 call. A call fills one provider login, and a call that signs in and also completes a purchase or

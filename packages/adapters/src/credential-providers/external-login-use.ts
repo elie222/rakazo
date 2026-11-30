@@ -339,8 +339,9 @@ export function noteToolLookup(ctx: RunContext, completion: AgentToolCompletion)
  * MCP reads such as chat history, web pages fetched or searched, email, files, the screen, other
  * bots, a find_tool call that found more than built-in tools).
  * The call doing the fill is left out: nothing it reads reaches the model before the fill. A call
- * whose sites are not known (one still running beside this call, or one from a checkpoint that
- * predates them) counts, and so does a run whose calls were not recorded.
+ * refused before it ran is recorded as reading from no site. A call whose sites are not known (one
+ * still running beside this call, or one from a checkpoint that predates them) counts, and so does
+ * a run whose calls were not recorded.
  */
 export async function outsideContentEnteredRun(
   ctx: RunContext,

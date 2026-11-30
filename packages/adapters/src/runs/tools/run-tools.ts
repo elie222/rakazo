@@ -208,7 +208,7 @@ async function dispatchTool(
   ctx.context.signal.throwIfAborted();
   // A call turned away before its tool runs is logged by its refusal code. `target` is the
   // connector tool a catalog call resolved to.
-  const refuse = <T>(refused: T, target?: string): T => {
+  const logRefusal = <T>(refused: T, target?: string): T => {
     const logged = logToolRefusal(
       {
         spaceId: ctx.run.spaceId,
@@ -227,6 +227,14 @@ async function dispatchTool(
       ctx.state.toolRefusals.set(executionId, logged);
     }
     return refused;
+  };
+  // Refused before the gate, it read nothing: no site's content entered the run through it. One
+  // whose sites were already recorded keeps them.
+  const refuse = <T>(refused: T, target?: string): T => {
+    ctx.state.resultOrigins ??= new Map();
+    if (!ctx.state.resultOrigins.has(executionId))
+      ctx.state.resultOrigins.set(executionId, new Set());
+    return logRefusal(refused, target);
   };
   if (!strategicInitiativeToolAllowed(name, ctx.run)) {
     return refuse(
@@ -300,7 +308,8 @@ async function dispatchTool(
         ownComputer: ownComputerResult(request.name),
       });
     }
-    return refuse(gate.result, request.name);
+    // A held call may still run and a replayed one already did, so neither read nothing.
+    return logRefusal(gate.result, request.name);
   }
   // Only a call that ran can have taken in outside content; one refused above, or whose approval
   // was denied, never did. A call that failed partway still counts.
