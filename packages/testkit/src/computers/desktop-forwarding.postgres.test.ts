@@ -22,30 +22,27 @@ import type { UserDevicePairResponse } from "@rakazo/contracts/user-devices";
 import { USER_DEVICE_PAIR_PATH } from "@rakazo/contracts/user-devices";
 import { withAbort } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { runAsSystem } from "@rakazo/db";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const encryptionKey = "test-desktop-forwarding-encryption-key";
 
-describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport", () => {
-  let handles: AppHandles;
-  let server: Server;
-  let url: string;
-  let dataDir: string;
-  let desktop: ReturnType<typeof startUserDeviceClient> | undefined;
+type ForwardingApi = { handles: AppHandles; server: Server; url: string; dataDir: string };
 
-  beforeAll(async () => {
-    dataDir = await mkdtemp(join(tmpdir(), "rakazo-desktop-forward-"));
-    // Bind first: the same ephemeral address must be advertised in PostgreSQL and used by HTTP and WS.
-    server = serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: (request) => handles.app.fetch(request),
-    }) as Server;
+async function startForwardingApi(): Promise<ForwardingApi> {
+  const dataDir = await mkdtemp(join(tmpdir(), "rakazo-desktop-forward-"));
+  let handles: AppHandles | undefined;
+  const server = serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) => handles!.app.fetch(request),
+  }) as Server;
+  try {
     await once(server, "listening");
     const { port } = server.address() as AddressInfo;
-    url = `http://127.0.0.1:${port}`;
+    const url = `http://127.0.0.1:${port}`;
     handles = await createApp({
       apiHost: "127.0.0.1",
       port,
@@ -54,8 +51,8 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
       dataDir,
       userDevicesEnabled: true,
       sandboxProvider: "fake",
-      sandbox: new FakeSandboxProvider(),
       agentRuntime: "scripted",
+      sandbox: new FakeSandboxProvider(),
       wakeupDriver: "memory",
       signupsEnabled: "true",
       signupAllowlist: "",
@@ -65,39 +62,90 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     });
     if (!handles.handleUpgrade) throw new Error("Expected the desktop upgrade handler");
     server.on("upgrade", handles.handleUpgrade);
-  });
+    return { handles, server, url, dataDir };
+  } catch (error) {
+    await stopForwardingApi({ handles, server, dataDir });
+    throw error;
+  }
+}
 
-  afterAll(async () => {
-    desktop?.close();
+async function stopForwardingApi({
+  handles,
+  server,
+  dataDir,
+}: Pick<ForwardingApi, "server" | "dataDir"> & { handles?: AppHandles }) {
+  try {
     await handles?.stop();
-    if (server?.listening) {
+  } finally {
+    if (server.listening) {
       const closed = once(server, "close");
       server.close();
       server.closeAllConnections();
       await closed;
     }
-    if (dataDir) await rm(dataDir, { recursive: true, force: true });
-  });
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
+
+async function pairDesktop(url: string) {
+  const email = `forward-${randomUUID()}@example.test`;
+  const account = { email, password: "test-password-123" };
+  const post = (path: string, body: object, cookie = "") =>
+    fetch(new URL(path, url), {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: url, ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+  expect((await post("/api/auth/sign-up/email", { ...account, name: "Owner" })).status).toBe(200);
+  const signIn = await post("/api/auth/sign-in/email", account);
+  expect(signIn.status).toBe(200);
+  const pair = await post(
+    USER_DEVICE_PAIR_PATH,
+    { name: "Desktop", platform: "linux" },
+    sessionCookieHeader(signIn),
+  );
+  expect(pair.status).toBe(201);
+  return (await pair.json()) as UserDevicePairResponse;
+}
+
+async function observeFromWorker(userId: string, deviceId: string) {
+  const peer = fileURLToPath(new URL("./desktop-forwarding-peer.test-support.ts", import.meta.url));
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ["--conditions=development", "--import", "tsx", peer, userId, deviceId],
+    {
+      env: { ...process.env, DATABASE_URL: databaseUrl, ENCRYPTION_KEY: encryptionKey },
+      timeout: 30_000,
+    },
+  );
+  return JSON.parse(stdout);
+}
+
+describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport", () => {
+  let first: ForwardingApi | undefined;
+  let second: ForwardingApi | undefined;
+  let desktop: ReturnType<typeof startUserDeviceClient> | undefined;
+  let reconnected: ReturnType<typeof startUserDeviceClient> | undefined;
+
+  beforeEach(async () => {
+    first = await startForwardingApi();
+  }, 60_000);
+
+  afterEach(async () => {
+    desktop?.close();
+    reconnected?.close();
+    const apis = [first, second];
+    first = undefined;
+    second = undefined;
+    desktop = undefined;
+    reconnected = undefined;
+    await Promise.all(apis.map((api) => api && stopForwardingApi(api)));
+  }, 60_000);
 
   it("delivers a worker request, cancellation and session-ended disconnect over HTTP to the paired client", async () => {
-    const email = `forward-${randomUUID()}@example.test`;
-    const account = { email, password: "test-password-123" };
-    const post = (path: string, body: object, cookie = "") =>
-      fetch(new URL(path, url), {
-        method: "POST",
-        headers: { "content-type": "application/json", origin: url, ...(cookie ? { cookie } : {}) },
-        body: JSON.stringify(body),
-      });
-    expect((await post("/api/auth/sign-up/email", { ...account, name: "Owner" })).status).toBe(200);
-    const signIn = await post("/api/auth/sign-in/email", account);
-    expect(signIn.status).toBe(200);
-    const pair = await post(
-      USER_DEVICE_PAIR_PATH,
-      { name: "Desktop", platform: "linux" },
-      sessionCookieHeader(signIn),
-    );
-    expect(pair.status).toBe(201);
-    const { token, userId, deviceId } = (await pair.json()) as UserDevicePairResponse;
+    if (!first) throw new Error("Expected the first API");
+    const { handles, url, dataDir } = first;
+    const { token, userId, deviceId } = await pairDesktop(url);
 
     const started = deferred();
     const stopped = deferred();
@@ -133,18 +181,9 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
       expect(await remote.connected(userId, deviceId)).toMatchObject({ deviceId }),
     );
     const request = { method: "screenObserve", botId: "test-bot", app: "Fixture" } as const;
-    const peer = fileURLToPath(
-      new URL("./desktop-forwarding-peer.test-support.ts", import.meta.url),
-    );
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      ["--conditions=development", "--import", "tsx", peer, userId, deviceId],
-      {
-        env: { ...process.env, DATABASE_URL: databaseUrl, ENCRYPTION_KEY: encryptionKey },
-        timeout: 30_000,
-      },
-    );
-    expect(JSON.parse(stdout)).toEqual([{ app: "Fixture", tree: "Synthetic document" }]);
+    expect(await observeFromWorker(userId, deviceId)).toEqual([
+      { app: "Fixture", tree: "Synthetic document" },
+    ]);
 
     const controller = new AbortController();
     const pending = remote
@@ -161,4 +200,123 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     await vi.waitFor(() => expect(revoked).toHaveBeenCalledWith("session-ended"));
     await vi.waitFor(async () => expect(await remote.connected(userId, deviceId)).toBeNull());
   }, 60_000);
+
+  it("forwards file bytes and command events through the paired Desktop runner", async () => {
+    if (!first) throw new Error("Expected the first API");
+    const { handles, url, dataDir } = first;
+    const { userId, deviceId, token } = await pairDesktop(url);
+    const authorize = vi.fn(async () => true);
+    desktop = startUserDeviceClient({
+      serverUrl: url,
+      token,
+      root: dataDir,
+      authorize,
+      onRevoked: vi.fn(),
+    });
+    const remote = new UserDevices({
+      prisma: handles.prisma,
+      forwardSecret: userDeviceForwardSecret(encryptionKey),
+    });
+    await vi.waitFor(async () =>
+      expect(await remote.connected(userId, deviceId)).toMatchObject({ deviceId }),
+    );
+    const request = async <T>(input: Parameters<UserDevices["request"]>[1]) => {
+      const results: T[] = [];
+      for await (const value of remote.request<T>(
+        userId,
+        input,
+        AbortSignal.timeout(15_000),
+        deviceId,
+      ))
+        results.push(value);
+      return results;
+    };
+    const botId = "test-bot";
+    await request({ method: "provision", botId });
+    const content = Buffer.from([0, 7, 128, 255]).toString("base64");
+    expect(
+      await request({ method: "writeFile", botId, file: { path: "fixture.bin", content } }),
+    ).toEqual([null]);
+    expect(await request({ method: "readFile", botId, path: "fixture.bin" })).toEqual([content]);
+    const events = await request<{ type: string; data?: string }>({
+      method: "execute",
+      botId,
+      command: {
+        argv: [
+          process.execPath,
+          "-e",
+          "process.stdout.write(String(123)); process.stderr.write(String(456))",
+        ],
+        timeoutMs: 5_000,
+      },
+    });
+    expect(
+      events
+        .filter((event) => event.type === "stdout")
+        .map((event) => event.data)
+        .join(""),
+    ).toBe("123");
+    expect(
+      events
+        .filter((event) => event.type === "stderr")
+        .map((event) => event.data)
+        .join(""),
+    ).toBe("456");
+    expect(events.at(-1)).toEqual({ type: "exit", code: 0 });
+    expect(authorize).toHaveBeenCalledTimes(4);
+  }, 60_000);
+
+  it("routes to the new socket owner after a paired Desktop reconnects and the old API stops", async () => {
+    if (!first) throw new Error("Expected the first API");
+    const next = await startForwardingApi();
+    second = next;
+    const { token, userId, deviceId } = await pairDesktop(first.url);
+    const connect = (api: ForwardingApi, tree: string, authorize: () => Promise<boolean>) =>
+      startUserDeviceClient({
+        serverUrl: api.url,
+        token,
+        root: api.dataDir,
+        onRevoked: vi.fn(),
+        authorize,
+        screen: {
+          observe: async (_context, app) => ({ app, tree }),
+          act: vi.fn(),
+          close: vi.fn(),
+        },
+      });
+    const connection = () =>
+      runAsSystem("read the test Desktop connection", () =>
+        next.handles.prisma.userDeviceConnection.findUnique({
+          where: { deviceId },
+          select: { address: true, connectionId: true },
+        }),
+      );
+    const authorizeFirst = vi.fn(async () => true);
+    const authorizeSecond = vi.fn(async () => true);
+    desktop = connect(first, "first owner", authorizeFirst);
+    await vi.waitFor(async () => expect((await connection())?.address).toBe(first!.url));
+    const original = await connection();
+    expect(await observeFromWorker(userId, deviceId)).toEqual([
+      { app: "Fixture", tree: "first owner" },
+    ]);
+
+    reconnected = connect(next, "second owner", authorizeSecond);
+    await vi.waitFor(async () => expect((await connection())?.address).toBe(next.url));
+    const replacement = await connection();
+    expect(replacement?.connectionId).not.toBe(original?.connectionId);
+    expect(await observeFromWorker(userId, deviceId)).toEqual([
+      { app: "Fixture", tree: "second owner" },
+    ]);
+
+    await stopForwardingApi(first);
+    first = undefined;
+    desktop.close();
+    desktop = undefined;
+    expect(await connection()).toEqual(replacement);
+    expect(await observeFromWorker(userId, deviceId)).toEqual([
+      { app: "Fixture", tree: "second owner" },
+    ]);
+    expect(authorizeFirst).toHaveBeenCalledTimes(1);
+    expect(authorizeSecond).toHaveBeenCalledTimes(2);
+  }, 120_000);
 });
