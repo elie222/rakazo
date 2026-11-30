@@ -984,9 +984,12 @@ describe("listing and cancelling background helpers", () => {
       cancelled: [{ id: "helper-1", name: "scout" }],
     });
     expect(h.cancelJob).toHaveBeenCalledWith("run:helper-1");
+    expect(h.cancelJob.mock.contexts[0]).toBe(h.ctx.deps.jobs);
+    expect(h.publishSpaceChange.mock.contexts[0]).toBe(h.ctx.deps.events);
     expect(h.updatedMessages).toHaveLength(1);
     expect(h.execute).toHaveBeenCalledTimes(1);
     expect(h.releaseScreen).toHaveBeenCalledTimes(1);
+    expect(h.releaseScreen.mock.contexts[0]).toBe(h.ctx.deps.sandbox);
     expect(h.prisma.computerExecutionLease.updateMany).toHaveBeenCalledTimes(1);
   });
 });

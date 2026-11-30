@@ -481,6 +481,7 @@ export async function cancelBackgroundHelper(
     );
   }
   if (deps.sandbox) {
+    const sandbox = deps.sandbox;
     const computerById = new Map(committed.computers.map((computer) => [computer.id, computer]));
     const seenTargets = new Set<string>();
     const teardownTargets: Array<{
@@ -510,12 +511,11 @@ export async function cancelBackgroundHelper(
           signal: new AbortController().signal,
         };
         const ref = toComputerRef(computer);
-        await cancelComputerRunWork(deps.sandbox, ref, computer.id, lease.runId, context);
-        if (deps.sandbox.releaseScreen) {
-          const releaseScreen = deps.sandbox.releaseScreen;
+        await cancelComputerRunWork(sandbox, ref, computer.id, lease.runId, context);
+        if (sandbox.releaseScreen) {
           await bestEffort(
             "release cancelled subagent screen",
-            Promise.resolve().then(() => releaseScreen(ref, context)),
+            Promise.resolve().then(() => sandbox.releaseScreen?.(ref, context)),
           );
         }
       }),
