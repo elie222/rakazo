@@ -66,6 +66,9 @@ component App
 
   action editServer(v: string)
     server = v
+    authMode = "in"
+    authError = ""
+    emailSent = false
   action editName(v: string)
     name = v
   action editEmail(v: string)
