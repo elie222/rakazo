@@ -5,11 +5,28 @@ shape SpaceRow
   id: string
   name: string
 
+shape ChatSection
+  id: string
+  name: string
+
+// A run of the list under one heading ("" for none). Pinned chats are `tiles`; the snoozed ones
+// are the last group, keyed "snoozed".
+shape ChatGroup
+  key: string
+  title: string
+  tiles: bool
+  chats: Chat[]
+
+// `chats` is every chat, snoozed ones too, for search and the chat a window shows. `nextWake` is
+// when the next snoozed chat returns, 0 when none is snoozed.
 shape Inbox
   spaceId: string
   spaceName: string
   spaces: SpaceRow[]
   chats: Chat[]
+  sections: ChatSection[]
+  groups: ChatGroup[]
+  nextWake: number
 
 // The app's one signal stream. `seq` moves when the chat list may have changed; each other count
 // moves when the server says that part of the Space changed.
