@@ -22,6 +22,8 @@ const NOT_ALLOWED_MESSAGE =
 
 export interface UserDeviceClientOptions {
   serverUrl: string;
+  /** Configured access-proxy authentication for this destination, refreshed on reconnect. */
+  serverHeaders?: (url: string) => Record<string, string>;
   token: string;
   root: string;
   /** Drives this computer's apps. Owned by the caller, which closes it. */
@@ -85,7 +87,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   function connect() {
     if (stopped) return;
     const ws = new WebSocket(url, {
-      headers: { authorization: `Bearer ${options.token}` },
+      headers: { ...options.serverHeaders?.(url.href), authorization: `Bearer ${options.token}` },
       maxPayload: USER_DEVICE_MAX_MESSAGE_BYTES,
       handshakeTimeout: 15_000,
       followRedirects: false,
