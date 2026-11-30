@@ -332,6 +332,19 @@ export async function gateToolCall(
     !toolRequiresApproval(name, viaConnector);
   // Never ask runs everything else: only another owner's connection could have been steered into it.
   const guardedInNeverAsk = name === "respond_agent_connection";
+  const approvalRules = await ctx.trust.loadApprovalRules();
+  // A saved block on a site also refuses opening its pages; other site rules leave these tools be.
+  const blockedPageSite =
+    opensPage &&
+    pageSite &&
+    approvalRules.some(
+      (rule) =>
+        rule.effect === "deny" &&
+        rule.matchKind === "site" &&
+        rule.matchValue.toLowerCase() === pageSite,
+    )
+      ? pageSite
+      : undefined;
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -343,8 +356,8 @@ export async function gateToolCall(
       readOnly: declaredReadOnlyFor(toolName),
     })),
     wrapper: batch ? { name, connectorKind } : undefined,
-    site: fetchSite,
-    rules: await ctx.trust.loadApprovalRules(),
+    site: fetchSite ?? blockedPageSite,
+    rules: approvalRules,
   });
   const approvalResolved =
     unidentifiedAction && resolvedRules.decision === "allow"

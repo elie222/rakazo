@@ -106,6 +106,20 @@ export async function lockApprovalRule(
 }
 
 /**
+ * Serializes writes and mode checks of the account-wide approval settings, which every Space
+ * that follows them reads, until the caller's transaction ends. Take it after `lockSpaceSettings`
+ * and before `lockApprovalRule`, so the locks are always taken in one order.
+ */
+export async function lockAccountApprovals(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  scope: Scope,
+) {
+  await tx.$queryRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`approval-account:${scope.userId}`}, 0))::text AS "lock"
+  `);
+}
+
+/**
  * Saves a rule once and drops any other effect on the same match in the same copy, so a match
  * has one rule. Matching ignores case, so the replacement does too; the lock keeps concurrent
  * saves of different effects from both landing. Runs inside the caller's transaction.
@@ -213,6 +227,7 @@ export async function saveAutoReviewPreference(
   };
   await lockSpaceSettings(prisma, scope);
   if ((await confirmationsTarget(prisma, scope, requested)) === "account") {
+    await lockAccountApprovals(prisma, scope);
     await prisma.userActionAutoReviewPreference.upsert({
       where: { userId: scope.userId },
       create: { userId: scope.userId, ...create },

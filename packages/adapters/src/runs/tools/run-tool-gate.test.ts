@@ -195,6 +195,62 @@ describe("gateToolCall: typing into a page after outside content, in Auto", () =
   });
 });
 
+describe("gateToolCall: opening a page on a blocked site", () => {
+  const open = (name: "browser_navigate" | "open_path", target: string) => {
+    const args = name === "open_path" ? { path: target } : { url: target };
+    const executionId = JSON.stringify(["pi-tool", "main", "call-1"]);
+    const request = {
+      name,
+      args,
+      executionId,
+      connectorCall: { tool: name, args, executionId, route: undefined },
+      effectRequest: args,
+      replayEffectToolName: name,
+      heldForApproval: false,
+      settingsChange: false,
+      ignoresAllowRules: false,
+    } as unknown as ToolRequest;
+    const ctx = {
+      deps: { prisma: {} },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: {
+        tainted: false,
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        searchResultUrls: new Set<string>(),
+        loadTrustedSites: async () => new Set<string>(),
+        loadApprovalRules: async () => [
+          { effect: "deny", matchKind: "site", matchValue: "blocked.example.com" },
+        ],
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined).then(
+      (outcome) => outcome,
+      (error: Error) => error.message,
+    );
+  };
+
+  it.each(["browser_navigate", "open_path"] as const)(
+    "refuses %s to the site and leaves other sites alone",
+    async (name) => {
+      expect(await open(name, "https://blocked.example.com/page")).toEqual({
+        result: { error: expect.stringContaining('by the saved rule "blocked.example.com"') },
+      });
+      expect(JSON.stringify(await open(name, "https://other.example.com/page"))).not.toContain(
+        "is blocked",
+      );
+    },
+  );
+});
+
 describe("MCP resume explicit approval", () => {
   beforeEach(() => {
     plans.length = 0;

@@ -20,6 +20,7 @@ import {
   accountPreferencesChangesScope,
   findAutoReviewPreference,
   listApprovalRules,
+  lockAccountApprovals,
   lockApprovalRule,
   lockSpaceSettings,
   readEffectiveApprovalRules,
@@ -89,12 +90,11 @@ const NOW: Record<Effect | "default", string> = {
 /** What a saved site rule does at the gate: fetches and paid requests, routines, browser pages. */
 const SITE_COVERS: Record<Change, string> = {
   block:
-    "Covers: fetching, paid requests and new routines that watch this site. Opening it in the browser is not blocked.",
+    "Covers: fetching, paid requests, new routines that watch this site, and opening it in the browser.",
   allow:
     "Covers: fetching and paid requests to this site, and the review of browser pages on it. Routines that watch it still ask.",
   ask: "Covers: fetching, paid requests and new routines that watch this site. Browser pages are not affected.",
-  remove:
-    "Covers: fetching, paid requests, routines that watch this site and browser page review.",
+  remove: "Covers: fetching, paid requests, routines that watch this site and browser page review.",
 };
 
 function cardTitle(change: Change, label: string): string {
@@ -203,7 +203,7 @@ export async function prepareApprovalRuleSuggestion(
   )
     return { error: `${tool} asks every time, so a rule cannot allow it. Leave it as it is.` };
   const scope = { userId: run.userId, spaceId: run.spaceId };
-  const { target, rules } = await readEffectiveApprovalRules(deps.prisma, scope);
+  const { target, rules, preference } = await readEffectiveApprovalRules(deps.prisma, scope);
   const shown = rulesFor(rules, matchKind, names);
   const label = approvalRuleLabel({ effect: effect ?? "deny", matchKind, matchValue });
   // A rule under the action's plain name also covers any other app's action of that name, so
@@ -213,7 +213,7 @@ export async function prepareApprovalRuleSuggestion(
       error: `The user's rule for ${label} also covers other apps' actions with that name. Tell them to change it in Settings → Approvals.`,
     };
   const now = currentEffect(shown);
-  const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
+  const mode = preference ? approvalModeFromPreference(preference) : undefined;
   // Never ask honours only blocks, so any other rule, or removing one, would change nothing.
   if (mode === "never" && (effect ? !approvalRuleApplies(mode, effect) : now !== "deny"))
     return {
@@ -262,7 +262,8 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
     await deps.prisma.$transaction(async (tx) => {
       // The same lock every rule write takes, so nothing changes between this check and the write.
       await lockSpaceSettings(tx, scope);
-      // Another Space can change the account's rule, so the check waits on that rule's own lock too.
+      // Another Space can change the account's mode or rule, so the check waits on their locks too.
+      if (target.scope === "account") await lockAccountApprovals(tx, scope);
       await lockApprovalRule(tx, scope, target.scope, { matchKind, matchValue });
       const current = rulesFor(await listApprovalRules(tx, scope, target.scope), matchKind, names);
       if (JSON.stringify(stateOf(current)) !== JSON.stringify(stateOf(shown)))
@@ -271,9 +272,9 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
       // The mode may have changed since the card; Never ask would ignore anything but a block.
       const preference = await findAutoReviewPreference(tx, scope, target.scope);
       if (
-        effect &&
         preference &&
-        !approvalRuleApplies(approvalModeFromPreference(preference), effect)
+        approvalModeFromPreference(preference) === "never" &&
+        (effect ? !approvalRuleApplies("never", effect) : currentEffect(current) !== "deny")
       )
         throw new StaleSuggestionError();
       if (effect)

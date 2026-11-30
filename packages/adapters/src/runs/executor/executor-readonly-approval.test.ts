@@ -6363,7 +6363,7 @@ describe("suggest_approval_rule", () => {
   });
 
   it.each([
-    [{ change: "block" }, "Opening it in the browser is not blocked"],
+    [{ change: "block" }, "new routines that watch this site, and opening it in the browser"],
     [{ change: "allow" }, "the review of browser pages on it. Routines that watch it still ask"],
     [{ change: "ask" }, "Browser pages are not affected"],
   ])("says what a %j site rule does at the gate", async (args, tail) => {
@@ -6398,6 +6398,84 @@ describe("suggest_approval_rule", () => {
     await apply(f);
     expect(f.prisma.userActionApprovalRule.upsert).not.toHaveBeenCalled();
     expect(JSON.stringify(f.results.at(-1))).toContain("changed after the card was shown");
+  });
+
+  it("refuses allowing, asking or removing a rule when a fresh read says Never ask", async () => {
+    for (const args of [
+      { change: "allow", tool: "shell" },
+      { change: "ask", tool: "shell" },
+      { change: "remove", tool: "shell" },
+    ]) {
+      const rules = [
+        { id: "rule-1", effect: "require_approval", matchKind: "tool", matchValue: "shell" },
+      ];
+      const f = fixture({ name: "suggest_approval_rule", builtin: true, rules: rules as never });
+      // The run's cached preference says Ask; only the read made with the rules says Never ask.
+      const transaction = f.prisma.$transaction.getMockImplementation() as (
+        action: unknown,
+        options?: { isolationLevel?: string },
+      ) => Promise<unknown>;
+      f.prisma.$transaction.mockImplementation((async (
+        action: unknown,
+        options?: { isolationLevel?: string },
+      ) => {
+        if (options?.isolationLevel === "RepeatableRead")
+          f.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValueOnce({
+            enabled: false,
+            skipApprovals: true,
+          });
+        return transaction(action, options);
+      }) as never);
+      f.setCalls([{ args, executionId: "call-1" }]);
+      await f.run();
+      expect(JSON.stringify(f.results[0])).toContain("only a block rule takes effect");
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses applying a removal of an allow rule after the switch to Never ask, but still removes a block", async () => {
+    const allow = [
+      { id: "rule-1", effect: "always_allow", matchKind: "tool", matchValue: "shell" },
+    ];
+    const stale = fixture({ name: "suggest_approval_rule", builtin: true, rules: allow as never });
+    stale.setCalls([{ args: { change: "remove", tool: "shell" }, executionId: "call-1" }]);
+    await stale.run();
+    stale.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+    });
+    await apply(stale);
+    expect(allow).toHaveLength(1);
+    expect(JSON.stringify(stale.results.at(-1))).toContain("changed after the card was shown");
+
+    const denied = [{ id: "rule-2", effect: "deny", matchKind: "tool", matchValue: "shell" }];
+    const f = fixture({
+      name: "suggest_approval_rule",
+      builtin: true,
+      skipApprovals: true,
+      rules: denied as never,
+    });
+    f.setCalls([{ args: { change: "remove", tool: "shell" }, executionId: "call-1" }]);
+    await f.run();
+    await apply(f);
+    expect(denied).toEqual([]);
+    expect(f.results.at(-1)).toEqual({ saved: true, change: "remove" });
+  });
+
+  it("takes the account's approvals lock before reading the mode it applies under", async () => {
+    const f = fixture({ name: "suggest_approval_rule", builtin: true });
+    f.setCalls([{ args: block, executionId: "call-1" }]);
+    await f.run();
+    f.prisma.userActionAutoReviewPreference.findUnique.mockClear();
+    await apply(f);
+    const { calls, invocationCallOrder } = f.prisma.$queryRaw.mock;
+    const locked = (text: string) =>
+      calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    expect(locked("space_members")).toBeGreaterThanOrEqual(0);
+    expect(locked("space_members")).toBeLessThan(locked("approval-account"));
+    expect(locked("approval-account")).toBeLessThan(locked("approval-rule"));
+    const modeReads = f.prisma.userActionAutoReviewPreference.findUnique.mock.invocationCallOrder;
+    expect(invocationCallOrder[locked("approval-account")]).toBeLessThan(modeReads[0]!);
   });
 
   it("refuses a looser rule once outside content entered the run, but not a stricter one", async () => {
