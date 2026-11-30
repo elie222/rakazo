@@ -74,29 +74,23 @@ export function MessageReactionChips({
     [],
   );
 
-  // A chip that is pushed to a new spot (a sibling left the flow, or one arrived) slides there from
-  // its old spot with a transform, so no layout is animated.
+  // Before paint, every leaving chip is pinned where it is, so the row reflows without it and its
+  // siblings take their place at once. All are measured before any is pinned: pinning one moves
+  // the next.
   const rowRef = useRef<HTMLDivElement>(null);
-  const spots = useRef(new Map<string, { left: number; top: number }>());
   useLayoutEffect(() => {
-    const row = rowRef.current;
-    const seen = new Map<string, { left: number; top: number }>();
-    const still =
-      typeof matchMedia !== "function" ||
-      !matchMedia("(prefers-reduced-motion: no-preference)").matches;
-    for (const node of row?.querySelectorAll<HTMLElement>("[data-emoji]") ?? []) {
-      if (node.dataset.motion === "exit") continue;
-      const spot = { left: node.offsetLeft, top: node.offsetTop };
-      const old = spots.current.get(node.dataset.emoji ?? "");
-      seen.set(node.dataset.emoji ?? "", spot);
-      if (!old || still || (old.left === spot.left && old.top === spot.top)) continue;
-      node.animate(
-        [{ translate: `${old.left - spot.left}px ${old.top - spot.top}px` }, { translate: "0 0" }],
-        { duration: REACTION_CHIP_EXIT_MS, easing: "ease-out" },
-      );
-    }
-    spots.current = seen;
-    // Only a chip change moves a chip, so the row is measured then and not on every render.
+    const leaving = [
+      ...(rowRef.current?.querySelectorAll<HTMLElement>('[data-motion="exit"]') ?? []),
+    ].filter((node) => node.style.position !== "absolute");
+    const boxes = leaving.map((node) => ({
+      left: `${node.offsetLeft}px`,
+      top: `${node.offsetTop}px`,
+      width: `${node.offsetWidth}px`,
+      height: `${node.offsetHeight}px`,
+    }));
+    leaving.forEach((node, index) => {
+      Object.assign(node.style, { position: "absolute", ...boxes[index] });
+    });
   }, [chips]);
 
   if (chips.length === 0) return null;
@@ -120,8 +114,8 @@ export function MessageReactionChips({
 }
 
 /**
- * One chip. An exiting chip leaves the flow at its measured spot, so its siblings settle at once
- * while it fades, and it unmounts on its own deadline.
+ * One chip. An exiting chip fades out of the flow (its row pins it) and unmounts on its own
+ * deadline.
  */
 function ReactionChipView({
   chip,
@@ -135,14 +129,6 @@ function ReactionChipView({
   useLayoutEffect(() => {
     const node = ref.current;
     if (!exiting || !node) return;
-    // Before paint: pin the chip where it is, then the row reflows without it.
-    Object.assign(node.style, {
-      position: "absolute",
-      left: `${node.offsetLeft}px`,
-      top: `${node.offsetTop}px`,
-      width: `${node.offsetWidth}px`,
-      height: `${node.offsetHeight}px`,
-    });
     // Re-added while leaving: the same node goes back into the flow.
     return () => node.removeAttribute("style");
   }, [exiting]);
