@@ -320,29 +320,9 @@ export const MessageRow = memo(function MessageRow({
                   },
                 ]
               : []),
-            ...(includeQuote
-              ? [
-                  {
-                    name: "quote",
-                    text: t`Quote`,
-                    icon: "chatbox-ellipses-outline" as const,
-                    onPress: quote,
-                  },
-                ]
-              : []),
           ],
           [
             { name: "copy", text: t`Copy`, icon: "copy-outline" as const, onPress: copy },
-            ...(includeSelectMessages
-              ? [
-                  {
-                    name: "selectMessages",
-                    text: t`Select messages`,
-                    icon: "checkmark-circle-outline" as const,
-                    onPress: selectMessages,
-                  },
-                ]
-              : []),
             ...(includeSelect
               ? [
                   {
@@ -353,6 +333,18 @@ export const MessageRow = memo(function MessageRow({
                   },
                 ]
               : []),
+          ],
+          [
+            ...(includeQuote
+              ? [
+                  {
+                    name: "quote",
+                    text: t`Quote`,
+                    icon: "chatbox-ellipses-outline" as const,
+                    onPress: quote,
+                  },
+                ]
+              : []),
             ...(includeSpeak
               ? [
                   {
@@ -360,6 +352,16 @@ export const MessageRow = memo(function MessageRow({
                     text: t`Speak message`,
                     icon: "volume-high-outline" as const,
                     onPress: speakMessage,
+                  },
+                ]
+              : []),
+            ...(includeSelectMessages
+              ? [
+                  {
+                    name: "selectMessages",
+                    text: t`Select messages`,
+                    icon: "checkmark-circle-outline" as const,
+                    onPress: selectMessages,
                   },
                 ]
               : []),
