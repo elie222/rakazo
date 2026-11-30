@@ -1,3 +1,4 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { MessageReaction } from "@rakazo/contracts";
 import { cn } from "@rakazo/ui-web";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -142,13 +143,10 @@ function ReactionChipView({
       width: `${node.offsetWidth}px`,
       height: `${node.offsetHeight}px`,
     });
-    const timer = setTimeout(() => onExited(chip.emoji), REACTION_CHIP_EXIT_MS);
-    return () => {
-      clearTimeout(timer);
-      // Re-added while leaving: the same node goes back into the flow.
-      node.removeAttribute("style");
-    };
-  }, [exiting, chip.emoji, onExited]);
+    // Re-added while leaving: the same node goes back into the flow.
+    return () => node.removeAttribute("style");
+  }, [exiting]);
+  useTimeout(() => onExited(chip.emoji), exiting ? REACTION_CHIP_EXIT_MS : null);
 
   return (
     <span
