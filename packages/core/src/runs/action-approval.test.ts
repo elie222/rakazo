@@ -281,6 +281,16 @@ describe("isApprovalAskBlock", () => {
       }),
     ).toBe(true);
     expect(isApprovalAskBlock({ kind: "ask" })).toBe(false);
+    expect(isApprovalAskBlock({ kind: "ask", approvalEffectId: "effect-1", actions: [] })).toBe(
+      false,
+    );
+    expect(
+      isApprovalAskBlock({
+        kind: "ask",
+        approvalEffectId: "effect-1",
+        nativeKind: "permission",
+      }),
+    ).toBe(false);
     expect(
       isApprovalAskBlock({
         kind: "ask",

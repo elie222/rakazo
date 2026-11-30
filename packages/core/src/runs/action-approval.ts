@@ -831,7 +831,11 @@ export function isApprovalAskBlock(block: {
   nativeKind?: "permission" | "question";
   actions?: Array<{ id: string; label: string }>;
 }): boolean {
-  if (block.kind !== "ask" || (!block.approvalEffectId && block.nativeKind !== "permission"))
+  if (
+    block.kind !== "ask" ||
+    (!block.approvalEffectId && block.nativeKind !== "permission") ||
+    !block.actions?.length
+  )
     return false;
   const actionIds = new Set(block.actions.map((action) => action.id));
   const known = [...actionIds].every((id) => id === "allow" || id === "always" || id === "deny");
