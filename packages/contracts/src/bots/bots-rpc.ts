@@ -114,6 +114,14 @@ export const botsRpc = {
         webhookConfigured: z.literal(true),
       }),
     ),
+    /** Makes the bot's webhook key if it has none; `secret` is set only when this call made it. */
+    ensureWebhookSecret: oc.input(botId).output(
+      z.object({
+        secret: z.string().optional(),
+        path: z.string(),
+        webhookConfigured: z.literal(true),
+      }),
+    ),
     revealWebhookSecret: oc
       .input(botId)
       // `url` is set when the deployment publishes its webhooks at a public address.
@@ -213,7 +221,7 @@ export const botsRpc = {
       .output(z.array(VaultUse).max(VAULT_ACTIVITY_LIMIT)),
     remove: oc
       .input(settingsScopeInput.extend({ name: StoredBotSecretName }))
-      .output(z.object({ ok: z.literal(true) })),
+      .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {
@@ -221,6 +229,6 @@ export const botsRpc = {
     put: oc.input(BotSecretPutInput).output(BotSecretMetadata),
     remove: oc
       .input(z.object({ botId: Id, name: StoredBotSecretName }))
-      .output(z.object({ ok: z.literal(true) })),
+      .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
 };

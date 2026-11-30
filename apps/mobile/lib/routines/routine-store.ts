@@ -136,10 +136,14 @@ export function setRoutineActive(
   toggle.update(active);
 }
 
-/** Creates or edits a routine; the list shows the server's copy once it answers. */
+/**
+ * Creates or edits a routine; the list shows the server's copy once it answers. A routine gaining
+ * a webhook first gets the bot's key, which the server keeps if the bot already has one.
+ */
 export async function saveBotRoutine(
   botId: string,
   request: { create: RpcInput<"routines/create"> } | { update: RpcInput<"routines/update"> },
+  options: { addsWebhook?: boolean } = {},
 ): Promise<Routine> {
   const { queryKey } = routinesQuery(botId);
   const scope = hashKey(queryKey);
@@ -150,6 +154,9 @@ export async function saveBotRoutine(
     await queryClient.cancelQueries({ queryKey, exact: true });
     const context = await requestContext;
     if (hashKey(routinesQuery(botId).queryKey) !== scope) throw new Error("Space changed");
+    if (options.addsWebhook) {
+      await rpc("bots/ensureWebhookSecret", { botId }, { requestContext: context });
+    }
     const saved =
       "create" in request
         ? await rpc("routines/create", request.create, { requestContext: context })

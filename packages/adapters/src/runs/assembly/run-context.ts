@@ -1,4 +1,3 @@
-import type { ToolCall } from "@earendil-works/pi-ai";
 import type {
   AdapterContext,
   AgentToolCompletion,
@@ -59,7 +58,11 @@ import type { ScreenTurn } from "../turn/screen-turn.js";
 import { providerToolCallId, runToolCallIds } from "../turn/tool-call-ids.js";
 import type { LoopGuardStreak } from "../turn/tool-loop.js";
 import type { ToolRefusal } from "../turn/tool-refusal.js";
-import { restoreTurnCheckpoint, unresolvedTurnCheckpointCalls } from "../turn/turn-checkpoint.js";
+import {
+  restoreTurnCheckpoint,
+  resumingTurnCheckpointCalls,
+  unresolvedTurnCheckpointCalls,
+} from "../turn/turn-checkpoint.js";
 import type { ReplySnapshot } from "./reply-snapshot.js";
 import { restoreReply, snapshotReply } from "./reply-snapshot.js";
 import type { lazyRunComputer } from "./run-computer.js";
@@ -623,22 +626,39 @@ export async function persistTurnCheckpoint(ctx: RunContext, executionId?: strin
   }
 }
 
+/** The calls a saved turn runs when it resumes; none when it cannot be read. */
+export function resumingCheckpointCalls(
+  turnCheckpoint: string,
+  model: { provider: string; id: string },
+) {
+  try {
+    return resumingTurnCheckpointCalls(restoreTurnCheckpoint(turnCheckpoint, model));
+  } catch (error) {
+    // Restoring it falls back the same way, so the computer check has nothing to wait for.
+    getLogger().warn("run.turn_checkpoint_unreadable", { error });
+    return [];
+  }
+}
+
 /**
  * Reserve the effect occurrences a saved turn already assigned, so its pending call claims the
  * same effect when it resumes. Returns undefined when the turn cannot resume with this run's
  * tools or transcript format. A pinned computer-mode turn whose pending tool is not offered
- * right now throws PausedTurnToolsUnavailableError instead, so setup retries it quietly, as does
- * a routine's turn that waits on a call the owner approved while the owner's computer is only
- * offline. A call on that computer that no retry offers restarts the routine's turn without it,
- * and any other call on it resumes the turn, answered from what was recorded for it. A call the
- * runtime makes through use_tool is judged by the tool it names, and a later call of the saved
- * batch, which never started, is not judged at all.
+ * right now throws PausedTurnToolsUnavailableError instead, so setup retries it quietly.
+ * offlineCalls are pending calls whose device is offline now, which count as not offered.
+ * A routine's turn that waits on a call the owner approved while the owner's computer is only
+ * offline throws the same way, so the run waits for that computer. A call on that computer that
+ * no retry offers restarts the routine's turn without it, and any other call on it resumes the
+ * turn, answered from what was recorded for it. A call the runtime makes through use_tool is
+ * judged by the tool it names, and a later call of the saved batch, which never started, is not
+ * judged at all.
  */
 export function restoreTurnCheckpointEffects(
   ctx: RunContext,
   turnCheckpoint: string,
   model: { provider: string; id: string },
   computerMode?: "main" | "computer",
+  offlineCalls?: ReadonlySet<string>,
 ): string | undefined {
   const effects = ctx.state.effects;
   try {
@@ -669,62 +689,54 @@ export function restoreTurnCheckpointEffects(
       providerToolCallId(runToolCallIds(saved.messages).provider, saved.pendingToolCallId),
     ]);
     // The tools the run offers, by name. A routine may run only what it was offered (see
-    // dispatchTool).
+    // dispatchTool). The runtime reaches the screen tools through use_tool, so a call stands for
+    // the tool it names.
     const offered = new Set(ctx.tools.offered.map((tool) => tool.name));
-    const missing = saved.messages.flatMap((message) =>
-      message.role === "assistant"
-        ? message.content.filter(
-            (call): call is ToolCall =>
-              call.type === "toolCall" &&
-              unresolved.has(call) &&
-              (saved.executionMode === "sequential" || call.id === saved.pendingToolCallId) &&
-              // The runtime reaches the screen tools through use_tool, so a call stands for the
-              // tool it names. Another deferred tool can keep use_tool listed while nothing the
-              // routine was offered runs there.
-              (!available.has(call.name) ||
-                (ctx.source.ownerComputerRoutine && !offered.has(callTarget(call)))),
-          )
-        : [],
-    );
-    // Only the call the saved turn waits on decides a routine's turn. A later call of its batch
-    // never started, and the runtime answers it as not run when nothing offers its tool (see
-    // unstartedCallResult), so it neither restarts the turn nor holds it for the computer.
-    const deciding = ctx.source.ownerComputerRoutine
-      ? missing.filter((call) => call.id === saved.pendingToolCallId)
-      : missing;
-    if (deciding.length) {
-      const targets = deciding.map(callTarget);
-      if (
-        ctx.source.ownerComputerRoutine &&
-        targets.some((name) => ALL_USER_COMPUTER_TOOLS.has(name))
-      ) {
-        // No retry offers a call, so the turn restarts without it (see buildTurnPrompt): the
-        // routine's turn may no longer use the computer, or the call's tool is gone.
-        if (
-          ctx.source.ownerComputerRevoked ||
-          targets.some((name) => ctx.tools.goneOwnerComputerTools.has(name))
-        ) {
-          ctx.state.restartedWithoutOwnerComputer = true;
+    const resuming = resumingTurnCheckpointCalls(saved);
+    if (ctx.source.ownerComputerRoutine) {
+      // Only the call the saved turn waits on decides. A later call of its batch never started,
+      // and the runtime answers it as not run when nothing offers its tool (see unstartedCallResult).
+      const pending = resuming.find((call) => call.id === saved.pendingToolCallId);
+      if (pending) {
+        const target = callTarget(pending);
+        const notOffered = !available.has(pending.name) || !offered.has(target);
+        const offline = offlineCalls?.has(pending.id) === true;
+        if ((notOffered || offline) && ALL_USER_COMPUTER_TOOLS.has(target)) {
+          // No retry offers a call, so the turn restarts without it (see buildTurnPrompt): the
+          // routine's turn may no longer use the computer, or the call's tool is gone.
+          if (ctx.source.ownerComputerRevoked || ctx.tools.goneOwnerComputerTools.has(target)) {
+            ctx.state.restartedWithoutOwnerComputer = true;
+            return undefined;
+          }
+          // The owner's computer is only offline, or its tool is not offered yet but can come
+          // back: the run waits for a call the owner approved (see retryRunSetup), whether or not
+          // the turn saved the models it ran with.
+          const approvedTools = new Set(ctx.tools.approvedEffects.map((effect) => effect.kind));
+          if (approvedTools.has(target)) throw new PausedTurnToolsUnavailableError();
+          // Nothing waits for the computer: a call the owner answered needs none. When its tool
+          // is not offered, the runtime runs that call once more without offering the tool, and
+          // the gate answers it from its record (see dispatchTool). When the tool is offered, the
+          // computer is only offline and the turn resumes on that tool.
+          if (notOffered) {
+            effects.answeredWithoutTool = {
+              executionId: pendingExecutionId,
+              name: target,
+            };
+          }
+        } else if (notOffered || offline) {
+          const transition =
+            pending.name === "enter_computer_mode" || pending.name === "leave_computer_mode";
+          if (computerMode && !transition) throw new PausedTurnToolsUnavailableError();
           return undefined;
         }
-        // The owner's computer is only offline, so a retry offers every call again once it is
-        // back: the run waits for a call the owner approved (see retryRunSetup), whether or not the
-        // turn saved the models it ran with.
-        const approvedTools = new Set(ctx.tools.approvedEffects.map((effect) => effect.kind));
-        if (targets.some((name) => approvedTools.has(name)))
-          throw new PausedTurnToolsUnavailableError();
-        // Nothing waits for the computer: a call the owner answered needs none, so the turn goes
-        // on. The runtime runs that call once more without offering its tool, and the gate answers
-        // it from its record (see dispatchTool).
-        const pending = deciding.find((call) => call.id === saved.pendingToolCallId);
-        if (pending)
-          effects.answeredWithoutTool = {
-            executionId: pendingExecutionId,
-            name: callTarget(pending),
-          };
-      } else {
+      }
+    } else {
+      const missing = resuming.filter(
+        (call) => !available.has(call.name) || offlineCalls?.has(call.id),
+      );
+      if (missing.length) {
         // A transition for the other mode is an invalid checkpoint, not a tool that went offline.
-        const transition = deciding.some(
+        const transition = missing.some(
           (call) => call.name === "enter_computer_mode" || call.name === "leave_computer_mode",
         );
         if (computerMode && !transition) throw new PausedTurnToolsUnavailableError();

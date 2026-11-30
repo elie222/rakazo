@@ -22,6 +22,10 @@ export function withHostComputerScreen(
   if (!sandboxKindCapabilities(options.sandboxKind).offersHostComputer || !url || !token)
     return devices;
   const host = new HostComputerSandbox(url, token);
+  // Kept from the last answer, so a missed one leaves it listed as offline rather than unpaired:
+  // runs offer its tools by what is listed, and that must not change while access stays on.
+  // Forgotten whenever access is found off, so a new access period lists it only once it answers.
+  let lastPlatform: string | undefined;
 
   // Approvals count from the latest settings change, so turning access off and on asks again.
   async function enabledSince() {
@@ -33,10 +37,10 @@ export function withHostComputerScreen(
   }
 
   /**
-   * This computer as the desktop app on it answers for it, or null while the app is closed,
-   * inactive, slow, or refuses access.
+   * This computer as the desktop app answers for it, or null while the app is closed, inactive,
+   * slow, or refuses the probe. A platform it did report stays in lastPlatform.
    */
-  async function connectedHostDevice(): Promise<UserDevice | null> {
+  async function probeHost(): Promise<UserDevice | null> {
     try {
       let environment: HostComputerEnvironment | undefined;
       for await (const value of host.stream<HostComputerEnvironment>(
@@ -44,6 +48,7 @@ export function withHostComputerScreen(
         AbortSignal.timeout(5_000),
       ))
         environment = value;
+      if (environment) lastPlatform = environment.platform;
       return environment
         ? { ...THIS_COMPUTER, platform: environment.platform, screenOnly: true }
         : null;
@@ -52,8 +57,13 @@ export function withHostComputerScreen(
     }
   }
 
+  /** This computer while the owner's grant stands and the app answers; null otherwise. */
   async function hostDevice(): Promise<UserDevice | null> {
-    return (await enabledSince()) ? connectedHostDevice() : null;
+    if (!(await enabledSince())) {
+      lastPlatform = undefined;
+      return null;
+    }
+    return probeHost();
   }
 
   return {
@@ -64,18 +74,25 @@ export function withHostComputerScreen(
     },
     async list(userId) {
       const paired = (await devices?.list(userId)) ?? [];
-      if (!(await enabledSince())) return paired;
-      // The desktop app can be closed, inactive or slow to answer while the owner's grant stands.
-      // The computer is then offline like any paired one, not gone: a call on it can wait.
-      const local = await connectedHostDevice();
+      // Access off forgets the platform, so a new grant does not offer tools from the last one.
+      if (!(await enabledSince())) {
+        lastPlatform = undefined;
+        return paired;
+      }
+      // The app can be closed, inactive or slow while the grant stands. The computer stays listed,
+      // offline, so an approved call can wait. The platform last reported stays, so a missed answer
+      // does not change the tools runs offer. Until the app has answered, no platform is known and
+      // its screen tools are not offered yet.
+      const local = await probeHost();
+      const platform = local?.platform ?? lastPlatform;
       return [
         ...paired,
         {
           ...THIS_COMPUTER,
-          // Known only once the desktop app answers.
-          ...(local ? { platform: local.platform } : {}),
+          ...(platform ? { platform } : {}),
           connected: local !== null,
-          bound: local !== null && !paired.some((device) => device.bound),
+          screenOnly: true,
+          bound: Boolean(local) && !paired.some((device) => device.bound),
         },
       ];
     },

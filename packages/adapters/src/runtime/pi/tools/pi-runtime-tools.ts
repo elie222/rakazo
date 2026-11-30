@@ -565,6 +565,16 @@ function toAgentTool(
                     `ask_user requires a question for the person. To finish without a message where staying silent is allowed, reply exactly ${NO_RESPONSE} instead.`,
                   );
                 }
+                // Schema filler such as "placeholder" with "x"/"y" pauses the run on a card
+                // that asks nothing; a real question has more than one word or real choices.
+                if (
+                  !/\s/.test(args.question.trim()) &&
+                  options.every((option) => option.length === 1)
+                ) {
+                  throw new Error(
+                    "ask_user needs the actual question and choices for the person. If you do not need to ask, continue without it.",
+                  );
+                }
                 host.pausePending = true;
                 host.queue.push({
                   type: "ask",

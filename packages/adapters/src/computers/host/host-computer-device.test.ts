@@ -83,19 +83,55 @@ describe("this computer's screen on the desktop app's own server", () => {
 
   it("stays among the owner's computers, offline, while the desktop app does not answer and access stands", async () => {
     server.setEnabled(false);
-    // Its platform is read from the desktop app, so none is known while the app does not answer.
+    // Its platform is read from the desktop app, so none is known until the app answers. It is
+    // listed anyway, so an approved call can wait, and its screen tools are not offered yet.
     const [offline] = await gateway().list("user");
     expect(offline).toEqual({
       deviceId: HOST_COMPUTER_DEVICE_ID,
       name: "This computer",
       connected: false,
       bound: false,
+      screenOnly: true,
     });
     expect(offline).not.toHaveProperty("platform");
 
     // Once access is turned off, the owner has no computer here.
     computerHost = "docker";
     expect(await gateway().list("user")).toEqual([]);
+  });
+
+  it("stays listed, offline, with the platform it last reported, when it misses an answer", async () => {
+    const devices = gateway();
+    await devices.list("user");
+    server.setEnabled(false);
+    expect(await devices.list("user")).toEqual([
+      expect.objectContaining({
+        deviceId: HOST_COMPUTER_DEVICE_ID,
+        connected: false,
+        platform: process.platform,
+        screenOnly: true,
+      }),
+    ]);
+    computerHost = "docker";
+    expect(await devices.list("user")).toEqual([]);
+  });
+
+  it("forgets the last platform once access is turned off and on again", async () => {
+    const devices = gateway();
+    await devices.list("user");
+    computerHost = "docker";
+    await devices.list("user");
+    computerHost = "this-mac";
+    server.setEnabled(false);
+    const [offline] = await devices.list("user");
+    expect(offline).toEqual({
+      deviceId: HOST_COMPUTER_DEVICE_ID,
+      name: "This computer",
+      connected: false,
+      bound: false,
+      screenOnly: true,
+    });
+    expect(offline).not.toHaveProperty("platform");
   });
 
   it("drives the app the request names and refuses commands", async () => {

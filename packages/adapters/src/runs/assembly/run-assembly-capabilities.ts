@@ -77,9 +77,9 @@ import { historyMyChatsAllowed } from "../tools/run-tools-memory.js";
 import type { PairedUserComputers, UserComputerState } from "../tools/run-tools-user-computer.js";
 import {
   goneUserComputerTools,
+  hasScreenControl,
   pairedUserComputers,
   USER_COMPUTER_SHELL_TOOL,
-  userComputerHasScreen,
   userComputerOwner,
 } from "../tools/run-tools-user-computer.js";
 import {
@@ -548,35 +548,49 @@ export async function resolveRunCapabilities(
   let userComputerShell = false;
   let userComputerScreen = false;
   let userComputerPaired: PairedUserComputers | undefined;
+  let userComputerConnected: boolean | undefined;
   if (
     userComputerOwnerId &&
     deps.userDevices &&
     !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
   ) {
-    const connectedPromise = deps.userDevices.connected(userComputerOwnerId).catch(() => null);
-    const computersPromise = parts.records.ownerComputerRoutine
-      ? bestEffort("list owner computers", deps.userDevices.list(userComputerOwnerId))
-      : undefined;
-    const device = await connectedPromise;
-    const computers = computersPromise
-      ? await computersPromise
-      : device
-        ? await bestEffort("list owner computers", deps.userDevices.list(userComputerOwnerId))
-        : undefined;
-    if (device) {
-      userComputer = "connected";
-      userComputerShell = !device.screenOnly;
-      userComputerScreen = [
-        device,
-        ...(computers ?? []).filter((computer) => computer.connected),
-      ].some(userComputerHasScreen);
-    } else userComputer = "offline";
+    // Offered by what is paired, never by what is connected now: a desktop connecting or
+    // disconnecting would otherwise change the tools and system prompt, the provider's whole
+    // cached prefix. Each call checks the connection again, and the turn says whether it is up.
+    const computers = await bestEffort(
+      "list the user's paired computers",
+      deps.userDevices.list(userComputerOwnerId),
+    );
+    if (computers?.length) {
+      userComputerShell = computers.some((computer) => !computer.screenOnly);
+      userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
+      if (userComputerShell || userComputerScreen) {
+        userComputer = "paired";
+        userComputerConnected = computers.some((computer) => computer.connected);
+      }
+    } else if (computers) userComputer = "unpaired";
     // Connected or not: a call can wait for a computer that is only offline (see goneUserComputerTools).
     // A list that cannot be read says no computer is gone, so an approved call waits for the computer.
+    // The offer otherwise follows the list alone. This connected check is only that failure's
+    // fallback, so a computer that answers still runs the call the owner already approved.
     if (parts.records.ownerComputerRoutine) {
       userComputerPaired = computers
         ? pairedUserComputers(computers)
         : { shell: true, screen: true };
+      if (!computers) {
+        const device = await bestEffort(
+          "check the user's computer",
+          deps.userDevices.connected(userComputerOwnerId),
+        );
+        if (device) {
+          userComputerShell = !device.screenOnly;
+          userComputerScreen = hasScreenControl(device.platform);
+          if (userComputerShell || userComputerScreen) {
+            userComputer = "paired";
+            userComputerConnected = true;
+          }
+        }
+      }
     }
   }
   // A routine with its owner's computer starts none of the bot's own, so whether a model works a
@@ -659,6 +673,7 @@ export async function resolveRunCapabilities(
     userComputerShell,
     userComputerScreen,
     userComputerPaired,
+    userComputerConnected,
     cloudAgent,
     cloudAgentCleanupEnabled,
   };

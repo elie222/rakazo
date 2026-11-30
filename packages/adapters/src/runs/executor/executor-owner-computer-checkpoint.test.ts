@@ -622,13 +622,19 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
     // The turn goes on from its saved call, in the mode it was saved in. The model may call no
     // computer tool, and reads the owner's answer under the id it gave the call.
     expect(resumed).toHaveLength(2);
-    expect(computerTools(offered(resumed[0]!))).toEqual([]);
+    // The computer is only offline, so the tools stay offered. The screen tools are reached
+    // through use_tool.
+    expect(computerTools(offered(resumed[0]!))).toEqual([
+      "use_tool",
+      "user_computer_list",
+      "user_computer_shell",
+    ]);
     expect(offered(resumed[0]!)).toContain("leave_computer_mode");
     expect(results(resumed[0]!)).toEqual([
       ["enter", "Click in Finder"],
       ["act", expect.stringContaining(DENIED_ACTION_ERROR)],
     ]);
-    expect(f.turns.at(-1)!.replayTools?.map((tool) => tool.name)).toEqual(["user_computer_act"]);
+    expect(f.turns.at(-1)!.replayTools ?? []).toEqual([]);
     expect(f.effects.map((entry) => [entry.kind, entry.status])).toEqual([
       ["user_computer_act", "denied"],
     ]);
@@ -695,14 +701,18 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
     const resumed = script([[]]);
     await f.run();
     expect(resumed).toHaveLength(1);
-    expect(computerTools(offered(resumed[0]!))).toEqual([]);
-    // The command is answered with what the owner said. The action that never started is not run,
-    // since nothing can run it now, and the turn goes on to its reply.
+    expect(computerTools(offered(resumed[0]!))).toEqual([
+      "use_tool",
+      "user_computer_list",
+      "user_computer_shell",
+    ]);
+    // The command is answered with what the owner said. The screen action never started. The main
+    // model is not in computer mode, so it is told to enter that mode, and the turn goes on.
     expect(results(resumed[0]!)).toEqual([
       ["command", expect.stringContaining(DENIED_ACTION_ERROR)],
-      ["window", expect.stringContaining("user_computer_observe was not run")],
+      ["window", "Enter top-level computer mode before using computer tools"],
     ]);
-    expect(f.turns.at(-1)!.replayTools?.map((tool) => tool.name)).toEqual(["user_computer_shell"]);
+    expect(f.turns.at(-1)!.replayTools ?? []).toEqual([]);
     expect(f.effects.map((entry) => [entry.kind, entry.status])).toEqual([
       ["user_computer_shell", "denied"],
     ]);
@@ -774,15 +784,20 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
     const resumed = script([[]]);
     await f.run();
     expect(resumed).toHaveLength(1);
-    expect(computerTools(offered(resumed[0]!))).toEqual([]);
-    // The first action is answered with what the owner said. The second never started, so the
-    // replay's tool runs it neither: it is not run, and the turn goes on to its reply.
+    expect(computerTools(offered(resumed[0]!))).toEqual([
+      "use_tool",
+      "user_computer_list",
+      "user_computer_shell",
+    ]);
+    // The first action is answered with what the owner said. The second never started. The screen
+    // tool stays offered, so it is refused as a repeat of that denial and is not run.
     expect(results(resumed[0]!)).toEqual([
       ["act", expect.stringContaining(DENIED_ACTION_ERROR)],
-      ["later", expect.stringContaining("user_computer_act was not run")],
+      ["later", expect.stringContaining(DENIED_ACTION_ERROR)],
     ]);
-    expect(f.turns.at(-1)!.replayTools?.map((tool) => tool.name)).toEqual(["user_computer_act"]);
+    expect(f.turns.at(-1)!.replayTools ?? []).toEqual([]);
     expect(f.effects.map((entry) => [entry.kind, entry.status])).toEqual([
+      ["user_computer_act", "denied"],
       ["user_computer_act", "denied"],
     ]);
     expect(f.finalizeRun).toHaveBeenLastCalledWith(completed);
@@ -809,21 +824,29 @@ describe("a routine the owner let use their computer, resumed by the Pi runtime"
         );
     });
     await f.run();
-    // The model was never offered the tool, and read the owner's answer to the one call.
-    expect(computerTools(offered(resumed[0]!))).toEqual([]);
+    // The computer is only offline, so the tool stays offered. The model read the owner's answer.
+    expect(computerTools(offered(resumed[0]!))).toEqual([
+      "use_tool",
+      "user_computer_list",
+      "user_computer_shell",
+    ]);
     expect(results(resumed[0]!)).toEqual([
       ["command", expect.stringContaining(DENIED_ACTION_ERROR)],
     ]);
-    // Its later call reaches neither the run nor a card: Pi answers it, as the tool is in no list.
+    // The tool stays offered, so the later call is refused as a repeat of the denial. It opens no
+    // card and runs nothing on the computer.
     expect(results(resumed[1]!)).toEqual([
       ["command", expect.stringContaining(DENIED_ACTION_ERROR)],
-      ["command_1", expect.stringContaining("Tool user_computer_shell not found")],
+      ["command_1", expect.stringContaining(DENIED_ACTION_ERROR)],
     ]);
     expect(await handedAgain).toEqual({
-      error: "user_computer_shell is not available in this run.",
+      error: DENIED_ACTION_ERROR,
     });
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    // The saved denial, the model's later call, and the call handed with the same id.
     expect(f.effects.map((entry) => [entry.kind, entry.status])).toEqual([
+      ["user_computer_shell", "denied"],
+      ["user_computer_shell", "denied"],
       ["user_computer_shell", "denied"],
     ]);
     expect(f.finalizeRun).toHaveBeenLastCalledWith(completed);
