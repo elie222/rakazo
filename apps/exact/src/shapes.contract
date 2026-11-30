@@ -56,3 +56,30 @@ shape Chat
   at: number
   faces: Face[]
   more: string
+
+// One entry of a picker: what it saves and what it says.
+shape Choice
+  key: string
+  title: string
+
+// A connection's models. `heading` is "" for the models listed before any connection.
+shape ModelGroup
+  key: string
+  heading: string
+  choices: Choice[]
+
+// A bot's model as its pickers show it. `name` is the model in effect, `shownKey` its key, and
+// `defaultKey` the Space default's, saved as none. `thinking` is the level in use, `thinkingTitle`
+// its name ("" for a model with none to set), `levels` the
+// levels the model offers (none: the model has no thinking to set). `inComposer` is whether the
+// person turned on the model picker in chat.
+shape BotModel
+  name: string
+  shownKey: string
+  defaultKey: string
+  groups: ModelGroup[]
+  thinking: string
+  thinkingTitle: string
+  defaultThinking: string
+  levels: Choice[]
+  inComposer: bool

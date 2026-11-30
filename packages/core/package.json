@@ -25,6 +25,16 @@
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
+    "./bot-model": {
+      "types": "./src/bots/bot-model.ts",
+      "development": "./src/bots/bot-model.ts",
+      "default": "./src/bots/bot-model.ts"
+    },
+    "./model-providers": {
+      "types": "./src/models/model-providers.ts",
+      "development": "./src/models/model-providers.ts",
+      "default": "./src/models/model-providers.ts"
+    },
     "./routine-presets": {
       "types": "./src/routines/routine-presets.ts",
       "development": "./src/routines/routine-presets.ts",

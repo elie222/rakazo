@@ -1,6 +1,7 @@
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appsSources } from "./apps/apps.ts";
 import { sessionSources } from "./auth/session.ts";
+import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { inboxSources } from "./inbox/inbox.ts";
@@ -38,6 +39,7 @@ const sources: Sources = {
   ...appsSources,
   ...settingsSources,
   ...botSettingsSources,
+  ...botModelSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>
