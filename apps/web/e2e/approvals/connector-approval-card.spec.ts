@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import type { McpServer } from "@rakazo/contracts";
-import { MARKETPLACE_FIXTURE_ENDPOINT } from "../../../../packages/testkit/src/plugin-marketplace-fixture";
 import {
   activeBotId,
   captureScreenshot,
@@ -8,6 +7,9 @@ import {
   rpc,
   signup,
 } from "../helpers/helpers";
+
+// The E2E server's marketplace MCP fixture, which lists one tool, notes.write.
+const MARKETPLACE_FIXTURE_ENDPOINT = "https://marketplace-tools.example.test/mcp";
 
 test("names the connected MCP server and tool on the approval card", async ({ page }, testInfo) => {
   await signup(page, `connector-approval-${Date.now()}@rakazo.test`, "password12", "MCP Approval");
