@@ -70,8 +70,7 @@ function hidePayloads(events: unknown[], hide: (text: string) => string): boolea
     if (event === null || typeof event !== "object" || !("payload" in event)) continue;
     const { payload } = event;
     if (typeof payload !== "string") continue;
-    const inDocument = redactEventPayload(payload, hide);
-    const safe = hide(inDocument) === inDocument ? inDocument : hide(payload);
+    const safe = redactEventPayload(payload, hide);
     if (safe === payload) continue;
     event.payload = safe;
     hidden = true;

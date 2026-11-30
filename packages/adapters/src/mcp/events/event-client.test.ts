@@ -291,6 +291,26 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(data).not.toContain("tok-two");
   });
 
+  it("does not drop second-pass redaction when a hidden value matches part of the redaction marker", async () => {
+    const { client } = fixture([
+      discover(),
+      listEvent(),
+      success({
+        resultType: "complete",
+        events: [{ ...occurrence, data: { a: "redtail", b: "ok" } }],
+        hasMore: false,
+      }),
+    ]);
+
+    const poll = await client.poll(scope, selection, undefined, async () => ["red", "acted]tail"]);
+
+    const data = poll.events[0]?.data;
+    expect(data).toBeDefined();
+    expect(() => JSON.parse(data!)).not.toThrow();
+    expect(data).not.toContain("acted]tail");
+    expect(data).not.toContain("tail");
+  });
+
   it("replaces a payload too deeply nested to serialize again, and still returns the batch", async () => {
     // Deeper than any call stack holds a frame per level, and still inside the response's size
     // limit.

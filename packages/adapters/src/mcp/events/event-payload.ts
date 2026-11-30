@@ -65,8 +65,7 @@ export function redactEventPayload(payload: string, redact: (text: string) => st
       ? inQuoted
       : JSON.stringify("[redacted]");
   }
-  const inDocument = redactJsonText(payload, redact);
-  const redacted = redact(inDocument) === inDocument ? inDocument : redact(payload);
+  const redacted = redact(redactJsonText(payload, redact));
   if (redacted === payload || !isValidJson(payload) || isValidJson(redacted)) return redacted;
   return asJsonString(redacted, redact);
 }
