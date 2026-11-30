@@ -1,0 +1,22 @@
+{
+  "name": "@rakazo/exact",
+  "private": true,
+  "scripts": {
+    "parity": "node ../../scripts/feature-map/parity.mjs",
+    "build:web": "bun exact.mjs web-build --out dist",
+    "start": "bun exact.mjs serve dist",
+    "shared": "bun tools/sync-shared.mjs && bun tools/link-packages.mjs",
+    "tokens": "bun tools/sync-tokens.mjs"
+  },
+  "dependencies": {
+    "@orpc/contract": "1.16.2",
+    "@rakazo/contracts": "workspace:*",
+    "@rakazo/core": "workspace:*",
+    "@rakazo/ui-tokens": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "lucide-react": "1.70.0",
+    "typescript": "7.0.2"
+  }
+}

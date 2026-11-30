@@ -67,7 +67,6 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "schedule_list",
   "scratchpad_list",
   "search_history",
-  "service_search",
   "skill_read",
   "task_catalog",
   "web_fetch",
@@ -232,6 +231,15 @@ function innerToolSlugs(args: unknown): string[] {
 /** Security-boundary changes cannot be auto-reviewed or permanently allowed. */
 export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
+}
+
+const MCP_CONTINUATION_RULE_NAME =
+  /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
+
+/** Standing rules store only names, including legacy names from approval cards. */
+export function toolAllowsStandingApproval(toolName: string): boolean {
+  const name = toolName.trim().toLowerCase();
+  return !toolRequiresExplicitApproval(name) && !MCP_CONTINUATION_RULE_NAME.test(name);
 }
 
 /**
@@ -868,7 +876,7 @@ export function approvalRuleEffectChoices(
   rule: ActionApprovalRule,
 ): ReadonlyArray<ActionApprovalRule["effect"]> {
   if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && toolRequiresExplicitApproval(rule.matchValue)) {
+  if (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) {
     return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
   }
   return APPROVAL_RULE_EFFECTS;

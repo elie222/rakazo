@@ -150,6 +150,7 @@ export function computerRoutes(ctx: RouterContext) {
           throw error;
         } finally {
           await releaseComputerExecutionLease(deps.prisma, lease);
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "computerUpdates");
         }
         return computerStatus(deps, context.actor, input.botId);
       }),

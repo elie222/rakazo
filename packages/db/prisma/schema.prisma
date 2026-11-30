@@ -21,6 +21,20 @@ model AiDataConsent {
   @@map("ai_data_consents")
 }
 
+model AiDataDecline {
+  userId String
+  spaceId String
+  recipientKey String
+  version String
+  declinedAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@id([userId, spaceId, recipientKey])
+  @@map("ai_data_declines")
+}
+
 model User {
   oauthClients OauthClient[]
   oauthRefreshTokens OauthRefreshToken[]
@@ -29,6 +43,7 @@ model User {
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   pages          Page[]
   pageGrants PageGrant[]
   pageComments PageComment[]
@@ -933,6 +948,7 @@ model Space {
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
   aiDataConsents              AiDataConsent[]
+  aiDataDeclines              AiDataDecline[]
   id                          String                       @id
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1036,6 +1052,7 @@ model SpaceMember {
   modelPreferences SpaceModelPreference[]
   voicePreferences SpaceVoicePreference[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   modelRoleChoices SpaceModelRoleChoice[]
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
@@ -2224,6 +2241,8 @@ model Computer {
   diskFreeBytes           BigInt?
   /// How full the disk was when the user hid its warning; the warning returns once it is fuller.
   diskDismissedPercent    Int?
+  /// The running machine is on a provider account its owner connected, which pays for it.
+  ownConnection           Boolean                  @default(false)
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   bots                    Bot[]
@@ -2288,6 +2307,8 @@ model ComputerRun {
   /// Null for older runs or providers that do not bill by size.
   size       String?
   providerRef String?
+  /// Ran on a provider account its owner connected: counted, but free against the allowance.
+  ownConnection Boolean @default(false)
   startedAt  DateTime
   /// Null while running. When the end was not seen as it happened, this is when it was detected.
   endedAt    DateTime?
@@ -2722,7 +2743,7 @@ model BotMcpServer {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  @@unique([botId, serverId])
+  @@unique([botId, serverId, userId])
   @@index([spaceId, userId, botId])
   @@map("bot_mcp_servers")
 }
