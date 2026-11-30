@@ -19,6 +19,23 @@ type TunnelRequest = { protocol: string; hostname: string };
 
 const tunnelRequest = new AsyncLocalStorage<TunnelRequest>();
 
+export function captureProxySettings() {
+  const { env } = process;
+  return {
+    httpProxy: env.http_proxy ?? env.HTTP_PROXY ?? "",
+    httpsProxy: env.https_proxy ?? env.HTTPS_PROXY ?? "",
+    noProxy: env.no_proxy ?? env.NO_PROXY ?? "",
+    connectByHostname: env.RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS ?? "",
+  };
+}
+
+type PooledProxyOptions = {
+  proxy: ReturnType<typeof captureProxySettings>;
+  tls: { rejectUnauthorized: boolean; ca?: string[] };
+  servername?: string;
+  keepAlive: Pick<Agent.Options, "keepAliveTimeout" | "keepAliveMaxTimeout">;
+};
+
 /**
  * Honors HTTP(S)_PROXY / NO_PROXY. Direct routes connect through the checked lookup; proxied
  * requests are tunneled with CONNECT to the checked IP, so the proxy never resolves the hostname
@@ -34,59 +51,37 @@ export function createCheckedProxyDispatcher(
   validate: (addresses: ResolvedAddress[], hostname: string) => void,
   connectTimeout?: number,
   responseTimeouts?: Pick<Agent.Options, "headersTimeout" | "bodyTimeout">,
-  limits?: Pick<Agent.Options, "keepAliveTimeout" | "keepAliveMaxTimeout">,
-  tls?: {
-    rejectUnauthorized: boolean;
-    ca?: readonly string[];
-    /** Pin certificate checks on an https gateway reached through CONNECT. */
-    secureRequest?: boolean;
-    /** Pin certificate checks on an https proxy. */
-    secureProxy?: boolean;
-  },
-  /**
-   * Proxy env from the pool key. Empty strings stay empty: undici treats `""` as unset and
-   * does not fall back to the live environment. Omitted, dispatch keeps reading that environment.
-   */
-  proxies?: {
-    httpProxy: string;
-    httpsProxy: string;
-    noProxy: string;
-    connectByHostname: string;
-  },
+  pooled?: PooledProxyOptions,
 ): Dispatcher {
-  const { env } = process;
-  const httpProxy = proxies ? proxies.httpProxy : (env.http_proxy ?? env.HTTP_PROXY ?? "");
-  const httpsProxy = proxies ? proxies.httpsProxy : (env.https_proxy ?? env.HTTPS_PROXY ?? "");
+  const {
+    httpProxy,
+    httpsProxy,
+    noProxy,
+    connectByHostname: patterns,
+  } = pooled?.proxy ?? captureProxySettings();
   for (const proxy of [httpProxy, httpsProxy]) {
     if (proxy && !/^https?:\/\//i.test(proxy)) throw new Error("Only HTTP proxies are supported");
   }
   // Parsed before the direct-route return so a bad list is refused however the proxy is set.
-  const connectByHostname = parseProxyConnectHostPatterns(
-    proxies ? proxies.connectByHostname : env.RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS,
-  );
-  // Present only when the caller captured a policy. Other callers keep Node's live defaults.
-  const pinned =
-    tls === undefined
-      ? undefined
-      : {
-          rejectUnauthorized: tls.rejectUnauthorized,
-          ...(tls.ca === undefined ? {} : { ca: [...tls.ca] }),
-        };
+  const connectByHostname = parseProxyConnectHostPatterns(patterns);
   const connect = {
     ...(connectTimeout === undefined ? {} : { timeout: connectTimeout }),
-    ...pinned,
+    ...pooled?.tls,
     lookup: createAddressCheckedLookup(resolve, validate),
   };
-  if (!httpProxy && !httpsProxy) return new Agent({ ...responseTimeouts, ...limits, connect });
+  const agentOptions = { ...responseTimeouts, ...pooled?.keepAlive, connect };
+  if (!httpProxy && !httpsProxy) return new Agent(agentOptions);
   const dispatcher = new EnvHttpProxyAgent({
-    ...responseTimeouts,
-    ...limits,
-    connect,
-    ...(proxies
-      ? { httpProxy: proxies.httpProxy, httpsProxy: proxies.httpsProxy, noProxy: proxies.noProxy }
+    ...agentOptions,
+    ...(pooled
+      ? {
+          httpProxy,
+          httpsProxy,
+          noProxy,
+          proxyTls: pooled.tls,
+          requestTls: { ...pooled.tls, servername: pooled.servername },
+        }
       : {}),
-    ...(pinned && tls?.secureRequest ? { requestTls: pinned } : {}),
-    ...(pinned && tls?.secureProxy ? { proxyTls: pinned } : {}),
     ...(connectTimeout === undefined ? {} : { connectTimeout }),
     proxyTunnel: true,
     clientFactory: (origin, options) => {
@@ -102,7 +97,7 @@ export function createCheckedProxyDispatcher(
             resolve,
             validate,
             connectByHostname,
-            tls?.rejectUnauthorized,
+            pooled?.tls.rejectUnauthorized,
           );
           return connect({
             ...options,
@@ -173,12 +168,10 @@ function connectsByHostname(
   request: TunnelRequest | undefined,
   hostname: string,
   patterns: readonly ProxyConnectHostPattern[],
-  rejectUnauthorized?: boolean,
+  rejectUnauthorized = process.env.NODE_TLS_REJECT_UNAUTHORIZED !== "0",
 ): boolean {
   if (!request || patterns.length === 0) return false;
-  // A captured flag wins. Callers without one keep the live verification setting.
-  const verified = rejectUnauthorized ?? process.env.NODE_TLS_REJECT_UNAUTHORIZED !== "0";
-  if (!verified) return false;
+  if (!rejectUnauthorized) return false;
   if (request.protocol !== "https:") return false;
   if (normalizeHost(request.hostname) !== normalizeHost(hostname)) return false;
   return hostMatchesProxyConnectPatterns(request.hostname, patterns);
