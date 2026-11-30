@@ -3,11 +3,14 @@ import {
   historyCompactJob,
   memoryRetainTurnJob,
 } from "@rakazo/adapter-kit";
+import type { MessageBlock } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   containsSecret,
   displayName,
+  foldedPeerUpdateBlocks,
   isBackgroundRunTrigger,
+  isQuietPeerUpdate,
   quietDelegatedReplyBlocks,
   redactSecrets,
   withoutLastToolStepNotes,
@@ -19,6 +22,7 @@ import {
   retainsConversationTurn,
 } from "../../memory/conversation-memory.js";
 import {
+  peerUpdateEndsQuietly,
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
@@ -157,7 +161,7 @@ export async function completeRun(ctx: RunContext) {
       return false;
     }))
       ? quietBlocks
-      : replyBlocks;
+      : await quietPeerUpdateBlocks(ctx, replyBlocks);
   const marksUnread =
     (!ctx.allowSilentEmptyRun || blocks.length > 0 || reply.publishedMidTurnUserMessage) &&
     completionMarksUnread(run.trigger, text, ctx.source.peerMessage?.repliesToRequest === true);
@@ -231,6 +235,35 @@ export async function completeRun(ctx: RunContext) {
   }
   await enqueueConversationRetention(ctx, answeredMessageIds);
   await enqueueHistoryCompaction(ctx);
+}
+
+/**
+ * A teammate's update ends quiet in the bot's own chat: nobody waits for the turn, so its written
+ * reply folds under the run's work. A turn that turned to the user, or whose reply holds a file,
+ * an image or a card, keeps the reply as it is.
+ */
+async function quietPeerUpdateBlocks(
+  ctx: RunContext,
+  blocks: MessageBlock[],
+): Promise<MessageBlock[]> {
+  const { deps, run, bot, thread } = ctx;
+  const peer = ctx.source.peerMessage;
+  if (
+    run.trigger !== "bot_message" ||
+    !peer ||
+    !isQuietPeerUpdate(peer.intent, peer.repliesToRequest === true) ||
+    ctx.state.reply.publishedMidTurnUserMessage ||
+    thread.botId !== bot.id ||
+    blocks.length === 0
+  )
+    return blocks;
+  const folded = foldedPeerUpdateBlocks(blocks, `Reply to ${displayName(peer.fromBotName, "bot")}`);
+  if (!folded) return blocks;
+  const quiet = await peerUpdateEndsQuietly(deps.prisma, run).catch((error) => {
+    getLogger().error("quiet bot message update", error);
+    return false;
+  });
+  return quiet ? folded : blocks;
 }
 
 /** A scripted runtime's turns carry the files and memory it writes. */

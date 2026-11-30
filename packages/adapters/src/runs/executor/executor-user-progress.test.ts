@@ -14,6 +14,7 @@ import type * as ComputerLifecycleModule from "../../computers/computer-lifecycl
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   loadBotMessageContext,
+  peerUpdateEndsQuietly,
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
 } from "../../messaging/bot-messages.js";
@@ -59,6 +60,7 @@ vi.mock("../../messaging/bot-messages.js", () => ({
   returnBotMessageOutcome: vi.fn(async () => undefined),
   reportBotMessageWait: vi.fn(async () => undefined),
   returnDelegatedReplyQuietly: vi.fn(async () => false),
+  peerUpdateEndsQuietly: vi.fn(async () => true),
 }));
 
 async function runTurn(
@@ -66,7 +68,7 @@ async function runTurn(
   silent = true,
   narration: string | string[] = "I will check that.",
   secrets: string[] = [],
-  intent: "fyi" | "request" | "question" = "fyi",
+  intent: "fyi" | "request" | "question" | "status" | "result" = "fyi",
   options: {
     trigger?: string;
     /** The run's bot is the one a new account starts with. */
@@ -112,6 +114,7 @@ async function runTurn(
     intent,
     hop: 1,
     repliesToRequest: options.repliesToRequest ?? false,
+    repliesToOwnMessage: options.repliesToRequest ?? false,
   });
   const run = {
     id: "run-1",
@@ -583,6 +586,54 @@ describe("quiet answers to peer requests", () => {
     });
     expect(savedText(finalizeRun)).toBe("Done.");
     expect(returnDelegatedReplyQuietly).not.toHaveBeenCalled();
+  });
+});
+
+describe("quiet teammate updates", () => {
+  const savedBlocks = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks;
+  const update = (
+    intent: "fyi" | "status" | "result",
+    options: { ownThread?: boolean; repliesToRequest?: boolean } = {},
+  ) =>
+    runTurn("Noted: the deploy is out.", true, undefined, [], intent, {
+      trigger: "bot_message",
+      ownThread: true,
+      ...options,
+    });
+
+  it.each(["fyi", "status", "result"] as const)(
+    "folds the reply to an unasked %s under the run's work, without marking it unread",
+    async (intent) => {
+      vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+      const { finalizeRun } = await update(intent);
+      const blocks = savedBlocks(finalizeRun);
+      expect(blocks.map((block) => block.kind)).toEqual(["steps"]);
+      const steps = blocks[0]!.kind === "steps" ? blocks[0]!.steps : [];
+      expect(steps.at(-1)?.note).toContain("Noted: the deploy is out.");
+      expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    },
+  );
+
+  it("shows a result for the bot's own request", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockClear();
+    const { finalizeRun } = await update("result", { repliesToRequest: true });
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+    expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
+  });
+
+  it("shows the reply when the turn turned to the user", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(false);
+    const { finalizeRun } = await update("status");
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+  });
+
+  it("leaves a reply outside the bot's own chat as it is", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockClear();
+    const { finalizeRun } = await update("fyi", { ownThread: false });
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+    expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
   });
 });
 

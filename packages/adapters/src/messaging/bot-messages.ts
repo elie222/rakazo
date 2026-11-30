@@ -7,6 +7,8 @@ import {
   botMessageWaitingText,
   buildBotMessageWakePrompt,
   clampBotMessage,
+  isQuietPeerRequest,
+  isQuietPeerUpdate,
   isToolActivityBlock,
   nextBotMessageHop,
   resolveBotAddress,
@@ -59,15 +61,19 @@ export async function loadBotMessageContext(
   );
   if (!context) return undefined;
   const replyBlocks = source?.replyTo ? storedMessageBlocks(source.replyTo) : [];
+  const repliedTo = replyBlocks.find(
+    (block): block is Extract<MessageBlock, { kind: "bot_message_sent" }> =>
+      block.kind === "bot_message_sent" && block.toBotId === context.fromBotId,
+  );
   const repliesToRequest =
     (context.intent === "result" || context.intent === "status" || context.intent === "fyi") &&
-    replyBlocks.some(
-      (block) =>
-        block.kind === "bot_message_sent" &&
-        block.toBotId === context.fromBotId &&
-        (block.intent === undefined || block.intent === "request" || block.intent === "question"),
-    );
-  return { ...context, repliesToRequest };
+    repliedTo !== undefined &&
+    (repliedTo.intent === undefined ||
+      repliedTo.intent === "request" ||
+      repliedTo.intent === "question");
+  // Any message of this bot the delivery answers, such as a question about its own request.
+  const repliesToOwnMessage = repliedTo !== undefined;
+  return { ...context, repliesToRequest, repliesToOwnMessage };
 }
 
 /** Bots named in a resolution error; a large Space must not turn one tool result into a wall. */
@@ -174,7 +180,26 @@ export async function messageBot(
       note: `Already sent to ${target.name} in this turn; it was not sent again.`,
     }) as const;
 
-  const wakePrompt = buildBotMessageWakePrompt({ from: sender, text: message, intent });
+  // The delivery replies to the target's own message, as replyToMessageId below records.
+  const repliesToTarget =
+    sourceContext?.fromBotId === target.id &&
+    intent !== "fyi" &&
+    sourceContext.returnToMessageId !== undefined;
+  const wakePrompt = buildBotMessageWakePrompt({
+    from: sender,
+    text: message,
+    intent,
+    ...(repliesToTarget
+      ? {
+          inReplyTo:
+            sourceContext.intent === undefined ||
+            sourceContext.intent === "request" ||
+            sourceContext.intent === "question"
+              ? ("request" as const)
+              : ("message" as const),
+        }
+      : {}),
+  });
   const outboundBlock: MessageBlock = {
     kind: "bot_message_sent",
     toBotId: target.id,
@@ -386,35 +411,59 @@ async function requesterBotId(
 }
 
 /**
- * The requester a delegated request's answer can go to quietly: the run did not turn to the
- * user. A question, approval or update it posted in the chat, a message the user sent while it
- * worked, or a result it already sent the requester keeps the reply visible.
+ * Whether a bot_message run turned to the user, which keeps its turn in the chat: a message the
+ * user sent while it worked, or a question, approval, file or update it posted there. A result
+ * it already sent `requesterId` counts too, since the final reply is then the only copy of its
+ * text.
+ */
+async function runTurnedToUser(
+  prisma: PrismaClient,
+  run: DelegatedRun,
+  requesterId?: string,
+): Promise<boolean> {
+  const steered = await prisma.steeringMessage.count({
+    where: { runId: run.id, claimedAt: { not: null } },
+  });
+  if (steered > 0) return true;
+  const posted = await prisma.message.findMany({
+    where: { threadId: run.threadId, runId: run.id, role: "bot" },
+    select: { id: true, blocks: true },
+  });
+  return posted.some((message) =>
+    storedMessageBlocks(message).some((block) =>
+      block.kind === "bot_message_sent"
+        ? requesterId !== undefined && block.toBotId === requesterId && block.intent === "result"
+        : !isToolActivityBlock(block),
+    ),
+  );
+}
+
+/**
+ * The requester a teammate's request or question can be answered quietly to: it does not reply
+ * to a message of this bot, and the run did not turn to the user.
  */
 async function quietRequesterId(
   prisma: PrismaClient,
   run: DelegatedRun,
 ): Promise<string | undefined> {
   const source = await loadBotMessageContext(prisma, run.sourceMessageId);
-  if ((source?.intent ?? "request") !== "request") return undefined;
+  if (!source || !isQuietPeerRequest(source.intent, source.repliesToOwnMessage)) return undefined;
   const requesterId = await requesterBotId(prisma, run);
   if (!requesterId) return undefined;
-  const steered = await prisma.steeringMessage.count({
-    where: { runId: run.id, claimedAt: { not: null } },
-  });
-  if (steered > 0) return undefined;
-  const posted = await prisma.message.findMany({
-    where: { threadId: run.threadId, runId: run.id, role: "bot" },
-    select: { id: true, blocks: true },
-  });
-  // A result the run already sent leaves the final reply as the only copy of its text.
-  const keepsReply = posted.some((message) =>
-    storedMessageBlocks(message).some((block) =>
-      block.kind === "bot_message_sent"
-        ? block.toBotId === requesterId && block.intent === "result"
-        : !isToolActivityBlock(block),
-    ),
-  );
-  return keepsReply ? undefined : requesterId;
+  return (await runTurnedToUser(prisma, run, requesterId)) ? undefined : requesterId;
+}
+
+/**
+ * Whether a teammate update's turn can end quiet: the run was woken by a status, FYI or result
+ * that does not answer this bot's own request, and it did not turn to the user.
+ */
+export async function peerUpdateEndsQuietly(
+  prisma: PrismaClient,
+  run: DelegatedRun,
+): Promise<boolean> {
+  const source = await loadBotMessageContext(prisma, run.sourceMessageId);
+  if (!source || !isQuietPeerUpdate(source.intent, source.repliesToRequest)) return false;
+  return !(await runTurnedToUser(prisma, run));
 }
 
 /**

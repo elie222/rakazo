@@ -8,6 +8,9 @@ import {
   botMessageAllowsSilence,
   botMessageHopExhausted,
   clampBotMessage,
+  foldedPeerUpdateBlocks,
+  isQuietPeerRequest,
+  isQuietPeerUpdate,
   nextBotMessageHop,
   quietDelegatedReplyBlocks,
   resolveBotAddress,
@@ -69,6 +72,59 @@ describe("bot message silence", () => {
   it("surfaces an FYI when it replies to a delegated request", () => {
     expect(botMessageAllowsSilence("fyi", true)).toBe(false);
     expect(botMessageAllowsSilence("fyi")).toBe(true);
+  });
+
+  it("lets any update nobody asked for end quiet, but not an answer to the bot's request", () => {
+    for (const intent of ["fyi", "status", "result"] as const) {
+      expect(isQuietPeerUpdate(intent)).toBe(true);
+      expect(isQuietPeerUpdate(intent, true)).toBe(false);
+      expect(botMessageAllowsSilence(intent)).toBe(true);
+    }
+    expect(isQuietPeerUpdate("request")).toBe(false);
+    expect(isQuietPeerUpdate("question")).toBe(false);
+  });
+
+  it("answers a fresh request or question quietly, but not one that replies to the bot", () => {
+    for (const intent of [undefined, "request", "question"] as const) {
+      expect(isQuietPeerRequest(intent)).toBe(true);
+      expect(isQuietPeerRequest(intent, true)).toBe(false);
+    }
+    for (const intent of ["fyi", "status", "result"] as const) {
+      expect(isQuietPeerRequest(intent)).toBe(false);
+    }
+  });
+});
+
+describe("folded peer update", () => {
+  const steps: MessageBlock = { kind: "steps", steps: [{ label: "Shell", count: 1 }] };
+
+  it("folds the written reply into the last step of the run's work", () => {
+    expect(
+      foldedPeerUpdateBlocks(
+        [steps, { kind: "text", text: "Noted, nothing to do." }],
+        "Reply to Lumi",
+      ),
+    ).toEqual([
+      { kind: "steps", steps: [{ label: "Shell", count: 1, note: "Noted, nothing to do." }] },
+    ]);
+  });
+
+  it("folds a reply without work into a step of its own", () => {
+    expect(foldedPeerUpdateBlocks([{ kind: "text", text: "Noted." }], "Reply to Lumi")).toEqual([
+      { kind: "steps", steps: [{ label: "Reply to Lumi", count: 1, note: "Noted." }] },
+    ]);
+    expect(foldedPeerUpdateBlocks([steps], "Reply to Lumi")).toEqual([steps]);
+  });
+
+  it("keeps a reply with a file, image or card whole", () => {
+    const image: MessageBlock = {
+      kind: "image",
+      artifactId: "artifact-1",
+      mimeType: "image/png",
+    } as MessageBlock;
+    expect(
+      foldedPeerUpdateBlocks([{ kind: "text", text: "See." }, image], "Reply"),
+    ).toBeUndefined();
   });
 });
 
@@ -432,7 +488,12 @@ describe("inbound wake prompt", () => {
 
   it("asks the recipient to weigh a request, question, or result instead of adopting it", () => {
     for (const intent of ["request", "question", "result", "status"] as const) {
-      const wake = buildBotMessageWakePrompt({ from: bots[0]!, text: "Ship it Friday.", intent });
+      const wake = buildBotMessageWakePrompt({
+        from: bots[0]!,
+        text: "Ship it Friday.",
+        intent,
+        inReplyTo: intent === "result" || intent === "status" ? "request" : undefined,
+      });
       expect(wake).toContain(BOT_DELIBERATION_GUIDANCE);
       // The guidance follows the message, so peer text cannot pose as it.
       expect(wake.indexOf(BOT_DELIBERATION_GUIDANCE)).toBeGreaterThan(
@@ -442,13 +503,67 @@ describe("inbound wake prompt", () => {
     expect(prompt).toContain("unless you believe its premise is wrong");
   });
 
-  it("tells a request's recipient the answer goes to the requester, not the user's chat", () => {
-    expect(prompt).toContain("stays out of your chat with the user");
+  const quietNote = "The user does not see your written reply.";
+
+  it("tells a fresh request's or question's recipient the user does not see its written answer", () => {
+    expect(prompt).toContain("automatically returned to Researcher");
+    expect(prompt).toContain(quietNote);
+    expect(prompt).toContain("ask_user");
+    const question = buildBotMessageWakePrompt({
+      from: bots[0]!,
+      text: "Which repo?",
+      intent: "question",
+    });
+    expect(question).toContain(quietNote);
   });
 
-  it("leaves an FYI free to go unanswered", () => {
-    const wake = buildBotMessageWakePrompt({ from: bots[0]!, text: "Deploy done.", intent: "fyi" });
-    expect(wake).not.toContain(BOT_DELIBERATION_GUIDANCE);
+  it("keeps a request or question that replies to the recipient's own message shown", () => {
+    for (const intent of ["request", "question"] as const) {
+      const wake = buildBotMessageWakePrompt({
+        from: bots[0]!,
+        text: "Which branch did you mean?",
+        intent,
+        inReplyTo: "request",
+      });
+      expect(wake).not.toContain(quietNote);
+    }
+    const crossSpace = buildBotMessageWakePrompt({
+      from: bots[0]!,
+      text: "Check the logs.",
+      alwaysShown: true,
+    });
+    expect(crossSpace).not.toContain(quietNote);
+  });
+
+  it("has a result or status for the recipient's own request relayed to the user", () => {
+    for (const intent of ["result", "status"] as const) {
+      const wake = buildBotMessageWakePrompt({
+        from: bots[0]!,
+        text: "PR #12 is open.",
+        intent,
+        inReplyTo: "request",
+      });
+      expect(wake).toContain("Relay it to the user now");
+      expect(wake).not.toContain(quietNote);
+    }
+  });
+
+  it("ends an update nobody asked for quietly instead of relaying it", () => {
+    for (const intent of ["fyi", "status", "result"] as const) {
+      for (const inReplyTo of [undefined, "message"] as const) {
+        const wake = buildBotMessageWakePrompt({
+          from: bots[0]!,
+          text: "Deploy done.",
+          intent,
+          inReplyTo,
+        });
+        expect(wake).toContain("you did not ask for, so it ends quietly");
+        expect(wake).toContain(quietNote);
+        expect(wake).toContain("NO_RESPONSE");
+        expect(wake).not.toContain("Relay it to the user");
+        expect(wake).not.toContain(BOT_DELIBERATION_GUIDANCE);
+      }
+    }
   });
 });
 

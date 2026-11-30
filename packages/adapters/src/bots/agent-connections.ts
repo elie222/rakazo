@@ -343,7 +343,7 @@ async function deliverToConnectedAgent(
   }
   const targetThreadId = target.thread.id;
   const deliveryKey = input.deliveryKey ? `agent-message:${input.deliveryKey}` : undefined;
-  const wakePrompt = buildBotMessageWakePrompt({ from: sender, text: message });
+  const wakePrompt = buildBotMessageWakePrompt({ from: sender, text: message, alwaysShown: true });
 
   let committed!: Awaited<ReturnType<typeof deliverTx>>;
   const deliverTx = () =>

@@ -1,4 +1,5 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
+import { noteLastToolStep } from "../messages/events.js";
 import { truncatePlainText } from "../messages/markdown-plain.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
 
@@ -49,11 +50,38 @@ export function botMessageContext(blocks: readonly MessageBlock[]): BotMessageCo
   return blocks.find((block): block is BotMessageContext => block.kind === "bot_message_received");
 }
 
+/**
+ * A teammate's update: a status, FYI or result that does not answer a request or question this
+ * bot sent. Nobody waits for the turn it starts, so the turn ends quiet: the written reply folds
+ * under the run's work, and the chat is not marked unread. A reply to this bot's own request is
+ * the result the user asked for and always shows.
+ */
+export function isQuietPeerUpdate(
+  intent: BotMessageIntent | undefined,
+  repliesToRequest = false,
+): boolean {
+  return (intent === "fyi" || intent === "status" || intent === "result") && !repliesToRequest;
+}
+
+/**
+ * A teammate's request or question that does not reply to a message of this bot. Its answer
+ * goes back to the sender, so once it has the answer the turn ends quiet. One that replies to
+ * this bot's own message can hold what the user asked for, so it always shows.
+ */
+export function isQuietPeerRequest(
+  intent: BotMessageIntent | undefined,
+  repliesToOwnMessage = false,
+): boolean {
+  return (
+    (intent === undefined || intent === "request" || intent === "question") && !repliesToOwnMessage
+  );
+}
+
 export function botMessageAllowsSilence(
   intent: BotMessageIntent | undefined,
   repliesToRequest = false,
 ): boolean {
-  return intent === "fyi" && !repliesToRequest;
+  return isQuietPeerUpdate(intent, repliesToRequest);
 }
 
 /**
@@ -68,6 +96,28 @@ export function quietDelegatedReplyBlocks(
   if (!blocks.every((block) => block.kind === "text" || isToolActivityBlock(block)))
     return undefined;
   return blocks.filter((block) => isToolActivityBlock(block));
+}
+
+/**
+ * What a quiet teammate update keeps in its chat: the run's work, with the written reply folded
+ * into it as the note of the last step, so it reads only when the user opens the run. A reply
+ * without any work becomes one step of its own. Undefined when the reply holds anything else,
+ * such as a file, an image or a card, which keeps the whole reply visible.
+ */
+export function foldedPeerUpdateBlocks(
+  blocks: readonly MessageBlock[],
+  label: string,
+): MessageBlock[] | undefined {
+  const kept = quietDelegatedReplyBlocks(blocks);
+  if (!kept) return undefined;
+  const text = blocks
+    .flatMap((block) => (block.kind === "text" ? [block.text.trim()] : []))
+    .filter(Boolean)
+    .join("\n\n");
+  if (!text) return kept;
+  return kept.some((block) => block.kind === "steps")
+    ? noteLastToolStep(kept, text)
+    : [...kept, { kind: "steps", steps: [{ label, count: 1, note: text }] }];
 }
 
 /** Resolve by id first, then an unambiguous exact name, then case-insensitively. */
