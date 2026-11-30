@@ -86,21 +86,24 @@ Before the call is gated and again at the fill, all of these must hold:
    no change a routine's trigger read (an MCP event, a changed page), no earlier turn's tool
    result that the run replays from its thread (the rule that starts such a run as one that read
    outside content; replayed results don't say which site they came from, so any of them counts,
-   a sign-in's own pages included), no page the page tools read
-   on another site, and no result of a tool that reads outside text
-   (a connector or MCP read such as chat history, a fetched or searched page, email, files, the
-   screen, another bot), and no read of earlier messages with `read_history` or `search_history`,
-   which return what replay would and reach past a cleared conversation. Pages the page tools read on the login's site or one of its other sites
-   don't count, since every sign-in reads the site it signs in to. Nor does a `find_tool` call
-   that found only built-in tools, exactly as the run offers them; one that found anything else
-   (a connector's or MCP server's tool, a paid service, an app to connect) does. Which sites each
-   page read came from, and which `find_tool` calls found only built-in tools, is kept with the
-   run's paused turn, so an approved call that resumes later still knows them; a call whose
-   results are not known counts as outside content, and a call refused before it ran read
-   nothing. Once outside content entered the run, its fills are refused and the bot is told to
-   ask the user to sign in with `request_takeover`, or to clear the conversation and send the
-   request again: a new run in the same thread would replay what was read. A bot that is not a
-   strict login bot is told that instead, since clearing would not help it.
+   a sign-in's own pages included), no page the page tools read on another site, no result of a
+   tool that reads outside text (a connector or MCP read such as chat history, a fetched or
+   searched page, email, files, the screen, another bot), no read of earlier messages with
+   `read_history` or `search_history`, which return what replay would and reach past a cleared
+   conversation, and nothing a tool marks as outside content itself, such as recalled memory, a
+   reflection, or a saved page's source or titles, which an earlier run may have filled from
+   another site. Pages the page tools read on the login's site or one of its other sites don't
+   count, since every sign-in reads the site it signs in to. Nor does a `find_tool` call that
+   found only built-in tools, exactly as the run offers them; one that found anything else (a
+   connector's or MCP server's tool, a paid service, an app to connect) does. Which sites each
+   page read came from, which `find_tool` calls found only built-in tools, and whether a tool
+   marked outside content, is kept with the run's paused turn, so an approved call that resumes
+   later still knows them; a call whose results are not known counts as outside content, and a
+   call refused before it ran read nothing. Once outside content entered the run, its fills are
+   refused and the bot is told to ask the user to sign in with `request_takeover`, or to clear
+   the conversation and send the request again: a new run in the same thread would replay what
+   was read. A bot that is not a strict login bot is told that instead, since clearing would not
+   help it.
 
 A provider login asks for no approval of its own: the call is gated like any other `browser_act`
 call. A call fills one provider login, and a call that signs in and also completes a purchase or

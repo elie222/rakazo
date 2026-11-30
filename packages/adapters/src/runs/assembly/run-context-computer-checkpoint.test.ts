@@ -191,4 +191,17 @@ it("keeps the sites each page tool call read across a pause", async () => {
   const resumed = fixture([tool("browser_act")]);
   expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
   expect(resumed.state.resultOrigins).toEqual(paused.state.resultOrigins);
+  expect(resumed.state.markedOutsideContent).toBe(false);
+});
+
+it("keeps across a pause that a tool marked outside content, and counts it on an older save", async () => {
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.state.markedOutsideContent = true;
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+  const resumed = fixture([tool("browser_act")]);
+  restoreTurnCheckpointEffects(resumed, saved.blob, model);
+  expect(resumed.state.markedOutsideContent).toBe(true);
+  const older = fixture([tool("browser_act")]);
+  restoreTurnCheckpointEffects(older, checkpoint("browser_act"), model);
+  expect(older.state.markedOutsideContent).toBe(true);
 });

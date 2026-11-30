@@ -306,6 +306,7 @@ async function dispatchTool(
     if (gate.replayed && toolResultTaintsRun(request.name) && !ownProfile) {
       await markReadOutsideContent(ctx, gate.result, {
         ownComputer: ownComputerResult(request.name),
+        byToolName: true,
       });
     }
     // A held call may still run and a replayed one already did, so neither read nothing.
@@ -323,7 +324,10 @@ async function dispatchTool(
       // bot's.
       const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
       if (toolResultTaintsRun(name) && !ownProfile)
-        await markReadOutsideContent(ctx, result, { ownComputer: ownComputerResult(name) });
+        await markReadOutsideContent(ctx, result, {
+          ownComputer: ownComputerResult(name),
+          byToolName: true,
+        });
     }
   };
   if (!gate.call.applied) return runHandler();
