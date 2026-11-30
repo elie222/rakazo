@@ -245,22 +245,30 @@ function rowClass(id: string) {
   return container.querySelector(`[data-message-id="${id}"]`)?.className ?? "";
 }
 
-it("plays the enter motion only for a message that arrives while the chat is open", () => {
+function arrive() {
   const history = [fresh("first", "One"), fresh("second", "Two")];
   act(() => root.render(<Host messages={history} />));
-  expect(rowClass("first")).not.toContain("animate-in");
-  expect(rowClass("second")).not.toContain("animate-in");
-
   act(() => root.render(<Host messages={[...history, fresh("third", "Three")]} />));
+  return history;
+}
+
+it("plays the enter motion only for a message that arrives while the chat is open", () => {
+  arrive();
   expect(rowClass("third")).toContain("animate-in");
   expect(rowClass("third")).toContain("motion-reduce:animate-none");
+  expect(rowClass("first")).not.toContain("animate-in");
   expect(rowClass("second")).not.toContain("animate-in");
+});
 
-  // Streaming growth rewrites the same row and never restarts or adds motion.
+it("adds no motion to another row while text streams into the arriving one", () => {
+  const history = arrive();
   act(() => root.render(<Host messages={[...history, fresh("third", "Three, and more")]} />));
   expect(rowClass("third")).toContain("animate-in");
   expect(rowClass("second")).not.toContain("animate-in");
+});
 
+it("drops the enter motion once it has played", () => {
+  arrive();
   const row = container.querySelector('[data-message-id="third"]');
   act(() => {
     row?.dispatchEvent(new Event("animationend", { bubbles: true }));
@@ -293,6 +301,18 @@ it("marks no row with reduced motion, where no animation would end to retire it"
   act(() => root.render(<Host messages={[...history, fresh("second", "Two")]} />));
   expect(rowClass("second")).not.toContain("animate-in");
   matchMedia.mockRestore();
+});
+
+it("plays the motion for another person's message that lands with the stored send", () => {
+  const history = [fresh("first", "One")];
+  act(() => root.render(<Host messages={history} />));
+  act(() => root.render(<Host messages={[...history, fresh("pending:nonce", "Hello", "user")]} />));
+  const theirs = fresh("theirs", "Hi all", "user");
+  act(() =>
+    root.render(<Host messages={[...history, theirs, fresh("stored", "Hello", "user")]} />),
+  );
+  expect(rowClass("theirs")).toContain("animate-in");
+  expect(rowClass("stored")).not.toContain("animate-in");
 });
 
 it("does not replay the motion when a pending send turns into its stored message", () => {

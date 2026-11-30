@@ -312,8 +312,11 @@ export const Transcript = memo(function Transcript({
       item.kind === "voiceChat" || messageHasVisibleBlocks(item.message.blocks, showToolActivity),
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
+  const foldedMessages = useMemo(() => [...transcript.folded.values()].flat(), [transcript]);
   const { entering, played } = useEnteringMessages(
-    shownItems.flatMap((item) => (item.kind === "voiceChat" ? item.messages : [item.message])),
+    messages,
+    foldedMessages,
+    new Set(shownItems.flatMap((item) => (item.kind === "voiceChat" ? [] : [item.message.id]))),
   );
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const workingLabel =

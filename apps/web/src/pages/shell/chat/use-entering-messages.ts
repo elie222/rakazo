@@ -1,31 +1,38 @@
 import type { ThreadMessage } from "@rakazo/contracts";
 import { useCallback, useState } from "react";
-import { isPendingSendMessage } from "../../../lib/composer/pending-send";
+import { isPendingSendMessage, messageText } from "../../../lib/composer/pending-send";
 
 /** A stored message older than this when it shows up came from a catch-up, not a live arrival. */
 const ARRIVAL_WINDOW_MS = 10_000;
 
-type Row = Pick<ThreadMessage, "id" | "role" | "createdAt">;
+type Known = {
+  /** Every loaded message, shown or not, so a row that is only revealed is not an arrival. */
+  ids: readonly string[];
+  /** The words of each pending send, to recognise the stored message that replaces it. */
+  pendingTexts: ReadonlyMap<string, string>;
+};
 
 /**
- * The rows that arrived at the end of a chat that was already showing rows. Opening a chat, a
- * history load, older rows and a catch-up of old messages are not arrivals, and the stored message
- * that replaces a pending send is the same bubble, not a new one.
+ * The messages that arrived at the end of a chat that already had messages. Opening a chat, a
+ * history load, older rows, a catch-up of old messages and a loaded row that is only revealed are
+ * not arrivals, and the stored message that replaces a pending send is the same bubble, not a new
+ * one.
  */
-export function arrivedRowIds(previous: readonly string[], rows: readonly Row[], now: number) {
-  if (!previous.length) return [];
-  const known = new Set(previous);
+export function arrivedRowIds(previous: Known, rows: readonly ThreadMessage[], now: number) {
+  if (!previous.ids.length) return [];
+  const known = new Set(previous.ids);
   const lastKnown = rows.findLastIndex((row) => known.has(row.id));
   if (lastKnown === -1) return [];
   const present = new Set(rows.map((row) => row.id));
-  let replacedPending = previous.filter(
-    (id) => !present.has(id) && isPendingSendMessage({ id }),
-  ).length;
+  const replacedTexts = [...previous.pendingTexts]
+    .filter(([id]) => !present.has(id))
+    .map(([, text]) => text);
   return rows
     .slice(lastKnown + 1)
     .filter((row) => {
-      if (row.role === "user" && replacedPending > 0) {
-        replacedPending -= 1;
+      const replaced = row.role === "user" ? replacedTexts.indexOf(messageText(row)) : -1;
+      if (replaced !== -1) {
+        replacedTexts.splice(replaced, 1);
         return false;
       }
       return now - Date.parse(row.createdAt) < ARRIVAL_WINDOW_MS;
@@ -35,22 +42,32 @@ export function arrivedRowIds(previous: readonly string[], rows: readonly Row[],
 
 /**
  * Ids of the rows that should play their enter motion, and a callback that retires one once it
- * has played, so a row that remounts later stays still.
+ * has played, so a row that remounts later stays still. `rows` are the chat's messages in order,
+ * `unshown` the loaded ones folded out of it, and only a row in `animated` can enter.
  */
-export function useEnteringMessages(rows: readonly Row[]) {
-  const [state, setState] = useState<{ ids: string[]; entering: ReadonlySet<string> }>({
-    ids: [],
+export function useEnteringMessages(
+  rows: readonly ThreadMessage[],
+  unshown: readonly ThreadMessage[],
+  animated: ReadonlySet<string>,
+) {
+  const [state, setState] = useState<{ known: Known; entering: ReadonlySet<string> }>({
+    known: { ids: [], pendingTexts: new Map() },
     entering: new Set(),
   });
-  const ids = rows.map((row) => row.id);
-  if (ids.length !== state.ids.length || ids.some((id, index) => id !== state.ids[index])) {
+  const ids = [...rows, ...unshown].map((row) => row.id);
+  const previous = state.known.ids;
+  if (ids.length !== previous.length || ids.some((id, index) => id !== previous[index])) {
     // With reduced motion no animation runs, so nothing would ever retire the row.
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const arrived = reducedMotion ? [] : arrivedRowIds(state.ids, rows, Date.now());
+    const arrived = reducedMotion ? [] : arrivedRowIds(state.known, rows, Date.now());
     const entering = new Set(state.entering);
-    for (const id of arrived) entering.add(id);
+    // A row drawn without the motion (a voice chat, a row with nothing to show) never retires.
+    for (const id of arrived) if (animated.has(id)) entering.add(id);
     for (const id of entering) if (!ids.includes(id)) entering.delete(id);
-    setState({ ids, entering });
+    const pendingTexts = new Map(
+      rows.filter(isPendingSendMessage).map((row) => [row.id, messageText(row)]),
+    );
+    setState({ known: { ids, pendingTexts }, entering });
   }
   const played = useCallback(
     (id: string) =>
