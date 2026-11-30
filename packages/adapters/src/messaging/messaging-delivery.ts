@@ -1259,7 +1259,7 @@ export class MessagingDelivery {
     const ambient = message.kind === "ambient";
     const body =
       run.status === "completed"
-        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+        ? await this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
@@ -1316,7 +1316,7 @@ export class MessagingDelivery {
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
-        : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
+        : await this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
     if (!body) return undefined;
     const lane = {
       identityId: null,
@@ -1358,19 +1358,32 @@ export class MessagingDelivery {
   }
 
   /** A team-chat reply's text with its pages linked where they open, then the cards it does not link. */
-  private teamChatReplyText(
+  private async teamChatReplyText(
     reply: { id: string; blocks: unknown } | null,
-    run: { spaceId: string; bot: { name: string } },
+    run: { id: string; spaceId: string; bot: { name: string } },
     provider: string,
     allowSilence: boolean,
-  ): string {
+  ): Promise<string> {
     const blocks = reply ? storedMessageBlocks(reply) : [];
     const link = this.pageLink(run.spaceId, this.platformFor(provider));
-    const cards = extractText(
-      blocks.filter((block) => block.kind === "page"),
-      linkedPageIds([{ blocks }]),
-      { pageLink: link },
-    );
+    // The run's pages, each once with its newest card, wherever in the run it was shown.
+    const pages = new Map<string, MessageBlock>();
+    const messages = reply
+      ? await this.deps.prisma.message.findMany({
+          where: { runId: run.id, role: "bot" },
+          orderBy: { seq: "asc" },
+          select: { id: true, blocks: true },
+        })
+      : [];
+    for (const message of messages)
+      for (const block of storedMessageBlocks(message))
+        if (block.kind === "page") {
+          pages.delete(block.pageId);
+          pages.set(block.pageId, block);
+        }
+    const cards = extractText([...pages.values()], linkedPageIds([{ blocks }]), {
+      pageLink: link,
+    });
     // A reply that only shows a page still sends it.
     const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
     return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");

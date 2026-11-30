@@ -2030,6 +2030,22 @@ describe("deliverRun for team chat", () => {
     ]);
   });
 
+  it("links a page shown earlier in the run that the reply does not name", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "page", pageId: "cm1", version: 1, title: "Plan" }] },
+        { id: "m-2", blocks: [{ kind: "page", pageId: "cm1", version: 2, title: "Final plan" }] },
+        text("m-3", "Done."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "Done.\n[Final plan](https://app.example.test/page/cm1?space=ws-1)",
+    ]);
+  });
+
   it("sends a page an ambient reply only shows as a card", async () => {
     const t = setup({ webOrigin: "https://app.example.test" });
     teamChatRun(t.world, {
