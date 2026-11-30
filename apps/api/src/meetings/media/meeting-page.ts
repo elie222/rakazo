@@ -197,7 +197,11 @@ async function start() {
   audio = new AudioContext();
   await audio.audioWorklet.addModule(base + "/audio-worklet.js");
   await audio.resume();
-  processor = new AudioWorkletNode(audio, "meeting-input", { numberOfOutputs: 0 });
+  processor = new AudioWorkletNode(audio, "meeting-input", {
+    numberOfOutputs: 0,
+    channelCount: 1,
+    channelCountMode: "explicit",
+  });
   processor.port.onmessage = frame;
   audio.createMediaStreamSource(microphone).connect(processor);
 }
