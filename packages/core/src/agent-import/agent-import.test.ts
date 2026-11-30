@@ -1347,6 +1347,10 @@ describe("a Rakazo bot's export", () => {
         "e\u0301".repeat(60),
         "CON",
         "Aux.notes",
+        "a".repeat(96) + "🦦tail",
+        "a".repeat(98) + "é.tail",
+        "a".repeat(97) + "🦦tail",
+        "b".repeat(97) + ".-🦦tail",
       ]),
     ).toEqual([
       "juniper-export.json",
@@ -1358,6 +1362,10 @@ describe("a Rakazo bot's export", () => {
       `${"é".repeat(50)}-2-export.json`,
       "con-bot-export.json",
       "aux-bot.notes-export.json",
+      `${"a".repeat(96)}🦦-export.json`,
+      `${"a".repeat(98)}é-export.json`,
+      `${"a".repeat(97)}-export.json`,
+      `${"b".repeat(97)}-export.json`,
     ]);
   });
 

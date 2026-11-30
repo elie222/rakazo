@@ -86,15 +86,20 @@ export function rakazoBotExportPaths(names: readonly string[]): string[] {
   const encoder = new TextEncoder();
   const taken = new Set<string>();
   return names.map((name) => {
-    const characters = [
-      ...name
-        .normalize("NFC")
-        .toLowerCase()
-        .replace(/[\\/:*?"<>|\p{Cc}\s]+/gu, "-")
-        .replace(/^[.-]+/, ""),
-    ];
-    while (encoder.encode(characters.join("")).length > EXPORT_NAME_MAX_BYTES) characters.pop();
-    const [head = "", ...rest] = (characters.join("").replace(/[.-]+$/, "") || "bot").split(".");
+    const cleaned = name
+      .normalize("NFC")
+      .toLowerCase()
+      .replace(/[\\/:*?"<>|\p{Cc}\s]+/gu, "-")
+      .replace(/^[.-]+/, "");
+    let end = 0;
+    let bytes = 0;
+    for (const character of cleaned) {
+      bytes += encoder.encode(character).length;
+      if (bytes > EXPORT_NAME_MAX_BYTES) break;
+      end += character.length;
+    }
+    while (cleaned[end - 1] === "." || cleaned[end - 1] === "-") end -= 1;
+    const [head = "", ...rest] = (cleaned.slice(0, end) || "bot").split(".");
     const stem = [WINDOWS_DEVICE_NAME.test(head) ? `${head}-bot` : head, ...rest].join(".");
     let path = `${stem}-export.json`;
     for (let copy = 2; taken.has(path); copy += 1) path = `${stem}-${copy}-export.json`;
