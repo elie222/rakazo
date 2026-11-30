@@ -25,6 +25,11 @@
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
+    "./routine-presets": {
+      "types": "./src/routines/routine-presets.ts",
+      "development": "./src/routines/routine-presets.ts",
+      "default": "./src/routines/routine-presets.ts"
+    },
     "./thread-cards": {
       "types": "./src/threads/thread-cards.ts",
       "development": "./src/threads/thread-cards.ts",
@@ -164,6 +169,11 @@
       "types": "./src/node/sandbox-command.ts",
       "development": "./src/node/sandbox-command.ts",
       "default": "./src/node/sandbox-command.ts"
+    },
+    "./node/desktop-stack-identity": {
+      "types": "./src/node/desktop-stack-identity.ts",
+      "development": "./src/node/desktop-stack-identity.ts",
+      "default": "./src/node/desktop-stack-identity.ts"
     }
   },
   "scripts": {

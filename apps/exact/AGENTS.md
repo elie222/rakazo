@@ -57,6 +57,7 @@ The loop:
 - `bun exact.mjs contract build app.contract` compiles the screens and type-checks `logic/`. Fix every error it names; it reports many at once.
 - `bun exact.mjs test web|macos|ios` runs `app.test.contract`. `bun exact.mjs agent <host> --storage <name> "<op>" …` drives the app by hand: `clock data` waits for requests, `clock settle` for transitions, `tree` lists test ids, `logs` shows requests and refusals, `screenshot <png>` captures. On macOS add `--chrome platform` and `screenshot <png> window` for the real window.
 - `bun exact.mjs contract vocab <name>` answers a tag, attribute or recipe. `.exact/checkout/docs/` has the guides.
+- A simulator keeps the asset catalog it first read for an app id until its `splashboardd` restarts, through uninstalls. So a launch image added to `app.json` launches as a flat colour on a simulator that ran an older build, even though the bundle is right. Before judging the launch screen, run `kill -9 $(pgrep -f usr/libexec/splashboardd)` (it restarts by itself) and reinstall. A snapshot of about 2 KB in the app container's `Library/SplashBoard` is a flat colour.
 
 Contract rules that cost time:
 
@@ -65,10 +66,12 @@ Contract rules that cost time:
 - Two resources must not read each other: the web build throws at run time. Break the cycle in the data module.
 - An action prop is `name: action`. An action cannot share a name with a function (`back`, `open`, `push`).
 - A grouped list (`appearance="auto"`) holds `section`s; a custom list is `appearance="none"`. A virtualized list takes no margin.
-- Symbols are roles (`symbol:add`, `symbol:search`, `symbol:person`). `contract vocab symbol` lists them.
+- Icons come from `iconRoles` in `packages/ui-tokens/src/icons.ts`: a role Exact has a symbol for names it (`symbol:add`), and one it lacks is a component `bun run tokens` writes into `src/ui/icons.contract` from the web's Lucide icon (`PlugIcon`). Add a role there before using a new icon. Forma's `icons` block does not fit Lucide: it tints only filled template SVGs, and Lucide's are strokes.
+- Sizes are tokens too: `border-radius="radius.card"`, `min-height="control.xl"`, `min-height="row.default"`, and `radius.full` for a pill or circle. `pnpm checks` fails on a literal radius, control height, colour or symbol a token covers.
 - Colours are tokens from `app.forma`, or platform roles. A literal colour is warned.
 - A `:hover` or `:active` row takes a literal value, not a computed one.
 - Padding on a box that shrinks to its text mis-measures on iOS at non-default text sizes. Put the inset on the text as `margin`.
+- A native launch draws each resource's kept answer in its first frame, then asks every source again once the data module loads, so `pending` turns true for a moment. Gate a loading view on the placeholder (`pending(session) and not session.signedIn`), never on `pending` alone, or the saved screen is torn down and rebuilt. Keep the network out of the sources the first screen waits on: `session` answers from the kept token, and `checkSession` asks the server afterwards.
 - A task whose action refreshes what its own gate or key reads is refused (`analyze-change-cycle`). To fetch what a resource lists and then show it, chain resources one way: the list, the fetch that takes the list, and the view that takes the fetch's count.
 - A row of a virtualized list must not search another list (`lower-row-lookup`): join in the data module and give the row the field.
 - A `table` has no `border-collapse`: use `border-spacing=0` and a border on each cell.

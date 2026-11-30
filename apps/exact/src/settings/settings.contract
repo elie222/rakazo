@@ -71,7 +71,7 @@ component SettingsScreen
               column
                 if i > 0
                   box height=1 background-color="border"
-                link href=path("settingsPane", p.id) display="flex" align-items="center" gap=12 min-height=52
+                link href=path("settingsPane", p.id) display="flex" align-items="center" gap=12 min-height="row.default"
                   padding="0 16px" box-sizing="border-box" text-decoration="none" color="foreground"
                   testId=`settings-${p.id}`
                   :active
@@ -110,8 +110,8 @@ component SectionList
       background-color="sidebar" border-right="1px solid sidebar-border" role="navigation" aria-label="Settings"
       testId="settings-sections"
       for p in panes() key=p.id
-        link href=path("settingsPane", p.id) display="flex" align-items="center" gap=10 height=36 padding="0 10px"
-          box-sizing="border-box" border-radius=10 text-decoration="none"
+        link href=path("settingsPane", p.id) display="flex" align-items="center" gap=10 height="control.lg" padding="0 10px"
+          box-sizing="border-box" border-radius="radius.inset" text-decoration="none"
           color=(p.id == shown ? "foreground" : "muted-foreground")
           background-color=(p.id == shown ? "secondary" : "transparent")
           aria-current=(p.id == shown ? "page" : "false") testId=`settings-${p.id}`
@@ -248,14 +248,14 @@ component SpacePane
               row min-height=60 padding="8px 16px" gap=12 align-items="center" box-sizing="border-box"
                 testId=`member-${m.id}`
                 // exact-accept lower-text-px-width
-                box width=36 height=36 border-radius=18 flex-shrink=0 display="flex" align-items="center"
+                box width=36 height=36 border-radius="radius.full" flex-shrink=0 display="flex" align-items="center"
                   justify-content="center" background-color="secondary" aria-hidden="true"
                   text m.initial font-weight=500 font="-exact-subheadline" color="foreground"
                 column flex=1 min-width=0 gap=1
                   row gap=8 align-items="center"
                     text m.name line-clamp=1 flex-shrink=1 min-width=0
                     if m.owner
-                      box padding="1px 8px" border-radius=9 background-color="secondary" flex-shrink=0
+                      box padding="1px 8px" border-radius="radius.full" background-color="secondary" flex-shrink=0
                         text "Owner" font="-exact-caption1" font-weight=500 color="foreground"
                   if m.email != m.name
                     text m.email font="-exact-footnote" color="muted-foreground" line-clamp=1

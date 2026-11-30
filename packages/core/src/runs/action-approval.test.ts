@@ -1276,6 +1276,16 @@ describe("approvalRuleEffectChoices", () => {
     ]);
     expect(approvalRuleEffectChoices(rule("category", "email"))).toEqual([]);
   });
+
+  it.each(["resume", "mcp__demo__resume", "installed__install-1__resume", "installed.resume.2"])(
+    "omits standing approval for %s",
+    (matchValue) => {
+      expect(approvalRuleEffectChoices({ effect: "deny", matchKind: "tool", matchValue })).toEqual([
+        "require_approval",
+        "deny",
+      ]);
+    },
+  );
 });
 
 describe("unattendedApprovalExpireAfterMs", () => {

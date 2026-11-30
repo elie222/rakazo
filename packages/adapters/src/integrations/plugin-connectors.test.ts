@@ -542,8 +542,8 @@ describe("GitHub acquisition", () => {
     ],
   ) {
     return vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree: entries, truncated: false });
       return JSON.stringify(manifest);
     });
@@ -557,7 +557,7 @@ describe("GitHub acquisition", () => {
     );
     expect(repo.resolvedSha).toBe(SHA);
     expect(read.mock.calls.map((c) => c[0])).toEqual([
-      "https://api.github.com/repos/example/plugin/commits/main",
+      "https://api.github.com/repos/example/plugin/commits?per_page=1&sha=main",
       `https://api.github.com/repos/example/plugin/git/trees/${TREE}?recursive=1`,
       `https://raw.githubusercontent.com/example/plugin/${SHA}/plugin.json`,
     ]);
@@ -621,8 +621,8 @@ describe("GitHub acquisition", () => {
         "---\nname: two\ndescription: Second skill\n---\n\nDo another thing.\n",
     };
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       const path = url.split(`/${SHA}/`)[1];
       return documents[path ?? ""] ?? "";
@@ -657,8 +657,8 @@ describe("GitHub acquisition", () => {
       },
     ];
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       if (url.endsWith("/catalog/one/SKILL.md"))
         return "---\nname: one\ndescription: First skill\n---\n\nRead references/guide.md.\n";
@@ -700,8 +700,8 @@ describe("GitHub acquisition", () => {
       "catalog/one/nested/references/guide.md": "Nested skill reference.\n",
     };
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       const path = url.split(`/${SHA}/`)[1];
       return documents[path ?? ""] ?? "";
@@ -739,8 +739,8 @@ describe("GitHub acquisition", () => {
       "skills/one/references/unused.txt": "Unreferenced resource.\n",
     };
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       const path = url.split(`/${SHA}/`)[1];
       return documents[path ?? ""] ?? "";
@@ -770,8 +770,8 @@ describe("GitHub acquisition", () => {
       },
     ];
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       return "---\nname: one\ndescription: First skill\n---\n\nRead references/guide.md.\n";
     });
@@ -799,8 +799,8 @@ describe("GitHub acquisition", () => {
       { path: "docs", mode: "160000", type: "commit" },
     ];
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       const name = /skills\/([^/]+)\/SKILL\.md$/.exec(url)?.[1];
       return name
@@ -877,7 +877,7 @@ describe("GitHub acquisition", () => {
     await expect(
       fetchGitHubRepo(parsePluginSource("https://github.com/a/b"), undefined, async (url) =>
         url.includes("commits")
-          ? JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } })
+          ? JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }])
           : JSON.stringify({ tree: [], truncated: true }),
       ),
     ).rejects.toThrow(/incomplete/);

@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ModelHeaderRow } from "@rakazo/contracts";
 import { serverHeadersFromRows } from "@rakazo/contracts";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -37,9 +37,11 @@ export default function ServerScreen() {
   const tokens = useMobileTokens();
   const router = useRouter();
   const current = currentApiBase();
-  const [draft, setDraft] = useState(current);
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const adding = mode === "add";
+  const [draft, setDraft] = useState(adding ? "" : current);
   const [headerRows, setHeaderRows] = useState<ModelHeaderRow[]>(() =>
-    Object.entries(serverHeaders(current)).map(([name, value]) => ({ name, value })),
+    adding ? [] : Object.entries(serverHeaders(current)).map(([name, value]) => ({ name, value })),
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);

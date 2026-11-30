@@ -140,6 +140,8 @@ export interface ComputerRef {
    * keeps the size it has, and without one a woken machine keeps it too.
    */
   startSize?: ComputerSize;
+  /** Runs on a provider account its owner connected, which pays for it instead of the deployment. */
+  ownConnection?: boolean;
 }
 
 export type WorkspaceDirectoryRequest =
@@ -295,6 +297,8 @@ export interface SnapshotRef {
  * configuration, so shared code can read them from a stored kind without a provider instance.
  */
 export interface SandboxKindCapabilities {
+  /** The Linux browser helper can read guest VM memory from /proc/meminfo. */
+  browserVmMemory?: boolean;
   /** A person can open a shell on the computer. */
   terminal: boolean;
   /** The computer can be replaced by one on the current image, keeping its files. */
@@ -338,6 +342,8 @@ export interface ConnectorTool {
   outgoingDraft?: OutgoingDraftDescriptor;
   /** Declared effect. `false` forces approval; `true` never relaxes the name-based gate. */
   readOnly?: boolean;
+  /** Set when each call confirms a distinct underlying action and cannot be auto-reviewed or always allowed. */
+  explicitApproval?: boolean;
   /** Set when the tool runs other actions named in its arguments; see ToolBatch. */
   batch?: ToolBatch;
   /** What the person sees for a call, when the name the model uses would read badly. */
@@ -811,10 +817,9 @@ export interface AgentRunRequest {
   ) => Promise<unknown>;
   /**
    * Finds tools, apps and services this run does not list, for find_tool: by words, or by the
-   * exact names. A search answers the final ranked list, at most
-   * `limit` hits, so what it marks as read from outside is only what the model is shown.
+   * exact names. Results include unavailable sources. Only shown hits mark outside content as read.
    */
-  searchTools?: (request: ToolSearchRequest) => Promise<ToolSearchHit[]>;
+  searchTools?: (request: ToolSearchRequest) => Promise<ToolSearchResult>;
   /** Called after a tool returns; implementations must not persist raw result contents. */
   onToolCompleted?: (completion: AgentToolCompletion) => Promise<void> | void;
   /**
@@ -834,7 +839,14 @@ export interface AgentRunRequest {
 
 export type ToolSearchRequest =
   /** `alongside`: hits the caller found itself, ranked together with these into one list. */
-  { query: string; limit: number; alongside?: ToolSearchHit[] } | { ids: string[] };
+  ({ query: string; limit: number; alongside?: ToolSearchHit[] } | { ids: string[] }) & {
+    source?: "paid_services";
+  };
+
+export interface ToolSearchResult {
+  hits: ToolSearchHit[];
+  unavailableSources?: string[];
+}
 
 /**
  * One thing find_tool found. `next` is the tool the model calls for it: use_tool runs it with
@@ -1782,6 +1794,8 @@ export type PageBrowserCommand =
 
 export type PageBrowserResult = Partial<BrowserSnapshotResult & BrowserActResult> & {
   ok: boolean;
+  /** Internal browser helper diagnostics, validated before logging. */
+  browserHealth?: unknown;
   /** A purchase check: the page's host, and what the purchase is as the page shows it. */
   site?: string;
   purchase?: unknown;

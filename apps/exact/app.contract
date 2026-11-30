@@ -1,12 +1,14 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
-use SignInOptions from "./src/auth/shapes.contract"
+use SignInOptions, SessionCheck from "./src/auth/shapes.contract"
 use Inbox, Signals from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
+use RoutinesScreen from "./src/routines/routine-list.contract"
+use NewRoutine, RoutineForm from "./src/routines/new-routine.contract"
 use SettingsScreen from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
@@ -20,6 +22,8 @@ routes nav
     apps "/apps"
     settingsPane "/settings/:pane"
     botSettings "/bot/:id"
+    botRoutines "/bot/:id/routines"
+    newRoutine "/bot/:id/routines/new"
 
 fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="") }
 
@@ -75,6 +79,15 @@ component App
     send signedOut = signOut()
   action afterSignOut
     sessionEpoch = sessionEpoch + 1
+  // The server's word on a kept session, asked once it has opened: a revoked one signs out.
+  mutation checked as shape SessionCheck then afterCheck
+  task checkSession when session.signedIn and not pending(session) key=session.signedIn
+    after(1, verifySession)
+  action verifySession
+    send checked = checkSession()
+  action afterCheck
+    if match checked { case some(r) => r.changed, case none => false }
+      sessionEpoch = sessionEpoch + 1
   task routeSignedOut when not session.signedIn and not pending(session) key=session.signedIn
     change(returnedToSignIn)
   action returnedToSignIn
@@ -106,7 +119,7 @@ component App
     after(2000, reopenSignals)
   action reopenSignals
     if signals.status == 401
-      refresh session
+      send checked = checkSession()
       refresh inbox
     again()
   action again
@@ -116,9 +129,14 @@ component App
     query = v
   action pick(id: string)
     picked = id
+    routineBot = ""
   action toggleSearch
     searching = not searching
     query = ""
+  action endSearch
+    if query.trim() == ""
+      query = ""
+      searching = false
   action reload
     refresh inbox
   // A window swaps the settings section shown; a phone pushes it over the list of sections.
@@ -133,6 +151,17 @@ component App
     nav = push(nav, "/new")
   action openBotSettings(id: string)
     nav = push(nav, path("botSettings", id))
+  state routineBot = ""
+  state routinesChanged = 0
+  derive routineRevision = signals.seq + signals.routines + routinesChanged
+  action openRoutine(id: string)
+    nav = push(nav, path("newRoutine", id))
+  action openRoutinePanel(id: string)
+    routineBot = id
+  action backFromRoutinePanel
+    routineBot = ""
+  action routineDidChange
+    routinesChanged = routinesChanged + 1
   // Moves when this device changes what is connected, for the chat list's stack of apps.
   state appsChanged = 0
   action openApps
@@ -149,6 +178,7 @@ component App
   action chooseSpace(id: string)
     send spaceChosen = chooseSpace(id)
   action afterChooseSpace
+    routineBot = ""
     again()
 
   view
@@ -156,7 +186,7 @@ component App
       viewport-fit="cover" width="100%" height="100%" testId="home"
       for e in stack(nav) key=e.id
         if e.name == "inbox"
-          if pending(session)
+          if pending(session) and not session.signedIn
             column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 align-items="center"
               justify-content="center"
               progress aria-label="Loading"
@@ -168,7 +198,7 @@ component App
             if nativeBar
               ChatList(entry=e, inbox=inbox, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
-                toggleSearch=toggleSearch, reload=reload, openNew=openNew,
+                toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
                 openApps=openApps)
             else
@@ -185,8 +215,20 @@ component App
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
-                  if pickedChat.kind == "bot" and roomForPanel
-                    RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time)
+                  // A window too narrow for the routine panel hides it, keeping the routine being written.
+                  if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
+                    if routineBot == pickedChat.id
+                      column display=(roomForPanel ? "flex" : "none") width="24rem" flex-shrink=0 min-height=0
+                        padding-top="env(titlebar-area-height, 52px)"
+                        background-color="sidebar" border-left="1px solid sidebar-border"
+                        row align-items="center" gap=12 padding="8px 16px"
+                          button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
+                            image "symbol:back"
+                          text "Routine" role="heading" aria-level=2 testId="routine-title"
+                        RoutineForm(place="panel", botId=pickedChat.id, deviceZone=time.timeZone, changed=routineDidChange, back=backFromRoutinePanel)
+                    else
+                      RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time,
+                        routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id))
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             openBot=openBotSettings(e.params.id))
@@ -201,6 +243,11 @@ component App
             spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, done=goBack, changed=reload, removed=botRemoved)
+        if e.name == "botRoutines" and session.signedIn
+          RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, time=time,
+            openNew=openRoutine(e.params.id), back=goBack)
+        if e.name == "newRoutine" and session.signedIn
+          NewRoutine(entry=e, botId=e.params.id, deviceZone=time.timeZone, changed=routineDidChange, back=goBack)
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)

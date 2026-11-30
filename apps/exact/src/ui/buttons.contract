@@ -11,7 +11,7 @@ component RoundAction
     press: action
     testId: string
   view
-    button press=press disabled=(not enabled) appearance="none" width=30 height=30 border-radius=15 flex-shrink=0
+    button press=press disabled=(not enabled) appearance="none" width=30 height=30 border-radius="radius.full" flex-shrink=0
       background-color=(not enabled ? "secondary" : tint == "" ? "primary" : tint)
       color=(not enabled ? "faint-foreground" : tint == "" ? "primary-foreground" : "chat-user-foreground")
       display="flex" align-items="center" justify-content="center" retainFocus=true aria-label=label testId=testId
@@ -27,7 +27,7 @@ component PrimaryButton
     press: action
     testId: string
   view
-    button press=press disabled=(not enabled) appearance="none" min-height=48 border-radius=14
+    button press=press disabled=(not enabled) appearance="none" min-height="control.xl" border-radius="radius.card"
       background-color="primary" color="primary-foreground" display="flex" align-items="center"
       justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
       text label font-weight=600
@@ -40,23 +40,25 @@ component SecondaryButton
     press: action
     testId: string
   view
-    button press=press disabled=(not enabled) appearance="none" min-height=48 border-radius=14
+    button press=press disabled=(not enabled) appearance="none" min-height="control.xl" border-radius="radius.card"
       background-color="transparent" border="1px solid border" color="foreground" display="flex" align-items="center"
       justify-content="center" opacity=(enabled ? 1 : 0.4) testId=testId
       :hover
         background-color = "accent"
       text label font-weight=500
 
-// A round symbol button for a pane's own header, where the platform draws no bar.
+// A round symbol button for a pane's own header, where the platform draws no bar. `fill` is its
+// surface.
 component IconButton
   props
     symbol: string
     label: string
+    fill: string
     press: action
     testId: string
   view
-    button press=press appearance="none" width=28 height=28 border-radius=14 flex-shrink=0 display="flex"
-      align-items="center" justify-content="center" background-color="sidebar-accent" color="foreground"
+    button press=press appearance="none" width="control.sm" height="control.sm" border-radius="radius.full" flex-shrink=0 display="flex"
+      align-items="center" justify-content="center" background-color=fill color="foreground"
       box-shadow="0 0 0 1px border" aria-label=label testId=testId
       :active
         opacity = 0.6
@@ -76,7 +78,7 @@ component SmallButton
     testId: string
   view
     button press=press disabled=busy appearance="none" min-height=height padding=`0 ${inset}px`
-      border-radius=(height < 24 ? 7 : 8) flex-shrink=0 display="flex" align-items="center" justify-content="center"
+      border-radius=(height < 24 ? "radius.mark" : "radius.control") flex-shrink=0 display="flex" align-items="center" justify-content="center"
       background-color=fill border="1px solid border" color="foreground" opacity=(busy ? 0.5 : 1) testId=testId
       :hover
         background-color = "accent"

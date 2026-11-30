@@ -58,7 +58,7 @@ export function authErrorText(body: unknown, fallback: string): string {
   const code = errorCode(body);
   if (code === "SSO_UNAVAILABLE") return t`SSO is temporarily unavailable. Try again.`;
   if (code === "account_not_linked")
-    return t`Sign in to your account, then link this provider in settings`;
+    return t`This email already has an account. Sign in the way you did before, then link this sign-in method in settings.`;
   if (code === "email_does_not_match") return t`Use an account with the same email address`;
   if (code === "ACCOUNT_DEACTIVATED") return t`This account is deactivated`;
   if (code === "REGISTRATION_CLOSED") return t`Registration is closed`;
