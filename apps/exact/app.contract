@@ -25,7 +25,7 @@ routes nav
     botRoutines "/bot/:id/routines"
     newRoutine "/bot/:id/routines/new"
 
-fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="") }
+fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
 
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
@@ -139,6 +139,26 @@ component App
       searching = false
   action reload
     refresh inbox
+  // The chat list's own writes: each shows at once, and they reach the server in the order made.
+  mutation organized as shape Reply queue refreshes inbox
+  action pinChosen(kind: string, id: string, pinned: bool)
+    send organized = pinChat(kind, id, pinned)
+  action unreadChosen(kind: string, id: string, unread: bool)
+    send organized = markChat(kind, id, unread)
+  action snoozeChosen(kind: string, id: string, preset: string)
+    send organized = snoozeChat(kind, id, preset, time.epochAtZero + performanceNow())
+  action moveChosen(kind: string, id: string, sectionId: string)
+    send organized = moveChat(kind, id, sectionId)
+  action archiveChosen(kind: string, id: string)
+    if picked == id
+      picked = ""
+    send organized = archiveChat(kind, id)
+  // A snoozed chat returns to the list when its time comes.
+  task wakeSnoozed when inbox.nextWake > 0 key=inbox.nextWake
+    every(30000, checkWake)
+  action checkWake
+    if time.epochAtZero + performanceNow() >= inbox.nextWake
+      refresh inbox
   // A window swaps the settings section shown; a phone pushes it over the list of sections.
   derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane"
   action follow(url: string)
@@ -200,7 +220,8 @@ component App
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
                 toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
-                openApps=openApps)
+                openApps=openApps, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
+                archive=archiveChosen)
             else
               // A window: the chats, the chat picked, and what belongs to its bot, side by side.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
@@ -209,7 +230,8 @@ component App
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, chooseSpace=chooseSpace, pick=pick,
-                  appsRevision=signals.integrations + appsChanged, openApps=openApps)
+                  appsRevision=signals.integrations + appsChanged, openApps=openApps, pin=pinChosen,
+                  markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
