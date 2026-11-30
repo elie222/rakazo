@@ -79,6 +79,7 @@ import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
+import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import { USER_COMPUTER_TOOLS, userComputerGate } from "./run-tools-user-computer.js";
@@ -331,6 +332,19 @@ export async function gateToolCall(
     !toolRequiresApproval(name, viaConnector);
   // Never ask runs everything else: only another owner's connection could have been steered into it.
   const guardedInNeverAsk = name === "respond_agent_connection";
+  const approvalRules = await ctx.trust.loadApprovalRules();
+  // A saved block on a site also refuses opening its pages; other site rules leave these tools be.
+  const blockedPageSite =
+    opensPage &&
+    pageSite &&
+    approvalRules.some(
+      (rule) =>
+        rule.effect === "deny" &&
+        rule.matchKind === "site" &&
+        rule.matchValue.toLowerCase() === pageSite,
+    )
+      ? pageSite
+      : undefined;
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -342,8 +356,8 @@ export async function gateToolCall(
       readOnly: declaredReadOnlyFor(toolName),
     })),
     wrapper: batch ? { name, connectorKind } : undefined,
-    site: fetchSite,
-    rules: await ctx.trust.loadApprovalRules(),
+    site: fetchSite ?? blockedPageSite,
+    rules: approvalRules,
   });
   const approvalResolved =
     unidentifiedAction && resolvedRules.decision === "allow"
@@ -388,7 +402,8 @@ export async function gateToolCall(
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
-        mode,
+        // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
+        mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
         steerable:
           guardedInNeverAsk && mode === "never"
