@@ -4,7 +4,10 @@ import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma } from "@rakazo/db";
 
-/** Images and videos made on a member's own key. They count no tokens, so token totals skip them. */
+/**
+ * Images and videos made on a member's own key. They count no tokens, and one without a known cost
+ * leaves the cost total to the others, so neither makes a total unknown.
+ */
 export const MEDIA_OPERATION_KINDS = [...MediaModelRoleSchema.options];
 const DAY_MS = 86_400_000;
 const isMedia = Prisma.sql`u."operationKind" IN (${Prisma.join(MEDIA_OPERATION_KINDS)})`;
@@ -38,14 +41,16 @@ type BreakdownRow = {
 const nextDay = (day: string) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
-const complete = (value: number | null, measured: boolean | null) =>
-  measured ? (value ?? 0) : null;
-const totalsOf = (row: Measures) => ({
+// A measured sum with nothing in it is a group of media only, which has no such figure; a point
+// on the chart counts that as nothing, so a month adding it up stays known.
+const complete = (value: number | null, measured: boolean | null, nothing: 0 | null = null) =>
+  measured ? (value ?? nothing) : null;
+const totalsOf = (row: Measures, nothing: 0 | null = null) => ({
   modelCalls: row.modelCalls ?? 0,
-  inputTokens: complete(row.inputTokens, row.inputComplete),
-  outputTokens: complete(row.outputTokens, row.outputComplete),
-  totalTokens: complete(row.totalTokens, row.totalComplete),
-  costUsd: complete(row.costUsd, row.costComplete),
+  inputTokens: complete(row.inputTokens, row.inputComplete, nothing),
+  outputTokens: complete(row.outputTokens, row.outputComplete, nothing),
+  totalTokens: complete(row.totalTokens, row.totalComplete, nothing),
+  costUsd: complete(row.costUsd, row.costComplete, nothing),
 });
 
 /**
@@ -124,7 +129,7 @@ export async function readUsageBreakdown(
         SUM(u."totalTokens")::double precision AS "totalTokens",
         BOOL_AND(u."totalTokens" IS NOT NULL OR ${isMedia}) AS "totalComplete",
         SUM(u."costUsd")::double precision AS "costUsd",
-        BOOL_AND(u."costUsd" IS NOT NULL) AS "costComplete",
+        BOOL_AND(u."costUsd" IS NOT NULL OR ${isMedia}) AS "costComplete",
         SUM(u."cacheReadTokens")::double precision AS "cachedTokens",
         -- Rows from before cache reads were measured hold a zero and no total, so a zero counts
         -- as measured only where the row's total is; any other count was measured.
@@ -202,7 +207,7 @@ export async function readUsageBreakdown(
   })();
 
   type Point = ReturnType<typeof totalsOf>;
-  const points = new Map(row.days.map((point) => [days[point.day - 1], totalsOf(point)]));
+  const points = new Map(row.days.map((point) => [days[point.day - 1], totalsOf(point, 0)]));
   const overTimeUnit =
     input.range === "all" && Date.parse(lastDay) - Date.parse(firstDay) > 60 * DAY_MS
       ? "month"

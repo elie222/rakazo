@@ -30,6 +30,7 @@ import {
   routineEndInZone,
   runBeforeEnd,
 } from "../routines/routine-end.js";
+import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineEditChange, routineEdited } from "../routines/routine-notice.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
@@ -47,6 +48,7 @@ import {
 import {
   firstWatchCheck,
   parseRoutineWatch,
+  parseRoutineWatchState,
   validateRoutineWatch,
   watchWithInterval,
 } from "../routines/routine-watch.js";
@@ -875,7 +877,7 @@ function scheduleWatch(
       };
     }
   }
-  const parsed = RoutineWatchSchema.safeParse(raw);
+  const parsed = ScheduleWatchSchema.safeParse(raw);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((issue) => issue.message).join("; ") };
   }
@@ -1012,6 +1014,7 @@ export async function listSchedulesFromTool(
     where: { spaceId: input.spaceId, botId: input.botId },
     orderBy: { createdAt: "desc" },
   });
+  const lastRunErrors = await failurePausedRunErrors(deps.prisma, rows);
   return {
     ...(input.groupThreadId ? { note: GROUP_LIST_NOTE } : {}),
     routines: rows.map((row) => ({
@@ -1021,10 +1024,14 @@ export async function listSchedulesFromTool(
       crons: row.crons,
       inChat: row.inChat,
       active: row.active,
+      ...(lastRunErrors.has(row.id) ? { lastRunError: lastRunErrors.get(row.id) } : {}),
       nextRunAt: row.nextRunAt?.toISOString() ?? null,
       oneShot: isOneShotRoutineCrons(row.crons),
+      ...(row.modelProvider && row.modelId
+        ? { model: { provider: row.modelProvider, id: row.modelId } }
+        : {}),
       ...describeRoutineTiming(row),
-      ...(row.watch ? { watch: row.watch, lastCheck: row.watchState ?? null } : {}),
+      ...(row.watch ? { watch: row.watch, lastCheck: parseRoutineWatchState(row.watchState) } : {}),
       ...(hasRoutineEvents(row) ? { on: routineEventsView(row) } : {}),
       ...(input.groupThreadId ? { inThisChat: row.threadId === input.groupThreadId } : {}),
     })),
@@ -1487,6 +1494,11 @@ export async function cancelScheduleFromTool(
   return { ok: true as const, routineId: existing.id, name: existing.name };
 }
 
+// MCP event setup uses the routine editor's server discovery and validation.
+const ScheduleWatchSchema = RoutineWatchSchema.safeExtend({
+  kind: RoutineWatchSchema.shape.kind.exclude(["mcp"]),
+});
+
 /** The watch a `schedule_create` call asks for, including JSON tool input. */
 export function watchFromTool(value: unknown): RoutineWatch | undefined {
   if (typeof value === "string") {
@@ -1496,7 +1508,7 @@ export function watchFromTool(value: unknown): RoutineWatch | undefined {
       return undefined;
     }
   }
-  const parsed = RoutineWatchSchema.safeParse(value);
+  const parsed = ScheduleWatchSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 

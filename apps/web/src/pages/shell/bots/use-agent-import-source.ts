@@ -6,9 +6,11 @@ import type {
   Bot,
 } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_MAX_BATCH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   GROK_BOT_EXPORT_MAX_LENGTH,
   GROK_BOT_EXPORT_PATH,
+  RAKAZO_BOT_EXPORT_PATH,
 } from "@rakazo/contracts";
 import type { AgentImportReader, GrokBot } from "@rakazo/core";
 import {
@@ -19,30 +21,47 @@ import {
   agentImportUncheckedByDefault,
   agentImportUpload,
   chooseAgentImportFiles,
-  combineImportedInstructions,
   GROK_BOT_REPLY_MAX_LENGTH,
   GrokBotExportError,
   grokBotExportJson,
   hasAgentImportSecrets,
+  importedInstructions,
   newClientId,
   openAgentImportArchive,
   parseGrokBotExport,
+  readRakazoBotExport,
+  textHash,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import { readAgentDocument } from "../../../lib/bots/agent-document";
-import { agentImportErrorText, grokBotErrorText } from "../../../lib/bots/agent-import-errors";
-import { rpc } from "../../../lib/query/rpc";
+import {
+  agentImportErrorText,
+  grokBotErrorText,
+  rakazoExportErrorText,
+  rakazoImportErrorText,
+} from "../../../lib/bots/agent-import-errors";
+import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { errorText } from "../../../lib/query/user-error";
 
 export type AgentImportSource = ReturnType<typeof useAgentImportSource>;
 
-/** Bots of an export, by their export text: unticked, imported, and why one was not. */
-export type GrokBatch = {
+/** Listed Bots, by id: unticked, imported, and why one was not. */
+export type ExportBatch = {
   unpicked: ReadonlySet<string>;
   created: ReadonlyMap<string, Bot>;
   reasons: ReadonlyMap<string, string>;
 };
-const EMPTY_GROK_BATCH: GrokBatch = { unpicked: new Set(), created: new Map(), reasons: new Map() };
+const EMPTY_EXPORT_BATCH: ExportBatch = {
+  unpicked: new Set(),
+  created: new Map(),
+  reasons: new Map(),
+};
+
+/**
+ * A Bot of an export, as its import sends it, known by `id` across reads; or, with `refusal`,
+ * a chosen file that holds none, named by the file.
+ */
+export type ExportedBot = { id: string; name: string; content: string; refusal?: string };
 
 /**
  * A chosen file's Bots, or those of each export inside a .zip of them. Another JSON file
@@ -75,12 +94,16 @@ async function grokExportBots(file: File): Promise<GrokBot[]> {
   return bots;
 }
 
+// Keep each synchronous JSON parse bounded, including the workspace and history it drops.
+const RAKAZO_EXPORT_MAX_BYTES = 16 * 1024 * 1024;
+
 /**
  * Reads a folder, backup, or agent document on this device, previews what it would import, and
  * holds the choices that preview starts with.
  */
 export function useAgentImportSource() {
   const { t } = useLingui();
+  const rpc = useSpaceRpc();
   const [files, setFiles] = useState<AgentImportFile[]>([]);
   const [source, setSource] = useState<AgentImportReader | null>(null);
   const [sourceFiles, setSourceFiles] = useState<{ path: string; home: string; content: string }[]>(
@@ -102,20 +125,28 @@ export function useAgentImportSource() {
   const [busy, setBusy] = useState(false);
   // Bots in one Grok Bot reply, while the user picks which to import.
   const [grokBots, setGrokBots] = useState<GrokBot[]>([]);
-  // Kept by each Bot's export text, so a Bot read again after a review keeps its import key
-  // and shows as imported.
-  const [grokBatch, setGrokBatch] = useState<GrokBatch>(EMPTY_GROK_BATCH);
-  const grokKeys = useRef(new Map<string, string>());
+  const [rakazoBots, setRakazoBots] = useState<ExportedBot[]>([]);
+  // Kept by each listed Bot's id, so a Bot read again after a review keeps its import key and
+  // shows as imported.
+  const [exportBatch, setExportBatch] = useState<ExportBatch>(EMPTY_EXPORT_BATCH);
+  const exportKeys = useRef(new Map<string, string>());
   // Bumped by every new read, so a slower earlier one never lands over it.
   const latestRead = useRef(0);
   const [error, setError] = useState<string | null>(null);
+
+  function clearBots() {
+    setGrokBots([]);
+    setRakazoBots([]);
+  }
 
   function failure(err: unknown, fallback: string) {
     const message = err instanceof Error ? err.message : "";
     setError(
       message === AGENT_IMPORT_NOT_FOUND
         ? notFound()
-        : (agentImportErrorText(err) ?? errorText(err, fallback)),
+        : ((files[0]?.path === RAKAZO_BOT_EXPORT_PATH
+            ? rakazoImportErrorText(err)
+            : agentImportErrorText(err)) ?? errorText(err, fallback)),
     );
   }
 
@@ -173,12 +204,11 @@ export function useAgentImportSource() {
       setPlan(found);
     } catch (err) {
       if (read === latestRead.current) {
-        if (
-          next[0]?.path === GROK_BOT_EXPORT_PATH &&
-          err instanceof Error &&
-          err.message === AGENT_IMPORT_NOT_FOUND
-        )
-          setError(grokBotErrorText("not_export"));
+        const path = next[0]?.path;
+        const noExport = err instanceof Error && err.message === AGENT_IMPORT_NOT_FOUND;
+        if (noExport && path === GROK_BOT_EXPORT_PATH) setError(grokBotErrorText("not_export"));
+        else if (noExport && path === RAKAZO_BOT_EXPORT_PATH)
+          setError(rakazoExportErrorText("not_export"));
         else failure(err, t`Could not read these files`);
       }
     } finally {
@@ -198,7 +228,7 @@ export function useAgentImportSource() {
   /** Only the files an import uses leave the device; `.env`/`auth.json` are not read. */
   async function loadSource(next: AgentImportReader, read = ++latestRead.current) {
     setError(null);
-    setGrokBots([]);
+    clearBots();
     setBusy(true);
     try {
       const chosen = await chooseAgentImportFiles(next.paths, next.read, {
@@ -268,7 +298,7 @@ export function useAgentImportSource() {
   async function pickArchive(file: File | undefined) {
     const read = ++latestRead.current;
     // Another source replaces any Bot choices an earlier reply left.
-    setGrokBots([]);
+    clearBots();
     if (!file) {
       setBusy(false);
       return;
@@ -316,7 +346,7 @@ export function useAgentImportSource() {
   /** One Bot previews at once; a reply with several asks which. */
   async function previewGrokReply(text: string, read = ++latestRead.current) {
     setError(null);
-    setGrokBots([]);
+    clearBots();
     let bots: GrokBot[];
     try {
       bots = parseGrokBotExport(text);
@@ -336,24 +366,107 @@ export function useAgentImportSource() {
 
   async function previewGrokBot(bot: GrokBot, read = ++latestRead.current) {
     const content = grokBotExportJson(bot);
+    await previewExport({ id: content, name: bot.name, content }, GROK_BOT_EXPORT_PATH, read);
+  }
+
+  async function previewExport(bot: ExportedBot, path: string, read = ++latestRead.current) {
+    const { id, content } = bot;
     if (content.length > GROK_BOT_EXPORT_MAX_LENGTH) {
       setError(grokBotErrorText("too_large"));
       setBusy(false);
       return;
     }
     // The key a batch used or will use for this Bot, so it can never be created twice.
-    let key = grokKeys.current.get(content);
+    let key = exportKeys.current.get(id);
     if (!key) {
       key = newClientId();
-      grokKeys.current.set(content, key);
+      exportKeys.current.set(id, key);
     }
-    await previewOne(read, { path: GROK_BOT_EXPORT_PATH, content }, key);
+    await previewOne(read, { path, content }, key);
+  }
+
+  /** One chosen file as a bot, or, when it cannot come over, as a row saying why. */
+  async function readRakazoFile(file: File, alone: boolean): Promise<ExportedBot> {
+    // A file never read is only told apart by what the browser says about it.
+    let id = [file.name, file.size, file.lastModified].join("\n");
+    try {
+      if (file.size > RAKAZO_EXPORT_MAX_BYTES) throw new GrokBotExportError("too_large");
+      const text = await file.text();
+      // Known by its name and whole text, so choosing it again keeps its import key.
+      id = `${file.name}\n${textHash(text)}`;
+      const exported = readRakazoBotExport(text);
+      const content = JSON.stringify(exported);
+      if (content.length > GROK_BOT_EXPORT_MAX_LENGTH) {
+        throw new GrokBotExportError("too_large");
+      }
+      return { id, name: exported.bot.name.trim() || file.name, content };
+    } catch (err) {
+      // One file that cannot come over is listed with why; the others still import.
+      const tooLarge = err instanceof GrokBotExportError && err.code === "too_large";
+      if (alone && !tooLarge) throw err;
+      const refusal =
+        err instanceof GrokBotExportError ? rakazoExportErrorText(err.code) : readError(err);
+      return { id, name: file.name, content: "", refusal };
+    }
+  }
+
+  /**
+   * Read on this device; only what the import uses is sent, never files or history. Each file is
+   * its own bot, known by the file, so choosing it again keeps its import key.
+   */
+  async function pickRakazoFiles(list: FileList | null) {
+    const chosen = [...(list ?? [])];
+    // Choosing nothing keeps the bots listed and what was imported.
+    if (chosen.length === 0) return;
+    const read = ++latestRead.current;
+    clearBots();
+    setError(null);
+    const { archiveBytes } = AGENT_IMPORT_ARCHIVE_LIMITS;
+    if (chosen.length > AGENT_IMPORT_MAX_BATCH) {
+      const max = AGENT_IMPORT_MAX_BATCH;
+      setError(t`Choose at most ${max} exports at a time.`);
+      setBusy(false);
+      return;
+    }
+    // A file too large on its own is listed as refused, so only the others count.
+    const readable = chosen.filter((file) => file.size <= RAKAZO_EXPORT_MAX_BYTES);
+    if (readable.reduce((sum, file) => sum + file.size, 0) > archiveBytes) {
+      setError(t`These files are too large to import.`);
+      setBusy(false);
+      return;
+    }
+    setBusy(true);
+    try {
+      // One file at a time, so parsing a large export never blocks the page for all of them.
+      const bots: ExportedBot[] = [];
+      const occurrences = new Map<string, number>();
+      for (const file of chosen) {
+        const bot = await readRakazoFile(file, chosen.length === 1);
+        if (read !== latestRead.current) return;
+        const occurrence = occurrences.get(bot.id) ?? 0;
+        occurrences.set(bot.id, occurrence + 1);
+        bots.push({ ...bot, id: JSON.stringify([bot.id, occurrence]) });
+      }
+      const [only] = bots;
+      if (only && bots.length === 1 && only.refusal === undefined)
+        await previewExport(only, RAKAZO_BOT_EXPORT_PATH, read);
+      else {
+        setRakazoBots(bots);
+        setBusy(false);
+      }
+    } catch (err) {
+      if (read !== latestRead.current) return;
+      setError(
+        err instanceof GrokBotExportError ? rakazoExportErrorText(err.code) : readError(err),
+      );
+      setBusy(false);
+    }
   }
 
   async function pickGrokFiles(list: FileList | null) {
     const read = ++latestRead.current;
     setBusy(true);
-    setGrokBots([]);
+    clearBots();
     const chosen = [...(list ?? [])];
     if (chosen.length === 0) {
       setBusy(false);
@@ -378,7 +491,7 @@ export function useAgentImportSource() {
 
   async function pickDocument(list: FileList | null) {
     const read = ++latestRead.current;
-    setGrokBots([]);
+    clearBots();
     const file = list?.[0];
     if (!file) {
       setBusy(false);
@@ -408,7 +521,7 @@ export function useAgentImportSource() {
 
   function stopReading() {
     cancelRead();
-    setGrokBots([]);
+    clearBots();
   }
 
   function toggle(id: string, checked: boolean) {
@@ -429,7 +542,8 @@ export function useAgentImportSource() {
     plan?.model?.status === "ready" ||
     (plan?.model?.status === "needs_key" && keyedProviders.has(plan.model.provider));
   const tooLong =
-    combineImportedInstructions(selectedInstructions).length > BOT_INSTRUCTIONS_MAX_LENGTH;
+    importedInstructions(plan?.source ?? "document", selectedInstructions).length >
+    BOT_INSTRUCTIONS_MAX_LENGTH;
 
   const ready = Boolean(name.trim()) && !tooLong;
 
@@ -461,11 +575,13 @@ export function useAgentImportSource() {
     pickDocument,
     grokBots,
     previewGrokReply,
-    previewGrokBot,
+    previewExport,
     pickGrokFiles,
-    grokBatch,
-    setGrokBatch,
-    grokKeys,
+    rakazoBots,
+    pickRakazoFiles,
+    exportBatch,
+    setExportBatch,
+    exportKeys,
     cancelRead,
     stopReading,
     modelUsable,

@@ -1,5 +1,10 @@
 import type { AgentImportFile } from "@rakazo/contracts";
-import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  AGENT_IMPORT_MAX_FILES,
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  RAKAZO_BOT_EXPORT_PATH,
+  ROUTINE_NAME_MAX_LENGTH,
+} from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import { parseSkillMd } from "../skills/agent-skill.js";
@@ -10,12 +15,15 @@ import {
   chooseAgentImportFiles,
   combineImportedInstructions,
   hasAgentImportSecrets,
+  importedInstructions,
   isAgentImportCandidate,
   mcpServerImportable,
   parseAgentImport,
   parseDotEnv,
+  rakazoRoutineName,
   readAgentImportConfig,
   readAgentImportFolder,
+  readRakazoBotExport,
   renameSkillMd,
   resolveAgentImportNames,
   stripAgentImportSecrets,
@@ -1179,5 +1187,151 @@ describe("reading a chosen folder", () => {
       chooseAgentImportFiles(["h/SOUL.md", ...many], reader, { includeSecrets: false }),
     ).rejects.toMatchObject({ reason: "too_large" });
     expect(read).toEqual([]);
+  });
+});
+
+describe("a Rakazo bot's export", () => {
+  const exported = {
+    version: 1,
+    exportedAt: "2026-11-20T09:00:00.000Z",
+    bot: {
+      name: "Juniper",
+      description: "Keeps the garden on schedule",
+      instructions:
+        "\n# Persona\r\n\r\nWarm and brief.  \r\n\r\n# Working instructions\r\n\r\nCheck the forecast first.\n\n",
+      color: "#22C55E::shape_2",
+    },
+    memory: [
+      { path: "MEMORY.md", content: "# Juniper\n\n" },
+      { path: "beds.md", content: "Bed 3 gets afternoon shade.\n" },
+      // Larger than an imported agent file may be; a bot's own document is still whole.
+      { path: "journal.md", content: `${"- Watered bed 3.\n".repeat(8_000)}` },
+    ],
+    routines: [
+      {
+        name: "Watering",
+        prompt: "Plan today's watering.",
+        crons: ["0 7 * * *"],
+        timezone: "Europe/Lisbon",
+      },
+      {
+        name: "Frost",
+        prompt: "Warn about frost.",
+        crons: ["every dawn"],
+        timezone: "Europe/Lisbon",
+      },
+      { name: "Reminder", prompt: "Order seeds.", crons: ["@once"], timezone: "Europe/Lisbon" },
+    ],
+    files: [{ path: "notes/plan.md", content: "Sow in March." }],
+    history: [{ id: "message-1", role: "user", blocks: [] }],
+  };
+
+  it("keeps only what an import uses, saying the files and history stay behind", () => {
+    const read = readRakazoBotExport(JSON.stringify(exported));
+    expect(read).not.toHaveProperty("files");
+    expect(read).not.toHaveProperty("history");
+    expect(read.leftOut).toEqual(["files", "history"]);
+    expect(
+      readRakazoBotExport(JSON.stringify({ ...exported, files: [], history: [] })).leftOut,
+    ).toEqual([]);
+  });
+
+  it("identifies bot exports from a newer version", () => {
+    expect(() => readRakazoBotExport(JSON.stringify({ ...exported, version: 2 }))).toThrow(
+      "newer_version",
+    );
+  });
+
+  it("refuses more routines than an import can select", () => {
+    const routines = Array.from({ length: AGENT_IMPORT_MAX_FILES + 1 }, () => exported.routines[0]);
+    expect(() => readRakazoBotExport(JSON.stringify({ ...exported, routines }))).toThrow(
+      "too_large",
+    );
+  });
+
+  it("refuses versioned JSON without a Rakazo export manifest", () => {
+    expect(() => readRakazoBotExport('{"version":2}')).toThrow("not_export");
+  });
+
+  it("shortens imported routine names to the creation limit", () => {
+    const name = "Water the garden ".repeat(6);
+    expect(rakazoRoutineName({ ...exported.routines[0]!, name }, 0)).toBe(
+      name.slice(0, ROUTINE_NAME_MAX_LENGTH),
+    );
+  });
+
+  it("imports the instructions verbatim and hands schedules a save refuses to the chat", () => {
+    const parsed = plan([
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify(exported))),
+      },
+    ]);
+    expect(parsed.source).toBe("rakazo");
+    expect(importedInstructions("rakazo", parsed.instructions)).toBe(exported.bot.instructions);
+    // The seeded index holds nothing yet, so only the bot's own notes come over.
+    expect(parsed.memory.map((item) => [item.path, item.content])).toEqual([
+      ["beds.md", "Bed 3 gets afternoon shade.\n"],
+      ["journal.md", exported.memory[2]!.content],
+    ]);
+    expect(parsed.leftovers.map((item) => item.title)).toEqual(["Frost", "Reminder"]);
+    expect(parsed.skipped).toEqual([
+      { path: "files", reason: "not_copied" },
+      { path: "history", reason: "not_copied" },
+    ]);
+  });
+
+  it("imports a memory document whatever the case of its .md ending", () => {
+    const memory = [{ path: "Plans.MD", content: "Sow in March.\n" }];
+    const parsed = plan([
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify({ ...exported, memory }))),
+      },
+    ]);
+    expect(parsed.memory.map((item) => item.path)).toEqual(["Plans.MD"]);
+  });
+
+  it("keeps empty user-created memory documents", () => {
+    const memory = [{ path: "notes.md", content: " \n" }];
+    const parsed = plan([
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify({ ...exported, memory }))),
+      },
+    ]);
+    expect(parsed.memory.map(({ path, content }) => ({ path, content }))).toEqual(memory);
+  });
+
+  it("lists a memory document whose path an earlier one already used", () => {
+    const memory = [
+      { path: "beds.md", content: "Bed 3 gets afternoon shade.\n" },
+      { path: "beds.md", content: "Bed 4 gets morning sun.\n" },
+    ];
+    const parsed = plan([
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify({ ...exported, memory }))),
+      },
+    ]);
+    expect(parsed.memory.map((item) => item.content)).toEqual(["Bed 3 gets afternoon shade.\n"]);
+    expect(parsed.skipped).toContainEqual({ path: "beds.md", reason: "invalid_file" });
+  });
+
+  it("never shows a key-shaped routine name, and lists a routine with nothing to do", () => {
+    const keyName = "Bearer fake-example-routine-token-v1";
+    const routines = [
+      { name: keyName, prompt: "Warn about frost.", crons: ["every dawn"], timezone: "UTC" },
+      { name: "Blank", prompt: "  \n", crons: ["0 7 * * *"], timezone: "UTC" },
+    ];
+    const parsed = plan([
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify({ ...exported, routines }))),
+      },
+    ]);
+    expect(parsed.leftovers.map((item) => item.title)).toEqual(["Routine 1"]);
+    expect(JSON.stringify(parsed)).not.toContain(keyName);
+    expect(parsed.skipped).toContainEqual({ path: "routines: Blank", reason: "unsupported" });
   });
 });
