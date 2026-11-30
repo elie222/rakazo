@@ -95,7 +95,6 @@ interface Gazer {
 
 const gazers = new Map<SVGSVGElement, Gazer>();
 let mounted = 0;
-let finePointer: MediaQueryList | undefined;
 let reducedMotion: MediaQueryList | undefined;
 let pointer: { x: number; y: number } | undefined;
 let frame: number | undefined;
@@ -189,9 +188,9 @@ function turn() {
   }
 }
 
-/** Reduced motion, or a pointer that is not a fine one: nothing turns. */
+/** Reduced motion: nothing turns. */
 function isStill() {
-  return !finePointer?.matches || !!reducedMotion?.matches;
+  return !!reducedMotion?.matches;
 }
 
 /** The preference can flip while the pointer rests: every turned avatar faces front at once. */
@@ -205,12 +204,11 @@ function onPageMove() {
 
 function onPointerMove(event: PointerEvent) {
   // Looked up on the first move: a page that never sees a pointer never asks.
-  if (!finePointer || !reducedMotion) {
-    finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+  if (!reducedMotion) {
     reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    finePointer.addEventListener("change", onPreferenceChange);
     reducedMotion.addEventListener("change", onPreferenceChange);
   }
+  // The event decides, not the device's primary pointer: a tablet's pen hovers like a mouse.
   if (event.pointerType === "touch" || isStill()) {
     if (pointer) faceFront();
     return;
@@ -229,18 +227,18 @@ function track() {
   if (mounted++ === 0) {
     document.addEventListener("pointermove", onPointerMove, { passive: true });
     document.documentElement.addEventListener("pointerleave", faceFront);
+    document.addEventListener("pointercancel", faceFront);
   }
   return () => {
     if (--mounted > 0) return;
     document.removeEventListener("pointermove", onPointerMove);
     document.documentElement.removeEventListener("pointerleave", faceFront);
+    document.removeEventListener("pointercancel", faceFront);
     release();
     // A snap still waits for the frames that hand the easing back.
     if (frame !== undefined && snapped.size === 0) cancelAnimationFrame(frame);
     if (snapped.size === 0) frame = undefined;
-    finePointer?.removeEventListener("change", onPreferenceChange);
     reducedMotion?.removeEventListener("change", onPreferenceChange);
-    finePointer = undefined;
     reducedMotion = undefined;
   };
 }

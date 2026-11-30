@@ -108,13 +108,30 @@ it("stays still under reduced motion", () => {
   expect(frames).toHaveLength(0);
 });
 
-it("stays still without a fine pointer, and for touch on a device that has one", () => {
+it("never turns for touch, and a touch after a mouse faces the avatars front", () => {
   const avatars = render(everySet);
   movePointer(120, 18, "touch");
   expect(avatars.some(turned)).toBe(false);
-  media["(hover: hover) and (pointer: fine)"] = false;
   movePointer(120, 18);
+  expect(avatars.some(turned)).toBe(true);
+  movePointer(120, 18, "touch");
   expect(avatars.some(turned)).toBe(false);
+});
+
+it("turns for a pen and a mouse whatever the primary pointer is, and a lifted pen faces front", () => {
+  // A tablet: the primary pointer is touch, so the fine-pointer query is false.
+  media["(hover: hover) and (pointer: fine)"] = false;
+  const avatars = render(everySet);
+  movePointer(120, 18, "pen");
+  expect(avatars.some(turned)).toBe(true);
+  document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
+  expect(avatars.some(turned)).toBe(false);
+  movePointer(120, 18, "pen");
+  expect(avatars.some(turned)).toBe(true);
+  document.dispatchEvent(new Event("pointercancel"));
+  expect(avatars.some(turned)).toBe(false);
+  movePointer(120, 18, "mouse");
+  expect(avatars.some(turned)).toBe(true);
 });
 
 it("leaves a working avatar to its own motion", () => {
@@ -338,10 +355,8 @@ it("shares one pointer listener and drops it with the last avatar", () => {
   expect(frames).toHaveLength(0);
 });
 
-it.each([
-  ["reduced motion turns on", "(prefers-reduced-motion: reduce)", true],
-  ["the fine pointer goes away", "(hover: hover) and (pointer: fine)", false],
-])("faces every avatar front at once when %s, and stays there", (_, query, value) => {
+it("faces every avatar front at once when reduced motion turns on, and stays there", () => {
+  const [query, value] = ["(prefers-reduced-motion: reduce)", true] as const;
   const avatars = render(everySet);
   movePointer(120, 18);
   expect(avatars.some(turned)).toBe(true);
