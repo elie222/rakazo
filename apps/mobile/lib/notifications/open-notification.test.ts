@@ -405,6 +405,24 @@ describe("opening a notification tap", () => {
     },
   );
 
+  it("discards a tap that became retryable before the session changed", async () => {
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+    const response = tap("tap-retry-after-session-change");
+    vi.mocked(Notifications.getLastNotificationResponse).mockReturnValue(response);
+    vi.mocked(snapshotSessionToken).mockResolvedValueOnce({ ok: false });
+
+    await expect(openNotificationResponse(response)).resolves.toBe(false);
+    expect(Notifications.clearLastNotificationResponse).not.toHaveBeenCalled();
+
+    vi.mocked(currentSessionGeneration).mockReturnValue(2);
+    vi.mocked(snapshotSessionToken).mockResolvedValue(signedIn);
+    await expect(openNotificationResponse(response)).resolves.toBe(false);
+    expect(snapshotSessionToken).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(navigation.dispatch).not.toHaveBeenCalled();
+    expect(Notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves a newer last response in place when an older signed-out tap is rejected", async () => {
     let release!: Deferred<SessionSnapshot>;
     vi.mocked(snapshotSessionToken).mockImplementation(() => {

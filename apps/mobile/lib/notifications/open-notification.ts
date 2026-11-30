@@ -8,7 +8,8 @@ import { closeSettingsSheet } from "../settings/settings-sheet";
 import type { NotificationRoute } from "./notification-open";
 import { notificationResponseRoute, threadRouteId } from "./notification-open";
 
-const openedResponses = new Set<string>();
+// A retryable response keeps the session generation from its first attempt.
+const responseStates = new Map<string, number | "claimed">();
 
 type NotificationNavigation = Pick<
   ReturnType<typeof useNavigationContainerRef>,
@@ -86,37 +87,47 @@ export async function openNotificationResponse(
 ): Promise<boolean> {
   if (!response) return false;
   const key = occurrenceKey(response);
-  if (!key || openedResponses.has(key)) return false;
+  if (!key) return false;
+  const previous = responseStates.get(key);
+  if (previous === "claimed") return false;
   const target = notificationResponseRoute(response, Notifications.DEFAULT_ACTION_IDENTIFIER);
   if (!target) return false;
   // Claim before the session read so a cold-start hook and the tap listener
   // cannot both open the same response.
-  openedResponses.add(key);
-  const generation = currentSessionGeneration();
+  const currentGeneration = currentSessionGeneration();
+  const generation = previous ?? currentGeneration;
+  responseStates.set(key, "claimed");
   try {
-    const session = await snapshotSessionToken().catch(() => "rejected" as const);
-    if (generation !== currentSessionGeneration()) {
+    const session =
+      generation === currentGeneration
+        ? await snapshotSessionToken().catch(() => "rejected" as const)
+        : null;
+    if (session === null || generation !== currentSessionGeneration()) {
       // Consume this delivery so a second callback cannot open it in the replacement session.
       clearNotificationResponseIfCurrent(key);
       return false;
     }
     if (session === "rejected") {
       console.warn("The session read unexpectedly failed for a notification tap");
-      openedResponses.delete(key);
+      responseStates.set(key, generation);
       return false;
     }
     if (!session.ok || !session.value) {
       // Only a confirmed sign-out clears the tap. An unreadable session can retry.
-      if (session.ok) clearNotificationResponseIfCurrent(key);
-      else console.warn("Could not read the session for a notification tap");
-      openedResponses.delete(key);
+      if (session.ok) {
+        clearNotificationResponseIfCurrent(key);
+        responseStates.delete(key);
+      } else {
+        console.warn("Could not read the session for a notification tap");
+        responseStates.set(key, generation);
+      }
       return false;
     }
     openNotificationThread(navigation, target);
     clearNotificationResponseIfCurrent(key);
     return true;
   } catch {
-    if (generation === currentSessionGeneration()) openedResponses.delete(key);
+    if (generation === currentSessionGeneration()) responseStates.set(key, generation);
     return false;
   }
 }
