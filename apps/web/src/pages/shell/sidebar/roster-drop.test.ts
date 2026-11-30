@@ -1,6 +1,6 @@
 import { GROUP_MEMBER_MAX } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { resolveRosterDrop } from "./roster-drop";
+import { adjacentSectionId, resolveRosterDrop } from "./roster-drop";
 
 const bot = (id: string, sectionId: string | null, pinned = false) => ({
   id,
@@ -137,5 +137,20 @@ describe("resolveRosterDrop", () => {
         sameList: true,
       }),
     ).toBeNull();
+  });
+});
+
+describe("adjacentSectionId", () => {
+  const sections = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+  it("names the neighbour a section moves onto", () => {
+    expect(adjacentSectionId(sections, "b", -1)).toBe("a");
+    expect(adjacentSectionId(sections, "b", 1)).toBe("c");
+  });
+
+  it("offers no move past either end or for an unknown section", () => {
+    expect(adjacentSectionId(sections, "a", -1)).toBeNull();
+    expect(adjacentSectionId(sections, "c", 1)).toBeNull();
+    expect(adjacentSectionId(sections, "missing", 1)).toBeNull();
   });
 });

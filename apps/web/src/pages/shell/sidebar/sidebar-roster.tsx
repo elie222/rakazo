@@ -11,6 +11,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
   GroupAvatar,
   Tooltip,
@@ -18,6 +19,8 @@ import {
   TooltipTrigger,
 } from "@rakazo/ui-web";
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronDown,
   CircleAlert,
   Globe,
@@ -27,6 +30,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import {
   compactRosterStatusLabel,
@@ -38,6 +42,7 @@ import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
 import type { RosterDropAction, RosterDropTarget } from "./roster-drop";
+import { adjacentSectionId } from "./roster-drop";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 
 export function SidebarRoster({
@@ -65,6 +70,10 @@ export function SidebarRoster({
   setDraggedBotId,
   chatMenu,
   reorderRosterBot,
+  draggedSectionId,
+  setDraggedSectionId,
+  applySectionDrop,
+  reorderRosterSection,
   activeSnapshot,
   mini = false,
 }: {
@@ -94,11 +103,27 @@ export function SidebarRoster({
   setDraggedBotId: (id: string | null) => void;
   chatMenu: ChatMenuState;
   reorderRosterBot: (sourceId: string, targetId: string, groupBotIds: string[]) => void;
+  draggedSectionId: string | null;
+  setDraggedSectionId: (id: string | null) => void;
+  applySectionDrop: (targetSectionId: string) => void;
+  reorderRosterSection: (sourceId: string, targetId: string) => void;
   activeSnapshot: ThreadSnapshot | null;
   mini?: boolean;
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
+  // A moved header is re-inserted, which can drop its focus; give it back after the render.
+  const refocusSectionId = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const sectionId = refocusSectionId.current;
+    if (!sectionId) return;
+    refocusSectionId.current = null;
+    document.querySelector<HTMLElement>(`[data-roster-section-id="${sectionId}"]`)?.focus();
+  });
+  const moveSection = (sectionId: string, targetId: string) => {
+    refocusSectionId.current = sectionId;
+    reorderRosterSection(sectionId, targetId);
+  };
   return (
     <>
       {sidebarGroups.map((group, groupIndex) => {
@@ -124,6 +149,15 @@ export function SidebarRoster({
               : (spaces.find((space) => space.id === group.spaceId)?.botSections ?? [])
             ).find((item) => item.id === group.sectionId)
           : undefined;
+        // Sections are the Space's own: only the open Space's can be put in another order.
+        const movableSection =
+          section && !group.emptySpaceId && group.spaceId === bootstrapMe?.spaceId ? section : null;
+        const moveUpTarget = movableSection
+          ? adjacentSectionId(botSections, movableSection.id, -1)
+          : null;
+        const moveDownTarget = movableSection
+          ? adjacentSectionId(botSections, movableSection.id, 1)
+          : null;
         return (
           <Collapsible
             key={group.key}
@@ -141,6 +175,13 @@ export function SidebarRoster({
                 data-roster-drop={rosterDropKey === headerDropKey ? "true" : undefined}
                 className={`group/header mt-2 grid rounded-lg ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : ""}`}
                 onDragOver={(event) => {
+                  if (draggedSectionId) {
+                    if (!movableSection || movableSection.id === draggedSectionId) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    if (rosterDropKey !== headerDropKey) setRosterDropKey(headerDropKey);
+                    return;
+                  }
                   if (!headerDropTarget || !rosterDropAction(headerDropTarget, false)) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
@@ -150,6 +191,12 @@ export function SidebarRoster({
                   if (rosterDropKey === headerDropKey) setRosterDropKey(null);
                 }}
                 onDrop={(event) => {
+                  if (draggedSectionId) {
+                    if (!movableSection) return;
+                    event.preventDefault();
+                    applySectionDrop(movableSection.id);
+                    return;
+                  }
                   if (!headerDropTarget) return;
                   event.preventDefault();
                   applyRosterDrop(headerDropTarget, false, groupBotIds);
@@ -165,6 +212,40 @@ export function SidebarRoster({
                       }
                     }}
                     onContextMenu={section ? (event) => event.currentTarget.focus() : undefined}
+                    draggable={movableSection ? true : undefined}
+                    data-roster-section-id={movableSection?.id}
+                    aria-keyshortcuts={movableSection ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+                    onDragStart={
+                      movableSection
+                        ? (event) => {
+                            setDraggedSectionId(movableSection.id);
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData("text/plain", movableSection.id);
+                          }
+                        : undefined
+                    }
+                    onDragEnd={
+                      movableSection
+                        ? () => {
+                            setDraggedSectionId(null);
+                            setRosterDropKey(null);
+                          }
+                        : undefined
+                    }
+                    onKeyDown={
+                      movableSection
+                        ? (event) => {
+                            if (
+                              !event.altKey ||
+                              (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+                            )
+                              return;
+                            event.preventDefault();
+                            const target = event.key === "ArrowUp" ? moveUpTarget : moveDownTarget;
+                            if (target) moveSection(movableSection.id, target);
+                          }
+                        : undefined
+                    }
                     aria-description={
                       chatCount > 0
                         ? t`${plural(chatCount, { one: "# chat", other: "# chats" })}`
@@ -226,6 +307,29 @@ export function SidebarRoster({
                         <Pencil />
                         {t`Rename section`}
                       </ContextMenuItem>
+                      {movableSection ? (
+                        <>
+                          <ContextMenuItem
+                            disabled={!moveUpTarget}
+                            onClick={() =>
+                              moveUpTarget && moveSection(movableSection.id, moveUpTarget)
+                            }
+                          >
+                            <ArrowUp />
+                            {t`Move up`}
+                          </ContextMenuItem>
+                          <ContextMenuItem
+                            disabled={!moveDownTarget}
+                            onClick={() =>
+                              moveDownTarget && moveSection(movableSection.id, moveDownTarget)
+                            }
+                          >
+                            <ArrowDown />
+                            {t`Move down`}
+                          </ContextMenuItem>
+                          <ContextMenuSeparator />
+                        </>
+                      ) : null}
                       <ContextMenuItem
                         variant="destructive"
                         onClick={() => setDeleteSectionTarget({ section, spaceId: group.spaceId })}

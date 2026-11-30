@@ -46,3 +46,17 @@ export function resolveRosterDrop(input: {
     }
   }
 }
+
+/**
+ * The section a section moves onto when it goes one place up (-1) or down (+1): its
+ * neighbour. Null at either end, where the move is not offered. "Unassigned" is not a
+ * section, so nothing ever moves past it.
+ */
+export function adjacentSectionId(
+  sections: readonly { id: string }[],
+  sectionId: string,
+  offset: -1 | 1,
+): string | null {
+  const index = sections.findIndex((section) => section.id === sectionId);
+  return index < 0 ? null : (sections[index + offset]?.id ?? null);
+}
