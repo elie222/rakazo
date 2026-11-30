@@ -27,6 +27,10 @@ Removing an entry stops every fill through it at once.
 Keep `MCP_STDIO_ENABLED` off on a deployment that uses a provider: stdio MCP servers run next to
 the worker, which holds the pairing keys.
 
+To try it without a password manager, run the example provider in
+[`examples/credential-provider-gateway`](../examples/credential-provider-gateway/README.md), which
+serves practice logins from a file.
+
 ## Settings
 
 - **Credential providers → Connect**: a label and one of the allowed origins. At most two.
