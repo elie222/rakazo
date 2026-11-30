@@ -742,6 +742,35 @@ export async function findTextAnswerableAsk(
 /** A waiting run's card that typed text can answer, with the message row that stores it. */
 export type TextAnswerableAsk = NonNullable<Awaited<ReturnType<typeof findTextAnswerableAsk>>>;
 
+/**
+ * True for a bot card that only asks a typed question of another group member. Plain messages
+ * from this sender never answer it, so it is not conversation that moved past the sender's card.
+ */
+async function waitsOnAnotherMember(
+  tx: Prisma.TransactionClient,
+  input: { spaceId: string; answeredByUserId: string },
+  message: { role: string; runId: string | null },
+  blocks: MessageBlock[],
+) {
+  if (
+    message.role !== "bot" ||
+    !message.runId ||
+    !blocks.every((block) => block.kind === "ask" && isTextAnswerableAsk(block)) ||
+    !blocks.some((block) => block.kind === "ask" && block.status !== "answered")
+  )
+    return false;
+  const run = await tx.run.findFirst({
+    where: {
+      id: message.runId,
+      spaceId: input.spaceId,
+      status: "waiting_input",
+      userId: { not: input.answeredByUserId },
+    },
+    select: { id: true },
+  });
+  return Boolean(run);
+}
+
 /** Read-only eligibility shared by image admission and composer free-text answers. */
 export async function eligibleWaitingTextAnswer(
   tx: Prisma.TransactionClient,
@@ -767,7 +796,8 @@ export async function eligibleWaitingTextAnswer(
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Reactions are projected beneath their target, not new transcript messages.
+    // Reactions are projected beneath their target, not new transcript messages, and an unquoted
+    // message also passes over newer questions that wait on other members.
     let beforeSeq = input.beforeMessageSeq;
     while (true) {
       const latest = await tx.message.findFirst({
@@ -776,15 +806,25 @@ export async function eligibleWaitingTextAnswer(
           ...(beforeSeq === undefined ? {} : { seq: { lt: beforeSeq } }),
         },
         orderBy: { seq: "desc" },
-        select: { id: true, seq: true, role: true, blocks: true, replyToMessageId: true },
+        select: {
+          id: true,
+          seq: true,
+          role: true,
+          runId: true,
+          blocks: true,
+          replyToMessageId: true,
+        },
       });
       if (!latest) return null;
       // A row that lost entries held more than the one emoji a reaction is.
       const { blocks, intact } = readMessageBlocks(latest);
-      if (!intact || !messageReaction({ ...latest, blocks })) {
-        if (latest.id !== found.messageId) return null;
-        break;
-      }
+      if (latest.id === found.messageId) break;
+      const passedOver =
+        intact &&
+        (messageReaction({ ...latest, blocks }) ||
+          (input.replyToMessageId === undefined &&
+            (await waitsOnAnotherMember(tx, input, latest, blocks))));
+      if (!passedOver) return null;
       beforeSeq = latest.seq;
     }
   }
