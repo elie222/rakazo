@@ -9,7 +9,9 @@ the other clients.
 This is a first version. It covers the core: sign in to a server (or create an account there, or
 ask for a password reset email), the chats of a Space, a chat's
 transcript kept current by the live event stream, sending a message, stopping a run, creating a
-bot, connecting and disconnecting apps, switching Space and signing out. A transcript draws what
+bot, connecting and disconnecting apps, switching Space and signing out. The chat list shows pinned
+chats, sections and snoozed chats as the web's does, and a chat's menu pins it, moves it to a
+section, marks it read or unread, snoozes it and archives it. A transcript draws what
 chats hold besides text: questions and approvals with their choices, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
 group, and Markdown tables. Settings (account, appearance, Space, server) open in the
@@ -51,12 +53,13 @@ new one is written in the same editor as the web's: its name, instruction and sc
 
 ## Shared code
 
-The app shares server address validation and types from `@rakazo/contracts` and six entries of
+The app shares server address validation and types from `@rakazo/contracts` and eight entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names and a chat's preview line, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
-routine schedule presets the web's editor offers, and `signup-policy` tells a sign-up that waits for
-its email to be confirmed.
+routine schedule presets the web's editor offers, `bot-sections` groups the chat list into pinned
+chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets, and
+`signup-policy` tells a sign-up that waits for its email to be confirmed.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.

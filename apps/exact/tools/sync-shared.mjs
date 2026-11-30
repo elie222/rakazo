@@ -8,6 +8,8 @@
 //   thread-cards.js   how `@rakazo/core` reads questions, tool work, failed runs, message actions and replies, with thread-cards.d.ts
 //   routine-presets.js  the routine schedule presets of `@rakazo/core`, with routine-presets.d.ts
 //   signup-policy.js  whether a sign-up of `@rakazo/core` waits for the person to confirm their email, with signup-policy.d.ts
+//   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
+//   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
@@ -31,6 +33,8 @@ const CODE = {
   "thread-cards": "core/src/threads/thread-cards",
   "routine-presets": "core/src/routines/routine-presets",
   "signup-policy": "core/src/account/signup-policy",
+  "chat-snooze": "core/src/threads/chat-snooze",
+  "bot-sections": "core/src/bots/bot-sections",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 
