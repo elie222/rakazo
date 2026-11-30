@@ -5,7 +5,8 @@ import path from "node:path";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { DataKey, PrismaClient } from "@rakazo/db";
 import { isSealedArtifact } from "@rakazo/db";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "../meetings/meeting-transcript.js";
 import {
   createArtifactStore,
   DeploymentArtifactStore,
@@ -103,6 +104,21 @@ describe("object artifacts", () => {
     );
     await routed.remove(old.id, context());
     await expect(local.get(old.id, context())).rejects.toThrow();
+  });
+
+  it("does not fall back to an unbounded object or derived artifact read", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "artifact-routing-"));
+    dirs.push(root);
+    const local = new LocalArtifactStore(root);
+    const { store: remote } = setup();
+    const defaultRead = vi.spyOn(remote, "get");
+    const router = new DeploymentArtifactStore(local, remote);
+    const saved = await router.put(artifact(), context());
+    await expect(router.getBounded(saved.id, context(), 32)).rejects.toThrow("bounded reads");
+    await expect(
+      router.getBounded(`${MEETING_TRANSCRIPT_STORAGE_PREFIX}fixture`, context(), 32),
+    ).rejects.toThrow("Derived artifacts");
+    expect(defaultRead).not.toHaveBeenCalled();
   });
 
   it("keeps local storage optional and refuses unencrypted object storage", () => {

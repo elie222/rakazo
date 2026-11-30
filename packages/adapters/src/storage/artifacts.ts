@@ -22,6 +22,8 @@ import {
 const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | O_NOFOLLOW;
 const HEAD_BYTES = 512;
+const BOUNDED_READ_CHUNK = 64 * 1024;
+const LOCAL_ARTIFACT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type ArtifactKeys = Pick<ContentKeyRing, "current" | "byId" | "encryptWrites">;
 
@@ -42,6 +44,21 @@ async function openExisting(file: string): Promise<FileHandle | undefined> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
+  }
+}
+
+async function* readPlaintextBounded(handle: FileHandle, maxBytes: number, signal: AbortSignal) {
+  let offset = 0;
+  while (true) {
+    signal.throwIfAborted();
+    // One additional byte distinguishes exact fit from a file that grew after stat.
+    const bytes = Buffer.allocUnsafe(Math.min(BOUNDED_READ_CHUNK, maxBytes - offset + 1));
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, offset);
+    signal.throwIfAborted();
+    if (bytesRead === 0) return;
+    offset += bytesRead;
+    if (offset > maxBytes) throw new Error("Artifact exceeds bounded read limit");
+    yield bytes.subarray(0, bytesRead);
   }
 }
 
@@ -115,6 +132,57 @@ export class LocalArtifactStore implements ArtifactStore {
       for await (const part of openArtifact(this.keyIn(context.spaceId), id, stream))
         parts.push(part);
       return new Uint8Array(Buffer.concat(parts));
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async getBounded(id: string, context: AdapterContext, maxBytes: number) {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
+      throw new RangeError("Invalid artifact read limit");
+    if (!LOCAL_ARTIFACT_ID.test(id) || !/^[A-Za-z0-9_-]+$/.test(context.spaceId))
+      throw new Error("Invalid local artifact location");
+    const { signal } = context;
+    signal.throwIfAborted();
+    const handle = await open(
+      this.file(context.spaceId, id),
+      constants.O_RDONLY | O_NOFOLLOW | (constants.O_NONBLOCK ?? 0),
+    );
+    try {
+      const info = await handle.stat();
+      signal.throwIfAborted();
+      if (!info.isFile()) throw new Error("Artifact is not a regular file");
+      const sealed = isSealedArtifact(await readHead(handle));
+      signal.throwIfAborted();
+      let plaintext: AsyncIterable<Buffer>;
+      if (sealed) {
+        if (!this.keys) throw new Error("Artifact is encrypted but no content keys are configured");
+        plaintext = openArtifact(
+          this.keyIn(context.spaceId),
+          id,
+          handle.createReadStream({
+            start: 0,
+            autoClose: false,
+            highWaterMark: BOUNDED_READ_CHUNK,
+            signal,
+          }),
+        );
+      } else {
+        if (info.size > maxBytes) throw new Error("Artifact exceeds bounded read limit");
+        plaintext = readPlaintextBounded(handle, maxBytes, signal);
+      }
+      const parts: Buffer[] = [];
+      let length = 0;
+      for await (const part of plaintext) {
+        signal.throwIfAborted();
+        if (part.length > maxBytes - length) throw new Error("Artifact exceeds bounded read limit");
+        parts.push(part);
+        length += part.length;
+      }
+      // A sealed read only succeeds after the final authentication tag.
+      signal.throwIfAborted();
+      const bytes = Buffer.concat(parts, length);
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     } finally {
       await handle.close();
     }
