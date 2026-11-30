@@ -260,6 +260,11 @@ Workspace exports reject files above 64 MiB without truncating them. Set `RAILWA
 
 The Electron and Expo apps are clients of the same Rakazo API used by the web app.
 
+Rakazo Exact, a client built with [Exact](https://github.com/expo/exact), is in **alpha** for macOS,
+iOS and web.
+See [macOS alpha packaging](./apps/exact/README.md#build-a-macos-alpha-download) or
+[run the Exact client from source](./apps/exact/README.md#run-the-macos-alpha).
+
 With the development stack running, launch Electron with:
 
 ```bash

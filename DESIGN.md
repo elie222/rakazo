@@ -4,7 +4,8 @@ sources:
   colors: packages/ui-tokens/src/index.ts # webDarkTokens / webLightTokens (web, Electron); darkTokens / lightTokens (mobile)
   colors-css: packages/ui-tokens/src/tokens.css # generated, do not edit
   tailwind-theme: packages/ui-web/src/styles.css # @theme: type scale, radius, color utilities
-  control-sizes: packages/ui-web/src/lib/control-size.ts
+  sizes: packages/ui-tokens/src/layout.ts # control and row heights, corner radii (web reads control heights through packages/ui-web/src/lib/control-size.ts)
+  icons: packages/ui-tokens/src/icons.ts # icon roles: the web's Lucide name, mobile's SF Symbol, Exact's symbol
   components: packages/ui-web/src/components/ui
 default-theme: dark
 surfaces: # bottom to top in dark mode; see "Surfaces" for light
@@ -159,8 +160,7 @@ Text on a page starts on one vertical line, and trailing controls end on one lin
 - Headings above a group are inset to that edge: `SettingsGroup` titles do this, and a hand-built
   header row uses the same inset (`mx-px px-4` over a bordered group, `px-4` or `px-3.5` over a
   borderless card).
-- A `FieldLabel` above its control starts where the control's text does (border plus padding,
-  13px). The component does this; don't add padding by hand.
+- A `FieldLabel` above its control starts at the control's edge, never inset to its text.
 - `Input`, `Textarea` and select triggers share one text inset, so stacked controls line up.
 - A header's action button ends on the same line as the controls in the rows below.
 

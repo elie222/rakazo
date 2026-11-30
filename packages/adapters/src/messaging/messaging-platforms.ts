@@ -1,5 +1,7 @@
 import type { MessagingOutbound } from "@rakazo/adapter-kit";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
+import { getLogger } from "@rakazo/logging";
+import { parseMarkdown } from "chat";
 import { inboundOrigin } from "../ingress/ingress-factory.js";
 import { larkMessaging } from "../providers/messaging/lark/lark-messaging.js";
 import { photonMessaging } from "../providers/messaging/photon/photon-messaging.js";
@@ -119,6 +121,35 @@ export function isMessagingSurfaceEnabled(
 ): boolean {
   if (!isMessagingEnabled(platforms)) return false;
   return options.openSignup ? options.deploymentModelConfigured : true;
+}
+
+/**
+ * A reply under its sender's name. In Markdown a block such as a code fence or a list only reads
+ * as one at the start of a line, so a reply that opens with one starts below the name.
+ */
+export function attributedReply(
+  outbound: MessagingOutbound | undefined,
+  sender: string,
+  text: string,
+): string {
+  const below = outbound?.markdown && opensWithBlock(text);
+  return `${sender}:${below ? "\n\n" : " "}${text}`;
+}
+
+function opensWithBlock(markdown: string): boolean {
+  // The first two lines decide the first block (a table needs its second), and the bound keeps
+  // a long reply from being parsed whole just for this.
+  const head = markdown.split("\n", 2).join("\n").slice(0, 2_000);
+  try {
+    const first = parseMarkdown(head).children[0];
+    return first !== undefined && first.type !== "paragraph";
+  } catch (error) {
+    // Markers nested too deep to parse go out as written, beside the name.
+    getLogger().warn("kept a group reply beside its sender's name: parsing its start failed", {
+      error,
+    });
+    return false;
+  }
 }
 
 /**

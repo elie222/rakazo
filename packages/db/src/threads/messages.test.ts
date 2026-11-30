@@ -26,7 +26,43 @@ function unreadFanOut(tx: ReturnType<typeof transaction>) {
   );
 }
 
+/** The statement that moved the writer's own read position, if any. */
+function authorRead(tx: ReturnType<typeof transaction>) {
+  return tx.$executeRaw.mock.calls.find(([sql]) =>
+    (sql as TemplateStringsArray).join("?").includes("UPDATE thread_reads"),
+  );
+}
+
 describe("createThreadMessageInTransaction", () => {
+  it("marks the chat read for the person who wrote in it, up to their message", async () => {
+    const tx = transaction();
+    tx.thread.update.mockResolvedValue({ nextMessageSeq: 23, spaceId: "space-1" });
+    await createThreadMessageInTransaction(tx as unknown as Prisma.TransactionClient, {
+      threadId: "thread-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "Thanks, that works" }],
+      authorUserId: "user-a",
+    });
+    const [, ...values] = authorRead(tx) ?? [];
+    expect(values).toEqual([22, "thread-1", "user-a"]);
+
+    const bot = transaction();
+    await createThreadMessageInTransaction(bot as unknown as Prisma.TransactionClient, {
+      threadId: "thread-1",
+      role: "bot",
+      blocks: [{ kind: "text", text: "Done" }],
+    });
+    expect(authorRead(bot)).toBeUndefined();
+
+    const anonymous = transaction();
+    await createThreadMessageInTransaction(anonymous as unknown as Prisma.TransactionClient, {
+      threadId: "thread-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "From a webhook" }],
+    });
+    expect(authorRead(anonymous)).toBeUndefined();
+  });
+
   it("allows an automated bot message to opt out of unread without changing the default", async () => {
     const silent = transaction();
     await createThreadMessageInTransaction(silent as unknown as Prisma.TransactionClient, {

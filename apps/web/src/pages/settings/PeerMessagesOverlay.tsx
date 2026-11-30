@@ -18,7 +18,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { ArtifactFileCard } from "../../components/messages/ArtifactFileCard";
 import { PageBlockCard } from "../../components/pages/PageBlockCard";
 import { WindowChrome } from "../../components/WindowChrome";
@@ -85,13 +85,15 @@ export function PeerMessagesOverlay({
     })),
   );
   const peerBotName = conversation?.peerBotName ?? initialPeerBotName;
-  const transcriptRef = useRef<HTMLDivElement>(null);
   const followingEnd = useRef(true);
-  // Opens at the latest message like the chat transcript, and follows a refresh while still there.
-  useLayoutEffect(() => {
-    const element = transcriptRef.current;
-    if (element && conversation && followingEnd.current) element.scrollTop = element.scrollHeight;
-  }, [conversation]);
+  // The dialog portal can mount after cached history renders. Snap when the transcript
+  // attaches, and again when the conversation refreshes if the reader is still following.
+  const attachTranscript = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element && conversation && followingEnd.current) element.scrollTop = element.scrollHeight;
+    },
+    [conversation],
+  );
 
   return (
     <Dialog
@@ -176,7 +178,7 @@ export function PeerMessagesOverlay({
           </div>
         ) : (
           <div
-            ref={transcriptRef}
+            ref={attachTranscript}
             data-testid="peer-conversation-transcript"
             onScroll={(event) => {
               followingEnd.current = transcriptIsNearEnd(event.currentTarget);

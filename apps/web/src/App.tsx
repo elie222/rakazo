@@ -2,7 +2,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
-import { mobileMcpOAuthReturnUrl, PAGE_WEB_APP_SPACE_PARAM } from "@rakazo/contracts";
+import {
+  BOT_MCP_CONSENT_PATH,
+  COMPUTER_SIGN_IN_CALLBACK_PATH,
+  mobileMcpOAuthReturnUrl,
+  PAGE_WEB_APP_SPACE_PARAM,
+} from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import {
@@ -56,6 +61,7 @@ import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
 import { SlackInstallCallbackPage } from "./pages/integrations/SlackInstallCallback";
 import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
+import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
 const PageAppPage = lazyComponent(() =>
@@ -65,6 +71,9 @@ const PageReviewHost = lazyComponent(() =>
   import("./components/pages/PageReviewHost").then((module) => module.default),
 );
 const AuthPage = lazyComponent(() => import("./pages/auth/Auth").then((module) => module.AuthPage));
+const McpConsentPage = lazyComponent(() =>
+  import("./pages/auth/McpConsent").then((module) => module.default),
+);
 const PasswordResetPage = lazyComponent(() =>
   import("./pages/auth/Auth").then((module) => module.PasswordResetPage),
 );
@@ -79,6 +88,9 @@ const ArtifactsPage = lazyComponent(() =>
 );
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
+);
+const AdminPage = lazyComponent(() =>
+  import("./pages/auth/AdminPage").then((module) => module.AdminPage),
 );
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
@@ -302,11 +314,37 @@ function SessionApp() {
                 }
               />
               <Route
+                path={BOT_MCP_CONSENT_PATH}
+                element={
+                  user ? (
+                    <McpConsentPage email={user.email} />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      replace
+                    />
+                  )
+                }
+              />
+              <Route
                 path={MCP_OAUTH_CALLBACK_PATH}
                 element={
                   // A sign-in the mobile app started goes back to the app, signed in here or not.
                   user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
                     <McpOAuthCallbackPage />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      replace
+                    />
+                  )
+                }
+              />
+              <Route
+                path={COMPUTER_SIGN_IN_CALLBACK_PATH}
+                element={
+                  user ? (
+                    <ComputerSignInCallbackPage />
                   ) : (
                     <Navigate
                       to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
@@ -337,6 +375,10 @@ function SessionApp() {
                     <Navigate to="/sign-in?next=/integrations/setup" replace />
                   )
                 }
+              />
+              <Route
+                path="/admin"
+                element={user ? <AdminPage /> : <Navigate to="/sign-in?next=/admin" replace />}
               />
               <Route
                 path="/admin/plugins"
@@ -394,7 +436,14 @@ function SessionApp() {
                       <Outlet />
                     </SubscriptionGate>
                   ) : (
-                    <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
+                    <Navigate
+                      to={
+                        pathname === "/app" && searchParams.has("plans")
+                          ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
+                          : `/sign-in?next=${encodeURIComponent(pathname)}`
+                      }
+                      replace
+                    />
                   )
                 }
               >

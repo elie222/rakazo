@@ -286,7 +286,10 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
       }
       return pageAskAnswer(id, null);
     } catch (error) {
-      fail(error);
+      // Only the question failed, for instance because the bot was archived: the page stays and
+      // hears that there is no answer.
+      if (isRemoved(error)) fail(error);
+      else getLogger().warn("page app question failed", { error });
       return pageAskAnswer(id, null);
     } finally {
       asks -= 1;

@@ -1,6 +1,11 @@
 import http from "node:http";
 import type Docker from "dockerode";
-import { resolveScreenPublishTarget, SCREEN_HOST, screenUrlFor } from "./computer-spec.js";
+import {
+  containerNetworkName,
+  resolveScreenPublishTarget,
+  SCREEN_HOST,
+  screenUrlFor,
+} from "./computer-spec.js";
 import { inspectSupervisorContainer, screenNetworkMode, supervisorInfo } from "./context.js";
 import { connectComposeScreenPeers } from "./networks.js";
 
@@ -39,12 +44,12 @@ export async function publishedScreenUrl(
     const info = i === 0 && initialInfo ? initialInfo : await container.inspect();
     if (screenNetworkMode === "isolated") {
       const runtime = supervisorInfo ?? (await inspectSupervisorContainer());
-      const networkName = info.HostConfig.NetworkMode;
+      const networkName = containerNetworkName(info);
       if (runtime && networkName) await connectComposeScreenPeers(networkName, runtime);
     }
     const target = resolveScreenPublishTarget({
       screenNetwork: screenNetworkMode,
-      networkMode: info.HostConfig.NetworkMode,
+      networkMode: containerNetworkName(info),
       networks: info.NetworkSettings?.Networks,
       hostPort: info.NetworkSettings?.Ports?.[`${containerPort}/tcp`]?.[0]?.HostPort,
       containerPort,

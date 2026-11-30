@@ -470,7 +470,7 @@ describe("botSecrets router", () => {
     const owned = botSecretDeps();
     const removed = await owned.call("remove", { botId: "bot-1", name: "Legacy Name" });
     expect(removed.status).toBe(200);
-    expect(removed.body.json).toEqual({ ok: true });
+    expect(removed.body.json).toEqual({ ok: true, removed: false });
     expect(owned.prisma.vaultCredential.deleteMany).toHaveBeenCalledWith({
       where: { userId: "user-1", spaceId: null, name: "Legacy Name" },
     });
@@ -485,7 +485,7 @@ describe("botSecrets router", () => {
     const { prisma, call } = botSecretDeps();
     const result = await call("remove", { botId: "bot-1", name: "router" });
     expect(result.status).toBe(200);
-    expect(result.body.json).toEqual({ ok: true });
+    expect(result.body.json).toEqual({ ok: true, removed: false });
     expect(prisma.vaultCredential.deleteMany).toHaveBeenCalledWith({
       where: { userId: "user-1", spaceId: null, name: "router" },
     });
@@ -901,6 +901,33 @@ describe("vault router", () => {
     });
     expect(unnamed.status).toBe(400);
   });
+
+  it.each([
+    ["vault/remove", { scope: "account", name: "portal" }, "vault.remove"],
+    ["botSecrets/remove", { botId: "bot-1", name: "portal" }, "botSecrets.remove"],
+  ] as const)(
+    "%s logs a deletion only when an item was removed",
+    async (route, input, procedure) => {
+      const { call } = botSecretDeps();
+      const deletions = () =>
+        events.record.mock.calls.filter(([event]) => event?.type === "credential.deleted");
+
+      await call("vault/put", { scope: "account", destination, value: FAKE_VALUE });
+      events.record.mockClear();
+      expect((await call(route, input)).body.json).toEqual({ ok: true, removed: true });
+      expect(deletions()).toEqual([
+        [
+          expect.objectContaining({
+            metadata: expect.objectContaining({ procedure, name: "portal" }),
+          }),
+        ],
+      ]);
+
+      events.record.mockClear();
+      expect((await call(route, input)).body.json).toEqual({ ok: true, removed: false });
+      expect(deletions()).toEqual([]);
+    },
+  );
 
   it("saves, lists and removes in the account vault by default", async () => {
     const { rows, call } = botSecretDeps();

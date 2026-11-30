@@ -100,7 +100,7 @@ function nodeFetchUsesEnvProxy(): boolean {
 }
 
 /** A queued local server can stay silent for minutes; the runtime's own timeouts bound it. */
-function localModelFetch(baseFetch?: typeof globalThis.fetch): typeof globalThis.fetch {
+export function localModelFetch(baseFetch?: typeof globalThis.fetch): typeof globalThis.fetch {
   localDispatcher ??= nodeFetchUsesEnvProxy()
     ? new EnvHttpProxyAgent(MODEL_STREAM_AGENT_TIMEOUTS)
     : new Agent(MODEL_STREAM_AGENT_TIMEOUTS);
