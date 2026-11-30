@@ -180,21 +180,32 @@ export function injectNovncStorageShim(
   };
   // Side panel: the app sees no input inside this frame, so a driving page says when the person
   // used it (never what they typed), takes the panel's keys, and crops a still of the screen for a
-  // comment. A watch-only page does none of this.
+  // comment. All of it stays off until the side panel itself says hello, so a page without the lab
+  // posts and accepts nothing new. Only the app's own origin is heard and answered: Rakazo's proxy
+  // serves this page there, and the sandbox makes location.origin opaque, so it is read from the
+  // address. A watch-only page does none of this.
   if (!${viewOnly}) {
+    const appOrigin = (() => {
+      try {
+        return new URL(window.location.href).origin;
+      } catch {
+        return "";
+      }
+    })();
+    const toPanel = (message) => {
+      try {
+        window.parent.postMessage(message, appOrigin);
+      } catch {}
+    };
+    let panelOn = false;
     let reported = 0;
     const used = (event) => {
       if (event.type === "pointermove" && !event.buttons) return;
       const now = Date.now();
       if (now - reported < 250) return;
       reported = now;
-      try {
-        window.parent.postMessage({ rakazoScreenInput: true }, "*");
-      } catch {}
+      toPanel({ rakazoScreenInput: true });
     };
-    for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
-      window.addEventListener(type, used, { capture: true, passive: true });
-    }
     const press = (step) => {
       const canvas = canvasOf();
       if (!canvas || !step || typeof step !== "object" || typeof step.key !== "string") return;
@@ -212,13 +223,19 @@ export function injectNovncStorageShim(
     };
     panelMessage = (event) => {
       const data = event.data;
-      if (event.source !== window.parent || !data || typeof data !== "object") return false;
+      if (event.source !== window.parent || !appOrigin || event.origin !== appOrigin) return false;
+      if (!data || typeof data !== "object") return false;
       if (data.rakazoScreenPanelHello === true) {
-        try {
-          window.parent.postMessage({ rakazoScreenPanel: true }, "*");
-        } catch {}
+        if (!panelOn) {
+          panelOn = true;
+          for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
+            window.addEventListener(type, used, { capture: true, passive: true });
+          }
+        }
+        toPanel({ rakazoScreenPanel: true });
         return true;
       }
+      if (!panelOn) return false;
       if (Array.isArray(data.rakazoScreenKeys)) {
         for (const step of data.rakazoScreenKeys.slice(0, 100)) {
           if (step && typeof step.text === "string") {
@@ -229,11 +246,7 @@ export function injectNovncStorageShim(
       }
       const crop = data.rakazoScreenCapture;
       if (!crop || typeof crop !== "object" || typeof crop.id !== "string") return false;
-      const reply = (image) => {
-        try {
-          window.parent.postMessage({ rakazoScreenCaptured: { id: crop.id.slice(0, 64), image } }, "*");
-        } catch {}
-      };
+      const reply = (image) => toPanel({ rakazoScreenCaptured: { id: crop.id.slice(0, 64), image } });
       const canvas = canvasOf();
       const part = (value) => (typeof value === "number" && value >= 0 && value <= 1 ? value : null);
       const [x, y, w, h] = [crop.x, crop.y, crop.width, crop.height].map(part);
