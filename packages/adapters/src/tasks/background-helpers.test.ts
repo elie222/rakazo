@@ -963,4 +963,24 @@ describe("listing and cancelling background helpers", () => {
       ],
     });
   });
+
+  it("finishes post-commit cleanup when publishSpaceChange rejects", async () => {
+    const h = controlHarness({
+      active: [makeHelper({ id: "helper-1", name: "scout", sourceMessageId: "msg-card-1" })],
+      leases: [{ computerId: "comp-1", botId: "bot-1", runId: "helper-1", fence: 2 }],
+      computers: [{ id: "comp-1", homeKey: "home-1", kind: "docker", providerRef: "container-1" }],
+      withSandbox: true,
+    });
+    h.publishSpaceChange.mockRejectedValueOnce(new Error("realtime down"));
+
+    await expect(cancelBackgroundHelper(h.ctx, { id: "helper-1" })).resolves.toEqual({
+      ok: true,
+      cancelled: [{ id: "helper-1", name: "scout" }],
+    });
+    expect(h.cancelJob).toHaveBeenCalledWith("run:helper-1");
+    expect(h.updatedMessages).toHaveLength(1);
+    expect(h.execute).toHaveBeenCalledTimes(1);
+    expect(h.releaseScreen).toHaveBeenCalledTimes(1);
+    expect(h.prisma.computerExecutionLease.updateMany).toHaveBeenCalledTimes(1);
+  });
 });

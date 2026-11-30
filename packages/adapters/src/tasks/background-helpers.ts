@@ -457,7 +457,12 @@ export async function cancelBackgroundHelper(
       matches: committed.ambiguous,
     };
   }
-  await deps.events.publishSpaceChange?.(run.spaceId, "runs");
+  if (deps.events.publishSpaceChange) {
+    await bestEffort(
+      "publish space change after subagent cancel",
+      Promise.resolve().then(() => deps.events.publishSpaceChange?.(run.spaceId, "runs")),
+    );
+  }
   if (deps.jobs) {
     await Promise.all(
       committed.cancelled.map((helper) =>
@@ -510,9 +515,12 @@ export async function cancelBackgroundHelper(
         }
       }),
     );
-    await expireComputerExecutionLeases(deps.prisma, {
-      runId: { in: committed.cancelled.map((helper) => helper.id) },
-    });
+    await bestEffort(
+      "expire cancelled subagent execution leases",
+      expireComputerExecutionLeases(deps.prisma, {
+        runId: { in: committed.cancelled.map((helper) => helper.id) },
+      }),
+    );
   }
   return {
     ok: true as const,
