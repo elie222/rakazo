@@ -867,5 +867,6 @@ export async function validateRoutineWatch(
 
 /** A batch or explicit-approval tool is never a declared read. */
 function declaredRead(tool: ConnectorTool): boolean | undefined {
-  return tool.batch || tool.explicitApproval ? false : tool.readOnly;
+  if (tool.explicitApproval) return false;
+  return tool.batch ? undefined : tool.readOnly;
 }

@@ -1912,7 +1912,7 @@ describe("readItems", () => {
 
 describe("watch tool guard", () => {
   function setupTool(
-    tool: { name: string; readOnly?: boolean },
+    tool: { name: string; readOnly?: boolean; explicitApproval?: boolean },
     args: Record<string, unknown>,
     rules: unknown[] = [],
   ) {
@@ -1971,6 +1971,25 @@ describe("watch tool guard", () => {
   it("refuses a tool its integration declares as a write", async () => {
     const { deps, routine } = setupTool({ name: "brain_changed", readOnly: false }, {});
     await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);
+  });
+
+  it("refuses a declared read that requires explicit approval", async () => {
+    const { deps, routine, execute } = setupTool(
+      { name: "installed__install-1__resume", readOnly: true, explicitApproval: true },
+      {},
+    );
+    await expect(
+      validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine),
+    ).rejects.toThrow("can change data");
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("can change data");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("watches a read-only operation named resume", async () => {
+    const { deps, routine, execute } = setupTool({ name: "resume", readOnly: true }, {});
+    await validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine);
+    await checkRoutineWatch(deps, routine);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("allows reads, including tools whose name does not say", async () => {
@@ -2076,53 +2095,6 @@ it("loads authorized connection context for discovery, creation validation and c
   rules.push({ effect: "require_approval", matchKind: "connector", matchValue: "google_drive" });
   await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("needs approval");
   expect(execute).toHaveBeenCalledOnce();
-});
-
-it("rejects explicit-approval tools in routine watches even when advertised as read-only", async () => {
-  const execute = vi.fn();
-  const tools = [
-    {
-      name: "mcp__executor__resume",
-      description: "Resume paused execution",
-      inputSchema: { type: "object" },
-      readOnly: true,
-      explicitApproval: true,
-      route: { connectorId: "mcp", resourceId: "srv-1", toolName: "resume" },
-    },
-    {
-      name: "read_docs_resume",
-      description: "Disambiguated resume",
-      inputSchema: { type: "object" },
-      readOnly: true,
-      explicitApproval: true,
-      route: { connectorId: "installed", resourceId: "inst-1", toolName: "resume" },
-    },
-  ];
-  const deps = {
-    prisma: {
-      connection: { findMany: vi.fn(async () => []) },
-      spaceSettingOverride: { findUnique: vi.fn(async () => null) },
-      actionApprovalRule: { findMany: vi.fn(async () => []) },
-      userActionApprovalRule: { findMany: vi.fn(async () => []) },
-    },
-    connector: { discoverTools: vi.fn(async () => tools), execute },
-  } as unknown as RoutineWatchTickDeps;
-
-  for (const tool of tools) {
-    const routine = {
-      id: "r",
-      spaceId: "s",
-      userId: "u",
-      botId: "b",
-      watch: { kind: "tool" as const, tool: tool.name },
-      watchState: null,
-    };
-    await expect(
-      validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine),
-    ).rejects.toThrow("can change data");
-    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("can change data");
-  }
-  expect(execute).not.toHaveBeenCalled();
 });
 
 describe("overlapping tracked identities", () => {

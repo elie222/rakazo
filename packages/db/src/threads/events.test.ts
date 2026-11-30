@@ -3013,7 +3013,7 @@ describe("answerRunInput approvals", () => {
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
           status: "intended",
-          kind: "mcp__demo__resume",
+          kind: "installed__install-1__resume",
           request: { executionId: "exec-1" },
           batchActions: null,
         }),

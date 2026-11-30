@@ -149,7 +149,7 @@ export function connectorKindFromToolName(toolName: string, connectorKinds: stri
  * relaxes the name check: the provider chooses both the name and the hint.
  */
 export function connectorToolRequiresApproval(toolName: string, readOnly?: boolean): boolean {
-  if (readOnly === false || toolRequiresExplicitApproval(toolName)) return true;
+  if (readOnly === false) return true;
   if (MUTATING_CONNECTOR_PATTERN.test(toolName)) return true;
   if (COMPOUND_CONNECTOR_ACTION_PATTERN.test(toolName)) return true;
   return !READ_ONLY_CONNECTOR_PATTERN.test(toolName);
@@ -163,8 +163,8 @@ export function watchToolRefusal(input: {
   connectorKind?: string;
   rules: ActionApprovalRule[];
 }): string | null {
-  const { toolName, toolAliases, readOnly } = input;
-  if (readOnly !== true || [toolName, ...(toolAliases ?? [])].some(toolRequiresExplicitApproval)) {
+  const { toolName, readOnly } = input;
+  if (readOnly !== true) {
     return `${toolName} can change data, so a change trigger can't run it. Pick a read-only tool.`;
   }
   const decision = resolveActionApprovalDetail({
@@ -228,16 +228,18 @@ function innerToolSlugs(args: unknown): string[] {
   });
 }
 
-/** Stateful MCP pause-resume tools confirm a different action per call, so they always ask. */
-export function isMcpResumeTool(toolName: string): boolean {
-  const n = toolName.trim().toLowerCase();
-  return n === "resume" || (n.startsWith("mcp__") && n.endsWith("__resume") && n.length > 13);
+/** Security-boundary changes cannot be auto-reviewed or permanently allowed. */
+export function toolRequiresExplicitApproval(toolName: string): boolean {
+  return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
 }
 
-/** Security-boundary changes and MCP pause-resume tools never auto-review or Always allow. */
-export function toolRequiresExplicitApproval(toolName: string): boolean {
-  const n = toolName.trim().toLowerCase();
-  return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(n) || isMcpResumeTool(n);
+const MCP_CONTINUATION_RULE_NAME =
+  /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
+
+/** Standing rules store only names, including legacy names from approval cards. */
+export function toolAllowsStandingApproval(toolName: string): boolean {
+  const name = toolName.trim().toLowerCase();
+  return !toolRequiresExplicitApproval(name) && !MCP_CONTINUATION_RULE_NAME.test(name);
 }
 
 /**
@@ -874,7 +876,7 @@ export function approvalRuleEffectChoices(
   rule: ActionApprovalRule,
 ): ReadonlyArray<ActionApprovalRule["effect"]> {
   if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && toolRequiresExplicitApproval(rule.matchValue)) {
+  if (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) {
     return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
   }
   return APPROVAL_RULE_EFFECTS;

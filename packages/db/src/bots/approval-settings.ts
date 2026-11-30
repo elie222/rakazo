@@ -1,6 +1,6 @@
 import type { EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
 import { APPROVAL_RULES_CHANGED } from "@rakazo/contracts";
-import { ClientError, toolRequiresExplicitApproval } from "@rakazo/core";
+import { ClientError, toolAllowsStandingApproval } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
@@ -103,7 +103,7 @@ export async function saveApprovalRule(
   if (
     rule.effect === "always_allow" &&
     rule.matchKind === "tool" &&
-    toolRequiresExplicitApproval(rule.matchValue)
+    !toolAllowsStandingApproval(rule.matchValue)
   ) {
     throw new ClientError(
       "BAD_REQUEST",

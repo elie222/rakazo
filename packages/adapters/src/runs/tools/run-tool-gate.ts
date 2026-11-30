@@ -149,9 +149,7 @@ export async function gateToolCall(
   );
   const approvalToolNames = batch?.actions.length ? batch.actions : [approvalName];
   const explicitApproval =
-    Boolean(connectorTool?.explicitApproval) ||
-    approvalToolNames.some(toolRequiresExplicitApproval) ||
-    approvalAliases.some(toolRequiresExplicitApproval);
+    toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   // Search and load return a list or a schema. They never call the connector.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&

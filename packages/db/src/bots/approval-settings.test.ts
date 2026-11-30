@@ -121,24 +121,22 @@ describe("approval rules", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT", code: APPROVAL_RULES_CHANGED });
   });
 
-  it("rejects saving always_allow for tools that require explicit approval while allowing ask or deny", async () => {
+  it("rejects saving always_allow for a renamed MCP continuation while allowing deny", async () => {
     const client = confirmationsClient();
 
-    for (const matchValue of ["mcp__demo__resume", "resume", "SET_CHILD_INSTRUCTIONS"]) {
-      await expect(
-        saveApprovalRule(client.prisma, scope, {
-          effect: "always_allow",
-          matchKind: "tool",
-          matchValue,
-        }),
-      ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
-    }
+    await expect(
+      saveApprovalRule(client.prisma, scope, {
+        effect: "always_allow",
+        matchKind: "tool",
+        matchValue: "installed__install-1__resume",
+      }),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
     expect(client.userActionApprovalRule.upsert).not.toHaveBeenCalled();
 
     await saveApprovalRule(client.prisma, scope, {
       effect: "deny",
       matchKind: "tool",
-      matchValue: "mcp__demo__resume",
+      matchValue: "installed__install-1__resume",
     });
     expect(client.userActionApprovalRule.upsert).toHaveBeenCalledTimes(1);
   });

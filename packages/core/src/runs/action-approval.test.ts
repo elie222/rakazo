@@ -1269,16 +1269,6 @@ describe("approvalRuleEffectChoices", () => {
       "require_approval",
       "deny",
     ]);
-    expect(approvalRuleEffectChoices(rule("tool", "mcp__demo__resume"))).toEqual([
-      "require_approval",
-      "deny",
-    ]);
-    expect(approvalRuleEffectChoices(rule("tool", "resume"))).toEqual(["require_approval", "deny"]);
-    expect(approvalRuleEffectChoices(rule("tool", "linkedin_get_resume"))).toEqual([
-      "always_allow",
-      "require_approval",
-      "deny",
-    ]);
     expect(approvalRuleEffectChoices(rule("tool", "shell"))).toEqual([
       "always_allow",
       "require_approval",
@@ -1287,33 +1277,15 @@ describe("approvalRuleEffectChoices", () => {
     expect(approvalRuleEffectChoices(rule("category", "email"))).toEqual([]);
   });
 
-  it("treats MCP pause-resume tools as requiring explicit approval without matching unrelated names", () => {
-    for (const name of ["resume", "RESUME", "mcp__demo__resume", "mcp__my-server__RESUME"]) {
-      expect(toolRequiresExplicitApproval(name), name).toBe(true);
-      expect(toolRequiresApproval(name, true, true), name).toBe(true);
-      expect(connectorToolRequiresApproval(name, true), name).toBe(true);
-      expect(watchToolRefusal({ toolName: name, readOnly: true, rules: [] }), name).toContain(
-        "can change data",
-      );
-    }
-    expect(
-      watchToolRefusal({
-        toolName: "read_docs_resume",
-        toolAliases: ["resume"],
-        readOnly: true,
-        rules: [],
-      }),
-    ).toContain("can change data");
-    for (const name of [
-      "mcp____resume",
-      "mcp__demo__resume_playback",
-      "mcp__demo__get_resume",
-      "linkedin_get_resume",
-      "spotify_resume_playback",
-    ]) {
-      expect(toolRequiresExplicitApproval(name), name).toBe(false);
-    }
-  });
+  it.each(["resume", "mcp__demo__resume", "installed__install-1__resume", "installed.resume.2"])(
+    "omits standing approval for %s",
+    (matchValue) => {
+      expect(approvalRuleEffectChoices({ effect: "deny", matchKind: "tool", matchValue })).toEqual([
+        "require_approval",
+        "deny",
+      ]);
+    },
+  );
 });
 
 describe("unattendedApprovalExpireAfterMs", () => {
