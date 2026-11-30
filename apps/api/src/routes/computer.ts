@@ -5,6 +5,7 @@ import { computerControlExpireJobKey, SandboxFileTooLargeError } from "@rakazo/a
 import {
   acquireComputerExecutionLease,
   applyTeachingDesktopInput,
+  BrowserStoppedReleaseError,
   ComputerBusyError,
   ComputerScreenUnavailableError,
   checkpointAndStopComputer,
@@ -335,6 +336,7 @@ export function computerRoutes(ctx: RouterContext) {
           if (holdsComputerControl(current, bot.id, context.actor)) {
             await releaseComputerControl(deps, context.actor, current, bot.id, "released");
           }
+          let releaseError: unknown;
           if (deps.sandbox.releaseScreen) {
             try {
               // Omit screenLeaseId so lease-aware providers retire an earlier run's stuck screen
@@ -344,13 +346,18 @@ export function computerRoutes(ctx: RouterContext) {
                 keepScreenWarm: false,
               });
             } catch (error) {
-              await clearGoneSandbox(deps, current, error);
+              if (error instanceof BrowserStoppedReleaseError) {
+                releaseError = error;
+              } else {
+                await clearGoneSandbox(deps, current, error);
+              }
             }
           }
           await deps.prisma.bot.update({
             where: { id: bot.id },
             data: { screenGeneration: { increment: 1 } },
           });
+          if (releaseError) throw releaseError;
           scheduleComputerSleep(deps.jobs, computer.id);
         } finally {
           await releaseComputerExecutionLease(deps.prisma, lease);

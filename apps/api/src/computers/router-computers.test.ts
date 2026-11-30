@@ -6,6 +6,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import * as adapters from "@rakazo/adapters";
 import {
+  BrowserStoppedReleaseError,
   COMPUTER_SCREEN_UNAVAILABLE,
   ComputerBusyError,
   ComputerScreenUnavailableError,
@@ -1096,5 +1097,16 @@ describe("computer restartScreen", () => {
     expect(response.status).toBe(409);
     expect(releaseScreen).not.toHaveBeenCalled();
     expect(botUpdate).not.toHaveBeenCalled();
+  });
+
+  it("still bumps screenGeneration when cleanup fails after the browser already stopped", async () => {
+    const { call, botUpdate, releaseScreen } = makeFixture("running");
+    releaseScreen.mockRejectedValueOnce(new BrowserStoppedReleaseError());
+    const response = await call();
+    expect(response.status).toBe(500);
+    expect(botUpdate).toHaveBeenCalledWith({
+      where: { id: "bot-1" },
+      data: { screenGeneration: { increment: 1 } },
+    });
   });
 });
