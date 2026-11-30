@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type {
   AdapterContext,
   ConnectedConnector,
@@ -80,4 +80,18 @@ export function approvedAccounts(
     }
   }
   return [...approved.values()];
+}
+
+/** A provider keys a person's connections by this stateless id; changing it orphans them. */
+export function connectorActorId(
+  identitySecret: string,
+  context: Pick<AdapterContext, "organizationId" | "spaceId" | "userId">,
+): string {
+  return `rkz_${createHmac("sha256", identitySecret)
+    .update(
+      context.organizationId
+        ? `organization:${context.organizationId}`
+        : `${context.spaceId}:${context.userId}`,
+    )
+    .digest("hex")}`;
 }

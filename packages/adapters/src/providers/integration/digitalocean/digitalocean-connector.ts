@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type {
   AdapterContext,
   ConnectorCall,
@@ -13,6 +12,7 @@ import { getLogger } from "@rakazo/logging";
 import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
 import {
   approvedAccounts,
+  connectorActorId,
   resolveAccountToolCall,
   scopeConnectorTools,
 } from "../../../integrations/connector-accounts.js";
@@ -571,14 +571,7 @@ export class DigitalOceanConnector implements ManagedConnectorProvider {
 
   /** DigitalOcean keys connections by this stateless id; changing it orphans them. */
   private actorId(context: AdapterContext): string {
-    const digest = createHmac("sha256", this.config.identitySecret)
-      .update(
-        context.organizationId
-          ? `organization:${context.organizationId}`
-          : `${context.spaceId}:${context.userId}`,
-      )
-      .digest("hex");
-    return `rkz_${digest.slice(0, 60)}`;
+    return connectorActorId(this.config.identitySecret, context).slice(0, 64);
   }
 
   private async request<T = unknown>(
