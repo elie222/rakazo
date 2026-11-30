@@ -16,7 +16,7 @@ chats hold besides text: questions and approvals with their choices, the tools a
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
 group, and Markdown tables. Settings (account, appearance, Space, server) open in the
 Mac's Settings window, a sheet on a phone and a dialog on the web, and a chat's title opens its bot's
-settings: name, instructions, archive and delete. A bot's routines are listed beside its chat, and a
+settings: name, instructions, model and thinking, archive and delete. A bot's routines are listed beside its chat, and a
 new one is written in the same editor as the web's: its name, instruction and schedules.
 
 ## Layout
@@ -53,13 +53,14 @@ new one is written in the same editor as the web's: its name, instruction and sc
 
 ## Shared code
 
-The app shares server address validation and types from `@rakazo/contracts` and eight entries of
+The app shares server address validation and types from `@rakazo/contracts` and ten entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions, tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names and a chat's preview line, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
 routine schedule presets the web's editor offers, `bot-sections` groups the chat list into pinned
-chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets, and
-`signup-policy` tells a sign-up that waits for its email to be confirmed.
+chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
+`signup-policy` tells a sign-up that waits for its email to be confirmed, and `bot-model` with
+`model-providers` tells what models a bot can switch to and how a picker groups them.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.

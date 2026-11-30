@@ -22,26 +22,49 @@ import { forgetPictures } from "../thread/attachments.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
 
 type Session = Result<"session">;
-type Profile = Pick<Session, "name" | "email">;
+type Profile = Pick<Session, "name" | "email" | "modelPicker">;
+type Me = {
+  name: string;
+  email: string;
+  chatPreferences?: { composerModelPicker: boolean | null };
+};
+
+const NO_PROFILE: Profile = { name: "", email: "", modelPicker: false };
 
 function signedOut(store: Store): Session {
-  return { signedIn: false, server: serverBase(store), name: "", email: "" };
+  return { signedIn: false, server: serverBase(store), ...NO_PROFILE };
 }
 
 function keptProfile(store: Store): Profile {
   try {
     const kept = JSON.parse(store.get(KEPT.profile) ?? "{}") as Partial<Profile>;
-    return { name: String(kept.name ?? ""), email: String(kept.email ?? "") };
+    return {
+      name: String(kept.name ?? ""),
+      email: String(kept.email ?? ""),
+      modelPicker: kept.modelPicker === true,
+    };
   } catch {
-    return { name: "", email: "" };
+    return NO_PROFILE;
   }
+}
+
+/** Who is signed in, and whether they show the model picker in chat, as kept for the next launch. */
+function profileOf(me: Me): Profile {
+  return {
+    name: me.name,
+    email: me.email,
+    modelPicker: me.chatPreferences?.composerModelPicker === true,
+  };
 }
 
 /** Who is signed in, as the server knows them, kept for a launch that cannot reach it. */
 export async function readProfile(store: Store): Promise<Profile & { userId: string }> {
+  const token = store.get(KEPT.token);
   const me = await rpc(store, "me", {}, { space: null });
-  store.set(KEPT.profile, JSON.stringify({ name: me.name, email: me.email }));
-  return { name: me.name, email: me.email, userId: me.userId };
+  const profile = profileOf(me);
+  // An answer about a session that has since been replaced is not kept for the new one.
+  if (store.get(KEPT.token) === token) store.set(KEPT.profile, JSON.stringify(profile));
+  return { ...profile, userId: me.userId };
 }
 
 async function forgetSession(store: Store, storage: Storage): Promise<void> {
@@ -145,8 +168,14 @@ export const sessionSources: Pick<
       const me = await rpc(store, "me", {}, { space: null, token });
       // An answer about a session that has since been replaced says nothing about the new one.
       if (store.get(KEPT.token) !== token) return { changed: false };
-      store.set(KEPT.profile, JSON.stringify({ name: me.name, email: me.email }));
-      return { changed: me.name !== kept.name || me.email !== kept.email };
+      const now = profileOf(me);
+      store.set(KEPT.profile, JSON.stringify(now));
+      return {
+        changed:
+          now.name !== kept.name ||
+          now.email !== kept.email ||
+          now.modelPicker !== kept.modelPicker,
+      };
     } catch (error) {
       rethrowBake(error);
       if (!isUnauthorized(error)) {
