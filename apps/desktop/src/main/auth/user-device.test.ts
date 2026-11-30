@@ -5,8 +5,8 @@ import { MAX_RETRY_AFTER_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as setupStore from "../setup/setup-store.js";
 import { serverHeadersFor } from "../setup/setup-config.js";
+import * as setupStore from "../setup/setup-store.js";
 import type { DeviceTokenCipher } from "./user-device.js";
 import {
   createUserDeviceAccess,
