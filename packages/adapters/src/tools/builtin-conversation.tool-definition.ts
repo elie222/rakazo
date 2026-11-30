@@ -166,7 +166,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "react",
     description:
-      "React to a message in this chat with one emoji instead of posting a filler reply like 'thanks' or 'got it'. Defaults to the message that triggered this turn.",
+      "React to a message in this chat with one emoji instead of posting a brief acknowledgement reply. Defaults to the message that triggered this turn.",
     inputSchema: {
       type: "object",
       properties: {
@@ -187,7 +187,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_status",
     description:
-      "Post a compact key-to-value status card in this chat (for example Flight AC123 -> On time, Gate -> B14). Use for short structured status results instead of plain bullet text.",
+      "Post a compact key-to-value status card in this chat for short structured status summaries instead of plain bullet text.",
     inputSchema: {
       type: "object",
       properties: {

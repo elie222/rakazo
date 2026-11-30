@@ -7,8 +7,9 @@ import {
 import type { MessageBlock } from "@rakazo/contracts";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useContext, useState } from "react";
-import { Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { openExternalUrl } from "../../lib/platform/open-url";
 
 type ResultCardsBlock = Extract<MessageBlock, { kind: "result_cards" }>;
 type StatusCardBlock = Extract<MessageBlock, { kind: "card" }>;
@@ -69,7 +70,17 @@ export function ResultCards({ block }: { block: ResultCardsBlock }) {
               key={`${item.title}-${index}`}
               disabled={!href}
               onPress={() => {
-                if (href) void Linking.openURL(href);
+                if (!href) return;
+                let host = href;
+                try {
+                  host = new URL(href).host || href;
+                } catch {
+                  host = href;
+                }
+                Alert.alert("Open link?", host, [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Open", onPress: () => void openExternalUrl(href) },
+                ]);
               }}
               style={{
                 width: 224,

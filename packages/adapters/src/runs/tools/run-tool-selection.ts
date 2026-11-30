@@ -100,12 +100,13 @@ export const FLEET_WRITE_TOOL_NAMES_SET: ReadonlySet<string> = new Set(FLEET_WRI
  */
 const CREATED_RUN_TOOL_NAMES = new Set(["ask_user", "update_bot"]);
 
+const CONVERSATION_CARD_TOOL_NAMES = ["react", "show_status", "show_cards"] as const;
+const CONVERSATION_CARD_TOOL_SET: ReadonlySet<string> = new Set(CONVERSATION_CARD_TOOL_NAMES);
+
 /** Messaging and media tools a background run is not offered (see selectBuiltinToolsForRun). */
 const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "message_user",
-  "react",
-  "show_status",
-  "show_cards",
+  ...CONVERSATION_CARD_TOOL_NAMES,
   "message_bot",
   "handoff_to_bot",
   "message_agent",
@@ -118,9 +119,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
   "spawn_bot",
   "message_user",
-  "react",
-  "show_status",
-  "show_cards",
+  ...CONVERSATION_CARD_TOOL_NAMES,
   "call_user",
   "end_call",
   "request_takeover",
@@ -273,10 +272,8 @@ export function selectBuiltinToolsForRun(options: {
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
+          !CONVERSATION_CARD_TOOL_SET.has(tool.name) &&
           ![
-            "react",
-            "show_status",
-            "show_cards",
             "remember",
             "delete_shared_memory",
             "remove_mcp_server",
@@ -290,7 +287,7 @@ export function selectBuiltinToolsForRun(options: {
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))) &&
       ((options.trigger !== "routine" && options.trigger !== "webhook") ||
-        !["react", "show_status", "show_cards"].includes(tool.name)),
+        !CONVERSATION_CARD_TOOL_SET.has(tool.name)),
   );
   return withShellScreenTool(offered);
 }

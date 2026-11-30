@@ -6,6 +6,7 @@ import {
   safeExternalHttpUrl,
 } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
+import { Button } from "@rakazo/ui-web";
 import { ExternalLink, ImageIcon } from "lucide-react";
 import { useContext, useState } from "react";
 
@@ -36,19 +37,21 @@ function CardThumbnail({ src, alt }: { src: string; alt: string }) {
   if (!remoteImageRenders(src, loadRemote, false)) {
     return (
       <div className="flex aspect-[16/10] w-full items-center justify-center bg-muted/60">
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="xs"
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
             markRemoteImageLoaded(src);
             setRevision((n) => n + 1);
           }}
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="rounded-full text-muted-foreground hover:text-foreground"
         >
           <ImageIcon aria-hidden="true" className="size-3.5" />
           <span>{t`Load image`}</span>
-        </button>
+        </Button>
       </div>
     );
   }

@@ -79,12 +79,24 @@ export async function createReplyState(
     assistantTurnBreakPending: false,
     redactor: createStreamingRedactor(secrets),
   };
+  const MID_TURN_CARD_NONCE_PREFIXES = ["bot-react:", "status-card:", "result-cards:"] as const;
+
+  function isMidTurnCardNonce(clientNonce: string | null | undefined): boolean {
+    return Boolean(
+      clientNonce && MID_TURN_CARD_NONCE_PREFIXES.some((prefix) => clientNonce.startsWith(prefix)),
+    );
+  }
+
   const priorProgress = await deps.prisma.message.findMany({
     where: { runId: run.id, role: "bot" },
     orderBy: { seq: "asc" },
     select: { id: true, blocks: true, clientNonce: true },
   });
   for (const message of priorProgress) {
+    if (isMidTurnCardNonce(message.clientNonce)) {
+      reply.publishedMidTurnUserMessage = true;
+      continue;
+    }
     if (!isUserProgressClientNonce(message.clientNonce)) continue;
     const text = messageBlocksText(storedMessageBlocks(message)).trim();
     if (!text) continue;

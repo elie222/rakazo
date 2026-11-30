@@ -11,7 +11,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import type { LiveThreadMessage, LiveThreadRun, ThreadHistory } from "@rakazo/core";
-import { channelMessageLine, prependThreadHistoryPage } from "@rakazo/core";
+import { channelMessageLine, messageReplyExcerpt, prependThreadHistoryPage } from "@rakazo/core";
 
 export type MobileBot = Pick<
   Bot,
@@ -162,8 +162,7 @@ export function blockText(message: MobileMessage) {
       if (block.kind === "page") return `[page: ${block.title}]`;
       if (block.kind === "card")
         return block.lines.map((line) => `${line.k}: ${line.v}`).join("\n");
-      if (block.kind === "result_cards")
-        return block.title || block.items.map((item) => item.title).join(", ");
+      if (block.kind === "result_cards") return messageReplyExcerpt([block], "bot");
       if (block.kind === "image") return `[image: ${block.name ?? "attachment"}]`;
       if (block.kind === "file") {
         return `[file: ${block.name ?? "attachment"}${block.size ? ` (${block.size} bytes)` : ""}]`;

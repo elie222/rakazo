@@ -12,7 +12,7 @@ import type {
 import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@rakazo/core";
-import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
+import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useCallback, useMemo, useState } from "react";
@@ -81,7 +81,7 @@ function BotTextBubble({
 }) {
   const isLong =
     !isLive && (text.length > LONG_BOT_TEXT_CHARS || text.split("\n").length > LONG_BOT_TEXT_LINES);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   return (
     <div
       data-testid="message-bot-bubble"
@@ -89,7 +89,7 @@ function BotTextBubble({
       dir="auto"
     >
       <div data-quote-message-id={quoteMessageId}>
-        {collapsed ? (
+        {isLong && collapsed ? (
           <p className="line-clamp-5 whitespace-pre-wrap break-words text-body-lg text-foreground/90">
             {text.slice(0, 600)}
           </p>
@@ -101,13 +101,15 @@ function BotTextBubble({
       </div>
       {isLong ? (
         <div className="mt-2 flex justify-end border-t border-border/50 pt-1.5">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="xs"
             onClick={() => setCollapsed((prev) => !prev)}
-            className="text-caption font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="text-muted-foreground hover:text-foreground"
           >
-            {collapsed ? <Trans>Show full message</Trans> : <Trans>Collapse</Trans>}
-          </button>
+            {collapsed ? <Trans>Show more</Trans> : <Trans>Show less</Trans>}
+          </Button>
         </div>
       ) : null}
     </div>

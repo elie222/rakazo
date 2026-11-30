@@ -10,6 +10,7 @@ import {
   resolveBotAddress,
 } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
+import { storedMessageBlocks } from "@rakazo/db";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -338,6 +339,22 @@ export const messagingTools: ToolHandlers = {
     }
     const requestedId =
       typeof call.args.message_id === "string" ? call.args.message_id.trim() : undefined;
+    const resolveTargetRow = (row: {
+      id: string;
+      role: string;
+      blocks: unknown;
+      replyToMessageId: string | null;
+    }) => {
+      if (row.role !== "user" && row.role !== "bot") return { id: row.id, wasReaction: false };
+      const blocks = storedMessageBlocks(row);
+      const isReaction = Boolean(
+        messageReaction({ role: row.role, blocks, replyToMessageId: row.replyToMessageId }),
+      );
+      return {
+        id: isReaction ? (row.replyToMessageId ?? undefined) : row.id,
+        wasReaction: isReaction,
+      };
+    };
     let targetId: string | undefined;
     if (requestedId) {
       const target = await deps.prisma.message.findFirst({
@@ -345,26 +362,25 @@ export const messagingTools: ToolHandlers = {
         select: { id: true, role: true, blocks: true, replyToMessageId: true },
       });
       if (!target) return call.finish({ error: "Message not found in this thread" });
-      targetId = messageReaction({
-        role: target.role as "user" | "bot",
-        blocks: Array.isArray(target.blocks) ? (target.blocks as never) : [],
-        replyToMessageId: target.replyToMessageId,
-      })
-        ? (target.replyToMessageId ?? undefined)
-        : target.id;
+      targetId = resolveTargetRow(target).id;
     } else if (run.sourceMessageId) {
       const source = await deps.prisma.message.findFirst({
         where: { id: run.sourceMessageId, threadId: thread.id },
         select: { id: true, role: true, blocks: true, replyToMessageId: true },
       });
       if (source) {
-        targetId = messageReaction({
-          role: source.role as "user" | "bot",
-          blocks: Array.isArray(source.blocks) ? (source.blocks as never) : [],
-          replyToMessageId: source.replyToMessageId,
-        })
-          ? (source.replyToMessageId ?? undefined)
-          : source.id;
+        const resolved = resolveTargetRow(source);
+        if (resolved.wasReaction && resolved.id) {
+          // A user reaction wakes the bot whose message they reacted to; avoid reacting to own message.
+          const parent = await deps.prisma.message.findFirst({
+            where: { id: resolved.id, threadId: thread.id },
+            select: { role: true },
+          });
+          if (parent?.role === "bot") {
+            return call.finish({ error: "Cannot react to your own message" });
+          }
+        }
+        targetId = resolved.id;
       } else {
         targetId = run.sourceMessageId;
       }
@@ -372,9 +388,12 @@ export const messagingTools: ToolHandlers = {
       const latest = await deps.prisma.message.findFirst({
         where: { threadId: thread.id, role: "user" },
         orderBy: { seq: "desc" },
-        select: { id: true },
+        select: { id: true, role: true, blocks: true, replyToMessageId: true },
       });
-      targetId = latest?.id;
+      if (latest) {
+        const resolved = resolveTargetRow(latest);
+        targetId = resolved.id;
+      }
     }
     if (!targetId) return call.finish({ error: "No message available to react to" });
     await publishMessage(
