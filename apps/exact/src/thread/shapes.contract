@@ -96,6 +96,17 @@ shape MentionPicker
   end: number
   options: MentionOption[]
 
+// A chat's unsent message: its words, the bots picked by name (ids beside their names) and the files
+// attached (paths beside names and types). `visit` is the opening it was read for.
+shape Draft
+  visit: number
+  text: string
+  mentioned: string[]
+  mentionedNames: string[]
+  paths: string[]
+  names: string[]
+  types: string[]
+
 // Who and what a reply in the composer answers: "" when it names no message here.
 shape ReplyTarget
   label: string

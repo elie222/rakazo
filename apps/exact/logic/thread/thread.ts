@@ -15,6 +15,7 @@ import { ApiError, Refusal, reply, rethrowBake, rpc, rpcStream } from "../api/cl
 import { readProfile } from "../auth/session.ts";
 import { DECLINE, DISMISS, secretAnswer, secretRefusal, toolQuestionAnswer } from "./ask-forms.ts";
 import { keepFile, keepPictures, upload } from "./attachments.ts";
+import { sentDraft } from "./drafts.ts";
 import { messageMentions } from "./mentions.ts";
 import {
   blankRow,
@@ -207,6 +208,7 @@ export const threadSources: Pick<
       // With the stream down the message would not arrive on its own.
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
+      await sentDraft(storage, kind, id, text);
     }),
 
   loadOlder: ([kind, id], store) =>

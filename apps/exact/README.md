@@ -8,7 +8,7 @@ the other clients.
 
 This is a first version. It covers the core: sign in to a server (or create an account there, or
 ask for a password reset email), the chats of a Space, a chat's
-transcript kept current by the live event stream, sending a message (typing `@` names a bot), stopping a run, creating a
+transcript kept current by the live event stream, sending a message (typing `@` names a bot, and each chat keeps its own unsent draft), stopping a run, creating a
 bot, connecting and disconnecting apps, switching Space and signing out. The chat list shows pinned
 chats, sections and snoozed chats as the web's does, and a chat's menu pins it, moves it to a
 section, marks it read or unread, snoozes it and archives it. A transcript draws what
