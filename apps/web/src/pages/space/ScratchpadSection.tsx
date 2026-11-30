@@ -126,89 +126,92 @@ export function ScratchpadSection({ botId }: { botId: string }) {
           <Plus className="size-4" />
         </Button>
       </SectionHeading>
-      <CollapsibleContent hiddenUntilFound className="rounded-xl bg-muted/50 p-4">
-        {shown.map((item) => (
-          <div
-            key={item.id}
-            className="group -mx-2.5 flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-accent/50"
-          >
-            <Checkbox
-              aria-label={item.status === "done" ? t`Reopen` : t`Complete`}
-              checked={item.status === "done"}
-              disabled={busy}
-              onCheckedChange={(checked) => run({ item, status: checked ? "done" : "open" })}
-              className="mt-[3px]"
-            />
-            <div className="min-w-0 flex-1 break-words">
-              <div
-                className={`text-start text-body-lg ${item.status === "done" ? "text-muted-foreground/80 line-through" : item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
-                dir="auto"
-              >
-                {item.title}
-              </div>
-              {item.notes ? (
-                <div className="mt-0.5 text-body-sm text-muted-foreground/80" dir="auto">
-                  {item.notes}
+      {/* The box sits inside the panel: a folded panel keeps its own padding and background. */}
+      <CollapsibleContent hiddenUntilFound>
+        <div className="rounded-xl bg-muted/50 p-4">
+          {shown.map((item) => (
+            <div
+              key={item.id}
+              className="group -mx-2.5 flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-accent/50"
+            >
+              <Checkbox
+                aria-label={item.status === "done" ? t`Reopen` : t`Complete`}
+                checked={item.status === "done"}
+                disabled={busy}
+                onCheckedChange={(checked) => run({ item, status: checked ? "done" : "open" })}
+                className="mt-[3px]"
+              />
+              <div className="min-w-0 flex-1 break-words">
+                <div
+                  className={`text-start text-body-lg ${item.status === "done" ? "text-muted-foreground/80 line-through" : item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
+                  dir="auto"
+                >
+                  {item.title}
                 </div>
+                {item.notes ? (
+                  <div className="mt-0.5 text-body-sm text-muted-foreground/80" dir="auto">
+                    {item.notes}
+                  </div>
+                ) : null}
+              </div>
+              {item.status === "parked" ? (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t`Reopen`}
+                  title={t`Reopen`}
+                  disabled={busy}
+                  onClick={() => run({ item, status: "open" })}
+                  className="-mt-0.5 shrink-0 text-muted-foreground"
+                >
+                  <Undo2 />
+                </Button>
               ) : null}
-            </div>
-            {item.status === "parked" ? (
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label={t`Reopen`}
-                title={t`Reopen`}
+                aria-label={t`Remove`}
                 disabled={busy}
-                onClick={() => run({ item, status: "open" })}
-                className="-mt-0.5 shrink-0 text-muted-foreground"
+                onClick={() => run({ remove: true, item })}
+                className="-mt-0.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
               >
-                <Undo2 />
+                <X />
               </Button>
-            ) : null}
+            </div>
+          ))}
+          {items.length > shown.length ? (
             <Button
               variant="ghost"
-              size="icon-xs"
-              aria-label={t`Remove`}
-              disabled={busy}
-              onClick={() => run({ remove: true, item })}
-              className="-mt-0.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+              size="sm"
+              className={`w-full text-muted-foreground ${shown.length ? "mt-2" : ""}`}
+              onClick={() => setShowAll(true)}
             >
-              <X />
+              <Trans>Show more</Trans>
             </Button>
-          </div>
-        ))}
-        {items.length > shown.length ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className={`w-full text-muted-foreground ${shown.length ? "mt-2" : ""}`}
-            onClick={() => setShowAll(true)}
-          >
-            <Trans>Show more</Trans>
-          </Button>
-        ) : null}
-        {adding ? (
-          <form
-            className={`flex items-center gap-2 ${items.length ? "mt-2" : ""}`}
-            onSubmit={(event) => {
-              event.preventDefault();
-              addItem();
-            }}
-          >
-            <Input
-              autoFocus
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={t`Add item`}
-              aria-label={t`New open-work item`}
-              maxLength={200}
-              className="min-w-0 flex-1"
-            />
-            <Button variant="secondary" disabled={busy || !draft.trim()} onClick={addItem}>
-              <Trans>Add</Trans>
-            </Button>
-          </form>
-        ) : null}
+          ) : null}
+          {adding ? (
+            <form
+              className={`flex items-center gap-2 ${items.length ? "mt-2" : ""}`}
+              onSubmit={(event) => {
+                event.preventDefault();
+                addItem();
+              }}
+            >
+              <Input
+                autoFocus
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={t`Add item`}
+                aria-label={t`New open-work item`}
+                maxLength={200}
+                className="min-w-0 flex-1"
+              />
+              <Button variant="secondary" disabled={busy || !draft.trim()} onClick={addItem}>
+                <Trans>Add</Trans>
+              </Button>
+            </form>
+          ) : null}
+        </div>
       </CollapsibleContent>
       {error ? <div className="mt-2 text-body-sm text-destructive">{error}</div> : null}
     </Collapsible>

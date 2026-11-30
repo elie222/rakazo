@@ -204,6 +204,8 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(openWorkToggle).toHaveAttribute("aria-expanded", "false");
   await expect(openWorkToggle).toHaveText("Open work2");
   await expect(workRows.first()).toBeHidden();
+  // Nothing of the list's box stays on screen while folded.
+  await expect(openWork.locator("[data-slot=collapsible-content] > div")).toBeHidden();
   await captureScreenshot(page, testInfo, "open-work-folded");
   await openWorkToggle.click();
   await expect(workRows.first()).toBeVisible();
