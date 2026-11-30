@@ -66,7 +66,7 @@ CREATE TRIGGER guard_device_invocation BEFORE INSERT OR UPDATE ON device_invocat
 
 CREATE FUNCTION arm_device_invocation_expiry() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  -- At commit time the independent approval owner must have claimed the exact effect.
+  -- At transaction end the independent approval owner must have claimed the exact effect.
   -- A missing queue or failed add_job must roll the effect and invocation back together.
   IF NOT EXISTS (
     SELECT 1 FROM device_invocations i
