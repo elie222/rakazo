@@ -4,6 +4,7 @@ import { sessionSources } from "./auth/session.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { inboxSources } from "./inbox/inbox.ts";
+import { inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineSources } from "./routines/routines.ts";
 import { settingsSources } from "./settings/settings.ts";
@@ -32,6 +33,7 @@ export const grants = [
 const sources: Sources = {
   ...sessionSources,
   ...inboxSources,
+  ...organizeSources,
   ...newBotSources,
   ...threadSources,
   ...mentionSources,
@@ -45,4 +47,5 @@ const sources: Sources = {
 export const answer: Answer = (source, args, store, storage, native) =>
   sources[source](args, store, storage, native);
 
-export const overlay: Overlay = threadOverlay;
+export const overlay: Overlay = (source, args, answer, writes) =>
+  threadOverlay(source, args, answer, writes) ?? inboxOverlay(source, args, answer, writes);

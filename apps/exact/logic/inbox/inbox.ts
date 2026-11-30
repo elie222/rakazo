@@ -1,10 +1,12 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
 import { chatUserBubbleColors, groupAvatarLayout } from "@rakazo/core/avatar-art";
+import { chatWoke } from "@rakazo/core/chat-snooze";
 import { isRunWorking, previewSnippet } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { isUnauthorized, KEPT, reply, rpc, rpcStream } from "../api/client.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
 import { initial } from "../common/initial.ts";
+import { chatGroups } from "./organize.ts";
 
 type Inbox = Result<"inbox">;
 type Chat = Inbox["chats"][number];
@@ -48,8 +50,24 @@ function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
   };
 }
 
-/** A Space's chats. Pinned ones lead; within each part the most recently active is first. */
-function chats(space: Space): Chat[] {
+type Listed = Space["bots" | "groups"][number];
+
+/** Where the chat sits in the list and whether it is snoozed, as of `now`. */
+function placement(
+  chat: Listed,
+  now: number,
+): Pick<Chat, "pinned" | "sectionId" | "wake" | "woke"> {
+  const wake = chat.snoozedUntil ? Date.parse(chat.snoozedUntil) : 0;
+  return {
+    pinned: chat.pinned,
+    sectionId: chat.sectionId ?? "",
+    wake: Number.isNaN(wake) ? 0 : wake,
+    woke: chatWoke(chat, now),
+  };
+}
+
+/** A Space's chats, the most recently active first. */
+function chats(space: Space, now: number): Chat[] {
   const bots = space.bots
     .filter((bot) => !bot.parentBotId)
     .map((bot) => {
@@ -67,8 +85,9 @@ function chats(space: Space): Chat[] {
         at: Date.parse(bot.updatedAt),
         faces: [],
         more: "",
+        ...placement(bot, now),
       };
-      return { chat, pinned: bot.pinned };
+      return chat;
     });
   const groups = space.groups.map((group) => {
     const chat: Chat = {
@@ -85,12 +104,11 @@ function chats(space: Space): Chat[] {
       initial: initial(group.name),
       at: Date.parse(group.updatedAt),
       ...groupFaces(group.members),
+      ...placement(group, now),
     };
-    return { chat, pinned: group.pinned };
+    return chat;
   });
-  return [...bots, ...groups]
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.chat.at - a.chat.at)
-    .map((entry) => entry.chat);
+  return [...bots, ...groups].sort((a, b) => b.at - a.at);
 }
 
 async function readNavigation(store: Store): Promise<SpaceNavigation> {
@@ -111,9 +129,20 @@ async function readNavigation(store: Store): Promise<SpaceNavigation> {
 
 export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace"> = {
   inbox: async ([signedIn], store) => {
-    if (!signedIn) return { spaceId: "", spaceName: "", spaces: [], chats: [] };
+    if (!signedIn)
+      return {
+        spaceId: "",
+        spaceName: "",
+        spaces: [],
+        chats: [],
+        sections: [],
+        groups: [],
+        nextWake: 0,
+      };
     const navigation = await readNavigation(store);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
+    const listed = current ? chats(current, Date.now()) : [];
+    const sections = (current?.botSections ?? []).map(({ id, name }) => ({ id, name }));
     return {
       spaceId: navigation.current.id,
       spaceName: navigation.current.name,
@@ -121,7 +150,9 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         id: space.id,
         name: space.name,
       })),
-      chats: current ? chats(current) : [],
+      chats: listed,
+      sections,
+      ...chatGroups(listed, sections),
     };
   },
 

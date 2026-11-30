@@ -361,5 +361,6 @@ export const threadOverlay: Overlay = (source, args, answer, writes) => {
       }),
     ...sending,
   ];
-  return { ...shown, rows, lastId: rows.at(-1)?.id ?? "" } as never;
+  const next: Thread = { ...shown, rows, lastId: rows.at(-1)?.id ?? "" };
+  return next as never;
 };

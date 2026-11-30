@@ -27,7 +27,7 @@ component ThreadScreen
         else
           box role="status" aria-label=chat.name
             ChatAvatar(chat=chat, size=30)
-      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time)
+      ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, holdRead=false)
 
 // The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
@@ -38,6 +38,8 @@ component ThreadPane
     // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
     time: Time
+    // Marked unread by hand while open: it stays unread until the chat is opened again.
+    holdRead: bool
   resource page = exactPage() as shape Page
   state draft = ""
   state draftRevision = 0
@@ -125,7 +127,7 @@ component ThreadPane
     lastShownChat = chat
 
   // Opening a chat, and each message that lands while it is open, marks it read.
-  task seen when showingThread key=`${id}:${thread.lastId}`
+  task seen when showingThread and not holdRead key=`${id}:${thread.lastId}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
