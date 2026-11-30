@@ -10,11 +10,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /** Provider rows end with their "Connect" action; models show their name alone. */
 const optionName = (entry: Element) =>
   entry.textContent?.replace(/(Connect|Default|Included)$/, "");
-const api = vi.hoisted(() => ({ role: vi.fn(), forRole: vi.fn(), setRole: vi.fn() }));
+const api = vi.hoisted(() => ({
+  role: vi.fn(),
+  forRole: vi.fn(),
+  setRole: vi.fn(),
+  organizationConnections: { available: vi.fn(), select: vi.fn() },
+}));
 vi.mock("../../lib/query/space-rpc", () => {
   const client = { models: api };
-  return { useSpaceRpc: () => client };
+  return { useSpaceRpc: () => client, useBoundSpaceId: () => "space" };
 });
+vi.mock("../../lib/query/rpc", async (original) => ({
+  ...(await original<typeof import("../../lib/query/rpc")>()),
+  rpcForSpace: () => ({ models: api, me: vi.fn() }),
+}));
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
     t: (parts: TemplateStringsArray, ...values: string[]) =>
@@ -127,6 +136,16 @@ beforeEach(() => {
   onManage.mockReset();
   api.role.mockReset().mockImplementation(async () => saved);
   api.forRole.mockReset().mockResolvedValue(catalog);
+  let organizationModel: string | null = null;
+  api.organizationConnections.available.mockReset().mockImplementation(async () => ({
+    connections: [{ id: "team", provider: "openrouter", modelId: "mini", label: "Team model" }],
+    selectedId: organizationModel,
+    canManage: false,
+  }));
+  api.organizationConnections.select.mockReset().mockImplementation(async ({ id }) => {
+    organizationModel = id;
+    return { ok: true };
+  });
   api.setRole
     .mockReset()
     .mockImplementation(async ({ role: _r, expectedUserId: _u, scope: _s, ...patch }) => {
@@ -165,6 +184,20 @@ describe("shared role editor", () => {
     expect(saved.primary).toBeNull();
     expect(container.querySelector('[data-testid="model-role-default"]')).not.toBeNull();
     expect(trigger("Add fallback")).toBeNull();
+  });
+  it("runs the main model on an organization model until another model is picked", async () => {
+    saved = { primary: pin(chat), backups: [] };
+    await render();
+    await pick("Change Chat", "Team model");
+    await vi.waitFor(() =>
+      expect(trigger("Change Main model")?.textContent).toContain("Team model"),
+    );
+    expect(api.organizationConnections.select).toHaveBeenCalledWith({ id: "team" });
+    expect(api.setRole).not.toHaveBeenCalled();
+
+    await pick("Change Main model", "Mini");
+    await vi.waitFor(() => expect(rows()).toEqual(["MiniOpenRouter"]));
+    expect(api.organizationConnections.select).toHaveBeenLastCalledWith({ id: null });
   });
   it("does not show the unconfigured label before the first load", async () => {
     const hold = new Promise<never>(() => undefined);

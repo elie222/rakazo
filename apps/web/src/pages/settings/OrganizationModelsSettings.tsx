@@ -4,7 +4,10 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   ORGANIZATION_MODEL_API_KEY_MIN_LENGTH,
   organizationModelProviders,
+  providerDisplayName,
 } from "@rakazo/contracts";
+import { popularModelProvidersFirst } from "@rakazo/core";
+import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
   Button,
   DropdownMenu,
@@ -24,18 +27,18 @@ import { useId, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
-import type { ConnectableProvider } from "./role-model-picker";
 
 type Change =
-  | { kind: "select"; id: string | null }
   | { kind: "remove"; id: string }
   | { kind: "create"; input: OrganizationModelConnectInput };
 
-export function OrganizationModelSettings({ providers }: { providers: ConnectableProvider[] }) {
+/** The organization's shared model keys, which its members can pick as a Space's main model. */
+export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const procedures = queries.models.organizationConnections;
   const read = useQuery(procedures.available.queryOptions());
+  const catalog = useQuery(queries.models.list.queryOptions()).data;
   const field = useId();
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -43,8 +46,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
   const save = useSave({
     save: async (change: Change, rpc) => {
       const actions = rpc.models.organizationConnections;
-      if (change.kind === "select") await actions.select({ id: change.id });
-      else if (change.kind === "remove") await actions.remove({ id: change.id });
+      if (change.kind === "remove") await actions.remove({ id: change.id });
       else await actions.create(change.input);
     },
     stale: [procedures.available.key(), queries.me.key()],
@@ -53,32 +55,24 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
       if (change.kind === "remove") setRemoving(null);
     },
   });
-  const view = read.data;
-  if (!view || (!view.connections.length && !view.selectedId && !view.canManage)) return null;
-  const options = [
-    { value: "", label: t`Use saved main model` },
-    ...view.connections.map((entry) => ({ value: entry.id, label: entry.label })),
-  ];
-  if (view.selectedId && !options.some((option) => option.value === view.selectedId))
-    options.push({ value: view.selectedId, label: t`Unavailable organization model` });
+  const providers = organizationModelProviders(
+    popularModelProvidersFirst(
+      [...new Map((catalog ?? []).map((entry) => [entry.provider, entry])).values()].map(
+        (entry) => ({ id: entry.provider, name: providerDisplayName(localizeModelEntry(entry)) }),
+      ),
+      (entry) => entry.id,
+      (entry) => entry.name,
+    ),
+  );
+  const connections = read.data?.connections ?? [];
   return (
-    <section className="mb-8" data-testid="organization-models">
-      <SectionHeading className="mb-2.5">{t`Organization models`}</SectionHeading>
-      {view.connections.length || view.selectedId ? (
-        <Field className="mb-3">
-          <FieldLabel htmlFor={field}>{t`Organization override for this Space`}</FieldLabel>
-          <OptionSelect
-            id={field}
-            options={options}
-            value={view.selectedId ?? ""}
-            disabled={save.pending}
-            onValueChange={(id) => save.run({ kind: "select", id: id || null })}
-          />
-        </Field>
-      ) : null}
-      {view.canManage && (view.connections.length || !adding) ? (
+    <div className="space-y-4" data-testid="organization-models">
+      <Button variant="ghost" onClick={onBack}>{t`Back`}</Button>
+      <SectionHeading>{t`Models`}</SectionHeading>
+      {read.error ? <p role="alert">{errorText(read.error)}</p> : null}
+      {connections.length || !adding ? (
         <ul className="divide-y divide-border rounded-xl border border-border">
-          {view.connections.map((entry) => (
+          {connections.map((entry) => (
             <li key={entry.id} className="flex min-h-[52px] items-center gap-2.5 py-2 ps-3 pe-2">
               <span className="min-w-0 flex-1 truncate text-body-lg text-foreground">
                 {entry.label}
@@ -109,8 +103,11 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
             <li>
               <button
                 type="button"
-                disabled={save.pending}
-                onClick={() => setAdding(true)}
+                disabled={save.pending || !read.data}
+                onClick={() => {
+                  save.reset();
+                  setAdding(true);
+                }}
                 className="flex w-full items-center gap-2 rounded-xl px-3 py-3 text-start text-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 <Plus className="size-4" aria-hidden />
@@ -120,9 +117,9 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
           )}
         </ul>
       ) : null}
-      {view.canManage && adding ? (
+      {adding ? (
         <form
-          className="mt-3 rounded-xl border border-border p-4"
+          className="rounded-xl border border-border p-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (!provider) return;
@@ -146,10 +143,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
                 id={`${field}-provider`}
                 value={provider}
                 onValueChange={setProvider}
-                options={organizationModelProviders(providers).map((item) => ({
-                  value: item.id,
-                  label: item.name,
-                }))}
+                options={providers.map((item) => ({ value: item.id, label: item.name }))}
               />
             </Field>
             {provider === OPENAI_COMPATIBLE_PROVIDER_ID ? (
@@ -163,7 +157,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
               <Input id={`${field}-model`} name="modelId" required />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`${field}-name`}>{t`Connection name`}</FieldLabel>
+              <FieldLabel htmlFor={`${field}-name`}>{t`Name`}</FieldLabel>
               <Input id={`${field}-name`} name="label" required />
             </Field>
             <Field>
@@ -177,10 +171,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
               />
             </Field>
             <div className="flex gap-2">
-              <Button
-                type="submit"
-                disabled={save.pending || !provider}
-              >{t`Add organization model`}</Button>
+              <Button type="submit" disabled={save.pending || !provider}>{t`Add model`}</Button>
               <Button
                 type="button"
                 variant="ghost"
@@ -194,7 +185,7 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
           </FieldGroup>
         </form>
       ) : null}
-      {removing && view.canManage ? (
+      {removing ? (
         <ConfirmDialog
           title={t`Remove ${removing.label} for everyone in the organization?`}
           confirmLabel={t`Remove`}
@@ -204,10 +195,10 @@ export function OrganizationModelSettings({ providers }: { providers: Connectabl
         />
       ) : null}
       {save.error ? (
-        <p role="alert" className="mt-3 text-body-sm text-destructive">
+        <p role="alert" className="text-body-sm text-destructive">
           {errorText(save.error, t`Could not save organization model`)}
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }

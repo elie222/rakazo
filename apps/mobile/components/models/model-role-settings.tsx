@@ -38,6 +38,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-native";
 import type { RpcArgs } from "../../lib/api/api";
 import { captureApiRequestContext, currentApiBase, rpc } from "../../lib/api/api";
+import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { ModelPickerRequest } from "../../lib/models/model-picker-selection";
 import {
@@ -46,6 +47,8 @@ import {
   useResolvedAppearance,
   useThemedStyles,
 } from "../../lib/native/native";
+import { rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
@@ -60,6 +63,9 @@ export type ModelConnectIntent = {
 
 /** A row index, the empty first slot, or a new fallback at the end. */
 type Slot = number | "empty" | "add";
+
+/** Marks an organization model in the picker; its id follows. */
+const ORGANIZATION = "organization:";
 
 const connectKey = (provider: ConnectableProvider) =>
   `connect:${provider.id}:${provider.baseUrl ?? ""}`;
@@ -176,6 +182,25 @@ export function ModelRoleSettings({
     choice.creditOfferingId ? t`Rakazo credits` : namesFor(choice).connectionName;
   const isPrimarySlot = (slot: Slot) => slot === "empty" || (slot === 0 && primary !== null);
 
+  // The organization's shared models; picking one runs this Space's main model on its key.
+  const organizationRead = rpcQuery("models/organizationConnections/available", undefined, spaceId);
+  const organization = useScreenQuery(organizationRead, { enabled: role === "main" }).data;
+  const organizationConnections = role === "main" ? (organization?.connections ?? []) : [];
+  const organizationId = role === "main" ? (organization?.selectedId ?? null) : null;
+  const organizationChoice = organizationConnections.find((entry) => entry.id === organizationId);
+  const selectOrganization = useSave({
+    target: { scope: "space", spaceId },
+    save: async (pick: { id: string | null; next?: ModelRoleChoice }, sendSave) => {
+      await sendSave("models/organizationConnections/select", { id: pick.id });
+      if (pick.next) await setPrimary(pick.next);
+    },
+    stale: [organizationRead.queryKey, rpcQuery("me", undefined, spaceId).queryKey],
+    onSaved: () => onChanged?.(),
+  });
+  // The saved main model stays behind an organization model, out of reach of moves.
+  const hidden = organizationId && primary ? 1 : 0;
+  const locked = busy || selectOrganization.pending;
+
   const thinkingLevels =
     role === "main" && primary
       ? modelThinkingLevels(connectionFor(primary), entryFor(primary), primary.modelId).filter(
@@ -260,6 +285,7 @@ export function ModelRoleSettings({
       ),
     );
     const offerDefault = primarySlot && role !== "main" && !narrowed && deployment !== null;
+    const offerOrganization = primarySlot && !narrowed;
     // A row that names no connection is checked on its provider's first connection.
     const currentKey = current
       ? modelRoleChoiceKey(
@@ -273,8 +299,21 @@ export function ModelRoleSettings({
     return {
       title: slot === "add" ? t`Add fallback` : title,
       connectionNotice: narrowed ? t`Provider connected. Choose a model.` : undefined,
-      selectedKey: currentKey ?? (offerDefault ? "default" : ""),
+      selectedKey:
+        offerOrganization && organizationId
+          ? `${ORGANIZATION}${organizationId}`
+          : (currentKey ?? (offerDefault ? "default" : "")),
       choices: [
+        ...(offerOrganization
+          ? organizationConnections.map((entry) => ({
+              key: `${ORGANIZATION}${entry.id}`,
+              label: withConnectionName(entry.label, t`Organization`),
+              modelLabel: entry.label,
+              providerLabel: t`Organization`,
+              provider: entry.provider,
+              modelId: entry.modelId,
+            }))
+          : []),
         ...(offerDefault
           ? [
               {
@@ -316,7 +355,8 @@ export function ModelRoleSettings({
         const provider = providers.find((entry) => connectKey(entry) === choice.key);
         if (!provider) return undefined;
         // Only the main model's empty first slot takes the connection itself as its model.
-        const makeDefault = role === "main" && slot === "empty";
+        // Behind an organization model, the new connection waits for a pick that replaces it.
+        const makeDefault = role === "main" && slot === "empty" && !organizationId;
         return connectRoute(provider, {
           makeDefault,
           onConnected: async (connected) => {
@@ -332,6 +372,10 @@ export function ModelRoleSettings({
         });
       },
       onSelect: (choice) => {
+        if (choice.key.startsWith(ORGANIZATION)) {
+          selectOrganization.run({ id: choice.key.slice(ORGANIZATION.length) });
+          return;
+        }
         if (choice.key === "default") {
           void setPrimary(null);
           return;
@@ -344,24 +388,25 @@ export function ModelRoleSettings({
           ...(option.creditOfferingId ? { creditOfferingId: option.creditOfferingId } : {}),
           ...(option.credentialId ? { credentialId: option.credentialId } : {}),
         };
-        if (!current || !sameModelRoleChoice(current, picked)) void fill(slot, picked);
+        if (primarySlot && organizationId) selectOrganization.run({ id: null, next: picked });
+        else if (!current || !sameModelRoleChoice(current, picked)) void fill(slot, picked);
       },
     };
   }
 
   function pick(slot: Slot) {
-    if (!busy) openPicker(pickerRequest(slot));
+    if (!locked) openPicker(pickerRequest(slot));
   }
 
   function act(index: number, id: string) {
-    if (busy) return;
+    if (locked) return;
     const choice = rows[index];
     if (!choice) return;
     if (id.startsWith("thinking:")) {
       void setThinking((id.slice("thinking:".length) || null) as ThinkingLevel | null);
     } else if (id === "moveUp" || id === "moveDown") {
       const target = index + (id === "moveUp" ? -1 : 1);
-      if (target < 0 || target >= rows.length) return;
+      if (target < hidden || target >= rows.length) return;
       const next = [...rows];
       next.splice(target, 0, ...next.splice(index, 1));
       void commit(next);
@@ -378,6 +423,7 @@ export function ModelRoleSettings({
 
   if (!settings && !state.error) return null;
   const offset = primary ? 0 : 1;
+  const organizationName = organizationChoice?.label ?? t`Unavailable organization model`;
   // Order only means something once there is more than one row.
   const ordered = rows.length + offset > 1;
   const number = (index: number) => (
@@ -387,17 +433,43 @@ export function ModelRoleSettings({
   );
   return (
     <SettingsGroup accessibilityLabel={title} label={hideHeading ? undefined : title}>
-      {primary || !settings ? null : (
+      {organizationId && settings ? (
+        <View key="organization" style={rowMenuStyles.row}>
+          <View style={rowMenuStyles.content}>
+            <SettingsRow
+              accessibilityRole="button"
+              leading={ordered ? number(0) : undefined}
+              title={organizationName}
+              detail={organizationChoice ? t`Organization` : undefined}
+              disabled={locked}
+              onPress={() => pick("empty")}
+              accessibilityActions={[{ name: "remove", label: t`Remove` }]}
+              onAccessibilityAction={() => {
+                if (!locked) selectOrganization.run({ id: null });
+              }}
+            />
+          </View>
+          <RowMenuButton
+            title={organizationName}
+            connection={organizationChoice ? t`Organization` : ""}
+            actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
+            disabled={locked}
+            onAction={() => selectOrganization.run({ id: null })}
+          />
+        </View>
+      ) : null}
+      {primary || organizationId || !settings ? null : (
         <SettingsRow
           key="empty"
           leading={ordered ? number(0) : undefined}
           title={deploymentName ?? defaultLabel}
           detail={deployment ? (included ?? namesFor(deployment).providerName) : undefined}
-          disabled={busy}
+          disabled={locked}
           onPress={() => pick("empty")}
         />
       )}
       {rows.map((choice, index) => {
+        if (index < hidden) return null;
         const name = modelLabel(choice);
         const showThinking = role === "main" && index === 0 && primary !== null;
         const thinkingMenu: MenuAction[] =
@@ -418,7 +490,7 @@ export function ModelRoleSettings({
         const connection = connectionFor(choice);
         const actions: MenuAction[] = [
           ...thinkingMenu,
-          ...(index > 0 ? [{ id: "moveUp", title: t`Move up` }] : []),
+          ...(index > hidden ? [{ id: "moveUp", title: t`Move up` }] : []),
           ...(index < rows.length - 1 ? [{ id: "moveDown", title: t`Move down` }] : []),
           ...(connection && modelSettingsEditable(connection, entryFor(choice), choice.modelId)
             ? [{ id: "manageModel", title: t`Manage model` }]
@@ -450,7 +522,7 @@ export function ModelRoleSettings({
                 leading={ordered ? number(index + offset) : undefined}
                 title={name}
                 detail={detail}
-                disabled={busy}
+                disabled={locked}
                 onPress={() => pick(index)}
                 accessibilityActions={accessibilityActions}
                 onAccessibilityAction={({ nativeEvent }) => act(index, nativeEvent.actionName)}
@@ -460,19 +532,24 @@ export function ModelRoleSettings({
               title={name}
               connection={connectionName(choice)}
               actions={actions}
-              disabled={busy}
+              disabled={locked}
               onAction={(id) => act(index, id)}
             />
           </View>
         );
       })}
-      {(primary || deployment) && backups.length < MAX_MODEL_BACKUPS ? (
+      {(primary || deployment || organizationId) && backups.length < MAX_MODEL_BACKUPS ? (
         <SettingsRow
           key="add"
           title={t`Add fallback`}
-          disabled={busy}
+          disabled={locked}
           onPress={() => pick("add")}
         />
+      ) : null}
+      {selectOrganization.error ? (
+        <Text key="organization-error" accessibilityRole="alert" style={styles.error}>
+          {errorText(selectOrganization.error, t`Could not save organization model`)}
+        </Text>
       ) : null}
       {error ? (
         <Text key="error" accessibilityRole="alert" style={styles.error}>

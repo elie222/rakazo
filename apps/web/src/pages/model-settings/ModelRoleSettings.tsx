@@ -43,8 +43,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { spaceQueries } from "../../lib/query/query";
+import { spaceQueries, useSave } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { errorText } from "../../lib/query/user-error";
 import type { ConnectableProvider, RoleModelOption } from "./role-model-picker";
 import { RoleModelPicker, rolePickerTrigger } from "./role-model-picker";
 
@@ -91,6 +92,9 @@ const emptyDragImage = () => {
   });
   return blankImage;
 };
+
+/** Marks an organization model in the picker; its id follows. */
+const ORGANIZATION = "organization:";
 
 const choiceOf = (option: RoleModelOption): ModelRoleChoice => ({
   provider: option.provider,
@@ -213,6 +217,47 @@ export function ModelRoleSettings({
     providerName: choice.creditOfferingId ? t`Rakazo credits` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
   }));
+  // The organization's shared models; picking one runs this Space's main model on its key.
+  const organizationQueries = spaceQueries(userId, spaceId).models.organizationConnections;
+  const organizationRead = useQuery({
+    queryKey: organizationQueries.available.queryKey(),
+    queryFn: () =>
+      rpc.models.organizationConnections.available(undefined, { context: { spaceId } }),
+    enabled: role === "main",
+  }).data;
+  // The read is shared, so other roles would see its cached answer.
+  const organization = role === "main" ? organizationRead : undefined;
+  const organizationOptions: RoleModelOption[] = (organization?.connections ?? []).map(
+    (connection) => ({
+      provider: connection.provider,
+      id: connection.modelId,
+      label: connection.label,
+      billing: "",
+      providerName: t`Organization`,
+      credentialId: `${ORGANIZATION}${connection.id}`,
+    }),
+  );
+  const organizationId = organization?.selectedId ?? null;
+  const organizationChoice = organizationOptions.find(
+    (option) => option.credentialId === `${ORGANIZATION}${organizationId}`,
+  );
+  const primaryOptions = [...organizationOptions, ...options];
+  const selectOrganization = useSave({
+    save: async (pick: { id: string | null; next?: ModelRoleChoice }, client) => {
+      await client.models.organizationConnections.select({ id: pick.id });
+      if (pick.next) await setPrimary(pick.next);
+    },
+    stale: [organizationQueries.available.key(), spaceQueries(userId, spaceId).me.key()],
+    onSaved: () => onChanged?.(),
+  });
+  // An organization model takes the main model's place until another model is picked.
+  const pickPrimary = (option: RoleModelOption | null) => {
+    if (option?.credentialId?.startsWith(ORGANIZATION))
+      return selectOrganization.run({ id: option.credentialId.slice(ORGANIZATION.length) });
+    if (organizationId)
+      return selectOrganization.run({ id: null, next: option ? choiceOf(option) : undefined });
+    void setPrimary(option ? choiceOf(option) : null);
+  };
   // A pinned row runs on its connection; others on the provider's newest.
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
   const thinkingLevels =
@@ -256,8 +301,10 @@ export function ModelRoleSettings({
   // The first row is the primary; moving a fallback there promotes it. When the primary
   // goes, the next fallback takes over, or the deployment's default runs.
   const commit = (next: ModelRoleChoice[]) => save((current) => modelRoleListPatch(current, next));
+  // The saved main model stays behind an organization model, out of reach of moves.
+  const hidden = organizationId && primary ? 1 : 0;
   const canMove = (index: number, target: number) =>
-    target >= 0 && target < rows.length && target !== index;
+    target >= hidden && target < rows.length && target !== index;
   // A replaced row is found by its model in the loaded list, since a reload may reorder it.
   const place = (slot: ModelRoleChoice | "add", choice: ModelRoleChoice) =>
     save((current) => {
@@ -339,7 +386,59 @@ export function ModelRoleSettings({
         </div>
       )}
       <ol className="divide-y divide-border rounded-xl border border-border">
-        {primary ? null : (
+        {organizationId ? (
+          <li
+            className={`${rowClass} ${ordered ? "ps-8" : ""}`}
+            data-testid="model-role-organization"
+          >
+            {ordered ? number(0) : null}
+            <RoleModelPicker
+              trigger={rolePickerTrigger(
+                organizationChoice?.label ?? t`Unavailable organization model`,
+                organizationChoice ? t`Organization` : undefined,
+              )}
+              label={t`Change ${title}`}
+              options={primaryOptions}
+              current={
+                organizationChoice && {
+                  provider: organizationChoice.provider,
+                  modelId: organizationChoice.id,
+                  credentialId: organizationChoice.credentialId,
+                }
+              }
+              providers={providers}
+              disabled={pickerLocked || selectOrganization.pending}
+              onPick={pickPrimary}
+              onConnect={connectFor("primary")}
+              reopen={reopenFor("primary")}
+              onReopened={() => setReopen(null)}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0 text-muted-foreground"
+                    aria-label={optionsLabel(organizationChoice?.label ?? title)}
+                    disabled={selectOrganization.pending}
+                  />
+                }
+              >
+                <MoreHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[200px]">
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => selectOrganization.run({ id: null })}
+                >
+                  <Trans>Remove</Trans>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </li>
+        ) : null}
+        {primary || organizationId ? null : (
           <li className={`${rowClass} ${ordered ? "ps-8" : ""}`} data-testid="model-role-default">
             {ordered ? number(0) : null}
             <RoleModelPicker
@@ -349,11 +448,11 @@ export function ModelRoleSettings({
                 deploymentSource,
               )}
               label={hideHeading ? defaultLabel : t`Change ${title}`}
-              options={options}
+              options={primaryOptions}
               current={deployment ?? undefined}
               providers={providers}
-              disabled={pickerLocked}
-              onPick={(option) => (option ? void setPrimary(choiceOf(option)) : null)}
+              disabled={pickerLocked || selectOrganization.pending}
+              onPick={pickPrimary}
               onConnect={connectFor("primary")}
               reopen={reopenFor("primary")}
               onReopened={() => setReopen(null)}
@@ -381,6 +480,7 @@ export function ModelRoleSettings({
           </li>
         )}
         {(drag?.order ?? rows).map((choice, index) => {
+          if (index < hidden) return null;
           const dragged = drag?.key === modelRoleChoiceKey(choice);
           const isPrimary = Boolean(primary) && index === 0;
           const name = modelLabel(choice);
@@ -391,7 +491,7 @@ export function ModelRoleSettings({
               key={modelRoleChoiceKey(choice)}
               className={`${rowClass} ${dragged ? "relative z-10 rounded-lg bg-card shadow-lg ring-1 ring-border" : ""}`}
               data-testid={`model-role-row-${index + offset + 1}`}
-              draggable={rows.length > 1 && !busy}
+              draggable={rows.length > 1 && !busy && !organizationId}
               onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = "move";
                 // The row itself moves through the list, so the browser's translucent copy is hidden.
@@ -423,7 +523,7 @@ export function ModelRoleSettings({
               <RoleModelPicker
                 trigger={rolePickerTrigger(name, providerName(choice))}
                 label={t`Change ${name}`}
-                options={options}
+                options={isPrimary ? primaryOptions : options}
                 current={choice}
                 defaultOption={
                   isPrimary && role !== "main" && deployment
@@ -433,11 +533,11 @@ export function ModelRoleSettings({
                 providers={providers}
                 disabled={pickerLocked}
                 onPick={(option) =>
-                  option
-                    ? void (isPrimary
-                        ? setPrimary(choiceOf(option))
-                        : place(choice, choiceOf(option)))
-                    : void setPrimary(null)
+                  isPrimary
+                    ? pickPrimary(option)
+                    : option
+                      ? void place(choice, choiceOf(option))
+                      : void setPrimary(null)
                 }
                 onConnect={connectFor(isPrimary ? "primary" : index)}
                 reopen={reopenFor(isPrimary ? "primary" : index)}
@@ -568,6 +668,11 @@ export function ModelRoleSettings({
         ) : null}
       </ol>
       {panel}
+      {selectOrganization.error ? (
+        <p role="alert" className="mt-2 text-body text-destructive">
+          {errorText(selectOrganization.error, t`Could not save organization model`)}
+        </p>
+      ) : null}
       {state.error ? (
         <div role="alert" className="mt-2 text-body text-destructive">
           {state.error}
