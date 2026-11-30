@@ -98,7 +98,14 @@ export async function pauseRunForTakeover(
       botId: input.botId,
       type: "computer.takeover.requested",
       runId: input.runId,
-      payload: { reason: input.reason, takeoverRequested: true, retainedControl: true },
+      // The stream omits a background run's start, so the request is where an open
+      // thread learns who may answer, exactly like run.waiting_input's userId.
+      payload: {
+        reason: input.reason,
+        takeoverRequested: true,
+        retainedControl: true,
+        ...(run?.userId ? { userId: run.userId } : {}),
+      },
     });
     await tx.event.deleteMany({
       where: { runId: input.runId, ...transientRunEventsWhere() },

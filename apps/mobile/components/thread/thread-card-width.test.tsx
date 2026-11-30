@@ -197,6 +197,7 @@ function Bubble(props: Partial<BubbleProps> & Pick<BubbleProps, "message">) {
       showBotSenderName={false}
       canAnswer={false}
       canDismiss={false}
+      canAnswerComputer={false}
       onAnswer={async () => undefined}
       onOpenBot={() => undefined}
       onOpenComputer={() => undefined}

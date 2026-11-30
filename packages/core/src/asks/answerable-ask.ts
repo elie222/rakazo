@@ -1,10 +1,17 @@
 import { isSecretAskBlock } from "../runs/action-approval.js";
+import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updates.js";
 
 type AskSnapshot = {
   messages: readonly {
     id: string;
     runId?: string | null;
-    blocks: readonly { kind: string; status?: string; input?: string; approvalEffectId?: string }[];
+    blocks: readonly {
+      kind: string;
+      status?: string;
+      state?: string;
+      input?: string;
+      approvalEffectId?: string;
+    }[];
   }[];
   run?: { id: string; status: string; userId?: string } | null;
   activeRuns?: readonly { id: string; status: string; userId?: string }[];
@@ -62,6 +69,39 @@ export function dismissableAskMessageIds(
     }
   }
   return dismissable;
+}
+
+/**
+ * Computer takeover requests only the person their run waits on can answer: a pending
+ * takeover card in a `waiting_takeover` run of this person. The API refuses Skip and
+ * I'm done from anyone else ("the bot is waiting for someone else"), so surfaces draw
+ * other members' live cards without those buttons. Without a viewer every pending card
+ * stays answerable, like {@link answerableAskMessageIds}.
+ */
+export function answerableComputerMessageIds(
+  snapshot: AskSnapshot | null,
+  userId?: string,
+): Set<string> {
+  const answerable = new Set<string>();
+  if (!snapshot) return answerable;
+  const runs = snapshot.activeRuns ?? (snapshot.run ? [snapshot.run] : []);
+  const waitingRunIds = new Set(
+    runs
+      .filter((run) => run.status === "waiting_takeover" && (!userId || run.userId === userId))
+      .map((run) => run.id),
+  );
+  for (const message of snapshot.messages) {
+    if (
+      message.runId &&
+      waitingRunIds.has(message.runId) &&
+      message.blocks.some(
+        (block) => block.kind === "computer" && block.state === TAKEOVER_COMPUTER_PENDING_STATE,
+      )
+    ) {
+      answerable.add(message.id);
+    }
+  }
+  return answerable;
 }
 
 export function selectedAskActionLabel(

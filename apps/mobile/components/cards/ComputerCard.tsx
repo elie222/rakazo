@@ -47,12 +47,15 @@ type ComputerBlock = Extract<MessageBlock, { kind: "computer" }>;
 
 /**
  * A bot's request to use its computer. While it waits it shows the screen and the answers;
- * once settled it folds to one line that opens to show what was asked.
+ * once settled it folds to one line that opens to show what was asked. Only the person the
+ * waiting run belongs to may Skip or call it done, like the API enforces, so another
+ * member's live card shows without those two buttons.
  */
 export function ComputerCard({
   block,
   botId,
   runId,
+  canAnswer,
   onOpen,
   accessibilityActions,
   onAccessibilityAction,
@@ -60,6 +63,7 @@ export function ComputerCard({
   block: ComputerBlock;
   botId?: string;
   runId?: string;
+  canAnswer: boolean;
   onOpen?: () => void;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
@@ -166,7 +170,7 @@ export function ComputerCard({
           ) : null}
           {canAct && onOpen ? (
             <View style={styles.actions}>
-              {pending && botId && runId ? (
+              {pending && botId && runId && canAnswer ? (
                 <>
                   <NativeActionButton
                     label={t`Skip`}

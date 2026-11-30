@@ -1,8 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import { isRetryableError, reconcileRefreshedThread } from "@rakazo/core";
+import {
+  hasTakeoverWithoutKnownOwner,
+  isRetryableError,
+  reconcileRefreshedThread,
+} from "@rakazo/core";
 import { useFocusEffect } from "expo-router";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { rpc, selectedSpaceId } from "../api/api";
 import { mobileThreadRefreshResult } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
@@ -96,6 +100,29 @@ export function useThreadSync({
     return activeBotId.current === targetBotId && activeGroupId.current === targetGroupId;
   }
 
+  // Runs of this chat whose takeover request named no owner and whose snapshot read has
+  // not answered yet. A committed read clears the set: the server's word stands whether
+  // it named the owner or not, so an older server that leaves the field out stops the
+  // asking here instead of keeping the safety net refreshing while history is open.
+  const ownerReadsOwed = useRef(new Set<string>());
+  // A waiting takeover still owes its owner read, and the chat on screen is this one,
+  // so re-reads and the safety net run even with earlier history open.
+  const takeoverOwnerUnknown = () => {
+    const snap = snapRef.current;
+    return Boolean(
+      snap &&
+        (groupId ? snap.groupId === groupId : snap.botId === botId) &&
+        ownerReadsOwed.current.size > 0 &&
+        hasTakeoverWithoutKnownOwner(snap, ownerReadsOwed.current),
+    );
+  };
+
+  // An owed owner read belongs to the chat that asked for it; declared before the
+  // subscription effect so a switched-away chat's runs never carry over.
+  useEffect(() => {
+    ownerReadsOwed.current.clear();
+  }, [botId, groupId]);
+
   /** Shows the chat's saved copy until live data for it arrives; never under a search jump. */
   function showSavedThread(signal: AbortSignal) {
     const target = savedChatTarget({ botId, groupId });
@@ -125,7 +152,10 @@ export function useThreadSync({
     });
   }
 
-  async function refresh() {
+  // Every refresh reports its outcome through the subscription's handler unless a caller
+  // passes its own, so a send-triggered read that lands stale still queues the takeover
+  // re-read a superseded one owed.
+  async function refresh(onOutcome = onRefreshOutcome) {
     if (!botId && !groupId) return;
     const targetBotId = botId;
     const targetGroupId = groupId;
@@ -142,16 +172,20 @@ export function useThreadSync({
     if (
       origin.sessionGeneration !== currentSessionGeneration() ||
       origin.selectionId !== selectedSpaceId()
-    )
+    ) {
+      onOutcome("skipped");
       return;
+    }
     const scope = await liveSavedChatsScope();
     if (
       !scope ||
       scope.sessionGeneration !== origin.sessionGeneration ||
       scope.selectionId !== origin.selectionId ||
       !isVerifiedScopeCurrent(scope)
-    )
+    ) {
+      onOutcome("skipped");
       return;
+    }
     // Only the newest started refresh may commit. Threads also receive live
     // events; an older snapshot must not overwrite those while a newer refresh
     // is already in flight. The subscription starts from the snapshot returned
@@ -168,7 +202,10 @@ export function useThreadSync({
       activeBotId: activeBotId.current,
       activeGroupId: activeGroupId.current,
     });
+    onOutcome(result.outcome);
     if (result.commit) {
+      // The fresh snapshot answers every owner read this chat still owes.
+      ownerReadsOwed.current.clear();
       snapshotOrigin.current = scope;
       pendingSave.current = null;
       writeSavedThread(scope, savedChatTarget(next), next);
@@ -201,7 +238,7 @@ export function useThreadSync({
     showLatestThread(threadJump);
   }
 
-  const liveSubscribed = useThreadLiveSubscription({
+  const { liveSubscribed, onRefreshOutcome } = useThreadLiveSubscription({
     botId,
     groupId,
     foreground,
@@ -224,6 +261,8 @@ export function useThreadSync({
     setError,
     refreshMentionBots,
     markReadIfVisible,
+    ownerReadsOwed,
+    takeoverOwnerUnknown,
   });
 
   useEffect(() => () => pendingSave.current?.(), [botId, groupId]);
@@ -282,7 +321,13 @@ export function useThreadSync({
         ticking = true;
         let failure: unknown;
         try {
-          if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+          // A takeover re-read still owed for a run whose owner is unknown merges
+          // the loaded history back in, like the live path. Once a fresh snapshot
+          // has answered it, the safety net stops asking while history stays open.
+          if (
+            !jumpScrollTarget.current &&
+            (!expandedHistoryThread.current || takeoverOwnerUnknown())
+          ) {
             await refresh().catch((error: unknown) => {
               failure = error;
             });

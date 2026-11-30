@@ -66,6 +66,7 @@ export const MessageView = memo(function MessageView({
   canAnswer,
   separateAnswers,
   canDismiss,
+  canAnswerComputer,
   message,
   meId,
   mentions,
@@ -103,6 +104,8 @@ export const MessageView = memo(function MessageView({
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
+  /** The pending takeover's run waits on the viewer; another member's card loses Skip and I'm done. */
+  canAnswerComputer: boolean;
   message: ThreadMessage;
   /** The signed-in person; anyone else's message is named and set apart. */
   meId?: string;
@@ -733,6 +736,7 @@ export const MessageView = memo(function MessageView({
                 block={block}
                 botId={message.botId}
                 runId={message.runId}
+                canAnswer={canAnswerComputer}
                 onOpen={onOpenComputer}
                 onRelease={onReleaseComputer}
               />

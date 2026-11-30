@@ -65,6 +65,24 @@ export function activeThreadRuns<R extends LiveThreadRun>(
   return snapshot?.activeRuns ?? (snapshot?.run ? [snapshot.run] : []);
 }
 
+/**
+ * Whether a run waits on its computer while no event or snapshot has named the member it
+ * waits on, so surfaces cannot tell who may answer it until the next re-read settles it.
+ * Pass runsStillOwedRead to count only the runs a re-read is still owed for, so an
+ * ownerless waiting run a fresh snapshot already answered stops asking for another one.
+ */
+export function hasTakeoverWithoutKnownOwner(
+  snapshot: { run: LiveThreadRun | null; activeRuns?: LiveThreadRun[] } | null,
+  runsStillOwedRead?: ReadonlySet<string>,
+): boolean {
+  return activeThreadRuns(snapshot).some(
+    (candidate) =>
+      candidate.status === "waiting_takeover" &&
+      !candidate.userId &&
+      (!runsStillOwedRead || runsStillOwedRead.has(candidate.id)),
+  );
+}
+
 export function isThreadSnapshotEvent(event: { type: string }): boolean {
   return (
     event.type === "thread.cleared" ||
@@ -154,12 +172,10 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   if (event.type === "run.waiting_input" || event.type === "computer.takeover.requested") {
     const status = event.type === "run.waiting_input" ? "waiting_input" : "waiting_takeover";
     const runId = event.runId;
+    // Both wait events carry their run's owner from the server: a background run's start
+    // never reaches the stream, so its takeover request is where an open thread learns it.
     const userId =
-      event.type === "run.waiting_input" &&
-      typeof payload.userId === "string" &&
-      payload.userId.length > 0
-        ? payload.userId
-        : undefined;
+      typeof payload.userId === "string" && payload.userId.length > 0 ? payload.userId : undefined;
     const knownInRun = Boolean(runId && prev.run?.id === runId);
     const knownInActive = Boolean(
       runId && prev.activeRuns?.some((candidate) => candidate.id === runId),

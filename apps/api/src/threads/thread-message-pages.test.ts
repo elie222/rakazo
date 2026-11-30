@@ -1,3 +1,9 @@
+import type { ProductEvent } from "@rakazo/contracts";
+import {
+  answerableComputerMessageIds,
+  needsThreadSnapshotAfterEvent,
+  reduceThreadSnapshot,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -305,6 +311,118 @@ describe("thread message pages", () => {
     expect(shouldForwardBackgroundThreadEvent({ type: "thread.progress", payload: {} })).toBe(
       false,
     );
+  });
+
+  it("delivers a ticket run's takeover request with its owner to the open thread", () => {
+    // A ticket run's start stays off the stream; the card and the request reach it instead.
+    const started: ProductEvent = {
+      id: "event-0",
+      spaceId: "workspace-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      seq: 0,
+      type: "run.started",
+      runId: "run-ticket",
+      createdAt: "2026-11-29T11:59:59.000Z",
+      payload: { trigger: "tickets" },
+    };
+    expect(shouldForwardBackgroundThreadEvent(started)).toBe(false);
+    const card: ProductEvent = {
+      id: "event-1",
+      spaceId: "workspace-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      seq: 1,
+      type: "thread.message.created",
+      runId: "run-ticket",
+      createdAt: "2026-11-29T12:00:00.000Z",
+      payload: {
+        messageId: "card-1",
+        role: "bot",
+        blocks: [{ kind: "computer", state: "Needs you", text: "Sign in to Example" }],
+      },
+    };
+    expect(shouldForwardBackgroundThreadEvent(card)).toBe(true);
+    const request: ProductEvent = {
+      id: "event-2",
+      spaceId: "workspace-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      seq: 2,
+      type: "computer.takeover.requested",
+      runId: "run-ticket",
+      createdAt: "2026-11-29T12:00:01.000Z",
+      payload: {
+        reason: "Sign in",
+        takeoverRequested: true,
+        retainedControl: true,
+        userId: "owner",
+      },
+    };
+    expect(shouldForwardBackgroundThreadEvent(request)).toBe(true);
+
+    let live: ReturnType<typeof reduceThreadSnapshot> = {
+      threadId: "thread-1",
+      cursor: 0,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    };
+    live = reduceThreadSnapshot(live, card);
+    live = reduceThreadSnapshot(live, request);
+    expect(live?.activeRuns).toEqual([
+      expect.objectContaining({ id: "run-ticket", status: "waiting_takeover", userId: "owner" }),
+    ]);
+    // The owner can answer as soon as the request lands; another member still cannot.
+    expect(answerableComputerMessageIds(live, "owner")).toEqual(new Set(["card-1"]));
+    expect(answerableComputerMessageIds(live, "member")).toEqual(new Set());
+    // A request naming its owner carries everything the thread needs, so no re-read follows.
+    expect(needsThreadSnapshotAfterEvent(request)).toBe(false);
+  });
+
+  it("sends open threads to refresh when a legacy takeover request names no owner", () => {
+    const card: ProductEvent = {
+      id: "event-1",
+      spaceId: "workspace-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      seq: 1,
+      type: "thread.message.created",
+      runId: "run-ticket",
+      createdAt: "2026-11-29T12:00:00.000Z",
+      payload: {
+        messageId: "card-1",
+        role: "bot",
+        blocks: [{ kind: "computer", state: "Needs you", text: "Sign in to Example" }],
+      },
+    };
+    const request: ProductEvent = {
+      id: "event-2",
+      spaceId: "workspace-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      seq: 2,
+      type: "computer.takeover.requested",
+      runId: "run-ticket",
+      createdAt: "2026-11-29T12:00:01.000Z",
+      payload: { reason: "Sign in", takeoverRequested: true, retainedControl: true },
+    };
+    expect(shouldForwardBackgroundThreadEvent(request)).toBe(true);
+
+    let live: ReturnType<typeof reduceThreadSnapshot> = {
+      threadId: "thread-1",
+      cursor: 0,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    };
+    live = reduceThreadSnapshot(live, card);
+    live = reduceThreadSnapshot(live, request);
+    // Nobody is offered the answers while the owner is unknown; the refresh fixes it.
+    expect(answerableComputerMessageIds(live, "owner")).toEqual(new Set());
+    expect(needsThreadSnapshotAfterEvent(request)).toBe(true);
   });
 
   it("hides ticket-run output from the transcript but keeps user-input cards", async () => {

@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ThreadItem } from "@rakazo/core";
 import {
   answerableAskMessageIds,
+  answerableComputerMessageIds,
   continuedSenderMessageIds,
   dismissableAskMessageIds,
   groupVoiceChats,
@@ -114,6 +115,10 @@ export function useThreadRows({
   const { showBotSenderName, reactionView, exchanges, visibleMessages } = transcript;
   const separateAnswers = useMemo(() => separateAskAnswers(visibleMessages), [visibleMessages]);
   const answerableAskIds = useMemo(() => answerableAskMessageIds(snap, userId), [snap, userId]);
+  const answerableComputerIds = useMemo(
+    () => answerableComputerMessageIds(snap, userId),
+    [snap, userId],
+  );
   const dismissableAskIds = useMemo(() => dismissableAskMessageIds(snap, userId), [snap, userId]);
   const separatorIds = useMemo(() => timeSeparatorIds(visibleMessages), [visibleMessages]);
   const unreadDividerId = useMemo(
@@ -180,6 +185,7 @@ export function useThreadRows({
           onCall={onCall}
           canAnswer={!readOnly && answerableAskIds.has(message.id)}
           canDismiss={dismissableAskIds.has(message.id)}
+          canAnswerComputer={!readOnly && answerableComputerIds.has(message.id)}
           highlighted={highlightedMessageId === message.id}
           separator={separatorIds.has(message.id)}
           headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
@@ -234,6 +240,7 @@ export function useThreadRows({
       readOnly,
       onCall,
       answerableAskIds,
+      answerableComputerIds,
       dismissableAskIds,
       highlightedMessageId,
       selectedIds,

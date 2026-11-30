@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -15,6 +16,19 @@ const skills = vi.hoisted(() => ({
 }));
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
+vi.mock("../../../lib/query/query", () => ({
+  useSpaceQueries: () => ({
+    computer: {
+      preview: {
+        queryOptions: (input: { input: { botId: string; runId?: string } }) => ({
+          queryKey: ["computer-preview", input.input],
+          queryFn: async () => ({ image: null }),
+        }),
+      },
+    },
+  }),
+}));
+
 vi.mock("@lingui/core/macro", () => ({
   plural: (count: number, forms: { one: string; other: string }) =>
     (count === 1 ? forms.one : forms.other).replace("#", String(count)),
@@ -29,6 +43,7 @@ vi.mock("@lingui/react/macro", () => ({
 
 let container: HTMLDivElement;
 let root: Root;
+let queryClient: QueryClient;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.matchMedia ??= ((query: string) => ({
@@ -40,6 +55,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  queryClient = new QueryClient();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -73,31 +89,34 @@ function renderView(
   };
   act(() =>
     root.render(
-      <MessageView
-        rpc={rpc}
-        artifactTarget={{ botId: "parent" }}
-        canAnswer={false}
-        canDismiss={false}
-        message={message}
-        onAnswer={vi.fn()}
-        onOpenBot={vi.fn()}
-        onOpenPeerMessages={vi.fn()}
-        peerBot={existingBot}
-        onRefresh={vi.fn()}
-        onBotChanged={vi.fn()}
-        onAddRoutine={vi.fn()}
-        voiceReady={false}
-        speaking={false}
-        callHoldsSpeaker={false}
-        onSpeak={vi.fn()}
-        onOpenComputer={vi.fn()}
-        onReleaseComputer={vi.fn()}
-        showToolActivity={false}
-        onReply={vi.fn()}
-        onMarkUnread={vi.fn()}
-        onReact={vi.fn()}
-        {...props}
-      />,
+      <QueryClientProvider client={queryClient}>
+        <MessageView
+          rpc={rpc}
+          artifactTarget={{ botId: "parent" }}
+          canAnswer={false}
+          canDismiss={false}
+          canAnswerComputer={false}
+          message={message}
+          onAnswer={vi.fn()}
+          onOpenBot={vi.fn()}
+          onOpenPeerMessages={vi.fn()}
+          peerBot={existingBot}
+          onRefresh={vi.fn()}
+          onBotChanged={vi.fn()}
+          onAddRoutine={vi.fn()}
+          voiceReady={false}
+          speaking={false}
+          callHoldsSpeaker={false}
+          onSpeak={vi.fn()}
+          onOpenComputer={vi.fn()}
+          onReleaseComputer={vi.fn()}
+          showToolActivity={false}
+          onReply={vi.fn()}
+          onMarkUnread={vi.fn()}
+          onReact={vi.fn()}
+          {...props}
+        />
+      </QueryClientProvider>,
     ),
   );
 }
@@ -201,37 +220,40 @@ it("keeps an edit made after a save when the saved status arrives late", async (
   };
   const render = (block: typeof draft | (Omit<typeof draft, "status"> & { status: "saved" })) =>
     root.render(
-      <MessageView
-        rpc={rpc}
-        artifactTarget={{ botId: "parent" }}
-        canAnswer={false}
-        canDismiss={false}
-        message={{
-          id: "message",
-          threadId: "thread",
-          seq: 1,
-          role: "bot",
-          createdAt: new Date().toISOString(),
-          blocks: [block],
-        }}
-        onAnswer={vi.fn()}
-        onOpenBot={vi.fn()}
-        onOpenPeerMessages={vi.fn()}
-        peerBot={existingBot}
-        onRefresh={() => Promise.reject(new Error("offline"))}
-        onBotChanged={vi.fn()}
-        onAddRoutine={vi.fn()}
-        voiceReady={false}
-        speaking={false}
-        callHoldsSpeaker={false}
-        onSpeak={vi.fn()}
-        onOpenComputer={vi.fn()}
-        onReleaseComputer={vi.fn()}
-        showToolActivity={false}
-        onReply={vi.fn()}
-        onMarkUnread={vi.fn()}
-        onReact={vi.fn()}
-      />,
+      <QueryClientProvider client={queryClient}>
+        <MessageView
+          rpc={rpc}
+          artifactTarget={{ botId: "parent" }}
+          canAnswer={false}
+          canDismiss={false}
+          canAnswerComputer={false}
+          message={{
+            id: "message",
+            threadId: "thread",
+            seq: 1,
+            role: "bot",
+            createdAt: new Date().toISOString(),
+            blocks: [block],
+          }}
+          onAnswer={vi.fn()}
+          onOpenBot={vi.fn()}
+          onOpenPeerMessages={vi.fn()}
+          peerBot={existingBot}
+          onRefresh={() => Promise.reject(new Error("offline"))}
+          onBotChanged={vi.fn()}
+          onAddRoutine={vi.fn()}
+          voiceReady={false}
+          speaking={false}
+          callHoldsSpeaker={false}
+          onSpeak={vi.fn()}
+          onOpenComputer={vi.fn()}
+          onReleaseComputer={vi.fn()}
+          showToolActivity={false}
+          onReply={vi.fn()}
+          onMarkUnread={vi.fn()}
+          onReact={vi.fn()}
+        />
+      </QueryClientProvider>,
     );
   act(() => render(draft));
   const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
@@ -469,4 +491,37 @@ it("draws a reply's pictures in one row instead of one under another", async () 
     "Show c.png",
   ]);
   expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
+});
+
+it("answers a pending takeover card only for the member its run waits on", () => {
+  const pendingTakeover: ThreadMessage["blocks"][number] = {
+    kind: "computer",
+    state: "Needs you",
+    text: "Please sign in to Example",
+  };
+  const takeoverMessage = (canAnswer: boolean): Partial<ComponentProps<typeof MessageView>> => ({
+    message: {
+      id: "takeover",
+      threadId: "thread",
+      seq: 1,
+      role: "bot",
+      botId: "bot-1",
+      runId: "run-1",
+      createdAt: new Date().toISOString(),
+      blocks: [pendingTakeover],
+    },
+    canAnswerComputer: canAnswer,
+  });
+  const buttons = () =>
+    [...container.querySelectorAll('[data-testid="computer-card"] button')].map(
+      (button) => button.textContent,
+    );
+
+  renderView("bot", [pendingTakeover], takeoverMessage(false));
+  // Another member's live card: no answer buttons, the screen stays open to everyone.
+  expect(buttons()).toEqual(["Take control"]);
+
+  renderView("bot", [pendingTakeover], takeoverMessage(true));
+  expect(buttons()).toContain("Skip");
+  expect(buttons()).toContain("I’m done");
 });

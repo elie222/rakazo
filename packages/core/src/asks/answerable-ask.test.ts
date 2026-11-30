@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   answerableAskMessageIds,
+  answerableComputerMessageIds,
   dismissableAskMessageIds,
   resolveAskChoice,
   selectedAskActionLabel,
@@ -183,4 +184,79 @@ it("keeps another member's waiting approval disabled", () => {
   };
   expect(answerableAskMessageIds(snapshot, "owner")).toEqual(new Set(["approval"]));
   expect(answerableAskMessageIds(snapshot, "other")).toEqual(new Set());
+});
+
+describe("answerableComputerMessageIds", () => {
+  const pendingTakeover = { kind: "computer", state: "Needs you", text: "Sign in to Example" };
+
+  it("offers a pending takeover card only to the user of its waiting run", () => {
+    const snapshot = {
+      activeRuns: [
+        { id: "mine", status: "waiting_takeover", userId: "me" },
+        { id: "theirs", status: "waiting_takeover", userId: "them" },
+        { id: "busy", status: "running", userId: "me" },
+      ],
+      messages: [
+        { id: "card-mine", runId: "mine", blocks: [pendingTakeover] },
+        { id: "card-theirs", runId: "theirs", blocks: [pendingTakeover] },
+        { id: "card-busy", runId: "busy", blocks: [pendingTakeover] },
+      ],
+    };
+    expect(answerableComputerMessageIds(snapshot, "me")).toEqual(new Set(["card-mine"]));
+    expect(answerableComputerMessageIds(snapshot, "them")).toEqual(new Set(["card-theirs"]));
+    // Answering follows the same owner rule the API enforces on Skip and I'm done.
+    expect(answerableComputerMessageIds(snapshot, "me").has("card-theirs")).toBe(false);
+  });
+
+  it.each([
+    ["settled", { kind: "computer", state: "Done", text: "Sign in to Example" }],
+    ["skipped", { kind: "computer", state: "Skipped", text: "Sign in to Example" }],
+  ] as const)("counts only a pending card, not a %s one", (_, block) => {
+    const snapshot = {
+      activeRuns: [{ id: "mine", status: "waiting_takeover", userId: "me" }],
+      messages: [{ id: "card", runId: "mine", blocks: [block] }],
+    };
+    expect(answerableComputerMessageIds(snapshot, "me")).toEqual(new Set());
+  });
+
+  it("ignores a takeover card whose message carries no run", () => {
+    const snapshot = {
+      activeRuns: [{ id: "mine", status: "waiting_takeover", userId: "me" }],
+      messages: [{ id: "imported", blocks: [pendingTakeover] }],
+    };
+    expect(answerableComputerMessageIds(snapshot, "me")).toEqual(new Set());
+  });
+
+  it("reads the waiting run from a single-run snapshot", () => {
+    const snapshot = {
+      run: { id: "run-1", status: "waiting_takeover", userId: "me" },
+      messages: [{ id: "card", runId: "run-1", blocks: [pendingTakeover] }],
+    };
+    expect(answerableComputerMessageIds(snapshot, "me")).toEqual(new Set(["card"]));
+    expect(answerableComputerMessageIds(snapshot, "member")).toEqual(new Set());
+  });
+
+  it("keeps every pending card answerable for a caller without a viewer", () => {
+    const snapshot = {
+      activeRuns: [
+        { id: "own", status: "waiting_takeover", userId: "owner" },
+        { id: "peers", status: "waiting_takeover", userId: "member" },
+      ],
+      messages: [
+        { id: "card-own", runId: "own", blocks: [pendingTakeover] },
+        { id: "card-peers", runId: "peers", blocks: [pendingTakeover] },
+      ],
+    };
+    expect(answerableComputerMessageIds(snapshot)).toEqual(new Set(["card-own", "card-peers"]));
+    expect(answerableComputerMessageIds(null, "owner")).toEqual(new Set());
+  });
+
+  it("treats a run without a user as answerable only by no one", () => {
+    const snapshot = {
+      activeRuns: [{ id: "run-1", status: "waiting_takeover" }],
+      messages: [{ id: "card", runId: "run-1", blocks: [pendingTakeover] }],
+    };
+    expect(answerableComputerMessageIds(snapshot, "owner")).toEqual(new Set());
+    expect(answerableComputerMessageIds(snapshot)).toEqual(new Set(["card"]));
+  });
 });

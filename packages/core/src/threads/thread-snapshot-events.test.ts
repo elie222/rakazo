@@ -12,6 +12,7 @@ import type { LiveThreadMessage, LiveThreadSnapshot } from "./thread-snapshot-ev
 import {
   activeThreadRuns,
   applyThreadSendReceipt,
+  hasTakeoverWithoutKnownOwner,
   isThreadSnapshotEvent,
   mergeThreadSnapshot,
   reconcileRefreshedThread,
@@ -869,6 +870,7 @@ describe("thread event reduction", () => {
         seq: 12,
         runId: "run-peer",
         botId: "bot-peer",
+        payload: { userId: "owner" },
       }),
     );
 
@@ -877,10 +879,13 @@ describe("thread event reduction", () => {
       botId: "bot-peer",
       status: "waiting_takeover",
       trigger: "bot_message",
+      userId: "owner",
     });
-    expect(waiting?.activeRuns?.map((run) => ({ id: run.id, status: run.status }))).toEqual([
-      { id: "run-user", status: "running" },
-      { id: "run-peer", status: "waiting_takeover" },
+    expect(
+      waiting?.activeRuns?.map((run) => ({ id: run.id, status: run.status, userId: run.userId })),
+    ).toEqual([
+      { id: "run-user", status: "running", userId: undefined },
+      { id: "run-peer", status: "waiting_takeover", userId: "owner" },
     ]);
   });
 
@@ -1526,6 +1531,33 @@ describe("thread event reduction", () => {
       expect.objectContaining({ id: "run-waiting", status: "waiting_input" }),
     ]);
     expect(activeThreadRuns({ ...initial, activeRuns: undefined })).toEqual([newerRun]);
+  });
+
+  it("spots a waiting takeover whose owner no event or snapshot has named", () => {
+    const waiting = { id: "run-1", status: "waiting_takeover" };
+    expect(hasTakeoverWithoutKnownOwner({ run: waiting })).toBe(true);
+    expect(hasTakeoverWithoutKnownOwner({ run: null, activeRuns: [waiting] })).toBe(true);
+    expect(hasTakeoverWithoutKnownOwner({ run: { ...waiting, userId: "user-2" } })).toBe(false);
+    expect(
+      hasTakeoverWithoutKnownOwner({
+        run: null,
+        activeRuns: [
+          { id: "run-2", status: "waiting_input" },
+          { ...waiting, userId: "user-2" },
+        ],
+      }),
+    ).toBe(false);
+    expect(hasTakeoverWithoutKnownOwner({ run: null, activeRuns: [] })).toBe(false);
+    expect(hasTakeoverWithoutKnownOwner(null)).toBe(false);
+  });
+
+  it("counts a waiting takeover only while its run still owes a re-read", () => {
+    const waiting = { id: "run-1", status: "waiting_takeover" };
+    const snapshot = { run: null, activeRuns: [waiting] };
+    expect(hasTakeoverWithoutKnownOwner(snapshot, new Set(["run-1"]))).toBe(true);
+    expect(hasTakeoverWithoutKnownOwner(snapshot, new Set(["run-2"]))).toBe(false);
+    // A fresh snapshot answers the owed read either way, owner named or not.
+    expect(hasTakeoverWithoutKnownOwner(snapshot, new Set())).toBe(false);
   });
 
   it("replaces an ask message when its durable prompt state changes", () => {
@@ -2255,7 +2287,7 @@ describe("thread event reduction from sparse live events", () => {
     ]);
   });
 
-  it("does not infer an owner from a legacy waiting event or takeover payload", () => {
+  it("does not infer an owner from a legacy waiting event", () => {
     const legacy = reduceThreadSnapshot(liveSnapshot(), {
       type: "run.waiting_input",
       runId: "run-1",
@@ -2265,10 +2297,26 @@ describe("thread event reduction from sparse live events", () => {
     const takeover = reduceThreadSnapshot(liveSnapshot(), {
       type: "computer.takeover.requested",
       runId: "run-2",
-      payload: { userId: "owner" },
     });
     expect(takeover?.run).toMatchObject({ id: "run-2", status: "waiting_takeover" });
     expect(takeover?.run?.userId).toBeUndefined();
+  });
+
+  it("stamps the takeover request's owner on a run the snapshot already holds", () => {
+    const initial: LiveSnapshot = {
+      ...liveSnapshot(),
+      run: { id: "run-1", status: "running" },
+      activeRuns: [{ id: "run-1", status: "running" }],
+    };
+
+    const waiting = reduceThreadSnapshot(initial, {
+      type: "computer.takeover.requested",
+      runId: "run-1",
+      payload: { userId: "owner" },
+    });
+    expect(waiting?.run).toMatchObject({ id: "run-1", status: "waiting_takeover" });
+    expect(waiting?.run?.userId).toBe("owner");
+    expect(waiting?.activeRuns?.[0]).toMatchObject({ id: "run-1", userId: "owner" });
   });
 
   it.each([undefined, "group-1"])(

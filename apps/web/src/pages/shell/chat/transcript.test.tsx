@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
-import { foldPeerReplies } from "@rakazo/core";
+import { answerableComputerMessageIds, foldPeerReplies } from "@rakazo/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { act } from "react";
 import { flushSync } from "react-dom";
@@ -26,9 +27,25 @@ vi.mock("@lingui/core/macro", () => ({
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
 
+// The takeover card's preview read is the only space query this suite reaches; the real
+// client shape needs a live server, so the card mounts without a preview image.
+vi.mock("../../../lib/query/query", () => ({
+  useSpaceQueries: () => ({
+    computer: {
+      preview: {
+        queryOptions: (input: { input: { botId: string; runId?: string } }) => ({
+          queryKey: ["computer-preview", input.input],
+          queryFn: async () => ({ image: null }),
+        }),
+      },
+    },
+  }),
+}));
+
 let container: HTMLDivElement;
 let root: Root;
 let scrollRef: RefObject<HTMLDivElement | null>;
+let queryClient: QueryClient;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -44,6 +61,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   scrollRef = { current: container };
+  queryClient = new QueryClient();
 });
 
 afterEach(() => {
@@ -106,6 +124,7 @@ function baseProps(messages: readonly ThreadMessage[]): ComponentProps<typeof Tr
     loadingOlder: false,
     answerableAskIds: new Set<string>(),
     dismissableAskIds: new Set<string>(),
+    answerableComputerIds: new Set<string>(),
     running: true,
     workingBots: [{ botId: "bot", color: "orange", status: "running" }],
     onLoadOlder: vi.fn(),
@@ -131,7 +150,13 @@ function baseProps(messages: readonly ThreadMessage[]): ComponentProps<typeof Tr
 }
 
 function render(props: ComponentProps<typeof Transcript>) {
-  act(() => root.render(<Transcript {...props} />));
+  act(() =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <Transcript {...props} />
+      </QueryClientProvider>,
+    ),
+  );
 }
 
 function selectText(element: Element, text: string, notify = true) {
@@ -275,6 +300,44 @@ it.each([
   selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
   expect(document.querySelector('[data-testid="quote-selection"]')?.textContent).toContain(hint);
   platformSpy.mockRestore();
+});
+
+it("keeps another member's pending takeover card without its answer buttons", () => {
+  // The bot waits on member A; member B reads the chat. B may still take the screen,
+  // but Skip and I'm done answer the request and only A may give them.
+  const takeover: ThreadMessage = {
+    id: "takeover",
+    threadId: "thread",
+    seq: 1,
+    role: "bot",
+    botId: "bot",
+    createdAt: at(1),
+    runId: "run-a",
+    blocks: [{ kind: "computer", state: "Needs you", text: "Sign in to Example" }],
+  };
+  const messages = [takeover];
+  const waiting = {
+    activeRuns: [{ id: "run-a", status: "waiting_takeover", userId: "a" }],
+    messages,
+  };
+  render({
+    ...baseProps(messages),
+    answerableComputerIds: answerableComputerMessageIds(waiting, "b"),
+  });
+  const card = () => container.querySelector('[data-testid="computer-card"]');
+  expect(card()?.textContent).toContain("Needs you");
+  expect([...card()!.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+    "Take control",
+  ]);
+
+  // The member the run waits on keeps both answers.
+  render({
+    ...baseProps(messages),
+    answerableComputerIds: answerableComputerMessageIds(waiting, "a"),
+  });
+  const labels = [...card()!.querySelectorAll("button")].map((button) => button.textContent);
+  expect(labels).toContain("Skip");
+  expect(labels).toContain("I’m done");
 });
 
 it("drops the quote pill when a streaming edit replaces the selected nodes", async () => {

@@ -100,6 +100,7 @@ function Host({ messages }: { messages: ThreadMessage[] }) {
       loadingOlder={false}
       answerableAskIds={none}
       dismissableAskIds={none}
+      answerableComputerIds={none}
       running={false}
       workingBots={[]}
       onLoadOlder={reply}

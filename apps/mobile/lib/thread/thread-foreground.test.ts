@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 
 import type * as CoreModule from "@rakazo/core";
-import { reduceThreadSnapshot } from "@rakazo/core";
+import { hasTakeoverWithoutKnownOwner, reduceThreadSnapshot } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
-import type { MobileSnapshot } from "../api/mobile-types";
+import type { MobileSnapshot, MobileThreadRefreshOutcome } from "../api/mobile-types";
 import { hapticSuccess } from "../native/haptics";
 import { noteRunCompleted } from "../platform/store-review";
 import type { ThreadJumpAnchor } from "./thread-jump";
@@ -36,7 +36,21 @@ vi.mock("../native/haptics", () => ({ getHapticsEnabled: () => true, hapticSucce
 vi.mock("../platform/store-review", () => ({ noteRunCompleted: vi.fn() }));
 
 type LiveEvent = { type: string; seq: number; runId?: string };
+type RefreshOutcome = (outcome: MobileThreadRefreshOutcome) => void;
 const ref = <T>(current: T) => ({ current });
+
+/**
+ * Mirrors what useThreadSync passes the subscription: the runs this chat still owes an
+ * owner read for, and whether one is waiting on screen, so history-open re-reads run.
+ */
+function trackedTakeovers(snapRef: { current: MobileSnapshot | null }, botId?: string) {
+  const ownerReadsOwed = ref(new Set<string>());
+  const takeoverOwnerUnknown = () =>
+    ownerReadsOwed.current.size > 0 &&
+    snapRef.current?.botId === botId &&
+    hasTakeoverWithoutKnownOwner(snapRef.current, ownerReadsOwed.current);
+  return { ownerReadsOwed, takeoverOwnerUnknown };
+}
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -114,6 +128,579 @@ describe("thread foreground subscription", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(refreshMentionBots).not.toHaveBeenCalled();
     act(() => root.unmount());
+  });
+
+  it("refreshes for a takeover request that names no owner even while earlier history is open", async () => {
+    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    type Event = LiveEvent & { payload?: Record<string, unknown> };
+    let deliver: (event: Event) => void = () => {};
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
+      deliver = onEvent as unknown as typeof deliver;
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 10,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    } as MobileSnapshot);
+    const commitSnap = vi.fn((next: MobileSnapshot | null) => {
+      snapRef.current = next;
+    });
+    const { ownerReadsOwed, takeoverOwnerUnknown } = trackedTakeovers(snapRef, "bot-1");
+    // A committed refresh hands back the fetched snapshot with every owner named.
+    const refresh = vi.fn(async (onOutcome?: RefreshOutcome) => {
+      const snap = snapRef.current;
+      if (!snap) return undefined;
+      const named = {
+        ...snap,
+        run: snap.run ? { ...snap.run, userId: "user-2" } : null,
+        activeRuns: snap.activeRuns?.map((run) => ({ ...run, userId: "user-2" })),
+      } as MobileSnapshot;
+      commitSnap(named);
+      ownerReadsOwed.current.clear();
+      onOutcome?.("committed");
+      return named;
+    });
+    const root = createRoot(document.createElement("div"));
+    function Probe() {
+      useThreadLiveSubscription({
+        botId: "bot-1",
+        foreground: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread: ref<string | null>("thread-1"),
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap,
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+        ownerReadsOwed,
+        takeoverOwnerUnknown,
+      });
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      refresh.mockClear();
+      // The request predates the owner field, so only the snapshot knows who may answer.
+      deliver({ type: "computer.takeover.requested", seq: 11, runId: "run-1", payload: {} });
+      await act(async () => {});
+      expect(refresh).toHaveBeenCalledTimes(1);
+      // One naming its owner carries everything; the history view stays quiet.
+      deliver({
+        type: "computer.takeover.requested",
+        seq: 12,
+        runId: "run-1",
+        payload: { userId: "user-2" },
+      });
+      await act(async () => {});
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(snapRef.current?.run?.userId).toBe("user-2");
+      // With the owner settled, a repeated request without one asks no re-read.
+      deliver({ type: "computer.takeover.requested", seq: 13, runId: "run-1", payload: {} });
+      await act(async () => {});
+      expect(refresh).toHaveBeenCalledTimes(1);
+      // A different run still waiting without an owner asks again.
+      deliver({ type: "computer.takeover.requested", seq: 14, runId: "run-2", payload: {} });
+      await act(async () => {});
+      expect(refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("re-reads after a chat message discards the takeover refresh, even with history open", async () => {
+    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    type Event = LiveEvent & {
+      botId?: string;
+      createdAt?: string;
+      payload?: Record<string, unknown>;
+    };
+    let deliver: (event: Event) => void = () => {};
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
+      deliver = onEvent as unknown as typeof deliver;
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 10,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    } as MobileSnapshot);
+    const commitSnap = vi.fn((next: MobileSnapshot | null) => {
+      snapRef.current = next;
+    });
+    const { ownerReadsOwed, takeoverOwnerUnknown } = trackedTakeovers(snapRef, "bot-1");
+    const stale = deferred<MobileSnapshot>();
+    let reads = 0;
+    const refresh = vi.fn(
+      async (onOutcome?: RefreshOutcome): Promise<MobileSnapshot | undefined> => {
+        reads += 1;
+        // The re-read the takeover request asked for is held in flight, then comes
+        // back behind the chat message and is discarded instead of committed.
+        if (reads === 2) {
+          const discarded = await stale.promise;
+          onOutcome?.("stale");
+          return discarded;
+        }
+        const snap = snapRef.current;
+        if (!snap) return undefined;
+        const named = {
+          ...snap,
+          run: snap.run ? { ...snap.run, userId: "user-2" } : null,
+          activeRuns: snap.activeRuns?.map((run) => ({ ...run, userId: "user-2" })),
+        } as MobileSnapshot;
+        commitSnap(named);
+        ownerReadsOwed.current.clear();
+        onOutcome?.("committed");
+        return named;
+      },
+    );
+    const root = createRoot(document.createElement("div"));
+    function Probe() {
+      useThreadLiveSubscription({
+        botId: "bot-1",
+        foreground: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread: ref<string | null>("thread-1"),
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap,
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+        ownerReadsOwed,
+        takeoverOwnerUnknown,
+      });
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      expect(reads).toBe(1);
+      deliver({ type: "computer.takeover.requested", seq: 11, runId: "run-1", payload: {} });
+      await act(async () => {});
+      expect(reads).toBe(2);
+      // A chat message lands while the re-read is in flight and advances the screen
+      // past its cursor, so the response is discarded instead of committed. The
+      // waiting run's owner stays unknown until the read runs again.
+      deliver({
+        type: "thread.message.created",
+        seq: 12,
+        botId: "bot-1",
+        createdAt: "1970-01-01T00:00:00Z",
+        payload: { role: "user" },
+      });
+      expect(reads).toBe(2);
+      expect(snapRef.current?.run?.userId).toBeUndefined();
+      await act(async () =>
+        stale.resolve({ ...(snapRef.current as MobileSnapshot), cursor: 10 } as MobileSnapshot),
+      );
+      // The read the takeover still owed runs again on its own, with no further
+      // event arriving, and settles the owner even though history is still open.
+      expect(reads).toBe(3);
+      expect(snapRef.current?.run?.userId).toBe("user-2");
+      expect(snapRef.current?.activeRuns?.[0]?.userId).toBe("user-2");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("gives a later waiting run a fresh stale-retry budget after an earlier run exhausted its", async () => {
+    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    type Event = LiveEvent & { payload?: Record<string, unknown> };
+    let deliver: (event: Event) => void = () => {};
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
+      deliver = onEvent as unknown as typeof deliver;
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 10,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    } as MobileSnapshot);
+    const commitSnap = vi.fn((next: MobileSnapshot | null) => {
+      snapRef.current = next;
+    });
+    const { ownerReadsOwed, takeoverOwnerUnknown } = trackedTakeovers(snapRef, "bot-1");
+    // Every read lands behind newer events and is discarded as stale, except the
+    // chat's own load and the recheck that finally settles run-2.
+    const outcomes: MobileThreadRefreshOutcome[] = [
+      "committed",
+      "stale",
+      "stale",
+      "stale",
+      "stale",
+      "committed",
+    ];
+    let reads = 0;
+    const refresh = vi.fn(
+      async (onOutcome?: RefreshOutcome): Promise<MobileSnapshot | undefined> => {
+        reads += 1;
+        const snap = snapRef.current;
+        if (outcomes[reads - 1] !== "stale" && snap) {
+          const named = {
+            ...snap,
+            run: snap.run ? { ...snap.run, userId: "user-2" } : null,
+            activeRuns: snap.activeRuns?.map((run) => ({ ...run, userId: "user-2" })),
+          } as MobileSnapshot;
+          commitSnap(named);
+          ownerReadsOwed.current.clear();
+          onOutcome?.("committed");
+          return named;
+        }
+        onOutcome?.("stale");
+        return snap ?? undefined;
+      },
+    );
+    const root = createRoot(document.createElement("div"));
+    function Probe() {
+      useThreadLiveSubscription({
+        botId: "bot-1",
+        foreground: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread: ref<string | null>("thread-1"),
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap,
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+        ownerReadsOwed,
+        takeoverOwnerUnknown,
+      });
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      await act(async () => {});
+      expect(reads).toBe(1);
+      // run-1's read and both of its rechecks land stale, so the chain stops at
+      // its bound while run-1 still waits without a known owner.
+      deliver({ type: "computer.takeover.requested", seq: 11, runId: "run-1", payload: {} });
+      await act(async () => {});
+      expect(reads).toBe(4);
+      expect(snapRef.current?.run?.userId).toBeUndefined();
+      // run-1 lets go and run-2 waits in its place. A stale response to run-2's
+      // own read must queue a recheck again, not inherit run-1's spent budget.
+      deliver({ type: "computer.takeover.released", seq: 12, runId: "run-1" });
+      deliver({ type: "computer.takeover.requested", seq: 13, runId: "run-2", payload: {} });
+      await act(async () => {});
+      expect(reads).toBe(6);
+      expect(snapRef.current?.run?.userId).toBe("user-2");
+      expect(snapRef.current?.activeRuns?.[0]?.userId).toBe("user-2");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("re-reads on foreground resume for a takeover refresh that failed", async () => {
+    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    type Event = LiveEvent & { payload?: Record<string, unknown> };
+    let deliver: (event: Event) => void = () => {};
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
+      deliver = onEvent as unknown as typeof deliver;
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 10,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    } as MobileSnapshot);
+    const commitSnap = vi.fn((next: MobileSnapshot | null) => {
+      snapRef.current = next;
+    });
+    let reads = 0;
+    const { ownerReadsOwed, takeoverOwnerUnknown } = trackedTakeovers(snapRef, "bot-1");
+    const refresh = vi.fn(
+      async (onOutcome?: RefreshOutcome): Promise<MobileSnapshot | undefined> => {
+        reads += 1;
+        // The re-read the takeover request asked for fails transiently.
+        if (reads === 2) throw Object.assign(new Error("Unavailable"), { status: 503 });
+        const snap = snapRef.current;
+        if (!snap) return undefined;
+        const named = {
+          ...snap,
+          run: snap.run ? { ...snap.run, userId: "user-2" } : null,
+          activeRuns: snap.activeRuns?.map((run) => ({ ...run, userId: "user-2" })),
+        } as MobileSnapshot;
+        commitSnap(named);
+        ownerReadsOwed.current.clear();
+        onOutcome?.("committed");
+        return named;
+      },
+    );
+    const root = createRoot(document.createElement("div"));
+    function Probe({ foreground }: { foreground: boolean }) {
+      useThreadLiveSubscription({
+        botId: "bot-1",
+        foreground,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread: ref<string | null>("thread-1"),
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap,
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+        ownerReadsOwed,
+        takeoverOwnerUnknown,
+      });
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Probe, { foreground: true })));
+      expect(reads).toBe(1);
+      deliver({ type: "computer.takeover.requested", seq: 11, runId: "run-1", payload: {} });
+      await act(async () => {});
+      expect(reads).toBe(2);
+      expect(snapRef.current?.run?.userId).toBeUndefined();
+      // Coming back to the chat settles the owner the failed read left unknown.
+      await act(async () => root.render(createElement(Probe, { foreground: false })));
+      await act(async () => root.render(createElement(Probe, { foreground: true })));
+      expect(reads).toBe(3);
+      expect(snapRef.current?.run?.userId).toBe("user-2");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("stops re-reading for a takeover once a fresh snapshot answered it without an owner", async () => {
+    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    type Event = LiveEvent & { payload?: Record<string, unknown> };
+    let deliver: (event: Event) => void = () => {};
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
+      deliver = onEvent as unknown as typeof deliver;
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 10,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    } as MobileSnapshot);
+    const commitSnap = vi.fn((next: MobileSnapshot | null) => {
+      snapRef.current = next;
+    });
+    const { ownerReadsOwed, takeoverOwnerUnknown } = trackedTakeovers(snapRef, "bot-1");
+    let reads = 0;
+    const refresh = vi.fn(
+      async (onOutcome?: RefreshOutcome): Promise<MobileSnapshot | undefined> => {
+        reads += 1;
+        const snap = snapRef.current;
+        if (!snap) return undefined;
+        // An older server answers the fresh snapshot with the waiting run's owner
+        // still left out; the answer stands either way.
+        commitSnap(snap);
+        ownerReadsOwed.current.clear();
+        onOutcome?.("committed");
+        return snap;
+      },
+    );
+    const root = createRoot(document.createElement("div"));
+    function Probe({ foreground }: { foreground: boolean }) {
+      useThreadLiveSubscription({
+        botId: "bot-1",
+        foreground,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread: ref<string | null>("thread-1"),
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap,
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+        ownerReadsOwed,
+        takeoverOwnerUnknown,
+      });
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Probe, { foreground: true })));
+      expect(reads).toBe(1);
+      deliver({ type: "computer.takeover.requested", seq: 11, runId: "run-1", payload: {} });
+      await act(async () => {});
+      // The fresh snapshot the request asked for commits, and it still names no owner.
+      expect(reads).toBe(2);
+      expect(snapRef.current?.run?.userId).toBeUndefined();
+      // Coming back to the chat asks no further read: the server's fresh answer
+      // stands, so neither the resume nor a waiting event keeps polling the
+      // snapshot while earlier history stays open.
+      await act(async () => root.render(createElement(Probe, { foreground: false })));
+      await act(async () => root.render(createElement(Probe, { foreground: true })));
+      deliver({ type: "run.waiting_input", seq: 12, runId: "run-1" });
+      await act(async () => {});
+      expect(reads).toBe(2);
+      // A different run waiting without an owner asks again.
+      deliver({ type: "computer.takeover.requested", seq: 13, runId: "run-2", payload: {} });
+      await act(async () => {});
+      expect(reads).toBe(3);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("does not carry an owed takeover re-read to another chat", async () => {
+    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    type Event = LiveEvent & { payload?: Record<string, unknown> };
+    let deliver: (event: Event) => void = () => {};
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
+      deliver = onEvent as unknown as typeof deliver;
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    const expandedHistoryThread = ref<string | null>("thread-1");
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 10,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    } as MobileSnapshot);
+    const commitSnap = vi.fn((next: MobileSnapshot | null) => {
+      snapRef.current = next;
+    });
+    const held = deferred<MobileSnapshot>();
+    let reads = 0;
+    const { ownerReadsOwed, takeoverOwnerUnknown } = trackedTakeovers(snapRef, "bot-1");
+    const refresh = vi.fn(
+      async (onOutcome?: RefreshOutcome): Promise<MobileSnapshot | undefined> => {
+        reads += 1;
+        // The first chat's re-read is still in flight when the chat switches.
+        if (reads === 2) return held.promise;
+        // Each chat's own load commits its own snapshot.
+        const chat = reads >= 3 ? { botId: "bot-2", threadId: "thread-2", cursor: 20 } : {};
+        const next = {
+          botId: "bot-1",
+          threadId: "thread-1",
+          cursor: 10,
+          ...chat,
+          olderCursor: null,
+          messages: [],
+          run: null,
+          activeRuns: [],
+        } as MobileSnapshot;
+        commitSnap(next);
+        ownerReadsOwed.current.clear();
+        onOutcome?.("committed");
+        return next;
+      },
+    );
+    const root = createRoot(document.createElement("div"));
+    function Probe({ botId }: { botId: string }) {
+      useThreadLiveSubscription({
+        botId,
+        foreground: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread,
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap,
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+        ownerReadsOwed,
+        takeoverOwnerUnknown,
+      });
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Probe, { botId: "bot-1" })));
+      deliver({ type: "computer.takeover.requested", seq: 11, runId: "run-1", payload: {} });
+      await act(async () => {});
+      expect(reads).toBe(2);
+      // A second request keeps the read owed while the first is still in flight.
+      deliver({ type: "computer.takeover.requested", seq: 12, runId: "run-1", payload: {} });
+      await act(async () => root.render(createElement(Probe, { botId: "bot-2" })));
+      // The other chat's own load ran; the held read for the old chat never did.
+      expect(reads).toBe(3);
+      await act(async () => held.resolve({ ...(snapRef.current as MobileSnapshot) }));
+      // A waiting run in the new chat asks no takeover re-read for the old one.
+      deliver({ type: "run.waiting_input", seq: 21, runId: "run-b" });
+      await act(async () => {});
+      expect(reads).toBe(3);
+      expect(snapRef.current?.run?.status).toBe("waiting_input");
+    } finally {
+      act(() => root.unmount());
+    }
   });
 
   it("keeps group member status right in older history, where no refresh corrects it", async () => {

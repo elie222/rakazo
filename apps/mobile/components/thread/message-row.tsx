@@ -101,6 +101,8 @@ type MessageRowProps = {
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
+  /** The pending takeover's run waits on the viewer; another member's card loses Skip and I'm done. */
+  canAnswerComputer: boolean;
   highlighted: boolean;
   separator: boolean;
   headerAdjacent: boolean;
@@ -145,6 +147,7 @@ export const MessageRow = memo(function MessageRow({
   canAnswer,
   separateAnswers,
   canDismiss,
+  canAnswerComputer,
   highlighted,
   separator,
   headerAdjacent,
@@ -507,6 +510,7 @@ export const MessageRow = memo(function MessageRow({
                 canAnswer={canAnswer}
                 separateAnswers={separateAnswers}
                 canDismiss={canDismiss}
+                canAnswerComputer={canAnswerComputer}
                 onAnswer={actions.answer}
                 onOpenBot={actions.openBot}
                 onOpenComputer={actions.openComputer}

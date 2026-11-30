@@ -114,6 +114,13 @@ export function shouldApplyMobileThreadRefresh(input: {
   );
 }
 /**
+ * How a finished refresh ended. The screen's own state decides which word applies:
+ * only a committed read answers what the snapshot says, a stale one was dropped by
+ * newer events, a superseded one by a newer read, and a skipped one left this chat.
+ */
+export type MobileThreadRefreshOutcome = "committed" | "stale" | "superseded" | "skipped";
+
+/**
  * What a refresh may hand the live subscription. The server replays events
  * after this snapshot's cursor, so an uncommitted fetch must not supply it.
  */
@@ -128,14 +135,26 @@ export function mobileThreadRefreshResult(input: {
   targetGroupId: string | undefined;
   activeBotId: string | undefined;
   activeGroupId: string | undefined;
-}): { commit: boolean; snapshot: MobileSnapshot | null } {
+}): {
+  commit: boolean;
+  outcome: MobileThreadRefreshOutcome;
+  snapshot: MobileSnapshot | null;
+} {
   // Live events may advance the screen while this snapshot is in flight.
-  const commit =
-    input.requestGeneration === input.currentGeneration &&
-    shouldApplyMobileThreadRefresh(input) &&
-    (input.onScreen?.threadId !== input.fetched.threadId ||
-      (input.fetched.cursor ?? -1) >= (input.onScreen.cursor ?? -1));
-  return { commit, snapshot: commit ? input.fetched : input.onScreen };
+  const newestRequest = input.requestGeneration === input.currentGeneration;
+  const appliesToChat = shouldApplyMobileThreadRefresh(input);
+  const atOrPastScreen =
+    input.onScreen?.threadId !== input.fetched.threadId ||
+    (input.fetched.cursor ?? -1) >= (input.onScreen.cursor ?? -1);
+  const commit = newestRequest && appliesToChat && atOrPastScreen;
+  const outcome: MobileThreadRefreshOutcome = commit
+    ? "committed"
+    : !newestRequest
+      ? "superseded"
+      : !appliesToChat
+        ? "skipped"
+        : "stale";
+  return { commit, outcome, snapshot: commit ? input.fetched : input.onScreen };
 }
 export type MobileMessagePage = ThreadHistory<MobileMessage>;
 export function prependMobileMessagePage(

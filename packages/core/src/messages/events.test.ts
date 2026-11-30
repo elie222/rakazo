@@ -12,6 +12,7 @@ import {
   humanizeToolName,
   isRunTerminalEvent,
   liveActivityLine,
+  needsThreadSnapshotAfterEvent,
   normalizeResponseStreamingPreference,
   noteLastToolStep,
   projectMessages,
@@ -1160,6 +1161,46 @@ describe("sanitizeUtf16ForJson", () => {
         "meta\uFFFD#2": "also",
       },
     });
+  });
+});
+
+describe("needsThreadSnapshotAfterEvent", () => {
+  it.each([
+    ["run.completed", {}],
+    ["run.failed", {}],
+    ["run.cancelled", {}],
+    ["run.waiting_input", { userId: "owner" }],
+    ["thread.meta", { retryQueued: true }],
+  ] as const)("re-reads after %s", (type, payload) => {
+    expect(needsThreadSnapshotAfterEvent({ type, payload })).toBe(true);
+  });
+
+  it.each([
+    ["a legacy request without an owner", { reason: "Sign in", takeoverRequested: true }],
+    ["a request with an empty owner", { userId: "" }],
+    ["a request with a non-string owner", { userId: 7 }],
+  ] as const)("re-reads after a takeover request %s", (_, payload) => {
+    expect(needsThreadSnapshotAfterEvent({ type: "computer.takeover.requested", payload })).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["run.started", {}],
+    ["thread.meta", { retryQueued: false }],
+    ["thread.progress", {}],
+    ["computer.takeover.granted", { leaseId: "lease-1" }],
+  ] as const)("does not re-read after %s", (type, payload) => {
+    expect(needsThreadSnapshotAfterEvent({ type, payload })).toBe(false);
+  });
+
+  it("does not re-read after a takeover request that names its owner", () => {
+    expect(
+      needsThreadSnapshotAfterEvent({
+        type: "computer.takeover.requested",
+        payload: { userId: "owner" },
+      }),
+    ).toBe(false);
   });
 });
 

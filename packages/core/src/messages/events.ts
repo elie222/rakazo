@@ -284,6 +284,21 @@ export function withLiveStreamingProgress<
 
 const RUN_FAILURE_ERROR_MAX = 300;
 
+/**
+ * A takeover request that names no owner (older release, or replayed from before the
+ * field existed) leaves its waiting run's owner unknown, so live readers re-read the
+ * snapshot to learn who may answer.
+ */
+export function takeoverRequestNamesNoOwner(event: {
+  type: string;
+  payload?: Record<string, unknown>;
+}): boolean {
+  return (
+    event.type === "computer.takeover.requested" &&
+    !(typeof event.payload?.userId === "string" && event.payload.userId.length > 0)
+  );
+}
+
 /** Active readers re-read the snapshot after lifecycle signals that can change the chat. */
 export function needsThreadSnapshotAfterEvent(event: {
   type: string;
@@ -292,6 +307,9 @@ export function needsThreadSnapshotAfterEvent(event: {
   return (
     isRunTerminalEvent(event) ||
     event.type === "run.waiting_input" ||
+    // A takeover request that names its owner carries everything an open thread needs;
+    // a legacy one asks readers to re-read, so its waiting run's owner never stays unknown.
+    takeoverRequestNamesNoOwner(event) ||
     (event.type === "thread.meta" && event.payload?.retryQueued === true)
   );
 }

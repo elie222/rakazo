@@ -125,6 +125,7 @@ describe("discarded mobile thread refresh cursor", () => {
       const result = mobileThreadRefreshResult({ ...gate, ...discard });
       const shown = shownAfter(result.snapshot?.cursor ?? -1);
       expect(result.commit).toBe(false);
+      expect(result.outcome).toBe(discard.currentGeneration === 2 ? "superseded" : "skipped");
       expect(shown.messages.map((message) => message.id)).toEqual([
         "shown",
         "missed",
@@ -145,6 +146,7 @@ describe("discarded mobile thread refresh cursor", () => {
     })!;
     const result = mobileThreadRefreshResult({ ...gate, onScreen: live });
     expect(result.commit).toBe(false);
+    expect(result.outcome).toBe("stale");
     expect(result.snapshot).toBe(live);
     expect(result.snapshot?.messages.at(-1)?.id).toBe("new-live-message");
     expect(result.snapshot?.cursor).toBe(6);
@@ -154,6 +156,7 @@ describe("discarded mobile thread refresh cursor", () => {
   it("starts the subscription at a snapshot the refresh committed", () => {
     const result = mobileThreadRefreshResult(gate);
     expect(result.commit).toBe(true);
+    expect(result.outcome).toBe("committed");
     expect(result.snapshot?.cursor).toBe(fetched.cursor);
   });
 });

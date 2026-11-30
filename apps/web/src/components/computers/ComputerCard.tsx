@@ -41,18 +41,22 @@ function Header({ children }: { children?: ReactNode }) {
 
 /**
  * A bot's request to use its computer. While it waits it shows the screen and the answers;
- * once settled it folds to one line that opens to show what was asked.
+ * once settled it folds to one line that opens to show what was asked. Only the person the
+ * waiting run belongs to may Skip or call it done, like the API enforces, so another
+ * member's live card shows without those two buttons.
  */
 export function ComputerCard({
   block,
   botId,
   runId,
+  canAnswer,
   onOpen,
   onRelease,
 }: {
   block: ComputerBlock;
   botId: string | undefined;
   runId?: string;
+  canAnswer: boolean;
   onOpen: (botId: string | undefined, takeControl?: boolean) => void;
   onRelease: (
     botId: string,
@@ -66,6 +70,7 @@ export function ComputerCard({
         block={block}
         botId={botId}
         runId={runId}
+        canAnswer={canAnswer}
         onOpen={onOpen}
         onRelease={onRelease}
       />
@@ -78,12 +83,14 @@ function PendingComputerCard({
   block,
   botId,
   runId,
+  canAnswer,
   onOpen,
   onRelease,
 }: {
   block: ComputerBlock;
   botId: string | undefined;
   runId?: string;
+  canAnswer: boolean;
   onOpen: (botId: string | undefined, takeControl?: boolean) => void;
   onRelease: (
     botId: string,
@@ -148,7 +155,7 @@ function PendingComputerCard({
         </p>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        {runId ? (
+        {runId && canAnswer ? (
           <>
             <Button
               type="button"

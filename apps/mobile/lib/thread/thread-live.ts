@@ -10,13 +10,14 @@ import {
   reduceThreadSnapshot,
   rememberTerminalRun,
   retryDelayMs,
+  takeoverRequestNamesNoOwner,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useEffect, useRef } from "react";
 import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
-import type { MobileSnapshot } from "../api/mobile-types";
+import type { MobileSnapshot, MobileThreadRefreshOutcome } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
 import { getHapticsEnabled, hapticSuccess } from "../native/haptics";
@@ -35,7 +36,9 @@ const FEEDBACK_HEAD_BUDGET_MS = 250;
 /**
  * Streams the chat's live events while the app is in the foreground. Returning to the same chat
  * resumes from the last applied event, so pinned and expanded windows catch up without a gap;
- * another chat or session starts fresh. Returns whether the stream is connected right now.
+ * another chat or session starts fresh. Returns whether the stream is connected right now, and
+ * the outcome handler to hand every snapshot refresh, which queues one follow-up read when a
+ * waiting takeover's owner was dropped by a stale response.
  */
 export function useThreadLiveSubscription({
   botId,
@@ -60,6 +63,8 @@ export function useThreadLiveSubscription({
   setError,
   refreshMentionBots,
   markReadIfVisible,
+  ownerReadsOwed,
+  takeoverOwnerUnknown,
 }: {
   botId?: string;
   groupId?: string;
@@ -80,17 +85,27 @@ export function useThreadLiveSubscription({
   terminalRunIds: RefObject<Set<string>>;
   readVisibleTarget: RefObject<string | null>;
   showSavedThread: (signal: AbortSignal) => void;
-  refresh: () => Promise<MobileSnapshot | undefined>;
+  refresh: (
+    onOutcome?: (outcome: MobileThreadRefreshOutcome) => void,
+  ) => Promise<MobileSnapshot | undefined>;
   commitSnap: (next: MobileSnapshot | null) => void;
   setError: (error: string | null) => void;
   refreshMentionBots: () => Promise<unknown>;
   markReadIfVisible: () => void;
-}): RefObject<boolean> {
+  /** Takeover runs of this chat still owed the snapshot read that names their owner. */
+  ownerReadsOwed?: RefObject<Set<string>>;
+  /** Whether such a run is on screen, so re-reads may run with earlier history open. */
+  takeoverOwnerUnknown?: () => boolean;
+}): {
+  liveSubscribed: RefObject<boolean>;
+  onRefreshOutcome: (outcome: MobileThreadRefreshOutcome) => void;
+} {
   const liveSubscribed = useRef(false);
   const liveCursor = useRef<number | null>(null);
   const liveProjectionFloor = useRef(-1);
   const liveSubscriptionGeneration = useRef(0);
   const completedRuns = useRef(new Set<string>());
+  const refreshOutcomeRef = useRef<(outcome: MobileThreadRefreshOutcome) => void>(() => {});
   const feedbackBoundary = useRef<FeedbackBoundary | null>(null);
   const visible = useRef(false);
   visible.current = foreground && focused;
@@ -167,21 +182,46 @@ export function useThreadLiveSubscription({
     const abort = new AbortController();
     const subscriptionGeneration = ++liveSubscriptionGeneration.current;
     const sessionGeneration = currentSessionGeneration();
-    // Guards are checked when the queued read starts, not when it was requested.
+    // Guards are checked when the queued read starts, not when it was requested. A
+    // re-read a takeover without a known owner asked for still runs with earlier
+    // history open: the refresh merges loaded history back in, and skipping it would
+    // leave the waiting run's owner unknown, so its card loses Skip and I'm done.
+    // The re-read stays owed until a refresh or event settles the owner, so a failed
+    // or discarded one runs again on the next trigger.
     const snapshotRefresh = createRefreshCoalescer(async () => {
       if (
         sessionGeneration === currentSessionGeneration() &&
         !jumpScrollTarget.current &&
-        !expandedHistoryThread.current
+        (!expandedHistoryThread.current || takeoverOwnerUnknown?.())
       ) {
-        await refresh();
+        await refresh(handleRefreshOutcome);
       }
     });
+    // Newer events landing while a read is in flight discard its response as stale,
+    // and with it the owner a waiting takeover still owes. Queue one follow-up right
+    // away so the owner does not wait for the next event, and bound the chain at two
+    // rechecks for a chat that keeps outrunning the server's answers. Each newly owed
+    // run starts the bound again.
+    let staleRechecks = 0;
+    const handleRefreshOutcome = (outcome: MobileThreadRefreshOutcome) => {
+      if (outcome !== "stale") {
+        staleRechecks = 0;
+        return;
+      }
+      if (!takeoverOwnerUnknown?.() || staleRechecks >= 2) return;
+      staleRechecks += 1;
+      void bestEffort("refresh thread snapshot", snapshotRefresh.invalidate());
+    };
+    refreshOutcomeRef.current = handleRefreshOutcome;
     liveSubscribed.current = false;
     showSavedThread(abort.signal);
     void (async () => {
       // Pending search jumps load the around-page separately; avoid replacing it with latest.
       const resuming = liveCursor.current !== null;
+      // Returning to the chat settles an owner a failed or discarded read left unknown.
+      if (resuming && takeoverOwnerUnknown?.()) {
+        void bestEffort("refresh thread snapshot", snapshotRefresh.invalidate());
+      }
       const next = resuming
         ? null
         : messageId
@@ -191,7 +231,7 @@ export function useThreadLiveSubscription({
                 return null;
               },
             )
-          : await refresh().catch((err: unknown) => {
+          : await refresh(handleRefreshOutcome).catch((err: unknown) => {
               setError(errorText(err));
               return null;
             });
@@ -229,6 +269,29 @@ export function useThreadLiveSubscription({
               retryMs = 250;
               liveCursor.current = cursor;
               rememberTerminalRun(terminalRunIds.current, event);
+              // Track the takeover runs this chat still owes an owner read for: a
+              // request that names no owner owes one, and one naming the owner, a
+              // release, or the run ending settles it.
+              if (ownerReadsOwed) {
+                const owed = ownerReadsOwed.current;
+                if (event.type === "computer.takeover.requested") {
+                  if (event.runId) {
+                    if (takeoverRequestNamesNoOwner(event)) {
+                      owed.add(event.runId);
+                      // A run newly owed its read starts the stale bound again, so
+                      // one an earlier waiting run exhausted cannot strand it.
+                      staleRechecks = 0;
+                    } else {
+                      owed.delete(event.runId);
+                    }
+                  }
+                } else if (
+                  event.runId &&
+                  (event.type === "computer.takeover.released" || isRunTerminalEvent(event))
+                ) {
+                  owed.delete(event.runId);
+                }
+              }
               if (
                 event.type === "run.completed" &&
                 event.runId &&
@@ -275,7 +338,6 @@ export function useThreadLiveSubscription({
                 void refreshMentionBots();
               }
               if (shouldProject && needsThreadSnapshotAfterEvent(event)) {
-                // Reconcile run ownership for ask cards first seen through live events.
                 void bestEffort("refresh thread snapshot", snapshotRefresh.invalidate());
               }
             },
@@ -298,8 +360,11 @@ export function useThreadLiveSubscription({
           if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) break;
         }
         let refreshFailure: unknown;
-        if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
-          refreshFailure = await refresh().then(
+        if (
+          !jumpScrollTarget.current &&
+          (!expandedHistoryThread.current || takeoverOwnerUnknown?.())
+        ) {
+          refreshFailure = await refresh(handleRefreshOutcome).then(
             () => undefined,
             (error: unknown) => error,
           );
@@ -316,6 +381,9 @@ export function useThreadLiveSubscription({
     })();
     return () => {
       snapshotRefresh.dispose();
+      if (refreshOutcomeRef.current === handleRefreshOutcome) {
+        refreshOutcomeRef.current = () => {};
+      }
       abort.abort();
     };
   }, [
@@ -329,5 +397,10 @@ export function useThreadLiveSubscription({
     userId,
   ]);
 
-  return liveSubscribed;
+  return {
+    liveSubscribed,
+    // Stable across renders and effect runs: it hands the outcome to whichever
+    // subscription generation owns the re-read right now.
+    onRefreshOutcome: (outcome: MobileThreadRefreshOutcome) => refreshOutcomeRef.current(outcome),
+  };
 }

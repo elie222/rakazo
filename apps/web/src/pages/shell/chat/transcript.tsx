@@ -91,6 +91,7 @@ export const Transcript = memo(function Transcript({
   loadingOlder,
   answerableAskIds,
   dismissableAskIds,
+  answerableComputerIds,
   running,
   workingBots,
   workingRoutine,
@@ -137,6 +138,8 @@ export const Transcript = memo(function Transcript({
   loadingOlder: boolean;
   answerableAskIds: Set<string>;
   dismissableAskIds: Set<string>;
+  /** Pending takeover messages whose run waits on the viewer. */
+  answerableComputerIds: Set<string>;
   running: boolean;
   workingBots: GroupAvatarMember[];
   workingRoutine?: string;
@@ -782,6 +785,7 @@ export const Transcript = memo(function Transcript({
                         isPageSuperseded={pageView.isSuperseded}
                         canAnswer={answerableAskIds.has(message.id)}
                         canDismiss={dismissableAskIds.has(message.id)}
+                        canAnswerComputer={answerableComputerIds.has(message.id)}
                         onOpenBot={onOpenBot}
                         onOpenPeerMessages={onOpenPeerMessages}
                         peerExchange={exchanges.lines.get(message.id)}

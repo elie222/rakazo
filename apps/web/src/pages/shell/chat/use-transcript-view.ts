@@ -2,6 +2,7 @@ import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   answerableAskMessageIds,
+  answerableComputerMessageIds,
   dismissableAskMessageIds,
   foldPeerReplies,
   isActive,
@@ -48,6 +49,12 @@ export function useTranscriptView({
   );
   const dismissableAskIds = useMemo(
     () => dismissableAskMessageIds(activeSnapshot, meId),
+    [activeSnapshot, meId],
+  );
+  // Pending takeover cards this viewer may answer; another member's stays live without
+  // its Skip and I'm done, like AskCard's live cards for other members.
+  const answerableComputerIds = useMemo(
+    () => answerableComputerMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
   const workingRuns = currentRuns.filter((run) => isRunWorking(run.status));
@@ -102,6 +109,7 @@ export function useTranscriptView({
       olderCursor: activeSnapshot?.olderCursor ?? null,
       answerableAskIds,
       dismissableAskIds,
+      answerableComputerIds,
       running: workingRuns.length > 0,
       workingBots,
       workingRoutine: workingRoutineName(workingRuns),

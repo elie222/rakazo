@@ -247,6 +247,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   canAnswer,
   separateAnswers,
   canDismiss,
+  canAnswerComputer,
   onAnswer,
   onOpenComputer,
   onChoiceDismissed,
@@ -273,6 +274,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   canAnswer: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
+  /** The pending takeover's run waits on the viewer; another member's card loses Skip and I'm done. */
+  canAnswerComputer: boolean;
   onAnswer: (
     message: MobileMessage,
     answer: string,
@@ -815,6 +818,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           block={block}
           botId={computerBotId}
           runId={message.runId}
+          canAnswer={canAnswerComputer}
           onOpen={
             computerBotId ? () => onOpenComputer(computerBotId, speaker ?? t`Bot`) : undefined
           }
