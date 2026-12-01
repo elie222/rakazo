@@ -119,6 +119,8 @@ async function writeDecision(
   if (action !== USER_COMPUTER_OBSERVE_TOOL) {
     // Old cards and their socket holder must finish on the route that admitted them.
     await tx.$executeRaw`SELECT lock_desktop_action_route(${userId}, ${action})`;
+    // compat-shim(after v0.16.0) The preview API calls desktop_write_in_flight(text,text).
+    // Drop that wrapper in a new deferred migration when due.
     const [active] = await tx.$queryRaw<{ active: number }[]>`
       SELECT 1 AS active WHERE desktop_write_blocks_enrollment(${userId}, ${deviceId}, ${allowed})
     `;

@@ -1,5 +1,10 @@
 import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
-import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
+import type {
+  AskReceipt,
+  MessageBlock,
+  RoutineUpdateApproval,
+  UserDeviceSummary,
+} from "@rakazo/contracts";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
@@ -63,13 +68,55 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
   };
 }
 
-/** Include optional action arguments and the exact computer in one-time Desktop approval cards. */
-export function desktopWriteApprovalDetail(args: Record<string, unknown>, secrets: string[]) {
+const desktopPlatformNames = new Map([
+  ["darwin", "macOS"],
+  ["win32", "Windows"],
+  ["linux", "Linux"],
+]);
+
+/** Use the owner's paired list order to distinguish computers with the same visible name and OS. */
+export function desktopApprovalComputer(
+  computers: UserDeviceSummary[],
+  computerId: unknown,
+  secrets: string[],
+): string | undefined {
+  const named = computers.map(({ deviceId, name, platform }) => ({
+    deviceId,
+    name: redactSecrets(
+      redactSecrets(name, secrets)
+        .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
+        .trim(),
+      secrets,
+    ),
+    platform: desktopPlatformNames.get(platform ?? "") ?? "Computer",
+  }));
+  const selected = named.find((computer) => computer.deviceId === computerId);
+  if (!selected?.name || selected.name === selected.deviceId) return;
+  const label = JSON.stringify(selected.name);
+  const key = selected.name.normalize("NFKC").toLowerCase();
+  const sameName = named.filter(
+    (computer) => computer.name.normalize("NFKC").toLowerCase() === key,
+  );
+  if (sameName.length === 1) return label;
+  const samePlatform = sameName.filter((computer) => computer.platform === selected.platform);
+  const position =
+    samePlatform.length > 1
+      ? `, ${samePlatform.indexOf(selected) + 1} of ${samePlatform.length}`
+      : "";
+  return `${label} (${selected.platform}${position})`;
+}
+
+/** The exact inputs, with an optional resolved target for the displayed card. */
+export function desktopWriteApprovalDetail(
+  args: Record<string, unknown>,
+  secrets: string[],
+  computer?: string,
+) {
   const display = (value: unknown) =>
     JSON.stringify(value, (_key, field: unknown) =>
       typeof field === "string" ? redactSecrets(field, secrets) : field,
     );
-  const lines = [`Computer ${display(args.computerId)}`];
+  const lines = computer ? [`Computer ${computer}`] : [];
   if (Array.isArray(args.actions)) lines.push(...args.actions.map(display));
   if (typeof args.command === "string") {
     lines.push(`Directory ${display(args.cwd ?? "~")}`, `Command ${display(args.command)}`);

@@ -4708,17 +4708,20 @@ describe("user_computer_shell", () => {
 
   it("asks once for the exact command and computer even in a space that normally skips approvals", async () => {
     const { gateway, requests } = devices();
+    const list = vi.fn(async () => [{ ...device, name: "Renamed laptop", connected: false }]);
     const f = fixture({
       ...ownRun,
       skipApprovals: true,
       userDevices: {
         ...gateway,
+        list,
         desktopGrantRevision: async () => "2c46322e-af31-430e-baaa-2c289226e04d",
       },
     });
     f.setCalls([call("echo fixture")]);
     await f.run();
     expect(requests).toEqual([]);
+    expect(list).toHaveBeenCalledWith("user-1");
     expect(f.effects[0]?.request).toMatchObject({
       computerId: device.deviceId,
       command: "echo fixture",
@@ -4727,7 +4730,7 @@ describe("user_computer_shell", () => {
       expect.objectContaining({
         blocks: [
           expect.objectContaining({
-            detail: expect.stringContaining('Command "echo fixture"'),
+            detail: 'Computer "Renamed laptop"\nDirectory "~"\nCommand "echo fixture"',
             actions: [
               { id: "allow", label: "Allow once" },
               { id: "deny", label: "Deny" },
@@ -4737,6 +4740,34 @@ describe("user_computer_shell", () => {
       }),
     );
   });
+
+  it.each([
+    { rows: [], command: "pwd", error: "Could not identify the selected computer" },
+    {
+      rows: [{ ...device, connected: true, name: "A long computer name" }],
+      command: "x".repeat(3_970),
+      error: "too long to display",
+    },
+  ])(
+    "refuses an approval without a complete identifiable target and command",
+    async ({ rows, command, error }) => {
+      const { gateway, requests } = devices();
+      const f = fixture({
+        ...ownRun,
+        skipApprovals: true,
+        userDevices: {
+          ...gateway,
+          list: async () => rows,
+          desktopGrantRevision: async () => "2c46322e-af31-430e-baaa-2c289226e04d",
+        },
+      });
+      f.setCalls([call(command)]);
+      await f.run();
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+      expect(requests).toEqual([]);
+      expect(f.results.at(-1)).toMatchObject({ error: expect.stringContaining(error) });
+    },
+  );
 
   it("is offered with its prompt line when the bot owner's own message starts the run", async () => {
     const { gateway } = devices();

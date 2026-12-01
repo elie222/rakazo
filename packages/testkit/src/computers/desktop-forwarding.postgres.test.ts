@@ -22,6 +22,7 @@ import {
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
 import type { AppHandles } from "@rakazo/api/app";
 import { createApp } from "@rakazo/api/app";
+import { MessageBlock } from "@rakazo/contracts";
 import type { UserDevicePairResponse } from "@rakazo/contracts/user-devices";
 import {
   DESKTOP_INVOCATIONS_HEADER,
@@ -502,7 +503,25 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         },
         { timeout: 20_000 },
       );
-      await vi.waitFor(async () => expect(await card()).toBeTruthy(), { timeout: 10_000 });
+      await vi.waitFor(
+        async () => {
+          const approval = await card();
+          expect(approval).toBeTruthy();
+          if (grantStatus === "active" && action !== "observe") {
+            const [ask] = MessageBlock.array().parse(approval!.blocks);
+            if (ask?.kind !== "ask") throw new Error("Expected a Desktop approval card");
+            const visible = [ask.text, ask.detail].join("\n");
+            expect(visible).toContain("Desktop");
+            expect(visible).not.toContain(deviceId);
+            expect(ask.detail).toContain(
+              action === "act"
+                ? JSON.stringify(actions[0])
+                : JSON.stringify(shellFixtureArgs.command),
+            );
+          }
+        },
+        { timeout: 10_000 },
+      );
       expect(calls).toEqual([]);
       if (grantStatus === "pending enrollment") {
         expect((await enableGrant()).status).toBe(409);

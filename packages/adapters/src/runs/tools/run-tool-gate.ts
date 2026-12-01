@@ -33,7 +33,6 @@ import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
   buildApprovalAskBlock,
-  desktopWriteApprovalDetail,
   MAX_FETCH_URL_LENGTH,
 } from "../../approvals/approval-ask.js";
 import {
@@ -104,6 +103,7 @@ import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
   DesktopActionRefusal,
+  desktopWriteCard,
   enrolledDesktopAction,
   USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
@@ -711,9 +711,6 @@ export async function gateToolCall(
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
     onceOnly: requiresDesktopAnswer || asksEveryTime || explicitApproval,
-    desktopWriteDetail: requiresDesktopAnswer
-      ? desktopWriteApprovalDetail(args, ctx.secrets)
-      : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -931,12 +928,15 @@ async function settleToolUncertainty(
   return settleUncertainEffect(ctx.deps.prisma, effectId, toolName, call.args);
 }
 
-/** Ask the owner through an approval card. Parallel calls share the first call's pause. */
-function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
+/** Only one parallel call may checkpoint its request and show an approval card. */
+async function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
   const { approval } = ctx.state;
-  // Parallel calls can need approval at once. Only the first saves the turn and shows
-  // its card; the others wait for that pause. Otherwise a later call's save could make
-  // the turn resume a call other than the one the user approved.
+  if (call.applied?.effect.desktopActionGrantRevision && !approval.request) {
+    const target = await desktopWriteCard(ctx, call.args);
+    if ("error" in target) return call.finish(refusal("user_computer_unsupported", target.error));
+    card = { ...card, desktopWriteDetail: target.detail };
+  }
+  // Recheck after the target lookup: a different call may already have checkpointed its card.
   if (approval.request) return approval.request.then(() => pauseForApproval(ctx));
   approval.request = showApprovalCard(ctx, call, card);
   return approval.request;
@@ -982,12 +982,8 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
       ),
     ],
   });
-  // pauseRunForInput returning false after a successful renew means the run row no
-  // longer matches this worker. Exiting via pauseForApproval() would leave the run
-  // stuck in "running" with no ask card — fail instead so the user can retry.
-  if (!paused) {
-    throw new Error("Could not pause this run for approval; try sending again.");
-  }
+  // The lease changed after renewal. A local pause here would strand the run without its card.
+  if (!paused) throw new Error("Could not pause this run for approval; try sending again.");
   await enqueueSteeringContinuation(deps, paused.continuationRunId);
   await reportBotMessageWait(deps, run, bot, `approve ${name}`, ctx.attempt.id);
   await notifyRun(deps, run, {

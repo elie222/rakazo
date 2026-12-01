@@ -5,6 +5,7 @@ import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import {
+  desktopApprovalComputer,
   desktopWriteApprovalDetail,
   MAX_APPROVAL_DETAIL_LENGTH,
 } from "../../approvals/approval-ask.js";
@@ -421,6 +422,32 @@ function directDesktopChat(ctx: RunContext) {
   );
 }
 
+const DESKTOP_APPROVAL_TOO_LONG =
+  "This action is too long to display for approval. Split it into shorter steps.";
+
+/** Resolve the saved target again when presenting a card, including after a rename or disconnect. */
+export async function desktopWriteCard(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+): Promise<{ detail: string } | { error: string }> {
+  const owner = ctx.source.userComputerOwner;
+  const gateway = ctx.deps.userDevices;
+  const computers =
+    owner && gateway
+      ? await bestEffort("list the owner's paired computers for approval", gateway.list(owner))
+      : undefined;
+  const computer = computers && desktopApprovalComputer(computers, args.computerId, ctx.secrets);
+  if (!computer)
+    return {
+      error:
+        "Could not identify the selected computer for approval. Check your paired computers and try again.",
+    };
+  const detail = desktopWriteApprovalDetail(args, ctx.secrets, computer);
+  return detail.length <= MAX_APPROVAL_DETAIL_LENGTH
+    ? { detail }
+    : { error: DESKTOP_APPROVAL_TOO_LONG };
+}
+
 /** Freeze the paired computer and the normalized inputs before displaying this effect's card. */
 export async function enrolledDesktopAction(
   ctx: RunContext,
@@ -486,9 +513,7 @@ export async function enrolledDesktopAction(
     action !== USER_COMPUTER_OBSERVE_TOOL &&
     desktopWriteApprovalDetail(input.data, ctx.secrets).length > MAX_APPROVAL_DETAIL_LENGTH
   )
-    throw new DesktopActionRefusal(
-      "This action is too long to display for approval. Split it into shorter steps.",
-    );
+    throw new DesktopActionRefusal(DESKTOP_APPROVAL_TOO_LONG);
   return { request: input.data, revision };
 }
 

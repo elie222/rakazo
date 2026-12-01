@@ -3,6 +3,7 @@ import {
   approvalActionName,
   approvalDetailLength,
   buildApprovalAskBlock,
+  desktopApprovalComputer,
   desktopWriteApprovalDetail,
   readableToolName,
   truncate,
@@ -17,6 +18,35 @@ describe("truncate", () => {
 });
 
 describe("desktop write approval details", () => {
+  const computers = [
+    { deviceId: "first", name: "Laptop", platform: "darwin", connected: true },
+    { deviceId: "second", name: "Laptop", platform: "win32", connected: false },
+    { deviceId: "third", name: "Laptop", platform: "win32", connected: true },
+    { deviceId: "fourth", name: "Laptop (Windows, 2 of 2)", platform: "linux", connected: true },
+  ];
+  it("distinguishes visible names by platform and their order in the owner's list", () => {
+    expect(desktopApprovalComputer(computers, "first", [])).toBe('"Laptop" (macOS)');
+    expect(desktopApprovalComputer(computers, "second", [])).toBe('"Laptop" (Windows, 1 of 2)');
+    expect(desktopApprovalComputer(computers, "third", [])).toBe('"Laptop" (Windows, 2 of 2)');
+    expect(desktopApprovalComputer(computers, "fourth", [])).toBe('"Laptop (Windows, 2 of 2)"');
+    expect(desktopApprovalComputer(computers, "not-paired", [])).toBeUndefined();
+  });
+
+  it("quotes the paired name, removes control characters and redacts secrets without hiding input", () => {
+    const named = [{ ...computers[0]!, name: 'Home\n\u202e"secret"' }];
+    const label = desktopApprovalComputer(named, "first", ["secret"]);
+    const detail = desktopWriteApprovalDetail(
+      { computerId: "first", command: "pwd", computerName: "Forged" },
+      [],
+      label,
+    );
+    expect(detail.split("\n")).toEqual([
+      'Computer "Home \\"[redacted]\\""',
+      'Directory "~"',
+      'Command "pwd"',
+    ]);
+  });
+
   it("redacts protected input before quoting it for the approval card", () => {
     const value = 'fixture"line\\next\nline';
     const command = desktopWriteApprovalDetail({ computerId: "desktop", command: value }, [value]);
