@@ -72,6 +72,22 @@ describe("inferScript save_page", () => {
       );
     }
   });
+
+  it("runs chained saves in order before the final reply", () => {
+    expect(
+      inferScript(
+        'call save_page with {"pageId":"page-1","source":"first"}\nthen save_page with {"pageId":"page-1","source":"second"}\nthen say Updated.',
+      ),
+    ).toEqual([
+      {
+        toolCalls: [
+          { name: "save_page", args: { pageId: "page-1", source: "first" } },
+          { name: "save_page", args: { pageId: "page-1", source: "second" } },
+        ],
+      },
+      { assistant: "Updated.", complete: true },
+    ]);
+  });
 });
 
 describe("inferScript message_bot", () => {

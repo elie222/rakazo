@@ -202,15 +202,15 @@ export function inferScript(
   const page = /^(?:@\S+\s+)?call save_page with (.+?)(?:\nthen say ([\s\S]+))?$/s.exec(
     words.trim(),
   );
-  const pageArgs = page ? jsonObject(page[1]!) : undefined;
-  if (page && pageArgs) {
-    return [
-      {
-        assistant: page[2],
-        toolCalls: [{ name: "save_page", args: pageArgs }],
-        complete: true,
-      },
-    ];
+  if (page) {
+    const saves = page[1]!.split("\nthen save_page with ").map(jsonObject);
+    if (saves.every((args) => args !== undefined)) {
+      const toolCalls = saves.map((args) => ({ name: "save_page", args }));
+      if (toolCalls.length > 1) {
+        return [{ toolCalls }, { assistant: page[2], complete: true }];
+      }
+      return [{ assistant: page[2], toolCalls, complete: true }];
+    }
   }
   if (lower.includes("can you check my gmail inbox?")) {
     return [
