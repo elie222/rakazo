@@ -253,6 +253,26 @@ async function saveClaim(
   return { ...saved, token };
 }
 
+/** A plugin already linked through its submitter's confirmation keeps that claim when edited. */
+async function confirmedLinkedClaim(
+  db: SubmissionDb,
+  match: Prisma.PluginSubmissionWhereInput,
+  input: { claim: string; email: string; website: string | null },
+) {
+  const plugin = await db.pluginSubmission.findFirst({
+    where: { ...match, email: input.email, status: "pending" },
+    select: { integrationClaim: true },
+  });
+  const linked = plugin?.integrationClaim;
+  return linked &&
+    linked.claim === input.claim &&
+    linked.email === input.email &&
+    linked.website === input.website &&
+    (linked.status === "pending" || linked.status === "approved")
+    ? linked
+    : null;
+}
+
 export function pluginSubmissionRoutes(
   deps: EmailDeps & {
     prisma: PrismaClient;
@@ -357,8 +377,12 @@ export function pluginSubmissionRoutes(
         }
       : requestedClaim
         ? await deps.prisma.$transaction(async (tx) => {
+            const input = { ...requestedClaim, email };
+            const kept = await confirmedLinkedClaim(tx, submission.match, input);
             // A plugin links only to a claim its own submitter confirms, never to an earlier one.
-            const claim = await saveClaim(tx, { ...requestedClaim, email }, ["unconfirmed"]);
+            const claim = kept
+              ? { row: kept, updated: true, token: null }
+              : await saveClaim(tx, input, ["unconfirmed"]);
             return { claim, plugin: await plugin(tx, claim.row.id) };
           })
         : { plugin: await plugin(deps.prisma) };

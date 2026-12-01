@@ -59,16 +59,20 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
   const pluginSubmission = {
     findFirst: async ({
       where,
+      select,
     }: {
-      where: { source?: string; claim?: string; email: string; status: Status; website?: string };
-    }) =>
-      rows.find(
-        (row) =>
-          (where.claim ? row.claim === where.claim : row.source === where.source) &&
-          row.email === where.email &&
-          (where.website === undefined || row.website === where.website) &&
-          statusIs(row.status, where.status),
-      ) ?? null,
+      where: { source?: string; claim?: string; email: string; status: Status };
+      select?: { integrationClaim?: true };
+    }) => {
+      const row = rows.find(
+        (candidate) =>
+          (where.claim ? candidate.claim === where.claim : candidate.source === where.source) &&
+          candidate.email === where.email &&
+          statusIs(candidate.status, where.status),
+      );
+      if (!row || !select?.integrationClaim) return row ?? null;
+      return { integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId) ?? null };
+    },
     findUnique: async ({ where }: { where: { id?: string; confirmToken?: string } }) => {
       const row = rows.find((candidate) =>
         where.confirmToken
@@ -99,21 +103,9 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
       where,
       data,
     }: {
-      where: {
-        id: string | { in: string[] };
-        status?: Status;
-        updatedAt?: Date;
-        confirmToken?: string;
-        pageSubmissionId?: null;
-      };
+      where: { id: string; status?: Status; updatedAt?: Date; confirmToken?: string };
       data: Record<string, unknown>;
     }) => {
-      if (typeof where.id !== "string") {
-        const ids = where.id.in;
-        const linked = rows.filter((row) => ids.includes(row.id) && !row.pageSubmissionId);
-        for (const row of linked) Object.assign(row, data);
-        return { count: linked.length };
-      }
       const row = rows.find((candidate) => candidate.id === where.id);
       if (!row || (where.status && !statusIs(row.status, where.status))) return { count: 0 };
       if (where.confirmToken && where.confirmToken !== row.confirmToken) return { count: 0 };
@@ -125,32 +117,24 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
       where,
       include,
     }: {
-      where: { status?: string; claim?: unknown; email?: string; name?: { equals: string } };
+      where: { status?: string; claim?: unknown };
       include?: unknown;
     }) =>
-      where.email
-        ? rows.filter(
-            (row) =>
-              row.email === where.email &&
-              String(row.name).toLowerCase() === where.name?.equals.toLowerCase() &&
-              row.source &&
-              !row.pageSubmissionId,
-          )
-        : rows
-            .filter((row) =>
-              where.claim ? row.status === where.status && row.claim : row.status === where.status,
-            )
-            .filter((row) => where.claim || where.status !== "approved" || row.pinnedSource)
-            .toSorted((a, b) => Number(b.reviewedAt ?? 0) - Number(a.reviewedAt ?? 0))
-            .map((row) =>
-              include
-                ? {
-                    ...row,
-                    integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId),
-                    relatedPlugins: rows.filter((plugin) => plugin.pageSubmissionId === row.id),
-                  }
-                : row,
-            ),
+      rows
+        .filter((row) =>
+          where.claim ? row.status === where.status && row.claim : row.status === where.status,
+        )
+        .filter((row) => where.claim || where.status !== "approved" || row.pinnedSource)
+        .toSorted((a, b) => Number(b.reviewedAt ?? 0) - Number(a.reviewedAt ?? 0))
+        .map((row) =>
+          include
+            ? {
+                ...row,
+                integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId),
+                relatedPlugins: rows.filter((plugin) => plugin.pageSubmissionId === row.id),
+              }
+            : row,
+        ),
   };
   const user = {
     findUnique: async ({ where }: { where: { id: string } }) =>
@@ -571,6 +555,18 @@ describe("integration page claims", () => {
     expect(confirmed.status).toBe("pending");
     const plugin = rows.find((row) => row.source)!;
     expect(plugin.pageSubmissionId).not.toBe(confirmed.id);
+  });
+
+  it("keeps a confirmed claim when its plugin is resubmitted", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { submit, open, email } = routes(prisma);
+    const both = { ...valid, email: claim.email, website: claim.website, claimPage: claim.claim };
+    await submit(both);
+    await vi.waitFor(() => expect(email.sent).toHaveLength(2));
+    await open(confirmLink(email.sent.find((message) => message.to === claim.email)!));
+    const retry = await submit({ ...both, description: "Search Acme tickets faster." });
+    expect(await retry.json()).toMatchObject({ claimStatus: "pending" });
+    expect(rows).toHaveLength(2);
   });
 
   it("drops a page claim from a plugin resubmitted without one", async () => {
