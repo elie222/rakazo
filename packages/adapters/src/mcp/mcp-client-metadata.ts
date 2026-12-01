@@ -128,14 +128,24 @@ export function mcpClientMetadataUrlForRedirect(
   return undefined;
 }
 
+/** Whether `clientId` is one of this deployment's currently published CIMD document URLs. */
+export function isCurrentPublishedCimdClient(
+  documents: McpClientMetadataDocuments | undefined,
+  clientId: string | undefined,
+): boolean {
+  if (!documents || !clientId) return false;
+  return clientId === documents.web.client_id || clientId === documents.desktop.client_id;
+}
+
 /**
- * Whether a stored `client_id` is one of Rakazo's published CIMD document URLs whose
- * `redirect_uris` does not match `redirectUri` (or belongs to an earlier `WEB_ORIGIN`).
+ * Whether a stored `client_id` is a published Rakazo CIMD document URL that cannot be
+ * used with `redirectUri` under this deployment's current published documents.
  */
 export function isIncompatiblePublishedCimdClient(
   documents: McpClientMetadataDocuments | undefined,
   clientId: string | undefined,
   redirectUri: string | undefined,
+  publishedCimd?: boolean,
 ): boolean {
   if (!clientId || !redirectUri) return false;
   if (documents) {
@@ -146,24 +156,5 @@ export function isIncompatiblePublishedCimdClient(
       return !documents.desktop.redirect_uris.includes(redirectUri);
     }
   }
-  let url: URL;
-  try {
-    url = new URL(clientId);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== "https:" || url.search !== "" || url.hash !== "") return false;
-  if (url.pathname === MCP_CLIENT_METADATA_PATH) {
-    return (
-      redirectUri !== `${url.origin}${MCP_OAUTH_CALLBACK_PATH}` ||
-      (documents !== undefined && clientId !== documents.web.client_id)
-    );
-  }
-  if (url.pathname === MCP_DESKTOP_CLIENT_METADATA_PATH) {
-    return (
-      redirectUri !== MCP_LOOPBACK_REDIRECT_URI ||
-      (documents !== undefined && clientId !== documents.desktop.client_id)
-    );
-  }
-  return false;
+  return publishedCimd === true;
 }

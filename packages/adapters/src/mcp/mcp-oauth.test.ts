@@ -4565,6 +4565,7 @@ describe("MCP OAuth client metadata documents (CIMD)", () => {
     clientId: string,
     redirectUri: string,
     accessToken: string,
+    publishedCimd = true,
   ): OAuthMaterial {
     return {
       oauth: {
@@ -4572,6 +4573,7 @@ describe("MCP OAuth client metadata documents (CIMD)", () => {
           client_id: clientId,
           issuer: "https://auth.example.test",
         } as OAuthMaterial["oauth"] extends { clientInformation?: infer C } ? C : never,
+        ...(publishedCimd ? { publishedCimd: true } : {}),
         redirectUri,
         tokens: {
           access_token: accessToken,
@@ -4627,6 +4629,7 @@ describe("MCP OAuth client metadata documents (CIMD)", () => {
       }),
     ]);
     expect(harness.currentStoredMaterial()?.oauth?.clientInformation?.client_id).toBe(WEB_CIMD_URL);
+    expect(harness.currentStoredMaterial()?.oauth?.publishedCimd).toBe(true);
   });
 
   it("prefers DCR over CIMD on dual-mode servers for private and split-horizon HTTPS origins", async () => {
@@ -4755,30 +4758,30 @@ describe("MCP OAuth client metadata documents (CIMD)", () => {
     expect(cimdUrl.searchParams.get("redirect_uri")).toBe(MCP_LOOPBACK_REDIRECT_URI);
   });
 
-  it("refuses CIMD for non-public HTTPS domains and when token_endpoint_auth_methods_supported is empty", async () => {
-    for (const origin of [
-      "https://localhost:5173",
-      "https://rakazo.tail123.ts.net",
-      "https://box.home.arpa",
-      "https://box.localdomain",
-    ]) {
-      const harness = cimdHarness({ webOrigin: origin });
-      await expect(
-        harness.broker.begin({
-          serverId: "server-1",
-          spaceId: "workspace-1",
-          userId: "user-1",
-          redirectUri: `${origin}/mcp/oauth/callback`,
-        }),
-      ).rejects.toBeInstanceOf(McpOAuthClientRequiredError);
-    }
+  it.each([
+    "https://localhost:5173",
+    "https://rakazo.tail123.ts.net",
+    "https://box.home.arpa",
+    "https://box.localdomain",
+  ])("refuses CIMD for non-public HTTPS origin %s", async (origin) => {
+    const harness = cimdHarness({ webOrigin: origin });
+    await expect(
+      harness.broker.begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri: `${origin}/mcp/oauth/callback`,
+      }),
+    ).rejects.toBeInstanceOf(McpOAuthClientRequiredError);
+  });
 
-    const emptyAuthMethods = cimdHarness({
+  it("refuses CIMD when token_endpoint_auth_methods_supported is empty", async () => {
+    const harness = cimdHarness({
       webOrigin: WEB_ORIGIN,
       asMetadata: { token_endpoint_auth_methods_supported: [] },
     });
     await expect(
-      emptyAuthMethods.broker.begin({
+      harness.broker.begin({
         serverId: "server-1",
         spaceId: "workspace-1",
         userId: "user-1",
@@ -4786,6 +4789,50 @@ describe("MCP OAuth client metadata documents (CIMD)", () => {
       }),
     ).rejects.toBeInstanceOf(McpOAuthClientRequiredError);
   });
+
+  it.each([undefined, false] as const)(
+    "omits clientMetadataUrl and requires a client when client_id_metadata_document_supported is %s",
+    async (supported) => {
+      const asMetadata = {
+        issuer: "https://auth.example.test",
+        authorization_endpoint: "https://auth.example.test/authorize",
+        token_endpoint: "https://auth.example.test/token",
+        response_types_supported: ["code"],
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none"],
+        ...(supported === undefined ? {} : { client_id_metadata_document_supported: supported }),
+      };
+      const harness = cimdHarness({
+        webOrigin: WEB_ORIGIN,
+        asMetadata: { client_id_metadata_document_supported: supported },
+        initialMaterial: {
+          oauth: {
+            redirectUri: WEB_CALLBACK,
+            discoveryState: {
+              authorizationServerUrl: "https://auth.example.test",
+              authorizationServerMetadata: asMetadata,
+            },
+          },
+        },
+      });
+
+      const provider = await harness.broker.providerFor(
+        { id: "server-1", endpoint: "https://mcp.example.test/mcp", secretId: "secret-0" },
+        { spaceId: "workspace-1", userId: "user-1" },
+      );
+      expect(provider?.clientMetadataUrl).toBeUndefined();
+
+      await expect(
+        harness.broker.begin({
+          serverId: "server-1",
+          spaceId: "workspace-1",
+          userId: "user-1",
+          redirectUri: WEB_CALLBACK,
+        }),
+      ).rejects.toBeInstanceOf(McpOAuthClientRequiredError);
+    },
+  );
 
   it("never pairs a stored desktop CIMD client_id with the web redirectUri on re-login, and keeps stored credentials intact if cancelled", async () => {
     const existingMaterial = storedCimdMaterial(
@@ -5162,5 +5209,77 @@ describe("MCP OAuth client metadata documents (CIMD)", () => {
     expect(new URL(desktopStarted.authorizationUrl).searchParams.get("client_id")).toBe(
       DESKTOP_CIMD_URL,
     );
+  });
+
+  it("replaces a stored published desktop CIMD client when webOrigin becomes non-public", async () => {
+    const dcrFallback = cimdHarness({
+      webOrigin: "http://127.0.0.1:5173",
+      asMetadata: { registration_endpoint: "https://auth.example.test/register" },
+      initialMaterial: {
+        oauth: {
+          ...storedCimdMaterial(DESKTOP_CIMD_URL, MCP_LOOPBACK_REDIRECT_URI, "stale-token").oauth!,
+          discoveryState: {
+            authorizationServerUrl: "https://auth.example.test",
+            authorizationServerMetadata: {
+              issuer: "https://auth.example.test",
+              authorization_endpoint: "https://auth.example.test/authorize",
+              token_endpoint: "https://auth.example.test/token",
+              registration_endpoint: "https://auth.example.test/register",
+              response_types_supported: ["code"],
+              grant_types_supported: ["authorization_code", "refresh_token"],
+              code_challenge_methods_supported: ["S256"],
+              token_endpoint_auth_methods_supported: ["none"],
+              client_id_metadata_document_supported: true,
+            },
+          },
+        },
+      },
+    });
+
+    const started = await dcrFallback.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+    });
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(dcrFallback.registrations).toEqual([MCP_LOOPBACK_REDIRECT_URI]);
+    expect(new URL(started.authorizationUrl).searchParams.get("client_id")).toBe("dcr-1");
+
+    const cimdOnly = cimdHarness({
+      webOrigin: "http://127.0.0.1:5173",
+      initialMaterial: storedCimdMaterial(
+        DESKTOP_CIMD_URL,
+        MCP_LOOPBACK_REDIRECT_URI,
+        "stale-token",
+      ),
+    });
+    await expect(
+      cimdOnly.broker.begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+      }),
+    ).rejects.toBeInstanceOf(McpOAuthClientRequiredError);
+  });
+
+  it("keeps an unrelated registered URL client ID whose pathname matches the CIMD path", async () => {
+    const unrelatedClientId = `https://other.example.test${MCP_CLIENT_METADATA_PATH}`;
+    const harness = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      initialMaterial: storedCimdMaterial(unrelatedClientId, WEB_CALLBACK, "stale-token", false),
+    });
+
+    const started = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+    });
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(started.authorizationUrl).searchParams.get("client_id")).toBe(unrelatedClientId);
   });
 });

@@ -47,6 +47,7 @@ import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 import { holdSecretNotifications } from "../secrets/secret-store-factory.js";
 import type { McpClientMetadataDocuments } from "./mcp-client-metadata.js";
 import {
+  isCurrentPublishedCimdClient,
   isIncompatiblePublishedCimdClient,
   MCP_LOOPBACK_REDIRECT_URI,
   mcpClientMetadataDocuments,
@@ -70,6 +71,8 @@ type OAuthState = {
   tokens?: OAuthTokens;
   obtainedAt?: number;
   clientInformation?: OAuthClientInformationMixed;
+  /** Whether `clientInformation.client_id` came from Rakazo's published CIMD documents. */
+  publishedCimd?: boolean;
   discoveryState?: OAuthDiscoveryState;
   redirectUri?: string;
   codeVerifier?: string;
@@ -681,13 +684,14 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   get clientMetadataUrl(): string | undefined {
     if (this.material.oauthClient) return undefined;
     const metadata = this.material.oauth?.discoveryState?.authorizationServerMetadata;
+    if (metadata?.client_id_metadata_document_supported !== true) return undefined;
     const candidate = mcpClientMetadataUrlForRedirect(
       this.options.clientMetadataDocuments,
       this.redirectUrl,
-      metadata?.token_endpoint_auth_methods_supported,
+      metadata.token_endpoint_auth_methods_supported,
     );
     if (!candidate) return undefined;
-    if (this.options.preferDcrBeforeCimd && metadata?.registration_endpoint) {
+    if (this.options.preferDcrBeforeCimd && metadata.registration_endpoint) {
       return undefined;
     }
     return candidate;
@@ -733,6 +737,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
           this.options.clientMetadataDocuments,
           stored?.client_id,
           this.redirectUrl,
+          this.material.oauth?.publishedCimd,
         )
       ) {
         return undefined;
@@ -758,7 +763,13 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     this.material.oauthClient = { ...client, authorization_server: bound };
   }
   async saveClientInformation(value: OAuthClientInformationMixed): Promise<void> {
-    this.oauth().clientInformation = value;
+    const oauth = this.oauth();
+    oauth.clientInformation = value;
+    if (isCurrentPublishedCimdClient(this.options.clientMetadataDocuments, value.client_id)) {
+      oauth.publishedCimd = true;
+    } else {
+      delete oauth.publishedCimd;
+    }
     await this.persist();
   }
   /**
@@ -932,7 +943,10 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
       const redirectUri = this.redirectUrl;
       this.material.oauth = redirectUri ? { redirectUri } : undefined;
     } else if (this.material.oauth) {
-      if (scope === "client") delete this.material.oauth.clientInformation;
+      if (scope === "client") {
+        delete this.material.oauth.clientInformation;
+        delete this.material.oauth.publishedCimd;
+      }
       if (scope === "tokens") {
         delete this.material.oauth.tokens;
         delete this.material.oauth.obtainedAt;
@@ -1481,6 +1495,7 @@ export class McpOAuthBroker {
         this.clientMetadataDocuments,
         loaded.material.oauth?.clientInformation?.client_id,
         input.redirectUri,
+        loaded.material.oauth?.publishedCimd,
       );
     // When a previous sign-in stored a published CIMD client_id for another redirect URI
     // (such as desktop loopback), first check whether its existing grant still works or can
