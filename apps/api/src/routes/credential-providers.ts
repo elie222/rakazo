@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { StoredCatalog, StoredConnection } from "@rakazo/adapters";
 import {
   CODE_CAPABLE_TOOLS,
@@ -87,13 +86,14 @@ export function credentialProviderRoutes(ctx: RouterContext) {
 
   function available(actor: Actor): string[] {
     const origins = credentialProviderOriginsFor(actor.userId);
-    if (!origins.length) throw new ORPCError("NOT_FOUND");
+    if (!origins.length)
+      throw new ClientError("NOT_FOUND", "Provider logins aren't available here.");
     return origins;
   }
 
   async function ownConnection(actor: Actor, connectionId: string) {
     const connection = await loadConnection(store, actor.userId, connectionId);
-    if (!connection) throw new ORPCError("NOT_FOUND", { message: "Provider not found" });
+    if (!connection) throw new ClientError("NOT_FOUND", "Provider not found");
     return connection;
   }
 
@@ -143,9 +143,9 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const origins = available(actor);
         const origin = canonicalProviderOrigin(input.origin.trim());
         if (!origin || !origins.includes(origin))
-          throw new ORPCError("BAD_REQUEST", { message: "This provider isn't available here." });
+          throw new ClientError("BAD_REQUEST", "This provider isn't available here.");
         if (!pairableUserId(actor.userId))
-          throw new ORPCError("BAD_REQUEST", { message: "This account can't pair a provider." });
+          throw new ClientError("BAD_REQUEST", "This account can't pair a provider.");
         const connection: StoredConnection = {
           id: `c${randomBytes(12).toString("base64url")}`,
           v: 1,
@@ -173,7 +173,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           await requireIdentityConfirmation(deps.auth, context);
           const connection = await ownConnection(actor, input.connectionId);
           if (!origins.includes(connection.origin) || connection.revokedAt)
-            throw new ORPCError("BAD_REQUEST", { message: "This provider isn't available here." });
+            throw new ClientError("BAD_REQUEST", "This provider isn't available here.");
           const key = randomBytes(32);
           await saveConnection(store, actorScope(actor), {
             ...connection,
@@ -205,7 +205,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const connection = await ownConnection(actor, input.connectionId);
         const key = connectionKey(connection);
         if (!key || !origins.includes(connection.origin))
-          throw new ORPCError("BAD_REQUEST", { message: "Pair this provider first." });
+          throw new ClientError("BAD_REQUEST", "Pair this provider first.");
         await fetchProviderCatalog(store, actorScope(actor), connection);
         await mirrorProviderLogins(store, vaultScope(actor));
         return view(actor, connection);
@@ -252,8 +252,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         const origins = available(actor);
         const scope = vaultScope(actor, input.scope);
         const existing = input.name ? await providerLogin(scope, input.name) : undefined;
-        if (input.name && !existing)
-          throw new ORPCError("NOT_FOUND", { message: "Provider login not found" });
+        if (input.name && !existing) throw new ClientError("NOT_FOUND", "Provider login not found");
         let reference: ExternalLoginReference;
         let site: string;
         if (existing) {
@@ -280,16 +279,16 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           }
         } else {
           if (!input.connectionId || !input.itemId || !input.site)
-            throw new ORPCError("BAD_REQUEST", { message: "Pick a provider item and its site." });
+            throw new ClientError("BAD_REQUEST", "Pick a provider item and its site.");
           const connection = await ownConnection(actor, input.connectionId);
           if (!origins.includes(connection.origin))
-            throw new ORPCError("BAD_REQUEST", { message: "This provider isn't available here." });
+            throw new ClientError("BAD_REQUEST", "This provider isn't available here.");
           const item = (await loadCatalog(store, actor.userId, connection))?.items.find(
             (entry) => entry.id === input.itemId,
           );
           const chosen = item && itemSite(item.urls, input.site);
           if (!item || !chosen)
-            throw new ORPCError("BAD_REQUEST", { message: "Pick one of the item's HTTPS sites." });
+            throw new ClientError("BAD_REQUEST", "Pick one of the item's HTTPS sites.");
           site = chosen;
           reference = {
             v: 1,
@@ -330,7 +329,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
           await save(name, { createOnly: true });
         }
         const saved = await providerLogin(scope, name);
-        if (!saved) throw new ORPCError("CONFLICT", { message: "The login was not saved." });
+        if (!saved) throw new ClientError("CONFLICT", "The login was not saved.");
         return loginView(saved.row, saved.reference);
       }),
       loginBot: authed.credentialProviders.loginBot.handler(async ({ context, input }) => {
