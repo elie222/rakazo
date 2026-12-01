@@ -753,6 +753,136 @@ describe("buildMcpUpdateMaterial", () => {
           },
         });
       });
+
+      it("aligns cached discoveryState on legacy root-slash migration and clears mismatched metadata", () => {
+        const legacyWithDiscovery = {
+          oauthClient: {
+            client_id: "client-a",
+            client_secret: "secret-a",
+            authorization_server: "https://accounts.example.test/",
+            scope: "mail.read",
+          },
+          oauth: {
+            tokens: { access_token: "t", refresh_token: "rt" },
+            discoveryState: {
+              authorizationServerUrl: "https://accounts.example.test/",
+              authorizationServerMetadata: {
+                issuer: "https://accounts.example.test",
+                authorization_endpoint: "https://accounts.example.test/authorize",
+                token_endpoint: "https://accounts.example.test/token",
+              },
+            },
+          },
+        };
+        const migrated = buildMcpUpdateMaterial(legacyWithDiscovery, {
+          ...stdio,
+          oauthClient: sameClient,
+        });
+        expect(migrated).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              client_secret: "secret-a",
+              scope: "mail.read",
+              authorization_server: "https://accounts.example.test",
+              authorization_server_exact: true,
+            },
+            oauth: {
+              tokens: { access_token: "t", refresh_token: "rt" },
+              discoveryState: {
+                authorizationServerUrl: "https://accounts.example.test",
+                authorizationServerMetadata: {
+                  issuer: "https://accounts.example.test",
+                  authorization_endpoint: "https://accounts.example.test/authorize",
+                  token_endpoint: "https://accounts.example.test/token",
+                },
+              },
+            },
+          },
+        });
+        // Input object must remain unmutated.
+        expect(legacyWithDiscovery.oauth.discoveryState.authorizationServerUrl).toBe(
+          "https://accounts.example.test/",
+        );
+
+        // Saving an explicit trailing slash against slashless cached metadata clears the grant.
+        expect(
+          buildMcpUpdateMaterial(legacyWithDiscovery, {
+            ...stdio,
+            oauthClient: {
+              ...sameClient,
+              authorizationServer: "https://accounts.example.test/",
+            },
+          }),
+        ).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              client_secret: "secret-a",
+              scope: "mail.read",
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_exact: true,
+            },
+          },
+        });
+
+        // When the provider really advertised a trailing slash, resaving slashless clears the
+        // grant while resaving the matching trailing slash preserves it.
+        const trailingSlashMetadata = {
+          ...legacyWithDiscovery,
+          oauth: {
+            ...legacyWithDiscovery.oauth,
+            discoveryState: {
+              ...legacyWithDiscovery.oauth.discoveryState,
+              authorizationServerMetadata: {
+                ...legacyWithDiscovery.oauth.discoveryState.authorizationServerMetadata,
+                issuer: "https://accounts.example.test/",
+              },
+            },
+          },
+        };
+        expect(
+          buildMcpUpdateMaterial(trailingSlashMetadata, { ...stdio, oauthClient: sameClient }),
+        ).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              client_secret: "secret-a",
+              scope: "mail.read",
+              authorization_server: "https://accounts.example.test",
+              authorization_server_exact: true,
+            },
+          },
+        });
+        expect(
+          buildMcpUpdateMaterial(trailingSlashMetadata, {
+            ...stdio,
+            oauthClient: {
+              ...sameClient,
+              authorizationServer: "https://accounts.example.test/",
+            },
+          }),
+        ).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              client_secret: "secret-a",
+              scope: "mail.read",
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_exact: true,
+            },
+            oauth: trailingSlashMetadata.oauth,
+          },
+        });
+      });
     });
 
     it("keeps a remote client's first-use binding when the same client is resent", () => {

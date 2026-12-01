@@ -62,7 +62,7 @@ export function McpOAuthCallbackPage() {
         state &&
         issResult.ok &&
         storedSession &&
-        matchesOAuthCallbackIss(issResult.iss, storedSession),
+        (storedSession.legacy || matchesOAuthCallbackIss(issResult.iss, storedSession)),
     );
     const fail = (message: string, sessionId: string) => {
       setError(message);
@@ -73,8 +73,9 @@ export function McpOAuthCallbackPage() {
     const forget = () => {
       if (state) removeStoredMcpOAuthSession(POPUP_NAME, state);
     };
-    // Require a verified, unexpired local expectation (`state` + `iss`) before calling
-    // `mcp.oauth.complete`, showing `error_description`, or broadcasting failure to the opener.
+    // Require a verified local expectation (`state` + `iss`, or a pre-deploy plain Space ID
+    // whose server-side session still checks `state`, PKCE, and any provided `iss`) before
+    // calling `mcp.oauth.complete`, showing `error_description`, or broadcasting failure.
     if (!verified || !state || !storedSession || !issResult.ok) {
       setError(t`OAuth authorization could not be verified.`);
       return;

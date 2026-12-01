@@ -1,7 +1,9 @@
 export const MCP_OAUTH_CHANNEL = "rakazo-mcp-oauth";
 export const MCP_OAUTH_STORAGE_TTL_MS = 10 * 60_000;
+const MAX_LEGACY_SPACE_ID_LENGTH = 256;
 
-export type StoredMcpOAuthSession = {
+export type StructuredMcpOAuthSession = {
+  legacy?: false;
   spaceId: string | null;
   serverId?: string;
   expectedIssuer: string;
@@ -9,11 +11,33 @@ export type StoredMcpOAuthSession = {
   expiresAt: number;
 };
 
+export type StoredMcpOAuthSession =
+  | StructuredMcpOAuthSession
+  | {
+      legacy: true;
+      spaceId: string;
+    };
+
+/** Pre-deploy web tabs stored only the raw Space ID (or `""` for the personal Space). */
+function isLegacySpaceIdValue(raw: string): boolean {
+  if (raw === "") return true;
+  if (raw.length > MAX_LEGACY_SPACE_ID_LENGTH) return false;
+  if (raw.startsWith("{") || raw.startsWith("[")) return false;
+  for (let index = 0; index < raw.length; index += 1) {
+    const code = raw.charCodeAt(index);
+    if (code <= 0x20 || code === 0x7f) return false;
+  }
+  return !/\s/.test(raw);
+}
+
 export function parseStoredMcpOAuthSession(
   raw: string | null,
   now: number = Date.now(),
 ): StoredMcpOAuthSession | null {
-  if (raw === null || !raw.startsWith("{")) return null;
+  if (raw === null) return null;
+  if (!raw.startsWith("{")) {
+    return isLegacySpaceIdValue(raw) ? { legacy: true, spaceId: raw } : null;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -51,7 +75,7 @@ function pruneStoredMcpOAuthSessions(channel: string, serverId?: string, now = D
       const key = localStorage.key(index);
       if (!key?.startsWith(prefix)) continue;
       const parsed = parseStoredMcpOAuthSession(localStorage.getItem(key), now);
-      if (!parsed || (serverId !== undefined && parsed.serverId === serverId)) {
+      if (!parsed || (serverId !== undefined && !parsed.legacy && parsed.serverId === serverId)) {
         toRemove.push(key);
       }
     }
@@ -64,7 +88,7 @@ function pruneStoredMcpOAuthSessions(channel: string, serverId?: string, now = D
 export function writeStoredMcpOAuthSession(
   channel: string,
   state: string,
-  session: Omit<StoredMcpOAuthSession, "expiresAt"> & { expiresAt?: number },
+  session: Omit<StructuredMcpOAuthSession, "expiresAt" | "legacy"> & { expiresAt?: number },
 ): void {
   try {
     pruneStoredMcpOAuthSessions(channel, session.serverId);

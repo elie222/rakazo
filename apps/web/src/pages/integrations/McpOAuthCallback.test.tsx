@@ -256,3 +256,91 @@ it("displays error_description and broadcasts failure once state and iss are ver
     listener.close();
   }
 });
+
+it("completes a pre-deploy plain Space ID session on return with or without iss, and for personal Space", async () => {
+  complete.mockResolvedValue({ ok: true });
+  localStorage.setItem("mcp-oauth:legacy-no-iss", "space_a");
+  await renderCallback("/mcp/oauth/callback?code=code-1&state=legacy-no-iss");
+  expect(complete).toHaveBeenCalledWith(
+    { sessionId: "legacy-no-iss", code: "code-1", state: "legacy-no-iss" },
+    "space_a",
+  );
+  expect(localStorage.getItem("mcp-oauth:legacy-no-iss")).toBeNull();
+
+  complete.mockReset();
+  complete.mockResolvedValue({ ok: true });
+  localStorage.setItem("mcp-oauth:legacy-with-iss", "space_b");
+  await renderCallback(
+    "/mcp/oauth/callback?code=code-2&state=legacy-with-iss&iss=https%3A%2F%2Fauth.example.test",
+  );
+  expect(complete).toHaveBeenCalledWith(
+    {
+      sessionId: "legacy-with-iss",
+      code: "code-2",
+      state: "legacy-with-iss",
+      iss: "https://auth.example.test",
+    },
+    "space_b",
+  );
+  expect(localStorage.getItem("mcp-oauth:legacy-with-iss")).toBeNull();
+
+  complete.mockReset();
+  complete.mockResolvedValue({ ok: true });
+  // Pre-deploy personal-Space sign-ins stored `""` (`spaceId ?? ""`).
+  localStorage.setItem("mcp-oauth:legacy-personal", "");
+  await renderCallback("/mcp/oauth/callback?code=code-3&state=legacy-personal");
+  expect(complete).toHaveBeenCalledWith(
+    { sessionId: "legacy-personal", code: "code-3", state: "legacy-personal" },
+    null,
+  );
+  expect(localStorage.getItem("mcp-oauth:legacy-personal")).toBeNull();
+});
+
+it("handles a pre-deploy plain Space ID error callback and still rejects malformed callbacks", async () => {
+  localStorage.setItem("mcp-oauth:legacy-bad", "space_a");
+  const broadcasts: unknown[] = [];
+  const listener = new BroadcastChannel("mcp-oauth");
+  listener.onmessage = (event) => broadcasts.push(event.data);
+  try {
+    const mixed = await renderCallback(
+      "/mcp/oauth/callback?code=code-1&error=access_denied&state=legacy-bad",
+    );
+    expect(complete).not.toHaveBeenCalled();
+    expect(localStorage.getItem("mcp-oauth:legacy-bad")).toBe("space_a");
+    expect(broadcasts).toEqual([]);
+    expect(mixed.textContent).toContain("OAuth authorization could not be verified.");
+
+    const dupIss = await renderCallback(
+      "/mcp/oauth/callback?code=code-1&state=legacy-bad&iss=https%3A%2F%2Fa.test&iss=https%3A%2F%2Fb.test",
+    );
+    expect(complete).not.toHaveBeenCalled();
+    expect(localStorage.getItem("mcp-oauth:legacy-bad")).toBe("space_a");
+    expect(broadcasts).toEqual([]);
+    expect(dupIss.textContent).toContain("OAuth authorization could not be verified.");
+
+    const refused = await renderCallback(
+      "/mcp/oauth/callback?error=access_denied&error_description=User+denied&state=legacy-bad",
+    );
+    expect(refused.textContent).toContain("User denied");
+    expect(localStorage.getItem("mcp-oauth:legacy-bad")).toBeNull();
+    await vi.waitFor(() =>
+      expect(broadcasts).toEqual([
+        { type: "mcp-oauth-failed", sessionId: "legacy-bad", message: "User denied" },
+      ]),
+    );
+  } finally {
+    listener.close();
+  }
+});
+
+it.each([
+  ["corrupt JSON", "{bad-json"],
+  ["incomplete JSON session", JSON.stringify({ spaceId: "space_a" })],
+  ["whitespace value", "space a"],
+])("rejects and prunes %s stored under the callback state key", async (_label, raw) => {
+  localStorage.setItem("mcp-oauth:bad-stored", raw);
+  const container = await renderCallback("/mcp/oauth/callback?code=code-1&state=bad-stored");
+  expect(complete).not.toHaveBeenCalled();
+  expect(localStorage.getItem("mcp-oauth:bad-stored")).toBeNull();
+  expect(container.textContent).toContain("OAuth authorization could not be verified.");
+});

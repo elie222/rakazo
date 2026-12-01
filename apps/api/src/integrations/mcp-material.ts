@@ -58,7 +58,7 @@ export function buildMcpUpdateMaterial(
   // to the new endpoint's server, which never issued it.
   const moved = Boolean(options.endpointChanged && existing.oauthClient);
   const client = !moved
-    ? nextOAuthClient(existing.oauthClient, input)
+    ? nextOAuthClient(existing.oauthClient, input, existing.oauth)
     : input
       ? { next: nextOAuthClient(undefined, input).next, changed: true, clearOAuth: true }
       : input === null || !existing.oauthClient?.authorization_server
@@ -69,6 +69,13 @@ export function buildMcpUpdateMaterial(
   const material = clearOAuth || client.changed ? { ...existing } : existing;
   const clearedOAuth = clearOAuth && (material.oauth !== undefined || client.changed);
   if (clearOAuth) delete material.oauth;
+  else if (client.changed && material.oauth) {
+    material.oauth = alignLegacyOAuthDiscovery(
+      material.oauth,
+      existing.oauthClient?.authorization_server,
+      client.next?.authorization_server,
+    );
+  }
   if (client.changed) {
     if (client.next) material.oauthClient = client.next;
     else delete material.oauthClient;
@@ -200,6 +207,59 @@ function sameOriginRootAuthorizationServer(existing: string | undefined, next: s
   );
 }
 
+/** Whether cached discovery metadata, if present, matches the newly configured exact issuer. */
+function matchesCachedDiscoveryIssuer(
+  oauth: Record<string, unknown> | undefined,
+  authorizationServer: string,
+): boolean {
+  if (!oauth) return true;
+  const discovery = oauth.discoveryState;
+  if (!discovery || typeof discovery !== "object" || Array.isArray(discovery)) return true;
+  const metadata = (discovery as Record<string, unknown>).authorizationServerMetadata;
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return true;
+  return (metadata as Record<string, unknown>).issuer === authorizationServer;
+}
+
+/**
+ * Aligns cached stdio discovery URLs when an earlier row migrates from the normalized
+ * `https://host/` form to the verbatim `https://host` issuer, leaving `authorizationServerMetadata`
+ * untouched so RFC 8414 §3.3 validation still checks the provider's own `issuer` string.
+ */
+function alignLegacyOAuthDiscovery(
+  oauth: Record<string, unknown>,
+  fromAuthorizationServer: string | undefined,
+  toAuthorizationServer: string | undefined,
+): Record<string, unknown> {
+  if (
+    !fromAuthorizationServer ||
+    !toAuthorizationServer ||
+    fromAuthorizationServer === toAuthorizationServer
+  ) {
+    return oauth;
+  }
+  let nextOAuth = oauth;
+  const discovery = oauth.discoveryState;
+  if (discovery && typeof discovery === "object" && !Array.isArray(discovery)) {
+    const record = discovery as Record<string, unknown>;
+    const resourceMetadata = record.resourceMetadata;
+    const advertised =
+      resourceMetadata && typeof resourceMetadata === "object" && !Array.isArray(resourceMetadata)
+        ? (resourceMetadata as Record<string, unknown>).authorization_servers
+        : undefined;
+    const hasAdvertisedServers = Array.isArray(advertised) && advertised.length > 0;
+    if (!hasAdvertisedServers && record.authorizationServerUrl === fromAuthorizationServer) {
+      nextOAuth = {
+        ...nextOAuth,
+        discoveryState: { ...record, authorizationServerUrl: toAuthorizationServer },
+      };
+    }
+  }
+  if (nextOAuth.expectedIssuer === fromAuthorizationServer) {
+    nextOAuth = { ...nextOAuth, expectedIssuer: toAuthorizationServer };
+  }
+  return nextOAuth;
+}
+
 /** Resolve the client an update asks for. A resent client ID at the same authorization server
  * keeps the stored secret, scope and authorization parameters it leaves out, since clients never
  * read them back; an empty scope or parameters clears them, and a different client ID or
@@ -218,6 +278,7 @@ function nextOAuthClient(
       }
     | null
     | undefined,
+  existingOAuth?: Record<string, unknown>,
 ): { next?: McpOAuthClient; changed: boolean; clearOAuth: boolean } {
   if (input === undefined) return { next: existing, changed: false, clearOAuth: false };
   if (input === null) {
@@ -267,10 +328,10 @@ function nextOAuthClient(
     existing.authorization_server !== undefined &&
     authorizationServer !== undefined &&
     existing.authorization_server_exact !== true &&
+    matchesCachedDiscoveryIssuer(existingOAuth, authorizationServer) &&
     (authorizationServer === existing.authorization_server ||
       (sameOriginRootAuthorizationServer(existing.authorization_server, authorizationServer) &&
-        existing.authorization_server.endsWith("/") &&
-        !authorizationServer.endsWith("/")));
+        existing.authorization_server === `${authorizationServer}/`));
   return {
     next: {
       client_id: input.clientId,

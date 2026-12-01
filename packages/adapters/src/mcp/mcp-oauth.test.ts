@@ -5267,6 +5267,62 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       access_token: "legacy-refreshed-access",
     });
 
+    // After resaving the legacy stdio client with the slashless issuer, `authorization_server_exact`
+    // is true and `discoveryState.authorizationServerUrl` is aligned so refresh keeps working,
+    // while an unaligned exact row is rejected strictly before hitting the token endpoint.
+    const migratedStore = makeStore(
+      {
+        oauthClient: {
+          ...legacyMaterial.oauthClient!,
+          authorization_server: "https://issuer.example.test",
+          authorization_server_exact: true,
+        },
+        oauth: {
+          ...legacyMaterial.oauth!,
+          discoveryState: {
+            ...legacyMaterial.oauth!.discoveryState!,
+            authorizationServerUrl: "https://issuer.example.test",
+          },
+        },
+      },
+      null,
+    );
+    const migratedProvider = await migratedStore
+      .createBroker()
+      .providerFor(
+        { id: "server-1", endpoint: null, secretId: migratedStore.serverRow.secretId },
+        CONTEXT,
+      );
+    expect(migratedProvider?.discoveryState()?.authorizationServerUrl).toBe(
+      "https://issuer.example.test",
+    );
+    await expect(migratedProvider?.tokens({ allowStale: false })).resolves.toMatchObject({
+      access_token: "legacy-refreshed-access",
+    });
+
+    requested.length = 0;
+    const unalignedExactStore = makeStore(
+      {
+        ...legacyMaterial,
+        oauthClient: {
+          ...legacyMaterial.oauthClient!,
+          authorization_server: "https://issuer.example.test",
+          authorization_server_exact: true,
+        },
+      },
+      null,
+    );
+    const unalignedExactProvider = await unalignedExactStore
+      .createBroker()
+      .providerFor(
+        { id: "server-1", endpoint: null, secretId: unalignedExactStore.serverRow.secretId },
+        CONTEXT,
+      );
+    await expect(unalignedExactProvider?.tokens({ allowStale: false })).rejects.toBeInstanceOf(
+      McpOAuthIssuerMismatchError,
+    );
+    expect(requested).toEqual([]);
+
     // Disconnecting clears `oauth` while preserving legacy `oauthClient`; reconnecting against
     // the slashless issuer succeeds and expects the canonical slashless `iss` on callback.
     await legacyBroker.disconnect({ serverId: "server-1", ...CONTEXT });
