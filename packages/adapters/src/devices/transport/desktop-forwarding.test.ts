@@ -1,11 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
-import { DesktopDeviceForwarder } from "./desktop-forwarding.js";
+import { DesktopDeviceForwarder, forwardedDesktopStream } from "./desktop-forwarding.js";
 
 const route = { userId: "owner", deviceId: "desktop", connectionId: "socket" };
 const request = { method: "environment", botId: "bot" } as const;
 const address = "http://127.0.0.1:3100";
 
 describe("the existing desktop forwarding wire format", () => {
+  it("distinguishes a host refusal from a broken stream only for peers that requested provenance", async () => {
+    const signal = new AbortController().signal;
+    const reason = "Observation interrupted";
+    async function* refused() {
+      yield { error: reason };
+    }
+    async function* disconnected() {
+      yield { heartbeat: true };
+      throw new Error(reason);
+    }
+    const legacy = await forwardedDesktopStream(signal, refused).text();
+    const host = await forwardedDesktopStream(signal, refused, true).text();
+    const lost = await forwardedDesktopStream(signal, disconnected, true).text();
+    expect(JSON.parse(legacy)).toEqual({ error: reason });
+    expect(JSON.parse(host)).toEqual({ error: reason, reportedBy: "desktop" });
+    expect(
+      lost
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([{ heartbeat: true }, { error: reason }]);
+  });
   it("keeps the fenced request and disconnect envelopes, including frames split inside UTF-8", async () => {
     const encoded = new TextEncoder().encode('{"value":"\u2603"}\n{"done":true}\n');
     // The first byte of the snowman ends the first chunk.

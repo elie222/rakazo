@@ -11,7 +11,11 @@ import { useQueryUserId, useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsRows";
 
-type ThisComputer = { allowed: boolean; setAllowed: (allowed: boolean) => Promise<unknown> };
+type ThisComputer = {
+  allowed: boolean;
+  setAllowed: (allowed: boolean) => Promise<unknown>;
+  deviceId?: string | null;
+};
 
 /** A remote server pairs this computer; the app-managed local stack runs bots on it directly. */
 async function thisComputerAccess(
@@ -19,7 +23,8 @@ async function thisComputerAccess(
 ): Promise<ThisComputer | null> {
   const device = desktop?.device;
   const paired = await device?.state().catch(() => null);
-  if (device && paired) return { allowed: paired.allowed, setAllowed: device.setAllowed };
+  if (device && paired)
+    return { allowed: paired.allowed, deviceId: paired.deviceId, setAllowed: device.setAllowed };
   const computer = desktop?.computer;
   if (!computer?.managesHostChoice) return null;
   const me = await rpc.me();
@@ -79,8 +84,15 @@ export function ComputerDeviceSettings() {
   const devices = devicesRead.data ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;
   const switchId = useId();
+  const observeId = useId();
+  const deviceId = thisComputer?.allowed ? thisComputer.deviceId : null;
+  const observeGrant = desktopBridge()?.device?.observeGrant;
+  const observation = useQuery({
+    queryKey: [...thisComputerKey, "observe", deviceId],
+    enabled: Boolean(deviceId && observeGrant),
+    queryFn: () => (deviceId && observeGrant ? observeGrant(deviceId) : null),
+  });
 
-  // Neither change goes through the API: one is the desktop app's, the other a device route.
   const change = useSave({
     save: async ({ action }: { action: () => Promise<unknown>; failure: string }) => {
       await action();
@@ -119,6 +131,40 @@ export function ComputerDeviceSettings() {
               onCheckedChange={(allowed) =>
                 change.run({
                   action: () => thisComputer.setAllowed(allowed),
+                  failure: t`Could not change`,
+                })
+              }
+            />
+          }
+        />
+      ) : null}
+      {deviceId && observeGrant && observation.data === "unconfigured" ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            change.run({ action: () => observeGrant(deviceId, true), failure: t`Could not change` })
+          }
+        >
+          <Trans>Set up app viewing access</Trans>
+        </Button>
+      ) : null}
+      {deviceId && observeGrant && typeof observation.data === "boolean" ? (
+        <SettingsRow
+          label={
+            <Label htmlFor={observeId} className="text-body font-normal text-foreground">
+              <Trans>Allow viewing apps on this computer</Trans>
+            </Label>
+          }
+          control={
+            <Switch
+              id={observeId}
+              checked={observation.data}
+              disabled={pending}
+              onCheckedChange={(allowed) =>
+                change.run({
+                  action: () => observeGrant(deviceId, allowed),
                   failure: t`Could not change`,
                 })
               }

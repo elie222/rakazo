@@ -7,6 +7,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { WebSocketServer } from "ws";
+import { desktopObserveEnrollment } from "../../devices/execution/desktop-observe-grant.js";
 import { revokeSignedOut } from "../../devices/registry/paired-device-session-revocation.js";
 import {
   forgetPairedDesktopConnection,
@@ -18,6 +19,7 @@ import {
 import type { UserDeviceRoute } from "../../devices/transport/desktop-forwarding.js";
 import {
   DesktopDeviceForwarder,
+  DesktopHostResponseError,
   DISCONNECTED_MESSAGE,
   forwardedDesktopStream,
   MAX_MESSAGE_BYTES,
@@ -34,6 +36,7 @@ import { USER_DEVICE_REVOKED_HEADER, userDeviceClientMessage } from "./user-devi
 
 export type { UserDeviceRoute } from "../../devices/transport/desktop-forwarding.js";
 export {
+  DESKTOP_ERROR_ORIGIN_HEADER,
   USER_DEVICE_DISCONNECT_PATH,
   USER_DEVICE_FORWARD_PATH,
   USER_DEVICE_OFFLINE_MESSAGE,
@@ -271,9 +274,18 @@ export class UserDeviceHub {
   }
 
   /** NDJSON stream of frames for a forwarded request; a failure becomes an error frame. */
-  stream(route: UserDeviceRoute, request: HostComputerRequest, signal: AbortSignal): Response {
+  stream(
+    route: UserDeviceRoute,
+    request: HostComputerRequest,
+    signal: AbortSignal,
+    identifyHostErrors = false,
+  ): Response {
     if (!this.holds(route)) return new Response(null, { status: 409 });
-    return forwardedDesktopStream(signal, (linked) => this.frames(route, request, linked));
+    return forwardedDesktopStream(
+      signal,
+      (linked) => this.frames(route, request, linked),
+      identifyHostErrors,
+    );
   }
 
   /** Closes this process's socket for a device and fails its in-flight requests. */
@@ -393,6 +405,10 @@ export class UserDevices implements UserDeviceGateway {
     return route && { deviceId: route.deviceId, name: route.name, platform: route.platform };
   }
 
+  observeGrantRevision(userId: string, deviceId: string) {
+    return desktopObserveEnrollment(this.deps.prisma, { userId, deviceId });
+  }
+
   /** Revokes the user's devices whose pairing sign-in ended while they were offline. */
   async releaseSignedOut(userId: string): Promise<void> {
     const devices = await runAsSystem("find a user's signed-in devices", () =>
@@ -459,10 +475,16 @@ export class UserDevices implements UserDeviceGateway {
       AbortSignal.timeout(hostComputerDeadlineMs(request)),
     ]);
     const target = { deviceId: route.deviceId, userId, connectionId: route.connectionId };
-    const frames = this.deps.hub?.holds(target)
-      ? this.deps.hub.frames(target, request, deadline)
-      : this.forwarder.frames(route.address, target, request, deadline);
-    yield* framesToValues<T>(frames, deadline);
+    const holder = this.deps.hub;
+    if (holder?.holds(target)) {
+      yield* framesToValues<T>(holder.frames(target, request, deadline), deadline, true);
+    } else {
+      yield* framesToValues<T>(
+        this.forwarder.frames(route.address, target, request, deadline),
+        deadline,
+        false,
+      );
+    }
   }
 
   /** Closes the device's socket wherever it is held. Best effort; heartbeats close it otherwise. */
@@ -502,12 +524,20 @@ export class UserDevices implements UserDeviceGateway {
 async function* framesToValues<T>(
   frames: AsyncIterable<unknown>,
   signal: AbortSignal,
+  localHolder: boolean,
 ): AsyncIterable<T> {
   for await (const raw of frames) {
     signal.throwIfAborted();
     const frame = hostFrame<T>(raw);
     if (!frame) throw new Error("Your computer sent an invalid response");
-    if ("error" in frame) throw new Error(frame.error);
+    if ("error" in frame) {
+      if (
+        localHolder ||
+        (raw && typeof raw === "object" && "reportedBy" in raw && raw.reportedBy === "desktop")
+      )
+        throw new DesktopHostResponseError(frame.error);
+      throw new Error(frame.error);
+    }
     if ("heartbeat" in frame) continue;
     if ("done" in frame) return;
     yield frame.value;

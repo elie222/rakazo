@@ -12,6 +12,7 @@ import { serve } from "@hono/node-server";
 import {
   EmailEmulator,
   FakeSandboxProvider,
+  migrateJobQueue,
   UserDevices,
   userDeviceForwardSecret,
 } from "@rakazo/adapters";
@@ -19,7 +20,11 @@ import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
 import type { AppHandles } from "@rakazo/api/app";
 import { createApp } from "@rakazo/api/app";
 import type { UserDevicePairResponse } from "@rakazo/contracts/user-devices";
-import { USER_DEVICE_PAIR_PATH } from "@rakazo/contracts/user-devices";
+import {
+  DESKTOP_OBSERVE_DELIVERY_PATH,
+  DESKTOP_OBSERVE_GRANT_PATH,
+  USER_DEVICE_PAIR_PATH,
+} from "@rakazo/contracts/user-devices";
 import { withAbort } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { runAsSystem } from "@rakazo/db";
@@ -87,7 +92,7 @@ async function stopForwardingApi({
   }
 }
 
-async function pairDesktop(url: string) {
+async function pairDesktop(url: string, platform = "linux") {
   const email = `forward-${randomUUID()}@example.test`;
   const account = { email, password: "test-password-123" };
   const post = (path: string, body: object, cookie = "") =>
@@ -101,11 +106,14 @@ async function pairDesktop(url: string) {
   expect(signIn.status).toBe(200);
   const pair = await post(
     USER_DEVICE_PAIR_PATH,
-    { name: "Desktop", platform: "linux" },
+    { name: "Desktop", platform },
     sessionCookieHeader(signIn),
   );
   expect(pair.status).toBe(201);
-  return (await pair.json()) as UserDevicePairResponse;
+  return {
+    ...((await pair.json()) as UserDevicePairResponse),
+    cookie: sessionCookieHeader(signIn),
+  };
 }
 
 async function observeFromWorker(userId: string, deviceId: string) {
@@ -141,6 +149,166 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     reconnected = undefined;
     await Promise.all(apis.map((api) => api && stopForwardingApi(api)));
   }, 60_000);
+
+  it.skipIf(!process.env.DATABASE_MIGRATION_URL).each(["active", "revoked"] as const)(
+    "executes the approved observe from chat only while the selected desktop's grant is %s",
+    async (grantStatus) => {
+      const { handles, url, dataDir } = first!;
+      await migrateJobQueue(process.env.DATABASE_MIGRATION_URL!);
+      const { token, cookie, userId, deviceId } = await pairDesktop(url, "win32");
+      const headers = {
+        cookie,
+        origin: url,
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      };
+      const grantUrl = new URL(DESKTOP_OBSERVE_GRANT_PATH, url);
+      const state = await fetch(grantUrl, { headers });
+      expect(state.status).toBe(200);
+      const grant = await fetch(grantUrl, {
+        method: "PUT",
+        headers: { ...headers, "if-match": state.headers.get("etag")! },
+      });
+      expect(grant.status).toBe(200);
+      const captures: string[] = [];
+      desktop = startUserDeviceClient({
+        serverUrl: url,
+        token,
+        root: dataDir,
+        onRevoked: vi.fn(),
+        async authorize(request) {
+          if (request.method !== "screenObserve" || !request.invocationId) return false;
+          const response = await fetch(new URL(DESKTOP_OBSERVE_DELIVERY_PATH, url), {
+            method: "POST",
+            headers,
+            body: JSON.stringify(request),
+          });
+          return response.status === 204;
+        },
+        screen: {
+          async observe(_scope, app) {
+            captures.push(app);
+            return { app, title: "Fixture window", tree: "Transient accessibility row" };
+          },
+          act: vi.fn(),
+          close: vi.fn(),
+        },
+      });
+      const gateway = new UserDevices({
+        prisma: handles.prisma,
+        forwardSecret: userDeviceForwardSecret(encryptionKey),
+      });
+      await vi.waitFor(async () =>
+        expect(await gateway.connected(userId, deviceId)).toMatchObject({ deviceId }),
+      );
+      async function rpc<T>(procedure: string, input: object): Promise<T> {
+        const response = await fetch(new URL(`/rpc/${procedure}`, url), {
+          method: "POST",
+          headers: { origin: url, cookie, "content-type": "application/json" },
+          body: JSON.stringify({ json: input }),
+        });
+        expect(response.status).toBe(200);
+        return (await response.json()).json;
+      }
+      const bot = await rpc<{ id: string }>("bots/create", {
+        name: "Observation fixture",
+        title: "",
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+      });
+      const { runId } = await rpc<{ runId: string }>("threads/send", {
+        botId: bot.id,
+        text: "Look at Notes on my computer",
+      });
+      const effect = () =>
+        runAsSystem("read the observation test effect", () =>
+          handles.prisma.externalEffect.findFirst({
+            where: { runId, kind: "user_computer_observe" },
+            include: { deviceInvocation: true },
+          }),
+        );
+      await vi.waitFor(
+        async () =>
+          expect((await effect())?.request).toEqual({ app: "Notes", computerId: deviceId }),
+        { timeout: 20_000 },
+      );
+      const card = () =>
+        runAsSystem("find the observation approval", () =>
+          handles.prisma.message.findFirst({
+            where: { runId, blocks: { path: ["0", "kind"], equals: "ask" } },
+          }),
+        );
+      await vi.waitFor(async () => expect(await card()).toBeTruthy(), { timeout: 10_000 });
+      expect(captures).toEqual([]);
+      if (grantStatus === "revoked") {
+        const otherPair = await fetch(new URL(USER_DEVICE_PAIR_PATH, url), {
+          method: "POST",
+          headers: { origin: url, cookie, "content-type": "application/json" },
+          body: JSON.stringify({ name: "Second desktop", platform: "win32" }),
+        });
+        expect(otherPair.status).toBe(201);
+        const other = (await otherPair.json()) as UserDevicePairResponse;
+        const otherHeaders = { ...headers, authorization: `Bearer ${other.token}` };
+        const otherState = await fetch(grantUrl, { headers: otherHeaders });
+        const enabled = await fetch(grantUrl, {
+          method: "PUT",
+          headers: { ...otherHeaders, "if-match": otherState.headers.get("etag")! },
+        });
+        expect(enabled.status).toBe(200);
+        reconnected = startUserDeviceClient({
+          serverUrl: url,
+          root: dataDir,
+          token: other.token,
+          onRevoked: vi.fn(),
+          authorize: async () => {
+            captures.push("Unexpected second desktop request");
+            return false;
+          },
+        });
+        await vi.waitFor(async () =>
+          expect(await gateway.connected(userId, other.deviceId)).toBeTruthy(),
+        );
+        expect((await fetch(grantUrl, { method: "DELETE", headers })).ok).toBe(true);
+      }
+      await rpc("threads/answer", {
+        botId: bot.id,
+        runId,
+        messageId: (await card())!.id,
+        answer: "allow",
+      });
+      if (grantStatus === "revoked") {
+        await vi.waitFor(
+          async () =>
+            expect(await effect()).toMatchObject({
+              status: "completed",
+              result: { outcome: "not_started" },
+              deviceInvocation: null,
+            }),
+          { timeout: 20_000 },
+        );
+        expect(captures).toEqual([]);
+        return;
+      }
+      await vi.waitFor(
+        async () =>
+          expect(await effect()).toMatchObject({
+            status: "completed",
+            result: { app: "Notes", title: "Fixture window" },
+            deviceInvocation: {
+              deviceId,
+              action: "user_computer_observe",
+              actionVersion: 1,
+              desktopReceivedAt: expect.any(Date),
+            },
+          }),
+        { timeout: 20_000 },
+      );
+      expect((await effect())?.result).toEqual({ app: "Notes", title: "Fixture window" });
+      expect(captures).toEqual(["Notes"]);
+    },
+    60_000,
+  );
 
   it("delivers a worker request, cancellation and session-ended disconnect over HTTP to the paired client", async () => {
     if (!first) throw new Error("Expected the first API");

@@ -13,6 +13,9 @@ import { userDeviceRevokeReason } from "../../computers/host/user-device-protoco
 /** Internal API endpoints other processes forward to. Not under /api, so the public proxy never routes them. */
 export const USER_DEVICE_FORWARD_PATH = "/internal/user-devices/request";
 export const USER_DEVICE_DISCONNECT_PATH = "/internal/user-devices/disconnect";
+/** Private API/worker negotiation. An older socket holder cannot distinguish a lost stream from a host rejection. */
+export const DESKTOP_ERROR_ORIGIN_HEADER = "x-rakazo-desktop-error-origin";
+export class DesktopHostResponseError extends Error {}
 export const USER_DEVICE_OFFLINE_MESSAGE =
   "Your computer is not connected. Open the Rakazo desktop app.";
 export const DISCONNECTED_MESSAGE = "Your computer disconnected. Check the result before retrying.";
@@ -88,7 +91,13 @@ export class DesktopDeviceForwarder {
   ): AsyncIterable<unknown> {
     let response: Response;
     try {
-      response = await this.post(address, USER_DEVICE_FORWARD_PATH, { ...route, request }, signal);
+      response = await this.post(
+        address,
+        USER_DEVICE_FORWARD_PATH,
+        { ...route, request },
+        signal,
+        request.method === "screenObserve",
+      );
     } catch (error) {
       signal.throwIfAborted();
       throw new UserDeviceOfflineError(undefined, { cause: error });
@@ -120,10 +129,15 @@ export class DesktopDeviceForwarder {
     path: typeof USER_DEVICE_FORWARD_PATH | typeof USER_DEVICE_DISCONNECT_PATH,
     body: unknown,
     signal: AbortSignal,
+    identifyHostErrors = false,
   ): Promise<Response> {
     return this.fetch(new URL(path, address), {
       method: "POST",
-      headers: { authorization: `Bearer ${this.secret}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${this.secret}`,
+        "content-type": "application/json",
+        ...(identifyHostErrors ? { [DESKTOP_ERROR_ORIGIN_HEADER]: "1" } : {}),
+      },
       body: JSON.stringify(body),
       redirect: "error",
       signal,
@@ -135,6 +149,7 @@ export class DesktopDeviceForwarder {
 export function forwardedDesktopStream(
   signal: AbortSignal,
   frames: (signal: AbortSignal) => AsyncIterable<unknown>,
+  identifyHostErrors = false,
 ): Response {
   const controller = new AbortController();
   const linked = AbortSignal.any([signal, controller.signal]);
@@ -145,7 +160,14 @@ export function forwardedDesktopStream(
       try {
         const next = await iterator.next();
         if (next.done) stream.close();
-        else stream.enqueue(encoder.encode(`${JSON.stringify(next.value)}\n`));
+        else {
+          const frame = next.value;
+          const reported =
+            identifyHostErrors && frame && typeof frame === "object" && "error" in frame
+              ? { error: frame.error, reportedBy: "desktop" }
+              : frame;
+          stream.enqueue(encoder.encode(`${JSON.stringify(reported)}\n`));
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : DISCONNECTED_MESSAGE;
         stream.enqueue(encoder.encode(`${JSON.stringify({ error: message })}\n`));

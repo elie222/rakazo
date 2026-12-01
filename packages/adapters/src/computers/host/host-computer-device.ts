@@ -63,6 +63,11 @@ export function withHostComputerScreen(
   }
 
   return {
+    observeGrantRevision(userId, deviceId) {
+      if (deviceId !== HOST_COMPUTER_DEVICE_ID && devices?.observeGrantRevision)
+        return devices.observeGrantRevision(userId, deviceId);
+      return Promise.resolve(null);
+    },
     async connected(userId, deviceId) {
       if (deviceId === HOST_COMPUTER_DEVICE_ID) return hostDevice();
       const paired = await devices?.connected(userId, deviceId);

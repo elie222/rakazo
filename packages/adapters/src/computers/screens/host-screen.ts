@@ -54,14 +54,20 @@ export const hostScreenMethods = {
 };
 
 /** One app window: what the model sees and the numbered elements it can act on. */
-export interface HostScreenObservation {
-  app: string;
-  title?: string;
-  /** Numbered accessibility rows; `[N]` is the element number actions take. */
-  tree: string;
-  /** Window-local screenshot. Click and scroll coordinates are pixels of this image. */
-  image?: { mimeType: "image/png" | "image/jpeg"; data: string; width: number; height: number };
-}
+export const hostScreenObservation = z.object({
+  app: z.string(),
+  title: z.string().optional(),
+  tree: z.string(),
+  image: z
+    .object({
+      mimeType: z.enum(["image/png", "image/jpeg"]),
+      data: z.string().min(1),
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+    })
+    .optional(),
+});
+export type HostScreenObservation = z.infer<typeof hostScreenObservation>;
 
 export interface HostScreenActResult {
   completed: number;

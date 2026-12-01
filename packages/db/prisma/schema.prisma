@@ -1856,7 +1856,13 @@ model DeviceInvocation {
   runId         String
   action        String
   actionVersion Int
-  packageName   String
+  packageName   String?
+  desktopApp    String?
+  desktopQuery  String?
+  desktopGrantEpoch String?        @db.Uuid
+  desktopLeaseOwner String?
+  desktopLeaseFence Int?
+  desktopReceivedAt DateTime?      @db.Timestamptz(3)
   deadline      DateTime       @db.Timestamptz(3)
   phase         String         @default("queued")
 
@@ -1864,6 +1870,7 @@ model DeviceInvocation {
 }
 
 model ExternalEffect {
+  desktopObserveGrantRevision String? @db.Uuid
   deviceInvocation DeviceInvocation?
   id             String   @id @default(cuid())
   spaceId        String

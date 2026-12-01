@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { HostComputerRequest } from "@rakazo/adapters/user-device-client";
 import { MAX_RETRY_AFTER_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -129,7 +130,7 @@ describe("remote computer access", () => {
       closed: boolean;
       cancelled: number;
       revoke: (reason?: "session-ended") => void;
-      authorize: () => Promise<boolean>;
+      authorize: (request?: HostComputerRequest) => Promise<boolean>;
     }[] = [];
     const access = createUserDeviceAccess({
       userDataDir: userData,
@@ -150,7 +151,9 @@ describe("remote computer access", () => {
           closed: false,
           cancelled: 0,
           revoke: events.onRevoked,
-          authorize: events.authorize,
+          authorize: (
+            request: HostComputerRequest = { method: "environment", botId: "fixture-bot" },
+          ) => events.authorize(request),
         };
         clients.push(client);
         return {
@@ -182,6 +185,51 @@ describe("remote computer access", () => {
     expect(clients).toHaveLength(0);
   });
 
+  it.each(["allow", "deny", "caller left", "local access revoked"] as const)(
+    "keeps the device observation decision in native main: %s",
+    async (choice) => {
+      const confirmed = deferred<boolean>();
+      const confirmObservation = vi.fn(() => confirmed.promise);
+      const fetch = vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith("/pair"))
+          return Response.json({
+            deviceId: "d1",
+            token: "fixture-device",
+            userId: "fixture-owner",
+          });
+        return Response.json(
+          { allowed: init.method === "PUT", configured: init.method === "PUT" },
+          { headers: { etag: '"initial"' } },
+        );
+      });
+      const { access } = setup({ confirmObservation, fetch });
+      await access.select(origin);
+      await access.pair();
+      let active = true;
+      expect(await access.observeGrant(origin, true, () => active)).toBeNull();
+      expect(confirmObservation).not.toHaveBeenCalled();
+      await access.setAllowed(origin, true);
+      expect(await access.observeGrant(origin, undefined, () => active)).toBe("unconfigured");
+      const granting = access.observeGrant(origin, true, () => active);
+      await vi.waitFor(() => expect(confirmObservation).toHaveBeenCalledWith(new URL(origin).host));
+      if (choice === "caller left") active = false;
+      if (choice === "local access revoked") await access.setAllowed(origin, false);
+      confirmed.resolve(choice !== "deny");
+      expect(await granting).toBe(choice === "allow");
+      const puts = fetch.mock.calls.filter(([, init]) => init.method === "PUT");
+      if (choice === "allow") {
+        expect(puts).toHaveLength(1);
+        expect(puts[0]![1]).toMatchObject({
+          credentials: "include",
+          redirect: "error",
+          headers: { authorization: "Bearer fixture-device", "if-match": '"initial"' },
+        });
+      } else {
+        expect(puts).toHaveLength(0);
+      }
+    },
+  );
+
   it("pairs with the window session on its own and connects without granting anything", async () => {
     const confirm = vi.fn(async () => true);
     const { access, requests, clients } = setup({ confirm });
@@ -204,6 +252,51 @@ describe("remote computer access", () => {
       deviceId: "device-1",
       userId: null,
     });
+  });
+
+  it("preserves unconfigured observation and refuses a legacy Worker after enrollment, including after relaunch", async () => {
+    const observation = {
+      method: "screenObserve",
+      botId: "fixture-bot",
+      runId: "fixture-run",
+      app: "Editor",
+    } as const;
+    const scoped = { ...observation, invocationId: "8db3ded0-d5a5-44da-a523-ff86ad489263" };
+    let old = true;
+    let consumed = false;
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/pair"))
+        return Response.json({ deviceId: "d1", userId: "fixture-owner", token: "fixture-device" });
+      if (url.endsWith("/self/session")) return new Response(null, { status: 204 });
+      if (old) return new Response(null, { status: 404 });
+      if (url.endsWith("/invocations/screen-observe")) {
+        expect(JSON.parse(String(init.body))).toEqual(scoped);
+        const status = consumed ? 403 : 204;
+        consumed = true;
+        return new Response(null, { status });
+      }
+      return Response.json(
+        { configured: init.method === "PUT", allowed: init.method === "PUT" },
+        { headers: { etag: '"initial"' } },
+      );
+    });
+    const first = setup({ fetch, confirmObservation: async () => true });
+    await first.access.select(origin);
+    await first.access.pair();
+    await first.access.setAllowed(origin, true);
+    expect(await first.clients[0]!.authorize(observation)).toBe(true);
+    old = false;
+    expect(await first.clients[0]!.authorize(observation)).toBe(true);
+    await first.access.observeGrant(origin, true, () => true);
+    expect(await first.clients[0]!.authorize(observation)).toBe(false);
+    expect(await first.clients[0]!.authorize(scoped)).toBe(true);
+    expect(await first.clients[0]!.authorize(scoped)).toBe(false);
+    first.access.close();
+    old = true;
+    const next = setup({ fetch });
+    await next.access.select(origin);
+    expect(await next.clients[0]!.authorize(observation)).toBe(false);
+    expect(await next.clients[0]!.authorize(scoped)).toBe(false);
   });
 
   it("uses the selected server's proxy authentication for native device pairing", async () => {

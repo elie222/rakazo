@@ -1,5 +1,6 @@
 import type { UserDeviceHub } from "@rakazo/adapters";
 import {
+  DESKTOP_ERROR_ORIGIN_HEADER,
   USER_DEVICE_DISCONNECT_PATH,
   USER_DEVICE_FORWARD_PATH,
   userDeviceDisconnectBody,
@@ -24,6 +25,8 @@ export function mountUserDeviceForwardingRoutes(
     const input = userDeviceForwardBody.safeParse(parseJson(body));
     if (!input.success) return c.json({ error: "Invalid request" }, 400);
     const { request, ...route } = input.data;
+    if (request.method === "screenObserve" && c.req.header(DESKTOP_ERROR_ORIGIN_HEADER) === "1")
+      return deps.hub.stream(route, request, c.req.raw.signal, true);
     return deps.hub.stream(route, request, c.req.raw.signal);
   });
 

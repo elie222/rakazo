@@ -173,6 +173,38 @@ it("reports a failed removal", async () => {
   await vi.waitFor(() => expect(vi.mocked(listUserDevices).mock.calls.length).toBeGreaterThan(1));
 });
 
+it("changes the paired computer's observation grant independently of general access", async () => {
+  vi.mocked(listUserDevices).mockResolvedValue([laptop]);
+  let granted: boolean | "unconfigured" = "unconfigured";
+  const observeGrant = vi.fn(async (_deviceId: string, allowed?: boolean) => {
+    if (allowed !== undefined) granted = allowed;
+    return granted;
+  });
+  const setAllowed = vi.fn();
+  desktopWith({
+    state: async () => ({ deviceId: "d1", name: "Laptop", allowed: true }),
+    setAllowed,
+    observeGrant,
+  });
+  await renderSettings();
+  await vi.waitFor(() => expect(host.textContent).toContain("Set up app viewing access"));
+  expect(host.textContent).not.toContain("Allow viewing apps on this computer");
+  await act(async () =>
+    [...host.querySelectorAll("button")]
+      .find((b) => b.textContent === "Set up app viewing access")!
+      .click(),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Allow viewing apps on this computer"));
+  const label = [...host.querySelectorAll("label")].find(
+    (entry) => entry.textContent === "Allow viewing apps on this computer",
+  );
+  const control = label?.control as HTMLInputElement;
+  expect(control.checked).toBe(true);
+  await act(async () => control.click());
+  expect(observeGrant).toHaveBeenCalledWith("d1", false);
+  expect(setAllowed).not.toHaveBeenCalled();
+});
+
 it("shows every connected computer as connected", async () => {
   vi.mocked(listUserDevices).mockResolvedValue([laptop, { ...desk, connected: true }]);
   await renderSettings();

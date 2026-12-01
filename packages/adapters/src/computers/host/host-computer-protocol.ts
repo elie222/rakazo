@@ -34,6 +34,13 @@ const directories = z.discriminatedUnion("action", [
   }),
 ]);
 const base = { botId: z.string().min(1).max(256), runId: z.string().min(1).max(256).optional() };
+const hostObserveRequest = z.object({
+  ...base,
+  method: z.literal("screenObserve"),
+  ...hostScreenMethods.screenObserve,
+  invocationId: z.uuid().optional(),
+});
+export const hostObserveDelivery = hostObserveRequest.required({ runId: true, invocationId: true });
 export const hostComputerRequest = z.discriminatedUnion("method", [
   z.object({
     ...base,
@@ -63,7 +70,7 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
     maxBytes: z.number().int().positive().max(HOST_COMPUTER_MAX_FILE_BYTES).optional(),
   }),
   z.object({ ...base, method: z.literal("writeFile"), file }),
-  z.object({ ...base, method: z.literal("screenObserve"), ...hostScreenMethods.screenObserve }),
+  hostObserveRequest,
   z.object({ ...base, method: z.literal("screenAct"), ...hostScreenMethods.screenAct }),
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;

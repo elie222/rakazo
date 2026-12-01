@@ -135,6 +135,11 @@ export interface RakazoDesktop {
     state: () => Promise<RakazoDesktopDevice | null>;
     /** Turning it on asks with a native prompt the page cannot answer. */
     setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
+    /** Older releases omit this. Enabling observation requires confirmation on this computer. */
+    observeGrant?: (
+      deviceId: string,
+      allowed?: boolean,
+    ) => Promise<boolean | "unconfigured" | null>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {

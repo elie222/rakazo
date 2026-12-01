@@ -6,11 +6,14 @@ import type { IpcCaller, IpcHandler } from "../ipc/ipc.js";
 import { sentFrom } from "../ipc/ipc.js";
 
 /** The trust boundary: only a click on Allow here lets bots use this computer. */
-async function confirmComputerAccess(detail: string) {
+async function confirmComputerAccess(
+  detail: string,
+  message = t("Allow bots to use this computer?"),
+) {
   const options: Electron.MessageBoxOptions = {
     type: "warning",
     title: t("Allow local computer access?"),
-    message: t("Allow bots to use this computer?"),
+    message,
     detail,
     buttons: [t("Cancel"), t("Allow")],
     defaultId: 0,
@@ -21,6 +24,15 @@ async function confirmComputerAccess(detail: string) {
     desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed() ? desktop.mainWindow : null;
   const result = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
   return result.response === 1;
+}
+
+export function confirmRemoteObservation(host: string) {
+  return confirmComputerAccess(
+    t("Bots on {host} can open apps on this computer and view their text and screenshots.", {
+      host,
+    }),
+    t("Allow bots to observe apps on this computer?"),
+  );
 }
 
 /** A bot asks while the person may be elsewhere, so bring the prompt to them. */

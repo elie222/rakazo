@@ -1,8 +1,20 @@
 import { createHmac } from "node:crypto";
 import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
-import { createUserDeviceToken, hashUserDeviceToken, USER_DEVICE_LIMIT } from "@rakazo/adapters";
+import {
+  consumeDesktopObserveDelivery,
+  createUserDeviceToken,
+  getDesktopObserveGrant,
+  hashUserDeviceToken,
+  hostObserveDelivery,
+  manageDesktopObserveGrant,
+  revokeOwnedDesktopObserveGrant,
+  USER_DEVICE_LIMIT,
+  userDeviceBearer,
+} from "@rakazo/adapters";
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
 import {
+  DESKTOP_OBSERVE_DELIVERY_PATH,
+  DESKTOP_OBSERVE_GRANT_PATH,
   USER_DEVICE_CONNECT_PATH,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
@@ -192,6 +204,62 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
 
   app.get(USER_DEVICE_CONNECT_PATH, (c) => c.json({ error: "Upgrade required" }, 426));
 
+  async function observationCaller(request: Request) {
+    const origin = request.headers.get("origin");
+    if (origin && !deps.trustedOrigin(origin)) return 403;
+    const authorization = request.headers.get("authorization");
+    const token = userDeviceBearer(authorization);
+    if (!token) return 401;
+    const [device, session] = await Promise.all([
+      deps.hub.authenticate(authorization),
+      deps.session(request),
+    ]);
+    if (!device || !session) return 401;
+    if (device.userId !== session.userId) return 403;
+    return {
+      target: { userId: device.userId, deviceId: device.id },
+      proof: { sessionId: session.sessionId, credentialDigest: hashUserDeviceToken(token) },
+    };
+  }
+
+  app.on(["GET", "PUT", "DELETE"], DESKTOP_OBSERVE_GRANT_PATH, async (c) => {
+    const caller = await observationCaller(c.req.raw);
+    if (typeof caller === "number") return c.body(null, caller);
+    const method = c.req.method;
+    const result = await manageDesktopObserveGrant(
+      prisma,
+      caller.target,
+      caller.proof,
+      method === "PUT"
+        ? { method, expected: c.req.header("if-match") }
+        : { method: method === "DELETE" ? "DELETE" : "GET" },
+    );
+    if (!result) return c.json({ error: "Forbidden" }, 403);
+    if (result === "stale") return c.json({ error: "Grant changed" }, 412);
+    c.header("etag", result.etag);
+    return c.json({ allowed: result.allowed, configured: result.configured });
+  });
+
+  app.post(DESKTOP_OBSERVE_DELIVERY_PATH, async (c) => {
+    const caller = await observationCaller(c.req.raw);
+    if (typeof caller === "number") return c.body(null, caller);
+    const body = await readBoundedBody(c.req.raw, 4096);
+    if (body === null) return c.body(null, 413);
+    const parsed = hostObserveDelivery.safeParse(parseJson(body));
+    if (!parsed.success) return c.body(null, 400);
+    const consumed = await runAsSystem("verify exact desktop observation before capture", () =>
+      prisma.$transaction((tx) =>
+        consumeDesktopObserveDelivery(
+          tx,
+          caller.target,
+          () => getDesktopObserveGrant(tx, caller.target, caller.proof),
+          parsed.data,
+        ),
+      ),
+    );
+    return c.body(null, consumed ? 204 : 403);
+  });
+
   app.post(USER_DEVICE_SESSION_PATH, async (c) => {
     const device = await deps.hub.authenticate(c.req.header("authorization"));
     const session = await deps.session(c.req.raw);
@@ -221,6 +289,19 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
       metadata: { deviceId: device.id },
     });
     return c.body(null, 204);
+  });
+
+  app.delete(`${USER_DEVICE_PATH}/:deviceId/grants/screen-observe`, async (c) => {
+    const origin = c.req.header("origin");
+    if (origin && !deps.trustedOrigin(origin)) return c.json({ error: "Forbidden" }, 403);
+    const session = await deps.session(c.req.raw);
+    if (!session) return c.json({ error: "Unauthorized" }, 401);
+    const revoked = await revokeOwnedDesktopObserveGrant(
+      prisma,
+      { userId: session.userId, deviceId: c.req.param("deviceId") },
+      session.sessionId,
+    );
+    return revoked ? c.body(null, 204) : c.json({ error: "Not found" }, 404);
   });
 
   // Registered before `:deviceId` so "self" is never read as an id.

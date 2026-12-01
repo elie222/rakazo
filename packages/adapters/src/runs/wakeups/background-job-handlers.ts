@@ -130,6 +130,11 @@ export function createBackgroundJobHandlers(deps: {
   /** Derives each task callback's signing secret; see `taskCallbackRootKey`. Absent sends none. */
   taskCallbackRootKey?: string;
 }): BackgroundJobHandlers {
+  const expireInvocation = asOwner(
+    ({ invocationId }: { invocationId: string }) =>
+      deps.prisma.deviceInvocation.findUnique({ where: { id: invocationId }, select: OWNER }),
+    ({ invocationId }, _execution, tenant) => expireDeviceInvocation(deps, tenant, invocationId),
+  );
   const delivery = deps.messagingDelivery;
   const cleanupDeps = { prisma: deps.prisma, secrets: deps.secretStore };
   const run = ({ runId }: { runId: string }) =>
@@ -312,11 +317,8 @@ export function createBackgroundJobHandlers(deps: {
     "run.forget-secrets": asOwner(run, async ({ runId }) => {
       await expireRunSecrets({ ...deps, now: new Date() }, runId);
     }),
-    "device.invocation-expire": asOwner(
-      ({ invocationId }: { invocationId: string }) =>
-        deps.prisma.deviceInvocation.findUnique({ where: { id: invocationId }, select: OWNER }),
-      ({ invocationId }, _execution, tenant) => expireDeviceInvocation(deps, tenant, invocationId),
-    ),
+    "device.invocation-expire": expireInvocation,
+    "device.invocation-expire.v2": expireInvocation,
     "approval.expire": asOwner(run, async (payload) => {
       await expireApprovalCard(deps, payload);
     }),

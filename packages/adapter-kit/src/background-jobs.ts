@@ -35,6 +35,7 @@ const payloadSchemas = {
   "skill.teaching-expire": z.object({ skillId: z.string().min(1) }),
   "run.forget-secrets": z.object({ runId: z.string().min(1) }),
   "device.invocation-expire": z.strictObject({ invocationId: z.string().min(1) }),
+  "device.invocation-expire.v2": z.strictObject({ invocationId: z.string().min(1) }),
   "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
   "call.expire": z.object({ threadId: z.string().min(1), callId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
@@ -349,9 +350,13 @@ export function approvalExpireJob(
 }
 
 /** Must match the initial transactional job in the device_invocations migration. */
-export function deviceInvocationExpiryJob(invocationId: string, availableAt: Date): BackgroundJob {
+export function deviceInvocationExpiryJob(
+  invocationId: string,
+  availableAt: Date,
+  name: "device.invocation-expire" | "device.invocation-expire.v2" = "device.invocation-expire",
+): BackgroundJob {
   return {
-    name: "device.invocation-expire",
+    name,
     payload: { invocationId },
     availableAt,
     replaceKey: `device.invocation-expire:${invocationId}`,

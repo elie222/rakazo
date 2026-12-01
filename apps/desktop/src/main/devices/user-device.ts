@@ -1,15 +1,20 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { lstat, mkdir, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
-import type { UserDeviceClientOptions } from "@rakazo/adapters/user-device-client";
+import type {
+  HostComputerRequest,
+  UserDeviceClientOptions,
+} from "@rakazo/adapters/user-device-client";
 import type {
   RakazoDesktopDevice,
   UserDevicePairRequest,
   UserDevicePairResponse,
 } from "@rakazo/contracts";
 import {
+  DESKTOP_OBSERVE_DELIVERY_PATH,
+  DESKTOP_OBSERVE_GRANT_PATH,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
@@ -147,6 +152,7 @@ export function createUserDeviceAccess(deps: {
   device: () => Promise<UserDevicePairRequest>;
   /** The native consent prompt. Resolves true only when the person clicks Allow. */
   confirm: (host: string) => Promise<boolean>;
+  confirmObservation?: (host: string) => Promise<boolean>;
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
   serverHeaders: (url: string) => Record<string, string>;
@@ -181,6 +187,86 @@ export function createUserDeviceAccess(deps: {
     client = undefined;
   }
 
+  function observationMarker(origin: string, token: string) {
+    return deviceFile(
+      deps.userDataDir,
+      origin,
+      `.${createHash("sha256").update(token).digest("hex")}.observe-v1`,
+    );
+  }
+
+  async function markObservation(file: string) {
+    try {
+      await writeFile(file, "1", { mode: 0o600, flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+
+  async function hasObservationMarker(file: string) {
+    try {
+      await lstat(file);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return false;
+    }
+  }
+
+  function observeRequest(
+    origin: string,
+    token: string,
+    route: string,
+    method: string,
+    init?: { etag?: string; body?: string },
+  ) {
+    return deps.fetch(new URL(route, origin).href, {
+      method,
+      credentials: "include",
+      headers: {
+        ...deps.serverHeaders(origin),
+        authorization: `Bearer ${token}`,
+        ...(init?.etag ? { "if-match": init.etag } : {}),
+        ...(init?.body ? { "content-type": "application/json" } : {}),
+      },
+      ...(init?.body ? { body: init.body } : {}),
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+  }
+
+  /** Once this pairing selects shared observation, an older API or Worker cannot downgrade it. */
+  async function authorizeObservation(
+    origin: string,
+    token: string,
+    request: Extract<HostComputerRequest, { method: "screenObserve" }>,
+  ) {
+    const file = observationMarker(origin, token);
+    if (request.invocationId) {
+      if (!request.runId) return false;
+      const response = await observeRequest(origin, token, DESKTOP_OBSERVE_DELIVERY_PATH, "POST", {
+        body: JSON.stringify(request),
+      });
+      await response.body?.cancel();
+      if (response.status !== 204) return false;
+      await markObservation(file);
+      return true;
+    }
+    if (await hasObservationMarker(file)) return false;
+    const response = await observeRequest(origin, token, DESKTOP_OBSERVE_GRANT_PATH, "GET");
+    if (!response.ok) {
+      await response.body?.cancel();
+      // A previous server has no grant endpoint. An enrolled installation never reaches here.
+      return response.status === 404 && !(await hasObservationMarker(file));
+    }
+    const grant = await response.json();
+    if (grant && typeof grant === "object" && "configured" in grant) {
+      if (grant.configured === false) return !(await hasObservationMarker(file));
+      if (grant.configured === true) await markObservation(file);
+    }
+    return false;
+  }
+
   function start(origin: string, token: string) {
     disconnect();
     const active = {
@@ -196,7 +282,12 @@ export function createUserDeviceAccess(deps: {
         untied.delete(origin);
         removals.set(
           origin,
-          deletePairedDevice(deps.userDataDir, origin).catch(() => undefined),
+          Promise.all([
+            deletePairedDevice(deps.userDataDir, origin),
+            rm(observationMarker(origin, token), { force: true }),
+          ])
+            .then(() => undefined)
+            .catch(() => undefined),
         );
         // Signing out ends the pairing but keeps the answer for that account's next sign-in;
         // a prompt still open belongs to the ended sign-in. Removed or rejected otherwise:
@@ -209,7 +300,16 @@ export function createUserDeviceAccess(deps: {
         // Whoever signed in next may have loaded the page before this arrived.
         if (current === origin) void pair();
       },
-      authorize: () => authorize(origin),
+      authorize: async (request) => {
+        if (!(await authorize(origin))) return false;
+        if (request.method !== "screenObserve") return true;
+        return (
+          client === active &&
+          (await authorizeObservation(origin, token, request)) &&
+          client === active &&
+          isAllowed(origin)
+        );
+      },
     });
     client = active;
   }
@@ -453,6 +553,64 @@ export function createUserDeviceAccess(deps: {
     state(origin: string): Omit<RakazoDesktopDevice, "name"> | null {
       if (origin !== current) return null;
       return { deviceId: paired.get(origin)?.deviceId ?? null, allowed: isAllowed(origin) };
+    },
+    async observeGrant(
+      origin: string,
+      allowed: boolean | undefined,
+      callerActive: () => boolean,
+    ): Promise<boolean | "unconfigured" | null> {
+      const device = paired.get(origin);
+      const selected = generation;
+      const consentChange = changes.get(origin);
+      const valid = () =>
+        callerActive() &&
+        current === origin &&
+        generation === selected &&
+        paired.get(origin) === device &&
+        changes.get(origin) === consentChange &&
+        isAllowed(origin);
+      if (!device?.deviceId || !valid()) return null;
+      const saved = await readPairedDevice(deps.userDataDir, origin, deps.cipher);
+      if (
+        !saved ||
+        saved.deviceId !== device.deviceId ||
+        saved.userId !== device.userId ||
+        !valid()
+      )
+        return null;
+      const request = (method: string, etag?: string) =>
+        observeRequest(origin, saved.token, DESKTOP_OBSERVE_GRANT_PATH, method, { etag });
+      // Old servers do not advertise this control. The bearer and the precondition remain in main.
+      const marker = observationMarker(origin, saved.token);
+      if (allowed === false) await markObservation(marker);
+      const response = await request(allowed === false ? "DELETE" : "GET");
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (allowed === undefined) return null;
+        throw new Error("Could not change observation access");
+      }
+      const state = await response.json();
+      if (
+        !state ||
+        typeof state !== "object" ||
+        !("allowed" in state) ||
+        typeof state.allowed !== "boolean" ||
+        !valid()
+      )
+        return null;
+      if (allowed === undefined && "configured" in state && state.configured === false)
+        return "unconfigured";
+      if ("configured" in state && state.configured === true) await markObservation(marker);
+      if (allowed !== true || state.allowed) return state.allowed;
+      const etag = response.headers.get("etag");
+      if (!etag || !(await deps.confirmObservation?.(new URL(origin).host)) || !valid())
+        return false;
+      await markObservation(marker);
+      if (!valid()) return false;
+      const changed = await request("PUT", etag);
+      await changed.body?.cancel();
+      if (!changed.ok) throw new Error("Could not change observation access");
+      return valid() ? true : null;
     },
     /**
      * Turning it on asks with the native prompt and keeps the answer only once this computer is

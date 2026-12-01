@@ -76,6 +76,7 @@ import {
 import { createSystemSpeech } from "./system/system-speech.js";
 import {
   confirmRemoteComputerAccess,
+  confirmRemoteObservation,
   createComputerAccessHandler,
   isManagedComputerRequest,
 } from "./this-computer/computer-access.js";
@@ -674,6 +675,7 @@ app.whenReady().then(async () => {
         process.platform === "win32" || process.platform === "linux" ? process.platform : "darwin",
     }),
     confirm: (host) => confirmRemoteComputerAccess(host),
+    confirmObservation: confirmRemoteObservation,
     prepareAccess: prepareComputerAccess,
     // The app window's session carries the sign-in for that server; the token never reaches it.
     fetch: (url, init) =>
@@ -858,6 +860,24 @@ app.whenReady().then(async () => {
     return state ? { ...state, name: await deviceName() } : null;
   };
   handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
+  handleIpc("desktop.device.observeGrant", (event, deviceId, allowed) => {
+    const origin = remoteDeviceOrigin(event);
+    if (
+      !origin ||
+      typeof deviceId !== "string" ||
+      (allowed !== undefined && typeof allowed !== "boolean")
+    )
+      return null;
+    return (
+      desktop.userDevices?.observeGrant(
+        origin,
+        allowed,
+        () =>
+          remoteDeviceOrigin(event) === origin &&
+          desktop.userDevices?.state(origin)?.deviceId === deviceId,
+      ) ?? null
+    );
+  });
   handleIpc("desktop.device.setAllowed", async (event, allowed) => {
     const origin = remoteDeviceOrigin(event);
     if (origin === null || typeof allowed !== "boolean") return null;

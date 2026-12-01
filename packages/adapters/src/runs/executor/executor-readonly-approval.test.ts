@@ -5420,6 +5420,41 @@ describe("user computer screen control", () => {
     expect(f.pauseRunForInput.mock.calls[1]).toEqual([card("Mail")]);
   });
 
+  it("pins the enrolled default and normalized observation in the effect before app approval", async () => {
+    const { gateway, requests } = devices();
+    const revision = vi.fn(async () => "0224d761-998d-43df-8704-fae68ef84e58");
+    const f = fixture({
+      ...ownRun,
+      userDevices: {
+        ...gateway,
+        observeGrantRevision: revision,
+      },
+    });
+    f.setCalls([
+      {
+        name: "user_computer_observe",
+        args: { app: " TextEdit ", query: "  invoice " },
+        executionId: "observe-default",
+      },
+    ]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(f.effects).toHaveLength(1);
+    expect(f.effects[0]?.request).toEqual({
+      computerId: "device-1",
+      app: "TextEdit",
+      query: "invoice",
+    });
+    expect(requests).toEqual([]);
+    const summary = { app: "TextEdit", title: "Invoice" };
+    Object.assign(f.effects[0]!, { status: "completed", result: summary });
+    revision.mockRejectedValue(new Error("Registry unavailable during replay"));
+    await f.run();
+    expect(f.results.at(-1)).toEqual(summary);
+    expect(revision).toHaveBeenCalledTimes(1);
+    expect(requests).toEqual([]);
+  });
+
   it("refuses a computer with no screen control before asking about the app", async () => {
     const { gateway, requests } = devices("linux");
     gateway.list = async () => [

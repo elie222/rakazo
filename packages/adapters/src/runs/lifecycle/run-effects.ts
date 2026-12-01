@@ -18,6 +18,7 @@ import {
   completeExternalEffect,
   parseCatalogApprovalTarget,
 } from "../../approvals/approval-effect.js";
+import type { DesktopObserveRequest } from "../../devices/execution/desktop-observe-invocation.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
 import { APPROVAL_CONTINUATION_LEAD } from "../assembly/approval-continuation.prompt.js";
@@ -154,6 +155,9 @@ export async function recordEffect(
   legacyIdempotencyKey?: string,
   consumedIds?: Set<string>,
   batchActions?: string[],
+  bindNewObservation?: () => Promise<
+    { request: DesktopObserveRequest; revision: string } | undefined
+  >,
 ) {
   if (kind === RUN_TURN_CHECKPOINT_KIND) throw new Error("Unsupported tool effect kind");
   const existing = await deps.prisma.externalEffect.findUnique({
@@ -273,6 +277,8 @@ export async function recordEffect(
     return { duplicate: true, effect: legacy };
   }
 
+  // A replay already has its original target and grant. Only resolve either on first creation.
+  const observation = await bindNewObservation?.();
   const effect = await underRunLease(deps, run.id, (tx) =>
     tx.externalEffect.create({
       data: {
@@ -281,7 +287,8 @@ export async function recordEffect(
         kind,
         idempotencyKey,
         status: "intended",
-        request: request as never,
+        request: (observation?.request ?? request) as never,
+        ...(observation ? { desktopObserveGrantRevision: observation.revision } : {}),
         ...(batchActions ? { batchActions } : {}),
       },
     }),

@@ -1,8 +1,18 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EmailEmulator, FakeSandboxProvider, USER_DEVICE_LIMIT } from "@rakazo/adapters";
-import { USER_DEVICE_PAIR_PATH } from "@rakazo/contracts";
+import {
+  desktopObserveEnrollment,
+  EmailEmulator,
+  FakeSandboxProvider,
+  getDesktopObserveGrant,
+  USER_DEVICE_LIMIT,
+} from "@rakazo/adapters";
+import {
+  DESKTOP_OBSERVE_DELIVERY_PATH,
+  DESKTOP_OBSERVE_GRANT_PATH,
+  USER_DEVICE_PAIR_PATH,
+} from "@rakazo/contracts";
 import { runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../../../../packages/testkit/src/index.js";
@@ -76,6 +86,77 @@ describe.skipIf(!databaseUrl)("pairing holds the per-user device limit under rac
     expect(response.status).toBe(201);
     return (await response.json()) as { userId: string };
   }
+
+  it("binds native observation consent to the paired device and keeps withdrawal effective across stale confirmations", async () => {
+    const owner = await newAccount();
+    const cookie = await owner.signIn();
+    const otherSession = await owner.signIn();
+    const response = await pairRequest(cookie, "Desktop");
+    expect(response.status).toBe(201);
+    const { token, deviceId, userId } = await response.json();
+    const target = { deviceId, userId };
+    const manage = (method: string, cookieHeader: string, etag?: string) =>
+      handles.app.request(DESKTOP_OBSERVE_GRANT_PATH, {
+        method,
+        headers: {
+          cookie: cookieHeader,
+          authorization: `Bearer ${token}`,
+          ...(etag ? { "if-match": etag } : {}),
+        },
+      });
+    const eligible = () =>
+      runAsSystem("verify paired observation grant", () =>
+        handles.prisma.$transaction((tx) => getDesktopObserveGrant(tx, target)),
+      );
+    expect(await desktopObserveEnrollment(handles.prisma, target)).toBeNull();
+    expect(await eligible()).toBeNull();
+    expect((await manage("GET", otherSession)).status).toBe(403);
+    expect(
+      (await handles.app.request(DESKTOP_OBSERVE_GRANT_PATH, { headers: { cookie } })).status,
+    ).toBe(401);
+    const original = await manage("GET", cookie);
+    expect(original.status).toBe(200);
+    expect(await original.json()).toEqual({ allowed: false, configured: false });
+    const tag = original.headers.get("etag")!;
+    expect((await manage("PUT", cookie)).status).toBe(412);
+    expect((await manage("PUT", cookie, tag)).status).toBe(200);
+    const firstEpoch = await eligible();
+    expect(firstEpoch).toEqual(expect.any(String));
+    const secondDevice = await (await pairRequest(cookie, "Another computer")).json();
+    expect(
+      await desktopObserveEnrollment(handles.prisma, { userId, deviceId: secondDevice.deviceId }),
+    ).toBeNull();
+    const unknownDelivery = await handles.app.request(DESKTOP_OBSERVE_DELIVERY_PATH, {
+      method: "POST",
+      headers: { cookie, authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        method: "screenObserve",
+        botId: "fixture-bot",
+        runId: "fixture-run",
+        app: "Editor",
+        invocationId: "aea49310-ad20-4c7d-84e8-919ee9758ac4",
+      }),
+    });
+    expect(unknownDelivery.status).toBe(403);
+    const remote = (ownerCookie: string) =>
+      handles.app.request(`/api/devices/${deviceId}/grants/screen-observe`, {
+        method: "DELETE",
+        headers: { cookie: ownerCookie },
+      });
+    expect((await remote(await (await newAccount()).signIn())).status).toBe(404);
+    expect(await eligible()).toBe(firstEpoch);
+    expect((await remote(otherSession)).status).toBe(204);
+    expect(await eligible()).toBeNull();
+    expect(await (await manage("GET", cookie)).json()).toEqual({
+      allowed: false,
+      configured: true,
+    });
+    expect(await desktopObserveEnrollment(handles.prisma, target)).toEqual(expect.any(String));
+    expect((await manage("PUT", cookie, tag)).status).toBe(412);
+    const nextTag = (await manage("GET", cookie)).headers.get("etag")!;
+    expect((await manage("PUT", cookie, nextTag)).status).toBe(200);
+    expect(await eligible()).not.toBe(firstEpoch);
+  });
 
   it("recovers concurrent retries of the same pairing at the device limit", async () => {
     const owner = await newAccount();

@@ -16,6 +16,7 @@ export function handlers(): BackgroundJobHandlers {
     "run.forget-secrets": vi.fn(async () => undefined),
     "approval.expire": vi.fn(async () => undefined),
     "device.invocation-expire": vi.fn(async () => undefined),
+    "device.invocation-expire.v2": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),

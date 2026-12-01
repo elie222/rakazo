@@ -5,6 +5,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
 import { z } from "zod";
 import { completeExternalEffect, settleUncertainEffect } from "../../approvals/approval-effect.js";
+import { USER_COMPUTER_OBSERVE_TOOL } from "../../computers/host/user-computer-tools.js";
 
 const boundRequest = AndroidAppUsageTodayRequest.extend({ deviceId: z.string().min(1) });
 
@@ -13,7 +14,8 @@ type LockedInvocation = {
   deviceId: string;
   action: string;
   actionVersion: number;
-  packageName: string;
+  packageName: string | null;
+  desktopRequestMatches: boolean;
   deadline: Date;
   phase: "queued" | "claimed";
   effectStatus: "executing" | "uncertain";
@@ -22,6 +24,14 @@ type LockedInvocation = {
 
 function matchesStoredRequest(row: LockedInvocation): boolean {
   const column = { table: "external_effects", column: "request", id: row.effectId };
+  if (row.action === USER_COMPUTER_OBSERVE_TOOL) {
+    if (!row.desktopRequestMatches) {
+      reportJsonColumnOnce("Device invocation request differs from its receipt", column, {
+        reason: "binding_mismatch",
+      });
+    }
+    return row.desktopRequestMatches;
+  }
   try {
     const request = readJsonColumn(boundRequest, row.request, column, "reject");
     const matches =
@@ -44,9 +54,7 @@ function matchesStoredRequest(row: LockedInvocation): boolean {
 }
 
 /**
- * Recovery consumes an existing pair. There is no production intake until an owner can verify
- * the Run lease, the bound device/session, current consent and the effective Grant in the
- * approval transaction. Never create a queued receipt from an already executing effect.
+ * Recovery consumes an existing pair. It never grants a new execution or changes its target.
  */
 export async function expireDeviceInvocation(
   deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueueIn"> },
@@ -56,7 +64,8 @@ export async function expireDeviceInvocation(
   await deps.prisma.$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<LockedInvocation[]>`
       SELECT i."effectId", i."deviceId", i.action, i."actionVersion", i."packageName",
-             i.deadline, i.phase, e.status AS "effectStatus", e.request
+             i.deadline, i.phase, e.status AS "effectStatus", e.request,
+             device_invocation_matches(i, e) AS "desktopRequestMatches"
       FROM device_invocations i
       JOIN external_effects e ON e.id = i."effectId" AND e."runId" = i."runId"
         AND e."spaceId" = i."spaceId" AND e.kind = i.action
@@ -73,7 +82,14 @@ export async function expireDeviceInvocation(
       // A waiter can cross the deadline while acquiring either lock.
       const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
       if (clock!.now < row.deadline) {
-        await deps.jobs.enqueueIn(tx, deviceInvocationExpiryJob(invocationId, row.deadline));
+        const jobName =
+          row.action === USER_COMPUTER_OBSERVE_TOOL
+            ? "device.invocation-expire.v2"
+            : "device.invocation-expire";
+        await deps.jobs.enqueueIn(
+          tx,
+          deviceInvocationExpiryJob(invocationId, row.deadline, jobName),
+        );
         return;
       }
       if (row.phase === "claimed") {

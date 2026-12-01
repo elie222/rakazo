@@ -1,7 +1,10 @@
 import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import WebSocket from "ws";
-import type { HostComputerFrame } from "../../computers/host/host-computer-protocol.js";
+import type {
+  HostComputerFrame,
+  HostComputerRequest,
+} from "../../computers/host/host-computer-protocol.js";
 import { HOST_COMPUTER_MAX_BYTES } from "../../computers/host/host-computer-protocol.js";
 import type { HostComputerCall } from "../../computers/host/host-computer-runner.js";
 import { createHostComputerRunner } from "../../computers/host/host-computer-runner.js";
@@ -15,6 +18,8 @@ import {
   userDeviceServerMessage,
 } from "../../computers/host/user-device-protocol.js";
 import type { HostScreen } from "../../computers/screens/host-screen.js";
+
+export type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
 
 /** One frame or request plus its small envelope, in either direction. */
 export const USER_DEVICE_MAX_MESSAGE_BYTES = HOST_COMPUTER_MAX_BYTES + 4096;
@@ -34,7 +39,7 @@ export interface UserDeviceClientOptions {
   /** The server revoked the device or rejected its token. The client has already stopped. */
   onRevoked: (reason?: UserDeviceRevokeReason) => void;
   /** Whether this computer lets the server's bots run anything. Asked before every request. */
-  authorize: () => Promise<boolean>;
+  authorize: (request: HostComputerRequest) => Promise<boolean>;
   retryMs?: { min: number; max: number };
 }
 
@@ -196,9 +201,9 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       });
     }
 
-    async function handle(id: string, request: unknown) {
+    async function handle(id: string, request: HostComputerRequest) {
       authorizing.add(id);
-      const allowed = await options.authorize().catch(() => false);
+      const allowed = await options.authorize(request).catch(() => false);
       if (!authorizing.delete(id) || socket !== ws) return;
       if (!allowed) {
         await send(id, { error: NOT_ALLOWED_MESSAGE }).catch(() => undefined);
