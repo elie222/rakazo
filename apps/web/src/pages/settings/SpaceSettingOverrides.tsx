@@ -5,7 +5,7 @@ import { Button } from "@rakazo/ui-web";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ComputerSizeRow, useCloudComputers } from "../../components/computers/CloudComputerSizes";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
@@ -14,6 +14,7 @@ import { VaultSettings } from "../../components/vault/VaultSettings";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
+import { MemoryProviderSettings } from "./MemorySettingsOverlay";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
 /**
@@ -25,6 +26,7 @@ export function SpaceSettingOverrides({
   onBusyChange,
   hideUntilCustomized = false,
   onUpgrade,
+  ownsSpace = false,
 }: {
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
@@ -32,12 +34,18 @@ export function SpaceSettingOverrides({
   hideUntilCustomized?: boolean;
   /** Opens billing, offered when a size above the plan is picked. */
   onUpgrade?: () => void;
+  /** The memory provider is the whole Space's, so only its owner customizes it. */
+  ownsSpace?: boolean;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const overrides = useQuery(queries.spaceSettings.overrides.queryOptions());
   const computerSize = useCloudComputers("space");
+  const memory = useQuery({
+    ...queries.memory.providerConfig.queryOptions({ input: { scope: "space" } }),
+    enabled: ownsSpace,
+  });
   const [confirmingReset, setConfirmingReset] = useState<SpaceSetting | null>(null);
   const affectedReads: Record<SpaceSetting, QueryKey[]> = {
     models: [queries.models.key(), queries.me.key()],
@@ -55,6 +63,12 @@ export function SpaceSettingOverrides({
     onSaved: () => setConfirmingReset(null),
     onFailed: () => setConfirmingReset(null),
   });
+  // Settings stay open while the Voice or Memory panel is saving, so its outcome is shown.
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(voiceBusy || memoryBusy);
+  }, [voiceBusy, memoryBusy, onBusyChange]);
   // A credential still saving would land in the vault a reset is deleting.
   const [vaultBusy, setVaultBusy] = useState(false);
 
@@ -78,7 +92,7 @@ export function SpaceSettingOverrides({
           embedded
           scope="space"
           onClose={onClose}
-          onBusyChange={onBusyChange}
+          onBusyChange={setVoiceBusy}
         />
       ),
     },
@@ -108,7 +122,18 @@ export function SpaceSettingOverrides({
     ) : null;
   }
   const customized = overrides.data;
-  if (hideUntilCustomized && customized.length === 0 && !computerSize.data?.savedSize) return null;
+  const memoryCustomized = ownsSpace && Boolean(memory.data);
+  // A failed memory lookup may hide the Space's own provider, so it shows with Retry.
+  const memoryUnknown = ownsSpace && memory.isError;
+  if (
+    hideUntilCustomized &&
+    customized.length === 0 &&
+    !memoryCustomized &&
+    !memoryUnknown &&
+    !computerSize.data?.savedSize
+  ) {
+    return null;
+  }
   const confirmTitle = settings.find(({ id }) => id === confirmingReset)?.resetConfirmation;
 
   return (
@@ -150,6 +175,16 @@ export function SpaceSettingOverrides({
             </div>
           );
         })}
+        {ownsSpace && memory.data !== undefined ? (
+          <MemoryProviderOverride customized={memory.data !== null} onBusyChange={setMemoryBusy} />
+        ) : ownsSpace && memory.isError ? (
+          <div role="alert" className="text-body-sm text-destructive">
+            {errorText(memory.error)}
+            <Button variant="ghost" size="sm" onClick={() => void memory.refetch()}>
+              {t`Retry`}
+            </Button>
+          </div>
+        ) : null}
         {computerSize.data ? (
           <ComputerSizeRow scope="space" setting={computerSize.data} onUpgrade={onUpgrade} />
         ) : computerSize.isError ? (
@@ -186,6 +221,89 @@ export function SpaceSettingOverrides({
           busy={override.pending}
           onConfirm={() => override.run({ setting: confirmingReset, enabled: false })}
           confirmLabel={t`Delete`}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The Space's own memory provider, which replaces its owner's account one for every member.
+ * Customizing opens the connect form; the Space has its own provider once that connects.
+ */
+function MemoryProviderOverride({
+  customized,
+  onBusyChange,
+}: {
+  customized: boolean;
+  onBusyChange: (busy: boolean) => void;
+}) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const [customizing, setCustomizing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const reset = useSave({
+    save: (_, rpc) => rpc.memory.disconnectProvider({ scope: "space" }),
+    stale: [
+      queries.memory.providerConfig.key(),
+      queries.memory.list.key(),
+      queries.memory.budget.key(),
+    ],
+    onSaved: () => {
+      setConfirming(false);
+      setCustomizing(false);
+    },
+    onFailed: () => setConfirming(false),
+  });
+  // A disconnect still going holds settings open too, so its outcome is shown.
+  useEffect(() => onBusyChange(busy || reset.pending), [busy, reset.pending, onBusyChange]);
+  const custom = customized || customizing;
+  const label = t`Memory provider`;
+  return (
+    <div data-testid="space-setting-memory">
+      <SettingsRow
+        label={
+          <>
+            <p>{label}</p>
+            {custom ? null : (
+              <p className="text-body-sm text-muted-foreground">{t`Same as your account`}</p>
+            )}
+          </>
+        }
+        control={
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={custom ? t`Use account settings for ${label}` : t`Customize ${label}`}
+            disabled={reset.pending || busy}
+            onClick={() =>
+              customized ? setConfirming(true) : setCustomizing((current) => !current)
+            }
+          >
+            {custom ? t`Use account settings` : t`Customize`}
+          </Button>
+        }
+      >
+        {custom ? (
+          <div className="pt-3">
+            <MemoryProviderSettings scope="space" onBusyChange={setBusy} />
+          </div>
+        ) : null}
+      </SettingsRow>
+      {reset.error ? (
+        <p role="alert" className="text-body-sm text-destructive">
+          {errorText(reset.error)}
+        </p>
+      ) : null}
+      {confirming ? (
+        <ConfirmDialog
+          onCancel={() => setConfirming(false)}
+          title={t`Disconnect this Space's memory provider?`}
+          description={t`This can't be undone.`}
+          busy={reset.pending}
+          onConfirm={() => reset.run()}
+          confirmLabel={t`Disconnect`}
         />
       ) : null}
     </div>

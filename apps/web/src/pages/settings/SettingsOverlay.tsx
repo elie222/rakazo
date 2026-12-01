@@ -504,11 +504,7 @@ export function SettingsOverlay({
                     <ModelSettingsOverlay embedded scope="account" onClose={requestClose} />
                   ) : null}
                   {section === "memory" ? (
-                    <MemorySettingsOverlay
-                      embedded
-                      onClose={requestClose}
-                      onBusyChange={setMemoryBusy}
-                    />
+                    <MemorySettingsOverlay onBusyChange={setMemoryBusy} />
                   ) : null}
                   {section === "voice" ? (
                     <VoiceSettingsOverlay
