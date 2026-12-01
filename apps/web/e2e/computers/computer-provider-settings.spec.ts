@@ -60,9 +60,10 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
       },
     }),
   );
-  await page.reload();
-  const settings = await openUserSettings(page, "computer");
-  const form = settings.getByTestId("computer-provider-settings").first();
+  await page.goto("/admin/defaults");
+  const form = page
+    .getByTestId("deployment-computer-settings")
+    .getByTestId("computer-provider-settings");
   await chooseOption(form.getByLabel("Everyone's computers run on"), "Test desktop");
   await form.getByLabel("Desktop ID").fill("ecd-example");
   await form.getByLabel("End user ID").fill("example-user");
@@ -75,7 +76,10 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
   await expect(form.getByLabel("Desktop ID")).toHaveCount(0);
 
   // An account connects a provider that offers sign-in by signing in, not by pasting keys.
-  const mine = settings.getByTestId("computer-provider-settings").nth(1);
+  await page.goto("/app");
+  const settings = await openUserSettings(page, "computer");
+  // Admins use settings as everyone else does: only their own choice is there.
+  const mine = settings.getByTestId("computer-provider-settings");
   await chooseOption(mine.getByLabel("My computers run on"), "Test sign-in");
   await expect(mine.getByRole("button", { name: "Sign in to Test sign-in" })).toBeVisible();
   await expect(mine.getByLabel("API key")).toHaveCount(0);
@@ -120,7 +124,7 @@ test("an account signed in to its provider sees it connected and can disconnect"
   );
   await page.reload();
   const settings = await openUserSettings(page, "computer");
-  const mine = settings.getByTestId("computer-provider-settings").nth(1);
+  const mine = settings.getByTestId("computer-provider-settings");
   await expect(mine.getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(mine.getByRole("button", { name: /^Sign in/ })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "computer-provider-connected");
