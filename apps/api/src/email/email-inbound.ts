@@ -289,7 +289,12 @@ async function saveToInbox(
   const saved = async (row: Saved, stored?: InboxFile[]) => {
     // A copy that has earned the whole body replaces the cut one an earlier copy saved. The
     // searched fields are sealed and indexed together, so they are written together.
-    if (options.keepFiles && row.text === email.text && email.wholeText !== email.text) {
+    if (
+      options.keepFiles &&
+      email.wholeText !== row.text &&
+      (row.text === email.text ||
+        (email.previousText !== undefined && row.text === email.previousText))
+    ) {
       await deps.prisma.botEmailMessage.update({
         where: { id: row.id },
         data: {

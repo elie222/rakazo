@@ -205,7 +205,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     expect(saved).toMatchObject([{ verified: true, subject: "Hello", spaceId: owner.spaceId }]);
   });
 
-  it("gives a saved mail its whole body once a later copy earns it, still found by its subject", async () => {
+  it.each(["current", "previous"])("restores %s-parser mail on redelivery", async (parser) => {
     const encrypted = createDb(databaseUrl!, {
       keyProvider: new LocalKeyProvider([
         { id: `email-${suffix}`, key: randomBytes(32) },
@@ -214,9 +214,9 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
       encryptContent: true,
     });
     try {
-      const owner = await signup(`joan-${suffix}@example.test`);
+      const owner = await signup(`joan-${parser}-${suffix}@example.test`);
       const target = await bot(owner);
-      const helper = name("whole");
+      const helper = name(`whole-${parser}`);
       await claimBotEmailAddress(system, DOMAIN, target.id, helper);
       const copy = (authenticated: boolean): InboundEmail => ({
         key: `<whole-${suffix}@example.test>`,
@@ -229,7 +229,9 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
         cc: [],
         subject: `Ledger ${suffix}`,
         date: null,
-        text: "The start […]",
+        ...(authenticated && parser === "previous"
+          ? { text: "The start and […]", previousText: "The start […]" }
+          : { text: "The start […]" }),
         wholeText: "The start and all the rest",
         modelText: "The start",
         automated: false,

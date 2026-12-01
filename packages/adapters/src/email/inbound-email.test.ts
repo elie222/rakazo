@@ -399,6 +399,59 @@ describe("readInboundEmail", () => {
     expect((await inboundEmailBodyText(undefined, paragraph)).wholeText).toBe("Stock is steady.");
   });
 
+  it("prefers readable HTML in a multipart email and preserves its deduplication key", async () => {
+    const fallback = "Open this message in your browser.";
+    const html = [
+      '<div style="display:none !important">Inbox preview</div>',
+      '<div style="visibility:hidden">Hidden details</div>',
+      '<div style="font-size:0">Spacer text</div>',
+      "<div hidden>More hidden text</div>",
+      "<p>Delivery on <strong>Tuesday</strong>.</p>",
+      '<p><a href="https://example.test/order">Track the order</a></p>',
+      "<blockquote>The original order is attached.</blockquote>",
+      '<div class="gmail_signature">Signature details</div>',
+    ].join("");
+    const raw = message(
+      [
+        ...plain.filter((line) => !line.startsWith("Content-Type")),
+        'Content-Type: multipart/alternative; boundary="alternative"',
+      ],
+      [
+        "--alternative",
+        "Content-Type: text/plain",
+        "",
+        fallback,
+        "--alternative",
+        "Content-Type: text/html",
+        "",
+        html,
+        "--alternative--",
+        "",
+      ].join("\r\n"),
+    );
+    const email = await readInboundEmail(bytes(raw), { resolver });
+    const previous = await readInboundEmail(bytes(message(plain, fallback)), { resolver });
+
+    expect(email.key).toBe(previous.key);
+    expect(email.previousText).toBe(fallback);
+    expect(email.wholeText).toBe(
+      "Delivery on Tuesday.\nTrack the order (https://example.test/order)\nThe original order is attached.\nSignature details",
+    );
+    expect(email.modelText).toBe(
+      "Delivery on Tuesday.\nTrack the order (https://example.test/order)\nThe original order is attached.",
+    );
+  });
+
+  it("uses plain text when the HTML body has no readable content", async () => {
+    const { text, modelText } = await inboundEmailBodyText(
+      "Delivery on Tuesday.",
+      '<p style="display:none">Inbox preview</p><img src="logo.png">',
+    );
+
+    expect(text).toBe("Delivery on Tuesday.");
+    expect(modelText).toBe(text);
+  });
+
   it("refuses mail with more parts than real mail has", async () => {
     const boundary = "b2";
     const parts = Array.from(

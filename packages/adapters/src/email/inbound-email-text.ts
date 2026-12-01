@@ -13,26 +13,31 @@ function limitBody(text: string, max = INBOUND_EMAIL_TEXT_MAX_CHARS): string {
 export async function inboundEmailBodyText(
   plainText: string | undefined,
   rawHtml: string | undefined,
-): Promise<{ text: string; wholeText: string; modelText: string }> {
-  const plain = plainText?.trim();
-  // The stored body and mail deduplication keep the original bounded text.
-  if (plain) {
-    return {
-      text: limitBody(plain),
-      wholeText: limitBody(plain, MAX_BODY_SCAN_CHARS),
-      modelText: limitBody(cleanPlainText(plain.slice(0, MAX_BODY_SCAN_CHARS))),
-    };
+): Promise<{ keyText: string; text: string; wholeText: string; modelText: string }> {
+  const plain = plainText?.trim() ?? "";
+  if (rawHtml) {
+    const { originalText, text, filteredText } = await htmlTextWithOmissions(
+      rawHtml.slice(0, MAX_BODY_SCAN_CHARS),
+      SIGNATURE_SELECTOR,
+    );
+    if (filteredText || !plain) {
+      const cut = rawHtml.length > MAX_BODY_SCAN_CHARS ? "\n[…]" : "";
+      const wholeText = text + cut;
+      return {
+        // Relays can retry a message stored by the plain-text-first parser.
+        keyText: limitBody(plain || originalText),
+        text: limitBody(wholeText),
+        wholeText,
+        modelText: limitBody(filteredText + cut),
+      };
+    }
   }
-  if (!rawHtml) return { text: "", wholeText: "", modelText: "" };
-  const { text, filteredText } = await htmlTextWithOmissions(
-    rawHtml.slice(0, MAX_BODY_SCAN_CHARS),
-    SIGNATURE_SELECTOR,
-  );
+  const text = limitBody(plain);
   return {
-    text: limitBody(text),
-    // Markup cut before it was read leaves text that ends early, however short it is.
-    wholeText: rawHtml.length > MAX_BODY_SCAN_CHARS ? `${text}\n[…]` : text,
-    modelText: limitBody(filteredText),
+    keyText: text,
+    text,
+    wholeText: limitBody(plain, MAX_BODY_SCAN_CHARS),
+    modelText: limitBody(cleanPlainText(plain.slice(0, MAX_BODY_SCAN_CHARS))),
   };
 }
 

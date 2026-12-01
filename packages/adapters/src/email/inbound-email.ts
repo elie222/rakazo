@@ -46,6 +46,8 @@ export type InboundEmail = {
   subject: string;
   date: string | null;
   text: string;
+  /** The bounded body an earlier parser would have saved, when it differs from text. */
+  previousText?: string;
   /** The body as far as it was read. */
   wholeText: string;
   /** Cleaned text for the delivery prompt. The inbox retains `text` or `wholeText`. */
@@ -156,7 +158,10 @@ export async function readInboundEmail(
     values("precedence").some((value) => ["bulk", "junk", "list"].includes(value)) ||
     fieldCount("list-id") > 0;
 
-  const { text, wholeText, modelText } = await inboundEmailBodyText(email.text, email.html);
+  const { keyText, text, wholeText, modelText } = await inboundEmailBodyText(
+    email.text,
+    email.html,
+  );
   const fromName =
     email.from && !email.from.group && email.from.address?.trim().toLowerCase() === sender
       ? email.from.name
@@ -197,7 +202,7 @@ export async function readInboundEmail(
               cc,
               email.subject ?? "",
               email.date ?? "",
-              text,
+              keyText,
               // Keep embedded parts out of the fallback key as in earlier versions.
               regularAttachments.map((file) => [
                 file.name,
@@ -229,6 +234,7 @@ export async function readInboundEmail(
     // Date is not always signed, so cut it like any other unverified header.
     date: email.date?.slice(0, 100) ?? null,
     text,
+    ...(keyText !== text ? { previousText: keyText } : {}),
     wholeText,
     modelText,
     automated,
