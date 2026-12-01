@@ -16,6 +16,8 @@ const calls = vi.hoisted(() => ({
     status: "authorization_required" as const,
     sessionId: "session",
     authorizationUrl: "https://identity.example.test/authorize",
+    expectedIssuer: "https://identity.example.test",
+    issRequired: false,
   })),
   approve: vi.fn(async () => ({ ok: true })),
   choose: vi.fn(),

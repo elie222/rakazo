@@ -42,9 +42,29 @@ async function renderCallback(url: string) {
   return container;
 }
 
+function storeSession(
+  state: string,
+  overrides: Partial<{
+    spaceId: string;
+    expectedIssuer: string;
+    issRequired: boolean;
+    expiresAt: number;
+  }> = {},
+) {
+  const value = JSON.stringify({
+    spaceId: "space_a",
+    expectedIssuer: "https://auth.example.test",
+    issRequired: true,
+    expiresAt: Date.now() + 60_000,
+    ...overrides,
+  });
+  localStorage.setItem(`mcp-oauth:${state}`, value);
+  return value;
+}
+
 it("finishes a sign-in in the Space that began it, whichever Space another tab selected", async () => {
   complete.mockResolvedValue({ ok: true });
-  localStorage.setItem("mcp-oauth:session-1", "space_a");
+  storeSession("session-1", { issRequired: false });
   await renderCallback("/mcp/oauth/callback?code=code-1&state=session-1");
   expect(complete).toHaveBeenCalledWith(
     { sessionId: "session-1", code: "code-1", state: "session-1" },
@@ -55,14 +75,7 @@ it("finishes a sign-in in the Space that began it, whichever Space another tab s
 
 it("forwards matching decoded iss to mcp.oauth.complete", async () => {
   complete.mockResolvedValue({ ok: true });
-  localStorage.setItem(
-    "mcp-oauth:session-1",
-    JSON.stringify({
-      spaceId: "space_a",
-      expectedIssuer: "https://auth.example.test",
-      issRequired: true,
-    }),
-  );
+  storeSession("session-1");
   await renderCallback(
     "/mcp/oauth/callback?code=code-1&state=session-1&iss=https%3A%2F%2Fauth.example.test",
   );
@@ -92,13 +105,16 @@ it.each([
     "duplicate iss on code",
     "/mcp/oauth/callback?code=code-1&state=session-1&iss=https%3A%2F%2Fauth.example.test&iss=https%3A%2F%2Fevil.example.test",
   ],
+  [
+    "whitespace-padded state on code",
+    "/mcp/oauth/callback?code=code-1&state=%20session-1%20&iss=https%3A%2F%2Fauth.example.test",
+  ],
+  [
+    "simultaneous code and error",
+    "/mcp/oauth/callback?code=code-1&error=access_denied&state=session-1&iss=https%3A%2F%2Fauth.example.test",
+  ],
 ])("rejects %s without calling complete or aborting the stored session", async (_label, url) => {
-  const stored = JSON.stringify({
-    spaceId: "space_a",
-    expectedIssuer: "https://auth.example.test",
-    issRequired: true,
-  });
-  localStorage.setItem("mcp-oauth:session-1", stored);
+  const stored = storeSession("session-1");
   const broadcasts: unknown[] = [];
   const listener = new BroadcastChannel("mcp-oauth");
   listener.onmessage = (event) => broadcasts.push(event.data);
@@ -108,6 +124,49 @@ it.each([
     expect(localStorage.getItem("mcp-oauth:session-1")).toBe(stored);
     expect(broadcasts).toEqual([]);
     expect(container.textContent).toContain("OAuth authorization could not be verified.");
+  } finally {
+    listener.close();
+  }
+});
+
+it("refuses a code callback without a local expectation without calling complete or broadcasting failure", async () => {
+  const broadcasts: unknown[] = [];
+  const listener = new BroadcastChannel("mcp-oauth");
+  listener.onmessage = (event) => broadcasts.push(event.data);
+  try {
+    const container = await renderCallback(
+      "/mcp/oauth/callback?code=code-1&state=session-missing&iss=https%3A%2F%2Fauth.example.test",
+    );
+    expect(complete).not.toHaveBeenCalled();
+    expect(broadcasts).toEqual([]);
+    expect(container.textContent).toContain("OAuth authorization could not be verified.");
+  } finally {
+    listener.close();
+  }
+});
+
+it("rejects and prunes an expired local expectation on both code and error callbacks", async () => {
+  storeSession("session-expired", { expiresAt: Date.now() - 1 });
+  const broadcasts: unknown[] = [];
+  const listener = new BroadcastChannel("mcp-oauth");
+  listener.onmessage = (event) => broadcasts.push(event.data);
+  try {
+    const container = await renderCallback(
+      "/mcp/oauth/callback?code=code-1&state=session-expired&iss=https%3A%2F%2Fauth.example.test",
+    );
+    expect(complete).not.toHaveBeenCalled();
+    expect(broadcasts).toEqual([]);
+    expect(localStorage.getItem("mcp-oauth:session-expired")).toBeNull();
+    expect(container.textContent).toContain("OAuth authorization could not be verified.");
+
+    storeSession("session-expired-err", { expiresAt: Date.now() - 1 });
+    const errContainer = await renderCallback(
+      "/mcp/oauth/callback?error=server_error&error_description=Spoofed+error&state=session-expired-err&iss=https%3A%2F%2Fauth.example.test",
+    );
+    expect(errContainer.textContent).not.toContain("Spoofed error");
+    expect(errContainer.textContent).toContain("OAuth authorization could not be verified.");
+    expect(localStorage.getItem("mcp-oauth:session-expired-err")).toBeNull();
+    expect(broadcasts).toEqual([]);
   } finally {
     listener.close();
   }
@@ -130,15 +189,18 @@ it.each([
     "duplicate iss",
     "/mcp/oauth/callback?error=server_error&error_description=Spoofed+error&state=session-1&iss=https%3A%2F%2Fauth.example.test&iss=https%3A%2F%2Fevil.example.test",
   ],
+  [
+    "duplicate error",
+    "/mcp/oauth/callback?error=server_error&error=access_denied&error_description=Spoofed+error&state=session-1&iss=https%3A%2F%2Fauth.example.test",
+  ],
+  [
+    "duplicate error_description",
+    "/mcp/oauth/callback?error=server_error&error_description=Spoofed+error&error_description=Second&state=session-1&iss=https%3A%2F%2Fauth.example.test",
+  ],
 ])(
   "does not display spoofed error_description or abort session on error callback with %s",
   async (_label, url) => {
-    const stored = JSON.stringify({
-      spaceId: "space_a",
-      expectedIssuer: "https://auth.example.test",
-      issRequired: true,
-    });
-    localStorage.setItem("mcp-oauth:session-1", stored);
+    const stored = storeSession("session-1");
     const broadcasts: unknown[] = [];
     const listener = new BroadcastChannel("mcp-oauth");
     listener.onmessage = (event) => broadcasts.push(event.data);
@@ -155,14 +217,7 @@ it.each([
 );
 
 it("displays error_description and broadcasts failure once state and iss are verified", async () => {
-  localStorage.setItem(
-    "mcp-oauth:session-1",
-    JSON.stringify({
-      spaceId: "space_a",
-      expectedIssuer: "https://auth.example.test",
-      issRequired: true,
-    }),
-  );
+  storeSession("session-1");
   const broadcasts: unknown[] = [];
   const listener = new BroadcastChannel("mcp-oauth");
   listener.onmessage = (event) => broadcasts.push(event.data);

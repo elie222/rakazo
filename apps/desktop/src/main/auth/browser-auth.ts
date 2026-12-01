@@ -122,6 +122,8 @@ export async function openBrowserAuth(
             target.pathname === callback.pathname &&
             target.searchParams.getAll("state").length === 1 &&
             target.searchParams.get("state") === state &&
+            target.searchParams.getAll("error").length <= 1 &&
+            target.searchParams.getAll("error_description").length <= 1 &&
             issMatches;
           // The user declined at the provider: nothing will ever arrive, so stop listening.
           // Only verified `state` + `iss` refusals consume the listener.
@@ -133,7 +135,7 @@ export async function openBrowserAuth(
           if (
             !ours ||
             target.searchParams.getAll("code").length !== 1 ||
-            !code ||
+            !code?.trim() ||
             target.searchParams.has("error")
           ) {
             response.writeHead(400).end(t("Sign-in callback rejected. Return to Rakazo to retry."));

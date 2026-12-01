@@ -1,7 +1,7 @@
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
-import { ClientError, readBoundedResponseBytes } from "@rakazo/core";
+import { ClientError, readResponseWithin } from "@rakazo/core";
 
-const DISCOVERY_METADATA_MAX_BYTES = 512 * 1024;
+export const DISCOVERY_METADATA_MAX_BYTES = 512 * 1024;
 
 /** RFC 8414 §3.3 metadata issuer mismatch or RFC 9207 callback `iss` mismatch or omission. */
 export class McpOAuthIssuerMismatchError extends ClientError {
@@ -17,11 +17,10 @@ export class McpOAuthIssuerMismatchError extends ClientError {
 /**
  * Expected RFC 8414 §3.3 issuer identifier for a discovery state.
  *
- * Advertised PRM issuers (`resourceMetadata.authorization_servers`) keep their exact string.
- * SDK v1's legacy origin fallback synthesizes `String(new URL("/", serverUrl))` with a
- * trailing slash; its canonical issuer identifier is `new URL(serverUrl).origin`.
- * Stdio servers store `oauthClient.authorization_server` normalized via `new URL(...).href`,
- * which likewise adds a trailing slash to a pathless origin.
+ * Advertised PRM issuers (`resourceMetadata.authorization_servers`) and configured stdio
+ * issuers keep their exact string. SDK v1's legacy origin fallback synthesizes
+ * `String(new URL("/", serverUrl))` with a trailing slash; its canonical issuer identifier
+ * is `new URL(serverUrl).origin`.
  */
 export function expectedDiscoveryIssuer(
   discovery: OAuthDiscoveryState,
@@ -41,10 +40,6 @@ export function expectedDiscoveryIssuer(
     const serverOrigin = new URL(serverEndpoint).origin;
     if (url === `${serverOrigin}/`) return serverOrigin;
     return url;
-  }
-  if (serverEndpoint === null && URL.canParse(url)) {
-    const parsed = new URL(url);
-    if (url === `${parsed.origin}/`) return parsed.origin;
   }
   return url;
 }
@@ -76,34 +71,51 @@ export function isAuthorizationServerDiscoveryUrl(url: URL): boolean {
 }
 
 /**
- * Reads `issuer` and RFC 9207 `authorization_response_iss_parameter_supported` from a raw
- * discovery response without consuming the body the SDK parses next. SDK 1.32.2's OIDC
- * schema strips this field before `saveDiscoveryState()` receives the metadata.
+ * Performs one bounded read of a raw discovery response so both RFC 9207 capability
+ * extraction and the SDK's subsequent parse read the same bounded body. Oversized metadata
+ * throws `ResponseTooLargeError` before the SDK can parse and strip OIDC fields.
  */
-export async function readDiscoveryMetadataIssSupport(
+export async function readBoundedDiscoveryResponse(
   response: Response,
-): Promise<{ issuer: string; issParameterSupported: boolean } | undefined> {
-  const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > DISCOVERY_METADATA_MAX_BYTES) {
-    return undefined;
-  }
+  signal?: AbortSignal,
+): Promise<{
+  response: Response;
+  observed?: { issuer: string; issParameterSupported: boolean };
+}> {
+  const raw = await readResponseWithin(response, {
+    maxBytes: DISCOVERY_METADATA_MAX_BYTES,
+    tooLargeMessage: "MCP authorization server metadata exceeds the maximum allowed size",
+    signal,
+  });
+  const bytes = new Uint8Array(raw.byteLength);
+  bytes.set(raw);
+  const headers = new Headers(response.headers);
+  headers.delete("content-encoding");
+  headers.set("content-length", String(bytes.byteLength));
+  const isNullBodyStatus =
+    response.status === 204 || response.status === 205 || response.status === 304;
+  const boundedResponse = new Response(isNullBodyStatus ? null : bytes, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
   let parsed: unknown;
   try {
-    const bytes = await readBoundedResponseBytes(response.clone(), {
-      maxBytes: DISCOVERY_METADATA_MAX_BYTES,
-      tooLargeMessage: "OAuth discovery metadata is too large",
-      read: (operation) => operation(),
-    });
     parsed = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    return undefined;
+    return { response: boundedResponse };
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { response: boundedResponse };
+  }
   const record = parsed as Record<string, unknown>;
-  if (typeof record.issuer !== "string") return undefined;
+  if (typeof record.issuer !== "string") return { response: boundedResponse };
   return {
-    issuer: record.issuer,
-    issParameterSupported: record.authorization_response_iss_parameter_supported === true,
+    response: boundedResponse,
+    observed: {
+      issuer: record.issuer,
+      issParameterSupported: record.authorization_response_iss_parameter_supported === true,
+    },
   };
 }
 

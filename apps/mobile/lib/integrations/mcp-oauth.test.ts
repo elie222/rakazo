@@ -135,10 +135,14 @@ it("refuses unverified error callbacks before showing error_description or retur
 
   for (const query of [
     `error=access_denied&state=wrong-state&iss=${encodeURIComponent(ISSUER)}`,
+    `error=access_denied&state=%20${SESSION}%20&iss=${encodeURIComponent(ISSUER)}`,
     `error=server_error&error_description=Spoofed+error&state=wrong-state&iss=${encodeURIComponent(ISSUER)}`,
     `error=access_denied&state=${SESSION}`,
     `error=server_error&error_description=Spoofed+error&state=${SESSION}&iss=https%3A%2F%2Fevil.example.test`,
     `error=server_error&error_description=Spoofed+error&state=${SESSION}&iss=${encodeURIComponent(ISSUER)}&iss=https%3A%2F%2Fevil.example.test`,
+    `error=access_denied&error=server_error&state=${SESSION}&iss=${encodeURIComponent(ISSUER)}`,
+    `error=server_error&error_description=A&error_description=B&state=${SESSION}&iss=${encodeURIComponent(ISSUER)}`,
+    `code=code-1&error=access_denied&state=${SESSION}&iss=${encodeURIComponent(ISSUER)}`,
   ]) {
     returnWith(query);
     await expect(signIn(), query).rejects.toThrow("Could not sign in");

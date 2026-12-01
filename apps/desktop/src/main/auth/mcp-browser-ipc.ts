@@ -25,4 +25,9 @@ export function registerMcpBrowserIpc() {
     if (!expectation) throw new Error("Invalid sign-in expectation.");
     mcpOAuthExpectations.set(event.sender, expectation);
   });
+  handleIpc("desktop.mcpBrowser.cancelOAuth", (event, serverId, state) => {
+    if (!isMcpOAuthServerId(serverId)) return;
+    if (typeof state !== "string" || state.length === 0) return;
+    mcpOAuthExpectations.clear(event.sender, serverId, state);
+  });
 }

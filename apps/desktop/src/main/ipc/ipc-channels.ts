@@ -93,6 +93,8 @@ export const ipcChannels = {
   "desktop.device.setAllowed": appPage<Desktop["device"]["setAllowed"]>(null),
   "desktop.device.state": appPage<Desktop["device"]["state"]>(null),
   "desktop.locale.set": appPage<Desktop["locale"]["set"]>(undefined),
+  "desktop.mcpBrowser.cancelOAuth":
+    appPage<NonNullable<Desktop["mcpBrowser"]["cancelOAuth"]>>(undefined),
   "desktop.mcpBrowser.clear": appPage<Desktop["mcpBrowser"]["clear"]>(REJECTS),
   "desktop.mcpBrowser.expectOAuth":
     appPage<NonNullable<Desktop["mcpBrowser"]["expectOAuth"]>>(REJECTS),

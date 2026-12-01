@@ -1,4 +1,5 @@
 import { MCP_SIGNIN_WINDOW_PREFIX, matchesOAuthCallbackIss } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { MCP_OAUTH_CALLBACK_PATH } from "../auth/sign-in-next";
 import { desktopBridge } from "../platform/desktop";
 import type { RpcClient } from "../query/rpc";
@@ -120,6 +121,12 @@ async function signInInPopup(
     "popup,width=560,height=720",
   );
   if (!popup) {
+    if (browser?.cancelOAuth) {
+      void bestEffort(
+        "clear MCP OAuth expectation",
+        browser.cancelOAuth(serverId, started.sessionId),
+      );
+    }
     // Popup blocked: navigate this tab instead; the callback page returns to /app.
     window.location.assign(started.authorizationUrl);
     return "cancelled";
@@ -129,14 +136,21 @@ async function signInInPopup(
     let settled = false;
     let captured = false;
     let pollTimer = 0;
+    let graceTimer = 0;
     let timeoutTimer = 0;
     let unsubscribe: (() => void) | undefined;
     const finish = (result: McpOauthResult | Error) => {
       if (settled) return;
       settled = true;
-      // The desktop shell finishes here; a browser sign-in leaves it for the callback page.
-      if (browser) removeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId);
+      removeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId);
+      if (browser?.cancelOAuth) {
+        void bestEffort(
+          "clear MCP OAuth expectation",
+          browser.cancelOAuth(serverId, started.sessionId),
+        );
+      }
       window.clearInterval(pollTimer);
+      window.clearTimeout(graceTimer);
       window.clearTimeout(timeoutTimer);
       channel.close();
       unsubscribe?.();
@@ -151,7 +165,7 @@ async function signInInPopup(
       // A captured sign-in closes the popup as it hands over the code; give
       // that message its turn before counting the closed window as a cancel.
       window.clearInterval(pollTimer);
-      window.setTimeout(() => {
+      graceTimer = window.setTimeout(() => {
         if (captured) return;
         // COOP can misreport an open popup as closed; close it so a sign-in
         // nobody is waiting for cannot be finished there.

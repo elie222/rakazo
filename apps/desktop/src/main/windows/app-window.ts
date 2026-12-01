@@ -6,7 +6,7 @@ import { DEFAULT_APP_ICON } from "@rakazo/contracts";
 import { requestDeadline, withAbort } from "@rakazo/core";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
-import { capturePopupOAuthCallback, mcpOAuthExpectations } from "../auth/oauth-callback.js";
+import { attachPopupOAuthCapture, mcpOAuthExpectations } from "../auth/oauth-callback.js";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t, withDetail } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
@@ -417,35 +417,10 @@ export function createWindow(url: string, partition: string | null) {
   // The popup has no address bar, so a loopback redirect would otherwise strand
   // the user on a blank window holding the authorization code in a URL they
   // cannot read. Capture it here and hand it to the app instead.
+  win.webContents.on("did-navigate", () => mcpOAuthExpectations.clearAll(win.webContents));
+  win.webContents.once("destroyed", () => mcpOAuthExpectations.clearAll(win.webContents));
   win.webContents.on("did-create-window", (popup, { frameName }) => {
-    const mcpServerId = mcpOAuthPopupServerId(frameName);
-    const capture = (details: {
-      preventDefault: () => void;
-      url: string;
-      isMainFrame?: boolean;
-    }) => {
-      // will-redirect can fire for iframes; only the top-level callback counts.
-      if (details.isMainFrame === false) return;
-      const expectation =
-        mcpServerId !== null ? mcpOAuthExpectations.get(win.webContents, mcpServerId) : undefined;
-      const decision = capturePopupOAuthCallback({
-        url: details.url,
-        appOrigin,
-        frameName,
-        mcpServerId,
-        expectation,
-      });
-      if (decision.action === "allow") return;
-      if (decision.preventDefault) details.preventDefault();
-      if (decision.action === "ignore") return;
-      if (mcpServerId !== null && expectation) {
-        mcpOAuthExpectations.clear(win.webContents, mcpServerId, expectation.state);
-      }
-      if (!win.isDestroyed()) win.webContents.send(decision.channel, decision.payload);
-      if (!popup.isDestroyed()) popup.close();
-    };
-    popup.webContents.on("will-redirect", (details) => capture(details));
-    popup.webContents.on("will-navigate", (details) => capture(details));
+    attachPopupOAuthCapture({ owner: win, popup, appOrigin, frameName });
   });
   win.on("close", (event) => {
     if (

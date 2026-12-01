@@ -28,7 +28,7 @@ import {
   mcpOAuthEnvReferences,
   parseMcpOAuthAuthorizationParams,
 } from "@rakazo/contracts";
-import { ClientError, readBoundedResponseBytes } from "@rakazo/core";
+import { ClientError, ResponseTooLargeError, readBoundedResponseBytes } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   personalOrOrganizationItemIn,
@@ -49,7 +49,7 @@ import {
   isAuthorizationServerDiscoveryUrl,
   McpOAuthIssuerMismatchError,
   metadataIssParameterSupported,
-  readDiscoveryMetadataIssSupport,
+  readBoundedDiscoveryResponse,
   validateDiscoveryIssuer,
 } from "./mcp-oauth-issuer.js";
 import type { FailedOAuthRequest } from "./mcp-server-health.js";
@@ -411,7 +411,7 @@ function boundClient(
   if (!authorizationServerUrl) throw new Error("MCP OAuth authorization server is unknown");
   if (
     client.authorization_server &&
-    client.authorization_server !== new URL(authorizationServerUrl).href
+    new URL(client.authorization_server).href !== new URL(authorizationServerUrl).href
   )
     throw new McpOAuthServerMismatchError();
   const {
@@ -796,8 +796,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
           : Response.json({ error: "invalid_grant" }, { status: 400 });
       }
       const response = await fetch(input, init);
-      await this.captureDiscoveryCapability(input, init, response);
-      return response;
+      return await this.captureDiscoveryCapability(input, init, response);
     };
   }
 
@@ -805,16 +804,31 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     input: string | URL | Request,
     init: RequestInit | undefined,
     response: Response,
-  ): Promise<void> {
-    if (!response.ok) return;
+  ): Promise<Response> {
+    if (!response.ok) return response;
     const request = input instanceof Request ? input : undefined;
     const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
-    if (method !== "GET") return;
+    if (method !== "GET") return response;
     const href = request ? request.url : String(input);
-    if (!URL.canParse(href)) return;
-    if (!isAuthorizationServerDiscoveryUrl(new URL(href))) return;
-    const observed = await readDiscoveryMetadataIssSupport(response);
-    if (observed) this.observedIssSupport.set(observed.issuer, observed.issParameterSupported);
+    const isDiscovery =
+      (URL.canParse(href) && isAuthorizationServerDiscoveryUrl(new URL(href))) ||
+      (response.url !== "" &&
+        URL.canParse(response.url) &&
+        isAuthorizationServerDiscoveryUrl(new URL(response.url)));
+    if (!isDiscovery) return response;
+    try {
+      const { response: bounded, observed } = await readBoundedDiscoveryResponse(
+        response,
+        init?.signal ?? request?.signal ?? undefined,
+      );
+      if (observed) this.observedIssSupport.set(observed.issuer, observed.issParameterSupported);
+      return bounded;
+    } catch (error) {
+      if (error instanceof ResponseTooLargeError) {
+        throw new McpOAuthRefusedError(error.message, { cause: error });
+      }
+      throw error;
+    }
   }
 
   /**
@@ -1347,7 +1361,7 @@ function sameOAuthClient(
  */
 function flowAuthorizationServer(material: OAuthMaterial): string | undefined {
   const bound = material.oauthClient?.authorization_server;
-  if (bound) return bound;
+  if (bound) return new URL(bound).href;
   const discovered = material.oauth?.discoveryState?.authorizationServerUrl;
   return discovered ? new URL(discovered).href : undefined;
 }
@@ -1356,7 +1370,7 @@ function flowAuthorizationServer(material: OAuthMaterial): string | undefined {
 function conflictsWithBinding(stored: PreRegisteredClient | undefined, flow: OAuthMaterial) {
   const bound = stored?.authorization_server;
   const target = flowAuthorizationServer(flow);
-  return Boolean(bound && target && bound !== target);
+  return Boolean(bound && target && new URL(bound).href !== target);
 }
 
 /** What the settings UI may know about a server's OAuth setup; never a credential. */

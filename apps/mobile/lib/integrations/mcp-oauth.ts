@@ -32,24 +32,32 @@ export async function finishMcpSignIn(
   const params = new URL(result.url).searchParams;
   const states = params.getAll("state");
   const state = states.length === 1 ? states[0] : null;
+  const codes = params.getAll("code");
+  const errors = params.getAll("error");
+  const errorDescriptions = params.getAll("error_description");
   const issResult = readOAuthCallbackIss(params);
   const issValid =
     issResult.ok &&
     (started.expectedIssuer !== undefined
       ? matchesOAuthCallbackIss(issResult.iss, started)
       : started.issRequired !== true);
-  // Validate `state` and RFC 9207 `iss` before trusting `error_description`,
-  // treating a refusal as cancelled, or completing the authorization code.
-  if (state !== started.sessionId || !issValid) {
+  // Validate `state`, single-valued OAuth params, and RFC 9207 `iss` before trusting
+  // `error_description`, treating a refusal as cancelled, or completing the authorization code.
+  if (
+    state !== started.sessionId ||
+    !issValid ||
+    codes.length > 1 ||
+    errors.length > 1 ||
+    errorDescriptions.length > 1
+  ) {
     throw new Error(t`Could not sign in`);
   }
-  const codes = params.getAll("code");
-  if (codes.length > 1) throw new Error(t`Could not sign in`);
-  const code = codes[0];
+  const code = codes[0]?.trim() ? codes[0] : undefined;
+  const error = errors[0]?.trim() ? errors[0] : undefined;
+  if (code && error) throw new Error(t`Could not sign in`);
   if (!code) {
-    const error = params.get("error");
     if (!error || error === "access_denied") return "cancelled";
-    throw new Error(params.get("error_description") ?? t`Could not sign in`);
+    throw new Error(errorDescriptions[0] ?? t`Could not sign in`);
   }
   await send("mcp/oauth/complete", {
     sessionId: started.sessionId,

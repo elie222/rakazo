@@ -248,7 +248,7 @@ describe("buildMcpCredentialBlob credential files", () => {
 });
 
 describe("buildMcpCredentialBlob OAuth client options", () => {
-  it("stores the scope and the normalized authorization server when given", () => {
+  it("stores the scope and verbatim authorization server when given", () => {
     expect(
       JSON.parse(
         buildMcpCredentialBlob({
@@ -264,7 +264,23 @@ describe("buildMcpCredentialBlob OAuth client options", () => {
       oauthClient: {
         client_id: "client-1",
         scope: "mail.read mail.send",
-        authorization_server: "https://accounts.example.test/",
+        authorization_server: "https://accounts.example.test",
+      },
+    });
+    expect(
+      JSON.parse(
+        buildMcpCredentialBlob({
+          env: { TOKEN: "{{oauth.access_token}}" },
+          oauthClient: {
+            clientId: "client-1",
+            authorizationServer: "https://oidc.example.test:8443/",
+          },
+        }) ?? "null",
+      ),
+    ).toMatchObject({
+      oauthClient: {
+        client_id: "client-1",
+        authorization_server: "https://oidc.example.test:8443/",
       },
     });
   });

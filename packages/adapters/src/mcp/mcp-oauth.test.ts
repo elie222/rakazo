@@ -2542,7 +2542,7 @@ describe("MCP OAuth", () => {
 
   describe("with a pre-registered client", () => {
     const oauthClient = { client_id: "registered-client", client_secret: "registered-secret" };
-    const AUTH_SERVER = "https://auth.example.test/";
+    const AUTH_SERVER = "https://auth.example.test";
 
     function authorizationUrlOf(started: { status: string; authorizationUrl?: string }): URL {
       return new URL(started.authorizationUrl ?? "");
@@ -4361,7 +4361,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
 
   function makeStore(
     initialMaterial: OAuthMaterial | null,
-    endpoint = "https://mcp.example.test/mcp",
+    endpoint: string | null = "https://mcp.example.test/mcp",
   ) {
     const serverRow = {
       id: "server-1",
@@ -4894,5 +4894,256 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
     await expect(
       broker2.complete({ sessionId: s2.sessionId, code: "c", state: s2.sessionId, ...CONTEXT }),
     ).resolves.toMatchObject({ serverId: "server-1" });
+  });
+
+  it("rejects oversized OIDC discovery metadata (with and without Content-Length) instead of dropping issRequired", async () => {
+    const padding = "x".repeat(520 * 1024);
+    const hugeMetadataJson = JSON.stringify({
+      issuer: "https://oidc.example.test",
+      authorization_endpoint: "https://oidc.example.test/authorize",
+      token_endpoint: "https://oidc.example.test/token",
+      jwks_uri: "https://oidc.example.test/jwks",
+      response_types_supported: ["code"],
+      subject_types_supported: ["public"],
+      id_token_signing_alg_values_supported: ["RS256"],
+      code_challenge_methods_supported: ["S256"],
+      authorization_response_iss_parameter_supported: true,
+      padding,
+    });
+    const encoded = new TextEncoder().encode(hugeMetadataJson);
+
+    for (const withContentLength of [true, false]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          const url = logicalHref(input, init);
+          if (url === "https://mcp.example.test/mcp") {
+            return new Response(null, {
+              status: 401,
+              headers: {
+                "WWW-Authenticate":
+                  'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+              },
+            });
+          }
+          if (url === "https://mcp.example.test/.well-known/oauth-protected-resource/mcp") {
+            return Response.json({
+              resource: "https://mcp.example.test/mcp",
+              authorization_servers: ["https://oidc.example.test"],
+            });
+          }
+          if (url === "https://oidc.example.test/.well-known/oauth-authorization-server") {
+            return new Response(null, { status: 404 });
+          }
+          if (url === "https://oidc.example.test/.well-known/openid-configuration") {
+            if (withContentLength) {
+              return new Response(encoded, {
+                status: 200,
+                headers: {
+                  "content-type": "application/json",
+                  "content-length": String(encoded.byteLength),
+                },
+              });
+            }
+            const stream = new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(encoded.subarray(0, 260 * 1024));
+                controller.enqueue(encoded.subarray(260 * 1024));
+                controller.close();
+              },
+            });
+            return new Response(stream, {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          throw new Error(`Unexpected request: ${url}`);
+        }),
+      );
+
+      const store = makeStore(null);
+      const error = await store
+        .createBroker()
+        .begin({ serverId: "server-1", ...CONTEXT, redirectUri: CALLBACK })
+        .then(
+          () => null,
+          (caught: unknown) => caught,
+        );
+      expect(error, `withContentLength=${withContentLength}`).toBeInstanceOf(McpOAuthRefusedError);
+      expect((error as Error).cause).toBeInstanceOf(McpOAuthRefusedError);
+    }
+  });
+
+  it("compares configured stdio issuers verbatim (with and without trailing slash) across discovery, cache, and refresh", async () => {
+    for (const configuredIssuer of [
+      "https://oidc.example.test:8443/",
+      "https://oidc.example.test:8443",
+    ]) {
+      const mismatchedIssuer = configuredIssuer.endsWith("/")
+        ? configuredIssuer.slice(0, -1)
+        : `${configuredIssuer}/`;
+
+      const stubOidc = (returnedIssuer: string) => {
+        const requested: string[] = [];
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+            const request = input instanceof Request ? input : new Request(input, init);
+            const url = logicalHref(input, init);
+            requested.push(`${request.method} ${url}`);
+            if (url === "https://oidc.example.test:8443/.well-known/oauth-authorization-server") {
+              return new Response(null, { status: 404 });
+            }
+            if (url === "https://oidc.example.test:8443/.well-known/openid-configuration") {
+              return Response.json({
+                issuer: returnedIssuer,
+                authorization_endpoint: "https://oidc.example.test:8443/authorize",
+                token_endpoint: "https://oidc.example.test:8443/token",
+                jwks_uri: "https://oidc.example.test:8443/jwks",
+                response_types_supported: ["code"],
+                subject_types_supported: ["public"],
+                id_token_signing_alg_values_supported: ["RS256"],
+                code_challenge_methods_supported: ["S256"],
+                authorization_response_iss_parameter_supported: true,
+              });
+            }
+            if (url === "https://oidc.example.test:8443/token" && request.method === "POST") {
+              return Response.json({
+                access_token: "refreshed-access",
+                refresh_token: "refreshed-refresh",
+                token_type: "Bearer",
+                expires_in: 3600,
+              });
+            }
+            return new Response(null, { status: 404 });
+          }),
+        );
+        return requested;
+      };
+
+      const stdioClient = {
+        client_id: "stdio-client",
+        client_secret: "stdio-secret",
+        authorization_server: configuredIssuer,
+      };
+
+      // 1. Fresh discovery succeeds when metadata.issuer matches configuredIssuer verbatim.
+      stubOidc(configuredIssuer);
+      const matching = makeStore({ oauthClient: stdioClient }, null);
+      const matchingBroker = matching.createBroker();
+      const started = await matchingBroker.begin({
+        serverId: "server-1",
+        ...CONTEXT,
+        redirectUri: CALLBACK,
+      });
+      expect(started).toMatchObject({
+        status: "authorization_required",
+        expectedIssuer: configuredIssuer,
+        issRequired: true,
+      });
+      if (started.status !== "authorization_required") throw new Error("Expected redirect");
+
+      // Completing with mismatched trailing-slash `iss` is rejected; exact match succeeds.
+      await expect(
+        matchingBroker.complete({
+          sessionId: started.sessionId,
+          code: "stdio-code",
+          state: started.sessionId,
+          iss: mismatchedIssuer,
+          ...CONTEXT,
+        }),
+      ).rejects.toBeInstanceOf(McpOAuthIssuerMismatchError);
+      await expect(
+        matchingBroker.complete({
+          sessionId: started.sessionId,
+          code: "stdio-code",
+          state: started.sessionId,
+          iss: configuredIssuer,
+          ...CONTEXT,
+        }),
+      ).resolves.toMatchObject({ serverId: "server-1" });
+
+      // 2. Cached read accepts exact match and rejects trailing-slash mismatch.
+      const providerOk = new StoredMcpOAuthProvider(
+        "server-1",
+        matching.storedMaterial()!,
+        async () => undefined,
+        { serverEndpoint: null },
+      );
+      expect(providerOk.discoveryState()?.authorizationServerMetadata?.issuer).toBe(
+        configuredIssuer,
+      );
+
+      // 3. Token refresh accepts exact match and rejects trailing-slash mismatch before calling token_endpoint.
+      const refreshOkStore = makeStore(
+        {
+          oauthClient: stdioClient,
+          oauth: {
+            ...matching.storedMaterial()!.oauth,
+            obtainedAt: Date.now() - 7200_000,
+            tokens: {
+              access_token: "expired",
+              refresh_token: "rt-1",
+              token_type: "Bearer",
+              expires_in: 3600,
+            },
+          },
+        },
+        null,
+      );
+      const refreshProviderOk = await refreshOkStore
+        .createBroker()
+        .providerFor(
+          { id: "server-1", endpoint: null, secretId: refreshOkStore.serverRow.secretId },
+          CONTEXT,
+        );
+      await expect(refreshProviderOk?.tokens({ allowStale: false })).resolves.toMatchObject({
+        access_token: "refreshed-access",
+      });
+
+      const refreshBadReq = stubOidc(mismatchedIssuer);
+      const refreshBadStore = makeStore(
+        {
+          oauthClient: stdioClient,
+          oauth: {
+            discoveryState: {
+              authorizationServerUrl: configuredIssuer,
+              authorizationServerMetadata: {
+                issuer: mismatchedIssuer,
+                authorization_endpoint: "https://oidc.example.test:8443/authorize",
+                token_endpoint: "https://oidc.example.test:8443/token",
+                response_types_supported: ["code"],
+              },
+            },
+            obtainedAt: Date.now() - 7200_000,
+            tokens: {
+              access_token: "expired",
+              refresh_token: "rt-1",
+              token_type: "Bearer",
+              expires_in: 3600,
+            },
+          },
+        },
+        null,
+      );
+      const refreshProviderBad = await refreshBadStore
+        .createBroker()
+        .providerFor(
+          { id: "server-1", endpoint: null, secretId: refreshBadStore.serverRow.secretId },
+          CONTEXT,
+        );
+      await expect(refreshProviderBad?.tokens({ allowStale: false })).rejects.toBeInstanceOf(
+        McpOAuthIssuerMismatchError,
+      );
+      expect(refreshBadReq.some((entry) => entry.includes("/token"))).toBe(false);
+
+      // 4. Fresh discovery rejects trailing-slash mismatch.
+      const mismatchStore = makeStore({ oauthClient: stdioClient }, null);
+      await expect(
+        mismatchStore
+          .createBroker()
+          .begin({ serverId: "server-1", ...CONTEXT, redirectUri: CALLBACK }),
+      ).rejects.toBeInstanceOf(McpOAuthIssuerMismatchError);
+    }
   });
 });

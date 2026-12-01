@@ -34,16 +34,31 @@ export function McpOAuthCallbackPage() {
       return;
     }
     const states = params.getAll("state");
-    const state = states.length === 1 ? states[0] || null : null;
+    const state = states.length === 1 && states[0] ? states[0] : null;
+    if (state && handledState.current === state) return;
     const codes = params.getAll("code");
-    const code = codes.length === 1 ? codes[0] || null : null;
+    const code = codes.length === 1 && codes[0] ? codes[0] : null;
+    const errors = params.getAll("error");
+    const errorDescriptions = params.getAll("error_description");
+    const errorCode = errors.length === 1 ? errors[0] : undefined;
+    const hasError = Boolean(errorCode?.trim());
+    const paramsWellFormed =
+      states.length === 1 &&
+      Boolean(state?.trim()) &&
+      codes.length <= 1 &&
+      errors.length <= 1 &&
+      errorDescriptions.length <= 1 &&
+      !(code && hasError);
     const issResult = readOAuthCallbackIss(params);
-    const storedSession = state ? readStoredMcpOAuthSession(POPUP_NAME, state) : null;
-    const issMatches =
-      issResult.ok &&
-      (storedSession?.expectedIssuer !== undefined
-        ? matchesOAuthCallbackIss(issResult.iss, storedSession)
-        : storedSession?.issRequired !== true);
+    const storedSession =
+      paramsWellFormed && state ? readStoredMcpOAuthSession(POPUP_NAME, state) : null;
+    const verified = Boolean(
+      paramsWellFormed &&
+        state &&
+        issResult.ok &&
+        storedSession &&
+        matchesOAuthCallbackIss(issResult.iss, storedSession),
+    );
     const fail = (message: string, sessionId: string) => {
       setError(message);
       const channel = new BroadcastChannel(POPUP_NAME);
@@ -53,26 +68,21 @@ export function McpOAuthCallbackPage() {
     const forget = () => {
       if (state) removeStoredMcpOAuthSession(POPUP_NAME, state);
     };
-    if (!code || !state) {
-      if (state && handledState.current === state) return;
-      // Never show `error_description` or abort the active session before verifying `state` + `iss`.
-      if (!state || codes.length > 0 || !storedSession || !issMatches) {
-        setError(t`OAuth authorization could not be verified.`);
-        return;
-      }
-      handledState.current = state;
-      forget();
-      fail(params.get("error_description") ?? t`OAuth authorization was cancelled.`, state);
-      return;
-    }
-    if (!issMatches) {
+    // Require a verified, unexpired local expectation (`state` + `iss`) before calling
+    // `mcp.oauth.complete`, showing `error_description`, or broadcasting failure to the opener.
+    if (!verified || !state || !storedSession || !issResult.ok) {
       setError(t`OAuth authorization could not be verified.`);
       return;
     }
-    if (handledState.current === state) return;
+    if (!code) {
+      handledState.current = state;
+      forget();
+      fail(errorDescriptions[0] ?? t`OAuth authorization was cancelled.`, state);
+      return;
+    }
     handledState.current = state;
     // The sign-in finishes in the Space that began it, which another tab may since have left.
-    const spaceId = storedSession?.spaceId ?? null;
+    const spaceId = storedSession.spaceId;
     const client = spaceId === null ? rpc : createSpaceRpc(spaceId || null);
     void client.mcp.oauth
       .complete({

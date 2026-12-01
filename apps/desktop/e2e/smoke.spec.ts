@@ -126,7 +126,12 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
   expect(renderer.windowKeys).toEqual(["close", "minimize", "state", "toggleMaximize"]);
   expect(renderer.updateKeys).toEqual(["check", "download", "install", "state"]);
   expect(renderer.badgeKeys).toEqual(["set"]);
-  expect(renderer.mcpBrowserKeys).toEqual(["clear", "expectOAuth", "onOAuthCallback"]);
+  expect(renderer.mcpBrowserKeys).toEqual([
+    "cancelOAuth",
+    "clear",
+    "expectOAuth",
+    "onOAuthCallback",
+  ]);
   expect(renderer.platform).toBe(process.platform);
   expect(renderer.nativeWindowFrame).toBe(process.platform === "win32");
   expect(renderer.state).toEqual({ minimized: false, maximized: false, fullScreen: false });

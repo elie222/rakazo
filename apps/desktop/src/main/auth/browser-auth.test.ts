@@ -54,10 +54,15 @@ describe("system browser authentication", () => {
     await openBrowserAuth(authorization.href, options);
     for (const url of [
       `${callback}?code=x&state=wrong`,
+      `${callback}?code=x&state=%20test-state%20`,
       `${callback}/wrong?code=x&state=test-state`,
       `${callback}?code=x&state=test-state&state=wrong`,
       `${callback}?code=x&code=y&state=test-state`,
+      `${callback}?code=%20&state=test-state`,
       `${callback}?error=denied&state=wrong`,
+      `${callback}?error=denied&state=%20test-state%20`,
+      `${callback}?error=denied&error=server_error&state=test-state`,
+      `${callback}?error=denied&error_description=a&error_description=b&state=test-state`,
       `${callback}?error=denied&code=x&state=test-state`,
     ])
       expect((await fetch(url)).status).toBe(400);

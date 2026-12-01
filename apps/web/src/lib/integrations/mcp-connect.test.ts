@@ -363,3 +363,69 @@ it("forwards iss from desktop mcpBrowser.onOAuthCallback to mcp.oauth.complete",
     delete window.rakazoDesktop;
   }
 });
+
+it("clears the stored browser expectation when the popup closes before returning", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const popup = openPopup();
+    const connecting = connectMcpOauth("clx123");
+    await vi.advanceTimersByTimeAsync(0);
+    const stored = JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`) ?? "null");
+    expect(stored).toMatchObject({
+      expectedIssuer,
+      issRequired: false,
+      expiresAt: expect.any(Number),
+    });
+
+    popup.closed = true;
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(connecting).resolves.toBe("cancelled");
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("clears desktop main expectation and localStorage when the popup closes or is blocked", async () => {
+  vi.useFakeTimers();
+  const expectOAuth = vi.fn(async () => undefined);
+  const cancelOAuth = vi.fn(async () => undefined);
+  window.rakazoDesktop = {
+    platform: "darwin",
+    mcpBrowser: {
+      clear: vi.fn(),
+      expectOAuth,
+      cancelOAuth,
+      onOAuthCallback: () => () => undefined,
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  try {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const popup = openPopup();
+    const connecting = connectMcpOauth("clx123");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(expectOAuth).toHaveBeenCalledOnce();
+
+    popup.closed = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(connecting).resolves.toBe("cancelled");
+    expect(cancelOAuth).toHaveBeenCalledWith("clx123", "session-1");
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBeNull();
+
+    // Blocked popup clears desktop expectation without leaving an orphaned entry.
+    cancelOAuth.mockClear();
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({
+      ...window.location,
+      origin: window.location.origin,
+      assign,
+    } as Location);
+    await expect(connectMcpOauth("clx123")).resolves.toBe("cancelled");
+    expect(cancelOAuth).toHaveBeenCalledWith("clx123", "session-1");
+  } finally {
+    vi.useRealTimers();
+    delete window.rakazoDesktop;
+  }
+});

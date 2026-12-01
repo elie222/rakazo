@@ -168,6 +168,13 @@ export function buildMcpUpdateMaterial(
   return { action: "store", material: stored };
 }
 
+/** Validates that a configured issuer parses as a URL without synthesizing a trailing slash. */
+function validateAuthorizationServer(value: string): string {
+  const trimmed = value.trim();
+  new URL(trimmed);
+  return trimmed;
+}
+
 /** Resolve the client an update asks for. A resent client ID at the same authorization server
  * keeps the stored secret, scope and authorization parameters it leaves out, since clients never
  * read them back; an empty scope or parameters clears them, and a different client ID or
@@ -191,7 +198,7 @@ function nextOAuthClient(
   if (input === null) return { changed: existing !== undefined };
   const sameClient = existing?.client_id === input.clientId;
   const authorizationServer = input.authorizationServer
-    ? new URL(input.authorizationServer).href
+    ? validateAuthorizationServer(input.authorizationServer)
     : undefined;
   // Client IDs belong to their authorization server, so one moved to another starts afresh, and
   // one that inherits stays bound to the server it was bound to.

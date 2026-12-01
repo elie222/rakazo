@@ -164,6 +164,9 @@ describe("desktop preload bridge", () => {
     await browser.expectOAuth?.(expectation);
     expect(invoke).toHaveBeenCalledWith("desktop.mcpBrowser.expectOAuth", expectation);
 
+    await browser.cancelOAuth?.("clx123abc", "s");
+    expect(invoke).toHaveBeenCalledWith("desktop.mcpBrowser.cancelOAuth", "clx123abc", "s");
+
     const received: unknown[] = [];
     const unsubscribe = browser.onOAuthCallback((callback) => received.push(callback));
     expect(on).toHaveBeenCalledWith("desktop.mcpBrowser.callback", expect.any(Function));

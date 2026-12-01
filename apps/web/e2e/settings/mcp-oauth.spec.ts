@@ -152,6 +152,8 @@ test("connects an MCP server through the OAuth popup callback", async ({ page },
           status: "authorization_required",
           sessionId: "mcp-oauth-session",
           authorizationUrl: `${browserOrigin}/mcp/oauth/callback?code=fake-code&state=mcp-oauth-session`,
+          expectedIssuer: "https://auth.linear.test",
+          issRequired: false,
         },
       }),
     });
@@ -349,6 +351,8 @@ test("adds a custom MCP server and signs it in with OAuth", async ({ page }, tes
           status: "authorization_required",
           sessionId: "mcp-custom-oauth-session",
           authorizationUrl: `${browserOrigin}/mcp/oauth/callback?code=fake-code&state=mcp-custom-oauth-session`,
+          expectedIssuer: "https://auth.custom.test",
+          issRequired: false,
         },
       }),
     });

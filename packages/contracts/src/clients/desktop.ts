@@ -221,6 +221,11 @@ export interface RakazoDesktop {
      */
     expectOAuth?: (expectation: RakazoDesktopMcpSignInExpectation) => Promise<void>;
     /**
+     * Clears a registered sign-in expectation when the popup closes or is cancelled.
+     * Absent on older desktop releases.
+     */
+    cancelOAuth?: (serverId: string, state: string) => Promise<void>;
+    /**
      * Codes captured from that browser's redirect to the app callback, which has
      * no app session of its own. Returns an unsubscribe function.
      */

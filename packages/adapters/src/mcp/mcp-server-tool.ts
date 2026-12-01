@@ -55,6 +55,13 @@ export function parseMcpServerToolArgs(
   };
 }
 
+/** Validates that a configured issuer parses as a URL without synthesizing a trailing slash. */
+function validateAuthorizationServer(value: string): string {
+  const trimmed = value.trim();
+  new URL(trimmed);
+  return trimmed;
+}
+
 /** Serialized credential blob for the encrypted secret store; null when the
  * server has no static credential material. */
 export function buildMcpCredentialBlob(parsed: {
@@ -103,7 +110,7 @@ export function buildMcpCredentialBlob(parsed: {
               ? { authorization_params: client.authorizationParams }
               : {}),
             ...(client.authorizationServer
-              ? { authorization_server: new URL(client.authorizationServer).href }
+              ? { authorization_server: validateAuthorizationServer(client.authorizationServer) }
               : {}),
           },
         }

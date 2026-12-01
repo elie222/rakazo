@@ -111,6 +111,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   mcpBrowser: {
     clear: (serverId) => ipcRenderer.invoke("desktop.mcpBrowser.clear", serverId),
     expectOAuth: (expectation) => ipcRenderer.invoke("desktop.mcpBrowser.expectOAuth", expectation),
+    cancelOAuth: (serverId, state) =>
+      ipcRenderer.invoke("desktop.mcpBrowser.cancelOAuth", serverId, state),
     onOAuthCallback: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the code.
       const handler = (_event, callback) => listener(callback);

@@ -4,7 +4,7 @@ import type {
   RakazoDesktopOAuthCallback,
 } from "@rakazo/contracts";
 import { matchesOAuthCallbackIss, readOAuthCallbackIss } from "@rakazo/contracts";
-import { isMcpOAuthServerId } from "../windows/window-open.js";
+import { isMcpOAuthServerId, mcpOAuthPopupServerId } from "../windows/window-open.js";
 
 export type OAuthCallbackFromOptions = {
   /** SSO callbacks must reach the API, including a loopback API on a separate port. */
@@ -22,6 +22,18 @@ const MCP_EXPECTATION_TTL_MS = 10 * 60_000;
 const MAX_MCP_EXPECTATIONS_PER_OWNER = 64;
 const MAX_OAUTH_PARAM_LENGTH = 2048;
 
+type SingleParamResult = { ok: true; value: string | undefined } | { ok: false };
+
+function singleParam(params: URLSearchParams, name: string): SingleParamResult {
+  const values = params.getAll(name);
+  if (values.length > 1) return { ok: false };
+  return { ok: true, value: values[0] };
+}
+
+function hasNonEmptyText(value: string | undefined): value is string {
+  return value !== undefined && value.trim().length > 0;
+}
+
 /**
  * An MCP sign-in popup has its own cookies, so the app's callback page would
  * arrive without a session. The main process takes the code from the redirect
@@ -38,18 +50,29 @@ export function mcpOAuthCallbackFrom(
     return undefined;
   }
   if (target.origin !== appOrigin || target.pathname !== MCP_OAUTH_CALLBACK_PATH) return undefined;
-  if (target.searchParams.getAll("state").length !== 1) return undefined;
-  const state = target.searchParams.get("state")?.trim();
-  if (!state) return undefined;
+  const stateParam = singleParam(target.searchParams, "state");
+  const codeParam = singleParam(target.searchParams, "code");
+  const errorParam = singleParam(target.searchParams, "error");
+  const errorDescriptionParam = singleParam(target.searchParams, "error_description");
   const issResult = readOAuthCallbackIss(target.searchParams);
-  if (!issResult.ok) return undefined;
+  if (
+    !stateParam.ok ||
+    !codeParam.ok ||
+    !errorParam.ok ||
+    !errorDescriptionParam.ok ||
+    !issResult.ok
+  ) {
+    return undefined;
+  }
+  if (!hasNonEmptyText(stateParam.value)) return undefined;
+  const state = stateParam.value;
   const iss = issResult.iss !== undefined ? { iss: issResult.iss } : {};
-  const codes = target.searchParams.getAll("code");
-  if (codes.length > 1) return undefined;
-  const code = codes[0]?.trim();
-  if (code) return { code, state, ...iss };
+  const code = hasNonEmptyText(codeParam.value) ? codeParam.value : undefined;
+  const hasError = hasNonEmptyText(errorParam.value);
+  if (code !== undefined && hasError) return undefined;
+  if (code !== undefined) return { code, state, ...iss };
   // A refusal (the user declined, or the provider did) ends the sign-in too.
-  return target.searchParams.get("error")?.trim() ? { code: null, state, ...iss } : undefined;
+  return hasError ? { code: null, state, ...iss } : undefined;
 }
 
 /**
@@ -67,13 +90,16 @@ export function mcpLoopbackRefusalFrom(
     return undefined;
   }
   if (target.protocol !== "http:" || !LOOPBACK_HOSTS.has(target.hostname)) return undefined;
-  if (target.searchParams.has("code") || !target.searchParams.get("error")?.trim())
-    return undefined;
-  if (target.searchParams.getAll("state").length !== 1) return undefined;
-  const state = target.searchParams.get("state")?.trim();
-  if (!state) return undefined;
+  if (target.searchParams.has("code")) return undefined;
+  const stateParam = singleParam(target.searchParams, "state");
+  const errorParam = singleParam(target.searchParams, "error");
+  const errorDescriptionParam = singleParam(target.searchParams, "error_description");
   const issResult = readOAuthCallbackIss(target.searchParams);
-  if (!issResult.ok) return undefined;
+  if (!stateParam.ok || !errorParam.ok || !errorDescriptionParam.ok || !issResult.ok) {
+    return undefined;
+  }
+  if (!hasNonEmptyText(stateParam.value) || !hasNonEmptyText(errorParam.value)) return undefined;
+  const state = stateParam.value;
   return issResult.iss !== undefined
     ? { code: null, state, iss: issResult.iss }
     : { code: null, state };
@@ -98,13 +124,24 @@ export function oauthCallbackFrom(
   if (target.protocol !== "http:" && target.protocol !== "https:") return undefined;
   if (!LOOPBACK_HOSTS.has(target.hostname)) return undefined;
   if (options.excludeOrigins?.includes(target.origin)) return undefined;
+  const codeParam = singleParam(target.searchParams, "code");
+  const stateParam = singleParam(target.searchParams, "state");
+  const errorParam = singleParam(target.searchParams, "error");
+  const errorDescriptionParam = singleParam(target.searchParams, "error_description");
   const issResult = readOAuthCallbackIss(target.searchParams);
-  if (!issResult.ok) return undefined;
-  const code = target.searchParams.get("code")?.trim();
-  if (!code) return undefined;
-  const state = target.searchParams.get("state")?.trim();
+  if (
+    !codeParam.ok ||
+    !stateParam.ok ||
+    !errorParam.ok ||
+    !errorDescriptionParam.ok ||
+    !issResult.ok
+  ) {
+    return undefined;
+  }
+  if (!hasNonEmptyText(codeParam.value) || hasNonEmptyText(errorParam.value)) return undefined;
+  const state = stateParam.value;
   return {
-    code,
+    code: codeParam.value,
     ...(state ? { state } : {}),
     ...(issResult.iss !== undefined ? { iss: issResult.iss } : {}),
   };
@@ -189,6 +226,9 @@ export function createMcpOAuthExpectationStore(now: () => number = Date.now) {
       if (state !== undefined && entry.expectation.state !== state) return;
       entries?.delete(serverId);
     },
+    clearAll(owner: object) {
+      byOwner.delete(owner);
+    },
   };
 }
 
@@ -216,6 +256,26 @@ function parsedUrl(url: string): URL | undefined {
   } catch {
     return undefined;
   }
+}
+
+function isMalformedLoopbackOAuthResponse(target: URL, expectedState: string): boolean {
+  const params = target.searchParams;
+  // Only inspect actual authorization responses carrying `code` or `error`, never
+  // an authorize request to a local OAuth provider (which only carries `state`).
+  if (!params.has("code") && !params.has("error")) return false;
+  const mentionsExpectedState = params
+    .getAll("state")
+    .some((value) => value === expectedState || value.trim() === expectedState);
+  const hasDuplicateParam =
+    params.getAll("state").length > 1 ||
+    params.getAll("code").length > 1 ||
+    params.getAll("error").length > 1 ||
+    params.getAll("error_description").length > 1 ||
+    !readOAuthCallbackIss(params).ok;
+  const hasBothCodeAndError =
+    hasNonEmptyText(params.get("code") ?? undefined) &&
+    hasNonEmptyText(params.get("error") ?? undefined);
+  return mentionsExpectedState || hasDuplicateParam || hasBothCodeAndError;
 }
 
 /**
@@ -252,7 +312,10 @@ export function capturePopupOAuthCallback(input: {
       ) {
         return {
           action: "ignore",
-          preventDefault: isAppCallbackRoute || mcpCallback.state === expectation.state,
+          preventDefault:
+            isAppCallbackRoute ||
+            mcpCallback.state === expectation.state ||
+            mcpCallback.state.trim() === expectation.state,
         };
       }
       return {
@@ -262,7 +325,7 @@ export function capturePopupOAuthCallback(input: {
         payload: { serverId: mcpServerId, ...mcpCallback },
       };
     }
-    // Block malformed or duplicate-`iss` navigations to the app callback route while an
+    // Block malformed or duplicate-param navigations to the app callback route while an
     // expectation is active, without closing the popup or aborting the active sign-in.
     if (expectation && isAppCallbackRoute) {
       return { action: "ignore", preventDefault: true };
@@ -273,7 +336,7 @@ export function capturePopupOAuthCallback(input: {
     excludeOrigins: appOrigin !== null ? [appOrigin] : [],
   });
   if (!callback) {
-    // Ignore duplicate-`iss` loopback callbacks targeting this active attempt without teardown.
+    // Ignore malformed or duplicate-param loopback callbacks targeting this attempt without teardown.
     if (
       mcpServerId !== null &&
       expectation &&
@@ -281,9 +344,7 @@ export function capturePopupOAuthCallback(input: {
       (target.protocol === "http:" || target.protocol === "https:") &&
       LOOPBACK_HOSTS.has(target.hostname) &&
       target.origin !== appOrigin &&
-      target.searchParams.getAll("state").length === 1 &&
-      target.searchParams.get("state") === expectation.state &&
-      !readOAuthCallbackIss(target.searchParams).ok
+      isMalformedLoopbackOAuthResponse(target, expectation.state)
     ) {
       return { action: "ignore", preventDefault: true };
     }
@@ -294,7 +355,11 @@ export function capturePopupOAuthCallback(input: {
     expectation &&
     (callback.state !== expectation.state || !matchesOAuthCallbackIss(callback.iss, expectation))
   ) {
-    return { action: "ignore", preventDefault: callback.state === expectation.state };
+    return {
+      action: "ignore",
+      preventDefault:
+        callback.state === expectation.state || callback.state?.trim() === expectation.state,
+    };
   }
   return {
     action: "capture",
@@ -302,4 +367,83 @@ export function capturePopupOAuthCallback(input: {
     channel: "desktop.oauth.callback",
     payload: callback,
   };
+}
+
+type PopupNavigationDetails = {
+  preventDefault: () => void;
+  url: string;
+  isMainFrame?: boolean;
+};
+
+type PopupWindowLike = {
+  isDestroyed: () => boolean;
+  close: () => void;
+  once: (event: "closed", listener: () => void) => void;
+  webContents: {
+    on: {
+      (event: "will-redirect", listener: (details: PopupNavigationDetails) => void): void;
+      (event: "will-navigate", listener: (details: PopupNavigationDetails) => void): void;
+      (event: "did-start-navigation", listener: (details: { isMainFrame: boolean }) => void): void;
+    };
+  };
+};
+
+type OwnerWindowLike = {
+  isDestroyed: () => boolean;
+  webContents: {
+    send: (channel: string, payload: unknown) => void;
+  };
+};
+
+/**
+ * Wires OAuth callback capture and expectation cleanup onto a sign-in popup window.
+ * Closing the popup clears only the expectation state this popup opened or navigated for,
+ * so a closed older popup cannot wipe a newly registered attempt's expectation.
+ */
+export function attachPopupOAuthCapture(input: {
+  owner: OwnerWindowLike;
+  popup: PopupWindowLike;
+  appOrigin: string | null;
+  frameName: string;
+  expectations?: ReturnType<typeof createMcpOAuthExpectationStore>;
+}) {
+  const { owner, popup, appOrigin, frameName, expectations = mcpOAuthExpectations } = input;
+  const mcpServerId = mcpOAuthPopupServerId(frameName);
+  let boundState =
+    mcpServerId !== null ? expectations.get(owner.webContents, mcpServerId)?.state : undefined;
+  if (mcpServerId !== null) {
+    popup.webContents.on("did-start-navigation", (details) => {
+      if (!details.isMainFrame) return;
+      const current = expectations.get(owner.webContents, mcpServerId);
+      if (current) boundState = current.state;
+    });
+    popup.once("closed", () => {
+      if (boundState !== undefined) {
+        expectations.clear(owner.webContents, mcpServerId, boundState);
+      }
+    });
+  }
+  const capture = (details: PopupNavigationDetails) => {
+    // will-redirect can fire for iframes; only the top-level callback counts.
+    if (details.isMainFrame === false) return;
+    const expectation =
+      mcpServerId !== null ? expectations.get(owner.webContents, mcpServerId) : undefined;
+    const decision = capturePopupOAuthCallback({
+      url: details.url,
+      appOrigin,
+      frameName,
+      mcpServerId,
+      expectation,
+    });
+    if (decision.action === "allow") return;
+    if (decision.preventDefault) details.preventDefault();
+    if (decision.action === "ignore") return;
+    if (mcpServerId !== null && expectation) {
+      expectations.clear(owner.webContents, mcpServerId, expectation.state);
+    }
+    if (!owner.isDestroyed()) owner.webContents.send(decision.channel, decision.payload);
+    if (!popup.isDestroyed()) popup.close();
+  };
+  popup.webContents.on("will-redirect", capture);
+  popup.webContents.on("will-navigate", capture);
 }

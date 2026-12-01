@@ -580,7 +580,7 @@ describe("MCP pre-registered OAuth client", () => {
           client_id: "client-1.apps.example.test",
           client_secret: "client-secret",
           scope: "https://www.googleapis.com/auth/drive.readonly",
-          authorization_server: "https://accounts.example.test/",
+          authorization_server: "https://accounts.example.test",
         },
       });
     });
@@ -822,7 +822,7 @@ describe("MCP pre-registered OAuth client", () => {
           client_id: "client-1.apps.example.test",
           client_secret: "client-secret",
           scope: "drive.readonly",
-          authorization_server: "https://accounts.example.test/",
+          authorization_server: "https://accounts.example.test",
         },
         oauth: { tokens: { access_token: "granted" } },
       };
@@ -897,7 +897,7 @@ describe("MCP pre-registered OAuth client", () => {
           client_id: "client-1.apps.example.test",
           client_secret: "client-secret",
           scope: "drive",
-          authorization_server: "https://accounts.example.test/",
+          authorization_server: "https://accounts.example.test",
         });
       });
 

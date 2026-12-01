@@ -580,7 +580,7 @@ describe("buildMcpUpdateMaterial", () => {
         oauthClient: {
           client_id: "client-a",
           client_secret: "secret-a",
-          authorization_server: "https://accounts.example.test/",
+          authorization_server: "https://accounts.example.test",
           scope: "mail.read",
         },
         oauth: { tokens: { access_token: "t" } },
@@ -591,7 +591,7 @@ describe("buildMcpUpdateMaterial", () => {
         authorizationServer: "https://accounts.example.test",
       };
 
-      it("stores the normalized authorization server", () => {
+      it("stores the configured authorization server verbatim without altering a trailing slash", () => {
         expect(buildMcpUpdateMaterial({}, { ...stdio, oauthClient: sameClient })).toEqual({
           action: "store",
           material: {
@@ -599,7 +599,29 @@ describe("buildMcpUpdateMaterial", () => {
             oauthClient: {
               client_id: "client-a",
               scope: "mail.read",
-              authorization_server: "https://accounts.example.test/",
+              authorization_server: "https://accounts.example.test",
+            },
+          },
+        });
+        expect(
+          buildMcpUpdateMaterial(
+            {},
+            {
+              ...stdio,
+              oauthClient: {
+                ...sameClient,
+                authorizationServer: "https://oidc.example.test:8443/",
+              },
+            },
+          ),
+        ).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              scope: "mail.read",
+              authorization_server: "https://oidc.example.test:8443/",
             },
           },
         });
@@ -625,7 +647,23 @@ describe("buildMcpUpdateMaterial", () => {
             oauthClient: {
               client_id: "client-a",
               scope: "mail.read",
-              authorization_server: "https://login.example.test/",
+              authorization_server: "https://login.example.test",
+            },
+          },
+        });
+        expect(
+          buildMcpUpdateMaterial(bound, {
+            ...stdio,
+            oauthClient: { ...sameClient, authorizationServer: "https://accounts.example.test/" },
+          }),
+        ).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              scope: "mail.read",
+              authorization_server: "https://accounts.example.test/",
             },
           },
         });
