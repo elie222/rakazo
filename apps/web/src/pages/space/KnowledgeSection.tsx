@@ -62,8 +62,7 @@ export function SharedNotesSettings() {
   if (spaces.length === 0) return null;
   return (
     <section className="space-y-3" data-testid="space-memory-documents">
-      {/* Inset like the card's rows, so the heading starts where their text does. */}
-      <div className="px-4">
+      <div>
         <SectionHeading variant="heading">
           <Trans>Shared notes</Trans>
         </SectionHeading>
@@ -75,9 +74,7 @@ export function SharedNotesSettings() {
         <SpaceRpcProvider key={space.id} spaceId={space.id}>
           <div className="space-y-2" data-testid={`space-memory-${space.id}`}>
             {spaces.length > 1 ? (
-              <SectionHeading variant="label" className="px-4">
-                {space.name}
-              </SectionHeading>
+              <SectionHeading variant="label">{space.name}</SectionHeading>
             ) : null}
             <MemoryDocumentList input={{ scope: "user" }} testId="space-memory-list" />
           </div>
