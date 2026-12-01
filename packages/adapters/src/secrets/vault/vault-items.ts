@@ -16,6 +16,7 @@ import {
 } from "@rakazo/contracts";
 import { mapConcurrent } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   botSecretToolView,
@@ -38,6 +39,7 @@ import {
   vaultFields,
   vaultRow,
 } from "./vault-access.js";
+import { itemBotsInEverySpace } from "./vault-spaces.js";
 import { openVaultValue } from "./vault-values.js";
 
 /** The credential saved under `name`. Its row id is for a card that replaces it, never for the bot. */
@@ -222,23 +224,13 @@ export async function listVaultItems(
     select: { ...ownerMetadata, ...vaultRow, policy: true, alsoOn: true },
     orderBy: { name: "asc" },
   });
-  // Whether each is limited in this Space, and the bots chosen here.
-  const here = {
-    userId: scope.userId,
-    spaceId: scope.spaceId,
-    credentialId: { in: rows.map((row) => row.id) },
-  };
-  const [limited, chosen] = await Promise.all([
-    prisma.vaultCredentialLimit.findMany({ where: here, select: { credentialId: true } }),
-    prisma.vaultCredentialBot.findMany({
-      where: here,
-      select: { credentialId: true, botId: true },
-    }),
-  ]);
-  const limitedIds = new Set(limited.map((entry) => entry.credentialId));
-  const botsOf = new Map<string, string[]>();
-  for (const { credentialId, botId } of chosen)
-    botsOf.set(credentialId, [...(botsOf.get(credentialId) ?? []), botId]);
+  const ids = rows.map((row) => row.id);
+  const choices =
+    scope.everySpace && !scope.botId && (await vaultFields(prisma, scope)).spaceId === null
+      ? await runAsSystem("an account item's bots in every Space that uses it", () =>
+          itemBotsInEverySpace(prisma, scope.userId, ids),
+        )
+      : await itemBotsHere(prisma, scope, ids);
   // Each preview may be a remote store read: a full Vault reads a few at a time.
   return mapConcurrent(
     rows,
@@ -253,11 +245,36 @@ export async function listVaultItems(
             auth: row.auth,
           })
         : undefined;
-      // A choice exists only while the item is limited: one left behind by an earlier save is none.
-      const allBots = !limitedIds.has(id);
-      const botIds = allBots ? [] : (botsOf.get(id) ?? []);
+      const { allBots, botIds } = choices.get(id) ?? { allBots: true, botIds: [] };
       return { ...row, allBots, botIds, title: vaultItemTitle(row, preview), preview };
     },
+  );
+}
+
+/** Whether each item is limited in this Space, and the bots chosen here. */
+async function itemBotsHere(prisma: PrismaClient, scope: BotSecretScope, credentialIds: string[]) {
+  const here = {
+    userId: scope.userId,
+    spaceId: scope.spaceId,
+    credentialId: { in: credentialIds },
+  };
+  const [limited, chosen] = await Promise.all([
+    prisma.vaultCredentialLimit.findMany({ where: here, select: { credentialId: true } }),
+    prisma.vaultCredentialBot.findMany({
+      where: here,
+      select: { credentialId: true, botId: true },
+    }),
+  ]);
+  const limitedIds = new Set(limited.map((entry) => entry.credentialId));
+  // A choice exists only while the item is limited: one left behind by an earlier save is none.
+  return new Map(
+    credentialIds.map((id) => {
+      const allBots = !limitedIds.has(id);
+      const botIds = allBots
+        ? []
+        : chosen.filter((entry) => entry.credentialId === id).map((entry) => entry.botId);
+      return [id, { allBots, botIds }];
+    }),
   );
 }
 

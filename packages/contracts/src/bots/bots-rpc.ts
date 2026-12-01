@@ -36,6 +36,8 @@ import {
   BotSecretPutInput,
   StoredBotSecretName,
   VAULT_ACTIVITY_LIMIT,
+  VaultBotSchema,
+  VaultListInput,
   VaultPutInput,
   VaultRevealed,
   VaultRevealInput,
@@ -211,7 +213,9 @@ export const botsRpc = {
     remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
   },
   vault: {
-    list: oc.input(settingsScopeInput.optional()).output(z.array(BotSecretMetadata)),
+    list: oc.input(VaultListInput.optional()).output(z.array(BotSecretMetadata)),
+    /** The bots an account item can be limited to, in every Space that uses the account vault. */
+    bots: oc.output(z.array(VaultBotSchema)),
     put: oc.input(VaultPutInput).output(BotSecretMetadata),
     /** Needs a recent identity confirmation on this session (IDENTITY_CONFIRMATION_REQUIRED). */
     reveal: oc.input(VaultRevealInput).output(VaultRevealed),

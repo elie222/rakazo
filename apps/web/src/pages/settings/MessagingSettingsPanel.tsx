@@ -36,7 +36,7 @@ import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
-import { rpc } from "../../lib/query/rpc";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ExternalConversationSettings } from "./ExternalConversationSettings";
 
@@ -137,6 +137,7 @@ function AppLabel({ provider, detail }: { provider: string; detail?: string }) {
 
 export function MessagingSettingsPanel() {
   const { t } = useLingui();
+  const rpc = useSpaceRpc();
   const [settingsConversationId, setSettingsConversationId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
@@ -177,6 +178,15 @@ export function MessagingSettingsPanel() {
   const channels = channelsQuery.data ?? [];
   const connections = connectionsQuery.data ?? [];
   const bots = botsQuery.data ?? [];
+  // A chat app links to any of the member's bots, in any of their Spaces.
+  const spaces = spacesQuery.data?.spaces ?? [];
+  const accountBots = spaces.flatMap((space) =>
+    space.bots.map((bot) => ({
+      id: bot.id,
+      name: bot.name,
+      ...(spaces.length > 1 ? { spaceName: space.name } : {}),
+    })),
+  );
   const externalConversations = spacesQuery.data?.current.externalConversations ?? [];
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
   // A failed refresh is shown even over cached settings.
@@ -264,7 +274,7 @@ export function MessagingSettingsPanel() {
     },
     [linkGuard],
   );
-  const botName = (botId: string) => bots.find((bot) => bot.id === botId)?.name;
+  const botName = (botId: string) => accountBots.find((bot) => bot.id === botId)?.name;
   // A joined group names its agent only once a second chat app is linked: the
   // same group can then hold two of the caller's memberships, one per agent.
   const agentByIdentity = new Map(status?.identities.map((i) => [i.id, i.botName]) ?? []);
@@ -355,8 +365,9 @@ export function MessagingSettingsPanel() {
    * ones already linked elsewhere as unavailable.
    */
   function linkAction(row: string, provider: string, label: ReactNode, ariaLabel?: string) {
-    const only = bots.length === 1 && !linkedBots.has(bots[0]!.id) ? bots[0] : undefined;
-    if (only || bots.length === 0) {
+    const only =
+      accountBots.length === 1 && !linkedBots.has(accountBots[0]!.id) ? accountBots[0] : undefined;
+    if (only || accountBots.length === 0) {
       return (
         <Button
           size="sm"
@@ -390,13 +401,14 @@ export function MessagingSettingsPanel() {
   }
 
   const botItems = (row: string, provider: string, currentBotId?: string) =>
-    bots.map((bot) => (
+    accountBots.map((bot) => (
       <DropdownMenuItem
         key={bot.id}
         disabled={linkedBots.has(bot.id)}
         onClick={() => void startLink(row, provider, bot.id)}
       >
         {bot.name}
+        {bot.spaceName ? <span className="text-muted-foreground">{bot.spaceName}</span> : null}
         {bot.id === currentBotId ? <CheckIcon className="ml-auto" aria-label={t`Current`} /> : null}
       </DropdownMenuItem>
     ));
@@ -474,7 +486,7 @@ export function MessagingSettingsPanel() {
       }
       control={rowMenu(
         identity.provider,
-        movable && bots.length > 1 ? (
+        movable && accountBots.length > 1 ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger disabled={issuingLink}>
               <Trans>Change bot</Trans>

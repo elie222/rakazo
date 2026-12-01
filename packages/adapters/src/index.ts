@@ -270,6 +270,7 @@ export { serializeToolResult } from "./runtime/pi/tools/pi-runtime-tools.js";
 export { shutdownPiTelemetry } from "./runtime/pi/usage/pi-telemetry.js";
 export * from "./runtime/scripted-runtime.js";
 export {
+  accountVaultSpaces,
   defaultVaultItemTitle,
   forgetBotSecret,
   getBotSecretMetadata,
