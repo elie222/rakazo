@@ -133,6 +133,59 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  it.skipIf(process.platform !== "linux")(
+    "accepts mobile text for a tool-free pilot without saving the calendar bridge",
+    async () => {
+      await system.bot.update({
+        where: { id: botId },
+        data: {
+          modelProvider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          modelCredentialId: "fixture-model-account",
+          thinkingLevel: "off",
+        },
+      });
+      vi.stubEnv("PRIMARY_RUNTIME_PILOT_BOT_IDS", botId);
+      vi.stubEnv("PRIMARY_RUNTIME_PILOT_LAUNCHER", process.execPath);
+      try {
+        const clientNonce = "native-calendar-pilot";
+        await runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+              signedInApp: true,
+            },
+            actor,
+            privateTarget(),
+            {
+              text: "Write a short summary",
+              clientNonce,
+              nativeCalendarSessionId: "fixture-session",
+              nativeCalendarDeviceDigest: "fixture-digest",
+            },
+          ),
+        );
+        expect(
+          await system.message.findFirstOrThrow({
+            where: { threadId, clientNonce },
+            select: { nativeCalendarSessionId: true, nativeCalendarDeviceDigest: true },
+          }),
+        ).toEqual({ nativeCalendarSessionId: null, nativeCalendarDeviceDigest: null });
+        expect(
+          await system.run.findFirstOrThrow({
+            where: { threadId },
+            select: { primaryRuntime: true, thinkingLevel: true },
+          }),
+        ).toMatchObject({ primaryRuntime: "claude-agent", thinkingLevel: "off" });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("serializes simultaneous text sends into one run and steering", async () => {
     const [first, second] = await Promise.all([
       send(privateTarget(), "First simultaneous message", "parallel-send-first"),
