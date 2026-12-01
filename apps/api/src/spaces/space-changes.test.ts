@@ -137,9 +137,11 @@ describe("space change procedures", () => {
       createRouter({
         prisma: {
           routine: {
-            findFirst: vi.fn(async () => ({ id: "routine-1" })),
+            findFirst: vi.fn(async () => ({ id: "routine-1", botId: "bot-1" })),
             delete: vi.fn(async () => ({})),
           },
+          // The routine's bot is shared with the whole Space.
+          bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
         },
         jobs: { cancel: vi.fn(async () => {}) },
         events: { publishSpaceChange },
