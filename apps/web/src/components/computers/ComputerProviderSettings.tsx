@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerProviderSettings as Settings } from "@rakazo/contracts";
-import { Button, Field, FieldLabel, Input, OptionSelect } from "@rakazo/ui-web";
+import { Button, Field, FieldDescription, FieldLabel, Input, OptionSelect } from "@rakazo/ui-web";
 import { Unplug } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -123,7 +123,7 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
             {scope === "deployment" ? (
               <Trans>Everyone's computers run on</Trans>
             ) : (
-              <Trans>My computers run on</Trans>
+              <Trans>Bring your own computer</Trans>
             )}
           </FieldLabel>
           <OptionSelect
@@ -136,13 +136,21 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
               })
             }
             options={[
-              { value: "default", label: t`Default` },
+              { value: "default", label: scope === "account" ? t`Off` : t`Default` },
               ...settings.providers.map((provider) => ({
                 value: provider.id,
                 label: provider.displayName,
               })),
             ]}
           />
+          {scope === "account" ? (
+            <FieldDescription>
+              <Trans>
+                Your bots work in your own account, so their files stay yours even if you leave
+                Rakazo.
+              </Trans>
+            </FieldDescription>
+          ) : null}
         </Field>
         {signsIn
           ? null

@@ -80,7 +80,7 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
   const settings = await openUserSettings(page, "computer");
   // Admins use settings as everyone else does: only their own choice is there.
   const mine = settings.getByTestId("computer-provider-settings");
-  await chooseOption(mine.getByLabel("My computers run on"), "Test sign-in");
+  await chooseOption(mine.getByLabel("Bring your own computer"), "Test sign-in");
   await expect(mine.getByRole("button", { name: "Sign in to Test sign-in" })).toBeVisible();
   await expect(mine.getByLabel("API key")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "computer-provider-sign-in");
