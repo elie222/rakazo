@@ -10,6 +10,7 @@ import {
   appendEventInTransaction,
   changeMessageBlocks,
   createThreadMessageInTransaction,
+  storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -154,27 +155,33 @@ export async function publishMessage(
 }
 
 /**
- * Points this run's earlier card for the page at the saved version, so a run that saves one page
- * several times shows a single card. False when the run has posted no card for it yet.
+ * Shows a saved page in the chat: the run's earlier card for the page moves to the saved version,
+ * so a run that saves one page several times shows a single card, and a run with none posts one.
+ * Saves of one run are decided under the thread's lock, and a card never moves to an older version.
  */
-export async function replaceRunPageCard(
+export async function showRunPageCard(
   deps: ExecutorDeps,
-  run: { id: string; spaceId: string; threadId: string; botId: string },
+  run: { id: string; spaceId: string; threadId: string; botId: string; trigger: string },
   block: Extract<MessageBlock, { kind: "page" }>,
-): Promise<boolean> {
+) {
+  if (isBackgroundRunTrigger(run.trigger)) return;
   const lease = runLeaseFor(deps, run.id);
-  const eventSeq = await withTransactionRetry(() =>
+  const committed = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
       const messages = await tx.message.findMany({
         where: { threadId: run.threadId, runId: run.id, role: "bot" },
         orderBy: { seq: "desc" },
         select: { id: true, blocks: true },
       });
       for (const message of messages) {
-        const changed = changeMessageBlocks(message, (entry) =>
-          entry.kind === "page" && entry.pageId === block.pageId ? block : entry,
+        const shown = storedMessageBlocks(message).find(
+          (entry) => entry.kind === "page" && entry.pageId === block.pageId,
         );
-        if (!changed) continue;
+        if (shown?.kind !== "page") continue;
+        if (shown.version >= block.version) return null;
+        const changed = changeMessageBlocks(message, (entry) => (entry === shown ? block : entry));
+        if (!changed) return null;
         await tx.message.update({ where: { id: message.id }, data: { blocks: changed.stored } });
         const event = await appendEventInTransaction(tx, {
           spaceId: run.spaceId,
@@ -185,16 +192,27 @@ export async function replaceRunPageCard(
           type: "thread.message.updated",
           payload: { messageId: message.id, role: "bot", blocks: changed.blocks },
         });
-        return event.seq;
+        return { eventSeq: event.seq, firstResponseRunId: undefined };
       }
-      return null;
+      const markUnread = run.trigger === "bot_message" ? false : undefined;
+      return persistMessageInTransaction(
+        tx,
+        run,
+        "bot",
+        [block],
+        markUnread,
+        undefined,
+        false,
+        lease,
+      );
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
-  if (eventSeq === null) return false;
-  await deps.events.notify(run.threadId, eventSeq).catch((error) => {
-    getLogger().error("thread message realtime notification", error);
-  });
-  return true;
+  if (!committed) return;
+  await deps.events
+    .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
+    .catch((error) => {
+      getLogger().error("thread message realtime notification", error);
+    });
 }
 
 export async function persistMessageInTransaction(
