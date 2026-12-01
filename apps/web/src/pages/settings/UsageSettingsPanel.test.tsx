@@ -32,6 +32,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
 }));
 
 const breakdown = vi.hoisted(() => ({ fetch: vi.fn() }));
+const ownSpaces = vi.hoisted(() => ({ list: [{ id: "space-a", name: "Home" }] }));
 const catalog = vi.hoisted(() => ({
   entries: [] as { provider: string; id: string; label: string; providerName?: string }[] | Error,
   imageModels: [] as Array<{ provider: string; modelId: string; label: string }>,
@@ -40,6 +41,14 @@ const catalog = vi.hoisted(() => ({
 vi.mock("../../lib/query/query", async (importOriginal) => ({
   ...(await importOriginal<typeof QueryModule>()),
   useSpaceQueries: () => ({
+    spaces: {
+      list: {
+        queryOptions: () => ({
+          queryKey: ["spaces-list"],
+          queryFn: async () => ({ spaces: ownSpaces.list }),
+        }),
+      },
+    },
     models: {
       list: {
         queryOptions: () => ({
@@ -80,7 +89,13 @@ vi.mock("../../lib/query/query", async (importOriginal) => ({
 
 import { UsageSettingsPanel } from "./UsageSettingsPanel";
 
-type Input = { botId?: string; provider?: string; model?: string; range: UsageDateRange };
+type Input = {
+  spaceId?: string;
+  botId?: string;
+  provider?: string;
+  model?: string;
+  range: UsageDateRange;
+};
 
 const point = (modelCalls: number, totalTokens: number, costUsd: number | null) => ({
   modelCalls,
@@ -259,6 +274,28 @@ it("shows every bot's usage first, then narrows it by bot, model and date range"
       model: "m1",
     });
   } finally {
+    await panel.unmount();
+  }
+});
+
+it("breaks the account's usage down by Space only once there are two", async () => {
+  const single = await renderPanel();
+  try {
+    expect(single.container.querySelector('[aria-label="Space"]')).toBeNull();
+  } finally {
+    await single.unmount();
+  }
+  ownSpaces.list = [
+    { id: "space-a", name: "Home" },
+    { id: "space-b", name: "Acme team" },
+  ];
+  const panel = await renderPanel();
+  try {
+    expect(breakdown.fetch).toHaveBeenLastCalledWith({ range: "30d" });
+    await panel.choose("Space", "Acme team");
+    expect(breakdown.fetch).toHaveBeenLastCalledWith({ range: "30d", spaceId: "space-b" });
+  } finally {
+    ownSpaces.list = [{ id: "space-a", name: "Home" }];
     await panel.unmount();
   }
 });

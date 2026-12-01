@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import {
+  accountVaultSpaces,
   archiveBot,
   carriedBotModelPin,
   defaultVaultItemTitle,
@@ -39,6 +40,7 @@ import type {
   VaultPutInput,
 } from "@rakazo/contracts";
 import {
+  BotAvatarSetSchema,
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
@@ -57,6 +59,7 @@ import {
   isRecordNotFound,
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
+  runAsSystem,
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -87,8 +90,13 @@ import { loadMessagePage } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
-function vaultScope(actor: Actor, vault?: SettingsScope) {
-  return { userId: actor.userId, spaceId: actor.spaceId, vault };
+function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
+  return {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    vault,
+    ...(everySpace ? { everySpace } : {}),
+  };
 }
 
 /**
@@ -847,7 +855,7 @@ export function botsRoutes(ctx: RouterContext) {
     },
     vault: {
       list: authed.vault.list.handler(async ({ context, input }) => {
-        const scope = vaultScope(context.actor, input?.scope);
+        const scope = vaultScope(context.actor, input?.scope, input?.everySpace);
         // The providers' items are mirrored as logins before the vault is shown.
         await bestEffort(
           "refresh provider logins",
@@ -859,8 +867,21 @@ export function botsRoutes(ctx: RouterContext) {
         const rows = await listVaultItems(deps.prisma, deps.secrets, scope);
         return rows.map(botSecretMetadataDto);
       }),
+      bots: authed.vault.bots.handler(async ({ context }) => {
+        // Limited to the Spaces the caller belongs to that use their account vault.
+        const spaces = await runAsSystem("the bots an account vault item can be limited to", () =>
+          accountVaultSpaces(deps.prisma, context.actor.userId),
+        );
+        return spaces.flatMap((space) =>
+          space.bots.map((bot) => ({
+            ...bot,
+            avatarSet: BotAvatarSetSchema.safeParse(bot.avatarSet).data,
+            spaceName: space.name,
+          })),
+        );
+      }),
       put: authed.vault.put.handler(({ context, input }) =>
-        saveVaultCredential(deps, vaultScope(context.actor, input.scope), input),
+        saveVaultCredential(deps, vaultScope(context.actor, input.scope, input.everySpace), input),
       ),
       reveal: authed.vault.reveal.handler(async ({ context, input }) => {
         await requireIdentityConfirmation(deps.auth, context);

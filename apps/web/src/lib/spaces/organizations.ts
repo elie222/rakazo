@@ -135,9 +135,11 @@ export function organizationsChanged(client = queryClient): Promise<void> {
     predicate: ({ queryKey }) =>
       queryKey[1] === ORGANIZATIONS_KEY ||
       (Array.isArray(queryKey[0]) &&
-        (["billing.status", "cloudComputers.list"].includes(queryKey[0].slice(-2).join(".")) ||
-          ["organizations.vault.settings", "models.organizationConnections.available"].includes(
-            queryKey[0].slice(-3).join("."),
-          ))),
+        (queryKey[0].slice(-2).join(".") === "billing.status" ||
+          [
+            "organizations.vault.settings",
+            "models.organizationConnections.available",
+            "cloudComputers.size.get",
+          ].includes(queryKey[0].slice(-3).join(".")))),
   });
 }

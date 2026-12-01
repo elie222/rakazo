@@ -2,7 +2,7 @@ import type { Actor, UsageBreakdown, UsageBreakdownInput } from "@rakazo/contrac
 import { MediaModelRoleSchema } from "@rakazo/contracts";
 import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { Prisma, runAsSystem } from "@rakazo/db";
 
 /**
  * Images and videos made on a member's own key. They count no tokens, and one without a known cost
@@ -54,15 +54,37 @@ const totalsOf = (row: Measures, nothing: 0 | null = null) => ({
 });
 
 /**
+ * The member's own usage in every Space they belong to, or in the one `input.spaceId` names.
  * Days are cut in JavaScript and handed to the query as instants, so the database never needs
  * to know the member's timezone, whose name it may not recognise.
  */
-export async function readUsageBreakdown(
+export function readUsageBreakdown(
   prisma: PrismaClient,
-  actor: Pick<Actor, "spaceId" | "userId">,
+  actor: Pick<Actor, "userId">,
   input: UsageBreakdownInput,
 ): Promise<UsageBreakdown> {
-  const { spaceId, userId } = actor;
+  // Every statement below is limited to the member's own rows in Spaces they belong to.
+  return runAsSystem("a member's usage across their Spaces", async () => {
+    const memberships = await prisma.spaceMember.findMany({
+      where: { userId: actor.userId, ...(input.spaceId ? { spaceId: input.spaceId } : {}) },
+      select: { spaceId: true },
+    });
+    return breakdown(
+      prisma,
+      actor.userId,
+      memberships.map((membership) => membership.spaceId),
+      input,
+    );
+  });
+}
+
+async function breakdown(
+  prisma: PrismaClient,
+  userId: string,
+  spaceIds: string[],
+  input: UsageBreakdownInput,
+): Promise<UsageBreakdown> {
+  const inSpaces = Prisma.sql`ANY(${spaceIds}::text[])`;
   const now = new Date();
   const member = await prisma.user.findUnique({
     where: { id: userId },
@@ -72,7 +94,7 @@ export async function readUsageBreakdown(
   const localDay = (at: Date) => wallClock(at, timezone).slice(0, 10);
   const lastDay = localDay(now);
 
-  const owned = Prisma.sql`u."spaceId" = ${spaceId} AND u."userId" = ${userId} AND u."fundingSource" = 'customer'`;
+  const owned = Prisma.sql`u."spaceId" = ${inSpaces} AND u."userId" = ${userId} AND u."fundingSource" = 'customer'`;
   const selection = Prisma.sql`
     ${input.provider ? Prisma.sql`AND u.provider = ${input.provider}` : Prisma.empty}
     ${input.model ? Prisma.sql`AND u.model = ${input.model}` : Prisma.empty}
@@ -144,11 +166,11 @@ export async function readUsageBreakdown(
     ), chain AS (
       SELECT u."runId", r."routineId", r."delegatedFromRunId", 0 AS depth
       FROM by_run u
-      JOIN runs r ON r.id = u."runId" AND r."spaceId" = ${spaceId} AND r."userId" = ${userId}
+      JOIN runs r ON r.id = u."runId" AND r."spaceId" = ${inSpaces} AND r."userId" = ${userId}
       UNION ALL
       SELECT chain."runId", r."routineId", r."delegatedFromRunId", chain.depth + 1
       FROM chain
-      JOIN runs r ON r.id = chain."delegatedFromRunId" AND r."spaceId" = ${spaceId} AND r."userId" = ${userId}
+      JOIN runs r ON r.id = chain."delegatedFromRunId" AND r."spaceId" = ${inSpaces} AND r."userId" = ${userId}
       WHERE chain."routineId" IS NULL AND chain.depth < 16
     )
     SELECT
@@ -178,8 +200,8 @@ export async function readUsageBreakdown(
         SELECT ro.id AS "routineId", ro.name, b.name AS "botName", COUNT(u."runId")::int AS runs, ${measures}
         FROM by_run u
         LEFT JOIN chain c ON c."runId" = u."runId" AND c."routineId" IS NOT NULL
-        LEFT JOIN routines ro ON ro.id = c."routineId" AND ro."spaceId" = ${spaceId}
-        LEFT JOIN bots b ON b.id = ro."botId" AND b."spaceId" = ${spaceId}
+        LEFT JOIN routines ro ON ro.id = c."routineId" AND ro."spaceId" = ${inSpaces}
+        LEFT JOIN bots b ON b.id = ro."botId" AND b."spaceId" = ${inSpaces}
         GROUP BY ro.id, ro.name, b.name
       ) t) AS routines
   `);

@@ -60,11 +60,10 @@ describe("current-turn thread files", () => {
       expect.objectContaining({ name: expectedName, mimeType: "application/pdf" }),
       expect.anything(),
     );
-    expect(artifact.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ name: { equals: expectedName, mode: "insensitive" } }),
-      }),
-    );
+    const versionLookup = tx.$queryRaw.mock.calls
+      .map(([sql]) => sql as { strings: string[]; values: unknown[] })
+      .find((sql) => sql.strings.join(" ").includes('lower("name") = lower('));
+    expect(versionLookup?.values).toContain(expectedName);
     expect(artifact.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ name: expectedName }) }),
     );

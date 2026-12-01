@@ -25,10 +25,35 @@
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
+    "./bot-model": {
+      "types": "./src/bots/bot-model.ts",
+      "development": "./src/bots/bot-model.ts",
+      "default": "./src/bots/bot-model.ts"
+    },
+    "./model-providers": {
+      "types": "./src/models/model-providers.ts",
+      "development": "./src/models/model-providers.ts",
+      "default": "./src/models/model-providers.ts"
+    },
+    "./bot-sections": {
+      "types": "./src/bots/bot-sections.ts",
+      "development": "./src/bots/bot-sections.ts",
+      "default": "./src/bots/bot-sections.ts"
+    },
+    "./chat-snooze": {
+      "types": "./src/threads/chat-snooze.ts",
+      "development": "./src/threads/chat-snooze.ts",
+      "default": "./src/threads/chat-snooze.ts"
+    },
     "./routine-presets": {
       "types": "./src/routines/routine-presets.ts",
       "development": "./src/routines/routine-presets.ts",
       "default": "./src/routines/routine-presets.ts"
+    },
+    "./signup-policy": {
+      "types": "./src/account/signup-policy.ts",
+      "development": "./src/account/signup-policy.ts",
+      "default": "./src/account/signup-policy.ts"
     },
     "./thread-cards": {
       "types": "./src/threads/thread-cards.ts",

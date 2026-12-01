@@ -1,6 +1,6 @@
 // The chats of one Space, newest activity first. A row opens its chat.
 use EmptyState from "exact:content"
-use Chat, Time, Page from "../shapes.contract"
+use Chat, Time, Page, BotAvatar from "../shapes.contract"
 use Inbox from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use IconButton from "../ui/buttons.contract"
@@ -26,6 +26,11 @@ component ChatList
     pick: action
     appsRevision: number
     openApps: action
+    pin: action
+    markUnread: action
+    snooze: action
+    move: action
+    archive: action
   // The Mac opens settings in a window of their own; elsewhere the link navigates in place.
   resource page = exactPage() as shape Page
   view
@@ -47,7 +52,8 @@ component ChatList
       if searching and page.platform != "ios"
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true,
-        pick=pick, reload=reload, openNew=openNew)
+        pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze, move=move,
+        archive=archive)
       AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
 
@@ -71,6 +77,11 @@ component Sidebar
     pick: action
     appsRevision: number
     openApps: action
+    pin: action
+    markUnread: action
+    snooze: action
+    move: action
+    archive: action
   resource page = exactPage() as shape Page
   view
     column width="20rem" flex-shrink=0 min-height=0 background-color="sidebar" border-right="1px solid sidebar-border"
@@ -88,7 +99,8 @@ component Sidebar
         SearchField(query=query, search=search)
       column flex=1 min-height=0 position="relative"
         ChatRows(inbox=inbox, selected=selected, loading=loading, failed=failed, query=query, time=time,
-          routed=false, pick=pick, reload=reload, openNew=openNew)
+          routed=false, pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze,
+          move=move, archive=archive)
         // The account and the apps float over the list's end, which fades out beneath them.
         row position="absolute" left=0 right=0 bottom=0 align-items="center" padding="28px 0 12px 12px"
           pointer-events="none"
@@ -127,7 +139,8 @@ component SpaceMenu
           text s.name
 
 // The rows, or what stands in their place. `routed` rows are links to the chat's route; the
-// others select the chat for the pane beside them, and mark the one `selected`.
+// others select the chat for the pane beside them, and mark the one `selected`. Without a search
+// the rows sit under the web's headings: pinned chats as tiles, each section, and Snoozed, folded.
 component ChatRows
   props
     inbox: Inbox
@@ -140,12 +153,24 @@ component ChatRows
     pick: action
     reload: action
     openNew: action
+    pin: action
+    markUnread: action
+    snooze: action
+    move: action
+    archive: action
   derive needle = query.trim().toLowerCase()
   derive shown = inbox.chats.filter(c => needle == "" or c.name.toLowerCase().includes(needle))
   // The row under the pointer, in a window.
   state pointed = ""
+  state snoozedOpen = false
+  // The chat whose menu is open.
+  state aimed = ""
   action point(id: string, over: bool)
     pointed = over ? id : pointed == id ? "" : pointed
+  action aim(id: string)
+    aimed = id
+  action toggleSnoozed
+    snoozedOpen = not snoozedOpen
   view
     column flex=1 min-height=0
       if failed and inbox.chats.length == 0
@@ -160,34 +185,195 @@ component ChatRows
         EmptyState(symbol="symbol:search", title=`No results for “${query.trim()}”`, message="Try another name.")
       else
         list id="chats" appearance="none" flex=1 min-height=0 padding=(routed ? "4px 8px" : "2px 10px 64px") testId="chats"
-          for c in shown key=c.id
-            if routed
-              link href=path("chat", c.kind, c.id) display="flex" padding="9px 8px" border-radius="radius.card"
-                text-decoration="none" color="foreground" testId=`chat-${c.id}`
-                ChatRow(chat=c, time=time, size=48)
-            else
-              button press=pick(c.id) hover=point(c.id) appearance="none" display="flex" width="100%"
-                box-sizing="border-box" margin="0 0 2px" padding="8px 10px" border-radius="radius.row" text-align="start"
-                color="foreground" testId=`chat-${c.id}`
-                background-color=(c.id == selected ? "sidebar-accent" : c.id == pointed ? "accent" : "transparent")
-                ChatRow(chat=c, time=time, size=40)
+          if needle == ""
+            for g in inbox.groups key=g.key
+              if g.key == "snoozed"
+                button press=toggleSnoozed appearance="none" display="flex" align-items="center" gap=4 width="100%"
+                  box-sizing="border-box" padding="14px 10px 6px" border-radius="radius.row" background-color="transparent"
+                  color="muted-foreground"
+                  aria-expanded=snoozedOpen testId="snoozed"
+                  text g.title flex=1 text-align="start" font="-exact-footnote" font-weight=600
+                  text `${g.chats.length}` font="-exact-footnote" font-variant-numeric="tabular-nums"
+              else if g.title != ""
+                text g.title role="heading" aria-level=3 font="-exact-footnote" font-weight=600 color="muted-foreground"
+                  margin="14px 10px 6px" testId=`group-${g.key}`
+              if g.tiles
+                row flex-wrap="wrap" padding="4px 0 8px" testId="pinned"
+                  for c in g.chats key=c.id
+                    ChatTile(chat=c, selected=selected, routed=routed, width=(routed ? "25%" : "33.33%"), pick=pick,
+                      aim=aim)
+              else if g.key != "snoozed" or snoozedOpen
+                for c in g.chats key=c.id
+                  ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed,
+                    snoozed=(g.key == "snoozed"), pick=pick, point=point, aim=aim)
+          else
+            for c in shown key=c.id
+              ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed, snoozed=false,
+                pick=pick, point=point, aim=aim)
+      ChatMenu(inbox=inbox, chat=chatNamed(inbox.chats, aimed), pin=pin, markUnread=markUnread, snooze=snooze,
+        archive=archive)
+      MoveMenu(inbox=inbox, chat=chatNamed(inbox.chats, aimed), move=move)
+      SnoozeMenu(chat=chatNamed(inbox.chats, aimed), snooze=snooze)
+
+fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
+
+// A chat's long-press or right-click menu: the web's Pin, Move to, Mark as Read, Snooze and
+// Archive, acting on the chat it was opened on.
+component ChatMenu
+  props
+    inbox: Inbox
+    chat: Chat
+    pin: action
+    markUnread: action
+    snooze: action
+    archive: action
+  derive asleep = chat.wake > 0 and not chat.woke
+  view
+    column id="chat-menu" popover="auto" role="menu" aria-label=chat.name
+      button press=pin(chat.kind, chat.id, not chat.pinned) popovertarget="chat-menu" popovertargetaction="hide"
+        testId="organize-pin"
+        text (chat.pinned ? "Unpin" : "Pin")
+      if inbox.sections.length > 0
+        button popovertarget="move-menu" testId="organize-move"
+          row justify-content="space-between" gap=16 padding="0 10px"
+            text "Move to"
+            text "›" aria-hidden=true
+      button press=markUnread(chat.kind, chat.id, not chat.unread) popovertarget="chat-menu"
+        popovertargetaction="hide" testId="organize-read"
+        text (chat.unread ? "Mark as Read" : "Mark as Unread")
+      if asleep
+        button press=snooze(chat.kind, chat.id, "") popovertarget="chat-menu" popovertargetaction="hide"
+          testId="organize-unsnooze"
+          text "Unsnooze"
+      else
+        button popovertarget="snooze-menu" testId="organize-snooze"
+          row justify-content="space-between" gap=16 padding="0 10px"
+            text "Snooze"
+            text "›" aria-hidden=true
+      hr
+      button press=archive(chat.kind, chat.id) popovertarget="chat-menu" popovertargetaction="hide"
+        testId="organize-archive"
+        text "Archive"
+
+component MoveMenu
+  props
+    inbox: Inbox
+    chat: Chat
+    move: action
+  view
+    column id="move-menu" popover="auto" role="menu" position-area="right span-bottom"
+      for s in inbox.sections key=s.id
+        button press=move(chat.kind, chat.id, s.id) role="menuitemradio" aria-checked=(chat.sectionId == s.id)
+          popovertarget="chat-menu" popovertargetaction="hide" testId=`move-${s.id}`
+          text s.name
+      button press=move(chat.kind, chat.id, "") role="menuitemradio" aria-checked=(chat.sectionId == "")
+        popovertarget="chat-menu" popovertargetaction="hide" testId="move-none"
+        text "Unassigned"
+
+component SnoozeMenu
+  props
+    chat: Chat
+    snooze: action
+  view
+    column id="snooze-menu" popover="auto" role="menu" position-area="right span-bottom"
+      button press=snooze(chat.kind, chat.id, "hour") popovertarget="chat-menu" popovertargetaction="hide"
+        testId="snooze-hour"
+        text "1 hour"
+      button press=snooze(chat.kind, chat.id, "threeHours") popovertarget="chat-menu" popovertargetaction="hide"
+        testId="snooze-threeHours"
+        text "3 hours"
+      button press=snooze(chat.kind, chat.id, "tomorrow") popovertarget="chat-menu" popovertargetaction="hide"
+        testId="snooze-tomorrow"
+        text "Tomorrow"
+      button press=snooze(chat.kind, chat.id, "nextWeek") popovertarget="chat-menu" popovertargetaction="hide"
+        testId="snooze-nextWeek"
+        text "Next week"
+
+// One row: a link to the chat's route, or a button that picks it for the pane beside the list.
+component ChatEntry
+  props
+    chat: Chat
+    time: Time
+    selected: string
+    pointed: string
+    routed: bool
+    snoozed: bool
+    pick: action
+    point: action
+    aim: action
+  view
+    if routed
+      link href=path("chat", chat.kind, chat.id) display="flex" padding="9px 8px" border-radius="radius.card"
+        text-decoration="none" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
+        testId=`chat-${chat.id}`
+        ChatRow(chat=chat, time=time, size=48, snoozed=snoozed)
+    else
+      button press=pick(chat.id) hover=point(chat.id) appearance="none" display="flex" width="100%"
+        box-sizing="border-box" margin="0 0 2px" padding="8px 10px" border-radius="radius.row" text-align="start"
+        color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu" testId=`chat-${chat.id}`
+        background-color=(chat.id == selected ? "sidebar-accent" : chat.id == pointed ? "accent" : "transparent")
+        ChatRow(chat=chat, time=time, size=40, snoozed=snoozed)
+
+// A pinned chat: its avatar over its name, as the web's tiles.
+component ChatTile
+  props
+    chat: Chat
+    selected: string
+    routed: bool
+    width: string
+    pick: action
+    aim: action
+  view
+    if routed
+      link href=path("chat", chat.kind, chat.id) width=width box-sizing="border-box" text-decoration="none"
+        color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu" testId=`chat-${chat.id}`
+        TileFace(chat=chat, selected=false)
+    else
+      button press=pick(chat.id) appearance="none" width=width box-sizing="border-box" padding=0
+        background-color="transparent" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
+        testId=`chat-${chat.id}`
+        TileFace(chat=chat, selected=(chat.id == selected))
+
+component TileFace
+  props
+    chat: Chat
+    selected: bool
+  view
+    column align-items="center" gap=4 margin="2px" padding="8px 4px" border-radius="radius.card"
+      background-color=(selected ? "sidebar-accent" : "transparent")
+      box position="relative"
+        ChatAvatar(chat=chat, size=52)
+        if chat.unread
+          box position="absolute" top=0 right=0 width=10 height=10 border-radius="radius.full" background-color="unread"
+            box-shadow="0 0 0 2px sidebar" aria-label="Unread"
+      text chat.name width="100%" text-align="center" line-clamp=1 font="-exact-subheadline"
+        font-weight=(chat.unread ? 600 : 500)
+      if chat.woke
+        text "Woke" font="-exact-footnote" font-weight=500 color="muted-foreground"
 
 // When a chat was last active: the time today, the weekday this week, else the day.
 fn rowTime(at: number, now: number, offset: number): string = now - at < 6 * 86400000 ? formatDay(at, now, offset, "list") : formatDate(at, offset, "month-day")
+
+// When a snoozed chat returns: the time today, else its day and time.
+fn wakeTime(at: number, now: number, offset: number): string = formatDate(at, offset, "iso") == formatDate(now, offset, "iso") ? formatTime(at, offset, "short") : `${formatDay(at, now, offset, "section")} ${formatTime(at, offset, "short")}`
 
 component ChatRow
   props
     chat: Chat
     time: Time
     size: number
+    snoozed: bool
   view
     row flex=1 min-width=0 gap=12 align-items="center"
       ChatAvatar(chat=chat, size=size)
       column flex=1 min-width=0 gap=3
         row gap=6 align-items="center"
           text chat.name flex=1 min-width=0 line-clamp=1 font-weight=(chat.unread ? 600 : 500)
-          text rowTime(chat.at, time.epochAtZero, time.utcOffset) font="-exact-subheadline"
-            font-variant-numeric="tabular-nums" color="faint-foreground" flex-shrink=0
+          if chat.woke
+            text "Woke" font="-exact-subheadline" font-weight=500 color="muted-foreground" flex-shrink=0
+          else
+            text (snoozed ? wakeTime(chat.wake, time.epochAtZero, time.utcOffset) : rowTime(chat.at, time.epochAtZero, time.utcOffset))
+              font="-exact-subheadline" font-variant-numeric="tabular-nums" color="faint-foreground" flex-shrink=0
           if chat.unread
             box width=8 height=8 border-radius="radius.full" flex-shrink=0 background-color="unread" aria-label="Unread"
         if chat.working

@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
+import { SettingsScopeSchema } from "../settings-scope.js";
 import {
   CloudComputersSchema,
   ComputerHomeVersionSchema,
@@ -11,6 +12,7 @@ import {
   ComputerScreenSchema,
   ComputerSignInCompleteSchema,
   ComputerSizeSchema,
+  ComputerSizeSettingSchema,
   ComputerStatusSchema,
   ComputerUpdateSchema,
 } from "./computer.js";
@@ -36,11 +38,26 @@ export const computersRpc = {
   },
   /** Null where sizes cannot be chosen: no plan prices them or the provider has one size. */
   cloudComputers: {
+    // compat-shim(after v0.16.0): apps from before account sizes list and size each computer.
     list: oc.output(CloudComputersSchema.nullable()),
-    /** Answers once the size is saved; callers read the list again on their own. */
+    // compat-shim(after v0.16.0): see `list`.
     setSize: oc
       .input(z.object({ computerId: Id, size: ComputerSizeSchema }))
       .output(z.object({ ok: z.literal(true) })),
+    /** Null where sizes cannot be chosen, or nothing the scope covers can be sized. */
+    size: {
+      get: oc
+        .input(z.object({ scope: SettingsScopeSchema }))
+        .output(ComputerSizeSettingSchema.nullable()),
+      /** Null returns a Space to its members' own size; an account always has one. */
+      set: oc
+        .input(
+          z
+            .object({ scope: SettingsScopeSchema, size: ComputerSizeSchema.nullable() })
+            .refine((input) => input.scope === "space" || input.size !== null),
+        )
+        .output(z.object({ ok: z.literal(true) })),
+    },
   },
   computer: {
     status: oc.input(botId).output(ComputerStatusSchema),

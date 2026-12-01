@@ -24,6 +24,7 @@ const vault = vi.hoisted(() => ({
   reveal: vi.fn(),
   activity: vi.fn(),
   import: vi.fn(),
+  bots: vi.fn(),
 }));
 const bots = vi.hoisted(() => ({
   emailAddresses: vi.fn(async (): Promise<unknown> => null),
@@ -207,6 +208,7 @@ beforeEach(() => {
   vault.remove.mockReset().mockResolvedValue({ ok: true });
   vault.reveal.mockReset();
   vault.activity.mockReset().mockResolvedValue([]);
+  vault.bots.mockReset().mockResolvedValue([]);
   credentialProviders.status.mockReset().mockImplementation(async () => status());
   credentialProviders.logins.mockReset().mockResolvedValue([login()]);
   credentialProviders.saveLogin.mockReset();
