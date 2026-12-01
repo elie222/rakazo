@@ -11,7 +11,7 @@ import { memoryRetainTurnJob, SandboxUnresponsiveError } from "@rakazo/adapter-k
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { currentDbContext } from "@rakazo/db";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import type * as ComputerControl from "../../computers/screens/computer-control.js";
 import { expireComputerControl } from "../../computers/screens/computer-control.js";
@@ -258,6 +258,52 @@ describe("createBackgroundJobHandlers", () => {
     lookups.findUnique.mockResolvedValueOnce(null as never);
     await handlers["run.continue"]({ runId: "run-gone" });
     expect(continueRun).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a changed device request once and leaves the invocation alone", async () => {
+    const report = vi.spyOn(getLogger(), "error");
+    const request = {
+      action: "android.app_usage.today",
+      version: 1,
+      deviceId: "fixture-device",
+      input: { packageName: "org.example.other" },
+    };
+    const row = {
+      effectId: "effect-with-changed-request",
+      deviceId: request.deviceId,
+      action: request.action,
+      actionVersion: request.version,
+      packageName: "org.example.usage",
+      deadline: new Date(0),
+      phase: "queued",
+      effectStatus: "executing",
+      request,
+    };
+    const tx = { $queryRaw: vi.fn(async () => [row]) };
+    const enqueueIn = vi.fn();
+    const handlers = createBackgroundJobHandlers({
+      prisma: {
+        deviceInvocation: owned(),
+        $transaction: (work: (client: typeof tx) => Promise<void>) => work(tx),
+      },
+      jobs: { enqueueIn },
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+
+    const expire = () => handlers["device.invocation-expire"]({ invocationId: "invocation-1" });
+    await expire();
+    await expire();
+
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      "Device invocation request differs from its receipt",
+      {
+        table: "external_effects",
+        column: "request",
+        id: row.effectId,
+        reason: "binding_mismatch",
+      },
+    );
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(enqueueIn).not.toHaveBeenCalled();
   });
 
   it("tries a control release again later when the computer provider is unreachable", async () => {

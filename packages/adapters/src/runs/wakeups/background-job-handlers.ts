@@ -43,6 +43,7 @@ import {
   expireComputerControl,
   scheduleComputerControlExpiry,
 } from "../../computers/screens/computer-control.js";
+import { expireDeviceInvocation } from "../../devices/execution/device-invocation-expiry.js";
 import { retryConnectionCleanup } from "../../integrations/connection-cleanup.js";
 import type { ConnectorRegistry } from "../../integrations/connector-registry.js";
 import { pollMediaVideo } from "../../media/media-video-poll.js";
@@ -311,6 +312,11 @@ export function createBackgroundJobHandlers(deps: {
     "run.forget-secrets": asOwner(run, async ({ runId }) => {
       await expireRunSecrets({ ...deps, now: new Date() }, runId);
     }),
+    "device.invocation-expire": asOwner(
+      ({ invocationId }: { invocationId: string }) =>
+        deps.prisma.deviceInvocation.findUnique({ where: { id: invocationId }, select: OWNER }),
+      ({ invocationId }, _execution, tenant) => expireDeviceInvocation(deps, tenant, invocationId),
+    ),
     "approval.expire": asOwner(run, async (payload) => {
       await expireApprovalCard(deps, payload);
     }),

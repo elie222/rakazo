@@ -1845,7 +1845,26 @@ model NativeCalendarRequest {
   @@map("native_calendar_requests")
 }
 
+/// Recovery for a single approved, explicitly bound device operation.
+model DeviceInvocation {
+  id            String         @id @default(cuid())
+  effectId      String         @unique
+  effect        ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
+  deviceId      String
+  userId        String
+  spaceId       String
+  runId         String
+  action        String
+  actionVersion Int
+  packageName   String
+  deadline      DateTime       @db.Timestamptz(3)
+  phase         String         @default("queued")
+
+  @@map("device_invocations")
+}
+
 model ExternalEffect {
+  deviceInvocation DeviceInvocation?
   id             String   @id @default(cuid())
   spaceId        String
   space          Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)

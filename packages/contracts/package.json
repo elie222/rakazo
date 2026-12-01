@@ -26,6 +26,11 @@
       "development": "./src/clients/network-host.ts",
       "default": "./src/clients/network-host.ts"
     },
+    "./android-app-usage-request": {
+      "types": "./src/devices/android-app-usage-request.ts",
+      "development": "./src/devices/android-app-usage-request.ts",
+      "default": "./src/devices/android-app-usage-request.ts"
+    },
     "./user-devices": {
       "types": "./src/devices/user-devices.ts",
       "development": "./src/devices/user-devices.ts",
