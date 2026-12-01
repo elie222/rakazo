@@ -137,7 +137,7 @@ export function RoutineEditor({
 
   return (
     <div>
-      <PanelHeader tall>
+      <PanelHeader>
         <Button
           variant="ghost"
           size="icon-lg"

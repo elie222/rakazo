@@ -45,10 +45,11 @@ export function clampBotsSidebarWidth(width: number, maximum = BOTS_SIDEBAR_MAX_
 export function readBotsSidebarWidth(userId: string | null | undefined): number {
   const key = botsSidebarWidthStorageKey(userId);
   if (!key) return BOTS_SIDEBAR_DEFAULT_WIDTH;
-  const saved = Number(readStoredString(key));
-  return Number.isFinite(saved) && saved >= BOTS_SIDEBAR_MIN_WIDTH
-    ? clampBotsSidebarWidth(saved)
-    : BOTS_SIDEBAR_DEFAULT_WIDTH;
+  const raw = readStoredString(key);
+  // Number(null) and Number("") are 0, which would read as a saved width.
+  if (raw === null || raw.trim() === "") return BOTS_SIDEBAR_DEFAULT_WIDTH;
+  const saved = Number(raw);
+  return Number.isFinite(saved) ? clampBotsSidebarWidth(saved) : BOTS_SIDEBAR_DEFAULT_WIDTH;
 }
 
 export function writeBotsSidebarWidth(userId: string | null | undefined, width: number): void {

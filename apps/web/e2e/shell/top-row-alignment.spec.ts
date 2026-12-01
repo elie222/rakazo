@@ -18,6 +18,39 @@ async function scrollPanel(inside: Locator, to: "top" | "bottom") {
   }, to);
 }
 
+/**
+ * Scrolls a panel to the bottom, then walks focus back up with Shift+Tab: no focused control may
+ * end up under the panel header. A textarea is left out because the browser reveals its caret line,
+ * not its box, so its border can sit a few pixels under the row.
+ */
+async function expectFocusBelowHeader(page: Page, close: Locator) {
+  const count = await close.evaluate((button) => {
+    const scroller = button.closest(".rk-scroll");
+    const header = button.closest(".sticky");
+    if (!scroller || !header) throw new Error("control is not inside a panel header");
+    scroller.scrollTo(0, scroller.scrollHeight);
+    const focusable = [
+      ...scroller.querySelectorAll<HTMLElement>(
+        'a[href],button,input,select,[tabindex]:not([tabindex="-1"])',
+      ),
+    ].filter((element) => !header.contains(element) && element.offsetParent !== null);
+    focusable.at(-1)?.focus();
+    return focusable.length;
+  });
+  expect(count).toBeGreaterThan(3);
+  for (let step = 0; step < count; step++) {
+    await page.keyboard.press("Shift+Tab");
+    const gap = await close.evaluate((button) => {
+      const header = button.closest(".sticky")!;
+      const focused = document.activeElement as HTMLElement;
+      if (!button.closest(".rk-scroll")?.contains(focused) || header.contains(focused)) return 0;
+      if (focused.tagName === "TEXTAREA") return 0;
+      return focused.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+  }
+}
+
 async function expectIconButtons(controls: Locator[], centreY: number) {
   for (const control of await Promise.all(controls.map(box))) {
     expect(control.centreY).toBe(centreY);
@@ -92,6 +125,7 @@ for (const shell of [false, true]) {
     // The panel header stays put while the panel body scrolls.
     expect(await scrollPanel(panelClose, "bottom")).toBeGreaterThan(0);
     await expectIconButtons([panelMore, panelClose], centreY);
+    await expectFocusBelowHeader(page, panelClose);
     await scrollPanel(panelClose, "top");
 
     // The routines list and the routine editor keep the row where it is too.
@@ -107,6 +141,7 @@ for (const shell of [false, true]) {
     await expectIconButtons([page.getByRole("button", { name: "Back" }), editorClose], centreY);
     expect(await scrollPanel(editorClose, "bottom")).toBeGreaterThan(0);
     await expectIconButtons([page.getByRole("button", { name: "Back" }), editorClose], centreY);
+    await expectFocusBelowHeader(page, editorClose);
 
     // A group's settings panel keeps its close button in the same place too.
     await page.goto(`/app/g/${group.id}`);
@@ -118,6 +153,40 @@ for (const shell of [false, true]) {
     await expectIconButtons([panelClose], centreY);
   });
 }
+
+test("a long group panel keeps its header while it scrolls", async ({ page }) => {
+  // Short enough that the group's fields outgrow the panel by more than the header's height.
+  await page.setViewportSize({ width: 1280, height: 200 });
+  const botId = await setUp(page, false);
+  const botIds = [botId];
+  for (let index = 0; index < 8; index++) {
+    const member = await rpc<{ id: string }>(page, "bots/create", {
+      name: `Member ${index}`,
+      computerMode: "team",
+    });
+    botIds.push(member.id);
+  }
+  const group = await rpc<{ id: string }>(page, "groups/create", {
+    name: "Review room",
+    botIds,
+  });
+  await page.goto(`/app/g/${group.id}`);
+  const pill = page.getByTestId("bot-settings-trigger");
+  await pill.click();
+  const close = page.getByRole("button", { name: "Close panel" });
+  await expect(close).toBeVisible();
+  const centreY = (await box(pill)).centreY;
+  await expectIconButtons([close], centreY);
+  expect(await scrollPanel(close, "bottom")).toBeGreaterThan(62);
+  await expectIconButtons([close], centreY);
+
+  await page.getByTestId("create-menu-trigger").click();
+  await page.getByTestId("create-new-group").click();
+  const cancel = page.getByRole("button", { name: "Cancel new group" });
+  await expect(cancel).toBeVisible();
+  await scrollPanel(cancel, "bottom");
+  await expectIconButtons([cancel], centreY);
+});
 
 test("the mobile chat header keeps its buttons 36px on one line", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });

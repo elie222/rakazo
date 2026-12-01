@@ -37,6 +37,26 @@ describe("bots sidebar collapse preference", () => {
 });
 
 describe("bots sidebar width preference", () => {
+  it("raises a stored width below the minimum and ignores a missing or garbled one", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    });
+    try {
+      const key = botsSidebarWidthStorageKey("user")!;
+      expect(readBotsSidebarWidth("user")).toBe(316);
+      store.set(key, "240");
+      expect(readBotsSidebarWidth("user")).toBe(256);
+      store.set(key, "garbage");
+      expect(readBotsSidebarWidth("user")).toBe(316);
+      store.set(key, "");
+      expect(readBotsSidebarWidth("user")).toBe(316);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("remembers expanded widths independently for each user and clamps invalid limits", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {

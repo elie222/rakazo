@@ -176,7 +176,7 @@ export function CreateGroupForm({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <>
       <PanelHeader>
         <span className="text-body text-muted-foreground">
           <Trans>New group</Trans>
@@ -191,37 +191,39 @@ export function CreateGroupForm({
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
       </PanelHeader>
-      {error ? (
-        <p role="alert" className="mb-3 text-body text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <label htmlFor={nameId} className="block text-body text-muted-foreground">
-        <Trans>Name</Trans>
-        <Input
-          id={nameId}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t`Name this group`}
-          maxLength={GROUP_NAME_MAX_LENGTH}
-          className="mt-2"
+      <div className="flex h-[calc(100%-3.875rem)] min-h-0 flex-col">
+        {error ? (
+          <p role="alert" className="mb-3 text-body text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <label htmlFor={nameId} className="block text-body text-muted-foreground">
+          <Trans>Name</Trans>
+          <Input
+            id={nameId}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t`Name this group`}
+            maxLength={GROUP_NAME_MAX_LENGTH}
+            className="mt-2"
+          />
+        </label>
+        <MemberPicker
+          bots={bots}
+          selected={selected}
+          onChange={setSelected}
+          onOpenBot={onOpenBot}
+          initiallyExpanded
         />
-      </label>
-      <MemberPicker
-        bots={bots}
-        selected={selected}
-        onChange={setSelected}
-        onOpenBot={onOpenBot}
-        initiallyExpanded
-      />
-      <Button
-        className="mt-5 w-full"
-        disabled={submitting || !validSelection(name, selected)}
-        onClick={() => void create()}
-      >
-        {submitting ? <Trans>Creating…</Trans> : <Trans>Create group</Trans>}
-      </Button>
-    </div>
+        <Button
+          className="mt-5 w-full"
+          disabled={submitting || !validSelection(name, selected)}
+          onClick={() => void create()}
+        >
+          {submitting ? <Trans>Creating…</Trans> : <Trans>Create group</Trans>}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -313,7 +315,7 @@ export function GroupSettings({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <>
       <PanelHeader>
         <span className="text-body text-muted-foreground">
           <Trans>Group settings</Trans>
@@ -328,53 +330,60 @@ export function GroupSettings({
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
       </PanelHeader>
-      {error ? (
-        <p role="alert" className="mb-3 text-body text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <label htmlFor={nameId} className="block text-body text-muted-foreground">
-        <Trans>Name</Trans>
-        <Input
-          id={nameId}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={GROUP_NAME_MAX_LENGTH}
-          className="mt-2"
+      <div className="flex h-[calc(100%-3.875rem)] min-h-0 flex-col">
+        {error ? (
+          <p role="alert" className="mb-3 text-body text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <label htmlFor={nameId} className="block text-body text-muted-foreground">
+          <Trans>Name</Trans>
+          <Input
+            id={nameId}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={GROUP_NAME_MAX_LENGTH}
+            className="mt-2"
+          />
+        </label>
+        <MemberPicker
+          bots={bots}
+          selected={selected}
+          onChange={setSelected}
+          onOpenBot={onOpenBot}
         />
-      </label>
-      <MemberPicker bots={bots} selected={selected} onChange={setSelected} onOpenBot={onOpenBot} />
-      <Button
-        className="mt-5 w-full"
-        disabled={saving || !validSelection(name, selected)}
-        onClick={() => void save()}
-      >
-        {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-      </Button>
-      {pages ? (
-        <section className="mt-6">
-          <SectionHeading variant="label" className="mb-2">
-            <Trans>Pages</Trans>
-          </SectionHeading>
-          {pages}
-        </section>
-      ) : null}
-      <Button
-        variant="destructive"
-        className="mt-4 w-full"
-        disabled={saving}
-        onClick={() => setConfirmingDelete(true)}
-      >
-        <Trans>Delete group</Trans>
-      </Button>
-      {confirmingDelete ? (
-        <DeleteItemDialog
-          item={group}
-          noun="group"
-          onCancel={() => setConfirmingDelete(false)}
-          onConfirm={onRemove}
-        />
-      ) : null}
-    </div>
+        <Button
+          className="mt-5 w-full"
+          disabled={saving || !validSelection(name, selected)}
+          onClick={() => void save()}
+        >
+          {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+        </Button>
+        {pages ? (
+          <section className="mt-6">
+            <SectionHeading variant="label" className="mb-2">
+              <Trans>Pages</Trans>
+            </SectionHeading>
+            {pages}
+          </section>
+        ) : null}
+        <Button
+          variant="destructive"
+          className="mt-4 w-full"
+          disabled={saving}
+          onClick={() => setConfirmingDelete(true)}
+        >
+          <Trans>Delete group</Trans>
+        </Button>
+        {confirmingDelete ? (
+          <DeleteItemDialog
+            item={group}
+            noun="group"
+            onCancel={() => setConfirmingDelete(false)}
+            onConfirm={onRemove}
+          />
+        ) : null}
+      </div>
+    </>
   );
 }
