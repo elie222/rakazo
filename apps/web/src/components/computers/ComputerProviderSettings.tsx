@@ -225,17 +225,9 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
         <SettingsGroup title={<Trans>Bot computers</Trans>}>
           <SettingsRow
             label={
-              <>
-                <span id={labelId}>
-                  <Trans>Bring your own computer</Trans>
-                </span>
-                <p className="text-body-sm text-muted-foreground">
-                  <Trans>
-                    Your bots work in your own account, so their files stay yours even if you leave
-                    Rakazo.
-                  </Trans>
-                </p>
-              </>
+              <span id={labelId}>
+                <Trans>Bring your own computer</Trans>
+              </span>
             }
             control={
               <OptionSelect
@@ -248,6 +240,12 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
               />
             }
           >
+            <p className="text-body-sm text-muted-foreground">
+              <Trans>
+                Your bots work in your own account, so their files stay yours even if you leave
+                Rakazo.
+              </Trans>
+            </p>
             {detail ? (
               <div className="mt-3 grid gap-3">
                 {/* Edits made while a save is in flight would be replaced by what it saved. */}
