@@ -172,6 +172,11 @@ msgstr "{0} Wiederholungen"
 msgid "{0} of {1} left"
 msgstr "Noch {0} von {1}"
 
+#. placeholder {0}: entry.label
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+msgid "{0} options"
+msgstr "{0} Optionen"
+
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "{0} rollup hours"
@@ -1108,6 +1113,7 @@ msgstr "Aktivität"
 msgid "Activity log"
 msgstr "Aktivitätsprotokoll"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
@@ -1218,10 +1224,6 @@ msgstr "Guthaben aufladen"
 msgid "Add custom"
 msgstr "Eigene hinzufügen"
 
-#: apps/mobile/app/routine.tsx
-msgid "Add email trigger"
-msgstr "E-Mail-Auslöser hinzufügen"
-
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Add fallback"
@@ -1249,9 +1251,11 @@ msgstr "Login hinzufügen"
 msgid "Add MCP server"
 msgstr "MCP-Server hinzufügen"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/mobile/lib/models/model-settings.ts
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Add model"
 msgstr "Modell hinzufügen"
 
@@ -1259,11 +1263,6 @@ msgstr "Modell hinzufügen"
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Add open work"
 msgstr "Offene Aufgabe hinzufügen"
-
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Add organization model"
-msgstr "Organisationsmodell hinzufügen"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -1293,10 +1292,6 @@ msgstr "Erinnerung hinzufügen?"
 msgid "Add rule"
 msgstr "Regel hinzufügen"
 
-#: apps/mobile/app/routine.tsx
-msgid "Add schedule"
-msgstr "Zeitplan hinzufügen"
-
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add server"
@@ -1319,6 +1314,7 @@ msgstr "Skills hinzufügen"
 msgid "Add to routine"
 msgstr "Zur Routine hinzufügen"
 
+#: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "Add trigger"
 msgstr "Auslöser hinzufügen"
@@ -1372,7 +1368,7 @@ msgstr "Adresszeile 2"
 msgid "Adds"
 msgstr "Enthält"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Admin"
@@ -1722,9 +1718,9 @@ msgid "Anything using this key stops working."
 msgstr "Alles, was diesen Schlüssel verwendet, funktioniert dann nicht mehr."
 
 #: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
-#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/lib/vault/vault.ts
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
@@ -1735,8 +1731,8 @@ msgstr "Alles, was diesen Schlüssel verwendet, funktioniert dann nicht mehr."
 #: apps/web/src/pages/model-settings/compatible-key-field.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "API key"
 msgstr "API-Schlüssel"
@@ -2049,6 +2045,7 @@ msgstr "Avatar-Studio"
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/parts.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
@@ -2090,9 +2087,9 @@ msgstr "Zurück zu Meetings"
 msgid "Back to sign in"
 msgstr "Zurück zur Anmeldung"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Base URL"
 msgstr "Basis-URL"
 
@@ -2440,7 +2437,8 @@ msgstr "Kann keine Bilder lesen"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/skill.tsx
@@ -2471,7 +2469,6 @@ msgstr "Kann keine Bilder lesen"
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
 #: apps/mobile/components/models/model-providers.tsx
-#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/settings/space-bots-model.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -2502,10 +2499,10 @@ msgstr "Kann keine Bilder lesen"
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
@@ -2519,7 +2516,7 @@ msgstr "Abbrechen"
 msgid "Cancel dictation"
 msgstr "Diktieren abbrechen"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Cancel invitation"
 msgstr "Einladung zurückziehen"
@@ -2767,10 +2764,6 @@ msgstr "Auswählen"
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "Wähle eine Bot-Form und Farbe oder lade ein Bild hoch"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-msgid "Choose a connection"
-msgstr "Verbindung auswählen"
-
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/lib/composer/composer-model.ts
@@ -2792,7 +2785,7 @@ msgstr "Wähle ein neues Passwort"
 msgid "Choose a plan"
 msgstr "Tarif wählen"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Choose a provider"
 msgstr "Wähle einen Anbieter"
@@ -3401,11 +3394,6 @@ msgstr "Verbindung wird hergestellt…"
 msgid "Connection"
 msgstr "Verbindung"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Connection name"
-msgstr "Verbindungsname"
-
 #: apps/mobile/app/(settings)/model-settings.tsx
 msgid "Connection not found"
 msgstr "Verbindung nicht gefunden"
@@ -3666,7 +3654,7 @@ msgstr "Dateien konnten nicht angehängt werden"
 msgid "Could not authorize this app"
 msgstr "App konnte nicht autorisiert werden"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Could not cancel invitation"
 msgstr "Einladung konnte nicht zurückgezogen werden"
 
@@ -3694,7 +3682,7 @@ msgstr "Sprache konnte nicht geändert werden"
 msgid "Could not change password"
 msgstr "Passwort konnte nicht geändert werden"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Could not change role"
 msgstr "Rolle konnte nicht geändert werden"
 
@@ -3932,6 +3920,7 @@ msgstr "Dieses Artefakt konnte nicht gelöscht werden"
 msgid "Could not delete this artifact."
 msgstr "Dieses Artefakt konnte nicht gelöscht werden."
 
+#: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Could not delete transcript"
 msgstr "Transkript konnte nicht gelöscht werden"
@@ -4027,7 +4016,7 @@ msgstr "Connector konnte nicht installiert werden"
 msgid "Could not install plugin"
 msgstr "Plugin konnte nicht installiert werden"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -4159,7 +4148,7 @@ msgstr "MCP-Server konnten nicht geladen werden"
 msgid "Could not load MCP servers."
 msgstr "MCP-Server konnten nicht geladen werden."
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -4182,6 +4171,11 @@ msgstr "Gedächtnis konnte nicht geladen werden"
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Could not load model settings"
 msgstr "Modelleinstellungen konnten nicht geladen werden"
+
+#: apps/mobile/components/models/model-role-settings.tsx
+#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+msgid "Could not load organization models"
+msgstr "Organisationsmodelle konnten nicht geladen werden"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not load pages."
@@ -4282,6 +4276,10 @@ msgstr "Stimmen konnten nicht geladen werden"
 #: apps/mobile/app/(settings)/wallet.tsx
 msgid "Could not load wallet"
 msgstr "Wallet konnte nicht geladen werden"
+
+#: apps/mobile/app/(settings)/skills.tsx
+msgid "Could not load your skills"
+msgstr "Deine Skills konnten nicht geladen werden"
 
 #: apps/web/src/lib/auth/sign-out.ts
 msgid "Could not log out. Try again."
@@ -4418,7 +4416,7 @@ msgstr "Entfernen fehlgeschlagen"
 msgid "Could not remove connector"
 msgstr "Connector konnte nicht entfernt werden"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -4565,8 +4563,10 @@ msgstr "Modell konnte nicht gespeichert werden"
 msgid "Could not save model settings"
 msgstr "Modelleinstellungen konnten nicht gespeichert werden"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/mobile/components/models/model-role-settings.tsx
+#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Could not save organization model"
 msgstr "Organisationsmodell konnte nicht gespeichert werden"
 
@@ -4678,7 +4678,7 @@ msgstr "Datei konnte nicht geteilt werden"
 msgid "Could not share image"
 msgstr "Bild konnte nicht geteilt werden"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Could not share invite link"
 msgstr "Einladungslink konnte nicht geteilt werden"
 
@@ -5245,7 +5245,7 @@ msgstr "Standardbereich"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/(settings)/space.tsx
@@ -5356,7 +5356,7 @@ msgstr "Login löschen"
 msgid "Delete memories too"
 msgstr "Erinnerungen ebenfalls löschen"
 
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -5583,6 +5583,7 @@ msgstr "Verworfen"
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -5824,7 +5825,7 @@ msgstr "Profil bearbeiten"
 msgid "Edit routine"
 msgstr "Routine bearbeiten"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/app/space-members.tsx
@@ -5839,6 +5840,7 @@ msgstr "Routine bearbeiten"
 msgid "Email"
 msgstr "E-Mail"
 
+#: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgctxt "routine trigger"
@@ -6058,6 +6060,10 @@ msgstr "Alle hier sehen seine Chats, Bots und Erinnerungen"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
 msgstr "Alle im Bereich dieses Bots können die Chats lesen, die er über {app} erhält."
+
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Everyone's computers run on"
+msgstr "Alle Computer laufen auf"
 
 #: apps/mobile/app/new-group.tsx
 msgid "Ex: Project Falcon"
@@ -6984,7 +6990,7 @@ msgstr "Ungültiger Code"
 msgid "Invitation sent"
 msgstr "Einladung gesendet"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -7016,12 +7022,12 @@ msgstr "Einladungslink"
 msgid "Invite link copied"
 msgstr "Einladungslink kopiert"
 
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Invite people"
 msgstr "Personen einladen"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Invited"
 msgstr "Eingeladen"
@@ -7526,12 +7532,12 @@ msgstr "Hauptmodell"
 msgid "Make a copy"
 msgstr "Kopie erstellen"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make admin"
 msgstr "Zum Admin machen"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make member"
 msgstr "Zum Mitglied machen"
@@ -7565,10 +7571,6 @@ msgstr "MCP-Server verwalten"
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Manage model"
 msgstr "Modell verwalten"
-
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Manage organization models"
-msgstr "Organisationsmodelle verwalten"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -7706,8 +7708,8 @@ msgstr "Mitglied"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/_layout.tsx
-#: apps/mobile/app/(settings)/organization-members.tsx
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
@@ -7846,6 +7848,10 @@ msgstr "Nachrichten, Chatverlauf, Bot-Anweisungen, Erinnerungen, Anhänge, Scree
 msgid "Messages, files, bot instructions, memories and connected-app content are sent to run your bots."
 msgstr "Nachrichten, Dateien, Bot-Anweisungen, Erinnerungen und Inhalte verbundener Apps werden gesendet, um deine Bots auszuführen."
 
+#: apps/mobile/lib/settings/ai-consent.ts
+msgid "Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it."
+msgstr "Nachrichten, Dateien, Bot-Anweisungen, Erinnerungen und Inhalte verbundener Apps werden gesendet, wenn ein Hilfs- oder Ersatzmodell ihn nutzt. Jetzt nicht: Bots in diesem Space nutzen ihn nicht."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
@@ -7915,8 +7921,8 @@ msgstr "Modell"
 msgid "Model id"
 msgstr "Modell-ID"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Model ID"
 msgstr "Modell-ID"
 
@@ -7949,10 +7955,14 @@ msgstr "Modell: {model}, {detail}"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+#: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Models"
@@ -8067,11 +8077,12 @@ msgid "Muted"
 msgstr "Stummgeschaltet"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
-msgid "My computers"
-msgstr "Meine Computer"
+msgid "My computers run on"
+msgstr "Meine Computer laufen auf"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/group-settings.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -8091,6 +8102,7 @@ msgstr "Meine Computer"
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
@@ -8231,10 +8243,6 @@ msgstr "Neuer Bot"
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New card"
 msgstr "Neue Karte"
-
-#: apps/web/src/components/computers/ComputerProviderSettings.tsx
-msgid "New computers run on"
-msgstr "Neue Computer laufen auf"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New contact"
@@ -8811,6 +8819,7 @@ msgstr "Ältere Kommentare"
 msgid "On a call with {name}"
 msgstr "Im Gespräch mit {name}"
 
+#: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
 msgid "On a schedule"
@@ -8865,6 +8874,7 @@ msgstr "Nur ich"
 msgid "Only the bot's creator can see its webhook key."
 msgstr "Nur die Person, die den Bot erstellt hat, kann seinen Webhook-Schlüssel sehen."
 
+#: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Only the bot's creator can set its webhook key."
 msgstr "Nur die Person, die den Bot erstellt hat, kann seinen Webhook-Schlüssel festlegen."
@@ -9059,10 +9069,12 @@ msgstr "Oder einen API-Schlüssel einfügen"
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
 #: apps/web/src/pages/plugins/parts.tsx
@@ -9076,14 +9088,13 @@ msgstr "Organisation"
 msgid "Organization API key"
 msgstr "Organisations-API-Schlüssel"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
+msgid "Organization not found"
+msgstr "Organisation nicht gefunden"
+
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Organization options"
 msgstr "Organisationsoptionen"
-
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Organization override for this Space"
-msgstr "Organisationsmodell für diesen Space"
 
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "Organization settings"
@@ -9139,7 +9150,7 @@ msgstr "Ausgabe"
 msgid "Own computer"
 msgstr "Eigener Computer"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/space-members.tsx
@@ -9629,12 +9640,12 @@ msgstr "Geschützte Anmeldung ist nicht verfügbar."
 msgid "Protocol"
 msgstr "Protokoll"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
-#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Provider"
 msgstr "Anbieter"
@@ -10001,7 +10012,8 @@ msgstr "Remote-MCP-Server"
 
 #: apps/mobile/app/(settings)/approvals.tsx
 #: apps/mobile/app/(settings)/computers.tsx
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -10011,7 +10023,6 @@ msgstr "Remote-MCP-Server"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
-#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/vault/login-fields-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
@@ -10023,26 +10034,22 @@ msgstr "Remote-MCP-Server"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Remove"
 msgstr "Entfernen"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
-#. placeholder {0}: entry.label
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
 msgstr "{0} entfernen"
 
-#. placeholder {0}: connection.label
 #. placeholder {0}: removing.label
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Remove {0} for everyone in the organization?"
 msgstr "{0} für alle in der Organisation entfernen?"
 
@@ -10065,6 +10072,10 @@ msgstr "{0} entfernen?"
 msgid "Remove {label}"
 msgstr "{label} entfernen"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
+msgid "Remove {label} for everyone in the organization?"
+msgstr "{label} für alle in der Organisation entfernen?"
+
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Remove {memberName}?"
 msgstr "{memberName} entfernen?"
@@ -10076,7 +10087,7 @@ msgstr "{memberName} entfernen?"
 msgid "Remove {name}"
 msgstr "{name} entfernen"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/(settings)/vault.tsx
@@ -10143,10 +10154,6 @@ msgstr "Header entfernen"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove message trigger"
 msgstr "Nachrichtenauslöser entfernen"
-
-#: apps/mobile/components/models/organization-model-settings.tsx
-msgid "Remove organization model"
-msgstr "Organisationsmodell entfernen"
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "Remove photo"
@@ -10506,6 +10513,7 @@ msgstr "Benachrichtigungen wieder einschalten"
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Retry"
 msgstr "Erneut versuchen"
@@ -11297,7 +11305,7 @@ msgstr "{name} teilen"
 msgid "Share data with {name}?"
 msgstr "Daten mit {name} teilen?"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 msgid "Share invite link"
 msgstr "Einladungslink teilen"
@@ -11497,10 +11505,6 @@ msgstr "Erneut bei {0} anmelden"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in to Rakazo"
 msgstr "Bei Rakazo anmelden"
-
-#: packages/i18n/src/user-error.ts
-msgid "Sign in to your account, then link this provider in settings"
-msgstr "Melde dich bei deinem Konto an und verknüpfe diesen Anbieter dann in den Einstellungen"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in with demo account"
@@ -11795,7 +11799,7 @@ msgstr "Spaces"
 msgid "Spaces keep work apart. Bots, chats, memory and computers never cross between them."
 msgstr "Spaces trennen Arbeit voneinander. Bots, Chats, Erinnerungen und Computer wechseln nie zwischen ihnen."
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Spaces only they use pass to you."
 msgstr "Spaces, die nur diese Person nutzt, gehen an dich über."
@@ -12557,6 +12561,10 @@ msgstr "Dieses Gerät"
 msgid "This draft isn't available"
 msgstr "Dieser Entwurf ist nicht verfügbar"
 
+#: packages/i18n/src/user-error.ts
+msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
+msgstr "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich so an wie zuvor und verknüpfe dann diese Anmeldemethode in den Einstellungen."
+
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
 msgstr "Dieser Export ist neuer, als Rakazo lesen kann. Aktualisiere Rakazo und versuche es erneut."
@@ -13010,6 +13018,7 @@ msgstr "Vertrauenswürdige Websites"
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/first-bot.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/SharedPage.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -13020,7 +13029,7 @@ msgstr "Erneut versuchen"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/(settings)/bot-template.tsx
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/app/artifacts.tsx
@@ -13080,7 +13089,7 @@ msgstr "Einschalten"
 msgid "Type"
 msgstr "Typ"
 
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Type {name} to confirm"
 msgstr "Zum Bestätigen {name} eingeben"
@@ -13101,8 +13110,8 @@ msgstr "Gib deine Antwort ein"
 msgid "Unassigned"
 msgstr "Nicht zugewiesen"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/mobile/components/models/model-role-settings.tsx
+#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Unavailable organization model"
 msgstr "Nicht verfügbares Organisationsmodell"
 
@@ -13417,11 +13426,6 @@ msgstr "Verwende „Geschützte Eingabe“ für Passwörter."
 msgid "Use Rakazo credits"
 msgstr "Rakazo-Guthaben verwenden"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Use saved main model"
-msgstr "Gespeichertes Hauptmodell verwenden"
-
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Use space default"
 msgstr "Space-Standard verwenden"
@@ -13655,6 +13659,7 @@ msgstr "Web, Desktop und Mobil"
 msgid "Web, desktop and mobile apps"
 msgstr "Web-, Desktop- und Mobil-Apps"
 
+#: apps/mobile/app/routine.tsx
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "Webhook"
