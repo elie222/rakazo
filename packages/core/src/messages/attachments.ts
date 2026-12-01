@@ -260,6 +260,7 @@ export function blocksToAgentHistorySegments(blocks: MessageBlock[]): AgentHisto
 
 function blockHistoryText(block: MessageBlock): string {
   if (block.kind === "text") return block.text;
+  if (block.kind === "feedback_receipt") return JSON.stringify({ ...block, status: "submitted" });
   // The tools a reply used, and what the bot wrote before each, are kept out of its text;
   // without them a later turn cannot tell what it already did.
   if (block.kind === "steps") return toolStepsHistoryText(block.steps);
@@ -360,6 +361,7 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".webp": "image/webp",
   ".gif": "image/gif",
   ".pdf": "application/pdf",
+  ".epub": "application/epub+zip",
   ".txt": "text/plain",
   ".md": "text/markdown",
   ".markdown": "text/markdown",
@@ -391,6 +393,7 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "image/webp": ".webp",
   "image/gif": ".gif",
   "application/pdf": ".pdf",
+  "application/epub+zip": ".epub",
   "text/plain": ".txt",
   "text/markdown": ".md",
   "text/csv": ".csv",

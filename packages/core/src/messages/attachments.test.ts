@@ -20,6 +20,18 @@ import {
 } from "./attachments.js";
 
 describe("attachment helpers", () => {
+  it("keeps the stored feedback receipt in both history formats", () => {
+    const receipt = {
+      kind: "feedback_receipt",
+      reportKind: "feedback",
+      reportId: "report-1",
+      description: "Please add a larger preview.\nThe current one is hard to read.",
+    } as const;
+    const text = blocksToAgentHistoryText([receipt]);
+    expect(JSON.parse(text)).toEqual({ ...receipt, status: "submitted" });
+    expect(blocksToAgentHistorySegments([receipt])).toEqual([{ text }]);
+  });
+
   it.each([
     ["xls", "application/vnd.ms-excel"],
     ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
@@ -186,6 +198,18 @@ describe("attachment helpers", () => {
     expect(attachmentExtensionForMimeType(pptx)).toBe(".pptx");
     for (const name of ["macro.docm", "macro.pptm", "old.doc", "old.ppt"])
       expect(inferAttachmentMimeType(name, "")).toBeNull();
+  });
+
+  it("accepts EPUB books by type or by extension", () => {
+    expect(inferAttachmentMimeType("Oranges.epub", "application/epub+zip")).toBe(
+      "application/epub+zip",
+    );
+    expect(inferAttachmentMimeType("Who Knew.EPUB", "")).toBe("application/epub+zip");
+    expect(inferAttachmentMimeType("book.epub", "application/octet-stream")).toBe(
+      "application/epub+zip",
+    );
+    expect(attachmentExtensionForMimeType("application/epub+zip")).toBe(".epub");
+    expect(artifactTypeLabel("application/epub+zip")).toBe("EPUB");
   });
 
   it("stores an Office file under its type's own extension", () => {

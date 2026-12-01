@@ -12,6 +12,7 @@ import {
 import { deferred } from "@rakazo/core/test-async";
 import type { Logger } from "@rakazo/logging";
 import { afterEach, describe, expect, it } from "vitest";
+import { createWebSocketStream, WebSocketServer } from "ws";
 import type { Middleware, WebServerHost, WebServerSettings } from "./preview-middleware.js";
 import { attachNovncProxy } from "./preview-middleware.js";
 
@@ -131,11 +132,15 @@ function upgrade(origin: string, path: string) {
   let head = "";
   socket.on("data", (chunk: Buffer) => {
     head += chunk.toString("latin1");
-    if (head.includes("\r\n")) answer.resolve(head.split("\r\n")[0]!);
+    if (head.includes("\r\n")) {
+      answer.resolve(head.split("\r\n")[0]!);
+      socket.destroy();
+    }
   });
   socket.on("error", (error) => answer.reject(error));
   socket.on("close", () => answer.resolve(head.split("\r\n")[0] ?? ""));
-  socket.end(
+  // A browser keeps its side open; a tunnel ends the whole connection when the client ends its side.
+  socket.write(
     `GET ${path} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
   );
   return answer.promise;
@@ -275,5 +280,95 @@ describe("screen proxy token carriage", () => {
       (_, first: string) => `.${first === "a" ? "b" : "a"}`,
     );
     expect(await upgrade(origin, socketPath)).not.toContain("101");
+  });
+});
+
+/**
+ * A provider's port tunnel: a WebSocket that carries one raw TCP connection to the screen and
+ * refuses a caller without the account's token.
+ */
+async function providerTunnel(screenOrigin: string, opened: string[]) {
+  const server = createHttpServer();
+  const tunnels = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (req, socket, head) => {
+    if (req.headers.authorization !== `Bearer ${tunnelToken}`) {
+      socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    tunnels.handleUpgrade(req, socket, head, (tunnel) => {
+      opened.push(req.url ?? "/");
+      const stream = createWebSocketStream(tunnel);
+      const { hostname, port } = new URL(screenOrigin);
+      const screen = connect(Number(port), hostname);
+      stream.pipe(screen).pipe(stream);
+      screen.on("error", () => stream.destroy());
+      stream.on("error", () => screen.destroy());
+    });
+  });
+  servers.push(server);
+  const origin = await listen(server);
+  return origin.replace(/^http:/, "ws:");
+}
+
+const tunnelToken = "fake-tunnel-token";
+
+describe("a screen behind its provider's tunnel", () => {
+  it("serves the page and its socket through the tunnel with the tunnel's credentials", async () => {
+    const { origin, screenOrigin, requests, upgrades } = await startProxy();
+    const opened: string[] = [];
+    const tunnel = `${await providerTunnel(screenOrigin, opened)}/port-forward/6100`;
+    const page = new URL(
+      addScreenProxyCapability(
+        providerUrl("http://screen.invalid:6100", "vnc.html", "view"),
+        secret,
+        origin,
+        screenScope("view"),
+        undefined,
+        { authorization: `Bearer ${tunnelToken}` },
+        tunnel,
+      ),
+    );
+
+    expect(await get(origin, `${page.pathname}${page.search}`)).toBe("200");
+    expect(requests.at(-1)).toMatch(/^\/vnc\.html\?/);
+    expect(await upgrade(origin, novncSocketPath(page))).toBe("HTTP/1.1 101 Switching Protocols");
+    expect(upgrades.at(-1)).toBe(`/websockify?token=${viewToken}`);
+    expect(opened).toEqual(["/port-forward/6100", "/port-forward/6100"]);
+  });
+
+  it("closes the browser's socket when the tunnel ends before the screen answers", async () => {
+    const { origin } = await startProxy();
+    const nothing = createHttpServer();
+    const deadScreen = await listen(nothing);
+    await close(nothing);
+    const page = new URL(
+      addScreenProxyCapability(
+        providerUrl("http://screen.invalid:6100", "vnc.html", "view"),
+        secret,
+        origin,
+        screenScope("view"),
+        undefined,
+        { authorization: `Bearer ${tunnelToken}` },
+        await providerTunnel(deadScreen, []),
+      ),
+    );
+    expect(await upgrade(origin, novncSocketPath(page))).toBe("");
+  });
+
+  it("shows the screen unavailable when the tunnel refuses its credentials", async () => {
+    const { origin, screenOrigin } = await startProxy();
+    const tunnel = await providerTunnel(screenOrigin, []);
+    const page = new URL(
+      addScreenProxyCapability(
+        providerUrl("http://screen.invalid:6100", "vnc.html", "view"),
+        secret,
+        origin,
+        screenScope("view"),
+        undefined,
+        { authorization: "Bearer wrong" },
+        tunnel,
+      ),
+    );
+    expect(await get(origin, `${page.pathname}${page.search}`)).toBe("502");
   });
 });

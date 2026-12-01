@@ -1,12 +1,10 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { OrganizationList } from "@rakazo/contracts";
-import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { resolveMobileAppearance } from "../../lib/appearance/appearance";
-import { native, useThemedStyles } from "../../lib/native/native";
 import {
   activeOrganization,
   organizationActions,
@@ -14,7 +12,7 @@ import {
   organizationSwitchActions,
   switchOrganization,
 } from "../../lib/spaces/organizations";
-import { NativeSymbol } from "../native/native-symbol";
+import { InboxTitleMenu } from "./inbox-title-menu";
 
 /** Switches to the organization row picked from a menu. */
 export function useOrganizationMenuAction(list: OrganizationList | undefined) {
@@ -30,37 +28,17 @@ export function useOrganizationMenuAction(list: OrganizationList | undefined) {
 
 /** The inbox title once there is a second organization: the active one's name, opening a switcher. */
 export function OrganizationTitleMenu({ list }: { list: OrganizationList | undefined }) {
-  const styles = useThemedStyles(createStyles);
   const onAction = useOrganizationMenuAction(list);
   const actions = organizationSwitchActions(list);
   const active = activeOrganization(list);
   if (actions.length === 0 || !active) return null;
   return (
-    <MenuView
+    <InboxTitleMenu
+      title={active.name}
       actions={actions}
-      colorScheme={resolveMobileAppearance()}
-      style={styles.anchor}
-      onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
-    >
-      <View
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel={active.name}
-        testID="organization-menu"
-        style={styles.title}
-      >
-        <Text numberOfLines={1} style={styles.name}>
-          {active.name}
-        </Text>
-        <NativeSymbol
-          ios="chevron.down"
-          android="chevron-down"
-          size={12}
-          weight="semibold"
-          color={native.secondaryLabel}
-        />
-      </View>
-    </MenuView>
+      onAction={onAction}
+      testID="organization-menu"
+    />
   );
 }
 
@@ -121,25 +99,3 @@ export function OrganizationRowMenu({
 const rowMenuStyles = StyleSheet.create({
   fullWidth: { alignSelf: "stretch" },
 });
-
-function createStyles() {
-  return StyleSheet.create({
-    anchor: { flexShrink: 1, minWidth: 0, maxWidth: "100%" },
-    title: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      maxWidth: 220,
-      flexShrink: 1,
-      minWidth: 0,
-      minHeight: 44,
-      paddingHorizontal: 8,
-    },
-    name: {
-      color: native.label,
-      ...typeScale.body,
-      fontWeight: "600",
-      flexShrink: 1,
-    },
-  });
-}

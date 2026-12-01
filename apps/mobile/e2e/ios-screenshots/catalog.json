@@ -76,6 +76,7 @@
       "group-settings",
       "computer",
       "language",
+      "app-icon",
       "artifacts"
     ]
   },
@@ -163,8 +164,9 @@
       "new-organization",
       "paywall",
       "index",
-      "organization",
-      "organization-members"
+      "organization/index",
+      "organization/members",
+      "organization/models"
     ]
   }
 ]

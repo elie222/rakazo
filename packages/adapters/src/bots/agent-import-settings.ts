@@ -1,14 +1,18 @@
 import type {
+  AgentImportFile,
   AgentImportNeed,
   AgentImportStatus,
   AgentImportWarning,
+  BotAvatarSet,
   CreateRoutineInput,
   McpServerConfigInput,
+  RakazoBotImport,
 } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_MAX_FILE_LENGTH,
   isValidTimeZone,
   McpServerConfigInput as McpServerConfigSchema,
+  RAKAZO_BOT_EXPORT_PATH,
 } from "@rakazo/contracts";
 import type { GrokBot, RoutineTriggersAvailable } from "@rakazo/core";
 import {
@@ -21,7 +25,11 @@ import {
   nextCronDateAcrossStrict,
   normalizeImportProvider,
   parseDotEnv,
+  rakazoRoutineName,
+  rakazoRoutineSchedulable,
   readAgentImportConfig,
+  readGrokBotExportJson,
+  readRakazoBotImportJson,
 } from "@rakazo/core";
 import { isCatalogProviderBaseUrl, listPiCatalog } from "../runtime/pi/models/pi-models.js";
 
@@ -79,6 +87,7 @@ export type AgentImportSettings = {
   routines: ImportedRoutine[];
   apiKeys: ImportedApiKey[];
   skipped: Skipped[];
+  appearance?: { color?: string; avatarSet?: BotAvatarSet };
 };
 
 export { normalizeImportProvider, parseDotEnv };
@@ -187,6 +196,51 @@ export function readAgentImportSettings(
 
 /** A path segment this long and mixed reads as a key: the address would carry it. */
 const KEY_LIKE_SEGMENT = /^(?=.*\d)(?=.*[a-zA-Z])[A-Za-z0-9_-]{24,}$/;
+
+export function readBotExportImportSettings(
+  file: AgentImportFile,
+  triggers: RoutineTriggersAvailable,
+): (AgentImportSettings & { keyValues: Map<string, string> }) | null {
+  if (file.path === RAKAZO_BOT_EXPORT_PATH) {
+    const exported = readRakazoBotImportJson(file.content);
+    return exported ? readRakazoBotImportSettings(exported) : null;
+  }
+  const [bot] = readGrokBotExportJson(file.content);
+  return bot ? readGrokBotImportSettings(bot, triggers) : null;
+}
+
+/** A Rakazo bot's routines on schedules a save accepts; the others go to its chat. */
+function readRakazoBotImportSettings(
+  exported: RakazoBotImport,
+): AgentImportSettings & { keyValues: Map<string, string> } {
+  const routines = exported.routines.flatMap((source, index): ImportedRoutine[] => {
+    if (!source.prompt.trim() || !rakazoRoutineSchedulable(source)) return [];
+    const timezone = isValidTimeZone(source.timezone) ? source.timezone : null;
+    const name = rakazoRoutineName(source, index);
+    return [
+      {
+        id: `routine:${index}`,
+        title: name,
+        name,
+        prompt: source.prompt,
+        trigger: { crons: source.crons },
+        timezone,
+        warnings: timezone ? [] : ["changed_schedule"],
+        content: source.prompt,
+      },
+    ];
+  });
+  const { color, avatarSet } = exported.bot;
+  return {
+    model: null,
+    mcpServers: [],
+    routines,
+    apiKeys: [],
+    skipped: [],
+    keyValues: new Map(),
+    appearance: { color, avatarSet },
+  };
+}
 
 /**
  * A Grok Bot's routines and connected apps, from the export it wrote. It has no model to

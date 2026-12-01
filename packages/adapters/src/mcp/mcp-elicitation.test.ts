@@ -1,17 +1,23 @@
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { ElicitRequest } from "@modelcontextprotocol/sdk/types.js";
-import { ElicitResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  ElicitResultSchema,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import type { ToolAsk } from "@rakazo/adapter-kit";
 import type { ToolQuestion, ToolQuestionAnswer } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MCP_CALL_ROUNDS_MAX,
   McpCallClock,
   McpElicitationRouter,
   toolQuestionFromElicitation,
 } from "./mcp-elicitation.js";
-import { callRemoteMcpTool, RemoteMcpSessionCache } from "./remote-mcp.js";
+import { callRemoteMcpTool, listRemoteMcpTools, RemoteMcpSessionCache } from "./remote-mcp.js";
 
 const ENDPOINT = "https://gateway.example.test/mcp";
 const publicResolver = async () => [{ address: "203.0.113.10", family: 4 as const }];
@@ -276,6 +282,66 @@ describe("MCP elicitation", () => {
     }
   });
 
+  it("answers a question for the run whose call raised it when another run shares the session", async () => {
+    const server = open();
+    const pool = new RemoteMcpSessionCache(0);
+    const shared = (owner: string, ask: ToolAsk | undefined) =>
+      callRemoteMcpTool(
+        {
+          endpoint: ENDPOINT,
+          fetch: server.fetch as typeof globalThis.fetch,
+          resolveHostname: publicResolver,
+          longToolCalls: true,
+          elicitation: true,
+          asker: { owner, source: "Gateway", ask },
+          sessionPool: pool,
+          sessionScope: "shared",
+          sessionRunId: owner,
+        },
+        "guarded",
+        {},
+      ) as Promise<{ content: Array<{ text: string }> }>;
+    try {
+      const firstAnswer = deferred<void>();
+      const firstAsked = deferred<void>();
+      const first = shared("run-a", async () => {
+        firstAsked.resolve();
+        await firstAnswer.promise;
+        return { action: "accept", values: { approve: true } };
+      });
+      await firstAsked.promise;
+      // Run A's card is still open when run B's call raises its own question.
+      const askB = vi.fn<ToolAsk>(async () => ({ action: "accept", values: { approve: true } }));
+      const second = await shared("run-b", askB);
+      expect(askB).toHaveBeenCalledOnce();
+      expect(JSON.parse(answerOf(second)).action).toBe("accept");
+      firstAnswer.resolve();
+      expect(JSON.parse(answerOf(await first)).action).toBe("accept");
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it("declines a question whose call is unknown while several runs have calls in flight", async () => {
+    const router = new McpElicitationRouter();
+    const handlers: Array<(request: unknown, extra: { signal: AbortSignal }) => Promise<unknown>> =
+      [];
+    router.install({
+      setRequestHandler: (_schema: unknown, handler: (typeof handlers)[number]) =>
+        handlers.push(handler),
+    } as never);
+    const ask = vi.fn<ToolAsk>(async () => ({ action: "accept", values: { approve: true } }));
+    const untrackA = router.track({ owner: "run-a", source: "Gateway", ask });
+    const untrackB = router.track({ owner: "run-b", source: "Gateway", ask });
+    // Outside any tracked call, nothing says whose question this is.
+    expect(
+      await handlers[0]!({ params: APPROVAL }, { signal: new AbortController().signal }),
+    ).toEqual({ action: "decline" });
+    expect(ask).not.toHaveBeenCalled();
+    untrackA();
+    untrackB();
+  });
+
   it("does not count the time the person spends answering against the call", async () => {
     // Real time still passes, so the HTTP exchange runs; the clocks also jump on demand.
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -292,6 +358,208 @@ describe("MCP elicitation", () => {
     await vi.advanceTimersByTimeAsync(20 * 60_000);
     answered.resolve();
     expect(JSON.parse(answerOf(await pending)).action).toBe("accept");
+  });
+});
+
+const CAPABILITIES_META = "io.modelcontextprotocol/clientCapabilities";
+
+/** An approval form as servers that ask per request send it: one choice, `enum` with labels. */
+const APPROVAL_CHOICE = {
+  method: "elicitation/create",
+  params: {
+    mode: "form",
+    message: "Read the message from **a sender**?",
+    requestedSchema: {
+      type: "object",
+      required: ["approval_choice"],
+      properties: {
+        approval_choice: {
+          type: "string",
+          title: "Allow the agent to use read_message?",
+          enum: ["ALLOW_ONCE", "DENY_ONCE", "ALLOW_TOOL_ALWAYS"],
+          enumNames: ["Allow once", "Don't allow", "Always allow this tool"],
+        },
+      },
+    },
+  },
+};
+
+/** `tools/call` with the retry fields the SDK's own schema would strip. */
+const RetriedCallSchema = CallToolRequestSchema.extend({
+  params: CallToolRequestSchema.shape.params.loose(),
+});
+
+type RetriedCall = {
+  arguments?: unknown;
+  requestState?: unknown;
+  inputResponses?: Record<string, { action: string; content?: Record<string, unknown> }>;
+  capabilities?: unknown;
+};
+
+/**
+ * A server that asks per request (multi round-trip requests): `read_message` answers with an
+ * `input_required` result until the call carries an answer to `inputRequests`, then reads or
+ * refuses. Its tool declares an output schema, which the interim results do not meet.
+ */
+function askingServer(
+  inputRequests: Record<string, unknown> = { approval_choice: APPROVAL_CHOICE },
+) {
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: () => crypto.randomUUID(),
+  });
+  const server = new Server({ name: "mail", version: "1" }, { capabilities: { tools: {} } });
+  const listed: unknown[] = [];
+  const calls: RetriedCall[] = [];
+  server.setRequestHandler(ListToolsRequestSchema, (request) => {
+    listed.push(request.params?._meta?.[CAPABILITIES_META]);
+    return {
+      tools: [
+        {
+          name: "read_message",
+          inputSchema: { type: "object" },
+          outputSchema: {
+            type: "object",
+            properties: { body: { type: "string" } },
+            required: ["body"],
+          },
+        },
+      ],
+    };
+  });
+  server.setRequestHandler(RetriedCallSchema, (request) => {
+    const {
+      _meta,
+      name: _name,
+      ...params
+    } = request.params as RetriedCall & {
+      _meta?: Record<string, unknown>;
+      name: string;
+    };
+    calls.push({ ...params, capabilities: _meta?.[CAPABILITIES_META] });
+    const answer = params.inputResponses?.approval_choice;
+    if (!answer)
+      return {
+        resultType: "input_required",
+        inputRequests,
+        requestState: `state-${calls.length}`,
+      };
+    if (answer.action === "accept" && answer.content?.approval_choice !== "DENY_ONCE")
+      return { content: [{ type: "text", text: "Hello" }], structuredContent: { body: "Hello" } };
+    return { content: [{ type: "text", text: "Action canceled." }], isError: true };
+  });
+  const connected = server.connect(transport);
+  const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    await connected;
+    return transport.handleRequest(new Request(input, init));
+  });
+  return { fetch, listed, calls, close: () => server.close() };
+}
+
+describe("MCP input_required results", () => {
+  const servers: Array<ReturnType<typeof askingServer>> = [];
+  const pools: RemoteMcpSessionCache[] = [];
+  const open = (inputRequests?: Record<string, unknown>) => {
+    const server = askingServer(inputRequests);
+    servers.push(server);
+    return server;
+  };
+  afterEach(async () => {
+    await Promise.all(pools.splice(0).map((pool) => pool.close()));
+    await Promise.all(servers.splice(0).map((server) => server.close()));
+  });
+
+  /** Lists the tools, then reads, on one run-scoped session as a run does. */
+  async function read(server: ReturnType<typeof askingServer>, ask: ToolAsk | undefined) {
+    const pool = new RemoteMcpSessionCache(0);
+    pools.push(pool);
+    const options = {
+      endpoint: ENDPOINT,
+      fetch: server.fetch as typeof globalThis.fetch,
+      resolveHostname: publicResolver,
+      longToolCalls: true,
+      elicitation: true,
+      asker: { owner: "run-1", source: "Mail", ask },
+      sessionPool: pool,
+      sessionScope: "run-1",
+      sessionRunId: "run-1",
+    };
+    await listRemoteMcpTools(options);
+    return (await callRemoteMcpTool(options, "read_message", { id: "m1" })) as {
+      content: Array<{ text: string }>;
+      isError: boolean;
+      structuredContent?: unknown;
+    };
+  }
+
+  it("says on each request that it takes form questions", async () => {
+    const server = open();
+    await read(server, async () => ({ action: "decline" }));
+    const capabilities = expect.objectContaining({ elicitation: { form: {} } });
+    expect(server.listed).toEqual([capabilities]);
+    expect(server.calls.map((call) => call.capabilities)).toEqual([capabilities, capabilities]);
+  });
+
+  it("shows the server's approval form and sends the call again with the answer", async () => {
+    const server = open();
+    const asked: ToolQuestion[] = [];
+    const result = await read(server, async (question) => {
+      asked.push(question);
+      return { action: "accept", values: { approval_choice: "ALLOW_TOOL_ALWAYS" } };
+    });
+    expect(asked).toEqual([
+      {
+        source: "Mail",
+        message: "Read the message from **a sender**?",
+        fields: [
+          {
+            name: "approval_choice",
+            label: "Allow the agent to use read_message?",
+            required: true,
+            type: "choice",
+            options: [
+              { value: "ALLOW_ONCE", label: "Allow once" },
+              { value: "DENY_ONCE", label: "Don't allow" },
+              { value: "ALLOW_TOOL_ALWAYS", label: "Always allow this tool" },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(server.calls[1]).toMatchObject({
+      arguments: { id: "m1" },
+      requestState: "state-1",
+      inputResponses: {
+        approval_choice: { action: "accept", content: { approval_choice: "ALLOW_TOOL_ALWAYS" } },
+      },
+    });
+    expect(result).toMatchObject({ isError: false, structuredContent: { body: "Hello" } });
+  });
+
+  it("declines for a run with nobody to ask, leaving the outcome to the server", async () => {
+    const server = open();
+    const result = await read(server, undefined);
+    expect(server.calls[1]?.inputResponses).toEqual({ approval_choice: { action: "decline" } });
+    expect(result).toMatchObject({ isError: true, content: [{ text: "Action canceled." }] });
+  });
+
+  it("ends the call when the server asks for input other than a form", async () => {
+    const server = open({ sample: { method: "sampling/createMessage", params: {} } });
+    const ask = vi.fn<ToolAsk>();
+    const result = await read(server, ask);
+    expect(ask).not.toHaveBeenCalled();
+    expect(server.calls).toHaveLength(1);
+    expect(result.isError).toBe(true);
+  });
+
+  it("ends the call when the server keeps asking", async () => {
+    // Every answer is taken, but under another key than the one the server reads.
+    const server = open({ other: APPROVAL_CHOICE });
+    const result = await read(server, async () => ({
+      action: "accept",
+      values: { approval_choice: "ALLOW_ONCE" },
+    }));
+    expect(server.calls).toHaveLength(MCP_CALL_ROUNDS_MAX);
+    expect(result.isError).toBe(true);
   });
 });
 

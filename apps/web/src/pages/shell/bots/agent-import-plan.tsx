@@ -139,7 +139,10 @@ export function AgentImportPlanReview({
       default: defaultNote,
       reconnect: t`Connect it again`,
       contains_key: keyNote,
+      not_copied: "",
     })[reason];
+  const skippedLabel = ({ path, reason }: { path: string; reason: AgentImportSkipReason }) =>
+    reason !== "not_copied" ? path : path === "files" ? t`Workspace files` : t`Chat history`;
   const warningText = (warning: AgentImportWarning) =>
     warning === "runs_code"
       ? t`Contains code to run`
@@ -453,7 +456,11 @@ export function AgentImportPlanReview({
           </section>
         ) : null}
         {plan.skipped.length ? (
-          <Collapsible className={sectionClass} data-testid="agent-import-skipped">
+          <Collapsible
+            className={sectionClass}
+            data-testid="agent-import-skipped"
+            defaultOpen={plan.skipped.some((entry) => entry.reason === "not_copied")}
+          >
             <div className="flex items-center gap-3">
               <h3 className={`min-w-0 flex-1 ${headingClass}`}>
                 <CollapsibleTrigger className={triggerClass}>
@@ -470,7 +477,7 @@ export function AgentImportPlanReview({
               <ul className="pb-3 text-body-sm text-muted-foreground">
                 {plan.skipped.map((entry, index) => (
                   <li key={`${index}:${entry.path}`} className="py-1">
-                    <span>{entry.path}</span>
+                    <span>{skippedLabel(entry)}</span>
                     <span className="ml-2 text-muted-foreground/70">
                       {skipReason(entry.reason)}
                     </span>

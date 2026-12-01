@@ -55,9 +55,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
   const loadPushToken = async (userId: string) => (await pushTokens.list(userId))[0]?.token;
   let app: App;
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-authz-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-authz-"));
     const { createApp } = await import("@rakazo/api/app");
     handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -76,8 +77,11 @@ describeWithDatabase("API authorization and resource isolation", () => {
   });
 
   afterAll(async () => {
-    await handles?.stop();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await handles?.stop();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("keeps another member's routine test run keys apart from a send's", async () => {
@@ -244,6 +248,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
   it("rejects unauthenticated calls to every protected RPC family", async () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
+      ["apiKeys/list"],
+      ["apiKeys/create", { name: "script" }],
+      ["apiKeys/revoke", { id: "missing-key" }],
+      ["mcpConsent", { accept: true, query: "sig=fixture" }],
+      ["mcpClients/list"],
+      ["mcpClients/disconnect", { id: "missing-client" }],
       ["deployment/get"],
       ["deployment/update", { signupsEnabled: true }],
       ["updater/status"],
@@ -251,6 +261,14 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["updater/apply", {}],
       ["models/list"],
       ["models/credentials"],
+      ["models/organizationConnections/available"],
+      ["models/organizationConnections/select", { id: null }],
+      ["models/organizationConnections/list", {}],
+      [
+        "models/organizationConnections/create",
+        { provider: "test", apiKey: "not-a-real-key", modelId: "test/model", label: "Test" },
+      ],
+      ["models/organizationConnections/remove", { id: "missing-connection" }],
       ["models/connect", { provider: "test", apiKey: "not-a-real-key" }],
       ["models/beginOAuth", { provider: "openai-codex" }],
       ["models/submitOAuthCode", { loginId: "missing-login", code: "fake-code" }],
@@ -294,6 +312,24 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/invites/accept", { token: "missing-token" }],
       ["spaces/invites/cancel", { spaceId: "missing-space" }],
       ["organizations/list"],
+      ["organizations/vault/list"],
+      ["organizations/vault/settings"],
+      ["organizations/vault/revokeSession", { loginId: "missing-login" }],
+      [
+        "organizations/vault/signIn",
+        {
+          loginId: "missing-login",
+          url: "https://example.test",
+          steps: [
+            { kind: "fill", role: "textbox", name: "Password", text: "fake-password" },
+            { kind: "click", role: "button", name: "Sign in" },
+            { kind: "wait", role: "heading", name: "Account" },
+          ],
+        },
+      ],
+      ["organizations/vault/create", { origin: "https://example.test", name: "Test", botIds: [] }],
+      ["organizations/vault/setAgents", { loginId: "missing-login", botIds: [] }],
+      ["organizations/vault/remove", { loginId: "missing-login" }],
       ["organizations/create", { name: "Nope" }],
       ["organizations/rename", { organizationId: "missing-organization", name: "Nope" }],
       ["organizations/remove", { organizationId: "missing-organization" }],
@@ -356,6 +392,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/restoreInstructions"],
       ["bots/setComputer"],
       ["bots/rotateWebhookSecret"],
+      ["bots/ensureWebhookSecret", { botId: "missing-bot" }],
       ["bots/revealWebhookSecret", { botId: "missing-bot" }],
       ["bots/emailAddress", { botId: "missing-bot" }],
       ["bots/emailAddresses"],
@@ -461,6 +498,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computerProvider/update", { provider: "default" }],
       ["computerProvider/account/get"],
       ["computerProvider/account/update", { provider: "default" }],
+      ["computerProvider/account/signIn/begin", { provider: "boat" }],
+      ["computerProvider/account/signIn/complete", { state: "fake-state", code: "fake-code" }],
       ["memory/list", {}],
       ["memory/budget", { botId: "missing-bot" }],
       ["memory/update", { documentId: "missing-memory", content: "Nope" }],
@@ -473,6 +512,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["memory/setDefaultScope"],
       ["memory/disconnectProvider"],
       ["routines/list", { botId: "missing-bot" }],
+      ["routines/mcpEventServers", { botId: "missing-bot" }],
+      ["routines/mcpEventTypes", { botId: "missing-bot", serverId: "missing-server" }],
       ["routines/listForMentions", { botIds: ["missing-bot"] }],
       ["routines/create", routineInput("missing-bot")],
       ["routines/update", { routineId: "missing-routine", name: "Nope" }],
@@ -515,6 +556,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["connections/catalog", {}],
       ["connections/list"],
       ["connections/begin", connectionInput("Unauthenticated")],
+      ["connections/beginForOrganization", connectionInput("Unauthenticated")],
+      ["connections/reconnectOrganization", { connectionId: "missing-connection" }],
       ["connections/complete", { connectionId: "missing-connection" }],
       ["connections/revoke", { connectionId: "missing-connection" }],
       ["connections/rename"],
@@ -549,6 +592,9 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["pages/setVisibility"],
       ["pages/pin"],
       ["pages/remove"],
+      ["pageApps/install"],
+      ["pageApps/remove"],
+      ["pages/ask"],
       ["usage/list"],
       ["usage/summary"],
       ["usage/limits"],
@@ -585,6 +631,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["analytics/modelSignInStep"],
       ["aiConsent/status"],
       ["aiConsent/allow"],
+      ["aiConsent/decline"],
       ["aiConsent/revoke"],
       ["billing/status"],
       ["billing/computerUsage"],
@@ -599,6 +646,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["billing/endTrial"],
       ["billing/switchToYearly"],
       ["billing/changeTier"],
+      ["billing/renewTrial"],
       ["billing/claimReferral"],
       ["billing/redeemCreditCode", { code: "NOT-A-REAL-CODE" }],
       ["accessGrants/list"],
@@ -629,6 +677,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcp/servers/list"],
       ["mcp/servers/create"],
       ["mcp/servers/createForBots"],
+      ["mcp/servers/createForOrganization"],
       ["mcp/servers/connect"],
       ["mcp/servers/update"],
       ["mcp/servers/save"],
@@ -854,6 +903,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/preview", { botId: ownerBot.id }],
       ["computer/heartbeat", { botId: ownerBot.id }],
       ["routines/list", { botId: ownerBot.id }],
+      ["routines/mcpEventServers", { botId: ownerBot.id }],
+      ["routines/mcpEventTypes", { botId: ownerBot.id, serverId: "missing-server" }],
       ["routines/create", routineInput(ownerBot.id)],
       ["scratchpad/list", { botId: ownerBot.id }],
       ["scratchpad/create", { botId: ownerBot.id, title: "Stolen item" }],
@@ -972,7 +1023,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       connectionId: ownerConnection.connectionId,
     });
     expect(
-      await handles.prisma.capabilityInstall.findUnique({ where: { id: ownerCapability.id } }),
+      await db.capabilityInstall.findUnique({ where: { id: ownerCapability.id } }),
     ).not.toBeNull();
     expect(
       await asSystem(handles.prisma).connection.findUniqueOrThrow({
@@ -1311,6 +1362,29 @@ describeWithDatabase("API authorization and resource isolation", () => {
         where: { id: ownerRule.id },
       }),
     ).not.toBeNull();
+  });
+
+  it("saves an approval rule whose match value holds a NUL byte, by the value its row stores", async () => {
+    const owner = await signup(app, `approval-nul-${stamp}@rakazo.test`, "Approval NUL Owner");
+    const matchKind = "tool";
+
+    const saved = await rpc<RpcOutput<"approvalRules/set">>(app, owner, "approvalRules/set", {
+      effect: "deny",
+      matchKind,
+      matchValue: "example\u0000send",
+    });
+
+    expect(saved.matchValue).toBe("example\uFFFDsend");
+    // The stored spelling is the same match, so it replaces the rule instead of adding one.
+    const replaced = await rpc<RpcOutput<"approvalRules/set">>(app, owner, "approvalRules/set", {
+      effect: "always_allow",
+      matchKind,
+      matchValue: "example\uFFFDsend",
+    });
+    expect(replaced).toMatchObject({ effect: "always_allow" });
+    expect(await rpc<unknown[]>(app, owner, "approvalRules/list")).toEqual([
+      expect.objectContaining({ id: replaced.id }),
+    ]);
   });
 
   it("rejects a rule edit after a Space stops following the displayed Account copy", async () => {
@@ -2596,6 +2670,29 @@ describeWithDatabase("API authorization and resource isolation", () => {
     expect(
       (await app.request("/api/audit-events/export", { headers: { cookie: owner } })).status,
     ).toBe(403);
+  });
+
+  it("refuses an audit log filter or cursor with a NUL byte, before recording an export", async () => {
+    const owner = await signup(app, `audit-nul-${stamp}@rakazo.test`, "Audit NUL Owner");
+    const account = await rpc<Actor>(app, owner, "me");
+    const { organizationId } = await db.space.findUniqueOrThrow({
+      where: { id: account.spaceId },
+    });
+    const exports = () =>
+      db.auditEvent.count({ where: { organizationId, action: "audit_log.exported" } });
+
+    const refused = await app.request("/api/audit-events/export?action=a%00b", {
+      headers: { cookie: owner },
+    });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toBe("Invalid filter");
+    expect(await exports()).toBe(0);
+
+    for (const input of [{ spaceId: "a\u0000b" }, { action: "a\u0000b" }, { cursor: "a\u0000b" }]) {
+      const response = await raw(app, owner, "audit/events", input);
+      expect(response.status, JSON.stringify(input)).toBe(400);
+    }
+    expect(await exports()).toBe(0);
   });
 
   it("denies server administration to every app account, including a stored former owner", async () => {

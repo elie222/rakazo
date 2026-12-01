@@ -24,6 +24,7 @@ import {
   computerProviderRegistry,
 } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
+import type { ComputerGrant } from "../sign-in/computer-sign-in.js";
 import { sandboxNotFoundError } from "./sandbox-errors.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
 
@@ -37,8 +38,12 @@ export interface StoredComputerSettings {
   values: Record<string, string>;
   /** Retain other deployment connections for computers already running there. */
   connections?: Record<string, Record<string, string>>;
+  /** An account's sign-in to the provider, which stands in for `values`. */
+  grant?: ComputerGrant;
   /** Ciphertext identifies a credential version without retaining another plaintext copy. */
   ciphertext?: string;
+  /** The account's secret row holding these settings. */
+  secretId?: string;
 }
 export interface ComputerProviderSelection {
   provider: string;
@@ -55,7 +60,11 @@ export function parseStoredComputerSettings(plaintext: string): StoredComputerSe
       Object.values(value.values).some((v) => typeof v !== "string")
     )
       return null;
-    computerProviderDescriptor(value.provider).verify(value.values);
+    const grant = parseGrant(value.grant);
+    if (grant === null) return null;
+    const descriptor = computerProviderDescriptor(value.provider);
+    if (grant && !descriptor.signIn) return null;
+    if (!grant) descriptor.verify(value.values);
     const connections: Record<string, Record<string, string>> = {};
     if (value.connections) {
       for (const [id, values] of Object.entries(value.connections)) {
@@ -73,11 +82,26 @@ export function parseStoredComputerSettings(plaintext: string): StoredComputerSe
     return {
       provider: value.provider,
       values: value.values,
+      ...(grant ? { grant } : {}),
       ...(Object.keys(connections).length ? { connections } : {}),
     };
   } catch {
     return null;
   }
+}
+/** Undefined when absent, null when malformed. */
+function parseGrant(value: unknown): ComputerGrant | null | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object") return null;
+  const { accessToken, refreshToken, expiresAt } = value as Record<string, unknown>;
+  if (typeof accessToken !== "string") return null;
+  if (refreshToken !== undefined && typeof refreshToken !== "string") return null;
+  if (expiresAt !== undefined && typeof expiresAt !== "number") return null;
+  return {
+    accessToken,
+    ...(refreshToken ? { refreshToken } : {}),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
+  };
 }
 /**
  * `strict` callers route computers, so a store that cannot be read right now fails the call
@@ -147,9 +171,10 @@ export async function loadAccountComputerSettings(
       select: { id: true, ciphertext: true },
     }),
   );
-  const settings = secret ? await decryptSettings(secrets, secret, strict) : null;
+  if (!secret) return null;
+  const settings = await decryptSettings(secrets, secret, strict);
   return settings && computerProviderDescriptor(settings.provider).capabilities.perAccount
-    ? settings
+    ? { ...settings, secretId: secret.id }
     : null;
 }
 export async function loadComputerOwnerSettings(
@@ -165,6 +190,26 @@ export async function loadComputerOwnerSettings(
     ? loadAccountComputerSettings(prisma, secrets, computer.userId, strict)
     : null;
 }
+/** What the computer's row, or the run that started this sandbox, recorded about its connection. */
+export async function computerCreatedOnOwnConnection(
+  prisma: PrismaClient,
+  computer: Pick<ComputerRef, "botId" | "providerRef">,
+): Promise<boolean | undefined> {
+  return runAsSystem("read which connection a computer was created on", async () => {
+    const row = await prisma.computer.findUnique({
+      where: { homeKey: computer.botId },
+      select: { id: true, providerRef: true, ownConnection: true },
+    });
+    if (!row) return undefined;
+    if (row.providerRef === computer.providerRef) return row.ownConnection;
+    const run = await prisma.computerRun.findFirst({
+      where: { computerId: row.id, providerRef: computer.providerRef },
+      orderBy: { startedAt: "desc" },
+      select: { ownConnection: true },
+    });
+    return run?.ownConnection;
+  });
+}
 export async function refreshComputerProvider(sandbox: SandboxProvider) {
   if (sandbox instanceof ConfiguredSandbox) await sandbox.refresh();
 }
@@ -179,6 +224,7 @@ export class ConfiguredSandbox implements SandboxProvider {
     string,
     { at: number; settings: Promise<StoredComputerSettings | null> }
   >();
+  private readonly createdOnOwn = new Map<string, boolean>();
   private readonly providers = new Map<
     string,
     {
@@ -193,6 +239,13 @@ export class ConfiguredSandbox implements SandboxProvider {
     private readonly load: () => Promise<ComputerProviderSelection>,
     private readonly options: {
       loadOwn?: (homeKey: string) => Promise<StoredComputerSettings | null>;
+      /**
+       * Whether this sandbox was created on its owner's own connection, or `undefined` when no
+       * record says yet. Never changes for a sandbox, so it is kept once known.
+       */
+      createdOnOwnConnection?: (
+        computer: Pick<ComputerRef, "botId" | "providerRef">,
+      ) => Promise<boolean | undefined>;
       onSecretChange?: SecretStore["onChange"];
       createProvider?: (settings: StoredComputerSettings) => Promise<SandboxProvider>;
     } = {},
@@ -238,7 +291,11 @@ export class ConfiguredSandbox implements SandboxProvider {
     for (const { id } of computerProviderRegistry) this.providers.delete(`${owner}:${id}`);
   }
   private providerFor(settings: StoredComputerSettings, owner: string) {
-    const ciphertext = settings.ciphertext ?? credentialDigest(JSON.stringify(settings));
+    // A sign-in's tokens rotate in place; the adapter reads them itself, so it outlives each copy.
+    const ciphertext =
+      settings.grant && settings.secretId
+        ? `sign-in:${settings.secretId}`
+        : (settings.ciphertext ?? credentialDigest(JSON.stringify(settings)));
     const digest = credentialDigest(JSON.stringify(settings.values));
     const cached = this.providers.get(`${owner}:${settings.provider}`);
     if (cached?.ciphertext === ciphertext && cached.digest === digest) return cached.provider;
@@ -297,26 +354,49 @@ export class ConfiguredSandbox implements SandboxProvider {
       : null;
     if (own?.provider === computer.kind) {
       const provider = await this.providerFor(own, computer.botId);
-      if (provider.ownsReference?.(computer) ?? true) return provider;
+      // The deployment may run this provider too: its sandboxes stay on its own connection.
+      const owns = provider.ownsReference
+        ? provider.ownsReference(computer)
+        : ((await this.onOwnConnection(computer)) ?? true);
+      if (owns) return provider;
     }
+    // A sandbox an account started on its own connection never moves to the deployment's.
+    const deploymentOwns = async (provider: SandboxProvider) =>
+      provider.ownsReference
+        ? provider.ownsReference(computer)
+        : !(perAccount && (await this.onOwnConnection(computer)));
     await (fresh ? this.reload() : this.current()).catch((error: unknown) => {
       unreadable = error;
     });
     const saved = computerSettingsForProvider(this.selection.settings, computer.kind);
     if (saved) {
       const provider = await this.providerFor(saved, "deployment");
-      if (provider.ownsReference?.(computer) ?? true) return provider;
+      if (await deploymentOwns(provider)) return provider;
     }
     const primaryKind =
       (await this.primary.provisionKind?.(computer.botId)) ?? this.primary.describe().id;
-    if (computer.kind === primaryKind && (this.primary.ownsReference?.(computer) ?? true))
-      return this.primary;
+    if (computer.kind === primaryKind && (await deploymentOwns(this.primary))) return this.primary;
     if (unreadable) throw unreadable;
     // Another instance may have saved the connection since these settings were read.
     if (!fresh) return this.route(computer, true);
     // No connection reaches it any more, so it is gone: Reset and deletion can clear it and the
     // next start provisions where Settings now says.
     throw sandboxNotFoundError("The computer's provider connection is no longer configured");
+  }
+  private async onOwnConnection(
+    computer: Pick<ComputerRef, "kind" | "botId" | "providerRef">,
+  ): Promise<boolean | undefined> {
+    const key = `${computer.botId}:${computer.kind}:${computer.providerRef}`;
+    const known = this.createdOnOwn.get(key);
+    if (known !== undefined) return known;
+    const owned = await this.options.createdOnOwnConnection?.(computer);
+    if (owned !== undefined) this.rememberOwnConnection(key, owned);
+    return owned;
+  }
+  private rememberOwnConnection(key: string, owned: boolean) {
+    this.createdOnOwn.set(key, owned);
+    if (this.createdOnOwn.size > 1000)
+      this.createdOnOwn.delete(this.createdOnOwn.keys().next().value!);
   }
   private async target(homeKey?: string) {
     const own = homeKey ? await this.ownSettings(homeKey) : null;
@@ -333,6 +413,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     ).describe();
   }
 
+  async ownConnection(homeKey: string): Promise<boolean> {
+    return Boolean(await this.ownSettings(homeKey));
+  }
+
   async provisionKind(homeKey?: string): Promise<ComputerRef["kind"]> {
     const target = await this.target(homeKey);
     if (target !== this.primary) return target.describe().id;
@@ -343,12 +427,28 @@ export class ConfiguredSandbox implements SandboxProvider {
     request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const target = await this.target(request.botId);
+    const own = await this.ownSettings(request.botId);
+    const target = own ? await this.providerFor(own, request.botId) : await this.target();
     const kind = target.describe().id;
     // A reference from the other provider means nothing to this one.
     const expectedKind = (await target.provisionKind?.(request.botId)) ?? kind;
-    const providerRef = request.providerKind === expectedKind ? request.providerRef : undefined;
-    return target.provision({ ...request, providerRef }, context);
+    // A provider that recognises its own sandboxes is trusted to; older rows predate the flag.
+    const created =
+      request.providerKind === expectedKind && request.providerRef && !target.ownsReference
+        ? await this.onOwnConnection({
+            kind: expectedKind,
+            botId: request.botId,
+            providerRef: request.providerRef,
+          })
+        : undefined;
+    // A sandbox on the deployment's connection is unreachable from the owner's, and the reverse.
+    const providerRef =
+      request.providerKind === expectedKind && (created ?? Boolean(own)) === Boolean(own)
+        ? request.providerRef
+        : undefined;
+    const ref = await target.provision({ ...request, providerRef }, context);
+    this.rememberOwnConnection(`${request.botId}:${ref.kind}:${ref.providerRef}`, Boolean(own));
+    return own ? { ...ref, ownConnection: true } : ref;
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext) {
