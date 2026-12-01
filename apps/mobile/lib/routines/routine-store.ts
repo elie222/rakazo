@@ -9,14 +9,9 @@ import { captureApiRequestContext, rpc } from "../api/api";
 import { useSpaceChanges } from "../api/roster-signals";
 import { queryClient, rpcQuery } from "../query/query";
 import { createQueuedSave } from "../query/queued-save";
+import { WebhookKeyForbiddenError } from "./routine-draft";
 
-/** Raised when webhook key provisioning itself was refused, distinct from routine save denial. */
-export class WebhookKeyForbiddenError extends Error {
-  readonly code = "FORBIDDEN";
-  constructor(cause?: unknown) {
-    super("Only the bot's creator can set its webhook key.", { cause });
-  }
-}
+export { WebhookKeyForbiddenError };
 
 /** A failed list read is tried once more after this long before it counts as failed. */
 export const ROUTINES_RETRY_MS = 1_000;
