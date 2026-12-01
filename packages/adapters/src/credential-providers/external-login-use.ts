@@ -11,6 +11,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { recordSecurityEvent, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { detectPurchase } from "../payments/purchase-gate.js";
 import { routineTaskInstructions } from "../routines/routine-watch.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
@@ -199,11 +200,11 @@ type AttestationDeps = {
  * not recorded anywhere that lasts, so they are not checked (see docs/external-credentials.md).
  */
 /**
- * Computers a strict login bot may use: only those this server runs itself, where deleting the
- * home is proven to leave nothing behind. Other providers follow once that is shown for them.
+ * Computers a strict login bot may use: only kinds whose provider declares that deleting the home
+ * leaves nothing behind. Other providers follow once they show it and declare it.
  */
 export function strictLoginBotComputer(kind: string): boolean {
-  return kind === "docker";
+  return sandboxKindCapabilities(kind).homeDeletionLeavesNothing === true;
 }
 
 export async function strictLoginBotAttested(

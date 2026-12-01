@@ -60,6 +60,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false],
 };
 const OFFERS_HOST_COMPUTER: string[] = ["docker", "local-vm"];
+const HOME_DELETION_LEAVES_NOTHING: string[] = ["docker"];
 const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
@@ -101,6 +102,7 @@ describe("sandbox kind capabilities", () => {
     expect(sandboxKindCapabilities(kind)).toEqual({
       ...capabilities(EXPECTED[kind]),
       ...(OFFERS_HOST_COMPUTER.includes(kind) ? { offersHostComputer: true } : {}),
+      ...(HOME_DELETION_LEAVES_NOTHING.includes(kind) ? { homeDeletionLeavesNothing: true } : {}),
     });
   });
 
@@ -123,6 +125,9 @@ describe("sandbox kind capabilities", () => {
     expect(sandboxKindsWhere((entry) => entry.runsOnUserMachine)).toEqual(["desktop"]);
     expect(sandboxKindsWhere((entry) => entry.offersHostComputer === true).sort()).toEqual(
       OFFERS_HOST_COMPUTER,
+    );
+    expect(sandboxKindsWhere((entry) => entry.homeDeletionLeavesNothing === true)).toEqual(
+      HOME_DELETION_LEAVES_NOTHING,
     );
   });
 });
