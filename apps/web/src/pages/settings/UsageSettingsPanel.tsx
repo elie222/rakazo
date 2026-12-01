@@ -33,7 +33,9 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   // Usage is the account's; a Space is picked only to break it down.
   const spaces = useOwnSpaces();
   const [selectedSpace, setSelectedSpace] = useState<string | null>(null);
-  const spaceId = spaces.length > 1 ? selectedSpace : null;
+  // A Space left while this is open goes back to all of them.
+  const spaceId =
+    spaces.length > 1 && spaces.some((space) => space.id === selectedSpace) ? selectedSpace : null;
   const [selectedBot, setSelectedBot] = useState<UsageBreakdownBot | null>(null);
   const [selectedModel, setSelectedModel] = useState<{ key: string; label: string } | null>(null);
   const botId = selectedBot?.id ?? "all";

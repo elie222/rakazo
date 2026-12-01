@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
+  ExternalConversation,
   MessagingAgentConnection,
   MessagingChannelMembership,
   MessagingInstallationsStatus,
@@ -36,7 +37,7 @@ import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
-import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ExternalConversationSettings } from "./ExternalConversationSettings";
 
@@ -165,19 +166,16 @@ export function MessagingSettingsPanel() {
   const statusOptions = queries.messaging.status.queryOptions();
   const channelsOptions = queries.messaging.channels.list.queryOptions();
   const connectionsOptions = queries.messaging.connections.list.queryOptions();
-  const botsOptions = queries.bots.list.queryOptions();
   const spacesOptions = queries.spaces.list.queryOptions();
   const installationsOptions = queries.messaging.installations.list.queryOptions();
   const statusQuery = useQuery(statusOptions);
   const channelsQuery = useQuery(channelsOptions);
   const connectionsQuery = useQuery(connectionsOptions);
-  const botsQuery = useQuery(botsOptions);
   const spacesQuery = useQuery(spacesOptions);
   const installationsQuery = useQuery(installationsOptions);
   const status = statusQuery.data ?? null;
   const channels = channelsQuery.data ?? [];
   const connections = connectionsQuery.data ?? [];
-  const bots = botsQuery.data ?? [];
   // A chat app links to any of the member's bots, in any of their Spaces.
   const spaces = spacesQuery.data?.spaces ?? [];
   const accountBots = spaces.flatMap((space) =>
@@ -187,14 +185,13 @@ export function MessagingSettingsPanel() {
       ...(spaces.length > 1 ? { spaceName: space.name } : {}),
     })),
   );
-  const externalConversations = spacesQuery.data?.current.externalConversations ?? [];
+  const externalConversations = spaces.flatMap((space) => space.externalConversations);
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
   // A failed refresh is shown even over cached settings.
   const loadFailed = [
     statusQuery,
     channelsQuery,
     connectionsQuery,
-    botsQuery,
     spacesQuery,
     installationsQuery,
   ].some((query) => query.isError);
@@ -206,7 +203,6 @@ export function MessagingSettingsPanel() {
       fetchFresh(queryClient, statusOptions),
       fetchFresh(queryClient, channelsOptions),
       fetchFresh(queryClient, connectionsOptions),
-      fetchFresh(queryClient, botsOptions),
       fetchFresh(queryClient, spacesOptions),
       fetchFresh(queryClient, installationsOptions),
     ]);
@@ -698,7 +694,6 @@ export function MessagingSettingsPanel() {
               </Row>
             ))}
             {externalConversations.map((conversation) => {
-              const bot = bots.find((candidate) => candidate.id === conversation.botId);
               const open = settingsConversationId === conversation.id;
               return (
                 <li key={conversation.id} className="text-body text-foreground/75">
@@ -715,20 +710,11 @@ export function MessagingSettingsPanel() {
                       {open ? <Trans>Close</Trans> : <Trans>Settings</Trans>}
                     </Button>
                   </div>
-                  {open && bot ? (
-                    <div className="mt-4 rounded-lg border border-border px-3 py-3">
-                      <ExternalConversationSettings
-                        conversation={conversation}
-                        bot={bot}
-                        onSave={async (policy, client) => {
-                          await client.externalConversations.updatePolicy({
-                            externalConversationId: conversation.id,
-                            ...policy,
-                          });
-                          await refresh();
-                        }}
-                      />
-                    </div>
+                  {open ? (
+                    // A conversation's policy is changed in the Space it belongs to.
+                    <SpaceRpcProvider spaceId={conversation.spaceId}>
+                      <ConversationSettings conversation={conversation} onSaved={refresh} />
+                    </SpaceRpcProvider>
                   ) : null}
                 </li>
               );
@@ -736,6 +722,33 @@ export function MessagingSettingsPanel() {
           </ul>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+function ConversationSettings({
+  conversation,
+  onSaved,
+}: {
+  conversation: ExternalConversation;
+  onSaved: () => Promise<void>;
+}) {
+  const bots = useQuery(useSpaceQueries().bots.list.queryOptions()).data;
+  const bot = bots?.find((candidate) => candidate.id === conversation.botId);
+  if (!bot) return null;
+  return (
+    <div className="mt-4 rounded-lg border border-border px-3 py-3">
+      <ExternalConversationSettings
+        conversation={conversation}
+        bot={bot}
+        onSave={async (policy, client) => {
+          await client.externalConversations.updatePolicy({
+            externalConversationId: conversation.id,
+            ...policy,
+          });
+          await onSaved();
+        }}
+      />
     </div>
   );
 }

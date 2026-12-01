@@ -728,7 +728,7 @@ export const VaultPutInput = settingsScopeInput.extend({
    * bot use it and forgets the choice. Both left out, the bots stay as they are.
    */
   allBots: z.boolean().optional(),
-  botIds: z.array(Id).max(100).optional(),
+  botIds: z.array(Id).max(1000).optional(),
   /** For an account item: the bots are chosen across every Space that uses the account vault. */
   everySpace: z.boolean().optional(),
   /** A login's other sites; left as they are when omitted. */

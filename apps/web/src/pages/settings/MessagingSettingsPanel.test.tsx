@@ -33,7 +33,9 @@ const api = vi.hoisted(() => ({
     list: vi.fn(
       async (): Promise<unknown> => ({
         current: { externalConversations: [] },
-        spaces: [{ id: "space-1", name: "Home", bots: await api.bots.list() }],
+        spaces: [
+          { id: "space-1", name: "Home", bots: await api.bots.list(), externalConversations: [] },
+        ],
       }),
     ),
   },
@@ -372,8 +374,18 @@ it("offers the bots of every Space, each named with its Space", async () => {
   api.spaces.list.mockResolvedValueOnce({
     current: { externalConversations: [] },
     spaces: [
-      { id: "space-1", name: "Home", bots: [{ id: "bot-1", name: "Chief" }] },
-      { id: "space-2", name: "Acme team", bots: [{ id: "bot-9", name: "Research" }] },
+      {
+        id: "space-1",
+        name: "Home",
+        bots: [{ id: "bot-1", name: "Chief" }],
+        externalConversations: [],
+      },
+      {
+        id: "space-2",
+        name: "Acme team",
+        bots: [{ id: "bot-9", name: "Research" }],
+        externalConversations: [],
+      },
     ],
   });
   await renderOverlay();
