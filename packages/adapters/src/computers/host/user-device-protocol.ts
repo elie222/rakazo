@@ -46,6 +46,8 @@ export interface UserDeviceGateway {
     deviceId: string,
     action: DesktopAction,
   ): Promise<string | null>;
+  /** Whether another paired computer uses the verified write protocol, even while offline. */
+  hasOtherVerifiedWriter?(userId: string, deviceId: string): Promise<boolean>;
   /** Paired, allowed computers, including connection status and the omitted-id binding. */
   list(userId: string): Promise<UserComputerSummary[]>;
   /** When the oldest device still paired was paired, connected or not; null when none is. */

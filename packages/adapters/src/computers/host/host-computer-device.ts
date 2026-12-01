@@ -68,6 +68,9 @@ export function withHostComputerScreen(
         return devices.desktopGrantRevision(userId, deviceId, action);
       return Promise.resolve(null);
     },
+    hasOtherVerifiedWriter(userId, deviceId) {
+      return devices?.hasOtherVerifiedWriter?.(userId, deviceId) ?? Promise.resolve(false);
+    },
     async connected(userId, deviceId) {
       if (deviceId === HOST_COMPUTER_DEVICE_ID) return hostDevice();
       const paired = await devices?.connected(userId, deviceId);

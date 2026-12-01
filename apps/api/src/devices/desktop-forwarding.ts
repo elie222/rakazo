@@ -27,7 +27,8 @@ export function mountUserDeviceForwardingRoutes(
     const { request, ...route } = input.data;
     if (
       (request.method === "screenObserve" ||
-        (request.method === "screenAct" && request.invocationId)) &&
+        ((request.method === "screenAct" || request.method === "execute") &&
+          request.invocationId)) &&
       c.req.header(DESKTOP_ERROR_ORIGIN_HEADER) === "1"
     )
       return deps.hub.stream(route, request, c.req.raw.signal, true);

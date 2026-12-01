@@ -1,4 +1,7 @@
-import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+import {
+  boundedSandboxCommandTimeoutMs,
+  MAX_SANDBOX_COMMAND_TIMEOUT_MS,
+} from "@rakazo/core/node/sandbox-command";
 import { z } from "zod";
 import { hostScreenMethods } from "../screens/host-screen.js";
 
@@ -48,6 +51,23 @@ const hostActRequest = z.object({
   invocationId: z.uuid().optional(),
 });
 export const hostActDelivery = hostActRequest.required({ runId: true, invocationId: true });
+export const hostApprovedShell = z.object({
+  command: z.string().max(1024 * 1024),
+  cwd: z.string().max(4096).optional(),
+  timeoutMs: z.number().int().positive().max(MAX_SANDBOX_COMMAND_TIMEOUT_MS),
+});
+const hostExecuteRequest = z.object({
+  ...base,
+  method: z.literal("execute"),
+  command,
+  invocationId: z.uuid().optional(),
+  approvedShell: hostApprovedShell.optional(),
+});
+export const hostExecuteDelivery = hostExecuteRequest.required({
+  runId: true,
+  invocationId: true,
+  approvedShell: true,
+});
 export const hostComputerRequest = z.discriminatedUnion("method", [
   z.object({
     ...base,
@@ -62,7 +82,11 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
       "environment",
     ]),
   }),
-  z.object({ ...base, method: z.literal("execute"), command }),
+  hostExecuteRequest.refine((r) =>
+    r.invocationId
+      ? r.runId !== undefined && r.approvedShell !== undefined
+      : r.approvedShell === undefined,
+  ),
   z.object({ ...base, method: z.literal("workspaceDirectories"), directories }),
   z.object({
     ...base,
@@ -81,6 +105,14 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   hostActRequest,
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
+
+/** Receipt-bearing requests must never reach a peer that would discard their invocation ID. */
+export function desktopInvocationCapability(request: HostComputerRequest) {
+  if (!("invocationId" in request) || !request.invocationId) return undefined;
+  return { screenObserve: "screen-observe", screenAct: "screen-act", execute: "execute" }[
+    request.method
+  ];
+}
 export interface HostComputerEnvironment {
   platform: string;
   home: string;
@@ -106,8 +138,10 @@ export function hostComputerFileTooLargeLimit(message: string): number | undefin
 }
 
 /** Leave time for the command timeout event and final response to cross the bridge. */
+export function hostCommandDeadlineMs(timeoutMs: number | undefined) {
+  return boundedSandboxCommandTimeoutMs(timeoutMs) + 30_000;
+}
 export function hostComputerDeadlineMs(request: HostComputerRequest) {
-  if (request.method === "execute")
-    return boundedSandboxCommandTimeoutMs(request.command.timeoutMs) + 30_000;
+  if (request.method === "execute") return hostCommandDeadlineMs(request.command.timeoutMs);
   return request.method.startsWith("screen") ? 2 * 60_000 : 10 * 60_000;
 }

@@ -65,10 +65,20 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
 
 /** Include optional action arguments and the exact computer in one-time Desktop approval cards. */
 export function desktopWriteApprovalDetail(args: Record<string, unknown>, secrets: string[]) {
-  const lines = [`Computer ${JSON.stringify(args.computerId)}`];
-  if (Array.isArray(args.actions))
-    lines.push(...args.actions.map((action) => JSON.stringify(action)));
-  return redactSecrets(lines.join("\n"), secrets);
+  const display = (value: unknown) =>
+    JSON.stringify(value, (_key, field: unknown) =>
+      typeof field === "string" ? redactSecrets(field, secrets) : field,
+    );
+  const lines = [`Computer ${display(args.computerId)}`];
+  if (Array.isArray(args.actions)) lines.push(...args.actions.map(display));
+  if (typeof args.command === "string") {
+    lines.push(`Directory ${display(args.cwd ?? "~")}`, `Command ${display(args.command)}`);
+  }
+  // Keep invisible format characters from changing how the approved command reads.
+  return redactSecrets(lines.join("\n"), secrets).replace(
+    /[\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (character) => `\\u{${character.codePointAt(0)!.toString(16)}}`,
+  );
 }
 
 export type ApprovalCardOptions = {
@@ -243,14 +253,19 @@ export function buildApprovalAskBlock(
       kind: "ask",
       approvalEffectId: effectId,
       text: "Run on your computer?",
-      detail: truncate(
-        redactSecrets(`${cwd}${String(args.command ?? "")}`, secrets),
-        MAX_APPROVAL_DETAIL_LENGTH,
-      ),
+      detail:
+        options?.desktopWriteDetail ??
+        truncate(
+          redactSecrets(`${cwd}${String(args.command ?? "")}`, secrets),
+          MAX_APPROVAL_DETAIL_LENGTH,
+        ),
       detailFormat: "code",
       status: "pending",
       actions: [
-        { id: "allow", label: "Allow in this space" },
+        {
+          id: "allow",
+          label: options?.desktopWriteDetail !== undefined ? "Allow once" : "Allow in this space",
+        },
         { id: "deny", label: "Deny" },
       ],
     };

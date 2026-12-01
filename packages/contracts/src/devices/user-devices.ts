@@ -14,7 +14,11 @@ export const DESKTOP_INVOCATIONS_HEADER = "x-rakazo-desktop-invocations";
 export const DESKTOP_ACT_GRANT_PATH = `${USER_DEVICE_PATH}/self/grants/screen-act`;
 export const DESKTOP_ACT_DELIVERY_PATH = `${USER_DEVICE_PATH}/self/invocations/screen-act`;
 
+export const DESKTOP_SHELL_GRANT_PATH = `${USER_DEVICE_PATH}/self/grants/shell`;
+export const DESKTOP_SHELL_DELIVERY_PATH = `${USER_DEVICE_PATH}/self/invocations/shell`;
+
 export const desktopActionPaths = {
+  execute: { grant: DESKTOP_SHELL_GRANT_PATH, delivery: DESKTOP_SHELL_DELIVERY_PATH },
   screenObserve: { grant: DESKTOP_OBSERVE_GRANT_PATH, delivery: DESKTOP_OBSERVE_DELIVERY_PATH },
   screenAct: { grant: DESKTOP_ACT_GRANT_PATH, delivery: DESKTOP_ACT_DELIVERY_PATH },
 } as const;

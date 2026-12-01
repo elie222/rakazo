@@ -4,9 +4,12 @@ import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
 import {
+  desktopInvocationCapability,
   HOST_COMPUTER_MAX_BYTES,
   hostActDelivery,
   hostComputerRequest,
+  hostExecuteDelivery,
+  hostObserveDelivery,
 } from "../../computers/host/host-computer-protocol.js";
 import type { UserDeviceRevokeReason } from "../../computers/host/user-device-protocol.js";
 import { userDeviceRevokeReason } from "../../computers/host/user-device-protocol.js";
@@ -18,7 +21,7 @@ export const USER_DEVICE_DISCONNECT_PATH = "/internal/user-devices/disconnect";
 export const DESKTOP_ERROR_ORIGIN_HEADER = "x-rakazo-desktop-error-origin";
 export class DesktopHostResponseError extends Error {}
 /** The selected socket holder refused before writing a request to the device. */
-export class DesktopVersionRefusal extends Error {}
+export class DesktopDispatchRefusal extends Error {}
 export const USER_DEVICE_OFFLINE_MESSAGE =
   "Your computer is not connected. Open the Rakazo desktop app.";
 export const DISCONNECTED_MESSAGE = "Your computer disconnected. Check the result before retrying.";
@@ -80,7 +83,10 @@ const forwardTarget = {
 export const userDeviceForwardBody = z.union([
   z.object({ ...forwardTarget, request: hostComputerRequest }),
   z
-    .strictObject({ ...forwardTarget, invocation: hostActDelivery })
+    .strictObject({
+      ...forwardTarget,
+      invocation: z.union([hostObserveDelivery, hostActDelivery, hostExecuteDelivery]),
+    })
     .transform(({ invocation, ...route }) => ({ ...route, request: invocation })),
 ]);
 
@@ -98,18 +104,16 @@ export class DesktopDeviceForwarder {
     signal: AbortSignal,
   ): AsyncIterable<unknown> {
     let response: Response;
+    const capability = desktopInvocationCapability(request);
     try {
       response = await this.post(
         address,
         USER_DEVICE_FORWARD_PATH,
-        // Older socket holders require "request". They must reject a guarded write before a
+        // Older socket holders require "request". They must reject a guarded request before a
         // legacy parser has a chance to strip its invocationId.
-        request.method === "screenAct" && request.invocationId
-          ? { ...route, invocation: request }
-          : { ...route, request },
+        capability ? { ...route, invocation: request } : { ...route, request },
         signal,
-        request.method === "screenObserve" ||
-          (request.method === "screenAct" && !!request.invocationId),
+        request.method === "screenObserve" || Boolean(capability),
       );
     } catch (error) {
       signal.throwIfAborted();
@@ -117,6 +121,12 @@ export class DesktopDeviceForwarder {
     }
     if (!response.ok || !response.body) {
       await response.body?.cancel();
+      if (capability && (response.status === 400 || response.status === 409))
+        throw new DesktopDispatchRefusal(
+          response.status === 400
+            ? "This socket holder cannot verify the approved operation."
+            : DISCONNECTED_MESSAGE,
+        );
       throw new UserDeviceOfflineError();
     }
     yield* ndjson(response.body, signal);
@@ -184,7 +194,7 @@ export function forwardedDesktopStream(
       } catch (error) {
         const message = error instanceof Error ? error.message : DISCONNECTED_MESSAGE;
         const failure =
-          identifyHostErrors && error instanceof DesktopVersionRefusal
+          identifyHostErrors && error instanceof DesktopDispatchRefusal
             ? { error: message, reportedBy: "socket-holder" }
             : { error: message };
         stream.enqueue(encoder.encode(`${JSON.stringify(failure)}\n`));

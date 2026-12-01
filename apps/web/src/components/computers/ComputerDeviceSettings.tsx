@@ -204,6 +204,17 @@ export function ComputerDeviceSettings() {
           change={(action) => change.run({ action, failure: t`Could not change` })}
         />
       ) : null}
+      {deviceId && bridge?.shellGrant ? (
+        <DeviceGrantControl
+          setup={t`Set up shell commands from chat`}
+          label={t`Allow shell commands approved in chat`}
+          queryKey={[...thisComputerKey, "shell", deviceId]}
+          deviceId={deviceId}
+          grant={bridge.shellGrant}
+          pending={pending}
+          change={(action) => change.run({ action, failure: t`Could not change` })}
+        />
+      ) : null}
       {devicesFailed ? (
         <SettingsRow
           label={

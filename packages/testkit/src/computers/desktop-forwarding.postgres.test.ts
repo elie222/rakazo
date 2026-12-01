@@ -9,10 +9,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { serve } from "@hono/node-server";
+import type { AdapterContext, AgentRunRequest } from "@rakazo/adapter-kit";
 import {
   EmailEmulator,
   FakeSandboxProvider,
   migrateJobQueue,
+  ScriptedAgentRuntime,
   UserDevices,
   userDeviceForwardSecret,
 } from "@rakazo/adapters";
@@ -21,14 +23,12 @@ import type { AppHandles } from "@rakazo/api/app";
 import { createApp } from "@rakazo/api/app";
 import type { UserDevicePairResponse } from "@rakazo/contracts/user-devices";
 import {
-  DESKTOP_ACT_DELIVERY_PATH,
-  DESKTOP_ACT_GRANT_PATH,
   DESKTOP_INVOCATIONS_HEADER,
-  DESKTOP_OBSERVE_DELIVERY_PATH,
-  DESKTOP_OBSERVE_GRANT_PATH,
+  desktopActionPaths,
   USER_DEVICE_PAIR_PATH,
 } from "@rakazo/contracts/user-devices";
 import { withAbort } from "@rakazo/core";
+import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { deferred } from "@rakazo/core/test-async";
 import { runAsSystem } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +36,28 @@ import { sessionCookieHeader } from "../index.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const encryptionKey = "test-desktop-forwarding-encryption-key";
+
+const shellFixturePrompt = "Run the output fixture on my paired computer";
+const shellFixtureArgs = {
+  command:
+    process.platform === "win32"
+      ? '[Console]::Out.Write("fixture-out"); [Console]::Error.Write("fixture-err"); exit 7'
+      : "printf fixture-out; printf fixture-err >&2; exit 7",
+};
+class DesktopFixtureRuntime extends ScriptedAgentRuntime {
+  override run(request: AgentRunRequest, context?: Partial<AdapterContext>) {
+    if (!request.prompt.includes(shellFixturePrompt)) return super.run(request, context);
+    return super.run(
+      {
+        ...request,
+        script: [
+          { toolCalls: [{ name: "user_computer_shell", args: shellFixtureArgs }], complete: true },
+        ],
+      },
+      context,
+    );
+  }
+}
 
 type ForwardingApi = { handles: AppHandles; server: Server; url: string; dataDir: string };
 
@@ -60,6 +82,7 @@ async function startForwardingApi(): Promise<ForwardingApi> {
       userDevicesEnabled: true,
       sandboxProvider: "fake",
       agentRuntime: "scripted",
+      runtime: new DesktopFixtureRuntime(),
       sandbox: new FakeSandboxProvider(),
       wakeupDriver: "memory",
       signupsEnabled: "true",
@@ -162,6 +185,12 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     ["act", "legacy client"],
     ["act", "enrolled routine"],
     ["act", "unenrolled routine"],
+    ["shell", "active"],
+    ["shell", "revoked"],
+    ["shell", "declined"],
+    ["shell", "legacy client"],
+    ["shell", "enrolled routine"],
+    ["shell", "unenrolled routine"],
   ] as const)(
     "routes %s from chat with %s authorization",
     async (action, grantStatus) => {
@@ -174,13 +203,13 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       };
-      const isAct = action === "act";
-      const kind = isAct ? "user_computer_act" : "user_computer_observe";
-      const grantUrl = new URL(isAct ? DESKTOP_ACT_GRANT_PATH : DESKTOP_OBSERVE_GRANT_PATH, url);
-      const deliveryUrl = new URL(
-        isAct ? DESKTOP_ACT_DELIVERY_PATH : DESKTOP_OBSERVE_DELIVERY_PATH,
-        url,
-      );
+      const method = ({ act: "screenAct", observe: "screenObserve", shell: "execute" } as const)[
+        action
+      ];
+      const kind = `user_computer_${action}`;
+      const paths = desktopActionPaths[method];
+      const grantUrl = new URL(paths.grant, url);
+      const deliveryUrl = new URL(paths.delivery, url);
       const state = await fetch(grantUrl, { headers });
       expect(state.status).toBe(200);
       if (grantStatus !== "unenrolled routine") {
@@ -200,6 +229,15 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         { kind: "menu", path: ["File", "New"] },
         { kind: "type", text: "Fixture" },
       ];
+      const expectedRequest =
+        action === "shell"
+          ? { ...shellFixtureArgs, timeoutMs: sandboxCommandTimeoutMs() }
+          : { app: "Notes", ...(action === "act" && { actions }) };
+      const expectedResult =
+        action === "shell"
+          ? { stdout: "fixture-out", stderr: "fixture-err", code: 7 }
+          : { app: "Notes", title: "Fixture window" };
+      const expectedCall = action === "shell" ? "execute" : `${action} Notes`;
       const deliveries: number[] = [];
       const oldClientReceived = vi.fn();
       const unmarked = vi.fn();
@@ -217,24 +255,41 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         token,
         root: dataDir,
         onRevoked: vi.fn(),
-        ...(isAct && grantStatus !== "legacy client"
-          ? { serverHeaders: () => ({ [DESKTOP_INVOCATIONS_HEADER]: "screen-act" }) }
+        ...(grantStatus !== "legacy client"
+          ? {
+              serverHeaders: () => ({
+                [DESKTOP_INVOCATIONS_HEADER]: "screen-observe,screen-act,execute",
+              }),
+            }
           : {}),
         async authorize(request) {
+          if (
+            action === "shell" &&
+            (request.method === "provision" || request.method === "environment")
+          )
+            return true;
           if (grantStatus === "legacy client") {
             // A released client would run ordinary act frames, even if it discarded an unknown receipt.
             oldClientReceived();
             return true;
           }
-          if (request.method !== (isAct ? "screenAct" : "screenObserve")) return false;
+          if (request.method !== method) return false;
+          if (request.method === "execute") calls.push("execute");
           if (!request.invocationId) {
             unmarked();
             const state = await fetch(grantUrl, { headers });
             return state.ok && (await state.json()).configured === false;
           }
-          if (request.method !== "screenAct") return consume(request);
-          // A different action cannot spend the receipt; an exact replay cannot spend it twice.
-          await consume({ ...request, actions: [{ kind: "wait", ms: 1 }] });
+          if (request.method === "screenObserve") return consume(request);
+          // The saved approval must match; an exact replay cannot spend it twice.
+          if (request.method === "execute") {
+            await consume({
+              ...request,
+              approvedShell: { ...request.approvedShell, command: "echo other-fixture" },
+            });
+          } else {
+            await consume({ ...request, actions: [{ kind: "wait", ms: 1 }] });
+          }
           const allowed = await consume(request);
           await consume(request);
           return allowed;
@@ -275,9 +330,11 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         instructions: "",
         notifyOnFinish: false,
       });
-      const prompt = isAct
-        ? 'type "Fixture" in a new Notes document on my computer'
-        : "Look at Notes on my computer";
+      const prompt = {
+        shell: shellFixturePrompt,
+        act: 'type "Fixture" in a new Notes document on my computer',
+        observe: "Look at Notes on my computer",
+      }[action];
       if (grantStatus === "enrolled routine" || grantStatus === "unenrolled routine") {
         // Both installations have the same owner's routine approval and review mode. Only the device grant differs.
         await rpc("autoReview/set", { mode: "never" });
@@ -323,7 +380,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         expect(finished.effects).toEqual(
           grantStatus === "enrolled routine"
             ? []
-            : [{ status: "completed", result: { app: "Notes", title: "Fixture window" } }],
+            : [{ status: "completed", result: expectedResult }],
         );
         expect(
           await runAsSystem("count routine device receipts", () =>
@@ -331,7 +388,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
           ),
         ).toBe(0);
         expect(deliveries).toEqual([]);
-        expect(calls).toEqual(grantStatus === "enrolled routine" ? [] : ["act Notes"]);
+        expect(calls).toEqual(grantStatus === "enrolled routine" ? [] : [expectedCall]);
         expect(unmarked).toHaveBeenCalledTimes(grantStatus === "enrolled routine" ? 0 : 1);
         return;
       }
@@ -349,9 +406,8 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
       await vi.waitFor(
         async () =>
           expect((await effect())?.request).toEqual({
-            app: "Notes",
+            ...expectedRequest,
             computerId: deviceId,
-            ...(isAct ? { actions } : {}),
           }),
         { timeout: 20_000 },
       );
@@ -438,7 +494,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         async () =>
           expect(await effect()).toMatchObject({
             status: "completed",
-            result: { app: "Notes", title: "Fixture window" },
+            result: expectedResult,
             deviceInvocation: {
               deviceId,
               action: kind,
@@ -448,9 +504,9 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
           }),
         { timeout: 20_000 },
       );
-      expect((await effect())?.result).toEqual({ app: "Notes", title: "Fixture window" });
-      expect(calls).toEqual([`${action} Notes`]);
-      expect(deliveries).toEqual(isAct ? [403, 204, 403] : [204]);
+      expect((await effect())?.result).toEqual(expectedResult);
+      expect(calls).toEqual([expectedCall]);
+      expect(deliveries).toEqual(action === "observe" ? [204] : [403, 204, 403]);
     },
     60_000,
   );

@@ -5,11 +5,14 @@ import type { Prisma, PrismaClient, RunLease } from "@rakazo/db";
 import { runAsSystem, storedMessageBlocks } from "@rakazo/db";
 import { z } from "zod";
 import { claimApprovedEffect, completeExternalEffect } from "../../approvals/approval-effect.js";
+import { hostApprovedShell } from "../../computers/host/host-computer-protocol.js";
 import {
   USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
+  USER_COMPUTER_SHELL_TOOL,
   userComputerAppName,
 } from "../../computers/host/user-computer-tools.js";
+import { SHELL_STILL_RUNNING_NOTICE } from "../../computers/sandbox/shell-command-stream.js";
 import { hostScreenMethods, hostScreenObservation } from "../../computers/screens/host-screen.js";
 import type { DesktopAction } from "./desktop-observe-grant.js";
 import { getDesktopGrant } from "./desktop-observe-grant.js";
@@ -24,7 +27,14 @@ export const desktopActRequest = z.strictObject({
   ...hostScreenMethods.screenAct,
 });
 export type DesktopActRequest = z.infer<typeof desktopActRequest>;
-export type DesktopInvocationRequest = DesktopObserveRequest | DesktopActRequest;
+export const desktopShellRequest = hostApprovedShell
+  .extend({ computerId: desktopObserveRequest.shape.computerId })
+  .strict();
+export type DesktopShellRequest = z.infer<typeof desktopShellRequest>;
+export type DesktopInvocationRequest =
+  | DesktopObserveRequest
+  | DesktopActRequest
+  | DesktopShellRequest;
 export type DesktopInvocationScope = {
   userId: string;
   spaceId: string;
@@ -36,6 +46,7 @@ export type DesktopInvocationScope = {
 export type DesktopObserveScope = DesktopInvocationScope & { request: DesktopObserveRequest };
 
 function actionFor(request: DesktopInvocationRequest) {
+  if ("command" in request) return USER_COMPUTER_SHELL_TOOL;
   return "actions" in request ? USER_COMPUTER_ACT_TOOL : USER_COMPUTER_OBSERVE_TOOL;
 }
 
@@ -51,6 +62,18 @@ const storedObservation = z.union([
     .strict(),
   z.strictObject({ error: z.string() }),
 ]);
+const storedShellOutput = { stdout: z.string(), stderr: z.string() };
+const storedShellResult = z.union([
+  z.strictObject({ ...storedShellOutput, code: z.number().int() }),
+  z.strictObject({
+    ...storedShellOutput,
+    code: z.null(),
+    running: z.literal(true),
+    notice: z.literal(SHELL_STILL_RUNNING_NOTICE),
+  }),
+  z.strictObject({ error: z.string() }),
+]);
+
 const notStarted = (action: DesktopAction) => ({
   outcome: "not_started",
   error:
@@ -79,15 +102,19 @@ export function stageDesktopInvocation(
 ): Promise<string | null> {
   const { userId, spaceId, runId, effectId, request, lease } = scope;
   const action = actionFor(request);
-  const parsed = ("actions" in request ? desktopActRequest : desktopObserveRequest).safeParse(
-    request,
-  );
+  const parsed = (
+    "command" in request
+      ? desktopShellRequest
+      : "actions" in request
+        ? desktopActRequest
+        : desktopObserveRequest
+  ).safeParse(request);
   if (
-    (action === USER_COMPUTER_ACT_TOOL && from !== "approved") ||
+    (action !== USER_COMPUTER_OBSERVE_TOOL && from !== "approved") ||
     !parsed.success ||
     !request.computerId.trim() ||
     !Number.isFinite(deadline.getTime()) ||
-    userComputerAppName(request.app) !== request.app ||
+    ("app" in request && userComputerAppName(request.app) !== request.app) ||
     !isDeepStrictEqual(parsed.data, request)
   ) {
     return Promise.resolve(null);
@@ -108,7 +135,7 @@ export function stageDesktopInvocation(
         FOR UPDATE OF e FOR SHARE OF r
       `;
       if (!effect?.revision) return null;
-      if (action === USER_COMPUTER_ACT_TOOL) {
+      if (action !== USER_COMPUTER_OBSERVE_TOOL) {
         if (!effect.approvalMessageId) return null;
         // IDs and answers in the card are encrypted, so verify its contents through the
         // normal message reader before admitting the write for this exact effect.
@@ -155,8 +182,8 @@ export function stageDesktopInvocation(
           (id, "effectId", "deviceId", "userId", "spaceId", "runId", action, "actionVersion",
            "desktopApp", "desktopQuery", "desktopRequestDigest", "desktopGrantEpoch", "desktopLeaseOwner", "desktopLeaseFence", deadline)
         VALUES (${id}, ${effectId}, ${request.computerId}, ${userId}, ${spaceId}, ${runId},
-          ${action}, 1, ${request.app}, ${"query" in request ? (request.query ?? null) : null},
-          CASE WHEN ${action} = 'user_computer_act' THEN desktop_request_digest(${JSON.stringify(request)}::jsonb) END,
+          ${action}, 1, ${"app" in request ? request.app : null}, ${"query" in request ? (request.query ?? null) : null},
+          CASE WHEN ${action} <> 'user_computer_observe' THEN desktop_request_digest(${JSON.stringify(request)}::jsonb) END,
           ${epoch}::uuid, ${lease.owner}, ${lease.fence}, ${deadline})
       `;
       if (!(await claimApprovedEffect(tx, effectId)))
@@ -250,15 +277,17 @@ export function completeDesktopInvocation(
 ) {
   // The receipt tracks delivery. Its original effect remains the single owner of the outcome.
   const schema =
-    "actions" in scope.request
-      ? z.union([
-          storedObservation,
-          z.strictObject({
-            completed: z.number().int().min(0).max(scope.request.actions.length),
-            error: z.string().optional(),
-          }),
-        ])
-      : storedObservation;
+    "command" in scope.request
+      ? storedShellResult
+      : "actions" in scope.request
+        ? z.union([
+            storedObservation,
+            z.strictObject({
+              completed: z.number().int().min(0).max(scope.request.actions.length),
+              error: z.string().optional(),
+            }),
+          ])
+        : storedObservation;
   const summary = schema.safeParse(storedResult);
   if (!summary.success) return Promise.resolve(false);
   return withInvocation(prisma, scope, invocationId, "claimed", async (tx, received) => {
@@ -267,7 +296,7 @@ export function completeDesktopInvocation(
     // counted action result can settle that failure after native delivery.
     if (
       received &&
-      "actions" in scope.request &&
+      ("actions" in scope.request || "command" in scope.request) &&
       "error" in summary.data &&
       !("completed" in summary.data)
     )
@@ -336,6 +365,27 @@ export function consumeDesktopActDelivery(
     app: request.app,
     actions: request.actions,
   });
+}
+
+export function consumeDesktopShellDelivery(
+  tx: Tx,
+  target: Target,
+  verifyGrant: () => Promise<string | null>,
+  request: Delivery & { approvedShell: Omit<DesktopShellRequest, "computerId"> },
+) {
+  const approved = desktopShellRequest.safeParse({
+    ...request.approvedShell,
+    computerId: target.deviceId,
+  });
+  if (!approved.success) return Promise.resolve(false);
+  return consumeDesktopDelivery(
+    tx,
+    target,
+    verifyGrant,
+    request,
+    USER_COMPUTER_SHELL_TOOL,
+    approved.data,
+  );
 }
 
 export const stageDesktopObserveInvocation = stageDesktopInvocation;

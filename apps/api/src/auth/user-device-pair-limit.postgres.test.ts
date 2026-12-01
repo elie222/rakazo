@@ -13,6 +13,8 @@ import {
   DESKTOP_ACT_GRANT_PATH,
   DESKTOP_OBSERVE_DELIVERY_PATH,
   DESKTOP_OBSERVE_GRANT_PATH,
+  DESKTOP_SHELL_DELIVERY_PATH,
+  DESKTOP_SHELL_GRANT_PATH,
   USER_DEVICE_PAIR_PATH,
 } from "@rakazo/contracts";
 import { runAsSystem } from "@rakazo/db";
@@ -233,6 +235,47 @@ describe.skipIf(!databaseUrl)("pairing holds the per-user device limit under rac
         allowed,
         configured: true,
       });
+  });
+
+  it("supports shell consent on a paired Linux desktop without granting app control", async () => {
+    const owner = await newAccount();
+    const cookie = await owner.signIn();
+    const pair = await handles.app.request(USER_DEVICE_PAIR_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ name: "Desktop", platform: "linux" }),
+    });
+    expect(pair.status).toBe(201);
+    const { token, deviceId } = await pair.json();
+    const headers = { cookie, authorization: `Bearer ${token}` };
+    const read = await handles.app.request(DESKTOP_SHELL_GRANT_PATH, { headers });
+    expect(await read.json()).toEqual({ allowed: false, configured: false });
+    const write = await handles.app.request(DESKTOP_SHELL_GRANT_PATH, {
+      method: "PUT",
+      headers: { ...headers, "if-match": read.headers.get("etag")! },
+    });
+    expect(write.status).toBe(200);
+    expect((await handles.app.request(DESKTOP_ACT_GRANT_PATH, { headers })).status).toBe(403);
+    const incomplete = await handles.app.request(DESKTOP_SHELL_DELIVERY_PATH, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        method: "execute",
+        botId: "fixture-bot",
+        runId: "fixture-run",
+        command: { argv: ["fixture"] },
+        invocationId: "8db3ded0-d5a5-44da-a523-ff86ad489263",
+      }),
+    });
+    expect(incomplete.status).toBe(400);
+    const revoke = await handles.app.request(`/api/devices/${deviceId}/grants/shell`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect(revoke.status).toBe(204);
+    expect(await (await handles.app.request(DESKTOP_SHELL_GRANT_PATH, { headers })).json()).toEqual(
+      { allowed: false, configured: true },
+    );
   });
 
   it("recovers concurrent retries of the same pairing at the device limit", async () => {

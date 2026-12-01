@@ -57,10 +57,15 @@ export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
 export * from "./computers/computer-workspace.js";
 export * from "./computers/host/host-computer-device.js";
-export { hostActDelivery, hostObserveDelivery } from "./computers/host/host-computer-protocol.js";
+export {
+  hostActDelivery,
+  hostExecuteDelivery,
+  hostObserveDelivery,
+} from "./computers/host/host-computer-protocol.js";
 export {
   USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
+  USER_COMPUTER_SHELL_TOOL,
 } from "./computers/host/user-computer-tools.js";
 export * from "./computers/host/user-device-emulator.js";
 export * from "./computers/host/user-device-gateway.js";
@@ -86,6 +91,7 @@ export * from "./devices/execution/desktop-observe-grant.js";
 export {
   consumeDesktopActDelivery,
   consumeDesktopObserveDelivery,
+  consumeDesktopShellDelivery,
 } from "./devices/execution/desktop-observe-invocation.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";

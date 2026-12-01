@@ -77,6 +77,7 @@ test("a paired desktop can manage app control independently of viewing", async (
           state: async () => ({ deviceId: "fixture-paired", name: "Desktop", allowed: true }),
           setAllowed: async () => null,
           observeGrant: async () => false,
+          shellGrant: async () => false,
           actGrant: async (_id: string, allowed?: boolean) => {
             if (allowed !== undefined) control = allowed;
             return control;
@@ -92,6 +93,9 @@ test("a paired desktop can manage app control independently of viewing", async (
   await expect(control).toBeChecked();
   await expect(
     settings.getByRole("switch", { name: "Allow viewing apps on this computer" }),
+  ).not.toBeChecked();
+  await expect(
+    settings.getByRole("switch", { name: "Allow shell commands approved in chat" }),
   ).not.toBeChecked();
   await captureScreenshot(page, testInfo, "desktop-action-grants");
 });

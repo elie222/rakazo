@@ -19,7 +19,6 @@ import {
   parseCatalogApprovalTarget,
 } from "../../approvals/approval-effect.js";
 import { USER_COMPUTER_OBSERVE_TOOL } from "../../computers/host/user-computer-tools.js";
-import type { DesktopInvocationRequest } from "../../devices/execution/desktop-observe-invocation.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
 import { APPROVAL_CONTINUATION_LEAD } from "../assembly/approval-continuation.prompt.js";
@@ -157,7 +156,7 @@ export async function recordEffect(
   consumedIds?: Set<string>,
   batchActions?: string[],
   bindNewDesktopAction?: () => Promise<
-    { request: DesktopInvocationRequest; revision: string } | undefined
+    { request: Record<string, unknown>; revision?: string } | undefined
   >,
 ) {
   if (kind === RUN_TURN_CHECKPOINT_KIND) throw new Error("Unsupported tool effect kind");
@@ -289,7 +288,7 @@ export async function recordEffect(
         idempotencyKey,
         status: "intended",
         request: (desktop?.request ?? request) as never,
-        ...(desktop &&
+        ...(desktop?.revision &&
           (kind === USER_COMPUTER_OBSERVE_TOOL
             ? { desktopObserveGrantRevision: desktop.revision }
             : { desktopActionGrantRevision: desktop.revision })),

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
@@ -14,6 +15,8 @@ import {
   hostComputerFileTooLargeMessage,
   hostComputerRequest,
 } from "./host-computer-protocol.js";
+
+import { nativeShellCommandArgv, userComputerCwd } from "./native-shell.js";
 
 /** Where one request's frames go. A write may wait for the transport to drain. */
 export interface HostComputerSink {
@@ -95,6 +98,18 @@ export function createHostComputerRunner(options: { root: string; screen?: HostS
         yield null;
         break;
       case "execute":
+        if (input.invocationId) {
+          const approved = input.approvedShell;
+          if (!approved) throw new Error("Missing approved shell command");
+          const environment = await provider.environment();
+          const expected = {
+            argv: nativeShellCommandArgv(approved.command, environment),
+            cwd: userComputerCwd(environment, approved.cwd),
+            timeoutMs: approved.timeoutMs,
+          };
+          if (!isDeepStrictEqual(input.command, expected))
+            throw new Error("Shell command does not match the approval on this computer");
+        }
         if (!(await provider.isRunning(computer, context)))
           throw new Error("Local computer stopped");
         yield* provider.execute(computer, input.command, context);

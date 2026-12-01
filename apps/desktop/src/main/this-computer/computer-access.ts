@@ -38,10 +38,20 @@ export function confirmRemoteObservation(host: string) {
 export function confirmRemoteAppControl(host: string) {
   return confirmComputerAccess(
     t(
-      "Bots on {host} can click, type, and view the resulting app text and screenshots after you approve an action in chat. Unattended app control will stop on this computer, even if you turn this permission off later.",
+      "Bots on {host} can click, type, and view the resulting app text and screenshots after you approve an action in chat. Unattended app control and shell commands will stop on this computer, even if you turn this permission off later.",
       { host },
     ),
     t("Allow app control approved in chat?"),
+  );
+}
+
+export function confirmRemoteShell(host: string) {
+  return confirmComputerAccess(
+    t(
+      "Bots on {host} can run the shell commands you approve in chat with your account’s permissions. Unattended app control and shell commands will stop on this computer, even if you turn this permission off later.",
+      { host },
+    ),
+    t("Allow shell commands approved in chat?"),
   );
 }
 

@@ -3,16 +3,19 @@ import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo
 import {
   consumeDesktopActDelivery,
   consumeDesktopObserveDelivery,
+  consumeDesktopShellDelivery,
   createUserDeviceToken,
   DesktopActionInFlightError,
   getDesktopGrant,
   hashUserDeviceToken,
   hostActDelivery,
+  hostExecuteDelivery,
   hostObserveDelivery,
   manageDesktopGrant,
   revokeOwnedDesktopGrant,
   USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
+  USER_COMPUTER_SHELL_TOOL,
   USER_DEVICE_LIMIT,
   userDeviceBearer,
 } from "@rakazo/adapters";
@@ -229,6 +232,7 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
   for (const [method, action, suffix] of [
     ["screenObserve", USER_COMPUTER_OBSERVE_TOOL, "screen-observe"],
     ["screenAct", USER_COMPUTER_ACT_TOOL, "screen-act"],
+    ["execute", USER_COMPUTER_SHELL_TOOL, "shell"],
   ] as const) {
     app.on(["GET", "PUT", "DELETE"], desktopActionPaths[method].grant, async (c) => {
       const caller = await pairedCaller(c.req.raw);
@@ -259,15 +263,21 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
       // A full act batch can carry 24 strings of 10,000 UTF-16 units, escaped by JSON.
       const body = await readBoundedBody(
         c.req.raw,
-        method === "screenAct" ? 2 * 1024 * 1024 : 4096,
+        method === "execute" ? 13 * 1024 * 1024 : method === "screenAct" ? 2 * 1024 * 1024 : 4096,
       );
       if (body === null) return c.body(null, 413);
-      const schema = method === "screenAct" ? hostActDelivery : hostObserveDelivery;
+      const schema = {
+        screenAct: hostActDelivery,
+        execute: hostExecuteDelivery,
+        screenObserve: hostObserveDelivery,
+      }[method];
       const parsed = schema.safeParse(parseJson(body));
       if (!parsed.success) return c.body(null, 400);
       const consumed = await runAsSystem("verify a paired desktop delivery", () =>
         prisma.$transaction((tx) => {
           const verifyGrant = () => getDesktopGrant(tx, caller.target, caller.proof, action);
+          if (parsed.data.method === "execute")
+            return consumeDesktopShellDelivery(tx, caller.target, verifyGrant, parsed.data);
           return parsed.data.method === "screenAct"
             ? consumeDesktopActDelivery(tx, caller.target, verifyGrant, parsed.data)
             : consumeDesktopObserveDelivery(tx, caller.target, verifyGrant, parsed.data);

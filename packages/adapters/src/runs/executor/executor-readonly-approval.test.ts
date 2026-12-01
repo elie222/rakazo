@@ -4599,6 +4599,80 @@ describe("user_computer_shell", () => {
   const offlineLine =
     'The user\'s computer is not connected. If the task needs it, ask them to open the Rakazo desktop app and turn on "Let bots use this computer" in its settings.';
 
+  it.each([true, false])(
+    "pins the default legacy target only in a mixed-device account (mixed=%s)",
+    async (mixed) => {
+      const { gateway } = devices();
+      const other = { ...device, deviceId: "device-2", name: "Other" };
+      let selected = device;
+      const sentTo: (string | undefined)[] = [];
+      const userDevices: UserDeviceGateway = {
+        ...gateway,
+        list: async () => [
+          { ...device, connected: true },
+          { ...other, connected: selected === other },
+        ],
+        connected: async (_owner, id) =>
+          id === device.deviceId ? device : id === other.deviceId ? other : selected,
+        desktopGrantRevision: async (_owner, id) =>
+          mixed && id === other.deviceId ? "2c46322e-af31-430e-baaa-2c289226e04d" : null,
+        hasOtherVerifiedWriter: async (_owner, id) => mixed && id === device.deviceId,
+        request<T>(owner, request, _signal, id) {
+          sentTo.push(id);
+          return gateway.request<T>(owner, request);
+        },
+      };
+      const f = fixture({ ...ownRun, userDevices });
+      f.setCalls([call("echo fixture")]);
+      await f.run();
+      expect(isApprovalPausedResult(f.results[0])).toBe(true);
+      expect(f.effects[0]!.request).toEqual(
+        mixed
+          ? { command: "echo fixture", computerId: device.deviceId }
+          : { command: "echo fixture" },
+      );
+      expect(f.effects[0]!).not.toMatchObject({ desktopActionGrantRevision: expect.any(String) });
+      f.effects[0]!.status = "approved";
+      selected = other;
+      await f.run();
+      expect(sentTo).toEqual(Array(3).fill(mixed ? device.deviceId : other.deviceId));
+      expect(f.effects).toHaveLength(1);
+      expect(f.effects[0]!.status).toBe("completed");
+    },
+  );
+
+  it("asks once for the exact command and computer even in a space that normally skips approvals", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({
+      ...ownRun,
+      skipApprovals: true,
+      userDevices: {
+        ...gateway,
+        desktopGrantRevision: async () => "2c46322e-af31-430e-baaa-2c289226e04d",
+      },
+    });
+    f.setCalls([call("echo fixture")]);
+    await f.run();
+    expect(requests).toEqual([]);
+    expect(f.effects[0]?.request).toMatchObject({
+      computerId: device.deviceId,
+      command: "echo fixture",
+    });
+    expect(f.pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({
+            detail: expect.stringContaining('Command "echo fixture"'),
+            actions: [
+              { id: "allow", label: "Allow once" },
+              { id: "deny", label: "Deny" },
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
   it("is offered with its prompt line when the bot owner's own message starts the run", async () => {
     const { gateway } = devices();
     for (const trigger of ["user", "follow_up"]) {

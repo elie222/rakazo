@@ -5,7 +5,10 @@ import type { PrismaClient } from "@rakazo/db";
 import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
 import { z } from "zod";
 import { completeExternalEffect, settleUncertainEffect } from "../../approvals/approval-effect.js";
-import { USER_COMPUTER_OBSERVE_TOOL } from "../../computers/host/user-computer-tools.js";
+import {
+  USER_COMPUTER_OBSERVE_TOOL,
+  USER_COMPUTER_SHELL_TOOL,
+} from "../../computers/host/user-computer-tools.js";
 
 const boundRequest = AndroidAppUsageTodayRequest.extend({ deviceId: z.string().min(1) });
 
@@ -87,9 +90,11 @@ export async function expireDeviceInvocation(
         const jobName =
           row.action === USER_COMPUTER_OBSERVE_TOOL
             ? "device.invocation-expire.v2"
-            : row.hasDesktopDigest
-              ? "device.invocation-expire.v3"
-              : "device.invocation-expire";
+            : row.action === USER_COMPUTER_SHELL_TOOL
+              ? "device.invocation-expire.v4"
+              : row.hasDesktopDigest
+                ? "device.invocation-expire.v3"
+                : "device.invocation-expire";
         await deps.jobs.enqueueIn(
           tx,
           deviceInvocationExpiryJob(invocationId, row.deadline, jobName),

@@ -176,6 +176,7 @@ it("reports a failed removal", async () => {
 it.each([
   ["observeGrant", "Set up app viewing access", "Allow viewing apps on this computer"],
   ["actGrant", "Set up app control from chat", "Allow app control approved in chat"],
+  ["shellGrant", "Set up shell commands from chat", "Allow shell commands approved in chat"],
 ] as const)("changes %s independently of general access", async (method, setup, labelText) => {
   vi.mocked(listUserDevices).mockResolvedValue([laptop]);
   let granted: boolean | "unconfigured" = "unconfigured";

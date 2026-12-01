@@ -78,6 +78,7 @@ import {
   confirmRemoteAppControl,
   confirmRemoteComputerAccess,
   confirmRemoteObservation,
+  confirmRemoteShell,
   createComputerAccessHandler,
   isManagedComputerRequest,
 } from "./this-computer/computer-access.js";
@@ -678,6 +679,7 @@ app.whenReady().then(async () => {
     confirm: (host) => confirmRemoteComputerAccess(host),
     confirmObservation: confirmRemoteObservation,
     confirmAppControl: confirmRemoteAppControl,
+    confirmShell: confirmRemoteShell,
     prepareAccess: prepareComputerAccess,
     // The app window's session carries the sign-in for that server; the token never reaches it.
     fetch: (url, init) =>
@@ -863,7 +865,7 @@ app.whenReady().then(async () => {
   };
   handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
   const handleGrant =
-    (method: "screenObserve" | "screenAct") =>
+    (method: "screenObserve" | "screenAct" | "execute") =>
     (event: IpcCaller, deviceId: unknown, allowed?: unknown) => {
       const origin = remoteDeviceOrigin(event);
       if (
@@ -885,6 +887,7 @@ app.whenReady().then(async () => {
     };
   handleIpc("desktop.device.observeGrant", handleGrant("screenObserve"));
   handleIpc("desktop.device.actGrant", handleGrant("screenAct"));
+  handleIpc("desktop.device.shellGrant", handleGrant("execute"));
   handleIpc("desktop.device.setAllowed", async (event, allowed) => {
     const origin = remoteDeviceOrigin(event);
     if (origin === null || typeof allowed !== "boolean") return null;

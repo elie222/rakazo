@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DesktopDeviceForwarder,
+  DesktopDispatchRefusal,
   forwardedDesktopStream,
+  UserDeviceOfflineError,
   userDeviceForwardBody,
 } from "./desktop-forwarding.js";
 
@@ -77,23 +79,63 @@ describe("the existing desktop forwarding wire format", () => {
     expect(send.mock.calls[0]?.[1]?.signal).toBe(signal);
   });
 
-  it("keeps an approved action out of an older holder's legacy request parser", async () => {
-    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response('{"done":true}\n'));
-    const client = new DesktopDeviceForwarder("fixture-secret", send);
-    const action = {
-      method: "screenAct" as const,
-      app: "Fixture",
-      botId: "bot",
-      runId: "run",
-      actions: [{ kind: "click" as const, element: 1 }],
-      invocationId: "347a805e-e736-45b3-a695-c36cf3f59a00",
-    };
-    for await (const frame of client.frames(address, route, action, new AbortController().signal))
-      expect(frame).toEqual({ done: true });
-    const body = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
-    expect(body).not.toHaveProperty("request");
-    expect(userDeviceForwardBody.parse(body)).toEqual({ ...route, request: action });
-  });
+  it.each(["screenObserve", "screenAct", "execute"] as const)(
+    "keeps an approved %s out of an older holder's legacy request parser",
+    async (method) => {
+      const send = vi.fn<typeof fetch>().mockResolvedValue(new Response('{"done":true}\n'));
+      const client = new DesktopDeviceForwarder("fixture-secret", send);
+      const identity = {
+        botId: "bot",
+        runId: "run",
+        invocationId: "347a805e-e736-45b3-a695-c36cf3f59a00",
+      };
+      const action =
+        method === "screenObserve"
+          ? { ...identity, method, app: "Fixture" }
+          : method === "screenAct"
+            ? {
+                ...identity,
+                method,
+                app: "Fixture",
+                actions: [{ kind: "click" as const, element: 1 }],
+              }
+            : {
+                ...identity,
+                method,
+                command: {
+                  argv: ["/bin/sh", "-lc", "echo fixture"],
+                  cwd: "/fixture",
+                  timeoutMs: 1000,
+                },
+                approvedShell: { command: "echo fixture", timeoutMs: 1000 },
+              };
+      for await (const frame of client.frames(address, route, action, new AbortController().signal))
+        expect(frame).toEqual({ done: true });
+      const body = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
+      expect(body).not.toHaveProperty("request");
+      expect(userDeviceForwardBody.parse(body)).toEqual({ ...route, request: action });
+    },
+  );
+
+  it.each([400, 409, 503])(
+    "distinguishes pre-dispatch rejections from an unknown failure (%i)",
+    async (status) => {
+      const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status }));
+      const client = new DesktopDeviceForwarder("fixture-secret", send);
+      const action = {
+        method: "screenObserve" as const,
+        app: "Fixture",
+        botId: "bot",
+        runId: "run",
+        invocationId: "347a805e-e736-45b3-a695-c36cf3f59a00",
+      };
+      const first = client.frames(address, route, action, new AbortController().signal).next();
+      await expect(first).rejects.toBeInstanceOf(
+        status === 503 ? UserDeviceOfflineError : DesktopDispatchRefusal,
+      );
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
 
   it("releases an unread HTTP body if a forwarding consumer leaves after one frame", async () => {
     const cancel = vi.fn();

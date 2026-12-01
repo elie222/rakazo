@@ -14,6 +14,7 @@ import type { ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
 import { win32NtRelativeAvailable } from "../../providers/computer/desktop/desktop-sandbox-win32-path.js";
 import { LocalAgentHomeStore } from "../../storage/home.js";
 import {
@@ -178,6 +179,61 @@ describe("native host computer transport", () => {
     expect(await client.environment(computer, context)).toMatchObject({
       platform: process.platform,
     });
+  });
+
+  it("executes a marked command only when its arguments reproduce the shell approval on this host", async () => {
+    const environment = await client.environment(computer, context);
+    const approvedShell = { command: "echo fixture", cwd: "~", timeoutMs: 1000 };
+    const command = {
+      argv: nativeShellCommandArgv(approvedShell.command, environment),
+      cwd: environment.home,
+      timeoutMs: 1000,
+    };
+    const base = {
+      method: "execute",
+      runId: "fixture-run",
+      invocationId: "8db3ded0-d5a5-44da-a523-ff86ad489263",
+      botId: computer.botId,
+    };
+    const send = (payload: object) =>
+      fetch(`${url}/computer`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    const execute = vi
+      .spyOn(DesktopSandboxProvider.prototype, "execute")
+      .mockImplementation(async function* () {
+        yield { type: "exit", code: 0 };
+      });
+    try {
+      for (const difference of [
+        { argv: [...command.argv, "extra"] },
+        { cwd: path.join(environment.home, "other") },
+        { timeoutMs: 2000 },
+        { env: {} },
+        { unsetEnv: [] },
+      ]) {
+        const response = await send({
+          ...base,
+          approvedShell,
+          command: { ...command, ...difference },
+        });
+        expect(await response.text()).toContain('"error"');
+      }
+      for (const malformed of [
+        { ...base, command },
+        { ...base, command, approvedShell, runId: undefined },
+        { ...base, command, approvedShell, invocationId: undefined },
+      ])
+        expect((await send(malformed)).status).toBe(400);
+      expect(execute).not.toHaveBeenCalled();
+      const response = await send({ ...base, approvedShell, command });
+      expect(await response.text()).toContain('"done":true');
+      expect(execute).toHaveBeenCalledTimes(1);
+    } finally {
+      execute.mockRestore();
+    }
   });
 
   it("uses the host shell for the real shell tool, including PowerShell on Windows", async () => {

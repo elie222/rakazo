@@ -336,7 +336,9 @@ describe("remote computer access", () => {
     await first.access.pair();
     await first.access.setAllowed(origin, true);
     expect(await first.access.actionGrant("screenObserve", origin, true, () => true)).toBe(true);
-    expect(first.clients[0]!.headers?.["x-rakazo-desktop-invocations"]).toBe("screen-act");
+    expect(first.clients[0]!.headers?.["x-rakazo-desktop-invocations"]).toBe(
+      "screen-observe,screen-act,execute",
+    );
     expect(await first.access.actionGrant("screenAct", origin, true, () => true)).toBe(false);
     expect(confirmAppControl).toHaveBeenCalledWith(new URL(origin).host);
     expect(
@@ -387,6 +389,173 @@ describe("remote computer access", () => {
     rolledBack = true;
     expect(await clients[0]!.authorize(unmarked)).toBe(false);
     expect(fetch.mock.calls.filter(([url]) => url.endsWith("/grants/screen-act"))).toHaveLength(1);
+  });
+
+  it("uses an independent shell prompt, and switching the device requires receipts for both write methods", async () => {
+    const command = {
+      argv: ["fixture-shell", "-lc", "echo fixture"],
+      cwd: "/fixture",
+      timeoutMs: 1000,
+    };
+    const legacy: HostComputerRequest = {
+      method: "execute",
+      botId: "fixture-bot",
+      runId: "fixture-run",
+      command,
+    };
+    const delivery = {
+      ...legacy,
+      invocationId: "8db3ded0-d5a5-44da-a523-ff86ad489263",
+      approvedShell: { command: "echo fixture", timeoutMs: 1000 },
+    };
+    const act: HostComputerRequest = {
+      method: "screenAct",
+      botId: "fixture-bot",
+      runId: "fixture-run",
+      app: "Editor",
+      actions: [{ kind: "wait", ms: 0 }],
+    };
+    let allowed = false;
+    let consumed = false;
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/pair"))
+        return Response.json({ deviceId: "d1", userId: "fixture-owner", token: "fixture-device" });
+      if (url.endsWith("/invocations/shell")) {
+        expect(JSON.parse(String(init.body))).toEqual(delivery);
+        const ok = allowed && !consumed;
+        if (ok) consumed = true;
+        return new Response(null, { status: ok ? 204 : 403 });
+      }
+      expect(url).toBe(`${origin}/api/devices/self/grants/shell`);
+      if (init.method === "PUT") allowed = true;
+      if (init.method === "DELETE") allowed = false;
+      return Response.json({ configured: allowed, allowed }, { headers: { etag: '"initial"' } });
+    });
+    const confirmShell = vi.fn(async () => false);
+    const confirmAppControl = vi.fn(async () => true);
+    const { access, clients } = setup({ fetch, confirmShell, confirmAppControl });
+    await access.select(origin);
+    await access.pair();
+    await access.setAllowed(origin, true);
+    expect(await clients[0]!.authorize(legacy)).toBe(true);
+    expect(await clients[0]!.authorize(delivery)).toBe(false);
+    expect(await access.actionGrant("execute", origin, true, () => true)).toBe(false);
+    confirmShell.mockResolvedValue(true);
+    expect(await access.actionGrant("execute", origin, true, () => true)).toBe(true);
+    expect(confirmAppControl).not.toHaveBeenCalled();
+    expect(await clients[0]!.authorize(legacy)).toBe(false);
+    expect(await clients[0]!.authorize(act)).toBe(false);
+    expect(await clients[0]!.authorize(delivery)).toBe(true);
+    expect(await clients[0]!.authorize(delivery)).toBe(false);
+    expect(await access.actionGrant("execute", origin, false, () => true)).toBe(false);
+    expect(await clients[0]!.authorize(legacy)).toBe(false);
+  });
+
+  it.each([true, false])(
+    "checks an older app-control API before the first shell frame on a restored pairing (configured=%s)",
+    async (configured) => {
+      await savePairedDevice(
+        userData,
+        origin,
+        { deviceId: "d1", userId: "fixture-owner", token: "fixture-device" },
+        cipher,
+      );
+      await saveDeviceConsent(userData, origin, { consent: "allowed", userId: "fixture-owner" });
+      const fetch = vi.fn(async (url: string) => {
+        if (url.endsWith("/self/session")) return new Response(null, { status: 204 });
+        if (url.endsWith("/grants/shell")) return new Response(null, { status: 404 });
+        expect(url).toBe(`${origin}/api/devices/self/grants/screen-act`);
+        return Response.json({ allowed: false, configured });
+      });
+      const { access, clients } = setup({ fetch });
+      await access.select(origin);
+      expect(
+        await clients[0]!.authorize({
+          method: "execute",
+          botId: "fixture-bot",
+          command: { argv: ["fixture"] },
+        }),
+      ).toBe(!configured);
+    },
+  );
+
+  it.each([409, 412, "lost"] as const)(
+    "reconciles a first shell opt-in after %s without enrolling an unchanged device",
+    async (failure) => {
+      let old = false;
+      const fetch = vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith("/pair"))
+          return Response.json({
+            deviceId: "d1",
+            userId: "fixture-owner",
+            token: "fixture-device",
+          });
+        if (url.endsWith("/self/session")) return new Response(null, { status: 204 });
+        if (old) return new Response(null, { status: 404 });
+        if (init.method === "PUT") {
+          if (failure === "lost") throw new Error("Connection lost");
+          return new Response(null, { status: failure });
+        }
+        return Response.json(
+          { allowed: false, configured: false },
+          { headers: { etag: '"initial"' } },
+        );
+      });
+      const { access, clients } = setup({ fetch, confirmShell: async () => true });
+      await access.select(origin);
+      await access.pair();
+      await access.setAllowed(origin, true);
+      await expect(access.actionGrant("execute", origin, true, () => true)).rejects.toThrow();
+      const request: HostComputerRequest = {
+        method: "execute",
+        botId: "fixture-bot",
+        command: { argv: ["fixture"] },
+      };
+      old = true;
+      expect(await clients[0]!.authorize(request)).toBe(failure !== "lost");
+      old = false;
+      expect(await clients[0]!.authorize(request)).toBe(true);
+      old = true;
+      expect(await clients[0]!.authorize(request)).toBe(true);
+    },
+  );
+
+  it("recovers a lost successful opt-in as permanently enrolled after restart", async () => {
+    let committed = false;
+    let old = false;
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/pair"))
+        return Response.json({ deviceId: "d1", userId: "fixture-owner", token: "fixture-device" });
+      if (url.endsWith("/self/session")) return new Response(null, { status: 204 });
+      if (old) return new Response(null, { status: 404 });
+      if (init.method === "PUT") {
+        committed = true;
+        throw new Error("Lost response");
+      }
+      return Response.json(
+        { allowed: committed, configured: committed },
+        { headers: { etag: '"initial"' } },
+      );
+    });
+    const first = setup({ fetch, confirmShell: async () => true });
+    await first.access.select(origin);
+    await first.access.pair();
+    await first.access.setAllowed(origin, true);
+    await expect(first.access.actionGrant("execute", origin, true, () => true)).rejects.toThrow();
+    first.access.close();
+    const next = setup({ fetch });
+    await next.access.select(origin);
+    const request: HostComputerRequest = {
+      method: "execute",
+      botId: "fixture-bot",
+      command: { argv: ["fixture"] },
+    };
+    old = true;
+    expect(await next.clients[0]!.authorize(request)).toBe(false);
+    old = false;
+    expect(await next.clients[0]!.authorize(request)).toBe(false);
+    old = true;
+    expect(await next.clients[0]!.authorize(request)).toBe(false);
   });
 
   it("uses the selected server's proxy authentication for native device pairing", async () => {

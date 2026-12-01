@@ -80,9 +80,6 @@ CREATE FUNCTION desktop_owner_approved_action(r runs, e external_effects) RETURN
   );
 $$;
 
-CREATE UNIQUE INDEX desktop_action_approval_card ON external_effects ("desktopApprovalMessageId")
-  WHERE "desktopApprovalMessageId" IS NOT NULL;
-
 CREATE FUNCTION guard_desktop_action_effect() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN

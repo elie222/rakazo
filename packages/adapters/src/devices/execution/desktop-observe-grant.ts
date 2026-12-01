@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
-import type { USER_COMPUTER_ACT_TOOL } from "../../computers/host/user-computer-tools.js";
+import type {
+  USER_COMPUTER_ACT_TOOL,
+  USER_COMPUTER_SHELL_TOOL,
+} from "../../computers/host/user-computer-tools.js";
 import { USER_COMPUTER_OBSERVE_TOOL } from "../../computers/host/user-computer-tools.js";
 
-export type DesktopAction = typeof USER_COMPUTER_OBSERVE_TOOL | typeof USER_COMPUTER_ACT_TOOL;
+export type DesktopAction =
+  | typeof USER_COMPUTER_OBSERVE_TOOL
+  | typeof USER_COMPUTER_ACT_TOOL
+  | typeof USER_COMPUTER_SHELL_TOOL;
+
+/** Disabled sibling entry from desktop_v1_grants. Real action grant revisions can never use it. */
+export const DESKTOP_WRITE_UNGRANTED_REVISION = "00000000-0000-0000-0000-000000000000";
 
 type Target = { userId: string; deviceId: string };
 type Pairing = { sessionId: string; credentialDigest: string };
@@ -12,13 +21,17 @@ type Grant = Pairing & { revision: string; allowed: boolean };
 
 // Every grant change and claim takes this device lock. Unpairing, session replacement and
 // session deletion cannot invalidate the proof between this check and the transaction's commit.
-async function lockPairing(tx: Prisma.TransactionClient, target: Target): Promise<Pairing | null> {
+async function lockPairing(
+  tx: Prisma.TransactionClient,
+  target: Target,
+  action: DesktopAction,
+): Promise<Pairing | null> {
   const [pairing] = await tx.$queryRaw<Pairing[]>`
     SELECT d."sessionId", d."tokenHash" AS "credentialDigest" FROM user_devices d
     JOIN "session" s ON s.id = d."sessionId" AND s."userId" = d."userId"
     JOIN "user" u ON u.id = d."userId"
     WHERE d.id = ${target.deviceId} AND d."userId" = ${target.userId}
-      AND d."revokedAt" IS NULL AND d.platform IN ('darwin', 'win32') AND u."deactivatedAt" IS NULL
+      AND d."revokedAt" IS NULL AND (d.platform IN ('darwin', 'win32') OR (d.platform = 'linux' AND ${action} = 'user_computer_shell')) AND u."deactivatedAt" IS NULL
     FOR UPDATE OF d FOR SHARE OF s,u
   `;
   if (!pairing) return null;
@@ -51,7 +64,7 @@ export async function getDesktopGrant(
   proof: Pairing | undefined,
   action: DesktopAction,
 ) {
-  const pairing = await lockPairing(tx, target);
+  const pairing = await lockPairing(tx, target, action);
   if (
     proof &&
     (pairing?.sessionId !== proof.sessionId || pairing.credentialDigest !== proof.credentialDigest)
@@ -95,10 +108,8 @@ async function writeDecision(
     // enrollment with those claims and let any already-started legacy call settle.
     await tx.$executeRaw`SELECT lock_desktop_action_route(${userId}, ${action})`;
     if (allowed) {
-      const [active] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT e.id FROM external_effects e JOIN runs r ON r.id = e."runId" AND r."spaceId" = e."spaceId"
-        WHERE r."userId" = ${userId} AND e.kind = ${action} AND e.status = 'executing'
-          AND e."desktopActionGrantRevision" IS NULL AND desktop_legacy_targets(e.request, ${deviceId}) LIMIT 1
+      const [active] = await tx.$queryRaw<{ active: number }[]>`
+        SELECT 1 AS active WHERE desktop_write_in_flight(${userId}, ${deviceId})
       `;
       if (active) throw new DesktopActionInFlightError();
     }
@@ -131,7 +142,7 @@ export async function manageDesktopGrant(
 ) {
   return runAsSystem("manage an action on the paired desktop", () =>
     prisma.$transaction(async (tx) => {
-      const pairing = await lockPairing(tx, target);
+      const pairing = await lockPairing(tx, target, action);
       if (
         !pairing ||
         pairing.sessionId !== proof.sessionId ||
@@ -139,7 +150,9 @@ export async function manageDesktopGrant(
       )
         return null;
       const previous = await readGrant(tx, target.deviceId, action);
-      const tag = `"${previous?.revision ?? "initial"}"`;
+      // The compatibility view reports the sibling's enrollment without granting this action.
+      const revision = previous?.revision;
+      const tag = `"${revision && revision !== DESKTOP_WRITE_UNGRANTED_REVISION ? revision : "initial"}"`;
       const active = Boolean(activeRevision(previous, pairing));
       if (decision.method === "GET")
         return { allowed: active, configured: Boolean(previous), etag: tag };
@@ -165,7 +178,7 @@ export async function revokeOwnedDesktopGrant(
         JOIN "user" u ON u.id = d."userId"
         JOIN "session" s ON s."userId" = u.id AND s.id = ${sessionId}
         WHERE d.id = ${target.deviceId} AND d."userId" = ${target.userId} AND d."sessionId" IS NOT NULL
-          AND d."revokedAt" IS NULL AND d.platform IN ('darwin', 'win32') AND u."deactivatedAt" IS NULL
+          AND d."revokedAt" IS NULL AND (d.platform IN ('darwin', 'win32') OR (d.platform = 'linux' AND ${action} = 'user_computer_shell')) AND u."deactivatedAt" IS NULL
         FOR UPDATE OF d FOR SHARE OF s,u
       `;
       if (!pairing) return false;

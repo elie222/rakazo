@@ -1,4 +1,3 @@
-import path from "node:path";
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
 import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
@@ -11,7 +10,7 @@ import {
 } from "../../approvals/approval-ask.js";
 import { settleUncertainEffect, uncertainEffectResult } from "../../approvals/approval-effect.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
-import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
+import { nativeShellCommandArgv, userComputerCwd } from "../../computers/host/native-shell.js";
 import {
   hasScreenControl,
   USER_COMPUTER_ACT_TOOL,
@@ -38,17 +37,18 @@ import {
   hostScreenObservation,
 } from "../../computers/screens/host-screen.js";
 import type { DesktopAction } from "../../devices/execution/desktop-observe-grant.js";
-import type { DesktopInvocationRequest } from "../../devices/execution/desktop-observe-invocation.js";
+import { DESKTOP_WRITE_UNGRANTED_REVISION } from "../../devices/execution/desktop-observe-grant.js";
 import {
   claimDesktopInvocation,
   completeDesktopInvocation,
   desktopActRequest,
   desktopObserveRequest,
+  desktopShellRequest,
   refuseQueuedDesktopInvocation,
 } from "../../devices/execution/desktop-observe-invocation.js";
 import {
+  DesktopDispatchRefusal,
   DesktopHostResponseError,
-  DesktopVersionRefusal,
 } from "../../devices/transport/desktop-forwarding.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -63,6 +63,7 @@ export {
   USER_COMPUTER_SHELL_TOOL,
   USER_COMPUTER_TOOLS,
   userComputerAppName,
+  userComputerCwd,
 };
 
 /** Whether the run's owner has a desktop paired, or could pair one. */
@@ -154,21 +155,6 @@ export async function userComputerGate(
 }
 
 const SCREEN_APPROVAL_PAGE = 200;
-
-/** The working directory on the user's computer: their home or a folder inside it. */
-export function userComputerCwd(environment: HostComputerEnvironment, cwd: unknown): string {
-  const paths = environment.platform === "win32" ? path.win32 : path.posix;
-  const requested = typeof cwd === "string" ? cwd.trim() : "";
-  if (!requested || requested === "~") return environment.home;
-  const expanded = /^~[\\/]/.test(requested)
-    ? paths.join(environment.home, requested.slice(2))
-    : requested;
-  const resolved = paths.resolve(environment.home, expanded);
-  const relative = paths.relative(environment.home, resolved);
-  if (relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative))
-    throw new Error("cwd must be inside the user's home folder; cd elsewhere within the command");
-  return resolved;
-}
 
 async function lastValue<T>(values: AsyncIterable<T>): Promise<T> {
   let result: { value: T } | undefined;
@@ -293,24 +279,49 @@ export async function userComputerList(ctx: RunContext, call: ToolCall) {
   return call.finish({ computers });
 }
 
+const shellEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("stdout"), data: z.string() }),
+  z.object({ type: z.literal("stderr"), data: z.string() }),
+  z.object({ type: z.literal("exit"), code: z.number().int() }),
+]);
+
 export async function userComputerShell(ctx: RunContext, call: ToolCall) {
+  const delivery = await desktopDelivery(ctx, call);
+  if ("stopped" in delivery) return delivery.stopped;
+  const {
+    connected: { owner, devices, device },
+    signal,
+  } = delivery;
+  const deviceId = device.deviceId;
   const { bot, runId } = ctx;
-  const target = requestedComputer(call.args);
-  if (target.error) return call.finish({ error: target.error });
-  const connected = await connectedUserComputer(ctx, target.computerId);
-  if (!connected)
-    return call.finish({
-      error: target.computerId ? TARGET_UNAVAILABLE : USER_COMPUTER_UNAVAILABLE,
-    });
-  if ("error" in connected) return call.finish(connected);
-  const mismatch = userComputerMismatch(call.name, connected.device);
-  if (mismatch) return call.finish({ error: mismatch });
-  const { owner, devices } = connected;
-  const { deviceId } = connected.device;
-  const { signal } = ctx.context;
-  const command = String(call.args.command ?? "");
+  const invocation = call.desktopInvocation;
+  const original = invocation?.scope.request;
+  if (original && !("command" in original)) throw new Error("Invalid saved shell request");
+  const approvedShell = original && {
+    command: original.command,
+    ...(original.cwd !== undefined && { cwd: original.cwd }),
+    timeoutMs: original.timeoutMs,
+  };
+  const command = approvedShell?.command ?? String(call.args.command ?? "");
+  // A setup failure before execute, or an explicit rejection before the native claim, is definitive.
+  let beforeExecute = true;
+  let refused = false;
+  async function* checkedEvents(events: AsyncIterable<ProcessEvent>): AsyncIterable<ProcessEvent> {
+    try {
+      for await (const value of events) {
+        const event = shellEvent.parse(value);
+        yield event;
+        if (event.type === "exit") return;
+      }
+      throw new Error("The computer disconnected before reporting a command exit.");
+    } catch (error) {
+      refused =
+        error instanceof DesktopDispatchRefusal || error instanceof DesktopHostResponseError;
+      throw error;
+    }
+  }
   try {
-    // The device only executes for a provisioned bot; provisioning is idempotent.
+    // Keep the legacy provision and environment checks on the same selected device.
     await lastValue(
       devices.request(owner, { method: "provision", botId: bot.id, runId }, signal, deviceId),
     );
@@ -322,37 +333,70 @@ export async function userComputerShell(ctx: RunContext, call: ToolCall) {
         deviceId,
       ),
     );
-    const observed = await observeShellCommand(
-      devices.request<ProcessEvent>(
-        owner,
-        {
-          method: "execute",
-          botId: bot.id,
-          runId,
-          command: {
-            argv: nativeShellCommandArgv(command, environment),
-            cwd: userComputerCwd(environment, call.args.cwd),
-            timeoutMs: sandboxCommandTimeoutMs(),
-          },
-        },
-        signal,
-        deviceId,
-      ),
-      { secrets: ctx.secrets },
+    const nativeCommand = {
+      argv: nativeShellCommandArgv(command, environment),
+      cwd: userComputerCwd(environment, approvedShell ? approvedShell.cwd : call.args.cwd),
+      timeoutMs: approvedShell?.timeoutMs ?? sandboxCommandTimeoutMs(),
+    };
+    beforeExecute = false;
+    const events = devices.request<ProcessEvent>(
+      owner,
+      {
+        method: "execute",
+        botId: bot.id,
+        runId,
+        command: nativeCommand,
+        ...(invocation && approvedShell && { invocationId: invocation.id, approvedShell }),
+      },
+      signal,
+      deviceId,
     );
-    if (!observed.completion) return call.finish(observed.result);
-    void observed.completion.catch(() => undefined);
-    const returned = await call.finish({ ...observed.result, notice: SHELL_STILL_RUNNING_NOTICE });
-    if (isRunningShellCommand(returned)) call.observer?.onShellStillRunning?.(observed.completion);
-    return returned;
+    const observed = await observeShellCommand(invocation ? checkedEvents(events) : events, {
+      secrets: ctx.secrets,
+    });
+    if (observed.completion) void observed.completion.catch(() => undefined);
+    const result = observed.completion
+      ? { ...observed.result, notice: SHELL_STILL_RUNNING_NOTICE }
+      : observed.result;
+    if (invocation) {
+      signal.throwIfAborted();
+      if (
+        await completeDesktopInvocation(ctx.deps.prisma, invocation.scope, invocation.id, result)
+      ) {
+        if (observed.completion) call.observer?.onShellStillRunning?.(observed.completion);
+        return result;
+      }
+    } else {
+      const returned = await call.finish(result);
+      if (observed.completion && isRunningShellCommand(returned))
+        call.observer?.onShellStillRunning?.(observed.completion);
+      return returned;
+    }
   } catch (error) {
-    if (signal.aborted) throw error;
     const reason = redactSecrets(
       error instanceof Error ? error.message : "command failed",
       ctx.secrets,
     );
-    return call.finish({ error: `The user's computer did not finish the command: ${reason}` });
+    const result = { error: `The user's computer did not finish the command: ${reason}` };
+    if (!invocation) {
+      if (signal.aborted) throw error;
+      return call.finish(result);
+    }
+    if (
+      (beforeExecute || refused) &&
+      !signal.aborted &&
+      (await completeDesktopInvocation(ctx.deps.prisma, invocation.scope, invocation.id, result))
+    )
+      return result;
   }
+  const uncertain = await settleUncertainEffect(
+    ctx.deps.prisma,
+    invocation!.scope.effectId,
+    call.name,
+    call.args,
+  );
+  ctx.context.signal.throwIfAborted();
+  return uncertain;
 }
 
 const screenActions = z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS);
@@ -383,7 +427,7 @@ export async function enrolledDesktopAction(
   action: DesktopAction,
   args: Record<string, unknown>,
   checkPlatform: boolean,
-): Promise<{ request: DesktopInvocationRequest; revision: string } | undefined> {
+): Promise<{ request: Record<string, unknown>; revision?: string } | undefined> {
   const gateway = ctx.deps.userDevices;
   const owner = ctx.source.userComputerOwner;
   if (!owner || !gateway?.desktopGrantRevision) return;
@@ -401,21 +445,41 @@ export async function enrolledDesktopAction(
   const computerId = target.computerId ?? connected?.device.deviceId;
   if (!computerId) return;
   const revision = await gateway.desktopGrantRevision(owner, computerId, action);
-  if (!revision) return;
+  if (!revision) {
+    // Once the owner has a verified writer, an unaddressed legacy effect no longer identifies
+    // a safe destination. Keep the old device selected for this call, including on replay.
+    if (
+      !target.computerId &&
+      action !== USER_COMPUTER_OBSERVE_TOOL &&
+      (await gateway.hasOtherVerifiedWriter?.(owner, computerId))
+    )
+      return { request: { ...args, computerId } };
+    return;
+  }
   if (action !== USER_COMPUTER_OBSERVE_TOOL && !directDesktopChat(ctx))
     throw new DesktopActionRefusal("This computer only accepts actions approved in a direct chat.");
+  if (revision === DESKTOP_WRITE_UNGRANTED_REVISION)
+    throw new DesktopActionRefusal("This computer has not granted access for this action.");
   const app = userComputerAppName(args.app);
-  if (!app) throw new DesktopActionRefusal("app must name an app on the user's computer.");
+  if (action !== USER_COMPUTER_SHELL_TOOL && !app)
+    throw new DesktopActionRefusal("app must name an app on the user's computer.");
   const input =
     action === USER_COMPUTER_OBSERVE_TOOL
       ? desktopObserveRequest.safeParse({ computerId, ...observationInput(args) })
-      : desktopActRequest.safeParse({ computerId, app, actions: args.actions });
+      : action === USER_COMPUTER_ACT_TOOL
+        ? desktopActRequest.safeParse({ computerId, app, actions: args.actions })
+        : desktopShellRequest.safeParse({
+            computerId,
+            command: String(args.command ?? ""),
+            ...(typeof args.cwd === "string" && args.cwd.trim() ? { cwd: args.cwd.trim() } : {}),
+            timeoutMs: sandboxCommandTimeoutMs(),
+          });
   if (!input.success)
     throw new DesktopActionRefusal(
       "The user's computer did not finish: Local computer request is invalid",
     );
   if (
-    action === USER_COMPUTER_ACT_TOOL &&
+    action !== USER_COMPUTER_OBSERVE_TOOL &&
     desktopWriteApprovalDetail(input.data, ctx.secrets).length > MAX_APPROVAL_DETAIL_LENGTH
   )
     throw new DesktopActionRefusal(
@@ -473,7 +537,7 @@ async function desktopDelivery(ctx: RunContext, call: ToolCall) {
         ? USER_COMPUTER_OBSERVE_TOOL
         : call.name === USER_COMPUTER_ACT_TOOL
           ? USER_COMPUTER_ACT_TOOL
-          : undefined;
+          : USER_COMPUTER_SHELL_TOOL;
     if (
       action &&
       (await connected.devices.desktopGrantRevision?.(
@@ -576,7 +640,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
       return call.finish(screenFailure(ctx, error));
     }
     if (
-      (error instanceof DesktopHostResponseError || error instanceof DesktopVersionRefusal) &&
+      (error instanceof DesktopHostResponseError || error instanceof DesktopDispatchRefusal) &&
       !signal.aborted
     ) {
       const result = screenFailure(ctx, error);

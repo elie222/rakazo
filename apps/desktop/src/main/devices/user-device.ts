@@ -34,10 +34,11 @@ const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
 type SharedMethod = keyof typeof desktopActionPaths;
 /** Selecting the verified write path is sticky for this pairing, including after withdrawal. */
-const markerNames = { screenObserve: "observe-v1", screenAct: "writes-v1" } satisfies Record<
-  SharedMethod,
-  string
->;
+const markerNames = {
+  screenObserve: "observe-v1",
+  screenAct: "writes-v1",
+  execute: "writes-v1",
+} satisfies Record<SharedMethod, string>;
 
 export interface PairedDevice {
   token: string;
@@ -160,6 +161,7 @@ export function createUserDeviceAccess(deps: {
   confirm: (host: string) => Promise<boolean>;
   confirmObservation?: (host: string) => Promise<boolean>;
   confirmAppControl?: (host: string) => Promise<boolean>;
+  confirmShell?: (host: string) => Promise<boolean>;
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
   serverHeaders: (url: string) => Record<string, string>;
@@ -188,6 +190,8 @@ export function createUserDeviceAccess(deps: {
   const tying = new Map<string, { again: boolean }>();
   /** A revoked token's file deletion, which a new pairing's save must follow. */
   const removals = new Map<string, Promise<void>>();
+  const changingWriteMode = new Set<string>();
+  let writeModeGeneration = 0;
 
   function disconnect() {
     client?.close();
@@ -251,7 +255,7 @@ export function createUserDeviceAccess(deps: {
     const file = grantMarker(origin, token, markerNames[request.method]);
     const paths = desktopActionPaths[request.method];
     if (request.invocationId) {
-      if (!request.runId) return false;
+      if (!request.runId || (request.method === "execute" && !request.approvedShell)) return false;
       const response = await deviceRequest(origin, token, paths.delivery, "POST", {
         body: JSON.stringify(request),
       });
@@ -260,19 +264,42 @@ export function createUserDeviceAccess(deps: {
       await markGrant(file);
       return true;
     }
-    if (await hasGrantMarker(file)) return false;
-    const response = await deviceRequest(origin, token, paths.grant, "GET");
-    if (!response.ok) {
-      await response.body?.cancel();
-      // A previous server has no grant endpoint. An enrolled installation never reaches here.
-      return response.status === 404 && !(await hasGrantMarker(file));
+    const selectedMode = writeModeGeneration;
+    if ((await hasGrantMarker(file)) || changingWriteMode.has(file)) return false;
+    const pending = `${file}.pending`;
+    const recovering = request.method !== "screenObserve" && (await hasGrantMarker(pending));
+    if (changingWriteMode.has(file)) return false;
+    if (recovering) changingWriteMode.add(file);
+    try {
+      let response = await deviceRequest(origin, token, paths.grant, "GET");
+      let currentEndpoint = true;
+      // An act-only API can still know the pairing switched both write methods.
+      if (request.method === "execute" && response.status === 404) {
+        await response.body?.cancel();
+        currentEndpoint = false;
+        response = await deviceRequest(origin, token, desktopActionPaths.screenAct.grant, "GET");
+      }
+      if (response.ok) {
+        const grant = await response.json();
+        if (grant?.configured === true) {
+          await markGrant(file);
+          return false;
+        }
+        if (grant?.configured !== false || (recovering && !currentEndpoint)) return false;
+        if (recovering) await rm(pending, { force: true });
+      } else {
+        await response.body?.cancel();
+        if (response.status !== 404 || recovering) return false;
+      }
+      return (
+        !(await hasGrantMarker(pending)) &&
+        !(await hasGrantMarker(file)) &&
+        (request.method === "screenObserve" || selectedMode === writeModeGeneration) &&
+        (recovering || !changingWriteMode.has(file))
+      );
+    } finally {
+      if (recovering) changingWriteMode.delete(file);
     }
-    const grant = await response.json();
-    if (grant && typeof grant === "object" && "configured" in grant) {
-      if (grant.configured === false) return !(await hasGrantMarker(file));
-      if (grant.configured === true) await markGrant(file);
-    }
-    return false;
   }
 
   function start(origin: string, token: string) {
@@ -285,7 +312,7 @@ export function createUserDeviceAccess(deps: {
     const connection = deps.connect(origin, token, {
       serverHeaders: (url) => ({
         ...deps.serverHeaders(url),
-        [DESKTOP_INVOCATIONS_HEADER]: "screen-act",
+        [DESKTOP_INVOCATIONS_HEADER]: "screen-observe,screen-act,execute",
       }),
       onRevoked: (reason) => {
         if (client === active) client = undefined;
@@ -295,9 +322,10 @@ export function createUserDeviceAccess(deps: {
           origin,
           Promise.all([
             deletePairedDevice(deps.userDataDir, origin),
-            ...Object.values(markerNames).map((name) =>
-              rm(grantMarker(origin, token, name), { force: true }),
-            ),
+            ...Array.from(new Set(Object.values(markerNames))).flatMap((name) => {
+              const file = grantMarker(origin, token, name);
+              return [rm(file, { force: true }), rm(`${file}.pending`, { force: true })];
+            }),
           ])
             .then(() => undefined)
             .catch(() => undefined),
@@ -315,7 +343,12 @@ export function createUserDeviceAccess(deps: {
       },
       authorize: async (request) => {
         if (!(await authorize(origin))) return false;
-        if (request.method !== "screenObserve" && request.method !== "screenAct") return true;
+        if (
+          request.method !== "screenObserve" &&
+          request.method !== "screenAct" &&
+          request.method !== "execute"
+        )
+          return true;
         return (
           client === active &&
           (await authorizeAction(origin, token, request)) &&
@@ -617,14 +650,50 @@ export function createUserDeviceAccess(deps: {
       if ("configured" in state && state.configured === true) await markGrant(marker);
       if (allowed !== true || state.allowed) return state.allowed;
       const etag = response.headers.get("etag");
-      const confirm = method === "screenObserve" ? deps.confirmObservation : deps.confirmAppControl;
+      const confirm = {
+        screenObserve: deps.confirmObservation,
+        screenAct: deps.confirmAppControl,
+        execute: deps.confirmShell,
+      }[method];
       if (!etag || !(await confirm?.(new URL(origin).host)) || !valid()) return false;
-      await markGrant(marker);
-      if (!valid()) return false;
-      const changed = await request("PUT", etag);
-      await changed.body?.cancel();
-      if (!changed.ok) throw new Error("Could not change device access");
-      return valid() ? true : null;
+      if (method === "screenObserve") {
+        await markGrant(marker);
+        if (!valid()) return false;
+        const changed = await request("PUT", etag);
+        await changed.body?.cancel();
+        if (!changed.ok) throw new Error("Could not change device access");
+        return valid() ? true : null;
+      }
+      if (changingWriteMode.has(marker)) return false;
+      changingWriteMode.add(marker);
+      writeModeGeneration++;
+      const pending = `${marker}.pending`;
+      try {
+        // Persist uncertainty before sending. A lost PUT response must not allow a downgrade.
+        await markGrant(pending);
+        if (!valid()) return false;
+        const changed = await request("PUT", etag);
+        await changed.body?.cancel();
+        if (changed.ok) {
+          await markGrant(marker);
+          await rm(pending, { force: true });
+        } else if (changed.status === 409 || changed.status === 412) {
+          // A stale precondition can mean someone withdrew the grant. Confirm the persisted
+          // mode before clearing uncertainty; a permanent marker is never removed here.
+          const check = await request("GET");
+          if (check.ok) {
+            const current = await check.json();
+            if (current?.configured === true) await markGrant(marker);
+            if (typeof current?.configured === "boolean") await rm(pending, { force: true });
+          } else {
+            await check.body?.cancel();
+          }
+        }
+        if (!changed.ok) throw new Error("Could not change device access");
+        return valid() ? true : null;
+      } finally {
+        changingWriteMode.delete(marker);
+      }
     },
     /**
      * Turning it on asks with the native prompt and keeps the answer only once this computer is

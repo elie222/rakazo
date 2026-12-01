@@ -3,6 +3,7 @@ import {
   approvalActionName,
   approvalDetailLength,
   buildApprovalAskBlock,
+  desktopWriteApprovalDetail,
   readableToolName,
   truncate,
 } from "./approval-ask.js";
@@ -12,6 +13,19 @@ describe("truncate", () => {
     const cut = truncate(`${"a".repeat(9)}😀tail`, 10);
     expect(cut).toBe(`${"a".repeat(9)}…`);
     expect(() => encodeURIComponent(cut)).not.toThrow();
+  });
+});
+
+describe("desktop write approval details", () => {
+  it("redacts protected input before quoting it for the approval card", () => {
+    const value = 'fixture"line\\next\nline';
+    const command = desktopWriteApprovalDetail({ computerId: "desktop", command: value }, [value]);
+    const actions = desktopWriteApprovalDetail(
+      { computerId: "desktop", actions: [{ kind: "type", text: value }] },
+      [value],
+    );
+    expect(command).toContain('Command "[redacted]"');
+    expect(actions).toContain('"text":"[redacted]"');
   });
 });
 

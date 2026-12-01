@@ -44,7 +44,10 @@ import {
   resolveAutoReviewChecker,
 } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
-import { hostComputerDeadlineMs } from "../../computers/host/host-computer-protocol.js";
+import {
+  hostCommandDeadlineMs,
+  hostComputerDeadlineMs,
+} from "../../computers/host/host-computer-protocol.js";
 import type {
   DesktopInvocationRequest,
   DesktopInvocationScope,
@@ -52,6 +55,7 @@ import type {
 import {
   desktopActRequest,
   desktopObserveRequest,
+  desktopShellRequest,
   stageDesktopInvocation,
 } from "../../devices/execution/desktop-observe-invocation.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
@@ -98,6 +102,7 @@ import {
   enrolledDesktopAction,
   USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
+  USER_COMPUTER_SHELL_TOOL,
   USER_COMPUTER_TOOLS,
   userComputerCallRefusal,
   userComputerGate,
@@ -436,7 +441,9 @@ export async function gateToolCall(
   }
   const desktopAction =
     deps.userDevices?.desktopGrantRevision &&
-    (name === USER_COMPUTER_OBSERVE_TOOL || name === USER_COMPUTER_ACT_TOOL)
+    (name === USER_COMPUTER_OBSERVE_TOOL ||
+      name === USER_COMPUTER_ACT_TOOL ||
+      name === USER_COMPUTER_SHELL_TOOL)
       ? name
       : undefined;
   // Refused before its card and before any effect, which a later call would count as approval.
@@ -543,9 +550,23 @@ export async function gateToolCall(
     applied &&
     (applied.effect.desktopObserveGrantRevision || applied.effect.desktopActionGrantRevision)
   ) {
-    const schema = name === USER_COMPUTER_OBSERVE_TOOL ? desktopObserveRequest : desktopActRequest;
+    const schema =
+      name === USER_COMPUTER_OBSERVE_TOOL
+        ? desktopObserveRequest
+        : name === USER_COMPUTER_ACT_TOOL
+          ? desktopActRequest
+          : desktopShellRequest;
     desktopRequest = schema.parse(applied.effect.request);
     args = desktopRequest;
+  } else if (desktopAction && applied) {
+    const saved = applied.effect.request;
+    if (
+      saved &&
+      typeof saved === "object" &&
+      !Array.isArray(saved) &&
+      typeof saved.computerId === "string"
+    )
+      args = { ...args, computerId: saved.computerId };
   }
 
   // Refuse a repeat of a tool the user denied earlier in this run. Refusals carry a result,
@@ -809,11 +830,13 @@ function createToolCall(
         };
         const deadline = new Date(
           Date.now() +
-            hostComputerDeadlineMs(
-              "actions" in desktopRequest
-                ? { method: "screenAct", ...desktopRequest, botId: ctx.bot.id }
-                : { method: "screenObserve", ...desktopRequest, botId: ctx.bot.id },
-            ),
+            ("command" in desktopRequest
+              ? hostCommandDeadlineMs(desktopRequest.timeoutMs)
+              : hostComputerDeadlineMs(
+                  "actions" in desktopRequest
+                    ? { method: "screenAct", ...desktopRequest, botId: ctx.bot.id }
+                    : { method: "screenObserve", ...desktopRequest, botId: ctx.bot.id },
+                )),
         );
         const id = await stageDesktopInvocation(deps.prisma, scope, from, deadline);
         if (!id) {

@@ -144,6 +144,7 @@ export interface RakazoDesktop {
     observeGrant?: DesktopDeviceGrant;
     /** The device owner separately approves controlling apps. */
     actGrant?: DesktopDeviceGrant;
+    shellGrant?: DesktopDeviceGrant;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {

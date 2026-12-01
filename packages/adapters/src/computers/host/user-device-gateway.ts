@@ -20,15 +20,19 @@ import {
 import type { UserDeviceRoute } from "../../devices/transport/desktop-forwarding.js";
 import {
   DesktopDeviceForwarder,
+  DesktopDispatchRefusal,
   DesktopHostResponseError,
-  DesktopVersionRefusal,
   DISCONNECTED_MESSAGE,
   forwardedDesktopStream,
   MAX_MESSAGE_BYTES,
   UserDeviceOfflineError,
 } from "../../devices/transport/desktop-forwarding.js";
 import type { HostComputerFrame, HostComputerRequest } from "./host-computer-protocol.js";
-import { HOST_COMPUTER_MAX_BYTES, hostComputerDeadlineMs } from "./host-computer-protocol.js";
+import {
+  desktopInvocationCapability,
+  HOST_COMPUTER_MAX_BYTES,
+  hostComputerDeadlineMs,
+} from "./host-computer-protocol.js";
 import type {
   UserDevice,
   UserDeviceGateway,
@@ -265,13 +269,10 @@ export class UserDeviceHub {
     const entry = this.live.get(route.deviceId);
     if (!entry || !this.holds(route)) throw new UserDeviceOfflineError();
     signal.throwIfAborted();
-    if (
-      request.method === "screenAct" &&
-      request.invocationId &&
-      !entry.invocationMethods.has("screen-act")
-    )
-      throw new DesktopVersionRefusal(
-        "This Desktop version cannot verify the approved screen action.",
+    const capability = desktopInvocationCapability(request);
+    if (capability && !entry.invocationMethods.has(capability))
+      throw new DesktopDispatchRefusal(
+        "This Desktop version cannot verify this approved operation.",
       );
     const id = randomUUID();
     const queue = new FrameQueue();
@@ -436,6 +437,17 @@ export class UserDevices implements UserDeviceGateway {
     return desktopEnrollment(this.deps.prisma, { userId, deviceId }, action);
   }
 
+  hasOtherVerifiedWriter(userId: string, deviceId: string) {
+    return runAsSystem("check the owner's other paired desktop write modes", async () =>
+      Boolean(
+        await this.deps.prisma.desktopActionV1Grant.findFirst({
+          where: { deviceId: { not: deviceId }, device: { userId, revokedAt: null } },
+          select: { deviceId: true },
+        }),
+      ),
+    );
+  }
+
   /** Revokes the user's devices whose pairing sign-in ended while they were offline. */
   async releaseSignedOut(userId: string): Promise<void> {
     const devices = await runAsSystem("find a user's signed-in devices", () =>
@@ -565,7 +577,7 @@ async function* framesToValues<T>(
         "reportedBy" in raw &&
         raw.reportedBy === "socket-holder"
       )
-        throw new DesktopVersionRefusal(frame.error);
+        throw new DesktopDispatchRefusal(frame.error);
       if (
         localHolder ||
         (raw && typeof raw === "object" && "reportedBy" in raw && raw.reportedBy === "desktop")
