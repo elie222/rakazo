@@ -6,30 +6,47 @@ const MAX_BODY_SCAN_CHARS = INBOUND_EMAIL_TEXT_MAX_CHARS * 10;
 const SIGNATURE_SELECTOR =
   ".gmail_signature, .gmail_signature_prefix, [data-smartmail='gmail_signature'], [id='Signature'], [id='signature']";
 
-function limitBody(text: string): string {
-  return text.length > INBOUND_EMAIL_TEXT_MAX_CHARS
-    ? `${sliceWellFormed(text, INBOUND_EMAIL_TEXT_MAX_CHARS)}\n[…]`
-    : text;
+function limitBody(text: string, max = INBOUND_EMAIL_TEXT_MAX_CHARS): string {
+  return text.length > max ? `${sliceWellFormed(text, max)}\n[…]` : text;
 }
 
 export async function inboundEmailBodyText(
   plainText: string | undefined,
   rawHtml: string | undefined,
-): Promise<{ text: string; modelText: string }> {
-  const plain = plainText?.trim();
-  // The stored body and mail deduplication keep the original bounded text.
-  if (plain) {
-    return {
-      text: limitBody(plain),
-      modelText: limitBody(cleanPlainText(plain.slice(0, MAX_BODY_SCAN_CHARS))),
-    };
+): Promise<{ keyText: string; text: string; wholeText: string; modelText: string }> {
+  const plain = plainText?.trim() ?? "";
+  const plainForPrompt = cleanPlainText(plain.slice(0, MAX_BODY_SCAN_CHARS));
+  if (rawHtml) {
+    const { originalText, text, filteredText } = await htmlTextWithOmissions(
+      rawHtml.slice(0, MAX_BODY_SCAN_CHARS),
+      SIGNATURE_SELECTOR,
+    );
+    if (filteredText || !plain) {
+      const cut = rawHtml.length > MAX_BODY_SCAN_CHARS ? "\n[…]" : "";
+      const wholeText = text + cut;
+      const htmlForPrompt = filteredText + cut;
+      // Hidden text from a stylesheet can consume the first prompt without helping the bot.
+      const completePlainTextFits =
+        plain.length <= MAX_BODY_SCAN_CHARS &&
+        plainForPrompt.length > 0 &&
+        plainForPrompt.length <= INBOUND_EMAIL_TEXT_MAX_CHARS;
+      const htmlWasCut = cut !== "" || htmlForPrompt.length > INBOUND_EMAIL_TEXT_MAX_CHARS;
+      return {
+        // Relays can retry a message stored by the plain-text-first parser.
+        keyText: limitBody(plain || originalText),
+        text: limitBody(wholeText),
+        wholeText,
+        modelText: completePlainTextFits && htmlWasCut ? plainForPrompt : limitBody(htmlForPrompt),
+      };
+    }
   }
-  if (!rawHtml) return { text: "", modelText: "" };
-  const { text, filteredText } = await htmlTextWithOmissions(
-    rawHtml.slice(0, MAX_BODY_SCAN_CHARS),
-    SIGNATURE_SELECTOR,
-  );
-  return { text: limitBody(text), modelText: limitBody(filteredText) };
+  const text = limitBody(plain);
+  return {
+    keyText: text,
+    text,
+    wholeText: limitBody(plain, MAX_BODY_SCAN_CHARS),
+    modelText: limitBody(plainForPrompt),
+  };
 }
 
 function cleanPlainText(text: string): string {
