@@ -1,4 +1,5 @@
 import AppIntents
+import ImageIO
 import SwiftUI
 import WidgetKit
 
@@ -10,7 +11,7 @@ struct ChatComplication: Widget {
       kind: WatchShelf.complicationKind, intent: ChatComplicationIntent.self,
       provider: ChatComplicationProvider()
     ) { entry in
-      ChatComplicationView(chat: entry.chat)
+      ChatComplicationView(chat: entry.chat, image: entry.image)
         .containerBackground(.clear, for: .widget)
     }
     .configurationDisplayName("Bot")
@@ -51,6 +52,8 @@ struct ChatComplicationIntent: WidgetConfigurationIntent {
 struct ChatComplicationEntry: TimelineEntry {
   let date: Date
   let chat: WatchShelfChat?
+  /// The bot's picture at the size this complication shows it: a larger image fails to draw.
+  var image: UIImage?
 }
 
 struct ChatComplicationProvider: AppIntentTimelineProvider {
@@ -61,14 +64,14 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
   func snapshot(for configuration: ChatComplicationIntent, in context: Context) async
     -> ChatComplicationEntry
   {
-    entry(for: configuration)
+    entry(for: configuration, in: context)
   }
 
   func timeline(for configuration: ChatComplicationIntent, in context: Context) async
     -> Timeline<ChatComplicationEntry>
   {
     // The watch app reloads complications when its list of bots changes.
-    Timeline(entries: [entry(for: configuration)], policy: .never)
+    Timeline(entries: [entry(for: configuration, in: context)], policy: .never)
   }
 
   /// The watch face editor offers one complication per bot; picking one makes it the main bot.
@@ -81,14 +84,31 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
   }
 
   /// The latest name and picture, and nothing once the bot is gone or the account signed out.
-  private func entry(for configuration: ChatComplicationIntent) -> ChatComplicationEntry {
+  private func entry(for configuration: ChatComplicationIntent, in context: Context) -> ChatComplicationEntry {
     let id = configuration.bot?.id
-    return ChatComplicationEntry(date: .now, chat: WatchShelf.load().first { $0.id == id })
+    guard let chat = WatchShelf.load().first(where: { $0.id == id }) else {
+      return ChatComplicationEntry(date: .now, chat: nil)
+    }
+    let data = chat.picture.flatMap { WatchShelf.facePicture(chat.id, key: $0) } ?? chat.avatar
+    // Twice the points for the watch's Retina screen; a preview without a size gets a small picture.
+    let side = max(context.displaySize.width, context.displaySize.height, 50) * 2
+    return ChatComplicationEntry(date: .now, chat: chat, image: data.flatMap { fitted($0, side: side) })
+  }
+
+  private func fitted(_ data: Data, side: CGFloat) -> UIImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceThumbnailMaxPixelSize: Int(side.rounded(.up)),
+      ] as CFDictionary)
+    else { return nil }
+    return UIImage(cgImage: image)
   }
 }
 
 struct ChatComplicationView: View {
   let chat: WatchShelfChat?
+  let image: UIImage?
   @Environment(\.widgetFamily) private var family
 
   var body: some View {
@@ -103,7 +123,7 @@ struct ChatComplicationView: View {
       Label(chat?.name ?? "Rakazo", systemImage: "mic.fill")
     case .accessoryRectangular:
       HStack(spacing: 8) {
-        ChatComplicationAvatar(chat: chat).frame(width: 36, height: 36)
+        ChatComplicationAvatar(chat: chat, image: image).frame(width: 36, height: 36)
         VStack(alignment: .leading, spacing: 2) {
           Text(chat?.name ?? "Rakazo").font(.headline).lineLimit(1).widgetAccentable()
           Image(systemName: "mic.fill").font(.footnote).foregroundStyle(.secondary)
@@ -111,16 +131,17 @@ struct ChatComplicationView: View {
         Spacer(minLength: 0)
       }
     case .accessoryCorner:
-      ChatComplicationAvatar(chat: chat)
+      ChatComplicationAvatar(chat: chat, image: image)
         .widgetLabel { Text(chat?.name ?? "Rakazo") }
     default:
-      ChatComplicationAvatar(chat: chat)
+      ChatComplicationAvatar(chat: chat, image: image)
     }
   }
 }
 
 private struct ChatComplicationAvatar: View {
   let chat: WatchShelfChat?
+  let image: UIImage?
   @Environment(\.widgetRenderingMode) private var renderingMode
 
   /// Tinted faces draw a picture by its opacity, so an opaque one shows as a solid disc of the tint.
@@ -131,9 +152,7 @@ private struct ChatComplicationAvatar: View {
   }
 
   var body: some View {
-    if let chat, let data = chat.picture.flatMap({ WatchShelf.facePicture(chat.id, key: $0) }) ?? chat.avatar,
-      let image = UIImage(data: data)
-    {
+    if let image {
       picture(Image(uiImage: image).resizable())
         .clipShape(Circle())
     } else {
