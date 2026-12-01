@@ -774,6 +774,7 @@ test("computers settings set the account's computer size, and a Space can set it
   const overrides = spaces.getByTestId("space-setting-overrides");
   const spaceSize = overrides.getByRole("combobox", { name: "Computer size" });
   await expect(spaceSize).toHaveText("Same as yours");
+  await spaceSize.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "space-computer-size-same");
   await spaceSize.click();
   await page.getByRole("option", { name: "Large (uses 2× hours)" }).click();
