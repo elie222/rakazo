@@ -205,12 +205,15 @@ private struct WatchChats: View {
     WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind)
   }
 
-  /// Sharp pictures for the bots on a watch face, fetched once per picture.
+  /// Sharp pictures for the face, fetched once per picture for the most recent bots that have one.
+  /// The watch cannot tell which bots its faces show, and a picture costs one small message.
   private func loadFacePictures(_ bots: [WatchBot], scope: UUID) async {
+    let pictured = bots.filter { $0.picture != nil }.prefix(16)
+    WatchShelf.keepFacePictures(of: Set(pictured.map(\.id)))
     var changed = false
-    for id in WatchShelf.faceBots() {
-      guard let key = bots.first(where: { $0.id == id })?.picture,
-        WatchShelf.facePicture(id, key: key) == nil,
+    for bot in pictured {
+      let id = bot.id
+      guard let key = bot.picture, WatchShelf.facePicture(id, key: key) == nil,
         let reply = try? await connection.request(WatchRequest(action: .picture, scope: scope, bot: id)),
         let picture = reply.picture
       else { continue }

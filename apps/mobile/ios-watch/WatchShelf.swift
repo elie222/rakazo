@@ -27,22 +27,7 @@ enum WatchShelf {
   }
 
   private static var file: URL? { container?.appending(path: "watch-chats.json") }
-  private static var faceFile: URL? { container?.appending(path: "watch-face-bots.json") }
   private static var pictureFolder: URL? { container?.appending(path: "face-pictures") }
-
-  /// The bots the face last showed, most recent first. Complications note them as they draw.
-  static func faceBots() -> [String] {
-    guard let faceFile, let data = try? Data(contentsOf: faceFile) else { return [] }
-    return (try? JSONDecoder().decode([String].self, from: data)) ?? []
-  }
-
-  static func noteFaceBot(_ id: String) {
-    let current = faceBots()
-    guard current.first != id, let faceFile else { return }
-    let bots = Array(([id] + current.filter { $0 != id }).prefix(8))
-    guard let data = try? JSONEncoder().encode(bots) else { return }
-    try? data.write(to: faceFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-  }
 
   private static func pictureFile(_ id: String, key: String) -> URL? {
     // Ids and keys are letters, digits and dashes; anything else never names a file.
@@ -53,6 +38,16 @@ enum WatchShelf {
 
   static func facePicture(_ id: String, key: String) -> Data? {
     pictureFile(id, key: key).flatMap { try? Data(contentsOf: $0) }
+  }
+
+  /// Drops the sharp pictures of bots no longer listed.
+  static func keepFacePictures(of ids: Set<String>) {
+    guard let folder = pictureFolder else { return }
+    let manager = FileManager.default
+    for name in (try? manager.contentsOfDirectory(atPath: folder.path())) ?? []
+    where !ids.contains { name.hasPrefix("\($0)-") } {
+      try? manager.removeItem(at: folder.appending(path: name))
+    }
   }
 
   /// Saves a bot's sharp picture, dropping the copies of its earlier pictures.
