@@ -49,7 +49,7 @@ export function SettingsRow({
   return (
     <div data-slot="settings-row" className="px-4 py-3">
       <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1 basis-56">
+        <div className="min-w-0 flex-1 basis-32">
           <div className="text-body text-foreground">{label}</div>
           {description ? (
             <div className="mt-0.5 text-body-sm text-muted-foreground">{description}</div>

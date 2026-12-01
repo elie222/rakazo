@@ -2,7 +2,7 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { RakazoDesktop } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -105,6 +105,16 @@ async function renderSettings() {
 it("tells how to add a computer when there is none", async () => {
   vi.mocked(listUserDevices).mockResolvedValue([]);
   await renderSettings();
+  expect(host.textContent).toContain("Sign in to the desktop app");
+});
+
+it("waits for the device list before saying there is none", async () => {
+  const listed = deferred<Awaited<ReturnType<typeof listUserDevices>>>();
+  vi.mocked(listUserDevices).mockReturnValue(listed.promise);
+  await renderSettings();
+  expect(host.textContent).not.toContain("Sign in to the desktop app");
+  await act(async () => listed.resolve([]));
+  await act(flush);
   expect(host.textContent).toContain("Sign in to the desktop app");
 });
 

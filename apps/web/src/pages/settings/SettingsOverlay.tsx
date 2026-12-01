@@ -142,7 +142,9 @@ export function SettingsOverlay({
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
+  // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
+    computerSettingsEnabled ||
     showComputerSetup ||
     (cloud.data?.computers.length ?? 0) > 0 ||
     cloud.isError ||
