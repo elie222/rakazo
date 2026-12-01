@@ -13,10 +13,10 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
-  audienceCoveredWhere,
   botVisibleWhere,
   mayBeChannelMessage,
   parseComputerMode,
+  sameAudienceWhere,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
@@ -721,8 +721,12 @@ export async function selectRunTools(
             id: { not: bot.id },
             thread: { isNot: null },
             ...botVisibleWhere(run.userId),
-            // Only bots that everyone who sees this one can see: their names land in its chat.
-            AND: [await audienceCoveredWhere(deps.prisma, bot.id)],
+            // Only bots shared with the same people: their names land in its chat.
+            AND: [
+              bot.access === "selected"
+                ? await sameAudienceWhere(deps.prisma, bot.id)
+                : { access: "space" },
+            ],
           },
           select: { id: true, name: true, description: true },
           orderBy: { createdAt: "asc" },

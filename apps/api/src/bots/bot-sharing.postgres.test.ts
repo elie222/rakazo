@@ -284,6 +284,9 @@ describePostgres("bot sharing (PostgreSQL)", () => {
         { groupId, botId: peerId },
       ],
     });
+    await asSystem(prisma).thread.create({
+      data: { id: `${groupId}-thread`, spaceId, userId: creator.userId, groupId },
+    });
     const listedFor = async (person: Identity) =>
       (
         await runAsTenant(person, () =>

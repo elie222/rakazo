@@ -556,6 +556,7 @@ describe("listGroups archived", () => {
     expect(findMany.mock.calls[0]![0].where).toEqual({
       spaceId: "space-1",
       archivedAt: null,
+      ...groupVisibleWhere(actor.userId),
     });
   });
 });

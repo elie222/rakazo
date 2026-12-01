@@ -46,6 +46,7 @@ import {
   IsolationError,
   isUniqueViolation,
   storedMessageBlocks,
+  visibleBotsWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { takeComputerControl } from "../computers/computer-control.js";
@@ -74,6 +75,8 @@ async function getOwnedSkill(
       id: skillId,
       spaceId: actor.spaceId,
       ...(options.recorder ? { userId: actor.userId } : {}),
+      // A skill taught to a bot shared with chosen people stays with them.
+      bot: { is: visibleBotsWhere(actor) },
     },
   });
   if (!skill) throw new IsolationError();

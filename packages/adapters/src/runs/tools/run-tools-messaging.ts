@@ -7,7 +7,7 @@ import {
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
-import { botVisibleWhere } from "@rakazo/db";
+import { botVisibleWhere, sameAudience } from "@rakazo/db";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -20,7 +20,12 @@ import {
   normalizeWorkspacePath,
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
-import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import {
+  AUDIENCE_REFUSAL,
+  chatSpeakers,
+  messageBot,
+  unresolvedBotError,
+} from "../../messaging/bot-messages.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
@@ -72,6 +77,16 @@ async function prepareSentFiles(
     return { error: `${unresolvedBotError(candidates, ctx.bot.id)}. Nothing was sent.` };
   }
   const { bot } = ctx;
+  // A handoff stays in the group; anything else must not copy files to a bot other people see.
+  if (
+    !recipient.groupId &&
+    !(await sameAudience(
+      ctx.deps.prisma,
+      await chatSpeakers(ctx.deps.prisma, bot.id, ctx.run.threadId),
+      target.id,
+    ))
+  )
+    return { error: `${AUDIENCE_REFUSAL}. Nothing was sent.` };
   if (
     bot.computerId &&
     !bot.computerSwitching &&

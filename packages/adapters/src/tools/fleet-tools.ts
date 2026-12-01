@@ -22,7 +22,6 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  audienceCoveredWhere,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
@@ -31,6 +30,7 @@ import {
   IsolationError,
   isRecordNotFound,
   SpaceDeletionInProgressError,
+  sameAudienceWhere,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -1119,18 +1119,18 @@ const botSelect = {
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
-/** Groups the caller can see whose every bot is seen by everyone who sees the calling bot. */
+/** Groups the caller can see whose every bot is shared with the same people as the calling bot. */
 async function reachableGroupsWhere(
   prisma: PrismaClient,
   run: FleetRun,
 ): Promise<Prisma.ChatGroupWhereInput> {
-  const covered = await audienceCoveredWhere(prisma, run.botId);
+  const covered = await sameAudienceWhere(prisma, run.botId);
   return { AND: [groupVisibleWhere(run.userId), { members: { every: { bot: covered } } }] };
 }
 
-/** Bots the caller may manage, and that everyone who sees the calling bot can see. */
+/** Bots the caller may manage that are shared with the same people as the calling bot. */
 async function activeBotsWhere(prisma: PrismaClient, run: FleetRun): Promise<Prisma.BotWhereInput> {
-  const covered = await audienceCoveredWhere(prisma, run.botId);
+  const covered = await sameAudienceWhere(prisma, run.botId);
   return { ...managedBotsWhere(run), archivedAt: null, AND: [covered] };
 }
 

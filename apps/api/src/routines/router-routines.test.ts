@@ -653,6 +653,8 @@ describe("routines.remove", () => {
           ),
           delete: remove,
         },
+        // The routine's bot is shared with the whole Space.
+        bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
       },
       env: { sandboxProvider: "fake" },
       jobs: { cancel },

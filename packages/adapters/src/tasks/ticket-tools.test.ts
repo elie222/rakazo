@@ -61,6 +61,15 @@ function ticket(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** What a bot may read off the board: unassigned, the whole Space's, and its own tickets. */
+const readableBy = (botId: string) => ({
+  OR: [
+    { assigneeBotId: null },
+    { assigneeBot: { is: { access: "space" } } },
+    { assigneeBotId: botId },
+  ],
+});
+
 describe("ticket tools", () => {
   it("lists tickets strictly within the space and board", async () => {
     const findMany = vi.fn(async () => [ticket({ number: 1, status: "doing" })]);
@@ -71,11 +80,17 @@ describe("ticket tools", () => {
 
     const result = await listBoardTickets({ prisma } as never, {
       spaceId: "ws",
+      botId: "bot-1",
       status: "doing",
     });
 
     expect(findMany).toHaveBeenCalledWith({
-      where: { spaceId: "ws", boardId: "board-1", status: "doing" },
+      where: {
+        spaceId: "ws",
+        boardId: "board-1",
+        AND: [readableBy("bot-1")],
+        status: "doing",
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 51,
     });
@@ -88,11 +103,17 @@ describe("ticket tools", () => {
 
     const result = await listBoardTickets({ prisma } as never, {
       spaceId: "ws",
+      botId: "bot-1",
     });
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { spaceId: "ws", boardId: "board-1", status: { not: "closed" } },
+        where: {
+          spaceId: "ws",
+          boardId: "board-1",
+          AND: [readableBy("bot-1")],
+          status: { not: "closed" },
+        },
         take: 51,
       }),
     );
@@ -138,12 +159,14 @@ describe("ticket tools", () => {
 
     await listBoardTickets({ prisma } as never, {
       spaceId: "ws",
+      botId: "bot-1",
       cursor: page.nextCursor,
     });
     expect(findMany.mock.calls[1]?.[0]).toEqual({
       where: {
         spaceId: "ws",
         boardId: "board-1",
+        AND: [readableBy("bot-1")],
         status: { not: "closed" },
         OR: [
           { createdAt: { lt: rows[49]!.createdAt } },
@@ -325,7 +348,9 @@ function mutationDeps() {
         ...data,
       })),
     },
-    $queryRaw: vi.fn(async () => []),
+    // Row locks, and the same-people check between a bot and a ticket's assignee.
+    $queryRaw: vi.fn(async () => [{ ok: true }]),
+    bot: { findFirst: vi.fn(async () => ({ access: "space" })) },
   };
   const prisma = {
     ...boardSpace(),
@@ -508,12 +533,14 @@ describe("ticket mutations", () => {
   });
   it("reads tickets with their comments", async () => {
     const s = mutationDeps();
-    await expect(getTicket(s.deps, { spaceId: "ws", ref: "RAK-1" })).resolves.toEqual({
+    await expect(
+      getTicket(s.deps, { spaceId: "ws", botId: "bot-1", ref: "RAK-1" }),
+    ).resolves.toEqual({
       ticket: expect.objectContaining({ ref: "RAK-1" }),
       comments: [],
     });
     expect(s.prisma.ticket.findFirst).toHaveBeenCalledWith({
-      where: { number: 1, spaceId: "ws", boardId: "board-1" },
+      where: { number: 1, spaceId: "ws", boardId: "board-1", ...readableBy("bot-1") },
     });
   });
   it("only assigns the acting user's own bots", async () => {

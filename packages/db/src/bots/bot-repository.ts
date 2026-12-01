@@ -167,6 +167,13 @@ function botHistory(bot: { instructionHistory?: unknown }) {
   };
 }
 
+function selectedNeedsOwnComputer() {
+  return new ClientError(
+    "CONFLICT",
+    "A bot shared with chosen people needs its own computer. Share it with everyone in the Space before moving it to a Team Computer.",
+  );
+}
+
 export function createRepos(
   prisma: PrismaClient,
   capabilities: { phoneCallsEnabled?: boolean; phoneCallRingSeconds?: number } = {},
@@ -724,12 +731,7 @@ export function createRepos(
         include: { computer: true },
       });
       if (!bot?.computer) throw new IsolationError();
-      if (bot.access === "selected" && mode !== "dedicated") {
-        throw new ClientError(
-          "CONFLICT",
-          "A bot shared with only some people needs its own computer. Share it with the whole Space before moving it to a Team Computer.",
-        );
-      }
+      if (bot.access === "selected" && mode !== "dedicated") throw selectedNeedsOwnComputer();
       const kind = bot.computer.kind;
       // Keep ensure + bot link in one transaction so a capped quota lock covers
       // both steps (a computer row alone does not count until a live bot refs it).
@@ -737,6 +739,15 @@ export function createRepos(
       // the team one is the Space's.
       const updated = await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
+          if (mode !== "dedicated") {
+            // Sharing locks this row too, so a bot can't become selected while it moves here.
+            await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
+            const locked = await tx.bot.findFirst({
+              where: { id: botId },
+              select: { access: true },
+            });
+            if (locked?.access === "selected") throw selectedNeedsOwnComputer();
+          }
           const computer = await ensureComputerRecord(tx, {
             mode,
             spaceId: actor.spaceId,

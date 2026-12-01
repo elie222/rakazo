@@ -80,7 +80,9 @@ function deps(
     );
   let transactionAttempts = 0;
   const prisma = {
-    // Which bots the sender can reach, then whether its audience fits the target's.
+    // The sending run's own chat, not a group's.
+    thread: { findUnique: vi.fn().mockResolvedValue({ groupId: null }) },
+    // Which bots the sender can reach, then whether they're shared with the same people.
     $queryRaw: vi
       .fn()
       .mockResolvedValue(

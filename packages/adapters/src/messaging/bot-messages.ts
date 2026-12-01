@@ -15,12 +15,12 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
-  audienceCovered,
-  audienceCoveredSql,
   botVisibleWhere,
   createThreadMessageInTransaction,
   isUniqueViolation,
   Prisma,
+  sameAudience,
+  sameAudienceSql,
   spaceTakesWork,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -99,22 +99,29 @@ export function unresolvedBotError(
   }`;
 }
 
-const AUDIENCE_REFUSAL =
-  "some people who use you can't see that bot, so you can't message it; ask someone who can see both to share it with them";
+export const AUDIENCE_REFUSAL =
+  "that bot isn't shared with the same people as this chat, so you can't message it or send it files";
 
 /**
- * A bot may message another when everyone who sees the sender can see the target, so the reply
- * that comes back stays inside the sender's audience. An answer back to the bot that asked only
- * needs the asker's audience to fit inside the answering bot's.
+ * The bots whose words fill a chat: the group's members, or the bot alone in its own chat. A bot
+ * may only reach another that exactly the same people see as all of them, so nothing it says
+ * reaches anyone new and nobody outside its people can wake the other.
  */
-async function audienceAllows(
-  prisma: Parameters<typeof audienceCovered>[0],
-  senderId: string,
-  targetId: string,
-  returnsToSender: boolean,
-): Promise<boolean> {
-  if (await audienceCovered(prisma, senderId, targetId)) return true;
-  return returnsToSender && (await audienceCovered(prisma, targetId, senderId));
+export async function chatSpeakers(
+  prisma: Pick<PrismaClient, "thread" | "chatGroupMember">,
+  botId: string,
+  threadId: string,
+): Promise<string[]> {
+  const thread = await prisma.thread.findUnique({
+    where: { id: threadId },
+    select: { groupId: true },
+  });
+  if (!thread?.groupId) return [botId];
+  const members = await prisma.chatGroupMember.findMany({
+    where: { groupId: thread.groupId },
+    select: { botId: true },
+  });
+  return [...new Set([botId, ...members.map((member) => member.botId)])];
 }
 
 export async function messageBot(
@@ -152,7 +159,7 @@ export async function messageBot(
 
   const reachable = await deps.prisma.$queryRaw<Array<{ id: string }>>(
     Prisma.sql`SELECT b.id FROM bots b WHERE b."spaceId" = ${run.spaceId} AND b."archivedAt" IS NULL
-      AND (${audienceCoveredSql(sender.id, Prisma.raw("b"))} OR b.id = ${sourceContext?.fromBotId ?? null})`,
+      AND ${sameAudienceSql(sender.id, Prisma.raw("b"))}`,
   );
   const candidates = await deps.prisma.bot.findMany({
     where: {
@@ -181,7 +188,8 @@ export async function messageBot(
       sourceContext.intent === "request" ||
       sourceContext.intent === "question") &&
     sourceContext?.fromBotId === target.id;
-  if (!(await audienceAllows(deps.prisma, sender.id, target.id, returnsToSender)))
+  const speakers = await chatSpeakers(deps.prisma, sender.id, run.threadId);
+  if (!(await sameAudience(deps.prisma, speakers, target.id)))
     return { ok: false as const, error: AUDIENCE_REFUSAL };
   if (botMessageHopExhausted(hop) && !returnsToSender) {
     return {
@@ -236,11 +244,11 @@ export async function messageBot(
       deps.prisma.$transaction(async (tx) => {
         if (!(await spaceTakesWork(tx, run.spaceId)))
           return { ok: false as const, error: "this Space is being deleted" };
-        for (const botId of [sender.id, target.id].sort()) {
+        for (const botId of [...new Set([...speakers, target.id])].sort()) {
           await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR UPDATE`;
         }
         // Sharing changes lock the bot row, so this answer holds until the delivery commits.
-        if (!(await audienceAllows(tx, sender.id, target.id, returnsToSender)))
+        if (!(await sameAudience(tx, speakers, target.id)))
           return { ok: false as const, error: AUDIENCE_REFUSAL };
         for (const threadId of [run.threadId, targetThreadId].sort()) {
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;

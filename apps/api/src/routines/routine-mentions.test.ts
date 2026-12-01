@@ -1,6 +1,7 @@
 import { RPCHandler } from "@orpc/server/fetch";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { botVisibleWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -86,7 +87,12 @@ describe("routine mention batch endpoint", () => {
     expect(body[0].botId).toBe("bot-0");
     expect(body[0].routines.map((row: { id: string }) => row.id)).toEqual(["bot-0-2", "bot-0-1"]);
     expect(h.findBots).toHaveBeenCalledExactlyOnceWith({
-      where: { id: { in: ids }, spaceId: actor.spaceId, archivedAt: null },
+      where: {
+        id: { in: ids },
+        spaceId: actor.spaceId,
+        archivedAt: null,
+        ...botVisibleWhere(actor.userId),
+      },
       select: { id: true, userId: true },
     });
     expect(h.findRoutines).toHaveBeenCalledExactlyOnceWith({

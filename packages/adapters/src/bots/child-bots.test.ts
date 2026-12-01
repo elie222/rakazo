@@ -79,17 +79,15 @@ function noGroupMemberships() {
 
 describe("spawned bot creation", () => {
   it("returns the existing child when a spawn is retried", async () => {
-    const findUnique = vi.fn().mockResolvedValue({
-      id: "child-1",
-      name: "Scout",
-      thread: { id: "thread-1" },
-    });
+    const child = { id: "child-1", name: "Scout", thread: { id: "thread-1" } };
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const prisma = {
       bot: {
         count: vi.fn().mockResolvedValue(0),
-        findFirst: vi.fn().mockResolvedValue({ id: "parent-1" }),
-        findUnique,
+        // The retry looks the child up by its spawn key; anything else asks about the parent.
+        findFirst: vi.fn(async ({ where }: { where: { spawnKey?: string } }) =>
+          where.spawnKey ? child : { id: "parent-1", access: "space", members: [] },
+        ),
       },
       deploymentSettings: { findUnique: vi.fn().mockResolvedValue(null) },
       run: { findUnique: vi.fn().mockResolvedValue({ id: "child-run-1" }) },
@@ -116,13 +114,14 @@ describe("spawned bot creation", () => {
       },
     );
 
-    expect(findUnique).toHaveBeenCalledWith({
-      where: {
-        spaceId_spawnKey: {
-          spaceId: "workspace-1",
-          spawnKey: "tool-call-1",
-        },
-      },
+    // Only the same parent's own child, and one its person can still see.
+    expect(prisma.bot.findFirst).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        spaceId: "workspace-1",
+        spawnKey: "tool-call-1",
+        userId: "user-1",
+        parentBotId: "parent-1",
+      }),
       include: { thread: true },
     });
     expect(result).toEqual({

@@ -28,6 +28,8 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  botVisibleSql,
+  groupVisibleSql,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isRecordNotFound,
@@ -491,18 +493,14 @@ export async function listSpaceArtifacts(
       SELECT * FROM "artifacts"
       WHERE "spaceId" = ${actor.spaceId} ${botFilter}
         AND "createdAt" <= ${asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
-        AND (
-          "botId" IS NULL
-          OR EXISTS (
-            SELECT 1 FROM "bots" b
-            WHERE b."id" = "artifacts"."botId"
-              AND (
-                b."access" = 'space'
-                OR b."userId" = ${actor.userId}
-                OR EXISTS (SELECT 1 FROM "bot_members" bm WHERE bm."botId" = b."id" AND bm."userId" = ${actor.userId})
-                OR EXISTS (SELECT 1 FROM "space_members" sm WHERE sm."spaceId" = b."spaceId" AND sm."userId" = ${actor.userId} AND sm."role" LIKE '%owner%')
-              )
-          )
+        -- Files of a bot or group the person can't see stay hidden.
+        AND NOT EXISTS (
+          SELECT 1 FROM "bots" b
+          WHERE b."id" = "artifacts"."botId" AND NOT ${botVisibleSql(Prisma.raw("b"), actor.userId)}
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM "chat_groups" g
+          WHERE g."id" = "artifacts"."groupId" AND NOT ${groupVisibleSql(Prisma.raw("g"), actor.userId)}
         )
     ),
     latest AS (

@@ -1,3 +1,4 @@
+import { botVisibleWhere } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
@@ -84,7 +85,15 @@ function context(servoComputerId: string) {
     },
   ]);
   const ctx = {
-    deps: { prisma: { bot: { findMany } }, sandbox: { listFiles } },
+    deps: {
+      prisma: {
+        bot: { findMany },
+        // The run's own chat, shared with the same people as the recipient.
+        thread: { findUnique: vi.fn(async () => ({ groupId: null })) },
+        $queryRaw: vi.fn(async () => [{ ok: true }]),
+      },
+      sandbox: { listFiles },
+    },
     run: { id: "run-1", spaceId: "space-1", userId: "user-1", threadId: "thread-1" },
     bot: { id: "bot-coder", name: "Coder", computerId: "computer-team", computerSwitching: false },
     thread: { id: "thread-1", groupId: "group-1" },
@@ -226,7 +235,7 @@ describe("sending files to another bot", () => {
     });
     expect(findMany).toHaveBeenCalledTimes(2);
     expect(findMany).toHaveBeenNthCalledWith(2, {
-      where: { spaceId: "space-1", archivedAt: null },
+      where: { spaceId: "space-1", archivedAt: null, ...botVisibleWhere("user-1") },
       select: { id: true, name: true, thread: { select: { id: true } } },
     });
     expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();

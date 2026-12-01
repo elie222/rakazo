@@ -1,5 +1,6 @@
 import type { Actor, Bot } from "@rakazo/contracts";
 import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+import { botVisibleWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { FirstBotDeps } from "./first-bot.js";
 import { ensureFirstBot } from "./first-bot.js";
@@ -84,7 +85,10 @@ describe("ensureFirstBot", () => {
         where: {
           spaceId: "space-1",
           archivedAt: null,
-          OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: "Chief" }],
+          AND: [
+            botVisibleWhere("user-1"),
+            { OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: "Chief" }] },
+          ],
         },
       }),
     );

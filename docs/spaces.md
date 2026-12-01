@@ -56,13 +56,15 @@ A bot limited this way runs on its own computer, because a Team Computer's files
 everyone in the space; choosing people for a bot on the Team Computer moves it to its own. Each
 place the bot shows up follows the same people:
 
-- **Group chats.** A group shows up only for people who can see every bot in it.
-- **Board tickets.** A ticket assigned to the bot shows up only for the people who can see it.
+- **Group chats.** A group shows up only for people who can see every bot in it. Taking a bot out
+  of a group can't show the group's chat to people who couldn't see that bot.
+- **Board tickets.** A ticket assigned to the bot shows up only for the people who can see it, and
+  can only move to a bot those people (or fewer) see, since its comments go with it.
 - **Meetings, calendar auto-join and chat apps** work as for any bot. A calendar stops sending the
   bot to meetings once its owner is no longer one of the chosen people.
-- **Other bots.** A bot can message, hand tickets to, or search the chats of another bot only when
-  everyone who can see it can also see the other one, so nothing private reaches a wider audience.
-  A bot shared with everyone can't reach one shared with chosen people; the reverse works.
+- **Other bots.** Bots message each other, send files, hand over or comment on tickets, and manage
+  each other only when they are shared with the same people, so nothing reaches anyone new. A bot
+  can search another chat whose people include all of its own.
 
 Switching a bot back to **Everyone** keeps its list of chosen people for next time. Someone who
 loses access has their routines on that bot paused; those routines stay paused until their owner

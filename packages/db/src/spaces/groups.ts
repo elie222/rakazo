@@ -1,8 +1,13 @@
 import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
-import { botVisibleWhere, groupVisibleSql, groupVisibleWhere } from "../bots/bot-visibility.js";
+import {
+  botVisibleSql,
+  botVisibleWhere,
+  groupVisibleSql,
+  groupVisibleWhere,
+} from "../bots/bot-visibility.js";
 import {
   expireComputerExecutionLeases,
   restoreBotUnderComputerQuota,
@@ -501,6 +506,12 @@ export function createGroupRepos(prisma: PrismaClient) {
         const removedBotIds = current.members
           .map((member) => member.botId)
           .filter((botId) => !nextBotIds.has(botId));
+        if (await membersWidenGroup(tx, actor.spaceId, [...nextBotIds], removedBotIds)) {
+          throw new ClientError(
+            "BAD_REQUEST",
+            "Removing that bot would show this group's chat to people who can't see it. Start a new group instead.",
+          );
+        }
         const activeRuns = removedBotIds.length
           ? await tx.run.findMany({
               where: {
@@ -721,25 +732,60 @@ export function createGroupRepos(prisma: PrismaClient) {
  * share through so the two orders cannot deadlock. Deleting the group locks its thread
  * next and only then upgrades to FOR UPDATE, which keeps new rows from referencing it.
  */
+/**
+ * Whether someone would see the group after removing bots who can't see one of them now. Its chat
+ * stays the same, so taking out a bot shared with chosen people must not open that chat to others.
+ */
+async function membersWidenGroup(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  spaceId: string,
+  nextBotIds: string[],
+  removedBotIds: string[],
+): Promise<boolean> {
+  if (!removedBotIds.length || !nextBotIds.length) return false;
+  const next = Prisma.raw("wnb");
+  const removed = Prisma.raw("wrb");
+  const user = Prisma.sql`wu."userId"`;
+  const [row] = await tx.$queryRaw<Array<{ widens: boolean }>>`
+    SELECT EXISTS (
+      SELECT 1 FROM space_members wu WHERE wu."spaceId" = ${spaceId}
+        AND NOT EXISTS (SELECT 1 FROM bots ${next} WHERE ${next}.id IN (${Prisma.join(nextBotIds)})
+          AND NOT ${botVisibleSql(next, user)})
+        AND EXISTS (SELECT 1 FROM bots ${removed} WHERE ${removed}.id IN (${Prisma.join(removedBotIds)})
+          AND NOT ${botVisibleSql(removed, user)})
+    ) AS widens`;
+  return row?.widens === true;
+}
+
 export async function lockSpaceGroup(
   prisma: Pick<Prisma.TransactionClient, "$queryRaw">,
   actor: Pick<Actor, "spaceId">,
   groupId: string,
   options: { forDelete?: boolean; viewerUserId?: string } = {},
 ) {
-  // A person may only change a group they can see; bots act on groups they belong to.
-  const visible = options.viewerUserId
-    ? groupVisibleSql(Prisma.raw("chat_groups"), options.viewerUserId)
-    : Prisma.sql`TRUE`;
-  const lock = options.forDelete ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR NO KEY UPDATE`;
-  const locked = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id
-    FROM chat_groups
-    WHERE id = ${groupId}
-      AND "spaceId" = ${actor.spaceId}
-      AND ${visible}
-    ${lock}
-  `;
+  const locked = options.viewerUserId
+    ? // A person may only change a group they can see; bots act on groups they belong to.
+      await prisma.$queryRaw<Array<{ id: string }>>(
+        Prisma.sql`SELECT id FROM chat_groups
+          WHERE id = ${groupId} AND "spaceId" = ${actor.spaceId}
+            AND ${groupVisibleSql(Prisma.raw("chat_groups"), options.viewerUserId)}
+          ${options.forDelete ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR NO KEY UPDATE`}`,
+      )
+    : options.forDelete
+      ? await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM chat_groups
+        WHERE id = ${groupId}
+          AND "spaceId" = ${actor.spaceId}
+        FOR UPDATE
+      `
+      : await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM chat_groups
+        WHERE id = ${groupId}
+          AND "spaceId" = ${actor.spaceId}
+        FOR NO KEY UPDATE
+      `;
   if (locked.length !== 1) throw new IsolationError();
 }
 

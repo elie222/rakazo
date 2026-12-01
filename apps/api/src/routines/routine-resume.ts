@@ -39,7 +39,7 @@ export async function resumeRoutinesAfterRestore(
     },
   });
   for (const { id, spaceId, bot } of routines) {
-    if (bot.access === "selected") {
+    if (bot?.access === "selected") {
       const [granted, owner] = await Promise.all([
         deps.prisma.botMember.findFirst({
           where: { botId: bot.id, userId },

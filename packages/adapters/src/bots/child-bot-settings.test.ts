@@ -33,6 +33,8 @@ function deps(current: Current) {
     bot: {
       findMany: vi.fn(async ({ where }: { where: { id: string } }) => [{ ...child, id: where.id }]),
       findUniqueOrThrow: vi.fn(async () => current),
+      // The calling bot is shared with the whole Space.
+      findUnique: vi.fn(async () => ({ access: "space" })),
     },
   };
   return {

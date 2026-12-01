@@ -16,6 +16,7 @@ import {
   ensureBoard,
   findTicket,
   listTicketComments,
+  sameAudience,
   ticketVisibleWhere,
   toTicketCommentDto,
   toTicketDto,
@@ -70,21 +71,50 @@ function readableBy(input: { userId?: string; botId?: string }): Prisma.TicketWh
     : ticketVisibleWhere(input.userId ?? "");
 }
 
-const ASSIGNEE_REFUSAL =
-  "Some people who use you can't see that bot, so you can't give it a ticket.";
+const BOT_TICKET_REFUSAL =
+  "That ticket isn't shared with the same people as you, so you can't change it, comment on it or give it to that bot.";
+const WIDENING_REFUSAL =
+  "This ticket's comments are limited to the people who see its bot. Give it to a bot those same people see, or start a new ticket.";
+
+/** Whether a bot is seen by the same people as a ticket assigned to `assignee` (none: everyone). */
+async function botMatchesTicket(
+  tx: Prisma.TransactionClient,
+  botId: string,
+  assignee: string | null,
+): Promise<boolean> {
+  if (assignee) return sameAudience(tx, [botId], assignee);
+  const bot = await tx.bot.findFirst({ where: { id: botId }, select: { access: true } });
+  return bot?.access !== "selected";
+}
 
 /**
- * A bot may hand a ticket only to a bot that everyone who uses it can see. Holding the assignee's
- * row keeps a sharing change from slipping in before the write commits.
+ * Why a write would move a ticket outside its people, or null. A bot writes only to tickets shared
+ * with exactly its own people, before and after. A person may move a ticket to a bot seen by the
+ * same people or fewer, never more, because its comments go with it. `current` is undefined for a
+ * new ticket and `next` undefined when the assignee stays; holding both bot rows keeps a sharing
+ * change from slipping in before the write commits.
  */
-async function assigneeReachable(
+async function ticketWriteRefusal(
   tx: Prisma.TransactionClient,
   input: { botId?: string },
-  assigneeBotId: string | null | undefined,
-): Promise<boolean> {
-  if (!input.botId || !assigneeBotId || assigneeBotId === input.botId) return true;
-  await tx.$queryRaw`SELECT id FROM bots WHERE id = ${assigneeBotId} FOR SHARE`;
-  return audienceCovered(tx, input.botId, assigneeBotId);
+  current: string | null | undefined,
+  next: string | null | undefined,
+): Promise<string | null> {
+  const held = [...new Set([current, next].filter((id): id is string => Boolean(id)))].sort();
+  for (const id of held) await tx.$queryRaw`SELECT id FROM bots WHERE id = ${id} FOR SHARE`;
+  if (input.botId) {
+    for (const assignee of [current, next]) {
+      if (assignee !== undefined && !(await botMatchesTicket(tx, input.botId, assignee)))
+        return BOT_TICKET_REFUSAL;
+    }
+    return null;
+  }
+  if (!current || next === undefined || next === current) return null;
+  const widens = next
+    ? !(await audienceCovered(tx, next, current))
+    : (await tx.bot.findFirst({ where: { id: current }, select: { access: true } }))?.access ===
+      "selected";
+  return widens ? WIDENING_REFUSAL : null;
 }
 
 const LIST_TICKETS_LIMIT = 50;
@@ -265,7 +295,8 @@ export async function createTicket(
   if (!(await ownBotInSpace(deps, input, data.assigneeBotId))) return { error: "Unknown bot." };
   const board = await ensureBoard(deps.prisma, input.spaceId);
   const row = await deps.prisma.$transaction(async (tx) => {
-    if (!(await assigneeReachable(tx, input, data.assigneeBotId))) return null;
+    const refusal = await ticketWriteRefusal(tx, input, undefined, data.assigneeBotId);
+    if (refusal) return { refusal };
     const number = await allocateTicketNumber(tx, board.id);
     return tx.ticket.create({
       data: {
@@ -281,7 +312,7 @@ export async function createTicket(
       },
     });
   });
-  if (!row) return { error: ASSIGNEE_REFUSAL };
+  if ("refusal" in row) return { error: row.refusal };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,
@@ -318,7 +349,8 @@ export async function updateTicket(
       where: { id: data.id, spaceId: input.spaceId, boardId: board.id, ...readableBy(input) },
     });
     if (!current) return null;
-    if (!(await assigneeReachable(tx, input, data.assigneeBotId))) return "unreachable" as const;
+    const refusal = await ticketWriteRefusal(tx, input, current.assigneeBotId, data.assigneeBotId);
+    if (refusal) return { refusal };
     const row = await tx.ticket.update({
       where: { id: current.id },
       data: {
@@ -342,7 +374,7 @@ export async function updateTicket(
     };
   });
   if (!result) return { error: "Ticket not found." };
-  if (result === "unreachable") return { error: ASSIGNEE_REFUSAL };
+  if ("refusal" in result) return { error: result.refusal };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,
@@ -375,6 +407,8 @@ export async function commentTicket(
   );
   if (!ticket) return { error: "Ticket not found." };
   const row = await deps.prisma.$transaction(async (tx) => {
+    const refusal = await ticketWriteRefusal(tx, input, ticket.assigneeBotId, undefined);
+    if (refusal) return { refusal };
     const comment = await tx.ticketComment.create({
       include: { authorBot: { select: { name: true } }, authorUser: { select: { name: true } } },
       data: {
@@ -388,6 +422,7 @@ export async function commentTicket(
     await tx.ticket.update({ where: { id: ticket.id }, data: { updatedAt: new Date() } });
     return comment;
   });
+  if ("refusal" in row) return { error: row.refusal };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,

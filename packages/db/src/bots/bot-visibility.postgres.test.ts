@@ -4,7 +4,7 @@ import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
 import { createRepos } from "./bot-repository.js";
-import { audienceCovered, audienceCoveredWhere } from "./bot-visibility.js";
+import { audienceCovered, sameAudience, sameAudienceWhere } from "./bot-visibility.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -201,21 +201,23 @@ describePostgres("bots shared with chosen people (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(IsolationError);
   });
 
-  it("lets a bot reach another only when its audience fits inside the other's", async () => {
+  it("matches bots by the exact people who see them", async () => {
     const system = asSystem(prisma);
     // botId and hiddenId are both shared with chosen; firstId with the whole Space.
-    expect(await audienceCovered(system, firstId, botId)).toBe(false);
     expect(await audienceCovered(system, botId, firstId)).toBe(true);
-    expect(await audienceCovered(system, botId, hiddenId)).toBe(true);
-    const reachable = async (source: string) =>
+    expect(await audienceCovered(system, firstId, botId)).toBe(false);
+    expect(await sameAudience(system, [botId], hiddenId)).toBe(true);
+    expect(await sameAudience(system, [botId], firstId)).toBe(false);
+    const matching = async (source: string) =>
       (
         await system.bot.findMany({
-          where: { spaceId, ...(await audienceCoveredWhere(system, source)) },
+          where: { spaceId, ...(await sameAudienceWhere(system, source)) },
           select: { id: true },
         })
       ).map((bot) => bot.id);
-    expect(await reachable(firstId)).not.toContain(botId);
-    expect(await reachable(botId)).toEqual(expect.arrayContaining([firstId, hiddenId]));
+    expect(await matching(firstId)).not.toContain(botId);
+    expect(await matching(botId)).toContain(hiddenId);
+    expect(await matching(botId)).not.toContain(firstId);
   });
 
   it("still hides an archived selected bot from people not named on it", async () => {

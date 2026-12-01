@@ -161,9 +161,16 @@ it("resolves active group eligibility once for names, artifacts, and messages", 
   expect(eligibility.text).toContain("SELECT COUNT(*) FROM chat_group_members gm");
   expect(eligibility.text).toContain('INNER JOIN bots gb ON gb.id = gm."botId"');
   expect(eligibility.text).toContain('gm."groupId" = g.id AND gb."archivedAt" IS NULL');
-  expect(eligibility.text).not.toContain('"userId"');
-  expect(eligibility.text).toContain(") >= $2");
-  expect(eligibility.values).toEqual([actor.spaceId, GROUP_MEMBER_MIN]);
+  // Only groups whose every bot the searcher can see.
+  expect(eligibility.text).toContain('bvm."userId"');
+  expect(eligibility.text).toMatch(/\) >= \$\d+/);
+  expect(eligibility.values).toEqual([
+    actor.spaceId,
+    actor.userId,
+    actor.userId,
+    actor.userId,
+    GROUP_MEMBER_MIN,
+  ]);
 
   expect(prisma.chatGroup.findMany.mock.calls[0]?.[0]).toMatchObject({
     where: { spaceId: actor.spaceId, id: { in: ["group-test"] } },

@@ -25,12 +25,16 @@ export function visibleBotsWhere(actor: Pick<Actor, "userId" | "spaceId">): Pris
   return { spaceId: actor.spaceId, ...botVisibleWhere(actor.userId) };
 }
 
-/** Artifacts a person may open: the Space's own files, and files made by a bot they can see. */
+/** Artifacts a person may open: the Space's own files, and files of bots and groups they can see. */
 export function visibleArtifactWhere(
   actor: Pick<Actor, "userId" | "spaceId">,
 ): Prisma.ArtifactWhereInput {
   return {
-    OR: [{ botId: null }, { bot: { is: visibleBotsWhere(actor) } }],
+    AND: [
+      { OR: [{ botId: null }, { bot: { is: visibleBotsWhere(actor) } }] },
+      // A group's files go with the group: only people who see all of its bots.
+      { OR: [{ groupId: null }, { group: { is: groupVisibleWhere(actor.userId) } }] },
+    ],
   };
 }
 
@@ -87,7 +91,10 @@ export function groupVisibleSql(group: Prisma.Sql, userId: Prisma.Sql | string):
  * True when everyone who can see the source bot can also see the target bot, so what the target
  * says may be shown in the source bot's chat. `target` names a bots row.
  */
-export function audienceCoveredSql(sourceBotId: string, target: Prisma.Sql): Prisma.Sql {
+export function audienceCoveredSql(
+  sourceBotId: string | Prisma.Sql,
+  target: Prisma.Sql,
+): Prisma.Sql {
   const source = alias("acs");
   const member = alias("acm");
   return Prisma.sql`(${target}.access = 'space' OR EXISTS (
@@ -97,12 +104,32 @@ export function audienceCoveredSql(sourceBotId: string, target: Prisma.Sql): Pri
         AND NOT ${botVisibleSql(target, Prisma.sql`${member}."userId"`)})))`;
 }
 
-/** audienceCoveredSql for a group: the source's audience must fit inside every member bot's. */
-export function groupAudienceCoveredSql(sourceBotId: string, group: Prisma.Sql): Prisma.Sql {
-  const gm = alias("gam");
-  const gb = alias("gab");
-  return Prisma.sql`NOT EXISTS (SELECT 1 FROM chat_group_members ${gm} JOIN bots ${gb} ON ${gb}.id = ${gm}."botId"
-    WHERE ${gm}."groupId" = ${group}.id AND NOT ${audienceCoveredSql(sourceBotId, gb)})`;
+/**
+ * True when exactly the same people see the source bot and the `target` bots row. Bots work
+ * together only then: anything one says may reach the other's chat, and either may wake the other.
+ */
+export function sameAudienceSql(sourceBotId: string, target: Prisma.Sql): Prisma.Sql {
+  const source = alias("sas");
+  return Prisma.sql`(${audienceCoveredSql(sourceBotId, target)} AND EXISTS (
+    SELECT 1 FROM bots ${source} WHERE ${source}.id = ${sourceBotId}
+      AND ${audienceCoveredSql(Prisma.sql`${target}.id`, source)}))`;
+}
+
+/** Whether every bot speaking in a chat is seen by exactly the same people as the target. */
+export async function sameAudience(
+  prisma: { $queryRaw: PrismaClient["$queryRaw"] },
+  sourceBotIds: string[],
+  targetBotId: string,
+): Promise<boolean> {
+  const target = Prisma.raw("sat");
+  for (const sourceBotId of sourceBotIds) {
+    if (sourceBotId === targetBotId) continue;
+    const rows = await prisma.$queryRaw<Array<{ ok: boolean }>>(
+      Prisma.sql`SELECT ${sameAudienceSql(sourceBotId, target)} AS ok FROM bots ${target} WHERE ${target}.id = ${targetBotId}`,
+    );
+    if (rows[0]?.ok !== true) return false;
+  }
+  return true;
 }
 
 /** Whether the source bot's audience fits inside the target bot's (see audienceCoveredSql). */
@@ -119,19 +146,54 @@ export async function audienceCovered(
 }
 
 /**
- * Prisma form of audienceCoveredSql for one source bot: the bots that everyone who sees the
- * source can see. A bot the whole Space sees may only reach other such bots.
+ * Everyone who sees a bot shared with chosen people: its creator, its chosen people and the
+ * Space's owners. Undefined when the whole Space sees it.
  */
-export async function audienceCoveredWhere(
-  prisma: Pick<PrismaClient, "bot">,
+export async function botAudience(
+  prisma: Pick<PrismaClient, "bot" | "spaceMember">,
+  botId: string,
+): Promise<string[] | undefined> {
+  const bot = await prisma.bot.findUnique({
+    where: { id: botId },
+    select: { spaceId: true, access: true, userId: true, members: { select: { userId: true } } },
+  });
+  if (bot?.access !== BOT_ACCESS_SELECTED) return undefined;
+  const owners = await prisma.spaceMember.findMany({
+    where: { spaceId: bot.spaceId, role: { contains: "owner" } },
+    select: { userId: true },
+  });
+  return [
+    ...new Set([
+      bot.userId,
+      ...bot.members.map((member) => member.userId),
+      ...owners.map((owner) => owner.userId),
+    ]),
+  ];
+}
+
+/** SQL: everyone in `audience` (or the whole Space, when it is absent) sees the `bot` row. */
+export function audienceSeesSql(audience: string[] | undefined, bot: Prisma.Sql): Prisma.Sql {
+  if (!audience?.length) return Prisma.sql`${bot}.access = 'space'`;
+  return Prisma.sql`(${bot}.access = 'space' OR (${Prisma.join(
+    audience.map((userId) => botVisibleSql(bot, userId)),
+    " AND ",
+  )}))`;
+}
+
+/**
+ * Prisma form of sameAudienceSql for one source bot: the bots exactly the same people see. A bot
+ * the whole Space sees matches every other such bot.
+ */
+export async function sameAudienceWhere(
+  prisma: Pick<PrismaClient, "bot" | "spaceMember">,
   sourceBotId: string,
 ): Promise<Prisma.BotWhereInput> {
-  const source = await prisma.bot.findUnique({
-    where: { id: sourceBotId },
-    select: { access: true, userId: true, members: { select: { userId: true } } },
-  });
-  if (source?.access !== BOT_ACCESS_SELECTED) return { access: BOT_ACCESS_SPACE };
+  const audience = await botAudience(prisma, sourceBotId);
+  if (!audience) return { access: BOT_ACCESS_SPACE };
   return {
-    AND: [source.userId, ...source.members.map((member) => member.userId)].map(botVisibleWhere),
+    access: BOT_ACCESS_SELECTED,
+    userId: { in: audience },
+    members: { every: { userId: { in: audience } } },
+    AND: audience.map(botVisibleWhere),
   };
 }

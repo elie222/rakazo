@@ -5,7 +5,7 @@ import {
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
-import { readHistory, searchHistory } from "@rakazo/db";
+import { botAudience, readHistory, searchHistory } from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -59,6 +59,11 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     threadId: ctx.source.conversationThreadId ?? run.threadId,
     botId: run.botId,
     viewerUserId: run.userId,
+    // Only another chat's messages need it: they land in front of everyone who sees this bot.
+    readerAudience:
+      crossChat && (ctx.bot as { access?: string }).access === "selected"
+        ? await botAudience(deps.prisma, run.botId)
+        : undefined,
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,

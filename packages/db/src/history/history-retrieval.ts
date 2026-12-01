@@ -8,12 +8,7 @@ import {
   textBoundary,
 } from "@rakazo/core";
 import { LISTED_ARTIFACT } from "../artifacts/artifact-versions.js";
-import {
-  audienceCoveredSql,
-  botVisibleSql,
-  groupAudienceCoveredSql,
-  groupVisibleSql,
-} from "../bots/bot-visibility.js";
+import { audienceSeesSql, botVisibleSql, groupVisibleSql } from "../bots/bot-visibility.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { searchTerms } from "../encryption/content-crypto.js";
@@ -42,6 +37,8 @@ export interface HistoryScope {
    * who sees this bot's chat can see it too.
    */
   viewerUserId: string;
+  /** Everyone who sees the reading bot (see botAudience); absent when the whole Space does. */
+  readerAudience?: string[];
   channelId?: string;
   /** Executor-only grant: direct human app runs, never external or background runs. */
   allowMyChats?: boolean;
@@ -185,12 +182,13 @@ function visible(scope: HistoryScope, myChats = false, targetThreadId?: string):
       SELECT 1 FROM bots b WHERE b.id = t."botId" AND b."spaceId" = ${scope.spaceId}
         AND b."archivedAt" IS NULL
         AND ${botVisibleSql(Prisma.raw("b"), scope.viewerUserId)}
-        AND ${audienceCoveredSql(scope.botId, Prisma.raw("b"))}
+        AND ${audienceSeesSql(scope.readerAudience, Prisma.raw("b"))}
     )) OR (t."botId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL
         AND ${groupVisibleSql(Prisma.raw("g"), scope.viewerUserId)}
-        AND ${groupAudienceCoveredSql(scope.botId, Prisma.raw("g"))}
+        AND NOT EXISTS (SELECT 1 FROM chat_group_members rgm JOIN bots rgb ON rgb.id = rgm."botId"
+          WHERE rgm."groupId" = g.id AND NOT ${audienceSeesSql(scope.readerAudience, Prisma.raw("rgb"))})
     )))`;
   const channel = scope.channelId;
   return Prisma.sql`
