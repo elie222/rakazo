@@ -483,7 +483,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
   /// Stays the same while the picture does, across launches, unlike `hashValue`.
   private func pictureKey(_ value: String) -> String {
-    SHA256.hash(data: Data(value.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    // The size is part of it, so a watch keeping a smaller copy fetches the new one.
+    SHA256.hash(data: Data((value + "@360").utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
   }
 
   /// A copy as sharp as the largest complication shows it, well inside one watch message.
@@ -494,11 +495,12 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: 240,
-      ] as CFDictionary),
-      let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.8), jpeg.count <= 56_000
+        kCGImageSourceThumbnailMaxPixelSize: 360,
+      ] as CFDictionary)
     else { return nil }
-    return jpeg
+    // The reply carries the picture in base64, a third larger, inside one 64 KB message.
+    let image = UIImage(cgImage: thumbnail)
+    return [0.8, 0.6, 0.4].lazy.compactMap { image.jpegData(compressionQuality: $0) }.first { $0.count <= 44_000 }
   }
 
   /// The picture drawn into one pixel, as #RRGGBB.

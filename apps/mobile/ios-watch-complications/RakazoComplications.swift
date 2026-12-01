@@ -90,8 +90,14 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
       return ChatComplicationEntry(date: .now, chat: nil)
     }
     let data = chat.picture.flatMap { WatchShelf.facePicture(chat.id, key: $0) } ?? chat.avatar
-    // Twice the points for the watch's Retina screen; a preview without a size gets a small picture.
-    let side = max(context.displaySize.width, context.displaySize.height, 50) * 2
+    // Twice the points for the watch's Retina screen. A corner or a row shows the picture small,
+    // whatever room the complication has, and refuses to draw a larger one.
+    let side: CGFloat
+    switch context.family {
+    case .accessoryCorner: side = 64
+    case .accessoryRectangular: side = 72
+    default: side = max(min(context.displaySize.width, context.displaySize.height), 32) * 2
+    }
     return ChatComplicationEntry(date: .now, chat: chat, image: data.flatMap { fitted($0, side: side) })
   }
 
