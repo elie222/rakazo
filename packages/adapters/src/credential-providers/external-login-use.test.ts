@@ -467,6 +467,13 @@ describe("a provider login is read safely by every reader of saved logins", () =
     });
     expect(seen(listed)).not.toContain(CANARY);
   });
+
+  it("is decrypted once for the bot's list", async () => {
+    const w = await world();
+    const load = vi.spyOn(w.secretStore, "load");
+    await listBotSecrets(w.db.prisma, w.secretStore, w.scope);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("a browser_act call that fills a provider login", () => {

@@ -100,21 +100,21 @@ export async function listBotSecrets(
     rows,
     VAULT_UNLOCK_CONCURRENCY,
     async ({ id, userId, spaceId, ciphertext, title, note, alsoOn, ...row }) => {
-      const preview = await itemPreview(prisma, secretStore, {
-        id,
-        userId,
-        spaceId,
-        ciphertext,
-        auth: row.auth,
-      });
+      // Opened once for the preview and the provider listing.
+      let opened: Promise<string> | undefined;
+      const read = () =>
+        (opened ??= openVaultValue(prisma, secretStore, { id, userId, spaceId, ciphertext }));
+      const preview = await itemPreview(
+        prisma,
+        secretStore,
+        { id, userId, spaceId, ciphertext, auth: row.auth },
+        read,
+      );
       const view = botSecretToolView({ name: row.name, origin: row.origin, auth: row.auth });
       return {
         ...view,
         ...loginHints(alsoOn, preview),
-        // Read as the vault reads it, so a value under a vault key is seen too.
-        ...(await providerLoginListing(row.auth, () =>
-          openVaultValue(prisma, secretStore, { id, userId, spaceId, ciphertext }),
-        )),
+        ...(await providerLoginListing(row.auth, read)),
         ...(title ? { title } : {}),
         ...(note ? { note } : {}),
         ...(preview?.card
@@ -165,11 +165,12 @@ async function itemPreview(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   row: Parameters<typeof openVaultValue>[2] & { auth: unknown },
+  read = () => openVaultValue(prisma, secretStore, row),
 ): Promise<VaultPreview | undefined> {
   const type = BotSecretAuth.safeParse(row.auth).data?.type;
   if (type !== "login" && type !== "card" && type !== "contact") return undefined;
   try {
-    const plaintext = await openVaultValue(prisma, secretStore, row);
+    const plaintext = await read();
     if (type === "card") return { card: cardSummary(decodeCardSecret(plaintext)) };
     if (type === "contact") return { contact: decodeContactSecret(plaintext) };
     const { fields, otp } = decodeLoginSecret(plaintext);
