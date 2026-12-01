@@ -311,6 +311,15 @@ describe("VaultSettings with a credential provider", () => {
     expect(find("vault-provider-login")).not.toBeNull();
   });
 
+  it("opens logins on their usual page on a server without credential providers", async () => {
+    credentialProviders.status.mockRejectedValue(
+      Object.assign(new Error("Not found"), { code: "NOT_FOUND" }),
+    );
+    await render();
+    await click(rowNamed("bank"));
+    expect(find("vault-item-detail")).not.toBeNull();
+  });
+
   it("keeps a typed login on its usual page", async () => {
     await render();
     await click(rowNamed("github"));

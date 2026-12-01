@@ -14,7 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useSave } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
+import { errorCode, errorText } from "../../lib/query/user-error";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import { useVaultKindLabels, VaultTile } from "../vault/kinds";
 import { useCredentialProviders, useProviderCache, useProviderLogins } from "./queries";
@@ -120,7 +120,9 @@ export function useProviderLoginPages({
   // Where providers are available, a login must not offer Show or Edit until it is known not
   // to be a provider login.
   const available = status.data?.available === true;
-  if (!status.data || (available && (logins.isPending || logins.isError))) {
+  // A server from before these procedures answers NOT_FOUND: it has no provider logins.
+  const olderServer = errorCode(status.error) === "NOT_FOUND";
+  if ((!status.data && !olderServer) || (available && (logins.isPending || logins.isError))) {
     const failed = status.data ? logins : status;
     return (
       <ProviderLoginPending
