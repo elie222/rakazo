@@ -175,24 +175,33 @@ export async function exportBotManifest(
         refuse: () => budget.refuse(),
       },
     );
-  const reads = [
+  const readMemory = () =>
     deps.prisma.memoryDocument.findMany({ where }).then((documents) => {
       held?.memory();
       for (const document of documents) budget?.take(document.content);
       return documents;
-    }),
-    exportRoutines(deps.prisma, where, budget, held?.routines),
-    budget
-      ? // One after the other, so neither loads what the other has since taken the room for.
-        workspace().then(async (files) => {
-          budget.signal.throwIfAborted();
-          return [files, await history()] as const;
-        })
-      : Promise.all([workspace(), history()]),
-  ] as const;
-  const [memory, routines, [files, messages]] = await (budget
-    ? budget.all(reads)
-    : Promise.all(reads));
+    });
+  const readRoutines = () => exportRoutines(deps.prisma, where, budget, held?.routines);
+  let memory: Awaited<ReturnType<typeof readMemory>>;
+  let routines: Awaited<ReturnType<typeof readRoutines>>;
+  let files: ExportManifest["files"];
+  let messages: ExportManifest["history"];
+  if (budget) {
+    // Charge memory and routines at their read sizes before workspace and history ask what room
+    // is left, so ciphertext reservations cannot race with file or history checks.
+    [memory, routines] = await budget.all([readMemory(), readRoutines()] as const);
+    budget.signal.throwIfAborted();
+    files = await workspace();
+    budget.signal.throwIfAborted();
+    messages = await history();
+  } else {
+    [memory, routines, files, messages] = await Promise.all([
+      readMemory(),
+      readRoutines(),
+      workspace(),
+      history(),
+    ]);
+  }
   return {
     version: 1 as const,
     exportedAt: new Date().toISOString(),

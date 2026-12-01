@@ -127,33 +127,62 @@ afterEach(() => {
 });
 
 describe("a bot's export within a budget", () => {
-  it("stops the bot's workspace read once its memory is too large, and waits for it", async () => {
-    let workspaceStopped = false;
-    const prisma = {
-      memoryDocument: {
-        findMany: vi.fn(async () => [{ path: "journal.md", content: "x".repeat(2_000) }]),
-      },
-      routine: { findMany: vi.fn(async () => []) },
-      $queryRaw: vi.fn(async () => []),
-      message: { findMany: vi.fn(async () => []) },
-      user: { findMany: vi.fn(async () => []) },
-    } as unknown as PrismaClient;
-    const home = {
-      async *exportHome(_homeKey: string, _context: unknown, options?: HomeExportOptions) {
-        await once(options!.signal!, "abort");
-        workspaceStopped = true;
-        yield* [];
-      },
-    };
+  it("does not start reading the workspace once memory is too large", async () => {
+    const prisma = botDb({
+      memory: async () => [{ path: "journal.md", content: "x".repeat(2_000) }],
+    });
+    const exportHome = vi.fn(async function* () {
+      yield* [];
+    });
+
     await expect(
       exportBotManifest(
-        { prisma, home },
+        { prisma: prisma as never, home: { exportHome } },
         actor,
         juniper,
         new ExportBudget(1_000, new AbortController().signal),
       ),
     ).rejects.toThrow(BotExportTooLargeError);
-    expect(workspaceStopped).toBe(true);
+    expect(exportHome).not.toHaveBeenCalled();
+  });
+
+  it("stops a sibling read when another refuses and waits for it to settle", async () => {
+    const budget = new ExportBudget(1_000, new AbortController().signal);
+    let siblingSettled = false;
+
+    await expect(
+      budget.all([
+        Promise.resolve().then(() => budget.refuse()),
+        once(budget.signal, "abort").then(() => {
+          siblingSettled = true;
+        }),
+      ] as const),
+    ).rejects.toThrow(BotExportTooLargeError);
+    expect(siblingSettled).toBe(true);
+  });
+
+  it("waits for memory to charge its plain size before sizing workspace files", async () => {
+    const memory = deferred<{ path: string; content: string }[]>();
+    const prisma = botDb({
+      memory: () => memory.promise,
+      sql: (text) => (text.includes("FROM memory_documents") ? [{ bytes: 800 }] : []),
+    });
+    const baseHome = homeOf([{ path: "seeds.txt", content: "y".repeat(350) }]);
+    const exportHome = vi.fn(baseHome.exportHome.bind(baseHome));
+
+    const pending = exportBotManifest(
+      { prisma: prisma as never, home: { exportHome } },
+      actor,
+      juniper,
+      new ExportBudget(1_000, new AbortController().signal),
+    );
+    await vi.waitFor(() => expect(prisma.memoryDocument.findMany).toHaveBeenCalled());
+    expect(exportHome).not.toHaveBeenCalled();
+    memory.resolve([{ path: "beds.md", content: "x".repeat(600) }]);
+
+    await expect(pending).resolves.toMatchObject({
+      files: [{ path: "seeds.txt", content: "y".repeat(350) }],
+    });
   });
 
   it("charges memory and workspace text by its UTF-8 size", async () => {

@@ -49,7 +49,7 @@ type Entry = { path: string; size?: number; data?: Uint8Array };
 export function openAgentImportArchive(
   data: Uint8Array,
   limits: AgentImportArchiveLimits = AGENT_IMPORT_ARCHIVE_LIMITS,
-  { findHome = true, keepTexts = true } = {},
+  { findHome = true, keepTexts = true, keepUnsupported = false } = {},
 ): {
   paths: string[];
   read: (path: string) => string;
@@ -59,7 +59,7 @@ export function openAgentImportArchive(
   const isZip = data[0] === 0x50 && data[1] === 0x4b;
   const isGzip = data[0] === 0x1f && data[1] === 0x8b;
   if (!isZip && !isGzip) throw unreadable();
-  const zip = isZip ? zipEntries(data, limits) : null;
+  const zip = isZip ? zipEntries(data, limits, keepUnsupported) : null;
   const entries = zip ? zip.entries : tarEntries(data, limits);
   const layout = findHome ? archiveLayout(entries) : (path: string) => path;
   const paths: string[] = [];
@@ -99,7 +99,11 @@ export function openAgentImportArchive(
  * another app's file inside never hides them. Each is read once, so none is kept.
  */
 export function openExportArchive(data: Uint8Array, limits: AgentImportArchiveLimits) {
-  const archive = openAgentImportArchive(data, limits, { findHome: false, keepTexts: false });
+  const archive = openAgentImportArchive(data, limits, {
+    findHome: false,
+    keepTexts: false,
+    keepUnsupported: true,
+  });
   const paths = archive.paths.filter((path) => {
     const name = path.split("/").at(-1) ?? "";
     return (
@@ -158,7 +162,7 @@ function mayBeRead(path: string): boolean {
 
 const NESTED_ARCHIVE = /\.(?:zip|tar|tgz|gz|bz2|xz|7z|rar)$/i;
 
-function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits) {
+function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits, keepUnsupported = false) {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let end = -1;
   for (let at = data.length - 22; at >= Math.max(0, data.length - 22 - 0xffff); at -= 1) {
@@ -176,14 +180,20 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits) {
   if (count > limits.entries) throw tooLarge();
   if (offset + size > end) throw unreadable();
   const directoryEnd = offset + size;
-  type ZipEntry = Entry & {
-    method: number;
-    compressed: number;
-    size: number;
-    local: number;
-    crc: number;
-    rawName: Uint8Array;
-  };
+  type ZipEntry =
+    | (Entry & {
+        unreadable?: false;
+        method: number;
+        compressed: number;
+        size: number;
+        local: number;
+        crc: number;
+        rawName: Uint8Array;
+      })
+    | {
+        path: string;
+        unreadable: true;
+      };
   const entries: ZipEntry[] = [];
   let at = offset;
   const decoder = new TextDecoder();
@@ -207,17 +217,23 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits) {
     at = next;
     const path = safeArchivePath(name);
     const type = (external >>> 16) & 0o170000;
-    // Directories, links, devices, encrypted entries and archives inside are never read.
-    if (!path || (type !== 0 && type !== 0o100000) || flags & 1 || NESTED_ARCHIVE.test(path)) {
+    // Directories, links, devices and archives inside are never read.
+    if (!path || (type !== 0 && type !== 0o100000) || NESTED_ARCHIVE.test(path)) {
       continue;
     }
-    if (method !== 0 && method !== 8) continue;
+    // Encrypted entries and unsupported methods stay skipped for backup imports, or stay listed
+    // as unreadable so an export archive can refuse named bot exports.
+    if (flags & 1 || (method !== 0 && method !== 8)) {
+      if (keepUnsupported) entries.push({ path, unreadable: true });
+      continue;
+    }
     entries.push({ path, method, compressed, size: uncompressed, local, crc, rawName });
   }
   if (at !== directoryEnd) throw unreadable();
   const read = (path: string): Uint8Array | undefined => {
     const entry = entries.find((candidate) => candidate.path === path);
     if (!entry) return undefined;
+    if (entry.unreadable) throw unreadable();
     if (entry.size > limits.fileBytes) return undefined;
     if (entry.size > 1024 * 1024 && entry.size > entry.compressed * limits.ratio) throw tooLarge();
     if (view.getUint32(entry.local, true) !== 0x04034b50) throw unreadable();

@@ -1361,6 +1361,77 @@ describe("a Rakazo bot's export", () => {
     ]);
   });
 
+  function patchZipCentralDirectory(
+    archive: Uint8Array,
+    target: string,
+    patch: (view: DataView, at: number) => void,
+  ) {
+    const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+    let end = -1;
+    for (let at = archive.length - 22; at >= Math.max(0, archive.length - 22 - 0xffff); at -= 1) {
+      if (view.getUint32(at, true) === 0x06054b50) {
+        end = at;
+        break;
+      }
+    }
+    expect(end).toBeGreaterThanOrEqual(0);
+    const count = view.getUint16(end + 10, true);
+    const offset = view.getUint32(end + 16, true);
+    const decoder = new TextDecoder();
+    let at = offset;
+    for (let index = 0; index < count; index += 1) {
+      const nameLength = view.getUint16(at + 28, true);
+      const extraLength = view.getUint16(at + 30, true);
+      const commentLength = view.getUint16(at + 32, true);
+      const name = decoder.decode(archive.subarray(at + 46, at + 46 + nameLength));
+      if (name === target) patch(view, at);
+      at += 46 + nameLength + extraLength + commentLength;
+    }
+  }
+
+  it("refuses encrypted or unsupported-compression bot exports in a .zip while still reading others", async () => {
+    const zipped = zipSync({
+      "juniper-export.json": strToU8(JSON.stringify(exported)),
+      "moss-export.json": strToU8(JSON.stringify(exported)),
+      "fern-export.json": strToU8(JSON.stringify(exported)),
+      "notes.json": strToU8('{"title":"Garden notes"}'),
+    });
+    patchZipCentralDirectory(zipped, "moss-export.json", (view, at) => {
+      view.setUint16(at + 8, view.getUint16(at + 8, true) | 1, true);
+    });
+    patchZipCentralDirectory(zipped, "notes.json", (view, at) => {
+      view.setUint16(at + 8, view.getUint16(at + 8, true) | 1, true);
+    });
+    patchZipCentralDirectory(zipped, "fern-export.json", (view, at) => {
+      view.setUint16(at + 10, 12, true);
+    });
+    expect(
+      (await readRakazoBotArchive(zipped, budget())).map((entry) => [
+        entry.path,
+        "error" in entry && entry.error.message,
+      ]),
+    ).toEqual([
+      ["juniper-export.json", false],
+      ["moss-export.json", "The backup could not be read."],
+      ["fern-export.json", "The backup could not be read."],
+    ]);
+  });
+
+  it("reports an encrypted bot export as refused when it is the only export in a .zip", async () => {
+    const zipped = zipSync({
+      "moss-export.json": strToU8(JSON.stringify(exported)),
+    });
+    patchZipCentralDirectory(zipped, "moss-export.json", (view, at) => {
+      view.setUint16(at + 8, view.getUint16(at + 8, true) | 1, true);
+    });
+    expect(
+      (await readRakazoBotArchive(zipped, budget())).map((entry) => [
+        entry.path,
+        "error" in entry && entry.error.message,
+      ]),
+    ).toEqual([["moss-export.json", "The backup could not be read."]]);
+  });
+
   it("names a malformed file saved as an export in a .zip, and still skips other JSON", async () => {
     const zipped = zipSync({
       "juniper-export.json": strToU8(JSON.stringify(exported)),
