@@ -2105,7 +2105,7 @@ msgstr "Basic auth ({username})"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Beanie"
-msgstr "Beanie"
+msgstr "Mũ len"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
@@ -2316,7 +2316,7 @@ msgstr "Gắn với trợ lý"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Bow tie"
-msgstr "Nơ cổ"
+msgstr "Nơ bướm"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Brain label"
@@ -2560,7 +2560,7 @@ msgstr "Bản dùng thử đã huỷ không có giờ máy tính."
 
 #: packages/i18n/src/app-icon.ts
 msgid "Cap"
-msgstr "Giới hạn"
+msgstr "Mũ lưỡi trai"
 
 #: apps/mobile/lib/vault/secret-destination.ts
 #: apps/mobile/lib/vault/vault.ts
@@ -6195,7 +6195,7 @@ msgstr "Đã gửi góp ý"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Feet"
-msgstr "Feet"
+msgstr "Bàn chân"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Fields to compare (optional)"
