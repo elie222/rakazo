@@ -143,6 +143,7 @@ test("connects an MCP server through the OAuth popup callback", async ({ page },
       json: {
         serverId: server.id,
         redirectUri: `${browserOrigin}/mcp/oauth/callback`,
+        supportsIssuerCallback: true,
       },
     });
     await route.fulfill({
@@ -342,6 +343,7 @@ test("adds a custom MCP server and signs it in with OAuth", async ({ page }, tes
       json: {
         serverId: "mcp-custom-oauth-server",
         redirectUri: `${browserOrigin}/mcp/oauth/callback`,
+        supportsIssuerCallback: true,
       },
     });
     await route.fulfill({

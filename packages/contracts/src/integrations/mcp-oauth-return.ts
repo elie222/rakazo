@@ -8,6 +8,14 @@ export type McpOAuthClientKind = z.infer<typeof McpOAuthClientKindSchema>;
  * window does, so a server that registers only loopback redirects can still be signed in to. */
 export const McpCapturesLoopbackSchema = z.boolean().optional();
 
+/**
+ * The client forwards RFC 9207 `iss` from the OAuth callback to `mcp.oauth.complete`
+ * (browsers, updated desktop shells, and updated mobile builds). Older desktop shells
+ * and older installed mobile builds omit this flag so sign-in keeps working during
+ * rolling upgrades; whenever `iss` is sent anyway it is still validated strictly.
+ */
+export const McpSupportsIssuerCallbackSchema = z.boolean().optional();
+
 /** The deep link the web callback hands a mobile app's MCP sign-in back to. */
 export const MOBILE_MCP_OAUTH_CALLBACK_URL = "rakazo://mcp-oauth";
 /** Starts the state of a sign-in the mobile app began, so the web callback hands it back. */

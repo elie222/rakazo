@@ -43,7 +43,11 @@ it("finishes the sign-in in the app once the browser hands the code back", async
 
   await expect(signIn()).resolves.toBe("connected");
 
-  expect(send).toHaveBeenCalledWith("mcp/oauth/begin", { serverId: "server-1", client: "mobile" });
+  expect(send).toHaveBeenCalledWith("mcp/oauth/begin", {
+    serverId: "server-1",
+    client: "mobile",
+    supportsIssuerCallback: true,
+  });
   expect(openAuthSessionAsync).toHaveBeenCalledWith(
     "https://auth.example.test/authorize",
     MOBILE_MCP_OAUTH_CALLBACK_URL,

@@ -265,6 +265,7 @@ describe("buildMcpCredentialBlob OAuth client options", () => {
         client_id: "client-1",
         scope: "mail.read mail.send",
         authorization_server: "https://accounts.example.test",
+        authorization_server_exact: true,
       },
     });
     expect(
@@ -281,6 +282,7 @@ describe("buildMcpCredentialBlob OAuth client options", () => {
       oauthClient: {
         client_id: "client-1",
         authorization_server: "https://oidc.example.test:8443/",
+        authorization_server_exact: true,
       },
     });
   });

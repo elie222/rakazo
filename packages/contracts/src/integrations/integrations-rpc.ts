@@ -27,7 +27,11 @@ import {
   McpServerSchema,
   McpSourcePresetSchema,
 } from "./mcp.js";
-import { McpCapturesLoopbackSchema, McpOAuthClientKindSchema } from "./mcp-oauth-return.js";
+import {
+  McpCapturesLoopbackSchema,
+  McpOAuthClientKindSchema,
+  McpSupportsIssuerCallbackSchema,
+} from "./mcp-oauth-return.js";
 import {
   MessagingAgentConnectionSchema,
   MessagingChannelMembershipSchema,
@@ -168,6 +172,7 @@ export const integrationsRpc = {
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,
+            supportsIssuerCallback: McpSupportsIssuerCallbackSchema,
           }),
         )
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
@@ -220,6 +225,7 @@ export const integrationsRpc = {
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,
+            supportsIssuerCallback: McpSupportsIssuerCallbackSchema,
           }),
         )
         .output(McpOAuthBeginSchema),

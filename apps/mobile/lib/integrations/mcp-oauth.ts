@@ -11,7 +11,10 @@ export type McpSignIn = "connected" | "cancelled" | RpcOutput<"mcp/oauth/begin">
 
 /** Signs in to an MCP server in the in-app browser, which the web callback hands back to the app. */
 export async function signInToMcpServer(send: SaveSend, serverId: string): Promise<McpSignIn> {
-  return finishMcpSignIn(send, await send("mcp/oauth/begin", { serverId, client: "mobile" }));
+  return finishMcpSignIn(
+    send,
+    await send("mcp/oauth/begin", { serverId, client: "mobile", supportsIssuerCallback: true }),
+  );
 }
 
 /** Runs a sign-in the server started, such as one from connecting a catalog server. */

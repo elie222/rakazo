@@ -1255,7 +1255,7 @@ it("registers an OAuth MCP server and starts the existing browser callback flow"
   );
   expect(state.rpc).toHaveBeenCalledWith(
     "mcp/oauth/begin",
-    { serverId: "oauth-server", client: "mobile" },
+    { serverId: "oauth-server", client: "mobile", supportsIssuerCallback: true },
     expect.anything(),
   );
   expect(state.authSession).toHaveBeenCalledWith(
@@ -1325,7 +1325,7 @@ it("saves a sign-in preset at its default address and signs in through the in-ap
   );
   expect(state.rpc).toHaveBeenCalledWith(
     "mcp/oauth/begin",
-    { serverId: "gateway-server", client: "mobile" },
+    { serverId: "gateway-server", client: "mobile", supportsIssuerCallback: true },
     expect.anything(),
   );
   expect(state.authSession).toHaveBeenCalledWith(
@@ -1368,7 +1368,7 @@ it("keeps an MCP sign-in that needed no browser when the following refresh fails
   await press("Reconnect");
   expect(state.rpc).toHaveBeenCalledWith(
     "mcp/oauth/begin",
-    { serverId: "expired", client: "mobile" },
+    { serverId: "expired", client: "mobile", supportsIssuerCallback: true },
     expect.anything(),
   );
   expect(container.textContent).toContain("Could not load integrations");
@@ -1766,7 +1766,12 @@ it("looks a search up in the public catalog only when asked, and signs in from t
   await press("Connect");
   expect(state.rpc).toHaveBeenCalledWith(
     "mcp/servers/connect",
-    { name: "Tracker", endpoint: "https://mcp.tracker.example/mcp", client: "mobile" },
+    {
+      name: "Tracker",
+      endpoint: "https://mcp.tracker.example/mcp",
+      client: "mobile",
+      supportsIssuerCallback: true,
+    },
     expect.anything(),
   );
   expect(state.authSession).toHaveBeenCalledWith(

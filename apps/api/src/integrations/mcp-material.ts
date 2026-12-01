@@ -10,6 +10,8 @@ type McpOAuthClient = {
   /** Set on first use by McpOAuthBroker for a remote server, or by the user for
    * stdio; kept while the client is unchanged. */
   authorization_server?: string;
+  /** True once `authorization_server` was saved verbatim instead of `new URL(...).href`. */
+  authorization_server_exact?: boolean;
 };
 
 /** Shape of the encrypted MCP credential blob. `oauth` holds SDK OAuth state
@@ -56,7 +58,7 @@ export function buildMcpUpdateMaterial(
   // to the new endpoint's server, which never issued it.
   const moved = Boolean(options.endpointChanged && existing.oauthClient);
   const client = !moved
-    ? nextOAuthClient(existing.oauthClient, input, existing.oauth)
+    ? nextOAuthClient(existing.oauthClient, input)
     : input
       ? { next: nextOAuthClient(undefined, input).next, changed: true, clearOAuth: true }
       : input === null || !existing.oauthClient?.authorization_server
@@ -216,7 +218,6 @@ function nextOAuthClient(
       }
     | null
     | undefined,
-  existingOAuth?: Record<string, unknown>,
 ): { next?: McpOAuthClient; changed: boolean; clearOAuth: boolean } {
   if (input === undefined) return { next: existing, changed: false, clearOAuth: false };
   if (input === null) {
@@ -234,6 +235,12 @@ function nextOAuthClient(
   // one that inherits stays bound to the server it was bound to.
   const inherits = sameClient && sameServer;
   const boundTo = authorizationServer ?? (inherits ? existing?.authorization_server : undefined);
+  const exact =
+    authorizationServer !== undefined
+      ? true
+      : inherits
+        ? existing?.authorization_server_exact
+        : undefined;
   const secret = input.clientSecret ?? (inherits ? existing?.client_secret : undefined);
   const scope =
     input.scope === undefined ? (inherits ? existing?.scope : undefined) : input.scope || undefined;
@@ -251,16 +258,19 @@ function nextOAuthClient(
     authorizationParams === existing.authorization_params;
   const unchanged =
     sameCoreFields &&
-    (authorizationServer === undefined || authorizationServer === existing.authorization_server);
+    (authorizationServer === undefined ||
+      (authorizationServer === existing.authorization_server &&
+        existing.authorization_server_exact === true));
   if (unchanged) return { next: existing, changed: false, clearOAuth: false };
   const legacyRootSlashMigrated =
     sameCoreFields &&
     existing.authorization_server !== undefined &&
     authorizationServer !== undefined &&
-    sameOriginRootAuthorizationServer(existing.authorization_server, authorizationServer) &&
-    existing.authorization_server.endsWith("/") &&
-    !authorizationServer.endsWith("/") &&
-    existingOAuth?.issParameterSupported === undefined;
+    existing.authorization_server_exact !== true &&
+    (authorizationServer === existing.authorization_server ||
+      (sameOriginRootAuthorizationServer(existing.authorization_server, authorizationServer) &&
+        existing.authorization_server.endsWith("/") &&
+        !authorizationServer.endsWith("/")));
   return {
     next: {
       client_id: input.clientId,
@@ -268,6 +278,7 @@ function nextOAuthClient(
       ...(scope ? { scope } : {}),
       ...(authorizationParams ? { authorization_params: authorizationParams } : {}),
       ...(boundTo ? { authorization_server: boundTo } : {}),
+      ...(exact ? { authorization_server_exact: true } : {}),
     },
     changed: true,
     clearOAuth: !legacyRootSlashMigrated,

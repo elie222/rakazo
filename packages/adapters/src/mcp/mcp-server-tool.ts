@@ -110,7 +110,10 @@ export function buildMcpCredentialBlob(parsed: {
               ? { authorization_params: client.authorizationParams }
               : {}),
             ...(client.authorizationServer
-              ? { authorization_server: validateAuthorizationServer(client.authorizationServer) }
+              ? {
+                  authorization_server: validateAuthorizationServer(client.authorizationServer),
+                  authorization_server_exact: true,
+                }
               : {}),
           },
         }

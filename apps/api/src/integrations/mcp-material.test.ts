@@ -581,6 +581,7 @@ describe("buildMcpUpdateMaterial", () => {
           client_id: "client-a",
           client_secret: "secret-a",
           authorization_server: "https://accounts.example.test",
+          authorization_server_exact: true,
           scope: "mail.read",
         },
         oauth: { tokens: { access_token: "t" } },
@@ -600,6 +601,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               scope: "mail.read",
               authorization_server: "https://accounts.example.test",
+              authorization_server_exact: true,
             },
           },
         });
@@ -622,6 +624,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               scope: "mail.read",
               authorization_server: "https://oidc.example.test:8443/",
+              authorization_server_exact: true,
             },
           },
         });
@@ -648,6 +651,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               scope: "mail.read",
               authorization_server: "https://login.example.test",
+              authorization_server_exact: true,
             },
           },
         });
@@ -676,6 +680,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               scope: "mail.read",
               authorization_server: "https://accounts.example.test/tenant/",
+              authorization_server_exact: true,
             },
           },
         });
@@ -684,8 +689,10 @@ describe("buildMcpUpdateMaterial", () => {
       it("preserves client secret and grant when migrating a legacy root-slash stdio row", () => {
         const legacyBound = {
           oauthClient: {
-            ...bound.oauthClient,
+            client_id: "client-a",
+            client_secret: "secret-a",
             authorization_server: "https://accounts.example.test/",
+            scope: "mail.read",
           },
           oauth: { tokens: { access_token: "t" } },
         };
@@ -698,6 +705,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_secret: "secret-a",
               scope: "mail.read",
               authorization_server: "https://accounts.example.test",
+              authorization_server_exact: true,
             },
             oauth: { tokens: { access_token: "t" } },
           },
@@ -717,15 +725,17 @@ describe("buildMcpUpdateMaterial", () => {
               client_secret: "secret-a",
               scope: "mail.write",
               authorization_server: "https://accounts.example.test",
+              authorization_server_exact: true,
             },
           },
         });
-        // On a post-Stage-0 row, toggling the trailing slash keeps the secret but clears the grant.
+        // On a post-Stage-0 row (`authorization_server_exact: true`), toggling the trailing slash
+        // keeps the secret but clears the grant.
         expect(
           buildMcpUpdateMaterial(
             {
               ...legacyBound,
-              oauth: { issParameterSupported: true, tokens: { access_token: "t" } },
+              oauthClient: { ...legacyBound.oauthClient, authorization_server_exact: true },
             },
             { ...stdio, oauthClient: sameClient },
           ),
@@ -738,6 +748,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_secret: "secret-a",
               scope: "mail.read",
               authorization_server: "https://accounts.example.test",
+              authorization_server_exact: true,
             },
           },
         });

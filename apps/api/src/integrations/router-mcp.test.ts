@@ -898,6 +898,7 @@ describe("MCP pre-registered OAuth client", () => {
           client_secret: "client-secret",
           scope: "drive",
           authorization_server: "https://accounts.example.test",
+          authorization_server_exact: true,
         });
       });
 

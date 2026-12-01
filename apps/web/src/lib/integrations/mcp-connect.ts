@@ -34,8 +34,18 @@ export function mcpOAuthRedirectUri(): string {
  */
 function capturesLoopback(): true | undefined {
   const desktop = desktopBridge();
-  // Older desktop apps either lack loopback capture or strip RFC 9207 `iss` before forwarding.
-  return desktop?.mcpBrowser?.expectOAuth && desktop.oauth ? true : undefined;
+  // An older desktop app has no loopback capture to report the code with.
+  return desktop?.mcpBrowser && desktop.oauth ? true : undefined;
+}
+
+/**
+ * Web popups read RFC 9207 `iss` directly on `/mcp/oauth/callback`, while desktop shells
+ * forward `iss` once `mcpBrowser.expectOAuth` is available. Older desktop shells keep their
+ * per-server cookie jar and loopback capture while signaling `false` here.
+ */
+function supportsIssuerCallback(): boolean {
+  const browser = desktopBridge()?.mcpBrowser;
+  return !browser || typeof browser.expectOAuth === "function";
 }
 
 /** Run the browser OAuth popup flow for an MCP server: request an
@@ -58,6 +68,7 @@ export async function connectMcpOauth(
     card,
     redirectUri: mcpOAuthRedirectUri(),
     capturesLoopback: capturesLoopback(),
+    supportsIssuerCallback: supportsIssuerCallback(),
   });
   if (started.status !== "authorization_required") return started.status;
   return await signInInPopup(serverId, started, client, spaceId);
@@ -74,6 +85,7 @@ export async function connectMcpEndpoint(input: {
     ...input,
     redirectUri: mcpOAuthRedirectUri(),
     capturesLoopback: capturesLoopback(),
+    supportsIssuerCallback: supportsIssuerCallback(),
   });
   if (signIn.status !== "authorization_required") return signIn.status;
   // The popup opens only now: on desktop its name carries the server id.
@@ -91,12 +103,8 @@ async function signInInPopup(
   client: RpcClient = rpc,
   spaceId: string | null = selectedSpaceId(),
 ): Promise<McpOauthResult> {
-  const desktopBrowser = desktopBridge()?.mcpBrowser;
-  const expectOAuth = desktopBrowser?.expectOAuth;
-  // Older desktop shells intercept `rakazo-mcp-signin:` without preserving RFC 9207 `iss`
-  // or validating expectations before closing the popup. Fall back to the web callback
-  // popup (`rakazo-mcp-oauth:<state>`), which old shells open in the app session intact.
-  const browser = expectOAuth ? desktopBrowser : undefined;
+  const browser = desktopBridge()?.mcpBrowser;
+  const expectOAuth = browser?.expectOAuth;
   const writeLocalExpectation = () =>
     writeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId, {
       spaceId,
@@ -111,7 +119,7 @@ async function signInInPopup(
       expectedIssuer: started.expectedIssuer,
       issRequired: started.issRequired,
     });
-  } else {
+  } else if (!browser) {
     // The callback page finishes the sign-in in this Space and verifies `state` + `iss`
     // before completing or showing any provider error, in a popup or after this tab leaves.
     writeLocalExpectation();

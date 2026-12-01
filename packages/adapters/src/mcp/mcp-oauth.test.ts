@@ -4714,6 +4714,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       serverId: "server-1",
       ...CONTEXT,
       redirectUri: CALLBACK,
+      supportsIssuerCallback: true,
     });
     expect(freshStarted).toMatchObject({
       status: "authorization_required",
@@ -4753,6 +4754,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       serverId: "server-1",
       ...CONTEXT,
       redirectUri: CALLBACK,
+      supportsIssuerCallback: true,
     });
     expect(requested).toContain("GET https://oidc.example.test/.well-known/openid-configuration");
     expect(reconnected).toMatchObject({
@@ -4840,11 +4842,16 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       return requested;
     };
 
-    // Case 1: issRequired: true -> rejects missing & mismatched, accepts exact match.
+    // Case 1: supportsIssuerCallback: true + provider supports iss -> issRequired: true.
     const req1 = stubServer(true);
     const store1 = makeStore(null);
     const broker1 = store1.createBroker();
-    const s1 = await broker1.begin({ serverId: "server-1", ...CONTEXT, redirectUri: CALLBACK });
+    const s1 = await broker1.begin({
+      serverId: "server-1",
+      ...CONTEXT,
+      redirectUri: CALLBACK,
+      supportsIssuerCallback: true,
+    });
     if (s1.status !== "authorization_required") throw new Error("Expected redirect");
     expect(s1.issRequired).toBe(true);
 
@@ -4872,11 +4879,16 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       }),
     ).resolves.toMatchObject({ serverId: "server-1" });
 
-    // Case 2: issRequired: false -> still rejects mismatched iss when present, accepts missing iss.
+    // Case 2: provider does not advertise iss -> issRequired: false, still rejects mismatched iss.
     const req2 = stubServer(false);
     const store2 = makeStore(null);
     const broker2 = store2.createBroker();
-    const s2 = await broker2.begin({ serverId: "server-1", ...CONTEXT, redirectUri: CALLBACK });
+    const s2 = await broker2.begin({
+      serverId: "server-1",
+      ...CONTEXT,
+      redirectUri: CALLBACK,
+      supportsIssuerCallback: true,
+    });
     if (s2.status !== "authorization_required") throw new Error("Expected redirect");
     expect(s2.issRequired).toBe(false);
 
@@ -4894,6 +4906,43 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
     await expect(
       broker2.complete({ sessionId: s2.sessionId, code: "c", state: s2.sessionId, ...CONTEXT }),
     ).resolves.toMatchObject({ serverId: "server-1" });
+
+    // Case 3: older client (e.g. installed older mobile build or older Electron shell) omits
+    // supportsIssuerCallback -> issRequired: false so missing iss succeeds (even after DB reload),
+    // while a wrong iss is still rejected before calling token_endpoint.
+    const req3 = stubServer(true);
+    const store3 = makeStore(null);
+    const broker3 = store3.createBroker();
+    const s3 = await broker3.begin({
+      serverId: "server-1",
+      client: "mobile",
+      ...CONTEXT,
+      redirectUri: CALLBACK,
+    });
+    if (s3.status !== "authorization_required") throw new Error("Expected redirect");
+    expect(s3.issRequired).toBe(false);
+
+    await expect(
+      broker3.complete({
+        sessionId: s3.sessionId,
+        code: "c",
+        state: s3.sessionId,
+        iss: "https://evil.example.test",
+        ...CONTEXT,
+      }),
+    ).rejects.toBeInstanceOf(McpOAuthIssuerMismatchError);
+    expect(req3.some((entry) => entry.includes("/token"))).toBe(false);
+
+    // Fresh broker reading from DB also honors the stored issRequired: false for the older client.
+    await expect(
+      store3.createBroker().complete({
+        sessionId: s3.sessionId,
+        code: "c",
+        state: s3.sessionId,
+        ...CONTEXT,
+      }),
+    ).resolves.toMatchObject({ serverId: "server-1" });
+    expect(req3).toContain("POST https://auth.example.test/token");
   });
 
   it("rejects oversized OIDC discovery metadata (with and without Content-Length) instead of dropping issRequired", async () => {
@@ -5025,6 +5074,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
         client_id: "stdio-client",
         client_secret: "stdio-secret",
         authorization_server: configuredIssuer,
+        authorization_server_exact: true,
       };
 
       // 1. Fresh discovery succeeds when metadata.issuer matches configuredIssuer verbatim.
@@ -5035,6 +5085,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
         serverId: "server-1",
         ...CONTEXT,
         redirectUri: CALLBACK,
+        supportsIssuerCallback: true,
       });
       expect(started).toMatchObject({
         status: "authorization_required",
@@ -5148,7 +5199,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
     }
   });
 
-  it("keeps refreshing pre-upgrade stdio rows with a legacy synthesized root slash while rejecting path or origin mismatches", async () => {
+  it("keeps refreshing and reconnecting pre-upgrade stdio rows with a legacy synthesized root slash while rejecting path or origin mismatches", async () => {
     const requested: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -5156,6 +5207,16 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
         const request = input instanceof Request ? input : new Request(input, init);
         const url = logicalHref(input, init);
         requested.push(`${request.method} ${url}`);
+        if (url === "https://issuer.example.test/.well-known/oauth-authorization-server") {
+          return Response.json({
+            issuer: "https://issuer.example.test",
+            authorization_endpoint: "https://issuer.example.test/authorize",
+            token_endpoint: "https://issuer.example.test/token",
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            authorization_response_iss_parameter_supported: true,
+          });
+        }
         if (url === "https://issuer.example.test/token" && request.method === "POST") {
           return Response.json({
             access_token: "legacy-refreshed-access",
@@ -5164,7 +5225,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
             expires_in: 3600,
           });
         }
-        throw new Error(`Unexpected request: ${request.method} ${url}`);
+        return new Response(null, { status: 404 });
       }),
     );
 
@@ -5194,18 +5255,53 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       },
     };
     const legacyStore = makeStore(legacyMaterial, null);
-    const legacyProvider = await legacyStore
-      .createBroker()
-      .providerFor(
-        { id: "server-1", endpoint: null, secretId: legacyStore.serverRow.secretId },
-        CONTEXT,
-      );
+    const legacyBroker = legacyStore.createBroker();
+    const legacyProvider = await legacyBroker.providerFor(
+      { id: "server-1", endpoint: null, secretId: legacyStore.serverRow.secretId },
+      CONTEXT,
+    );
     expect(legacyProvider?.discoveryState()?.authorizationServerMetadata?.issuer).toBe(
       "https://issuer.example.test",
     );
     await expect(legacyProvider?.tokens({ allowStale: false })).resolves.toMatchObject({
       access_token: "legacy-refreshed-access",
     });
+
+    // Disconnecting clears `oauth` while preserving legacy `oauthClient`; reconnecting against
+    // the slashless issuer succeeds and expects the canonical slashless `iss` on callback.
+    await legacyBroker.disconnect({ serverId: "server-1", ...CONTEXT });
+    expect(legacyStore.storedMaterial()?.oauth).toBeUndefined();
+    expect(legacyStore.storedMaterial()?.oauthClient).toEqual(legacyMaterial.oauthClient);
+    const reconnected = await legacyBroker.begin({
+      serverId: "server-1",
+      ...CONTEXT,
+      redirectUri: CALLBACK,
+      supportsIssuerCallback: true,
+    });
+    expect(reconnected).toMatchObject({
+      status: "authorization_required",
+      expectedIssuer: "https://issuer.example.test",
+      issRequired: true,
+    });
+    if (reconnected.status !== "authorization_required") throw new Error("Expected redirect");
+    await expect(
+      legacyBroker.complete({
+        sessionId: reconnected.sessionId,
+        code: "reconnected-code",
+        state: reconnected.sessionId,
+        iss: "https://issuer.example.test/",
+        ...CONTEXT,
+      }),
+    ).rejects.toBeInstanceOf(McpOAuthIssuerMismatchError);
+    await expect(
+      legacyStore.createBroker().complete({
+        sessionId: reconnected.sessionId,
+        code: "reconnected-code",
+        state: reconnected.sessionId,
+        iss: "https://issuer.example.test",
+        ...CONTEXT,
+      }),
+    ).resolves.toMatchObject({ serverId: "server-1" });
 
     // Path-bearing trailing-slash mismatches and origin mismatches are still rejected even on legacy rows.
     for (const [authorizationServerUrl, metadataIssuer] of [

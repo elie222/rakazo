@@ -164,6 +164,7 @@ it("opens a catalog server's desktop sign-in window once the server exists", asy
       endpoint: "https://mcp.tracker.example/mcp",
       botId: "bot-1",
       redirectUri: `${window.location.origin}/mcp/oauth/callback`,
+      supportsIssuerCallback: true,
     });
     expect(window.open).toHaveBeenCalledWith(
       authorizationUrl,
@@ -218,6 +219,7 @@ it("lets the desktop shell finish a sign-in the provider sent to a loopback addr
       serverId: "clx123",
       redirectUri: `${window.location.origin}/mcp/oauth/callback`,
       capturesLoopback: true,
+      supportsIssuerCallback: true,
     });
 
     // Another sign-in's loopback code, or one without a state, is not this session's.
@@ -416,13 +418,14 @@ it("keeps the stored browser expectation when opener focus returns under COOP, a
   }
 });
 
-it("falls back to the web callback popup on a previous desktop shell without iss-aware capture", async () => {
+it("keeps per-server popup and loopback capture on a previous desktop shell while signaling supportsIssuerCallback: false", async () => {
+  let captured: ((callback: RakazoDesktopMcpOAuthCallback) => void) | undefined;
   rpcMock.mcp.oauth.begin.mockResolvedValue({
     status: "authorization_required",
     sessionId: "session-legacy",
     authorizationUrl,
     expectedIssuer,
-    issRequired: true,
+    issRequired: false,
   });
   // Previous desktop shell exposes mcpBrowser.onOAuthCallback and oauth.onCallback,
   // but lacks expectOAuth (and strips RFC 9207 `iss` in main).
@@ -430,7 +433,10 @@ it("falls back to the web callback popup on a previous desktop shell without iss
     platform: "darwin",
     mcpBrowser: {
       clear: vi.fn(),
-      onOAuthCallback: () => () => undefined,
+      onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
+        captured = listener;
+        return () => undefined;
+      },
     },
     oauth: {
       onCallback: () => () => undefined,
@@ -440,23 +446,35 @@ it("falls back to the web callback popup on a previous desktop shell without iss
 
   try {
     const connecting = connectMcpOauth("clx123");
-    await vi.waitFor(() =>
-      expect(window.open).toHaveBeenCalledWith(
-        authorizationUrl,
-        `${MCP_OAUTH_CHANNEL}:session-legacy`,
-        "popup,width=560,height=720",
-      ),
+    await vi.waitFor(() => expect(captured).toBeTypeOf("function"));
+    expect(rpcMock.mcp.oauth.begin).toHaveBeenCalledWith({
+      serverId: "clx123",
+      redirectUri: `${window.location.origin}/mcp/oauth/callback`,
+      capturesLoopback: true,
+      supportsIssuerCallback: false,
+    });
+    expect(window.open).toHaveBeenCalledWith(
+      authorizationUrl,
+      "rakazo-mcp-signin:clx123",
+      "popup,width=560,height=720",
     );
-    expect(rpcMock.mcp.oauth.begin.mock.calls[0]?.[0].capturesLoopback).toBeUndefined();
-    expect(
-      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-legacy`) ?? "null"),
-    ).toMatchObject({ expectedIssuer, issRequired: true });
 
-    const callbackPage = new BroadcastChannel(MCP_OAUTH_CHANNEL);
-    callbackPage.postMessage({ type: "mcp-oauth-complete", sessionId: "session-legacy" });
-    callbackPage.close();
+    // A wrong `iss` if present is still rejected; omitted `iss` completes cleanly.
+    captured?.({
+      serverId: "clx123",
+      code: "bad",
+      state: "session-legacy",
+      iss: "https://evil.example",
+    });
+    expect(rpcMock.mcp.oauth.complete).not.toHaveBeenCalled();
+
+    captured?.({ serverId: "clx123", code: "code-legacy", state: "session-legacy" });
     await expect(connecting).resolves.toBe("connected");
-    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-legacy`)).toBeNull();
+    expect(rpcMock.mcp.oauth.complete).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "session-legacy",
+      code: "code-legacy",
+      state: "session-legacy",
+    });
   } finally {
     delete window.rakazoDesktop;
   }

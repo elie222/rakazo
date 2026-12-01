@@ -56,6 +56,7 @@ export function IntegrationCatalogSearch({
       const { server: added, signIn } = await send("mcp/servers/connect", {
         ...server,
         client: "mobile",
+        supportsIssuerCallback: true,
       });
       addedIds.current.set(server.endpoint, added.id);
       await finishMcpSignIn(send, signIn);
