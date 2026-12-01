@@ -36,6 +36,9 @@ credentials on the page, so ask for your saved login:
 - "Sign in at https://authenticationtest.com/totpChallenge/ with my saved login." fills the login
   and types its authenticator code. First copy the email that page shows into `logins.json`.
 
+`logins.example.json` holds the demo credentials these sites publish, not anyone's secrets. The
+code step works only with that site's own authenticator key.
+
 To see a refusal, set the practice login's `bots` to `["some-other-bot"]` in `logins.json` and
 ask again: the login is still listed, but the gateway refuses the fill and nothing is typed.
 
