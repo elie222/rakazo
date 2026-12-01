@@ -304,3 +304,11 @@ it("finds text stored beside entries that are not blocks, in a bot chat and in a
     { kind: "message", groupId: "g-1", messageId: "message-2", seq: 4 },
   ]);
 });
+
+it("returns no hits without querying Postgres when the query contains a NUL byte", async () => {
+  const { prisma } = fixture(0);
+
+  await expect(querySpaceSearch(prisma as never, actor, "report\u0000term")).resolves.toEqual([]);
+  expect(prisma.bot.findMany).not.toHaveBeenCalled();
+  expect(prisma.$queryRaw).not.toHaveBeenCalled();
+});
