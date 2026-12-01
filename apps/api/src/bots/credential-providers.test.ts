@@ -1,7 +1,12 @@
 import { createRouterClient, onError } from "@orpc/server";
-import { EncryptedSecretStore, loadConnection, saveConnection } from "@rakazo/adapters";
+import {
+  EncryptedSecretStore,
+  loadConnection,
+  saveConnection,
+  storeBotSecret,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
+import { encodeExternalLoginReference, IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fakeCredentialProvider,
@@ -256,6 +261,34 @@ describe("credential provider settings", () => {
     expect(await titles()).toEqual(["My bank", login.title, "Shop"]);
     await client.credentialProviders.disconnect({ connectionId: connection.id });
     expect(await titles()).toEqual(["My bank", login.title]);
+  });
+
+  it("does not save a provider login over fields a sync changed meanwhile", async () => {
+    const { client, db, secrets } = setup({ origins: "http://127.0.0.1:8080@user_a" });
+    const saveReference = (fields: Array<{ label: string; hidden: boolean }>) =>
+      storeBotSecret({
+        prisma: db.prisma,
+        secretStore: secrets,
+        scope: { userId: "user_a", spaceId: "space-1" },
+        destination: { name: "bank", origin: SITE, auth: { type: "login" } },
+        plaintext: encodeExternalLoginReference({ v: 1, connection: "c1", item: ITEM, fields }),
+        credentialProvider: true,
+      });
+    await saveReference([{ label: "password", hidden: true }]);
+    const synced = [
+      { label: "username", hidden: false },
+      { label: "password", hidden: true },
+    ];
+    const put = secrets.put.bind(secrets);
+    secrets.put = async (...args) => {
+      secrets.put = put;
+      await saveReference(synced);
+      return put(...args);
+    };
+    await expect(
+      client.credentialProviders.saveLogin({ name: "bank", title: "My bank" }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await client.credentialProviders.logins()).toMatchObject([{ fields: synced }]);
   });
 
   it("lists provider logins past a login saved before today's site rules", async () => {

@@ -13,6 +13,7 @@ import {
   fetchProviderCatalog,
   findProviderLogin,
   forgetConnectionLogins,
+  isSecretAlreadySaved,
   isUnreadableVaultValue,
   listConnections,
   listVaultItems,
@@ -37,6 +38,7 @@ import type {
   SettingsScope,
 } from "@rakazo/contracts";
 import { CREDENTIAL_PROVIDER_LIMIT, encodeExternalLoginReference } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { recordSecurityEvent } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
@@ -299,7 +301,10 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         }
         const title =
           input.title ?? existing?.row.title ?? (new URL(site).host.replace(/^www\./, "") || "");
-        const save = (name: string, createOnly: boolean) =>
+        const save = (
+          name: string,
+          only: Pick<Parameters<typeof storeBotSecret>[0], "createOnly" | "unchanged">,
+        ) =>
           storeBotSecret({
             prisma: deps.prisma,
             secretStore: deps.secrets,
@@ -308,14 +313,21 @@ export function credentialProviderRoutes(ctx: RouterContext) {
             plaintext: encodeExternalLoginReference(reference),
             title,
             note: input.note,
-            createOnly,
+            ...only,
             credentialProvider: true,
           });
         let name = input.name;
-        if (name) await save(name, false);
-        else {
+        if (name && existing) {
+          // Only over the login read, so a sync that changed its fields meanwhile is kept.
+          const { id, ciphertext } = existing.row;
+          await save(name, { unchanged: { id, ciphertext } }).catch((error: unknown) => {
+            if (isSecretAlreadySaved(error))
+              throw new ClientError("CONFLICT", "The login was not saved.");
+            throw error;
+          });
+        } else {
           name = await newVaultItemName(deps.prisma, scope, title, "login");
-          await save(name, true);
+          await save(name, { createOnly: true });
         }
         const saved = await providerLogin(scope, name);
         if (!saved) throw new ORPCError("CONFLICT", { message: "The login was not saved." });
