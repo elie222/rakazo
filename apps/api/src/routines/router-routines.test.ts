@@ -921,4 +921,72 @@ describe("creator-only inbound event triggers", () => {
       expect(creator.update).toHaveBeenCalledOnce();
     },
   );
+
+  it("reports canUseInboundTriggers from bot ownership independently of routine editability", async () => {
+    const legacyMemberRow = {
+      id: "routine-legacy",
+      spaceId: "space-1",
+      botId: "bot-1",
+      userId: "user-2",
+      threadId: null,
+      name: "Legacy GitHub",
+      prompt: "Handle push.",
+      crons: [],
+      timezone: "UTC",
+      active: true,
+      notify: true,
+      inChat: false,
+      webhookEnabled: false,
+      githubEnabled: true,
+      messageProvider: null,
+      emailSenders: null,
+      modelProvider: null,
+      modelId: null,
+      thinkingLevel: null,
+      watch: null,
+      watchState: null,
+      lastRunAt: null,
+      nextRunAt: null,
+      endsAt: null,
+      computerPromptHash: null,
+      createdAt: new Date("2026-11-01T00:00:00.000Z"),
+    };
+    const makeListClient = (caller: string) =>
+      createRouterClient(
+        createRouter({
+          prisma: {
+            spaceMember: { findMany: vi.fn(async () => []) },
+            bot: {
+              findFirst: vi.fn(async () => ({
+                id: "bot-1",
+                spaceId: "space-1",
+                userId: "user-1",
+                archivedAt: null,
+                thread: { id: "thread-1" },
+              })),
+            },
+            routine: {
+              findMany: vi.fn(async () => [legacyMemberRow]),
+            },
+          },
+          env: { sandboxProvider: "fake" },
+        } as unknown as RouterDeps),
+        {
+          context: {
+            actor: {
+              spaceId: "space-1",
+              userId: caller,
+              email: `${caller}@rakazo.test`,
+              isDeploymentOwner: false,
+            } satisfies Actor,
+          } as never,
+        },
+      );
+
+    const [asCreator] = await makeListClient("user-1").routines.list({ botId: "bot-1" });
+    expect(asCreator).toMatchObject({ editable: false, canUseInboundTriggers: true });
+
+    const [asMember] = await makeListClient("user-2").routines.list({ botId: "bot-1" });
+    expect(asMember).toMatchObject({ editable: true, canUseInboundTriggers: false });
+  });
 });

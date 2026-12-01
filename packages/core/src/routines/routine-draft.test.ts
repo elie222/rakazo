@@ -115,6 +115,28 @@ describe("routine end in an editor", () => {
     });
     expect(
       routineCopy(
+        { ...shared, editable: false, canUseInboundTriggers: true },
+        "Deals (copy)",
+        Date.parse("2026-11-29T00:00:00.000Z"),
+      ),
+    ).toMatchObject({
+      webhookEnabled: true,
+      githubEnabled: true,
+      emailSenders: "owner",
+    });
+    expect(
+      routineCopy(
+        { ...shared, editable: true, canUseInboundTriggers: false },
+        "Deals (copy)",
+        Date.parse("2026-11-29T00:00:00.000Z"),
+      ),
+    ).toMatchObject({
+      webhookEnabled: false,
+      githubEnabled: false,
+      emailSenders: null,
+    });
+    expect(
+      routineCopy(
         { ...shared, editable: true },
         "Deals (copy)",
         Date.parse("2026-11-29T00:00:00.000Z"),

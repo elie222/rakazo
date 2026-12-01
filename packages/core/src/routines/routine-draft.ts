@@ -117,13 +117,14 @@ export function formatRoutineEnd(endsAt: string, timezone: string, locale: strin
 
 /**
  * The routine a copy starts from: paused, so it never runs alongside the original. Null for a
- * one-time routine, whose schedule is only set up from chat. Copies of another member's routine
- * drop creator-only inbound triggers so the copy can be saved without them.
+ * one-time routine, whose schedule is only set up from chat. Copies drop creator-only inbound
+ * triggers unless the viewer is allowed to use the bot's inbound triggers.
  */
 export function routineCopy<
   T extends Pick<Routine, "crons" | "name" | "active"> & {
     endsAt?: string | null;
     editable?: boolean;
+    canUseInboundTriggers?: boolean;
     webhookEnabled?: boolean;
     githubEnabled?: boolean;
     emailSenders?: Routine["emailSenders"];
@@ -131,19 +132,19 @@ export function routineCopy<
 >(routine: T, name: string, now = Date.now()): T | null {
   if (isOneShotRoutineCrons(routine.crons)) return null;
   const ended = routine.endsAt != null && Date.parse(routine.endsAt) <= now;
-  const dropCreatorTriggers = routine.editable === false;
+  const keepCreatorTriggers = routine.canUseInboundTriggers ?? routine.editable !== false;
   return {
     ...routine,
     name,
     active: false,
     ...(ended ? { endsAt: null } : {}),
-    ...(dropCreatorTriggers
-      ? {
+    ...(keepCreatorTriggers
+      ? {}
+      : {
           ...(routine.webhookEnabled !== undefined ? { webhookEnabled: false } : {}),
           ...(routine.githubEnabled !== undefined ? { githubEnabled: false } : {}),
           ...(routine.emailSenders !== undefined ? { emailSenders: null } : {}),
-        }
-      : {}),
+        }),
   };
 }
 
