@@ -18,8 +18,7 @@ export function SettingsGroup({
   return (
     <section data-testid={testId}>
       {title || action ? (
-        // Inset by the group's border and row padding, so the title starts where row text does.
-        <div className="mx-px mb-2 flex items-center justify-end gap-3 px-4">
+        <div className="mb-2 flex items-center justify-end gap-3">
           {title ? (
             <h3 className="me-auto text-body font-medium text-foreground">{title}</h3>
           ) : null}
