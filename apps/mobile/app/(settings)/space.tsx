@@ -40,10 +40,11 @@ export default function SpaceSettings() {
   const overridesRead = rpcQuery("spaceSettings/overrides", undefined, space);
   const overridesQuery = useQuery({ ...overridesRead, enabled: isSpace }, queryClient);
   const overrides = overridesQuery.data ?? null;
-  const computerSize = useQuery(
+  const computerSizeQuery = useQuery(
     { ...computerSizeRead(target), enabled: isSpace },
     queryClient,
-  ).data;
+  );
+  const computerSize = computerSizeQuery.data;
   const loadError = overridesQuery.error
     ? errorText(overridesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -70,10 +71,13 @@ export default function SpaceSettings() {
   const approvals = useApprovalSettings(target, overrides?.includes("confirmations") ?? false);
 
   const { refetch } = overridesQuery;
+  const { refetch: refetchComputerSize } = computerSizeQuery;
   useFocusEffect(
     useCallback(() => {
-      if (isSpace) void refetch();
-    }, [isSpace, refetch]),
+      if (!isSpace) return;
+      void refetch();
+      void refetchComputerSize();
+    }, [isSpace, refetch, refetchComputerSize]),
   );
 
   if (!isSpace) return null;
