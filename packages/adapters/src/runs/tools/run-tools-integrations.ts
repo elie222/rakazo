@@ -71,14 +71,13 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       }
       if (event.type === "error") {
         result = { error: event.message };
-        // The model sees this error and may recover in its reply, so without a log a broken
-        // integration goes unnoticed until someone reports it.
+        // Without this a broken integration goes unnoticed: the model sees the error and may work
+        // around it. The message stays out because provider errors can echo the user's content.
         getLogger().warn("connector.tool_failed", {
           "tool.name": name,
           "connector.id": connectorCall.route?.connectorId,
           "run.id": run.id,
           "space.id": run.spaceId,
-          error: sanitizeConnectorError(event.message, ctx.secrets).slice(0, 500),
         });
         for (const logId of event.logIds ?? []) {
           await deps.events.append({
