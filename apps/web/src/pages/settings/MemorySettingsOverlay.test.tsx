@@ -34,9 +34,10 @@ vi.mock("@lingui/react/macro", () => ({
     t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
   }),
 }));
-vi.mock("../space/KnowledgeSection", () => ({ SpaceMemorySection: () => null }));
+vi.mock("../space/KnowledgeSection", () => ({ SharedNotesSettings: () => null }));
 
-import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
+import type { SettingsScope } from "@rakazo/contracts";
+import { MemoryProviderSettings } from "./MemorySettingsOverlay";
 
 const providers: MemoryProviderDescriptor[] = [
   {
@@ -86,22 +87,14 @@ async function settle() {
   }
 }
 
-/** A save that answers `config`, which the connection then reads as. */
-function savesAs(save: (typeof memory)[keyof typeof memory], config: SpaceMemoryConfig | null) {
-  save.mockImplementation(async () => {
-    memory.providerConfig.mockResolvedValue(config);
-    return config;
-  });
-}
-
-async function render(config: SpaceMemoryConfig | null) {
+async function render(config: SpaceMemoryConfig | null, scope: SettingsScope = "account") {
   memory.providerConfig.mockResolvedValue(config);
   const onBusyChange = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MemorySettingsOverlay embedded onClose={() => {}} onBusyChange={onBusyChange} />
+        <MemoryProviderSettings scope={scope} onBusyChange={onBusyChange} />
       </QueryClientProvider>,
     ),
   );
@@ -141,8 +134,7 @@ async function type(name: string, value: string) {
 }
 
 it("connects the provider picked from the ones the server describes", async () => {
-  const saved = { ...connected, defaultMemoryScope: "shared" as const };
-  savesAs(memory.connectProvider, saved);
+  memory.connectProvider.mockResolvedValue({ ...connected, defaultMemoryScope: "shared" });
   const { onBusyChange } = await render(null);
   await click(button("Connect"));
   const select = host.querySelector<HTMLElement>('[role="combobox"]')!;
@@ -160,12 +152,12 @@ it("connects the provider picked from the ones the server describes", async () =
   await click(button("Connect"));
 
   expect(memory.connectProvider.mock.calls[0]?.[0]).toEqual({
+    scope: "account",
     provider: "journal",
     settings: {},
     credentials: { token: "token_12345678" },
     defaultMemoryScope: "shared",
   });
-  expect(button("Disconnect")).toBeDefined();
   expect(onBusyChange.mock.calls.map(([busy]) => busy)).toContain(true);
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
 });
@@ -187,8 +179,7 @@ it("shows why a connection failed, and keeps the form", async () => {
 
 it("names a connected provider and saves an edit without its stored secret", async () => {
   const config = { ...connected, provider: "notes", settings: { team: "ops" } };
-  const saved = { ...config, updatedAt: "2026-11-02T00:00:00.000Z" };
-  savesAs(memory.updateProvider, saved);
+  memory.updateProvider.mockResolvedValue({ ...config, updatedAt: "2026-11-02T00:00:00.000Z" });
   await render(config);
   expect(host.textContent).toContain("Notes");
   expect(host.textContent).toContain("Journal Cloud");
@@ -199,6 +190,7 @@ it("names a connected provider and saves an edit without its stored secret", asy
   expect(input("Team").value).toBe("ops");
   await click(button("Save"));
   expect(memory.updateProvider.mock.calls[0]?.[0]).toEqual({
+    scope: "account",
     settings: { team: "ops" },
     credentials: {},
   });
@@ -219,18 +211,20 @@ it("reports a failed edit until it is cancelled", async () => {
 });
 
 it("changes the default scope and disconnects", async () => {
-  const shared = { ...connected, defaultMemoryScope: "shared" as const };
-  savesAs(memory.setDefaultScope, shared);
-  savesAs(memory.disconnectProvider, null);
+  memory.setDefaultScope.mockResolvedValue({ ...connected, defaultMemoryScope: "shared" });
+  memory.disconnectProvider.mockResolvedValue({ ok: true });
   await render(connected);
   await click(button("Isolated"));
   expect(memory.setDefaultScope).not.toHaveBeenCalled();
   await click(button("Shared"));
-  expect(memory.setDefaultScope.mock.calls[0]?.[0]).toEqual({ defaultMemoryScope: "shared" });
+  expect(memory.setDefaultScope.mock.calls[0]?.[0]).toEqual({
+    scope: "account",
+    defaultMemoryScope: "shared",
+  });
 
   await click(button("Disconnect"));
   expect(memory.disconnectProvider).toHaveBeenCalledOnce();
-  expect(() => button("Disconnect")).toThrow();
+  expect(memory.disconnectProvider.mock.calls[0]?.[0]).toEqual({ scope: "account" });
 });
 
 it("announces a failed disconnect and keeps the connection", async () => {
@@ -269,4 +263,19 @@ it("still shows a connection whose provider the server does not describe", async
   expect(host.textContent).toContain("retired");
   expect(() => button("Edit")).toThrow();
   expect(button("Disconnect")).toBeDefined();
+});
+
+it("opens a Space's own copy on its connect form", async () => {
+  await render(null, "space");
+  expect(memory.providerConfig.mock.calls[0]?.[0]).toEqual({ scope: "space" });
+  expect(host.textContent).not.toContain("Memory provider");
+  await type("API key", "key_12345678");
+  await click(button("Connect"));
+  expect(memory.connectProvider.mock.calls[0]?.[0]).toMatchObject({ scope: "space" });
+});
+
+it("leaves disconnecting a Space's own provider to its row", async () => {
+  await render(connected, "space");
+  expect(button("Edit")).toBeDefined();
+  expect(() => button("Disconnect")).toThrow();
 });

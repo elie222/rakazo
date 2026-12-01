@@ -109,6 +109,7 @@ export function SpaceSettingsPanel({
       <SpaceMembersSettings space={space} onLeft={onLeft} />
       <SpaceSettingOverrides
         hideUntilCustomized={lone}
+        ownsSpace={space.canRename}
         onClose={onClose}
         onBusyChange={setOverridesBusy}
       />
