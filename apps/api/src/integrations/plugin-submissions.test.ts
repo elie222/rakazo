@@ -1,6 +1,7 @@
-import { EmailEmulator } from "@rakazo/adapters";
+import { EmailEmulator, fetchAnonymousGitHubRepo } from "@rakazo/adapters";
 import {
   INTEGRATION_CLAIMS_PATH,
+  PLUGIN_SUBMISSION_PREVIEW_PATH,
   PLUGIN_SUBMISSIONS_PATH,
   PluginSubmissionSchema,
 } from "@rakazo/contracts";
@@ -59,12 +60,13 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
     findFirst: async ({
       where,
     }: {
-      where: { source?: string; claim?: string; email: string; status: Status };
+      where: { source?: string; claim?: string; email: string; status: Status; website?: string };
     }) =>
       rows.find(
         (row) =>
           (where.claim ? row.claim === where.claim : row.source === where.source) &&
           row.email === where.email &&
+          (where.website === undefined || row.website === where.website) &&
           statusIs(row.status, where.status),
       ) ?? null,
     findUnique: async ({ where }: { where: { id?: string; confirmToken?: string } }) => {
@@ -97,29 +99,72 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
       where,
       data,
     }: {
-      where: { id: string; status: Status; updatedAt?: Date; confirmToken?: string };
+      where: {
+        id: string | { in: string[] };
+        status?: Status;
+        updatedAt?: Date;
+        confirmToken?: string;
+        pageSubmissionId?: null;
+      };
       data: Record<string, unknown>;
     }) => {
+      if (typeof where.id !== "string") {
+        const ids = where.id.in;
+        const linked = rows.filter((row) => ids.includes(row.id) && !row.pageSubmissionId);
+        for (const row of linked) Object.assign(row, data);
+        return { count: linked.length };
+      }
       const row = rows.find((candidate) => candidate.id === where.id);
-      if (!row || !statusIs(row.status, where.status)) return { count: 0 };
+      if (!row || (where.status && !statusIs(row.status, where.status))) return { count: 0 };
       if (where.confirmToken && where.confirmToken !== row.confirmToken) return { count: 0 };
       if (where.updatedAt && where.updatedAt !== row.updatedAt) return { count: 0 };
       Object.assign(row, data, { updatedAt: new Date() });
       return { count: 1 };
     },
-    findMany: async ({ where }: { where: { status: string; claim?: unknown } }) =>
-      rows
-        .filter((row) =>
-          where.claim ? row.status === where.status && row.claim : row.status === where.status,
-        )
-        .filter((row) => where.claim || where.status !== "approved" || row.pinnedSource)
-        .toSorted((a, b) => Number(b.reviewedAt ?? 0) - Number(a.reviewedAt ?? 0)),
+    findMany: async ({
+      where,
+      include,
+    }: {
+      where: { status?: string; claim?: unknown; email?: string; name?: { equals: string } };
+      include?: unknown;
+    }) =>
+      where.email
+        ? rows.filter(
+            (row) =>
+              row.email === where.email &&
+              String(row.name).toLowerCase() === where.name?.equals.toLowerCase() &&
+              row.source &&
+              !row.pageSubmissionId,
+          )
+        : rows
+            .filter((row) =>
+              where.claim ? row.status === where.status && row.claim : row.status === where.status,
+            )
+            .filter((row) => where.claim || where.status !== "approved" || row.pinnedSource)
+            .toSorted((a, b) => Number(b.reviewedAt ?? 0) - Number(a.reviewedAt ?? 0))
+            .map((row) =>
+              include
+                ? {
+                    ...row,
+                    integrationClaim: rows.find((claim) => claim.id === row.pageSubmissionId),
+                    relatedPlugins: rows.filter((plugin) => plugin.pageSubmissionId === row.id),
+                  }
+                : row,
+            ),
   };
   const user = {
     findUnique: async ({ where }: { where: { id: string } }) =>
       users.find((candidate) => candidate.id === where.id) ?? null,
   };
-  return { rows, prisma: { pluginSubmission, user } as never };
+  return {
+    rows,
+    prisma: {
+      pluginSubmission,
+      user,
+      $transaction: (work: (db: { pluginSubmission: typeof pluginSubmission }) => unknown) =>
+        work({ pluginSubmission }),
+    } as never,
+  };
 }
 
 function routes(
@@ -137,8 +182,8 @@ function routes(
       throw error;
     },
   });
-  const submit = (body: unknown) =>
-    app.request(PLUGIN_SUBMISSIONS_PATH, {
+  const submit = (body: unknown, path = PLUGIN_SUBMISSIONS_PATH) =>
+    app.request(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -155,6 +200,45 @@ beforeEach(() => {
 });
 
 describe("public plugin submissions", () => {
+  it("previews only listing metadata using the anonymous repository fetcher", async () => {
+    preview.mockResolvedValue({
+      name: "acme-tickets",
+      description: "Search Acme tickets.",
+      homepage: "https://acme.test",
+      mcpServers: [{ headers: { "x-example": "example" } }],
+    });
+    const { prisma, rows } = fakePrisma();
+    const { submit } = routes(prisma);
+    const response = await submit({ source: valid.source }, PLUGIN_SUBMISSION_PREVIEW_PATH);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      name: "acme-tickets",
+      description: "Search Acme tickets.",
+      website: "https://acme.test",
+    });
+    expect(preview).toHaveBeenCalledWith(
+      expect.objectContaining({ fetcher: fetchAnonymousGitHubRepo }),
+    );
+    expect(rows).toHaveLength(0);
+  });
+
+  it("does not fetch non-GitHub repositories for a public preview", async () => {
+    const { prisma } = fakePrisma();
+    const response = await routes(prisma).submit(
+      { source: "https://example.test/acme/plugin" },
+      PLUGIN_SUBMISSION_PREVIEW_PATH,
+    );
+    expect(response.status).toBe(400);
+    expect(preview).not.toHaveBeenCalled();
+  });
+
+  it("accepts a plugin without reviewer notes, a logo or a testing declaration", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { testing: _notes, logo: _logo, tested: _tested, ...input } = valid;
+    expect((await routes(prisma).submit(input)).status).toBe(201);
+    expect(rows[0]).toMatchObject({ testing: null, logo: null });
+  });
+
   it("stores the repository, branch and folder and emails the submitter and admins", async () => {
     const { rows, prisma } = fakePrisma();
     const { submit, email } = routes(prisma);
@@ -441,6 +525,59 @@ describe("integration page claims", () => {
     /https:\/\/app\.example\.test\/api\/v1\/integration-claims\/confirm\?token=[\w-]+/.exec(
       message.text,
     )![0];
+
+  it("links a plugin submission to its separately verified claim", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { submit, open, email } = routes(prisma);
+    const both = { ...valid, email: claim.email, website: claim.website, claimPage: claim.claim };
+    const submitted = await submit(both);
+    expect(submitted.status).toBe(201);
+    expect(await submitted.json()).toEqual({
+      id: "sub-2",
+      status: "pending",
+      claimStatus: "unconfirmed",
+    });
+    expect(await listPluginSubmissions(prisma, "pending")).toEqual([
+      expect.objectContaining({
+        id: "sub-2",
+        relatedClaim: { slug: claim.claim, status: "unconfirmed" },
+      }),
+    ]);
+    await vi.waitFor(() => expect(email.sent).toHaveLength(2));
+    expect(
+      (await open(confirmLink(email.sent.find((message) => message.to === claim.email)!))).status,
+    ).toBe(303);
+    expect(await listPluginSubmissions(prisma, "pending")).toContainEqual(
+      expect.objectContaining({ claim: claim.claim, relatedPlugins: [valid.source] }),
+    );
+    const retry = await submit(both);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ claimStatus: "pending" });
+    expect(rows).toHaveLength(2);
+  });
+
+  it("links a standalone claim to the same owner's earlier plugin after confirmation", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { submit, open, email } = routes(prisma);
+    await submit({ ...valid, email: claim.email, website: "https://acme.test/mcp" });
+    await submit(claim);
+    expect(rows[0]!.pageSubmissionId).toBeUndefined();
+    await vi.waitFor(() => expect(email.sent).toHaveLength(3));
+    const confirmation = email.sent.find((message) =>
+      message.text.includes("/api/v1/integration-claims/confirm"),
+    )!;
+    expect((await open(confirmLink(confirmation))).status).toBe(303);
+    expect(rows[0]!.pageSubmissionId).toBe(rows[1]!.id);
+  });
+
+  it("keeps the last confirmation link usable when a repeat claim hits the email limit", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { submit } = routes(prisma);
+    for (let attempt = 0; attempt < 3; attempt++) await submit(claim);
+    const token = rows[0]!.confirmToken;
+    expect((await submit(claim)).status).toBe(429);
+    expect(rows[0]!.confirmToken).toBe(token);
+  });
 
   it("holds a claim out of review until the owner opens the emailed link", async () => {
     const { rows, prisma } = fakePrisma();

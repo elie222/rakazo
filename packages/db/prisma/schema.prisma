@@ -874,6 +874,9 @@ model PluginSubmission {
   website      String?
   logo         String?
   claim        String?
+  pageSubmissionId String?
+  integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
+  relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
   confirmToken     String?   @unique
   confirmExpiresAt DateTime?
   source       String?
@@ -891,6 +894,8 @@ model PluginSubmission {
   @@index([status, createdAt])
   @@index([source])
   @@index([claim, status])
+  @@index([email])
+  @@index([pageSubmissionId])
   @@map("plugin_submissions")
 }
 
