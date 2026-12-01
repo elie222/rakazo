@@ -64,7 +64,7 @@ export function cancelThreadRuns(
   target:
     | { kind: "bot"; botId: string; threadId: string }
     | { kind: "group"; memberBotIds: string[]; threadId: string },
-  note?: { botId: string },
+  note?: { botId: string; onlyRunId?: string },
   helperMessageId?: string,
 ) {
   // Background helpers this chat started work in threads of their own.
@@ -79,6 +79,7 @@ export function cancelThreadRuns(
         ...(helperMessageId
           ? { ...helpers, sourceMessageId: helperMessageId }
           : conversationRunsWhere(target.threadId)),
+        ...(note?.onlyRunId ? { id: note.onlyRunId, botId: note.botId } : {}),
         status: { in: [...ACTIVE_RUN_STATUSES] },
       },
       data: { status: "cancelled", completedAt: new Date() },
@@ -99,7 +100,13 @@ export function cancelThreadRuns(
     if (!helperMessageId) {
       await tx.steeringMessage.deleteMany({
         where: {
-          botId: { in: target.kind === "bot" ? [target.botId] : target.memberBotIds },
+          botId: {
+            in: note?.onlyRunId
+              ? [note.botId]
+              : target.kind === "bot"
+                ? [target.botId]
+                : target.memberBotIds,
+          },
           message: { threadId: target.threadId },
         },
       });

@@ -952,6 +952,71 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(notify).toHaveBeenCalledWith(groupTarget.threadId, expect.any(Number));
   });
 
+  it("stops only the addressed pilot turn and replays the cancel receipt", async () => {
+    vi.stubEnv("PRIMARY_RUNTIME_PILOT_BOT_IDS", peerBotId);
+    vi.stubEnv("PRIMARY_RUNTIME_PILOT_GROUP_BOT_IDS", peerBotId);
+    try {
+      const working = async (memberBotId: string, primaryRuntime?: string) => {
+        const task = await system.task.create({
+          data: {
+            spaceId: actor.spaceId,
+            botId: memberBotId,
+            threadId: groupTarget.threadId,
+            userId: actor.userId,
+            prompt: "fixture work",
+            status: "running",
+          },
+        });
+        return system.run.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId: memberBotId,
+            threadId: groupTarget.threadId,
+            taskId: task.id,
+            status: "running",
+            trigger: "user",
+            primaryRuntime,
+          },
+        });
+      };
+      const other = await working(botId);
+      const addressed = await working(peerBotId, "claude-code");
+      const stop = () =>
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+              signedInApp: true,
+            },
+            actor,
+            groupTarget,
+            {
+              text: "stop",
+              mentions: [{ kind: "bot", id: peerBotId }],
+              clientNonce: "targeted-stop",
+            },
+          ),
+        );
+
+      expect((await stop()).runId).toBe(addressed.id);
+      expect((await stop()).runId).toBe(addressed.id);
+      expect(await system.run.findUniqueOrThrow({ where: { id: addressed.id } })).toMatchObject({
+        status: "cancelled",
+      });
+      expect(await system.run.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({
+        status: "running",
+      });
+      expect(await system.run.count({ where: { threadId: groupTarget.threadId } })).toBe(2);
+      expect(enqueue).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("stops a background helper a group chat started when it is the only work left", async () => {
     const source = await createThreadMessage(system, {
       threadId: groupTarget.threadId,

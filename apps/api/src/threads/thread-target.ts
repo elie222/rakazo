@@ -1030,11 +1030,32 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
+      const addressedStop = !startRoutines && isStopMessage(input) && explicitPilotIds.size > 0;
+      let addressedRun: (typeof activeRuns)[number] | undefined;
+      if (addressedStop) {
+        if (explicitPilotIds.size !== 1 || targetBotIds.length !== 1)
+          throw new ClientError("BAD_REQUEST", "Address one bot to stop its work.");
+        const [botId] = explicitPilotIds;
+        const owned = await tx.bot.findFirst({
+          where: { id: botId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+          select: { id: true },
+        });
+        if (!owned)
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the pilot bot owner can stop its addressed work.",
+          );
+        addressedRun = activeRuns.find(
+          (run) => run.botId === botId && run.userId === actor.userId && run.primaryRuntime,
+        );
+        if (!addressedRun)
+          throw new ClientError("BAD_REQUEST", "That bot has no active pilot turn to stop.");
+      }
       const groupPilotPins = new Map<
         string,
         NonNullable<ReturnType<typeof pilotRunModel>> & { primaryRuntimeRevision: number }
       >();
-      for (const botId of explicitPilotIds) {
+      for (const botId of addressedStop ? [] : explicitPilotIds) {
         const member = members.find((member) => member.botId === botId);
         if (
           resolvePrimaryGroupRuntime({
@@ -1128,7 +1149,8 @@ export async function sendThreadMessage(
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
       const working =
-        !routineRuns.length && isStopMessage(input)
+        addressedRun ??
+        (!routineRuns.length && isStopMessage(input)
           ? await tx.run.findFirst({
               where: {
                 OR: [
@@ -1142,7 +1164,7 @@ export async function sendThreadMessage(
               },
               select: { id: true, taskId: true, botId: true, status: true, userId: true },
             })
-          : null;
+          : null);
       if (working) {
         await touchGroupUpdatedAt(tx, target.groupId);
         const event = await appendEventInTransaction(tx, {
@@ -1168,7 +1190,7 @@ export async function sendThreadMessage(
         const stop = await cancelThreadRuns(
           actor,
           { ...target, memberBotIds },
-          { botId: working.botId },
+          { botId: working.botId, onlyRunId: addressedRun?.id },
         )(tx);
         return { message, runs: [working], routineRuns, eventSeq: event.seq, stop };
       }
