@@ -107,8 +107,20 @@ function readPairing(): Pairing | undefined {
   return JSON.parse(readFileSync(options.pairing, "utf8")) as Pairing;
 }
 
+const strings = (value: unknown) =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+
+/** A rule in any other shape refuses every request until the file is fixed. */
 function readLogins(): LoginsFile {
-  return JSON.parse(readFileSync(options.logins, "utf8")) as LoginsFile;
+  const file = JSON.parse(readFileSync(options.logins, "utf8")) as LoginsFile;
+  for (const rule of file.allow as unknown[]) {
+    const { login, sites, bots } = (rule ?? {}) as Record<string, unknown>;
+    if (typeof login !== "string" || !strings(sites) || (bots !== "any" && !strings(bots)))
+      throw new Error(
+        `${options.logins}: each rule needs a login, its sites, and "any" or a list of bots.`,
+      );
+  }
+  return file;
 }
 
 const siteOrigin = (url: string) => (URL.canParse(url) ? new URL(url).origin : "");

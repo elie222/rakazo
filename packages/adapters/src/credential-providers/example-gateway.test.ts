@@ -145,4 +145,31 @@ describe("example credential provider gateway", () => {
       ask("/v1/fill", "practice-login", "https://mail.example.test", "some-other-bot"),
     ).rejects.toEqual(new CredentialProviderError("refused"));
   });
+
+  it("refuses everything while a rule names its bots in another shape", async () => {
+    const origin = "https://the-internet.herokuapp.com";
+    writeFileSync(
+      logins,
+      JSON.stringify({
+        logins: [
+          {
+            id: "practice-login",
+            title: "Practice",
+            fields: [{ label: "u", value: "x", hidden: false }],
+          },
+        ],
+        allow: [{ login: "practice-login", sites: [origin], bots: "bot_12" }],
+      }),
+    );
+    try {
+      await expect(ask("/v1/fill", "practice-login", origin, "bot_1")).rejects.toBeInstanceOf(
+        CredentialProviderError,
+      );
+    } finally {
+      copyFileSync(path.join(example, "logins.example.json"), logins);
+    }
+    await expect(ask("/v1/fill", "practice-login", origin, "bot_1")).resolves.toMatchObject({
+      itemId: "practice-login",
+    });
+  });
 });
