@@ -33,12 +33,15 @@ struct WatchBot: Codable {
   var color: String?
   /// The name of the bot's Space, so the face editor can tell bots of the same name apart.
   var space: String?
+  /// Names the bot's picture, when it has one, so the watch can keep a sharp copy for its face
+  /// until the picture changes.
+  var picture: String?
 }
 
 struct WatchRequest: Codable {
   /// `wait` answers once the chat may have changed, so the watch hears replies while the
   /// iPhone app is suspended and cannot publish a revision.
-  enum Action: String, Codable { case chats, thread, wait, send, answer, transcribe }
+  enum Action: String, Codable { case chats, thread, wait, send, answer, transcribe, picture }
   let action: Action
   var scope: UUID?
   var chat: WatchChat?
@@ -50,6 +53,8 @@ struct WatchRequest: Codable {
   var audio: Data?
   var part: Int?
   var parts: Int?
+  /// For `picture`: the bot whose picture a complication shows.
+  var bot: String?
 }
 
 struct WatchReply: Codable {
@@ -64,6 +69,8 @@ struct WatchReply: Codable {
   var text: String?
   /// For `wait`: the chat may have changed. Absent when the wait ran out first.
   var changed: Bool?
+  /// For `picture`: the bot's picture at the size of the largest complication.
+  var picture: Data?
   var error: WatchFailure?
 }
 

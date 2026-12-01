@@ -83,6 +83,8 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
   /// The latest name and picture, and nothing once the bot is gone or the account signed out.
   private func entry(for configuration: ChatComplicationIntent) -> ChatComplicationEntry {
     let id = configuration.bot?.id
+    // The watch app keeps a sharp picture of the bots the face shows.
+    if let id { WatchShelf.noteFaceBot(id) }
     return ChatComplicationEntry(date: .now, chat: WatchShelf.load().first { $0.id == id })
   }
 }
@@ -131,7 +133,9 @@ private struct ChatComplicationAvatar: View {
   }
 
   var body: some View {
-    if let data = chat?.avatar, let image = UIImage(data: data) {
+    if let chat, let data = chat.picture.flatMap({ WatchShelf.facePicture(chat.id, key: $0) }) ?? chat.avatar,
+      let image = UIImage(data: data)
+    {
       picture(Image(uiImage: image).resizable())
         .clipShape(Circle())
     } else {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSLog
 import Security
@@ -17,6 +18,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var selectedSpace: String?
   private var scopedSession: RakazoSession?
   private var chats: [WatchChat] = []
+  /// The picture avatars of the listed bots, for the face's sharper copies.
+  private var pictures: [String: String] = [:]
   /// The recording the watch is sending in parts.
   private var upload: (id: UUID, next: Int, audio: Data)?
   /// Where each chat's last read left off, so a wait hears only what came after it.
@@ -101,6 +104,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     scope = nil
     scopedSession = nil
     chats = []
+    pictures = [:]
     upload = nil
     cursors = [:]
     avatars = [:]
@@ -248,11 +252,18 @@ final class WatchRelay: NSObject, WCSessionDelegate {
           }
           return row
         }
-      let bots = sorted.filter { $0.0 == .bot }.prefix(100).map { _, entry, _, space in
+      let listedBots = sorted.filter { $0.0 == .bot }.prefix(100)
+      pictures = Dictionary(
+        listedBots.compactMap { _, entry, _, _ in
+          entry.color.flatMap { $0.hasPrefix("data:image/") ? (entry.id, $0) : nil }
+        },
+        uniquingKeysWith: { first, _ in first })
+      let bots = listedBots.map { _, entry, _, space in
         WatchBot(
           id: entry.id, name: String(entry.name.prefix(60)),
           color: entry.color.flatMap { watchColor($0) ?? cachedAvatar(entry.id, $0)?.color },
-          space: space.map { String($0.prefix(40)) })
+          space: space.map { String($0.prefix(40)) },
+          picture: pictures[entry.id].map(pictureKey))
       }
       avatars = avatars.filter { id, _ in rows.contains { $0.id == id } || bots.contains { $0.id == id } }
       // A watch message carries about 64 KB: drop pictures, then the oldest chats, to fit.
@@ -271,6 +282,13 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       }.map(\.element)
       chats = rows.map(\.chat)
       return WatchReply(scope: scope, chats: rows, bots: bots, transcribe: transcribe)
+    }
+
+    if request.action == .picture {
+      guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
+        let bot = request.bot, let value = pictures[bot]
+      else { throw WatchFailure.reload }
+      return WatchReply(picture: facePicture(value))
     }
 
     guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
@@ -340,7 +358,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       input["messageId"] = message.id
       input["answer"] = text
       try await write("threads/answer", input, session: session, spaceId: spaceId, failure: .answerUnconfirmed)
-    case .chats, .thread, .wait, .transcribe:
+    case .chats, .thread, .wait, .transcribe, .picture:
       throw WatchFailure.rejected
     }
     return WatchReply()
@@ -461,6 +479,26 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     else { return nil }
     return WatchPicture(
       data: UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7), color: averageColor(thumbnail))
+  }
+
+  /// Stays the same while the picture does, across launches, unlike `hashValue`.
+  private func pictureKey(_ value: String) -> String {
+    SHA256.hash(data: Data(value.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+  }
+
+  /// A copy as sharp as the largest complication shows it, well inside one watch message.
+  private func facePicture(_ value: String) -> Data? {
+    guard let comma = value.firstIndex(of: ","),
+      let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
+      let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 240,
+      ] as CFDictionary),
+      let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.8), jpeg.count <= 56_000
+    else { return nil }
+    return jpeg
   }
 
   /// The picture drawn into one pixel, as #RRGGBB.
