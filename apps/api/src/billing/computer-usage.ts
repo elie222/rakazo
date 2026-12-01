@@ -1,10 +1,16 @@
-import type { SandboxProvider } from "@rakazo/adapter-kit";
+import type { RealtimeFanout, SandboxProvider } from "@rakazo/adapter-kit";
 import {
   sandboxDisplayedHourMicros,
   sandboxHourlyCostMicros,
   sandboxKindsWhere,
 } from "@rakazo/adapters";
-import type { CloudComputers, ComputerSize } from "@rakazo/contracts";
+import type {
+  Actor,
+  CloudComputers,
+  ComputerSize,
+  ComputerSizeSetting,
+  SettingsScope,
+} from "@rakazo/contracts";
 import { ComputerSizeSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -12,6 +18,8 @@ import {
   allowedComputerSizes,
   COMPUTER_SIZE_PLAN_SELECT,
   effectiveComputerSize,
+  publishOrganizationChange,
+  runAsSystem,
   sandboxAllowancePlan,
   sandboxRunHoursByComputer,
 } from "@rakazo/db";
@@ -27,7 +35,7 @@ async function planSizes(prisma: PrismaClient, organizationId: string) {
 }
 
 /** The Space's sized computers; a private one shows only while its bot does. */
-export async function readCloudComputers(
+async function readCloudComputers(
   prisma: PrismaClient,
   organizationId: string,
   spaceId: string,
@@ -67,7 +75,7 @@ export async function readCloudComputers(
   };
 }
 
-export async function saveCloudComputerSize(
+async function saveCloudComputerSize(
   prisma: PrismaClient,
   organizationId: string,
   spaceId: string,
@@ -81,6 +89,182 @@ export async function saveCloudComputerSize(
     data: { size },
   });
   if (count === 0) throw new ClientError("NOT_FOUND", "Computer not found");
+}
+
+const savedSizeOf = (stored: string) => ComputerSizeSchema.catch("standard").parse(stored);
+
+/** The sized computers kept for the user in Spaces they still belong to, across all of them. */
+const accountComputers = (userId: string, space: { computerSize?: null } = {}) => ({
+  userId,
+  kind: { in: sizedKinds() },
+  space: { memberships: { some: { userId } }, ...space },
+});
+
+/**
+ * The size the user's bots' computers start at in every Space that sets none of its own. The
+ * choices are what the plan behind any of those computers allows; each still runs within its own.
+ */
+async function readAccountComputerSize(
+  prisma: PrismaClient,
+  userId: string,
+): Promise<ComputerSizeSetting | null> {
+  const [user, computers] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { computerSize: true } }),
+    runAsSystem("read the computers an account's size covers", () =>
+      prisma.computer.findMany({
+        where: accountComputers(userId),
+        distinct: ["spaceId"],
+        select: { space: { select: { organizationId: true } } },
+      }),
+    ),
+  ]);
+  if (!user || computers.length === 0) return null;
+  const organizations = await prisma.organization.findMany({
+    where: { id: { in: [...new Set(computers.map(({ space }) => space.organizationId))] } },
+    select: COMPUTER_SIZE_PLAN_SELECT,
+  });
+  // Plans allow every size up to their largest, so the longest list holds all the others.
+  const available = organizations
+    .map((organization) => allowedComputerSizes(organization))
+    .reduce((widest, sizes) => (sizes.length > widest.length ? sizes : widest), ["standard"]);
+  const savedSize = savedSizeOf(user.computerSize ?? "standard");
+  return {
+    savedSize,
+    size: effectiveComputerSize(savedSize, available),
+    available,
+    canManage: true,
+  };
+}
+
+/** The size this Space's computers start at instead of their owners' own; null follows them. */
+async function readSpaceComputerSize(
+  prisma: PrismaClient,
+  organizationId: string,
+  spaceId: string,
+  canManage: boolean,
+): Promise<ComputerSizeSetting | null> {
+  const [available, space, sized] = await Promise.all([
+    planSizes(prisma, organizationId),
+    prisma.space.findFirst({
+      where: { id: spaceId, organizationId },
+      select: { computerSize: true },
+    }),
+    prisma.computer.count({ where: { spaceId, kind: { in: sizedKinds() } } }),
+  ]);
+  if (!space || sized === 0) return null;
+  const savedSize = space.computerSize === null ? null : savedSizeOf(space.computerSize);
+  return {
+    savedSize,
+    size: savedSize && effectiveComputerSize(savedSize, available),
+    available,
+    canManage,
+  };
+}
+
+/**
+ * Saves the account's size. Computers it covers drop a size chosen for them alone, so from their
+ * next start they follow it.
+ */
+async function saveAccountComputerSize(
+  prisma: PrismaClient,
+  userId: string,
+  size: ComputerSize,
+): Promise<void> {
+  const current = await readAccountComputerSize(prisma, userId);
+  if (!current) throw new ClientError("NOT_FOUND", "No computer to size");
+  if (!current.available.includes(size))
+    throw new ClientError("BAD_REQUEST", "Your plan does not include this computer size");
+  await runAsSystem("size the computers an account covers", () =>
+    prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { computerSize: size } });
+      await tx.computer.updateMany({
+        where: accountComputers(userId, { computerSize: null }),
+        data: { size: "standard" },
+      });
+    }),
+  );
+}
+
+/** Saves the Space's size, or with null returns it to its members' own. */
+async function saveSpaceComputerSize(
+  prisma: PrismaClient,
+  organizationId: string,
+  spaceId: string,
+  size: ComputerSize | null,
+): Promise<void> {
+  if (size && !(await planSizes(prisma, organizationId)).includes(size))
+    throw new ClientError("BAD_REQUEST", "Your plan does not include this computer size");
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.space.updateMany({
+      where: { id: spaceId, organizationId },
+      data: { computerSize: size },
+    });
+    if (count === 0) throw new ClientError("NOT_FOUND", "Space not found");
+    await tx.computer.updateMany({
+      where: { spaceId, kind: { in: sizedKinds() } },
+      data: { size: "standard" },
+    });
+  });
+}
+
+type MemberOrganization = (actor: Actor) => Promise<{ organizationId: string; isOwner: boolean }>;
+
+export type ComputerSizes = ReturnType<typeof createComputerSizes>;
+
+/** Size choices, where a plan prices sizes and the computer provider offers more than one. */
+export function createComputerSizes(deps: {
+  prisma: PrismaClient;
+  realtime: RealtimeFanout | undefined;
+  sizable: () => boolean;
+  organization: MemberOrganization;
+  /** The actor's organization, refused unless they manage its billing. */
+  managedOrganization: MemberOrganization;
+}) {
+  const { prisma, realtime, sizable, organization, managedOrganization } = deps;
+  const unavailable = () => new ClientError("NOT_FOUND", "Computer size settings are unavailable");
+  return {
+    /** Null where sizes cannot be chosen. */
+    async cloudComputers(actor: Actor): Promise<CloudComputers | null> {
+      if (!sizable()) return null;
+      const { organizationId, isOwner } = await organization(actor);
+      return readCloudComputers(prisma, organizationId, actor.spaceId, isOwner);
+    },
+
+    async setComputerSize(actor: Actor, computerId: string, size: ComputerSize): Promise<void> {
+      const { organizationId } = await managedOrganization(actor);
+      if (!sizable()) throw unavailable();
+      await saveCloudComputerSize(prisma, organizationId, actor.spaceId, computerId, size);
+      await publishOrganizationChange(prisma, realtime, organizationId);
+    },
+
+    /** Null where sizes cannot be chosen, or nothing the scope covers can be sized. */
+    async computerSizeSetting(
+      actor: Actor,
+      scope: SettingsScope,
+    ): Promise<ComputerSizeSetting | null> {
+      if (!sizable()) return null;
+      if (scope === "account") return readAccountComputerSize(prisma, actor.userId);
+      const { organizationId, isOwner } = await organization(actor);
+      return readSpaceComputerSize(prisma, organizationId, actor.spaceId, isOwner);
+    },
+
+    async saveComputerSizeSetting(
+      actor: Actor,
+      scope: SettingsScope,
+      size: ComputerSize | null,
+    ): Promise<void> {
+      if (!sizable()) throw unavailable();
+      if (scope === "account") {
+        if (!size) throw new ClientError("BAD_REQUEST", "Choose a computer size");
+        await saveAccountComputerSize(prisma, actor.userId, size);
+        await publishOrganizationChange(prisma, realtime, null, [actor.userId]);
+        return;
+      }
+      const { organizationId } = await managedOrganization(actor);
+      await saveSpaceComputerSize(prisma, organizationId, actor.spaceId, size);
+      await publishOrganizationChange(prisma, realtime, organizationId);
+    },
+  };
 }
 
 export async function readComputerUsage(

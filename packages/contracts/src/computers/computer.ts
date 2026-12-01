@@ -112,6 +112,31 @@ export const ComputerSignInCompleteSchema = z.object({
 });
 
 /**
+ * The size bots' computers start at: the account's for all of them, or the bound Space's for
+ * its own. `available` is what the plan allows; larger sizes still show so an owner can see where
+ * an upgrade leads.
+ */
+export const ComputerSizeSettingSchema = z.object({
+  /** The size chosen; null while a Space follows its members' own size. */
+  savedSize: ComputerSizeSchema.nullable(),
+  /** `savedSize` within the plan, which returns to `savedSize` if the plan grows again. */
+  size: ComputerSizeSchema.nullable(),
+  available: z.array(ComputerSizeSchema),
+  canManage: z.boolean(),
+});
+export type ComputerSizeSetting = z.infer<typeof ComputerSizeSettingSchema>;
+
+/** Record a confirmed size without overriding the read's plan limits. */
+export function applySavedComputerSize(
+  setting: ComputerSizeSetting | null | undefined,
+  size: ComputerSize | null,
+): ComputerSizeSetting | undefined {
+  if (!setting) return;
+  const shown = size === null || setting.available.includes(size) ? size : setting.size;
+  return { ...setting, savedSize: size, size: shown };
+}
+
+/**
  * The Space's cloud computers whose size can be chosen. `available` is what the plan allows;
  * the larger sizes still show so an owner can see where an upgrade leads.
  */
@@ -161,7 +186,7 @@ export function applySavedCloudComputerSize(
  */
 export function computerSizeChoice(
   size: ComputerSize,
-  computer: { savedSize: ComputerSize },
+  computer: { savedSize: ComputerSize | null },
   available: readonly ComputerSize[],
 ): "upgrade" | "unchanged" | "save" {
   if (!available.includes(size)) return "upgrade";

@@ -129,11 +129,11 @@ vi.mock("./OrganizationSettingsPanel", () => ({
     </div>
   ),
 }));
-const { cloudComputerCount } = vi.hoisted(() => ({ cloudComputerCount: { current: 0 } }));
+const { cloudComputerSize } = vi.hoisted(() => ({ cloudComputerSize: { current: false } }));
 vi.mock("../../components/computers/CloudComputerSizes", () => ({
   CloudComputerSizes: () => <div data-testid="cloud-computers" />,
   useCloudComputers: () => ({
-    data: { computers: Array.from({ length: cloudComputerCount.current }) },
+    data: cloudComputerSize.current ? { savedSize: "standard" } : null,
     isError: false,
   }),
 }));
@@ -405,7 +405,7 @@ it("says what a page is for only where its name does not", async () => {
   }
 });
 
-it("offers Computers once the Space has a cloud computer, with its sizes and paired computers", async () => {
+it("offers Computers once the account has a cloud computer, with its size and paired computers", async () => {
   const none = await render({ section: "computer" });
   try {
     expect(none.container.querySelector('[data-testid="settings-nav-computer"]')).toBeNull();
@@ -413,7 +413,7 @@ it("offers Computers once the Space has a cloud computer, with its sizes and pai
   } finally {
     await none.cleanup();
   }
-  cloudComputerCount.current = 1;
+  cloudComputerSize.current = true;
   const some = await render({ section: "computer" });
   try {
     expect(some.container.querySelector('[data-testid="settings-nav-computer"]')?.textContent).toBe(
@@ -422,7 +422,7 @@ it("offers Computers once the Space has a cloud computer, with its sizes and pai
     expect(some.container.querySelector('[data-testid="cloud-computers"]')).not.toBeNull();
     expect(some.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull();
   } finally {
-    cloudComputerCount.current = 0;
+    cloudComputerSize.current = false;
     await some.cleanup();
   }
 });

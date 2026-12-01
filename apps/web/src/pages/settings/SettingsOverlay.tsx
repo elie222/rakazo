@@ -151,7 +151,7 @@ export function SettingsOverlay({
   const { thisComputer, plainHttp } = useThisComputer();
   const showComputer =
     showComputerSetup ||
-    (cloud.data?.computers.length ?? 0) > 0 ||
+    Boolean(cloud.data) ||
     cloud.isError ||
     (devices.data?.length ?? 0) > 0 ||
     devices.isError ||

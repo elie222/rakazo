@@ -73,6 +73,10 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ spaceSettings }),
   selectedSpaceId: () => "selected",
 }));
+vi.mock("../../components/computers/CloudComputerSizes", () => ({
+  ComputerSizeRow: () => null,
+  useCloudComputers: () => ({ data: null }),
+}));
 vi.mock("../model-settings/ModelSettingsOverlay", () => ({
   ModelSettingsOverlay: ({ scope }: { scope: string }) => {
     panels.push(`models:${scope}`);

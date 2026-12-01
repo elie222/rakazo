@@ -146,6 +146,17 @@ export function accountRoutes(ctx: RouterContext) {
         await billing.setComputerSize(context.actor, input.computerId, input.size);
         return { ok: true as const };
       }),
+      size: {
+        get: authed.cloudComputers.size.get.handler(
+          async ({ context, input }) =>
+            (await deps.billing?.computerSizeSetting(context.actor, input.scope)) ?? null,
+        ),
+        set: authed.cloudComputers.size.set.handler(async ({ context, input }) => {
+          const billing = requireBilling(deps);
+          await billing.saveComputerSizeSetting(context.actor, input.scope, input.size);
+          return { ok: true as const };
+        }),
+      },
     },
     billing: {
       selectFunding: authed.billing.selectFunding.handler(async ({ context, input }) => {

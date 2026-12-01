@@ -1,28 +1,26 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { CloudComputers, ComputerSize } from "@rakazo/contracts";
-import {
-  applySavedCloudComputerSize,
-  ComputerSizeSchema,
-  computerSizeChoice,
-} from "@rakazo/contracts";
+import type { ComputerSize, ComputerSizeSetting, SettingsScope } from "@rakazo/contracts";
+import { applySavedComputerSize, ComputerSizeSchema, computerSizeChoice } from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
-import { computerName, computerSizeLabel } from "@rakazo/i18n/computer-usage";
+import { computerSizeLabel } from "@rakazo/i18n/computer-usage";
 import { Button, OptionSelect } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsRows";
 
-export function useCloudComputers() {
-  return useQuery(useSpaceQueries().cloudComputers.list.queryOptions());
+const SAME_AS_ACCOUNT = "account";
+
+export function useCloudComputers(scope: SettingsScope = "account") {
+  return useQuery(useSpaceQueries().cloudComputers.size.get.queryOptions({ input: { scope } }));
 }
 
-/** Each of the Space's cloud computers with the size it starts at next. */
+/** The size the user's bots' computers start at, in every Space that sets none of its own. */
 export function CloudComputerSizes({ onUpgrade }: { onUpgrade?: () => void }) {
   const { data, error, isFetching, refetch } = useCloudComputers();
   if (!data && error) {
     return (
-      <SettingsGroup title={<Trans>Cloud computers</Trans>} data-testid="cloud-computers">
+      <SettingsGroup data-testid="cloud-computers">
         <SettingsRow
           label={
             <p className="text-destructive" role="alert">
@@ -43,83 +41,89 @@ export function CloudComputerSizes({ onUpgrade }: { onUpgrade?: () => void }) {
       </SettingsGroup>
     );
   }
-  if (!data?.computers.length) return null;
+  if (!data) return null;
   return (
-    <SettingsGroup title={<Trans>Cloud computers</Trans>} data-testid="cloud-computers">
-      {data.computers.map((computer) => (
-        <CloudComputerRow
-          key={computer.id}
-          computer={computer}
-          available={data.available}
-          canManage={data.canManage}
-          onUpgrade={onUpgrade}
-        />
-      ))}
+    <SettingsGroup data-testid="cloud-computers">
+      <ComputerSizeRow scope="account" setting={data} onUpgrade={onUpgrade} />
     </SettingsGroup>
   );
 }
 
-function CloudComputerRow({
-  computer,
-  available,
-  canManage,
+/**
+ * The "Computer size" row for the account, or for the bound Space, where it can follow the
+ * account until changed. Place it in a `SettingsGroup`.
+ */
+export function ComputerSizeRow({
+  scope,
+  setting,
   onUpgrade,
 }: {
-  computer: CloudComputers["computers"][number];
-  available: readonly ComputerSize[];
-  canManage: boolean;
+  scope: SettingsScope;
+  setting: ComputerSizeSetting;
   onUpgrade?: () => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
-  const cloudKey = queries.cloudComputers.list.queryKey();
   // A size above the plan is chosen only to see that it needs an upgrade; nothing is saved.
   const [beyondPlan, setBeyondPlan] = useState<ComputerSize | null>(null);
   const [changed, setChanged] = useState(false);
   const change = useSave({
-    stale: [queries.cloudComputers.list.key()],
-    save: async (size: ComputerSize, rpc) => {
-      const saved = await rpc.cloudComputers.setSize({ computerId: computer.id, size });
-      await writeSaved(queryClient, cloudKey, (listed) =>
-        applySavedCloudComputerSize(listed, computer.id, size),
+    stale: [queries.cloudComputers.size.key()],
+    save: async (size: ComputerSize | null, rpc) => {
+      const saved = await rpc.cloudComputers.size.set({ scope, size });
+      await writeSaved(
+        queryClient,
+        queries.cloudComputers.size.get.queryKey({ input: { scope } }),
+        (current) => applySavedComputerSize(current, size),
       );
       return saved;
     },
     onSaved: () => setChanged(true),
   });
-  const name = computerName(computer);
+  const { available } = setting;
   // A plan that grew to include the size chosen above it no longer needs the upgrade prompt.
   const overPlan = beyondPlan && !available.includes(beyondPlan) ? beyondPlan : null;
-  const shown = overPlan ?? (change.pending ? change.input : undefined) ?? computer.size;
+  const shown = overPlan ?? (change.pending ? change.input : undefined) ?? setting.size;
+  const sameAsAccount = t`Same as yours`;
+  const label = t`Computer size`;
 
   return (
     <SettingsRow
-      label={<p className="break-words">{name}</p>}
+      label={<p>{label}</p>}
       control={
-        canManage ? (
+        setting.canManage ? (
           <OptionSelect
             className="w-auto min-w-32 shrink-0"
             size="sm"
-            aria-label={t`Size of ${name}`}
-            data-testid={`computer-size-${computer.id}`}
-            value={shown}
-            options={ComputerSizeSchema.options.map((size) => ({
-              value: size,
-              label: computerSizeLabel(size),
-            }))}
+            aria-label={label}
+            data-testid={`computer-size-${scope}`}
+            value={shown ?? SAME_AS_ACCOUNT}
+            options={[
+              ...(scope === "space" ? [{ value: SAME_AS_ACCOUNT, label: sameAsAccount }] : []),
+              ...ComputerSizeSchema.options.map((size) => ({
+                value: size,
+                label: computerSizeLabel(size),
+              })),
+            ]}
             disabled={change.pending}
-            onValueChange={(size) => {
+            onValueChange={(value) => {
               change.reset();
               setChanged(false);
-              const choice = computerSizeChoice(size, computer, available);
+              if (value === SAME_AS_ACCOUNT) {
+                setBeyondPlan(null);
+                if (setting.savedSize !== null) change.run(null);
+                return;
+              }
+              const size = ComputerSizeSchema.parse(value);
+              const choice = computerSizeChoice(size, setting, available);
               setBeyondPlan(choice === "upgrade" ? size : null);
               if (choice === "save") change.run(size);
             }}
           />
         ) : (
           <span className="text-body text-muted-foreground">
-            {computerSizeLabel(computer.size)}
+            {setting.size ? computerSizeLabel(setting.size) : sameAsAccount}
           </span>
         )
       }
@@ -138,7 +142,7 @@ function CloudComputerRow({
       ) : null}
       {changed ? (
         <p className="mt-2 text-body-sm text-muted-foreground" role="status">
-          <Trans>Applies on its next start.</Trans>
+          <Trans>Applies on next start.</Trans>
         </p>
       ) : null}
       {change.error ? (

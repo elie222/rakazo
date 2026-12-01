@@ -6,6 +6,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
 import { NativeSwitch } from "../../components/native/native-switch";
 import {
   ApprovalModeRow,
@@ -39,6 +40,10 @@ export default function SpaceSettings() {
   const overridesRead = rpcQuery("spaceSettings/overrides", undefined, space);
   const overridesQuery = useQuery({ ...overridesRead, enabled: isSpace }, queryClient);
   const overrides = overridesQuery.data ?? null;
+  const computerSize = useQuery(
+    { ...computerSizeRead(target), enabled: isSpace },
+    queryClient,
+  ).data;
   const loadError = overridesQuery.error
     ? errorText(overridesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -151,6 +156,7 @@ export default function SpaceSettings() {
           {row("voice", t`Voice`)}
           {row("confirmations", t`Approvals`)}
           {row("credentials", t`Vault`)}
+          {computerSize ? <ComputerSizeRow target={target} setting={computerSize} /> : null}
         </SettingsGroup>
         {overrides?.includes("confirmations") ? (
           <SettingsGroup>

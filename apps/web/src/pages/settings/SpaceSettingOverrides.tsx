@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { ComputerSizeRow, useCloudComputers } from "../../components/computers/CloudComputerSizes";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
@@ -33,6 +34,7 @@ export function SpaceSettingOverrides({
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const overrides = useQuery(queries.spaceSettings.overrides.queryOptions());
+  const computerSize = useCloudComputers("space");
   const [confirmingReset, setConfirmingReset] = useState<SpaceSetting | null>(null);
   const affectedReads: Record<SpaceSetting, QueryKey[]> = {
     models: [queries.models.key(), queries.me.key()],
@@ -103,7 +105,7 @@ export function SpaceSettingOverrides({
     ) : null;
   }
   const customized = overrides.data;
-  if (hideUntilCustomized && customized.length === 0) return null;
+  if (hideUntilCustomized && customized.length === 0 && !computerSize.data?.savedSize) return null;
   const confirmTitle = settings.find(({ id }) => id === confirmingReset)?.resetConfirmation;
 
   return (
@@ -145,6 +147,7 @@ export function SpaceSettingOverrides({
             </div>
           );
         })}
+        {computerSize.data ? <ComputerSizeRow scope="space" setting={computerSize.data} /> : null}
       </SettingsGroup>
       {override.error ? (
         <p role="alert" className="text-body-sm text-destructive">
