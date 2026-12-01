@@ -248,10 +248,11 @@ a Google plan that covers Antigravity works for your bots.
 > it on a Rakazo server that other people sign in to, and don't use it to run bots as a service
 > for others. Rakazo refuses Antigravity while the server has more than one account, at sign-in
 > and on every turn, but people who only message your bots from a chat app have no account and
-> are not counted: a bot that answers them still spends your plan, so keep that to your own use. For each turn Rakazo starts `agy acp`
-on the server and talks to it over the Agent Client Protocol, as described for
-[OpenCode](#opencode-cli): the CLI runs the bot's turn with Rakazo's tools and approvals, and
-Rakazo keeps the chat and memory. Every session turns off all of the CLI's built-in tools, and a
+> are not counted: a bot that answers them still spends your plan, so keep that to your own use.
+
+For each turn Rakazo starts `agy acp` on the server and talks to it over the Agent Client Protocol,
+as described for [OpenCode](#opencode-cli): the CLI runs the bot's turn with Rakazo's tools and
+approvals, and Rakazo keeps the chat and memory. Every session turns off all of the CLI's built-in tools, and a
 turn in which it tries to use one is stopped. The CLI adds the bot's instructions to its own
 system prompt rather than replacing it. Rakazo never reads or refreshes your Google sign-in.
 
