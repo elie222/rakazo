@@ -12,6 +12,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { ProviderSettingsDraft } from "../../components/models/ProviderSettingsForm";
 import { ProviderSettingsForm } from "../../components/models/ProviderSettingsForm";
 import { Notice } from "../../components/Notice";
@@ -107,6 +108,7 @@ export function MemoryProviderSettings({
   // A Space's row opens only to customize it, so its form starts open.
   const [addingProvider, setAddingProvider] = useState(inSpace);
   const [editingProvider, setEditingProvider] = useState(false);
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const change = useSave({
     save: async (input: Change, rpc): Promise<SpaceMemoryConfig | null> => {
       if (input.kind === "connect") {
@@ -132,9 +134,11 @@ export function MemoryProviderSettings({
       queries.memory.budget.key(),
     ],
     onSaved: (_, input) => {
+      setConfirmingDisconnect(false);
       if (input.kind === "disconnect") setAddingProvider(false);
       if (input.kind === "disconnect" || input.kind === "update") setEditingProvider(false);
     },
+    onFailed: () => setConfirmingDisconnect(false),
   });
   const busy = change.pending;
 
@@ -261,7 +265,7 @@ export function MemoryProviderSettings({
                       variant="outline"
                       type="button"
                       disabled={busy}
-                      onClick={() => change.run({ kind: "disconnect" })}
+                      onClick={() => setConfirmingDisconnect(true)}
                     >
                       {busy && change.input?.kind === "disconnect" ? (
                         <Trans>Disconnecting…</Trans>
@@ -326,6 +330,16 @@ export function MemoryProviderSettings({
           )}
         </section>
       )}
+      {confirmingDisconnect ? (
+        <ConfirmDialog
+          onCancel={() => setConfirmingDisconnect(false)}
+          title={t`Disconnect your memory provider?`}
+          description={t`Bots in every Space without their own provider stop using it.`}
+          busy={busy}
+          onConfirm={() => change.run({ kind: "disconnect" })}
+          confirmLabel={t`Disconnect`}
+        />
+      ) : null}
     </>
   );
 }

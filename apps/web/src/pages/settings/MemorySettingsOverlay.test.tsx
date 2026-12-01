@@ -124,6 +124,17 @@ async function click(element: HTMLElement) {
   await settle();
 }
 
+/** Disconnect asks first, since the account's provider serves every Space that follows it. */
+async function disconnect() {
+  await click(button("Disconnect"));
+  const dialog = document.querySelector('[role="alertdialog"]');
+  expect(dialog?.textContent).toContain("Disconnect your memory provider?");
+  const confirm = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (candidate) => candidate.textContent === "Disconnect",
+  );
+  await click(confirm!);
+}
+
 async function type(name: string, value: string) {
   const field = input(name);
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -222,7 +233,7 @@ it("changes the default scope and disconnects", async () => {
     defaultMemoryScope: "shared",
   });
 
-  await click(button("Disconnect"));
+  await disconnect();
   expect(memory.disconnectProvider).toHaveBeenCalledOnce();
   expect(memory.disconnectProvider.mock.calls[0]?.[0]).toEqual({ scope: "account" });
 });
@@ -230,7 +241,7 @@ it("changes the default scope and disconnects", async () => {
 it("announces a failed disconnect and keeps the connection", async () => {
   memory.disconnectProvider.mockRejectedValueOnce(new Error(""));
   await render(connected);
-  await click(button("Disconnect"));
+  await disconnect();
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
     "Could not disconnect memory provider",
   );
@@ -241,7 +252,7 @@ it("reads the connection and what is remembered again after a change", async () 
   memory.disconnectProvider.mockResolvedValue(undefined);
   const { client } = await render(connected);
   const invalidated = vi.spyOn(client, "invalidateQueries");
-  await click(button("Disconnect"));
+  await disconnect();
   const keys = JSON.stringify(invalidated.mock.calls.map(([filter]) => filter?.queryKey));
   for (const read of ["providerConfig", "list", "budget"])
     expect(keys).toContain(`"memory","${read}"`);
