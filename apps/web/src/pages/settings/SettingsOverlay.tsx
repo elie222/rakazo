@@ -463,20 +463,20 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "computer" && showComputer ? (
                     <div className="space-y-8">
-                      {showComputerSetup ? (
-                        <ComputerSettingsPanel
-                          sandboxProvider={sandboxProvider}
-                          onSandboxProviderChange={(next) => {
-                            onSandboxProviderChange?.(next);
-                            holdComputerRecovery();
-                          }}
-                          onRecoveryDismissed={releaseComputerRecovery}
-                          computerSettingsEnabled={computerSettingsEnabled}
+                      <ComputerSettingsPanel
+                        setup={showComputerSetup}
+                        sandboxProvider={sandboxProvider}
+                        onSandboxProviderChange={(next) => {
+                          onSandboxProviderChange?.(next);
+                          holdComputerRecovery();
+                        }}
+                        onRecoveryDismissed={releaseComputerRecovery}
+                        computerSettingsEnabled={computerSettingsEnabled}
+                      >
+                        <CloudComputerSizes
+                          onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
                         />
-                      ) : null}
-                      <CloudComputerSizes
-                        onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
-                      />
+                      </ComputerSettingsPanel>
                       <ComputerDeviceSettings />
                     </div>
                   ) : null}

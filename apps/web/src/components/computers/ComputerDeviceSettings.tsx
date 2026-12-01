@@ -95,8 +95,6 @@ export function ComputerDeviceSettings() {
   });
   const pending = change.pending;
 
-  if (devices.length === 0 && !devicesFailed && !thisComputer && !plainHttp) return null;
-
   return (
     <SettingsGroup title={<Trans>Your devices</Trans>} data-testid="computer-devices">
       {plainHttp ? (
@@ -144,6 +142,11 @@ export function ComputerDeviceSettings() {
             </Button>
           }
         />
+      ) : null}
+      {devices.length === 0 && !devicesFailed && !thisComputer && !plainHttp ? (
+        <p className="px-4 py-3 text-body-sm text-muted-foreground">
+          <Trans>Sign in to the desktop app on a computer to let your bots use it.</Trans>
+        </p>
       ) : null}
       {devices.map((device) => (
         <SettingsRow

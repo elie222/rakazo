@@ -11,41 +11,39 @@ import { Button, OptionSelect } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { SettingsGroup, SettingsRow } from "../settings/SettingsRows";
+import { SettingsRow } from "../settings/SettingsRows";
 
 export function useCloudComputers() {
   return useQuery(useSpaceQueries().cloudComputers.list.queryOptions());
 }
 
-/** Each of the Space's cloud computers with the size it starts at next. */
+/** A row per cloud computer with the size it starts at next, for the parent's group. */
 export function CloudComputerSizes({ onUpgrade }: { onUpgrade?: () => void }) {
   const { data, error, isFetching, refetch } = useCloudComputers();
   if (!data && error) {
     return (
-      <SettingsGroup title={<Trans>Cloud computers</Trans>} data-testid="cloud-computers">
-        <SettingsRow
-          label={
-            <p className="text-destructive" role="alert">
-              <Trans>Could not load</Trans>
-            </p>
-          }
-          control={
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={isFetching}
-              onClick={() => void refetch()}
-            >
-              <Trans>Retry</Trans>
-            </Button>
-          }
-        />
-      </SettingsGroup>
+      <SettingsRow
+        label={
+          <p className="text-destructive" role="alert">
+            <Trans>Could not load</Trans>
+          </p>
+        }
+        control={
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            <Trans>Retry</Trans>
+          </Button>
+        }
+      />
     );
   }
   if (!data?.computers.length) return null;
   return (
-    <SettingsGroup title={<Trans>Cloud computers</Trans>} data-testid="cloud-computers">
+    <>
       {data.computers.map((computer) => (
         <CloudComputerRow
           key={computer.id}
@@ -55,7 +53,7 @@ export function CloudComputerSizes({ onUpgrade }: { onUpgrade?: () => void }) {
           onUpgrade={onUpgrade}
         />
       ))}
-    </SettingsGroup>
+    </>
   );
 }
 
@@ -95,7 +93,9 @@ function CloudComputerRow({
 
   return (
     <SettingsRow
-      label={<p className="break-words">{name}</p>}
+      label={
+        <p className="break-words">{computer.scope === "team" ? <Trans>Size</Trans> : name}</p>
+      }
       control={
         canManage ? (
           <OptionSelect

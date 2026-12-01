@@ -102,10 +102,10 @@ async function renderSettings() {
   await act(flush);
 }
 
-it("stays hidden without any computer", async () => {
+it("tells how to add a computer when there is none", async () => {
   vi.mocked(listUserDevices).mockResolvedValue([]);
   await renderSettings();
-  expect(host.innerHTML).toBe("");
+  expect(host.textContent).toContain("Sign in to the desktop app");
 });
 
 it("says the devices could not be read and reads them again on Retry", async () => {
@@ -230,7 +230,7 @@ it("turns this computer on and off for the app-managed local server", async () =
   expect(toggle.checked).toBe(false);
 });
 
-it("stays hidden on a server that does not run bots on this computer", async () => {
+it("offers no switch on a server that does not run bots on this computer", async () => {
   vi.mocked(listUserDevices).mockResolvedValue([]);
   vi.mocked(rpc.me).mockResolvedValue({
     canChooseHostComputer: false,
@@ -242,7 +242,7 @@ it("stays hidden on a server that does not run bots on this computer", async () 
     device: { state: async () => null },
   } as unknown as RakazoDesktop;
   await renderSettings();
-  expect(host.innerHTML).toBe("");
+  expect(host.textContent).toContain("Sign in to the desktop app");
 });
 
 it("keeps the local switch when a later profile read fails", async () => {
@@ -299,11 +299,11 @@ it("explains plain HTTP next to another computer without a switch", async () => 
   expect(setAllowed).not.toHaveBeenCalled();
 });
 
-it("stays hidden in a browser on plain HTTP", async () => {
+it("offers no pairing note in a browser on plain HTTP", async () => {
   pointDocumentAt("http://192.168.1.20:5173/");
   vi.mocked(listUserDevices).mockResolvedValue([]);
   await renderSettings();
-  expect(host.innerHTML).toBe("");
+  expect(host.textContent).toContain("Sign in to the desktop app");
 });
 
 it("marks only the server-selected connected computer as bound", async () => {

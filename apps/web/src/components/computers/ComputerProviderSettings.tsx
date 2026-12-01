@@ -9,7 +9,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { SuccessPop } from "../ai/primitives";
-import { SettingsGroup, SettingsRow } from "../settings/SettingsRows";
+import { SettingsRow } from "../settings/SettingsRows";
 
 type Draft = { provider: string; values: Record<string, string> };
 
@@ -110,7 +110,7 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
   const signsIn = scope === "account" && descriptor?.capabilities.signIn;
   const signedIn = draft.provider === settings.provider ? settings.signedIn : null;
   const options = [
-    { value: "default", label: scope === "account" ? t`Off` : t`Default` },
+    { value: "default", label: scope === "account" ? t`Built-in` : t`Default` },
     ...settings.providers.map((provider) => ({ value: provider.id, label: provider.displayName })),
   ];
   const choose = (provider: string) =>
@@ -219,45 +219,44 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
 
   if (scope === "account") {
     const labelId = `${selectId}-label`;
+    const connected = signsIn && signedIn === "active";
     const detail = fields?.length || save.error || signIn.error || footer;
+    // The parent's group holds this row beside the computer's other settings.
     return (
       <form data-testid="computer-provider-settings" onSubmit={submit}>
-        <SettingsGroup title={<Trans>Bot computers</Trans>}>
-          <SettingsRow
-            label={
-              <span id={labelId}>
-                <Trans>Bring your own computer</Trans>
-              </span>
-            }
-            control={
-              <OptionSelect
-                aria-labelledby={labelId}
-                className="w-56"
-                disabled={pending}
-                value={draft.provider}
-                onValueChange={choose}
-                options={options}
-              />
-            }
-          >
-            <p className="text-body-sm text-muted-foreground">
-              <Trans>
-                Your bots work in your own account, so their files stay yours even if you leave
-                Rakazo.
-              </Trans>
-            </p>
-            {detail ? (
-              <div className="mt-3 grid gap-3">
-                {/* Edits made while a save is in flight would be replaced by what it saved. */}
-                <fieldset className="contents" disabled={pending}>
-                  {fields}
-                </fieldset>
-                {errors}
-                {footer}
-              </div>
-            ) : null}
-          </SettingsRow>
-        </SettingsGroup>
+        <SettingsRow
+          label={
+            <span id={labelId}>
+              <Trans>Provider</Trans>
+            </span>
+          }
+          description={
+            connected && descriptor ? (
+              <Trans>Runs on your {descriptor.displayName} account.</Trans>
+            ) : undefined
+          }
+          control={
+            <OptionSelect
+              aria-labelledby={labelId}
+              className="w-56"
+              disabled={pending}
+              value={draft.provider}
+              onValueChange={choose}
+              options={options}
+            />
+          }
+        >
+          {detail ? (
+            <div className="mt-3 grid gap-3">
+              {/* Edits made while a save is in flight would be replaced by what it saved. */}
+              <fieldset className="contents" disabled={pending}>
+                {fields}
+              </fieldset>
+              {errors}
+              {footer}
+            </div>
+          ) : null}
+        </SettingsRow>
       </form>
     );
   }
