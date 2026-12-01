@@ -118,7 +118,11 @@ export function SpaceSettingOverrides({
   }
   const customized = overrides.data;
   const memoryCustomized = ownsSpace && Boolean(memory.data);
-  if (hideUntilCustomized && customized.length === 0 && !memoryCustomized) return null;
+  // A failed memory lookup may hide the Space's own provider, so it shows with Retry.
+  const memoryUnknown = ownsSpace && memory.isError;
+  if (hideUntilCustomized && customized.length === 0 && !memoryCustomized && !memoryUnknown) {
+    return null;
+  }
   const confirmTitle = settings.find(({ id }) => id === confirmingReset)?.resetConfirmation;
 
   return (

@@ -348,3 +348,11 @@ it("keeps settings open while the Space's own memory provider saves", async () =
   await click("Finish connecting");
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
 });
+
+it("shows a lone Space's failed memory lookup with Retry", async () => {
+  spaceSettings.overrides.mockResolvedValue([]);
+  memory.providerConfig.mockRejectedValue(new Error("Memory is unavailable"));
+  await render(<SpaceSettingOverrides ownsSpace hideUntilCustomized onClose={() => undefined} />);
+  await vi.waitFor(() => expect(container.textContent).toContain("Memory is unavailable"));
+  expect(container.querySelector('[role="alert"] button')?.textContent).toBe("Retry");
+});
