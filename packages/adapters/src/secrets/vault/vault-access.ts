@@ -214,11 +214,29 @@ async function saveItemBotsInEverySpace(
       spaces.flatMap((space) => space.bots.map((bot) => [bot.id, space.spaceId] as const)),
     );
     if (bots.botIds?.some((id) => !spaceOf.has(id))) throw new VaultItemRefusedError(UNKNOWN_BOTS);
-    for (const { spaceId } of spaces)
-      await saveItemBots(tx, { userId: scope.userId, spaceId, vault: "account" }, credentialId, {
-        allBots: bots.allBots,
-        ...(bots.botIds ? { botIds: bots.botIds.filter((id) => spaceOf.get(id) === spaceId) } : {}),
-      });
+    const limits = await tx.vaultCredentialLimit.findMany({
+      where: { userId: scope.userId, credentialId },
+      select: { spaceId: true },
+    });
+    const limited = new Set(limits.map((limit) => limit.spaceId));
+    for (const space of spaces) {
+      const botIds = bots.botIds?.filter((id) => spaceOf.get(id) === space.spaceId);
+      // The list shows a Space that doesn't limit the item as all its active bots. With all of
+      // them still chosen it stays unlimited, so bots added there later can use the item too.
+      if (
+        botIds &&
+        !bots.allBots &&
+        !limited.has(space.spaceId) &&
+        space.bots.every((bot) => bot.archived || botIds.includes(bot.id))
+      )
+        continue;
+      await saveItemBots(
+        tx,
+        { userId: scope.userId, spaceId: space.spaceId, vault: "account" },
+        credentialId,
+        { allBots: bots.allBots, ...(botIds ? { botIds } : {}) },
+      );
+    }
   });
 }
 

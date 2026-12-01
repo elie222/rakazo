@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerProviderSettings as Settings } from "@rakazo/contracts";
-import { Button, Field, FieldLabel, Input, OptionSelect } from "@rakazo/ui-web";
+import { Button, Field, FieldLabel, Input, OptionSelect, toast } from "@rakazo/ui-web";
 import { Unplug } from "lucide-react";
 import type { FormEvent } from "react";
 import { useEffect, useId, useState } from "react";
@@ -8,7 +8,6 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
-import { SuccessPop } from "../ai/primitives";
 import { SettingsRow } from "../settings/SettingsRows";
 
 type Draft = { provider: string; values: Record<string, string> };
@@ -54,7 +53,6 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
   const selectId = useId();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [saved, setSaved] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const queries = useSpaceQueries();
   const save = useSave({
@@ -64,7 +62,7 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
     onSaved: (next) => {
       setSettings(next);
       setDraft(draftFrom(next));
-      setSaved(true);
+      toast.success(t`Saved`);
     },
   });
   const signIn = useSave({
@@ -108,7 +106,6 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
   }
 
   const set = (patch: Partial<Draft>) => {
-    setSaved(false);
     setDraft({ ...draft, ...patch });
   };
   const descriptor = settings.providers.find((provider) => provider.id === draft.provider);
@@ -212,13 +209,7 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
         <Trans>Save</Trans>
       </Button>
     ) : null;
-  const footer =
-    actions || saved ? (
-      <div className="flex items-center gap-3">
-        {actions}
-        {saved ? <SuccessPop label={t`Saved`} /> : null}
-      </div>
-    ) : null;
+  const footer = actions ? <div className="flex items-center gap-3">{actions}</div> : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.run(draft);

@@ -89,6 +89,9 @@ model User {
   byokTrialCheckoutOrganizationId String?
   byokTrialCheckoutExpiresAt      DateTime?
   deactivatedAt               DateTime?
+  /// The size this person's bots' computers start at, unless a Space sets its own. Null is
+  /// Standard.
+  computerSize                String?
   /// Operator-set recorded hosted model usage ceiling, including pending reservations.
   modelCreditCapMicros        BigInt?
   botEmailDailyLimit          Int                          @default(10)
@@ -964,6 +967,8 @@ model Space {
   /// The attempt holding the claim: every account deletion attempt shares one `deletionClaimId`,
   /// so its rollback and handover touch only rows still carrying its own attempt id.
   deletionAttemptId           String?
+  /// The size this Space's computers start at, over their owners' own size. Null follows them.
+  computerSize                String?
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]
@@ -2236,6 +2241,8 @@ model Computer {
   controlFence            Int                      @default(0)
   screenUrl               String?
   runningSince            DateTime?
+  /// Chosen for this computer alone before sizes were set per account and Space. Anything
+  /// but Standard still wins until a size choice that covers the computer resets it.
   size                    String                   @default("standard")
   runningSize             String?
   runningSizeSince        DateTime?
@@ -2255,6 +2262,7 @@ model Computer {
   homeVersions            ComputerHomeVersion[]
 
   @@index([spaceId, scope])
+  @@index([userId])
   @@map("computers")
 }
 

@@ -24,13 +24,13 @@ import {
   Switch,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
-import { SuccessPop } from "../../components/ai/primitives";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
 import {
   ComputersUnavailableHint,
@@ -643,7 +643,6 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [saved, setSaved] = useState(false);
   const [mismatch, setMismatch] = useState(false);
   const change = useSave({
     save: async (passwords: { currentPassword: string; newPassword: string }) => {
@@ -659,7 +658,7 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       setNewPassword("");
       setConfirmation("");
       setOpen(false);
-      setSaved(true);
+      toast.success(t`Password updated`);
     },
   });
   const pending = change.pending;
@@ -673,7 +672,6 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       return;
     }
     setMismatch(false);
-    setSaved(false);
     change.run({ currentPassword, newPassword });
   }
 
@@ -691,19 +689,15 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
       label={<Trans>Password</Trans>}
       control={
         open ? null : (
-          <>
-            {saved ? <SuccessPop label={t`Password updated`} /> : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setSaved(false);
-                setOpen(true);
-              }}
-            >
-              <Trans>Change password</Trans>
-            </Button>
-          </>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            <Trans>Change password</Trans>
+          </Button>
         )
       }
     >
