@@ -25,6 +25,11 @@ export function accountMemoryProviderWhere(userId: string) {
   return { userId, spaceId: null, organizationId: null, kind: ACCOUNT_MEMORY_PROVIDER_KIND };
 }
 
+/** The record opened but no longer reads as a connection, so connecting again replaces it. */
+export function isUnreadableAccountMemoryProvider(error: unknown): boolean {
+  return error instanceof SyntaxError || error instanceof z.ZodError;
+}
+
 /** The user's account memory provider: the newest record, as a save replaces the older one. */
 export async function loadAccountMemoryProvider(
   prisma: Pick<PrismaClient, "secret">,

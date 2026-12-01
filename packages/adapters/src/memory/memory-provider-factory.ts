@@ -5,7 +5,10 @@ import { settingsFieldProblem, visibleSettingsFields } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { isOwnerRole, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { loadAccountMemoryProvider } from "./account-memory-provider.js";
+import {
+  isUnreadableAccountMemoryProvider,
+  loadAccountMemoryProvider,
+} from "./account-memory-provider.js";
 import type { MemoryProviderDefinition } from "./memory-provider-descriptor.js";
 import { knownMemoryProvider, memoryProviders } from "./memory-providers.js";
 
@@ -173,6 +176,26 @@ export async function loadMemoryProviderCredentials(
   return decodeCredentials(provider, await secrets.load(secret.ciphertext, secret.id));
 }
 
+/** How a Space's own connection reads, from its row. */
+export function spaceMemoryConnection(
+  config: {
+    provider: string;
+    settings: unknown;
+    defaultMemoryScope: string;
+    secret: { id: string; ciphertext: string };
+  },
+  secrets: Pick<SecretStore, "load">,
+) {
+  return {
+    provider: config.provider,
+    settings: toStringRecord(config.settings),
+    defaultMemoryScope: (config.defaultMemoryScope === "shared" ? "shared" : "isolated") as
+      | "isolated"
+      | "shared",
+    loadCredentials: () => loadMemoryProviderCredentials(secrets, config.provider, config.secret),
+  };
+}
+
 type EffectiveMemoryClient = Pick<PrismaClient, "spaceMemoryConfig" | "spaceMember" | "secret">;
 
 export interface EffectiveMemoryProvider {
@@ -200,12 +223,9 @@ export async function findEffectiveMemoryProvider(
   });
   if (own) {
     return {
-      provider: own.provider,
-      settings: toStringRecord(own.settings),
-      defaultMemoryScope: own.defaultMemoryScope === "shared" ? "shared" : "isolated",
+      ...spaceMemoryConnection(own, secrets),
       // Memory connection saves create a new secret ID when credentials change.
       connectionVersion: JSON.stringify([own.id, own.secretId, own.provider]),
-      loadCredentials: () => loadMemoryProviderCredentials(secrets, own.provider, own.secret),
     };
   }
   const owners = await prisma.spaceMember.findMany({
@@ -218,7 +238,15 @@ export async function findEffectiveMemoryProvider(
   // A member's run reads the owner's record, which belongs to another user.
   const account = await runAsSystem("a Space's memory provider from its owner's account", () =>
     loadAccountMemoryProvider(prisma, secrets, ownerId),
-  );
+  ).catch((error: unknown) => {
+    // A record that opens but no longer reads as a connection counts as none, as Settings shows
+    // it, so the owner can connect again. Any other failure is one to retry.
+    if (!isUnreadableAccountMemoryProvider(error)) throw error;
+    getLogger().warn("Account memory provider could not be read", {
+      "error.message": error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  });
   if (!account) return null;
   const credentials = Object.entries(account.credentials).sort(([a], [b]) => a.localeCompare(b));
   return {

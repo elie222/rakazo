@@ -6,21 +6,21 @@ import {
   accountMemoryProviderWhere,
   assertMemoryProviderSettings,
   classifyMemoryProviderSettings,
+  isUnreadableAccountMemoryProvider,
   keptMemoryProviderSettings,
   loadAccountMemoryProvider,
-  loadMemoryProviderCredentials,
   MemoryProviderPrivateEndpointRequiredError,
   memoryProviderConnectionLabel,
   memoryProviderCredentialTarget,
   memoryProviderRequiresPrivateEndpoint,
   prepareMemoryProviderConnection,
+  spaceMemoryConnection,
   toStringRecord,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { findSpaceMemoryConfig, Prisma, requireSpaceOwner, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { z } from "zod";
 
 export interface MemoryProviderConfigDeps {
   prisma: PrismaClient;
@@ -97,13 +97,9 @@ async function findSaved(
   });
   return config
     ? {
-        provider: config.provider,
-        settings: toStringRecord(config.settings),
-        defaultMemoryScope: config.defaultMemoryScope === "shared" ? "shared" : "isolated",
+        ...spaceMemoryConnection(config, deps.secrets),
         secretId: config.secretId,
         savedAt: config.updatedAt,
-        loadCredentials: () =>
-          loadMemoryProviderCredentials(deps.secrets, config.provider, config.secret),
       }
     : null;
 }
@@ -117,7 +113,7 @@ export async function readMemoryProviderConfig(
   const saved = await findSaved(deps, actor, scope).catch((error: unknown) => {
     // A record that opens but no longer reads as a connection shows as nothing connected, so
     // connecting again replaces it. Any other failure is a read to retry.
-    if (scope === "space" || !(error instanceof SyntaxError || error instanceof z.ZodError)) {
+    if (scope === "space" || !isUnreadableAccountMemoryProvider(error)) {
       throw error;
     }
     getLogger().warn("Account memory provider could not be read", {

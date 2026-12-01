@@ -5,7 +5,7 @@ import { Button } from "@rakazo/ui-web";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
@@ -58,6 +58,12 @@ export function SpaceSettingOverrides({
     onSaved: () => setConfirmingReset(null),
     onFailed: () => setConfirmingReset(null),
   });
+  // Settings stay open while the Voice or Memory panel is saving, so its outcome is shown.
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(voiceBusy || memoryBusy);
+  }, [voiceBusy, memoryBusy, onBusyChange]);
   // A credential still saving would land in the vault a reset is deleting.
   const [vaultBusy, setVaultBusy] = useState(false);
 
@@ -81,7 +87,7 @@ export function SpaceSettingOverrides({
           embedded
           scope="space"
           onClose={onClose}
-          onBusyChange={onBusyChange}
+          onBusyChange={setVoiceBusy}
         />
       ),
     },
@@ -155,7 +161,7 @@ export function SpaceSettingOverrides({
           );
         })}
         {ownsSpace && memory.data !== undefined ? (
-          <MemoryProviderOverride customized={memory.data !== null} />
+          <MemoryProviderOverride customized={memory.data !== null} onBusyChange={setMemoryBusy} />
         ) : ownsSpace && memory.isError ? (
           <div role="alert" className="text-body-sm text-destructive">
             {errorText(memory.error)}
@@ -188,12 +194,19 @@ export function SpaceSettingOverrides({
  * The Space's own memory provider, which replaces its owner's account one for every member.
  * Customizing opens the connect form; the Space has its own provider once that connects.
  */
-function MemoryProviderOverride({ customized }: { customized: boolean }) {
+function MemoryProviderOverride({
+  customized,
+  onBusyChange,
+}: {
+  customized: boolean;
+  onBusyChange: (busy: boolean) => void;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const [customizing, setCustomizing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
   const reset = useSave({
     save: (_, rpc) => rpc.memory.disconnectProvider({ scope: "space" }),
     stale: [

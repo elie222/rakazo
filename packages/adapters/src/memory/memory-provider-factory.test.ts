@@ -84,6 +84,18 @@ describe("SpaceMemoryProviderResolver", () => {
     );
     expect(secrets.load).toHaveBeenCalledWith("sealed", "account-secret");
   });
+  it("runs without memory when the owner's account record no longer reads as a connection", async () => {
+    const { resolver, prisma } = resolverFor("not json");
+    prisma.spaceMemoryConfig.findUnique.mockResolvedValue(null as never);
+    Object.assign(prisma, {
+      secret: {
+        findFirst: vi.fn(async () => ({ id: "s", ciphertext: "c", createdAt: new Date() })),
+      },
+      spaceMember: { findMany: vi.fn(async () => [{ userId: "owner", role: "owner" }]) },
+    });
+    expect(await resolver.resolve("space-1")).toBeNull();
+  });
+
   it("versions cleanup by stored records, without invalidating it for learning options", async () => {
     const { resolver, prisma } = resolverFor(JSON.stringify({ apiKey: "fake-key" }), {
       provider: "hindsight",

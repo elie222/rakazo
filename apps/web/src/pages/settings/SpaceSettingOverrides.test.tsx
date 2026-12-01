@@ -83,9 +83,20 @@ vi.mock("../model-settings/ModelSettingsOverlay", () => ({
   },
 }));
 vi.mock("./MemorySettingsOverlay", () => ({
-  MemoryProviderSettings: ({ scope }: { scope: string }) => {
+  MemoryProviderSettings: ({
+    scope,
+    onBusyChange,
+  }: {
+    scope: string;
+    onBusyChange: (busy: boolean) => void;
+  }) => {
     panels.push(`memory:${scope}`);
-    return <div data-testid="memory-panel" />;
+    return (
+      <div data-testid="memory-panel">
+        <button type="button" aria-label="Start connecting" onClick={() => onBusyChange(true)} />
+        <button type="button" aria-label="Finish connecting" onClick={() => onBusyChange(false)} />
+      </div>
+    );
   },
 }));
 vi.mock("./VoiceSettingsOverlay", () => ({
@@ -320,4 +331,20 @@ it("leaves a member's Space following its owner's memory provider", async () => 
   await vi.waitFor(() => expect(button("Customize Models")).not.toBeNull());
   expect(button("Customize Memory provider")).toBeNull();
   expect(memory.providerConfig).not.toHaveBeenCalled();
+});
+
+it("keeps settings open while the Space's own memory provider saves", async () => {
+  spaceSettings.overrides.mockResolvedValue([]);
+  memory.providerConfig.mockResolvedValue(null);
+  const onBusyChange = vi.fn();
+  await render(
+    <SpaceSettingOverrides ownsSpace onBusyChange={onBusyChange} onClose={() => undefined} />,
+  );
+  await vi.waitFor(() => expect(button("Customize Memory provider")).not.toBeNull());
+  await click("Customize Memory provider");
+  await click("Start connecting");
+  expect(onBusyChange).toHaveBeenLastCalledWith(true);
+  expect(button("Use account settings for Memory provider")?.disabled).toBe(true);
+  await click("Finish connecting");
+  expect(onBusyChange).toHaveBeenLastCalledWith(false);
 });
