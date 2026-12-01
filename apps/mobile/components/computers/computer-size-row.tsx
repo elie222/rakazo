@@ -48,7 +48,7 @@ export function ComputerSizeRow({
 
   function choose(id: string) {
     if (id === SAME_AS_ACCOUNT) {
-      if (setting.savedSize === null) return;
+      if (setting.savedSize === null && setting.size === null) return;
       setChanged(false);
       return resize.run(null);
     }

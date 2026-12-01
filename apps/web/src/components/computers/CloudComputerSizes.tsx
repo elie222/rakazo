@@ -112,7 +112,7 @@ export function ComputerSizeRow({
               setChanged(false);
               if (value === SAME_AS_ACCOUNT) {
                 setBeyondPlan(null);
-                if (setting.savedSize !== null) change.run(null);
+                if (setting.savedSize !== null || setting.size !== null) change.run(null);
                 return;
               }
               const size = ComputerSizeSchema.parse(value);

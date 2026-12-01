@@ -428,9 +428,10 @@ dbTests("own-key plan", () => {
     });
     // A size chosen for this computer alone outlasts the new settings until one covers it.
     expect(await planComputerSize(prisma, id)).toBe("large");
+    // The Space follows its members but shows the size its computer kept for itself.
     await expect(sized.computerSizeSetting(actor, "space")).resolves.toEqual({
       savedSize: null,
-      size: null,
+      size: "large",
       available: ["standard", "large", "xlarge"],
       canManage: true,
     });

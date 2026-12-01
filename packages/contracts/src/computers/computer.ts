@@ -117,9 +117,12 @@ export const ComputerSignInCompleteSchema = z.object({
  * an upgrade leads.
  */
 export const ComputerSizeSettingSchema = z.object({
-  /** The size chosen; null while a Space follows its members' own size. */
+  /** The size chosen; null until the account chooses one, or while a Space follows its members. */
   savedSize: ComputerSizeSchema.nullable(),
-  /** `savedSize` within the plan, which returns to `savedSize` if the plan grows again. */
+  /**
+   * The size shown, within the plan. A Space following its members shows a size one of its
+   * computers kept for itself, else null.
+   */
   size: ComputerSizeSchema.nullable(),
   available: z.array(ComputerSizeSchema),
   canManage: z.boolean(),

@@ -175,3 +175,13 @@ it("lets a Space follow the account until changed, and go back to it", async () 
   expect(cloudComputers.size.set).toHaveBeenLastCalledWith({ scope: "space", size: null });
   expect(select("space")?.selectedOptions[0]?.textContent).toBe("Same as yours");
 });
+
+it("lets a Space whose computer kept its own size go back to the account's", async () => {
+  cloudComputers.size.get.mockResolvedValue({ ...space, size: "large" });
+  cloudComputers.size.set.mockResolvedValue({ ok: true });
+  await render(<SpaceSize />);
+  expect(select("space")?.value).toBe("large");
+
+  await choose("account", "space");
+  expect(cloudComputers.size.set).toHaveBeenCalledWith({ scope: "space", size: null });
+});

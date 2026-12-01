@@ -160,10 +160,11 @@ async function readAccountComputerSize(
   const available = organizations
     .map((organization) => allowedComputerSizes(organization))
     .reduce((widest, sizes) => (sizes.length > widest.length ? sizes : widest), ["standard"]);
-  const savedSize = savedSizeOf(user.computerSize ?? "standard");
+  // Never chosen stays null, so picking the Standard it shows still saves and covers every computer.
+  const savedSize = user.computerSize === null ? null : savedSizeOf(user.computerSize);
   return {
     savedSize,
-    size: effectiveComputerSize(savedSize, available),
+    size: effectiveComputerSize(savedSize ?? "standard", available),
     available,
     canManage: true,
   };
@@ -176,19 +177,27 @@ async function readSpaceComputerSize(
   spaceId: string,
   canManage: boolean,
 ): Promise<ComputerSizeSetting | null> {
-  const [available, space, sized] = await Promise.all([
+  const [available, space, computers] = await Promise.all([
     planSizes(prisma, organizationId),
     prisma.space.findFirst({
       where: { id: spaceId, organizationId },
       select: { computerSize: true },
     }),
-    prisma.computer.count({ where: { spaceId, kind: { in: sizedKinds() } } }),
+    prisma.computer.findMany({
+      where: { spaceId, kind: { in: sizedKinds() } },
+      select: { size: true },
+    }),
   ]);
-  if (!space || sized === 0) return null;
+  if (!space || computers.length === 0) return null;
   const savedSize = space.computerSize === null ? null : savedSizeOf(space.computerSize);
+  // Following its members, a Space still shows a size a computer kept for itself, the largest.
+  const kept = ComputerSizeSchema.options.findLast((size) =>
+    computers.some((computer) => computer.size === size && size !== "standard"),
+  );
+  const shown = savedSize ?? kept ?? null;
   return {
     savedSize,
-    size: savedSize && effectiveComputerSize(savedSize, available),
+    size: shown && effectiveComputerSize(shown, available),
     available,
     canManage,
   };
