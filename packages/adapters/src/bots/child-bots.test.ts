@@ -305,6 +305,7 @@ describe("spawned bot archival", () => {
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
         callback({
           ...noGroupMemberships(),
+          $queryRaw: vi.fn().mockResolvedValue([{ ok: true }]),
           run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -345,6 +346,65 @@ describe("spawned bot archival", () => {
     );
   });
 
+  it("refuses an archive whose sharing changed before the transaction", async () => {
+    const botUpdate = vi.fn().mockResolvedValue({});
+    const prisma = {
+      bot: {
+        findUnique: vi.fn().mockResolvedValue({ spaceId: "workspace-1", access: "space" }),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "child-1",
+            spaceId: "workspace-1",
+            userId: "user-1",
+            parentBotId: "parent-1",
+            name: "Scout",
+            archivedAt: null,
+          },
+        ]),
+      },
+      computer: { findUnique: vi.fn().mockResolvedValue(null) },
+      run: { findMany: vi.fn().mockResolvedValue([]) },
+      routine: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
+        callback({
+          $queryRaw: vi.fn().mockResolvedValue([{ ok: false }]),
+          run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          computer: {
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+          bot: { update: botUpdate },
+        }),
+      ),
+    } as unknown as PrismaClient;
+
+    await expect(
+      archiveSpawnedBot(
+        {
+          prisma,
+          sandbox: {} as SandboxProvider,
+          home: {} as AgentHomeStore,
+          jobs: { cancel: vi.fn() } as unknown as JobPublisher,
+        },
+        {
+          spawnedByBotId: "parent-1",
+          runId: "run-1",
+          userId: "user-1",
+          spaceId: "workspace-1",
+          botId: "child-1",
+          confirmName: "Scout",
+        },
+        context,
+      ),
+    ).resolves.toEqual({
+      error: "That bot isn't shared with the same people as this chat, so you can't archive it.",
+    });
+    expect(botUpdate).not.toHaveBeenCalled();
+  });
+
   it("archives its own bot through the same lifecycle while the asking run finishes", async () => {
     const botUpdate = vi.fn().mockResolvedValue({});
     const routineUpdate = vi.fn().mockResolvedValue({ count: 1 });
@@ -375,6 +435,7 @@ describe("spawned bot archival", () => {
       routine: { findMany: vi.fn().mockResolvedValue([{ id: "routine-1" }]) },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
         callback({
+          $queryRaw: vi.fn().mockResolvedValue([{ ok: true }]),
           run: {
             updateManyAndReturn: updateRuns,
             updateMany: updateRuns,

@@ -30,6 +30,7 @@ import {
   membersWidenGroup,
   pageImageStorageKeys,
   recordComputerRunEnd,
+  sameAudience,
   sameAudienceWhere,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
@@ -55,6 +56,11 @@ import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { removePiBotSessions } from "../runtime/pi/pi-session.js";
 import { forgetPageShareSecrets } from "../secrets/vault/page-share-secrets.js";
 import { removeAgentHome, removeAgentHomeFolders } from "../storage/home.js";
+
+const ARCHIVE_AUDIENCE_REFUSAL =
+  "That bot isn't shared with the same people as this chat, so you can't archive it.";
+
+class ArchiveAudienceRefusal extends Error {}
 
 export function confirmSpawnedBotName(confirmName: string, botName: string) {
   if (confirmName !== botName) {
@@ -317,7 +323,15 @@ export async function archiveSpawnedBot(
   const confirmed = confirmSpawnedBotName(confirmName, target.name);
   if (!confirmed.ok) return confirmed;
   const self = target.id === input.spawnedByBotId;
-  await archiveBot(deps, target, context, self ? { keepRunId: input.runId } : undefined);
+  try {
+    await archiveBot(deps, target, context, {
+      ...(self ? { keepRunId: input.runId } : {}),
+      speakers,
+    });
+  } catch (error) {
+    if (error instanceof ArchiveAudienceRefusal) return { error: error.message };
+    throw error;
+  }
   return { ok: true as const, botId: target.id, name: target.name };
 }
 
@@ -325,7 +339,7 @@ export async function archiveBot(
   deps: BotLifecycleDeps,
   bot: LifecycleBot,
   context: AdapterContext,
-  options?: { keepRunId?: string },
+  options?: { keepRunId?: string; speakers?: string[] },
 ) {
   const [dedicated, activeRuns, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({
@@ -353,6 +367,15 @@ export async function archiveBot(
   ]);
   const now = new Date();
   const cancelledRuns = await deps.prisma.$transaction(async (tx) => {
+    if (options?.speakers?.length) {
+      // Hold the target and every speaker before rechecking, so a sharing change cannot commit
+      // between the caller's lookup and the archive.
+      const held = [...new Set([...options.speakers, bot.id])].sort();
+      for (const botId of held)
+        await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR NO KEY UPDATE`;
+      if (!(await sameAudience(tx, options.speakers, bot.id)))
+        throw new ArchiveAudienceRefusal(ARCHIVE_AUDIENCE_REFUSAL);
+    }
     const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
     // The routines that were on are marked, so restoring the bot turns the same ones back on.
     await tx.routine.updateMany({
