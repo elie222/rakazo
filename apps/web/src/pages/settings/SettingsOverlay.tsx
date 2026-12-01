@@ -77,7 +77,6 @@ export function SettingsOverlay({
   billingEnabled = false,
   sandboxProvider,
   onSandboxProviderChange,
-  canConfigureComputers = false,
   computerSettingsEnabled = false,
   messagingEnabled = false,
   paymentWalletProvider = null,
@@ -114,7 +113,6 @@ export function SettingsOverlay({
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   /** Admins choose where new computers run. */
-  canConfigureComputers?: boolean;
   computerSettingsEnabled?: boolean;
   messagingEnabled?: boolean;
   /** The wallet this deployment lets bots spend from; none hides Wallet. */
@@ -142,8 +140,7 @@ export function SettingsOverlay({
   const keepComputerRecovery = recoveryHold !== null;
   const showComputerSetup =
     computerSettingsEnabled &&
-    (canConfigureComputers ||
-      canChooseOwnComputer(sandboxProvider) ||
+    (canChooseOwnComputer(sandboxProvider) ||
       keepComputerRecovery ||
       computersAreUnavailable(sandboxProvider));
   const cloud = useCloudComputers();
@@ -473,7 +470,6 @@ export function SettingsOverlay({
                             holdComputerRecovery();
                           }}
                           onRecoveryDismissed={releaseComputerRecovery}
-                          canConfigureComputers={canConfigureComputers}
                           computerSettingsEnabled={computerSettingsEnabled}
                         />
                       ) : null}
