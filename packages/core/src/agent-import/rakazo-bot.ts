@@ -143,8 +143,11 @@ export async function readRakazoBotArchive(
     fileBytes: RAKAZO_BOT_EXPORT_MAX_BYTES,
     readBytes: budget.bytes,
   });
-  // An export holds at most this many bots, so a .zip with more JSON is refused before any is read.
-  if (archive.paths.length > RAKAZO_BOTS_EXPORT_MAX) throw new AgentImportArchiveError("too_large");
+  // An export holds at most this many bots, so a .zip with more saved exports is refused before
+  // any is read. Other JSON is not counted: the read budget below bounds what it can cost.
+  if (archive.paths.filter(isSavedExportName).length > RAKAZO_BOTS_EXPORT_MAX) {
+    throw new AgentImportArchiveError("too_large");
+  }
   // Checked up front, so a failure while reading one file is that file's own.
   // A file refused as too large is never read, so it takes none of the budget.
   const sizes = archive.paths

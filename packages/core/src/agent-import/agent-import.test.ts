@@ -1285,7 +1285,7 @@ describe("a Rakazo bot's export", () => {
     await expect(readRakazoBotArchive(zipSync(files), budget())).rejects.toThrow("not_export");
   });
 
-  it("refuses a .zip with more JSON than one export holds, before reading any", async () => {
+  it("refuses a .zip with more exports than one export holds, before reading any", async () => {
     const json = strToU8(JSON.stringify(exported));
     const files = Object.fromEntries(
       Array.from({ length: RAKAZO_BOTS_EXPORT_MAX + 1 }, (_, i) => [`bot-${i}-export.json`, json]),
@@ -1296,6 +1296,18 @@ describe("a Rakazo bot's export", () => {
       reason: "too_large",
     });
     expect(shared).toEqual(budget());
+  });
+
+  it("does not count other JSON against how many exports one .zip may hold", async () => {
+    const files: Record<string, Uint8Array> = Object.fromEntries(
+      Array.from({ length: RAKAZO_BOTS_EXPORT_MAX + 1 }, (_, i) => [
+        `notes/${i}.json`,
+        strToU8("{}"),
+      ]),
+    );
+    files["juniper-export.json"] = strToU8(JSON.stringify(exported));
+    const entries = await readRakazoBotArchive(zipSync(files), budget());
+    expect(entries.map((entry) => entry.path)).toEqual(["juniper-export.json"]);
   });
 
   it("shares one read budget between a .zip and a file chosen with it, in either order", async () => {
