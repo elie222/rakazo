@@ -127,7 +127,7 @@ export function stageDesktopInvocation(
           e."desktopApprovalMessageId" AS "approvalMessageId" FROM external_effects e JOIN runs r
           ON r.id = e."runId" AND r."spaceId" = e."spaceId"
         WHERE e.id = ${effectId} AND e."runId" = ${runId} AND e."spaceId" = ${spaceId}
-          AND e.kind = ${action} AND e.status = ${from} AND e.result IS NULL
+          AND e.kind = desktop_invocation_effect_kind(${action}) AND e.status = ${from} AND e.result IS NULL
           AND (e."desktopActionGrantRevision" IS NULL OR desktop_owner_approved_action(r,e))
           AND e.request = ${JSON.stringify(request)}::jsonb AND r."userId" = ${userId}
           AND r.status = 'running' AND r."leaseOwner" = ${lease.owner} AND r."leaseFence" = ${lease.fence}
@@ -207,7 +207,7 @@ async function withInvocation(
       const [row] = await tx.$queryRaw<{ epoch: string; deadline: Date; received: boolean }[]>`
         SELECT i."desktopGrantEpoch"::text AS epoch, i.deadline, i."desktopReceivedAt" IS NOT NULL AS received FROM device_invocations i
           JOIN external_effects e ON e.id = i."effectId" AND e."runId" = i."runId"
-            AND e."spaceId" = i."spaceId" AND e.kind = i.action
+            AND e."spaceId" = i."spaceId" AND e.kind = desktop_invocation_effect_kind(i.action)
           JOIN runs r ON r.id = i."runId" AND r."spaceId" = i."spaceId" AND r."userId" = i."userId"
         WHERE i.id = ${invocationId} AND i."effectId" = ${effectId} AND i."userId" = ${userId}
           AND i."runId" = ${runId} AND i."spaceId" = ${spaceId} AND i."deviceId" = ${request.computerId}
@@ -316,7 +316,7 @@ async function consumeDesktopDelivery(
 ): Promise<boolean> {
   const [row] = await tx.$queryRaw<{ deadline: Date; epoch: string }[]>`
     SELECT i.deadline, i."desktopGrantEpoch"::text AS epoch FROM device_invocations i
-      JOIN external_effects e ON e.id = i."effectId" AND e.kind = i.action
+      JOIN external_effects e ON e.id = i."effectId" AND e.kind = desktop_invocation_effect_kind(i.action)
         AND e."runId" = i."runId" AND e."spaceId" = i."spaceId"
       JOIN runs r ON r.id = i."runId" AND r."spaceId" = i."spaceId" AND r."userId" = i."userId"
     WHERE i.id = ${request.invocationId} AND i."deviceId" = ${target.deviceId} AND i."userId" = ${target.userId}

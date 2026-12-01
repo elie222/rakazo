@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { deviceInvocationExpiryJob } from "@rakazo/adapter-kit";
 import { AndroidAppUsageTodayRequest } from "@rakazo/contracts/android-app-usage-request";
+import { desktopInvocationEffectKind } from "@rakazo/contracts/user-devices";
+import { deferred } from "@rakazo/core/test-async";
 import type { Prisma } from "@rakazo/db";
 import {
   answerRunInput,
@@ -15,6 +17,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   claimApprovedEffect,
+  claimIntendedEffect,
   completeExternalEffect,
   resolveDuplicateEffectGate,
   settleUncertainEffect,
@@ -179,11 +182,14 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     await tenant(() => prisma.$transaction((tx) => insertAndClaim(tx, data)));
     return data;
   }
-  async function job(id: string) {
+  async function job(
+    id: string,
+    name: "device.invocation-expire" | "device.invocation-expire.v5" = "device.invocation-expire",
+  ) {
     return (
-      await admin.query<{ id: string; run_at: Date; attempts: number }>(
-        "SELECT id, run_at, attempts FROM graphile_worker.jobs WHERE key = $1",
-        [deviceInvocationExpiryJob(id, new Date()).replaceKey],
+      await admin.query<{ id: string; run_at: Date; attempts: number; task_identifier: string }>(
+        "SELECT id, run_at, attempts, task_identifier FROM graphile_worker.jobs WHERE key = $1",
+        [deviceInvocationExpiryJob(id, new Date(), name).replaceKey],
       )
     ).rows[0];
   }
@@ -229,7 +235,7 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
         data: {
           runId,
           spaceId,
-          kind: "user_computer_observe",
+          kind: desktopInvocationEffectKind("user_computer_observe"),
           desktopObserveGrantRevision: revision,
           request,
           status,
@@ -466,7 +472,7 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
           data: {
             runId,
             spaceId,
-            kind: action,
+            kind: desktopInvocationEffectKind(action),
             desktopActionGrantRevision: revision,
             request,
             status: "intended",
@@ -537,13 +543,9 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
           }),
         ),
       );
-    expect(
-      (
-        await admin.query("SELECT task_identifier FROM graphile_worker.jobs WHERE key = $1", [
-          deviceInvocationExpiryJob(id, deadline).replaceKey,
-        ])
-      ).rows,
-    ).toEqual([{ task_identifier: "device.invocation-expire.v3" }]);
+    expect((await job(id, "device.invocation-expire.v5"))?.task_identifier).toBe(
+      "device.invocation-expire.v5",
+    );
     expect(
       await claimDesktopInvocation(
         prisma,
@@ -604,7 +606,7 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
         data: {
           runId,
           spaceId,
-          kind: shell,
+          kind: desktopInvocationEffectKind(shell),
           status: "intended",
           idempotencyKey: randomUUID(),
           request,
@@ -619,13 +621,9 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     await card.resume();
     const id = await stageDesktopInvocation(prisma, scope, "approved", deadline);
     if (!id) throw new Error("Missing shell receipt");
-    expect(
-      (
-        await admin.query("SELECT task_identifier FROM graphile_worker.jobs WHERE key=$1", [
-          deviceInvocationExpiryJob(id, deadline).replaceKey,
-        ])
-      ).rows,
-    ).toEqual([{ task_identifier: "device.invocation-expire.v4" }]);
+    expect((await job(id, "device.invocation-expire.v5"))?.task_identifier).toBe(
+      "device.invocation-expire.v5",
+    );
     expect(await claimDesktopInvocation(prisma, scope, id)).toBe(true);
     const receive = (change: Partial<typeof approvedShell> = {}) =>
       runAsSystem("test paired shell claim", () =>
@@ -654,18 +652,29 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     expect(await desktopEnrollment(prisma, target, "user_computer_act")).toBeTruthy();
   });
 
+  it.each(["approved", "intended"] as const)(
+    "keeps a scoped %s observation off the ordinary claim path",
+    async (status) => {
+      const { scope } = await desktop(status);
+      const claim = status === "approved" ? claimApprovedEffect : claimIntendedEffect;
+      await expect(tenant(() => claim(prisma, scope.effectId))).rejects.toThrow(/invocation/);
+      expect(
+        await system.externalEffect.findUniqueOrThrow({
+          where: { id: scope.effectId },
+          select: { status: true, deviceInvocation: true },
+        }),
+      ).toEqual({ status, deviceInvocation: null });
+    },
+  );
+
   it("stages the same granted observation once, claims once, and preserves the legacy result", async () => {
     const { scope, stage, receive } = await desktop("intended");
     const attempts = await Promise.all([stage(), stage()]);
     const [id] = attempts.filter((result) => result !== null);
     expect(attempts.filter(Boolean)).toHaveLength(1);
-    expect(
-      (
-        await admin.query("SELECT task_identifier FROM graphile_worker.jobs WHERE key = $1", [
-          deviceInvocationExpiryJob(id!, new Date()).replaceKey,
-        ])
-      ).rows,
-    ).toEqual([{ task_identifier: "device.invocation-expire.v2" }]);
+    expect((await job(id!, "device.invocation-expire.v5"))?.task_identifier).toBe(
+      "device.invocation-expire.v5",
+    );
     expect(await receive(id!)).toBe(false);
     const other = { ...scope, request: { ...scope.request, query: "Different" } };
     expect(await claimDesktopInvocation(prisma, other, id!)).toBe(false);
@@ -690,6 +699,32 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
       action: "return",
       result: summary,
     });
+  });
+
+  it("keeps scoped recovery queued after a worker completes its older expiry job", async () => {
+    const { stage, deadline } = await desktop();
+    const id = await stage();
+    if (!id) throw new Error("Missing observation receipt");
+    const oldTask = "device.invocation-expire.v2";
+    const scopedTask = "device.invocation-expire.v5";
+    await jobs.enqueue(deviceInvocationExpiryJob(id, new Date(0), oldTask));
+    const release = deferred();
+    const oldHandler = vi.fn(() => release.promise);
+    const worker = new GraphileJobWorkerHost(pool, { workload: "maintenance", concurrency: 1 });
+    try {
+      await worker.start({ ...handlers, [oldTask]: oldHandler });
+      await vi.waitFor(() => expect(oldHandler).toHaveBeenCalled(), { timeout: 5_000 });
+      await handlers[scopedTask]({ invocationId: id });
+      release.resolve();
+      await vi.waitFor(async () => expect(await job(id)).toBeUndefined(), { timeout: 5_000 });
+      expect(await job(id, scopedTask)).toMatchObject({
+        task_identifier: scopedTask,
+        run_at: deadline,
+      });
+    } finally {
+      release.resolve();
+      await worker.stop();
+    }
   });
 
   it("refuses missing grants, stale leases, and a replacement grant on the same device", async () => {
@@ -838,7 +873,7 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
           data: {
             runId,
             spaceId,
-            kind: action,
+            kind: desktopInvocationEffectKind(action),
             desktopActionGrantRevision: JSON.parse(saved.etag),
             request,
             status: "intended",
@@ -872,12 +907,7 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     };
     const claimed = await setup();
     const queued = await setup();
-    const jobName =
-      method === "observe"
-        ? "device.invocation-expire.v2"
-        : method === "act"
-          ? "device.invocation-expire.v3"
-          : "device.invocation-expire.v4";
+    const jobName = "device.invocation-expire.v5";
     const deadline = new Date(Date.now() + 2_000);
     const stage = ({ scope }: typeof claimed) =>
       stageDesktopInvocation(prisma, scope, "approved", deadline);
@@ -893,7 +923,7 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
       );
     }
     await handlers[jobName]({ invocationId: queuedId! });
-    expect((await job(queuedId!))?.run_at).toEqual(deadline);
+    expect((await job(queuedId!, jobName))?.run_at).toEqual(deadline);
     await waitForDeadline(deadline);
     expect(await claimed.receive(claimedId!)).toBe(false);
     expect(

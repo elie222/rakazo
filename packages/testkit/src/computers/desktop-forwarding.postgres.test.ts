@@ -226,8 +226,10 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
 
   it.skipIf(!process.env.DATABASE_MIGRATION_URL).each([
     ["observe", "active"],
+    ["observe", "mixed device"],
     ["observe", "revoked"],
     ["act", "active"],
+    ["act", "mixed device"],
     ["act", "revoked"],
     ["act", "revoked before chat"],
     ["act", "declined"],
@@ -236,6 +238,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     ["act", "enrolled routine"],
     ["act", "unenrolled routine"],
     ["shell", "active"],
+    ["shell", "mixed device"],
     ["shell", "revoked"],
     ["shell", "revoked before chat"],
     ["shell", "declined"],
@@ -258,6 +261,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         action
       ];
       const kind = `user_computer_${action}` as const;
+      const sharedKind = `desktop.${action}.v1` as const;
       const paths = desktopActionPaths[method];
       const grantUrl = new URL(paths.grant, url);
       const deliveryUrl = new URL(paths.delivery, url);
@@ -375,13 +379,15 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         expect(response.status).toBe(200);
         return (await response.json()).json;
       }
-      const bot = await rpc<{ id: string }>("bots/create", {
-        name: "Screen fixture",
-        title: "",
-        description: "",
-        instructions: "",
-        notifyOnFinish: false,
-      });
+      const createBot = () =>
+        rpc<{ id: string }>("bots/create", {
+          name: "Screen fixture",
+          title: "",
+          description: "",
+          instructions: "",
+          notifyOnFinish: false,
+        });
+      const bot = await createBot();
       const prompt = {
         shell: shellFixturePrompt,
         act: 'type "Fixture" in a new Notes document on my computer',
@@ -420,7 +426,10 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
                 select: {
                   id: true,
                   status: true,
-                  effects: { where: { kind }, select: { status: true, result: true } },
+                  effects: {
+                    where: { kind: { in: [kind, sharedKind] } },
+                    select: { status: true, result: true },
+                  },
                 },
               }),
             );
@@ -455,17 +464,20 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         botId: bot.id,
         text: prompt,
       });
-      const effect = () =>
+      const effect = (
+        id = runId,
+        tool: string = grantStatus === "pending enrollment" ? kind : sharedKind,
+      ) =>
         runAsSystem("read the screen test effect", () =>
           handles.prisma.externalEffect.findFirst({
-            where: { runId, kind },
+            where: { runId: id, kind: tool },
             include: { deviceInvocation: true },
           }),
         );
-      const card = () =>
+      const card = (id = runId) =>
         runAsSystem("find the screen approval", () =>
           handles.prisma.message.findFirst({
-            where: { runId, blocks: { path: ["0", "kind"], equals: "ask" } },
+            where: { runId: id, blocks: { path: ["0", "kind"], equals: "ask" } },
           }),
         );
       if (grantStatus === "revoked before chat") {
@@ -507,9 +519,16 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         async () => {
           const approval = await card();
           expect(approval).toBeTruthy();
-          if (grantStatus === "active" && action !== "observe") {
+          if (
+            (grantStatus === "active" || grantStatus === "mixed device") &&
+            action !== "observe"
+          ) {
             const [ask] = MessageBlock.array().parse(approval!.blocks);
             if (ask?.kind !== "ask") throw new Error("Expected a Desktop approval card");
+            expect(ask.actions).toEqual([
+              { id: "allow", label: "Allow once" },
+              { id: "deny", label: "Deny" },
+            ]);
             const visible = [ask.text, ask.detail].join("\n");
             expect(visible).toContain("Desktop");
             expect(visible).not.toContain(deviceId);
@@ -636,9 +655,146 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
           }),
         { timeout: 20_000 },
       );
-      expect((await effect())?.result).toEqual(expectedResult);
+      const sharedEffect = (await effect())!;
+      expect(sharedEffect).toMatchObject({ kind: sharedKind, result: expectedResult });
+      const approvalEvent = await runAsSystem("read the desktop approval audit", () =>
+        handles.prisma.securityEvent.findFirstOrThrow({
+          where: {
+            type: "approval.decided",
+            userId,
+            metadata: { path: ["effectId"], equals: sharedEffect.id },
+          },
+          select: { metadata: true },
+        }),
+      );
+      expect(approvalEvent.metadata).toMatchObject({ decision: "allow", effectKind: kind });
       expect(calls).toEqual([expectedCall]);
       expect(deliveries).toEqual(action === "observe" ? [204] : [403, 204, 403]);
+      if (grantStatus !== "mixed device") return;
+
+      const pair = await fetch(new URL(USER_DEVICE_PAIR_PATH, url), {
+        method: "POST",
+        headers: { cookie, origin: url, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Legacy desktop", platform: "win32" }),
+      });
+      expect(pair.status).toBe(201);
+      const legacy = (await pair.json()) as UserDevicePairResponse;
+      const frames: string[] = [];
+      const legacyMethod = action === "shell" ? "execute" : "screenAct";
+      const legacyKind = action === "shell" ? "user_computer_shell" : "user_computer_act";
+      const legacyPrompt =
+        action === "shell"
+          ? shellFixturePrompt
+          : 'type "Fixture" in a new Notes document on my computer';
+      reconnected = startUserDeviceClient({
+        serverUrl: url,
+        token: legacy.token,
+        root: dataDir,
+        onRevoked: vi.fn(),
+        async authorize(request) {
+          frames.push(request.method);
+          if (request.method === "environment" || request.method === "provision") return true;
+          if (request.method !== legacyMethod || request.invocationId) return false;
+          return (
+            request.method === "screenAct" ||
+            request.command.argv.at(-1) === shellFixtureArgs.command
+          );
+        },
+        screen: {
+          async act(_scope, _app, received) {
+            expect(received).toEqual(actions);
+            return { completed: received.length, observation };
+          },
+          observe: vi.fn(),
+          close: vi.fn(),
+        },
+      });
+      desktop.close();
+      await vi.waitFor(async () =>
+        expect((await gateway.connected(userId))?.deviceId).toBe(legacy.deviceId),
+      );
+      expect(await gateway.desktopGrantRevision(userId, legacy.deviceId, legacyKind)).toBeNull();
+      const sendLegacy = async () => {
+        const { id: botId } = await createBot();
+        const { runId } = await rpc<{ runId: string }>("threads/send", {
+          botId,
+          text: legacyPrompt,
+        });
+        return { botId, runId };
+      };
+
+      // Previous Workers read these exact public kinds without a grant-revision predicate.
+      const pairedSince = await gateway.pairedSince(userId);
+      expect(pairedSince).toBeInstanceOf(Date);
+      const standingScope = {
+        spaceId: sharedEffect.spaceId,
+        status: { in: ["approved", "executing", "completed", "uncertain"] },
+        createdAt: { gte: pairedSince! },
+        run: { userId },
+      };
+      const previousWorkerHasApproval = () =>
+        runAsSystem("read the previous Worker's standing computer approval", async () => {
+          if (action === "shell") {
+            return Boolean(
+              await handles.prisma.externalEffect.findFirst({
+                where: { ...standingScope, kind: "user_computer_shell" },
+                select: { id: true },
+              }),
+            );
+          }
+          const screen = await handles.prisma.externalEffect.findMany({
+            where: {
+              ...standingScope,
+              kind: { in: ["user_computer_act", "user_computer_observe"] },
+            },
+            select: { id: true, request: true },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: 200,
+          });
+          return screen.some(({ request }) => (request as { app: string }).app === "Notes");
+        });
+      expect(await previousWorkerHasApproval()).toBe(false);
+      // A completed enrolled operation in this same Space does not approve the legacy computer.
+      const firstLegacy = await sendLegacy();
+      const pending = await vi.waitFor(
+        async () => {
+          const msg = await card(firstLegacy.runId);
+          expect(msg?.blocks).toMatchObject([
+            {
+              kind: "ask",
+              actions: [{ id: "allow", label: "Allow in this space" }, { id: "deny" }],
+            },
+          ]);
+          return msg!;
+        },
+        { timeout: 20_000 },
+      );
+      expect(frames).toEqual([]);
+      expect(await effect(firstLegacy.runId, legacyKind)).toMatchObject({
+        status: "intended",
+        desktopActionGrantRevision: null,
+        desktopObserveGrantRevision: null,
+        deviceInvocation: null,
+      });
+      await rpc("threads/answer", { ...firstLegacy, messageId: pending.id, answer: "allow" });
+      const completed = (id: string) =>
+        vi.waitFor(
+          async () =>
+            expect(await effect(id, legacyKind)).toMatchObject({
+              status: "completed",
+              result: expectedResult,
+              deviceInvocation: null,
+            }),
+          { timeout: 20_000 },
+        );
+      await completed(firstLegacy.runId);
+      expect(await previousWorkerHasApproval()).toBe(true);
+      expect(frames.filter((method) => method === legacyMethod)).toHaveLength(1);
+      // The legacy card's own space approval remains reusable by another chat.
+      const nextLegacy = await sendLegacy();
+      await completed(nextLegacy.runId);
+      expect(await card(nextLegacy.runId)).toBeNull();
+      expect(frames.filter((method) => method === legacyMethod)).toHaveLength(2);
     },
     60_000,
   );

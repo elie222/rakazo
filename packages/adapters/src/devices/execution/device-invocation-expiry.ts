@@ -76,7 +76,7 @@ export async function expireDeviceInvocation(
              device_invocation_matches(i, e) AS "desktopRequestMatches"
       FROM device_invocations i
       JOIN external_effects e ON e.id = i."effectId" AND e."runId" = i."runId"
-        AND e."spaceId" = i."spaceId" AND e.kind = i.action
+        AND e."spaceId" = i."spaceId" AND e.kind = desktop_invocation_effect_kind(i.action)
       JOIN runs r ON r.id = e."runId" AND r."userId" = i."userId" AND r."spaceId" = i."spaceId"
       WHERE i.id = ${invocationId} AND i."spaceId" = ${tenant.spaceId} AND i."userId" = ${tenant.userId}
         AND e.status IN ('executing','uncertain') AND i.phase IN ('queued','claimed')
@@ -100,13 +100,9 @@ export async function expireDeviceInvocation(
       `;
       if (clock!.beforeDeadline) {
         const jobName =
-          row.action === USER_COMPUTER_OBSERVE_TOOL
-            ? "device.invocation-expire.v2"
-            : row.action === USER_COMPUTER_SHELL_TOOL
-              ? "device.invocation-expire.v4"
-              : row.hasDesktopDigest
-                ? "device.invocation-expire.v3"
-                : "device.invocation-expire";
+          row.action === USER_COMPUTER_OBSERVE_TOOL || row.hasDesktopDigest
+            ? "device.invocation-expire.v5"
+            : "device.invocation-expire";
         await deps.jobs.enqueueIn(
           tx,
           deviceInvocationExpiryJob(invocationId, row.deadline, jobName),

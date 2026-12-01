@@ -2626,7 +2626,10 @@ describe("answerRunInput approvals", () => {
     expect(tx.externalEffect.update).not.toHaveBeenCalled();
   });
 
-  it("approves consequential actions without overwriting the task prompt", async () => {
+  it.each([
+    ["connector_write", "connector_write"],
+    ["desktop.observe.v1", "user_computer_observe"],
+  ])("audits %s by its public tool name and keeps the task prompt", async (kind, tool) => {
     const fanout = new TestFanout();
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
@@ -2657,9 +2660,7 @@ describe("answerRunInput approvals", () => {
       },
       task: { update: vi.fn(), updateMany: vi.fn() },
       externalEffect: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ id: "effect-1", kind: "connector_write", status: "intended" }),
+        findFirst: vi.fn().mockResolvedValue({ id: "effect-1", kind, status: "intended" }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
@@ -2699,7 +2700,7 @@ describe("answerRunInput approvals", () => {
         spaceId: "workspace-1",
         metadata: {
           decision: "allow",
-          effectKind: "connector_write",
+          effectKind: tool,
           effectId: "effect-1",
           runId: "run-1",
         },

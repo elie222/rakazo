@@ -17,6 +17,22 @@ export const DESKTOP_ACT_DELIVERY_PATH = `${USER_DEVICE_PATH}/self/invocations/s
 export const DESKTOP_SHELL_GRANT_PATH = `${USER_DEVICE_PATH}/self/grants/shell`;
 export const DESKTOP_SHELL_DELIVERY_PATH = `${USER_DEVICE_PATH}/self/invocations/shell`;
 
+// Scoped effects must stay distinct from the space-wide approval history read by older workers.
+const desktopEffectKinds = new Map([
+  ["user_computer_observe", "desktop.observe.v1"],
+  ["user_computer_act", "desktop.act.v1"],
+  ["user_computer_shell", "desktop.shell.v1"],
+]);
+const desktopToolNames = new Map(Array.from(desktopEffectKinds, ([tool, kind]) => [kind, tool]));
+
+export function desktopInvocationEffectKind(toolName: string): string {
+  return desktopEffectKinds.get(toolName) ?? toolName;
+}
+
+export function desktopInvocationToolName(kind: string): string {
+  return desktopToolNames.get(kind) ?? kind;
+}
+
 export const desktopActionPaths = {
   execute: { grant: DESKTOP_SHELL_GRANT_PATH, delivery: DESKTOP_SHELL_DELIVERY_PATH },
   screenObserve: { grant: DESKTOP_OBSERVE_GRANT_PATH, delivery: DESKTOP_OBSERVE_DELIVERY_PATH },

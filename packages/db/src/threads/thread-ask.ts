@@ -13,6 +13,7 @@ import {
   MessageBlock as MessageBlockSchema,
   normalizeOneTimeCode,
 } from "@rakazo/contracts";
+import { desktopInvocationToolName } from "@rakazo/contracts/user-devices";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -338,7 +339,7 @@ async function commitAnswerRunInput(
   if (approvalAsk) {
     if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
     if (!pendingAsk.actions?.some((action) => action.id === approvalAnswer)) return null;
-    approvalEffect = await tx.externalEffect.findFirst({
+    const storedEffect = await tx.externalEffect.findFirst({
       where: {
         id: pendingAsk.approvalEffectId,
         spaceId: input.spaceId,
@@ -346,7 +347,8 @@ async function commitAnswerRunInput(
         status: "intended",
       },
     });
-    if (!approvalEffect) return null;
+    if (!storedEffect) return null;
+    approvalEffect = { ...storedEffect, kind: desktopInvocationToolName(storedEffect.kind) };
     if (approvalEffect.desktopActionGrantRevision && input.answer !== "deny") {
       if (
         input.answer !== "allow" ||

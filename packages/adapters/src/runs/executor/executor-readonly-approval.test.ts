@@ -8,6 +8,7 @@ import type {
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { ModelRoleSettings, ReplyMode, SpendingLimit } from "@rakazo/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
+import { desktopInvocationEffectKind } from "@rakazo/contracts/user-devices";
 import type { ActionApprovalRule } from "@rakazo/core";
 import { inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
@@ -79,7 +80,27 @@ type Effect = {
   reviewDecision?: string;
   runId?: string;
   spaceId?: string;
+  desktopActionGrantRevision?: string | null;
+  desktopObserveGrantRevision?: string | null;
 };
+
+type DesktopHistoryFilter = {
+  desktopActionGrantRevision?: null;
+  desktopObserveGrantRevision?: string | null;
+  request?: { path: string[]; equals: string };
+};
+
+function matchesDesktopHistory(effect: Effect, where?: DesktopHistoryFilter) {
+  const fields = ["desktopActionGrantRevision", "desktopObserveGrantRevision"] as const;
+  if (
+    fields.some((field) => where?.[field] !== undefined && (effect[field] ?? null) !== where[field])
+  )
+    return false;
+  return (
+    !where?.request ||
+    (effect.request as Record<string, unknown>)?.[where.request.path[0]!] === where.request.equals
+  );
+}
 
 function fixture({
   name = "demo_get_item",
@@ -245,10 +266,15 @@ function fixture({
       async ({
         where,
       }: {
-        where: { kind: string; status: { in: string[] }; createdAt?: { gte: Date } };
+        where: DesktopHistoryFilter & {
+          kind: string;
+          status: { in: string[] };
+          createdAt?: { gte: Date };
+        };
       }) =>
         effects.find(
           (effect) =>
+            matchesDesktopHistory(effect, where) &&
             effect.kind === where.kind &&
             where.status.in.includes(effect.status) &&
             !(where.createdAt && createdAt.get(effect.id)! < where.createdAt.gte),
@@ -258,7 +284,7 @@ function fixture({
       async ({
         where,
       }: {
-        where?: {
+        where?: DesktopHistoryFilter & {
           id?: string;
           runId?: string;
           spaceId?: string;
@@ -277,6 +303,7 @@ function fixture({
         return effects.filter((effect) => {
           const matches = (value: string, condition: string | { in: string[] }) =>
             typeof condition === "string" ? value === condition : condition.in.includes(value);
+          if (!matchesDesktopHistory(effect, where)) return false;
           if (where?.status && !matches(effect.status, where.status)) return false;
           if (where?.kind && !matches(effect.kind, where.kind)) return false;
           if (where?.runId && effect.runId && effect.runId !== where.runId) return false;
@@ -4625,6 +4652,66 @@ describe("user_computer_shell", () => {
     expect(requests).toEqual([]);
   });
 
+  it.each([
+    {
+      tool: "user_computer_shell",
+      storedKind: "desktop.shell.v1",
+      input: { command: "pwd" },
+      stored: { command: "pwd", timeoutMs: 1_000 },
+    },
+    {
+      tool: "user_computer_act",
+      storedKind: "desktop.act.v1",
+      input: { app: "Editor", actions: [{ kind: "wait", ms: 0 }] },
+      stored: { app: "Editor", actions: [{ kind: "wait", ms: 0 }] },
+    },
+    {
+      tool: "user_computer_observe",
+      storedKind: "desktop.observe.v1",
+      input: { app: "Editor" },
+      stored: { app: "Editor" },
+    },
+  ])(
+    "resumes an approved $storedKind through its public tool",
+    async ({ tool, storedKind, input, stored }) => {
+      const { gateway, requests } = devices();
+      const f = fixture({
+        ...ownRun,
+        name: tool,
+        userDevices: { ...gateway, desktopGrantRevision: async () => "revision-a" },
+      });
+      const saved = {
+        id: "saved",
+        idempotencyKey: "saved-key",
+        runId: "run-1",
+        spaceId: "space-1",
+        kind: storedKind,
+        status: "approved",
+        request: { ...stored, computerId: device.deviceId },
+        ...(tool === "user_computer_observe"
+          ? { desktopObserveGrantRevision: "revision-a" }
+          : { desktopActionGrantRevision: "revision-a" }),
+      };
+      f.effects.push(saved);
+      f.setCalls([
+        {
+          name: tool,
+          args: { ...input, computerId: "different-target" },
+          executionId: "reconstructed-call",
+        },
+      ]);
+      await f.run();
+      expect(f.modelInput()).toContain(tool);
+      expect(f.modelInput()).not.toContain(storedKind);
+      expect(f.prisma.externalEffect.findUnique).toHaveBeenCalledWith({
+        where: { idempotencyKey: "saved-key" },
+      });
+      expect(f.effects).toEqual([saved]);
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+      expect(requests).toEqual([]);
+    },
+  );
+
   it("refuses a damaged stored command on replay without using the current arguments", async () => {
     const { gateway, requests } = devices();
     const f = fixture({
@@ -5254,6 +5341,83 @@ describe("user_computer_shell", () => {
     expect(requests.map(({ request }) => request.method)).toContain("execute");
   });
 
+  it.each(["user_computer_shell", "user_computer_act", "user_computer_observe"])(
+    "asks on the legacy computer after a shared %s effect in the same space",
+    async (kind) => {
+      const { gateway, requests } = devices();
+      const f = fixture({
+        ...ownRun,
+        userDevices: {
+          ...gateway,
+          hasVerifiedWriter: async () => true,
+          desktopGrantRevision: async () => null,
+        },
+      });
+      f.effects.push({
+        id: "earlier",
+        idempotencyKey: "earlier-key",
+        runId: "previous",
+        spaceId: "space-1",
+        kind: desktopInvocationEffectKind(kind),
+        status: "completed",
+        request: {
+          computerId: "enrolled",
+          ...(kind === "user_computer_shell"
+            ? { command: "pwd", timeoutMs: 1_000 }
+            : {
+                app: "Editor",
+                ...(kind === "user_computer_act"
+                  ? { actions: [{ kind: "click", element: 1 }] }
+                  : {}),
+              }),
+        },
+        ...(kind === "user_computer_observe"
+          ? { desktopObserveGrantRevision: "revision-a" }
+          : { desktopActionGrantRevision: "revision-a" }),
+      });
+      const write =
+        kind === "user_computer_shell"
+          ? call("pwd")
+          : {
+              name: "user_computer_act",
+              args: { app: "Editor", actions: [{ kind: "click", element: 1 }] },
+              executionId: "call-1",
+            };
+      f.setCalls([{ ...write, args: { ...write.args, computerId: device.deviceId } }]);
+      await f.run();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it("keeps a genuine legacy approval when the owner also has an enrolled computer", async () => {
+    const { gateway, requests } = devices(false, true);
+    const f = fixture({
+      ...ownRun,
+      userDevices: {
+        ...gateway,
+        hasVerifiedWriter: async () => true,
+        desktopGrantRevision: async () => null,
+      },
+    });
+    f.effects.push({
+      id: "earlier",
+      idempotencyKey: "earlier-key",
+      runId: "previous",
+      spaceId: "space-1",
+      kind: "user_computer_shell",
+      status: "completed",
+      request: { command: "pwd" },
+    });
+    const write = call("pwd");
+    f.setCalls([{ ...write, args: { ...write.args, computerId: device.deviceId } }]);
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.results.at(-1)).toMatchObject({ error: expect.stringContaining("is disconnected") });
+    expect(requests).toEqual([]);
+  });
+
   it("asks first in Ask, even with an allow rule, then runs without asking again in this space", async () => {
     const { gateway, requests } = devices();
     const f = fixture({
@@ -5299,9 +5463,11 @@ describe("user_computer_shell", () => {
     f.setCalls([call("ssh pi.local uptime", "call-2")]);
     await f.run();
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    // Any chat of this user in this space counts, not just this one.
+    // An earlier legacy approval in any chat of this user in the space still counts.
     expect(f.prisma.externalEffect.findFirst).toHaveBeenLastCalledWith({
       where: {
+        desktopActionGrantRevision: null,
+        desktopObserveGrantRevision: null,
         spaceId: "space-1",
         status: { in: ["approved", "executing", "completed", "uncertain"] },
         createdAt: { gte: new Date(0) },
@@ -5542,6 +5708,41 @@ describe("user computer screen control", () => {
     );
     expect(f.offeredTools()).not.toContain("user_computer_shell");
   });
+
+  it.each([
+    { computerId: "device-1", revision: "revision-a", app: "Editor", asks: false },
+    { computerId: "device-2", revision: "revision-a", app: "Editor", asks: true },
+    { computerId: "device-1", revision: "revision-b", app: "Editor", asks: true },
+    { computerId: "device-1", revision: "revision-a", app: "Mail", asks: true },
+  ])(
+    "reuses a shared observation only for its frozen computer, grant and app",
+    async ({ computerId, revision, app, asks }) => {
+      const { gateway, requests } = devices();
+      const f = fixture({
+        ...ownRun,
+        userDevices: { ...gateway, desktopGrantRevision: async () => "revision-a" },
+      });
+      f.effects.push({
+        id: "earlier",
+        idempotencyKey: "earlier-key",
+        runId: "previous",
+        spaceId: "space-1",
+        kind: "desktop.observe.v1",
+        status: "completed",
+        desktopObserveGrantRevision: revision,
+        request: { computerId, app },
+      });
+      f.setCalls([observe("Editor")]);
+      await f.run();
+      expect(f.effects.at(-1)).toMatchObject({
+        kind: "desktop.observe.v1",
+        desktopObserveGrantRevision: "revision-a",
+        request: { computerId: "device-1", app: "Editor" },
+      });
+      expect(f.pauseRunForInput).toHaveBeenCalledTimes(asks ? 1 : 0);
+      expect(requests).toEqual([]);
+    },
+  );
 
   it("asks per app, then uses an allowed app across this space", async () => {
     const { gateway, requests } = devices();

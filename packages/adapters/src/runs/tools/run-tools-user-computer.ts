@@ -1,4 +1,5 @@
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
+import { desktopInvocationEffectKind } from "@rakazo/contracts/user-devices";
 import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
@@ -97,9 +98,9 @@ export function userComputerOwner(input: {
 /**
  * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
  * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses it. These tools run
- * only in the user's own runs (see userComputerOwner), so any effect of them past "intended" in
- * this space traces back to that approval. Removing every paired computer ends it, so pairing again
- * asks again. Screen control is approved per app. A routine runs unattended, so once it has read
+ * only in the user's own runs (see userComputerOwner). Only legacy effects carry this approval
+ * across devices. A shared observation stays with its device and grant. Removing all paired computers
+ * ends legacy approval. Screen control is approved per app. A routine runs unattended, so once it has read
  * outside content, such as a fetched page, every call asks again whatever the mode or earlier
  * approvals. The owner's own computer output does not count, so a routine can take several steps.
  */
@@ -109,6 +110,7 @@ export async function userComputerGate(
   name: string,
   args: Record<string, unknown>,
   mode: ApprovalMode,
+  observeRevision?: string,
 ): Promise<"deny" | "allow" | "ask"> {
   if (blocked) return "deny";
   if (ctx.run.trigger === "routine" && (await isRunTaintedBeyondOwnComputer(ctx))) return "ask";
@@ -117,7 +119,15 @@ export async function userComputerGate(
   const { deps, run } = ctx;
   const pairedSince = await deps.userDevices?.pairedSince(run.userId);
   if (!pairedSince) return "ask";
+  const computerId = args.computerId;
+  if (observeRevision && (name !== USER_COMPUTER_OBSERVE_TOOL || typeof computerId !== "string"))
+    return "ask";
   const where = {
+    desktopActionGrantRevision: null,
+    desktopObserveGrantRevision: observeRevision ?? null,
+    ...(observeRevision && typeof computerId === "string"
+      ? { request: { path: ["computerId"], equals: computerId } }
+      : {}),
     spaceId: run.spaceId,
     status: { in: ["approved", "executing", "completed", "uncertain"] },
     createdAt: { gte: pairedSince },
@@ -136,7 +146,12 @@ export async function userComputerGate(
   let cursor: string | undefined;
   for (;;) {
     const page = await deps.prisma.externalEffect.findMany({
-      where: { ...where, kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] } },
+      where: {
+        ...where,
+        kind: observeRevision
+          ? desktopInvocationEffectKind(USER_COMPUTER_OBSERVE_TOOL)
+          : { in: [...USER_COMPUTER_SCREEN_TOOLS] },
+      },
       select: { id: true, request: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: SCREEN_APPROVAL_PAGE,
@@ -410,7 +425,22 @@ function observationInput(args: Record<string, unknown>) {
   };
 }
 
-export class DesktopActionRefusal extends Error {}
+const DESKTOP_DIRECT_CHAT_REQUIRED =
+  "This computer only accepts actions approved in a direct chat.";
+
+export class DesktopActionRefusal extends Error {
+  static fromRecording(error: unknown, action: DesktopAction | undefined) {
+    if (error instanceof DesktopActionRefusal) return error;
+    // Enrollment can win the route lock after the gateway selects a legacy device.
+    if (
+      (action === USER_COMPUTER_ACT_TOOL || action === USER_COMPUTER_SHELL_TOOL) &&
+      error instanceof Error &&
+      error.message.includes("Enrolled desktop action requires an explicitly bound invocation")
+    )
+      return new DesktopActionRefusal(DESKTOP_DIRECT_CHAT_REQUIRED);
+    throw error;
+  }
+}
 
 function directDesktopChat(ctx: RunContext) {
   return (
@@ -488,7 +518,7 @@ export async function enrolledDesktopAction(
     return;
   }
   if (action !== USER_COMPUTER_OBSERVE_TOOL && !directDesktopChat(ctx))
-    throw new DesktopActionRefusal("This computer only accepts actions approved in a direct chat.");
+    throw new DesktopActionRefusal(DESKTOP_DIRECT_CHAT_REQUIRED);
   if (revision === DESKTOP_WRITE_UNGRANTED_REVISION)
     throw new DesktopActionRefusal("This computer has not granted access for this action.");
   const app = userComputerAppName(args.app);
@@ -580,7 +610,7 @@ async function desktopDelivery(ctx: RunContext, call: ToolCall) {
           error:
             action === USER_COMPUTER_OBSERVE_TOOL
               ? "The selected computer changed. Request a new observation."
-              : "This computer only accepts actions approved in a direct chat.",
+              : DESKTOP_DIRECT_CHAT_REQUIRED,
         }),
       };
     return { connected, signal };

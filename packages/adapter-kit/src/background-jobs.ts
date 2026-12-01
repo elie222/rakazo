@@ -38,6 +38,7 @@ const payloadSchemas = {
   "device.invocation-expire.v2": z.strictObject({ invocationId: z.string().min(1) }),
   "device.invocation-expire.v3": z.strictObject({ invocationId: z.string().min(1) }),
   "device.invocation-expire.v4": z.strictObject({ invocationId: z.string().min(1) }),
+  "device.invocation-expire.v5": z.strictObject({ invocationId: z.string().min(1) }),
   "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
   "call.expire": z.object({ threadId: z.string().min(1), callId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
@@ -359,13 +360,18 @@ export function deviceInvocationExpiryJob(
     | "device.invocation-expire"
     | "device.invocation-expire.v2"
     | "device.invocation-expire.v3"
-    | "device.invocation-expire.v4" = "device.invocation-expire",
+    | "device.invocation-expire.v4"
+    | "device.invocation-expire.v5" = "device.invocation-expire",
 ): BackgroundJob {
   return {
     name,
     payload: { invocationId },
     availableAt,
-    replaceKey: `device.invocation-expire:${invocationId}`,
+    // A worker from a previous release may still hold the original expiry job.
+    replaceKey:
+      name === "device.invocation-expire.v5"
+        ? `desktop.invocation-expire.v5:${invocationId}`
+        : `device.invocation-expire:${invocationId}`,
   };
 }
 

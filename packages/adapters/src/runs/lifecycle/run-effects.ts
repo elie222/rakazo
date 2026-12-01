@@ -1,5 +1,9 @@
 import { CATALOG_APPROVAL_TOOL } from "@rakazo/contracts";
 import {
+  desktopInvocationEffectKind,
+  desktopInvocationToolName,
+} from "@rakazo/contracts/user-devices";
+import {
   isToolEffectIdempotencyKey,
   legacyScopedToolEffectIdempotencyKey,
   stableJsonValue,
@@ -159,7 +163,8 @@ export async function recordEffect(
     { request: Record<string, unknown>; revision?: string } | undefined
   >,
 ) {
-  if (kind === RUN_TURN_CHECKPOINT_KIND) throw new Error("Unsupported tool effect kind");
+  if (kind === RUN_TURN_CHECKPOINT_KIND || desktopInvocationToolName(kind) !== kind)
+    throw new Error("Unsupported tool effect kind");
   const existing = await deps.prisma.externalEffect.findUnique({
     where: { idempotencyKey },
   });
@@ -169,6 +174,9 @@ export async function recordEffect(
     throw new Error("Stored tool execution does not belong to this run.");
   }
   if (existing) {
+    const toolName = desktopInvocationToolName(existing.kind);
+    if (toolName !== existing.kind && toolName !== kind)
+      throw new Error("Stored desktop execution does not belong to this tool.");
     consumedIds?.add(existing.id);
     await deps.events.append({
       spaceId: run.spaceId,
@@ -284,7 +292,7 @@ export async function recordEffect(
       data: {
         spaceId: run.spaceId,
         runId: run.id,
-        kind,
+        kind: desktop?.revision ? desktopInvocationEffectKind(kind) : kind,
         idempotencyKey,
         status: "intended",
         request: (desktop?.request ?? request) as never,

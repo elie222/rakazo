@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { desktopInvocationToolName } from "@rakazo/contracts/user-devices";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   BACKGROUND_HELPER_TRIGGER,
@@ -284,7 +285,7 @@ export function createRunTrustLoaders(
         (rows) =>
           new Set(
             rows
-              .filter((row) => !BUILTIN_AGENT_TOOL_NAMES.has(row.kind))
+              .filter((row) => !BUILTIN_AGENT_TOOL_NAMES.has(desktopInvocationToolName(row.kind)))
               .flatMap((row) =>
                 connectorTrustKeys(
                   storedBatchActions(row.batchActions),

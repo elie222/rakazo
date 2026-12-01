@@ -321,6 +321,7 @@ export function createBackgroundJobHandlers(deps: {
     "device.invocation-expire.v2": expireInvocation,
     "device.invocation-expire.v3": expireInvocation,
     "device.invocation-expire.v4": expireInvocation,
+    "device.invocation-expire.v5": expireInvocation,
     "approval.expire": asOwner(run, async (payload) => {
       await expireApprovalCard(deps, payload);
     }),

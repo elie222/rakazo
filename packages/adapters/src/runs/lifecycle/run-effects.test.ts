@@ -95,6 +95,60 @@ describe("executor tool effect ownership", () => {
     expect(f.create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["user_computer_observe", "desktop.observe.v1"],
+    ["user_computer_act", "desktop.act.v1"],
+    ["user_computer_shell", "desktop.shell.v1"],
+  ])(
+    "keeps the public %s key while isolating the shared effect from legacy readers",
+    async (tool, storedKind) => {
+      const f = fixture();
+      const request = { computerId: "selected" };
+      const bind = vi.fn(async () => ({ request, revision: "revision-a" }));
+      const shared = await recordEffect(
+        f.deps,
+        run("one"),
+        tool,
+        "shared-key",
+        {},
+        undefined,
+        undefined,
+        undefined,
+        bind,
+      );
+      expect(shared.effect).toMatchObject({
+        kind: storedKind,
+        idempotencyKey: "shared-key",
+        request,
+      });
+      expect(
+        (
+          await recordEffect(
+            f.deps,
+            run("one"),
+            tool,
+            "shared-key",
+            {},
+            undefined,
+            undefined,
+            undefined,
+            bind,
+          )
+        ).effect,
+      ).toEqual(shared.effect);
+      expect(bind).toHaveBeenCalledOnce();
+      expect((await recordEffect(f.deps, run("one"), tool, "legacy-key", {})).effect.kind).toBe(
+        tool,
+      );
+      await expect(
+        recordEffect(f.deps, run("one"), storedKind, "reserved-key", {}),
+      ).rejects.toThrow("Unsupported tool effect kind");
+      await expect(
+        recordEffect(f.deps, run("one"), "another_tool", "shared-key", {}),
+      ).rejects.toThrow("does not belong to this tool");
+    },
+  );
+
   it("rejects the reserved checkpoint kind before reading or recording effects", async () => {
     const f = fixture();
     await expect(

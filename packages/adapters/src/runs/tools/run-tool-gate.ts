@@ -1,4 +1,5 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
+import { desktopInvocationEffectKind } from "@rakazo/contracts/user-devices";
 import {
   approvalModeFromPreference,
   approvalRuleLabel,
@@ -541,22 +542,7 @@ export async function gateToolCall(
           desktopAction
             ? () => enrolledDesktopAction(ctx, desktopAction, args, plan === "ask")
             : undefined,
-        ).catch((error: unknown) => {
-          if (error instanceof DesktopActionRefusal) return error;
-          // Enrollment can win the database route lock after the gateway selected a legacy target.
-          if (
-            (desktopAction === USER_COMPUTER_ACT_TOOL ||
-              desktopAction === USER_COMPUTER_SHELL_TOOL) &&
-            error instanceof Error &&
-            error.message.includes(
-              "Enrolled desktop action requires an explicitly bound invocation",
-            )
-          )
-            return new DesktopActionRefusal(
-              "This computer only accepts actions approved in a direct chat.",
-            );
-          throw error;
-        });
+        ).catch((error: unknown) => DesktopActionRefusal.fromRecording(error, desktopAction));
   if (applied instanceof DesktopActionRefusal) {
     await auditToolCall(ctx, name, "denied", { reason: "user_computer_unsupported" });
     return { result: refusal("user_computer_unsupported", applied.message) };
@@ -610,10 +596,18 @@ export async function gateToolCall(
     applied &&
     (!applied.duplicate || applied.effect.status === "intended") &&
     !["web_fetch", "secret_request", "request_secret", "connect_app"].includes(name);
+  const storedDesktopKind = desktopInvocationEffectKind(replayEffectToolName);
   const deniedEarlier = repeatChecked
     ? (
         await deps.prisma.externalEffect.findMany({
-          where: { runId, status: "denied", kind: replayEffectToolName },
+          where: {
+            runId,
+            status: "denied",
+            kind:
+              storedDesktopKind === replayEffectToolName
+                ? replayEffectToolName
+                : { in: [replayEffectToolName, storedDesktopKind] },
+          },
           select: { request: true, result: true },
         })
       ).flatMap((effect) =>
@@ -689,6 +683,14 @@ export async function gateToolCall(
 
   // A device grant permits this protocol. Only the owner's answer on this write's card authorizes execution.
   const requiresDesktopAnswer = Boolean(applied?.effect.desktopActionGrantRevision);
+  // Resolve standing observation consent only after the effect has frozen its device and grant.
+  const observeRevision = applied?.effect.desktopObserveGrantRevision;
+  if (
+    gateDecision === "ask" &&
+    observeRevision &&
+    (await userComputerGate(ctx, false, name, args, mode, observeRevision)) === "allow"
+  )
+    gateDecision = "allow";
   const needsApproval = requiresDesktopAnswer || gateDecision === "ask";
   const call = createToolCall(
     ctx,
@@ -945,10 +947,8 @@ async function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCa
 async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
   const { deps, run, runId, bot, thread } = ctx;
   const { name, args, executionId, applied } = call;
-  if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) {
-    // Another worker owns the run now; exit without leaving a local pause card.
-    return pauseForApproval(ctx);
-  }
+  // A superseded worker cannot post the card.
+  if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return pauseForApproval(ctx);
   if (ctx.replyMode === "chat") {
     // Keep narration above the card so it reads as context for the approval.
     await publishNarrationBeforeAsk(ctx);
