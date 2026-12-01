@@ -363,7 +363,7 @@ export function effectiveComputerSize(stored: string, allowed: readonly Computer
  * The size a computer is set to, before plan limits: a size chosen for it alone before sizes
  * were set per account (anything but Standard), else its Space's, else its owner's.
  */
-function chosenComputerSize(computer: {
+export function chosenComputerSize(computer: {
   size: string;
   spaceSize: string | null | undefined;
   ownerSize: string | null | undefined;

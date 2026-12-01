@@ -442,6 +442,7 @@ export function SettingsOverlay({
                       onLeft={(activeSpaceId) => onLeftSpace?.(space.id, activeSpaceId)}
                       onClose={requestClose}
                       onBusyChange={setVoiceBusy}
+                      onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
                     />
                   ) : null}
                   {section === "organization" ? (

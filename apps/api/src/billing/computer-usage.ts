@@ -17,6 +17,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   allowedComputerSizes,
   COMPUTER_SIZE_PLAN_SELECT,
+  chosenComputerSize,
   effectiveComputerSize,
   publishOrganizationChange,
   runAsSystem,
@@ -34,6 +35,8 @@ async function planSizes(prisma: PrismaClient, organizationId: string) {
   return allowedComputerSizes(organization);
 }
 
+const savedSizeOf = (stored: string) => ComputerSizeSchema.catch("standard").parse(stored);
+
 /** The Space's sized computers; a private one shows only while its bot does. */
 async function readCloudComputers(
   prisma: PrismaClient,
@@ -50,6 +53,8 @@ async function readCloudComputers(
         id: true,
         scope: true,
         size: true,
+        userId: true,
+        space: { select: { computerSize: true } },
         bots: {
           where: { archivedAt: null },
           orderBy: { createdAt: "asc" },
@@ -59,17 +64,30 @@ async function readCloudComputers(
       },
     }),
   ]);
+  const owners = await prisma.user.findMany({
+    where: { id: { in: [...new Set(computers.map(({ userId }) => userId))] } },
+    select: { id: true, computerSize: true },
+  });
+  const ownerSizes = new Map(owners.map(({ id, computerSize }) => [id, computerSize]));
   return {
-    computers: computers.flatMap(({ id, scope, size, bots }): CloudComputers["computers"] => {
-      const shown = {
-        id,
-        size: effectiveComputerSize(size, available),
-        savedSize: ComputerSizeSchema.catch("standard").parse(size),
-      };
-      if (scope !== "dedicated") return [{ ...shown, scope: "team" as const, botName: null }];
-      const botName = bots[0]?.name;
-      return botName ? [{ ...shown, scope: "dedicated" as const, botName }] : [];
-    }),
+    computers: computers.flatMap(
+      ({ id, scope, bots, ...computer }): CloudComputers["computers"] => {
+        // What the computer starts at, whether its own size, its Space's or its owner's sets it.
+        const size = chosenComputerSize({
+          size: computer.size,
+          spaceSize: computer.space.computerSize,
+          ownerSize: ownerSizes.get(computer.userId),
+        });
+        const shown = {
+          id,
+          size: effectiveComputerSize(size, available),
+          savedSize: savedSizeOf(size),
+        };
+        if (scope !== "dedicated") return [{ ...shown, scope: "team" as const, botName: null }];
+        const botName = bots[0]?.name;
+        return botName ? [{ ...shown, scope: "dedicated" as const, botName }] : [];
+      },
+    ),
     available,
     canManage,
   };
@@ -90,8 +108,6 @@ async function saveCloudComputerSize(
   });
   if (count === 0) throw new ClientError("NOT_FOUND", "Computer not found");
 }
-
-const savedSizeOf = (stored: string) => ComputerSizeSchema.catch("standard").parse(stored);
 
 /** The sized computers kept for the user in Spaces they still belong to, across all of them. */
 const accountComputers = (userId: string, space: { computerSize?: null } = {}) => ({
