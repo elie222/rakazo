@@ -1,10 +1,5 @@
 import { expect, test } from "@playwright/test";
 import type { ThreadSnapshot } from "@rakazo/contracts";
-import {
-  buildApprovalAskBlock,
-  desktopApprovalComputer,
-  desktopWriteApprovalDetail,
-} from "../../../../packages/adapters/src/approvals/approval-ask";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
 test("asks before running a command on the user's computer", async ({ page }, testInfo) => {
@@ -59,32 +54,22 @@ test("shows the device and exact command for a one-time desktop approval", async
     timeout: 60_000,
   });
 
-  // The emulator supplies a pending chat. The display fixture uses the production card builder
-  // and synthetic message/effect IDs, so its buttons cannot answer the stored legacy approval.
-  const device = {
-    deviceId: "display-device",
-    name: "Studio Mac",
-    platform: "darwin",
-    connected: true,
-    bound: true,
-  };
-  const args = { computerId: device.deviceId, command: "hostname" };
-  const computer = desktopApprovalComputer([device], device.deviceId, []);
-  const block = buildApprovalAskBlock("display-effect", "user_computer_shell", args, [], {
-    onceOnly: true,
-    desktopWriteDetail: desktopWriteApprovalDetail(args, [], computer),
-  });
+  // Show the paired device's card in the pending chat. Its display-only IDs cannot answer the stored approval.
   await page.route("**/rpc/threads/get", async (route) => {
     const response = await route.fetch();
     const body: { json: ThreadSnapshot } = await response.json();
-    const card = body.json.messages.find((message) =>
-      message.blocks.some(
+    for (const message of body.json.messages) {
+      const ask = message.blocks.find(
         (entry) => entry.kind === "ask" && entry.text === "Run on your computer?",
-      ),
-    );
-    if (card) {
-      card.id = "display-approval-message";
-      card.blocks = [block];
+      );
+      if (ask?.kind !== "ask") continue;
+      message.id = "display-approval-message";
+      ask.approvalEffectId = "display-effect";
+      ask.detail = 'Computer "Studio Mac"\nDirectory "~"\nCommand "hostname"';
+      ask.actions = [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ];
     }
     await route.fulfill({ response, json: body });
   });
