@@ -79,6 +79,33 @@ export function groupVisibleWhere(userId: string): Prisma.ChatGroupWhereInput {
   return { members: { every: { bot: botVisibleWhere(userId) } } };
 }
 
+/**
+ * The bot or group a section can be filed under: one the person can see, and not archived.
+ * Filing follows the same visibility rule as opening the chat or the bot itself.
+ */
+export async function visibleSectionTarget(
+  prisma: Pick<PrismaClient, "bot" | "chatGroup">,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  input: { botId?: string; groupId?: string },
+): Promise<{ id: string } | null> {
+  if (input.botId) {
+    return prisma.bot.findFirst({
+      where: { id: input.botId, ...visibleBotsWhere(actor), archivedAt: null },
+      select: { id: true },
+    });
+  }
+  if (!input.groupId) return null;
+  return prisma.chatGroup.findFirst({
+    where: {
+      id: input.groupId,
+      spaceId: actor.spaceId,
+      ...groupVisibleWhere(actor.userId),
+      archivedAt: null,
+    },
+    select: { id: true },
+  });
+}
+
 /** Tickets a person can see: unassigned, or assigned to a bot they can see. */
 export function ticketVisibleWhere(userId: string): Prisma.TicketWhereInput {
   return { OR: [{ assigneeBotId: null }, { assigneeBot: { is: botVisibleWhere(userId) } }] };

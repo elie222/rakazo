@@ -41,7 +41,7 @@ import {
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
-import { botVisibleWhere, groupVisibleWhere, visibleBotsWhere } from "./bot-visibility.js";
+import { botVisibleWhere, visibleBotsWhere, visibleSectionTarget } from "./bot-visibility.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
   if (!isUniqueViolation(error)) return false;
@@ -355,30 +355,7 @@ export function createRepos(
     ) {
       const { name } = input;
       return prisma.$transaction(async (tx) => {
-        let target: { id: string } | null;
-        if (input.botId) {
-          target = await tx.bot.findFirst({
-            where: {
-              id: input.botId,
-              ...visibleBotsWhere(actor),
-              archivedAt: null,
-            },
-            select: { id: true },
-          });
-        } else {
-          // A group target follows the same rule as a bot target: only one this person can see.
-          target = input.groupId
-            ? await tx.chatGroup.findFirst({
-                where: {
-                  id: input.groupId,
-                  spaceId: actor.spaceId,
-                  ...groupVisibleWhere(actor.userId),
-                  archivedAt: null,
-                },
-                select: { id: true },
-              })
-            : null;
-        }
+        const target = await visibleSectionTarget(tx, actor, input);
         if (!target) throw new IsolationError();
 
         // Sections belong to the space: a name another member already used is the same section.
