@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import type { HomeExportOptions } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -221,17 +222,15 @@ describe("exporting several bots", () => {
   });
 
   it("runs one check at a time for a member, and frees it once done", async () => {
-    let finish!: () => void;
+    const memory = deferred<{ path: string; content: string }[]>();
     const prisma = botDb();
-    prisma.memoryDocument.findMany.mockImplementationOnce(
-      () => new Promise((resolve) => (finish = () => resolve([]))),
-    );
+    prisma.memoryDocument.findMany.mockImplementationOnce(() => memory.promise);
     const { check } = exportApp(prisma);
 
     const first = check();
     await vi.waitFor(() => expect(prisma.memoryDocument.findMany).toHaveBeenCalled());
     expect((await check()).status).toBe(429);
-    finish();
+    memory.resolve([]);
     expect((await first).status).toBe(200);
     expect((await check()).status).toBe(200);
   });
