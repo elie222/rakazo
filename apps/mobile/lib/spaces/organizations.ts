@@ -84,7 +84,7 @@ export function refreshOrganizationReads(): Promise<void> {
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||
       queryKey.includes("billing/status") ||
-      queryKey.includes("cloudComputers/list") ||
+      queryKey.includes("cloudComputers/size/get") ||
       queryKey.includes("models/organizationConnections/available"),
   });
 }

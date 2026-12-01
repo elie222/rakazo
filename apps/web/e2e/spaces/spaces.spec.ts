@@ -84,7 +84,7 @@ test("a new space starts empty, is renamed in its settings, and is deleted with 
   const memoryRow = settings.getByTestId("space-setting-memory");
   await expect(memoryRow.getByText("Same as your account")).toBeVisible();
   await memoryRow.getByRole("button", { name: "Customize Memory provider" }).click();
-  await expect(memoryRow.getByLabel("Provider")).toBeVisible();
+  await expect(memoryRow.getByLabel("Provider", { exact: true })).toBeVisible();
   await memoryRow.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "space-settings-memory-provider");
   await memoryRow.getByRole("button", { name: "Use account settings for Memory provider" }).click();

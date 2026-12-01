@@ -30,6 +30,7 @@ import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
+import { selectedSpaceId } from "../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
@@ -146,7 +147,7 @@ export function SettingsOverlay({
   const showComputer =
     computerSettingsEnabled ||
     showComputerSetup ||
-    (cloud.data?.computers.length ?? 0) > 0 ||
+    Boolean(cloud.data) ||
     cloud.isError ||
     (devices.data?.length ?? 0) > 0 ||
     devices.isError ||
@@ -442,6 +443,12 @@ export function SettingsOverlay({
                       onLeft={(activeSpaceId) => onLeftSpace?.(space.id, activeSpaceId)}
                       onClose={requestClose}
                       onBusyChange={setVoiceBusy}
+                      // Billing acts on the Space the app shows, so only its plan is offered.
+                      onUpgrade={
+                        billingEnabled && space.id === selectedSpaceId()
+                          ? () => onSectionChange("billing")
+                          : undefined
+                      }
                     />
                   ) : null}
                   {section === "organization" ? (

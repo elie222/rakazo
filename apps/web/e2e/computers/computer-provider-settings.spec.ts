@@ -129,19 +129,12 @@ test("an account signed in to its provider sees it connected and can disconnect"
       },
     }),
   );
-  await page.route("**/rpc/cloudComputers/list", (route) =>
+  await page.route("**/rpc/cloudComputers/size/get", (route) =>
     route.fulfill({
       json: {
         json: {
-          computers: [
-            {
-              id: "computer-team",
-              scope: "team",
-              botName: null,
-              size: "standard",
-              savedSize: "standard",
-            },
-          ],
+          savedSize: "standard",
+          size: "standard",
           available: ["standard", "large"],
           canManage: true,
         },
@@ -153,6 +146,9 @@ test("an account signed in to its provider sees it connected and can disconnect"
   const mine = settings.getByTestId("computer-provider-settings");
   await expect(mine.getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(mine.getByRole("button", { name: /^Sign in/ })).toHaveCount(0);
+  await expect(settings.getByRole("combobox", { name: "Size", exact: true })).toHaveText(
+    "Standard",
+  );
   await captureScreenshot(page, testInfo, "computer-provider-connected");
   await expect(mine.getByText("Runs on your Test sign-in account.")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });

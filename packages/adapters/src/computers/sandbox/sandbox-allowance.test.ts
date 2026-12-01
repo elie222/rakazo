@@ -520,12 +520,16 @@ describe("plan computer size", () => {
     mode: string | null,
     billing: { status: string | null; byokTier: string | null; byokPriceCents?: number } | null,
     computerSize = "standard",
+    chosen: { space?: string; owner?: string } = {},
   ) {
     const prisma = {
+      user: { findUnique: vi.fn().mockResolvedValue({ computerSize: chosen.owner ?? null }) },
       computer: {
         findUnique: vi.fn().mockResolvedValue({
           size: computerSize,
+          userId: "owner",
           space: {
+            computerSize: chosen.space ?? null,
             organization: {
               modelCredits: mode ? { mode } : null,
               billing: billing && { byokPriceCents: null, ...billing },
@@ -557,6 +561,15 @@ describe("plan computer size", () => {
     expect(await sizeFor("byok", { status: "canceled", byokTier: "max" }, "xlarge")).toBe(
       "standard",
     );
+  });
+
+  it("uses the Space's size, else its owner's, unless the computer kept a size of its own", async () => {
+    const max = { status: "active", byokTier: "max" };
+    expect(await sizeFor("byok", max, "standard", { owner: "large" })).toBe("large");
+    expect(await sizeFor("byok", max, "standard", { space: "xlarge", owner: "large" })).toBe(
+      "xlarge",
+    );
+    expect(await sizeFor("byok", max, "large", { space: "xlarge", owner: "xlarge" })).toBe("large");
   });
 
   it("keeps credits, lapsed plans and plans without a tier standard", async () => {
