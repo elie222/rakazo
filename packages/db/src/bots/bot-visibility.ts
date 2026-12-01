@@ -112,15 +112,20 @@ export function ticketVisibleWhere(userId: string): Prisma.TicketWhereInput {
 }
 
 /**
- * Tickets a bot may read into its chat: unassigned, assigned to a bot the whole Space sees, or
- * assigned to itself. Anything narrower could show a ticket to people outside its assignee.
+ * Tickets a bot may read into its chat: unassigned, assigned to a bot the whole Space sees, to
+ * itself, or to a bot with exactly the same audience as this one. Anything narrower could show a
+ * ticket to people outside its assignee; `sameAudienceBots` is the Prisma filter for that last case.
  */
-export function botReadableTicketsWhere(botId: string | undefined): Prisma.TicketWhereInput {
+export function botReadableTicketsWhere(
+  botId: string | undefined,
+  sameAudienceBots?: Prisma.BotWhereInput,
+): Prisma.TicketWhereInput {
   return {
     OR: [
       { assigneeBotId: null },
       { assigneeBot: { is: { access: BOT_ACCESS_SPACE } } },
       ...(botId ? [{ assigneeBotId: botId }] : []),
+      ...(sameAudienceBots ? [{ assigneeBot: { is: sameAudienceBots } }] : []),
     ],
   };
 }

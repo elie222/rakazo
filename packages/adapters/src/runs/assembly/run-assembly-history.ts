@@ -262,6 +262,7 @@ export async function loadTurnContext(
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,
             botId: run.botId,
+            threadId: run.threadId,
             text: task.prompt,
           }),
       recallPromise,

@@ -12,12 +12,14 @@ const actor: Actor = {
   isDeploymentOwner: false,
 };
 
-type Row = { id: string };
+type Row = { id: string; archivedAt?: Date | null };
 
 function fixture(
   options: {
     candidates?: { id: string; spawnKey: string | null }[];
     bot?: Row;
+    spawnBot?: Row;
+    visibleSpawn?: boolean;
     group?: Row;
     deletion?: Row;
     created?: string;
@@ -28,7 +30,17 @@ function fixture(
     prisma: {
       bot: {
         findMany: vi.fn(async () => options.candidates ?? []),
-        findFirst: vi.fn(async () => options.bot ?? null),
+        findFirst: vi.fn(
+          async ({ where }: { where?: { spawnKey?: unknown; id?: string } } = {}) => {
+            if (where?.spawnKey) return options.spawnBot ?? null;
+            if (where?.id) {
+              return options.visibleSpawn !== false && options.spawnBot?.id === where.id
+                ? options.spawnBot
+                : null;
+            }
+            return options.bot ?? null;
+          },
+        ),
       },
       chatGroup: { findFirst: vi.fn(async () => options.group ?? null) },
       space: {
@@ -60,6 +72,32 @@ describe("ensureFirstBot", () => {
     expect(deps.introduce.mock.invocationCallOrder[0]).toBeLessThan(
       deps.promptFocus.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("replaces an archived Chief, even when another member archived it", async () => {
+    const { deps, run } = fixture({
+      spawnBot: { id: "old-chief", archivedAt: new Date() },
+    });
+    await expect(run()).resolves.toEqual({ botId: "chief-new" });
+    expect(deps.createBot).toHaveBeenCalled();
+  });
+
+  it("does not free a private archived Chief's key", async () => {
+    const { deps, run } = fixture({
+      spawnBot: { id: "private-old-chief", archivedAt: new Date() },
+      visibleSpawn: false,
+    });
+    await expect(run()).resolves.toEqual({ botId: null });
+    expect(deps.createBot).not.toHaveBeenCalled();
+  });
+
+  it("leaves a Chief another member keeps private alone", async () => {
+    const { deps, run } = fixture({
+      spawnBot: { id: "private-chief" },
+      visibleSpawn: false,
+    });
+    await expect(run()).resolves.toEqual({ botId: null });
+    expect(deps.createBot).not.toHaveBeenCalled();
   });
 
   it("reuses the bot with the first-run key before a legacy Chief", async () => {

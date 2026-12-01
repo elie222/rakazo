@@ -404,6 +404,7 @@ async function memberSpaceNavigation(
     botSections,
     externalConversations,
     contentBots,
+    visibleBots,
     contentGroups,
     deletedBots,
     guestSpaces,
@@ -419,6 +420,12 @@ async function memberSpaceNavigation(
     // Active-only navigation lists miss archived content in other spaces; count any
     // bot/group in the actor's spaces (including another member's) so a shared
     // non-empty space cannot look empty for onboarding redirects.
+    deps.prisma.bot.groupBy({
+      by: ["spaceId"],
+      where: { spaceId: { in: spaceIds } },
+      _count: { _all: true },
+    }),
+    // The count shown to this member follows the same visibility rule as the roster.
     deps.prisma.bot.groupBy({
       by: ["spaceId"],
       where: { spaceId: { in: spaceIds }, ...botVisibleWhere(actor.userId) },
@@ -443,7 +450,7 @@ async function memberSpaceNavigation(
     }),
   ]);
   const withGuests = new Set(guestSpaces.map((row) => row.spaceId));
-  const botCounts = new Map(contentBots.map((row) => [row.spaceId, row._count._all]));
+  const botCounts = new Map(visibleBots.map((row) => [row.spaceId, row._count._all]));
   const spacesWithContent = new Set([
     ...contentBots.map((row) => row.spaceId),
     ...contentGroups.map((row) => row.spaceId),

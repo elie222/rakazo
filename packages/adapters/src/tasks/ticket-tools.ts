@@ -19,6 +19,7 @@ import {
   listTicketComments,
   lockSpaceGroup,
   sameAudience,
+  sameAudienceWhere,
   ticketVisibleWhere,
   toTicketCommentDto,
   toTicketDto,
@@ -68,10 +69,21 @@ async function ownBotInSpace(
  * The tickets a reader may see: a person sees those of bots they can see, and a bot only those
  * everyone who uses it can see, so a ticket never reaches a chat outside its assignee's audience.
  */
-function readableBy(input: { userId?: string; botId?: string }): Prisma.TicketWhereInput {
-  return input.botId
-    ? botReadableTicketsWhere(input.botId)
-    : ticketVisibleWhere(input.userId ?? "");
+async function readableBy(
+  prisma: Pick<PrismaClient, "bot" | "spaceMember" | "thread" | "chatGroupMember">,
+  input: { userId?: string; botId?: string; threadId?: string },
+): Promise<Prisma.TicketWhereInput> {
+  if (!input.botId) return ticketVisibleWhere(input.userId ?? "");
+  const speakers = input.threadId
+    ? await chatSpeakers(prisma, input.botId, input.threadId)
+    : [input.botId];
+  const audiences = await Promise.all(
+    speakers.map((speaker) => sameAudienceWhere(prisma, speaker)),
+  );
+  return botReadableTicketsWhere(
+    input.botId,
+    audiences.length === 1 ? audiences[0] : { AND: audiences },
+  );
 }
 
 const BOT_TICKET_REFUSAL =
@@ -208,6 +220,7 @@ export async function listBoardTickets(
   input: {
     spaceId: string;
     botId?: string;
+    threadId?: string;
     status?: string;
     assigneeBotId?: string;
     cursor?: string;
@@ -230,7 +243,7 @@ export async function listBoardTickets(
     where: {
       spaceId: input.spaceId,
       boardId: board.id,
-      AND: [readableBy(input)],
+      AND: [await readableBy(deps.prisma, input)],
       // Closed tickets are history; they only show up when asked for by status.
       ...(status ? { status } : { status: { not: "closed" } }),
       ...(input.assigneeBotId ? { assigneeBotId: input.assigneeBotId } : {}),
@@ -281,14 +294,15 @@ export async function listBoardTickets(
 
 export async function getTicket(
   deps: TicketToolDeps,
-  input: { spaceId: string; botId?: string; ref: string },
+  input: { spaceId: string; botId?: string; threadId?: string; ref: string },
 ) {
   const ref = input.ref.trim();
   if (!ref) return { error: "ref is required." };
   const board = await ensureBoard(deps.prisma, input.spaceId);
+  const readable = await readableBy(deps.prisma, input);
   const row =
-    (await findTicket(deps.prisma, input.spaceId, board, { ref }, readableBy(input))) ??
-    (await findTicket(deps.prisma, input.spaceId, board, { id: ref }, readableBy(input)));
+    (await findTicket(deps.prisma, input.spaceId, board, { ref }, readable)) ??
+    (await findTicket(deps.prisma, input.spaceId, board, { id: ref }, readable));
   if (!row) return { error: `Ticket ${ref} not found.` };
   const comments = await listTicketComments(deps.prisma, input.spaceId, row.id);
   return {
@@ -372,7 +386,12 @@ export async function updateTicket(
   const result = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${data.id} AND "spaceId" = ${input.spaceId} FOR UPDATE`;
     const current = await tx.ticket.findFirst({
-      where: { id: data.id, spaceId: input.spaceId, boardId: board.id, ...readableBy(input) },
+      where: {
+        id: data.id,
+        spaceId: input.spaceId,
+        boardId: board.id,
+        ...(await readableBy(tx, input)),
+      },
     });
     if (!current) return null;
     const refusal = await ticketWriteRefusal(tx, input, current.assigneeBotId, data.assigneeBotId);
@@ -434,7 +453,7 @@ export async function commentTicket(
         id: parsed.data.ticketId,
         spaceId: input.spaceId,
         boardId: board.id,
-        ...readableBy(input),
+        ...(await readableBy(tx, input)),
       },
     });
     if (!current) return null;

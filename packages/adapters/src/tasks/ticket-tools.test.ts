@@ -38,6 +38,8 @@ function boardSpace() {
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...row, ...data })),
     },
     space: { findUnique: vi.fn(async () => ({ name: "Personal" })) },
+    spaceMember: { findMany: vi.fn(async () => []) },
+    bot: { findUnique: vi.fn(async () => ({ access: "space" })) },
   };
 }
 
@@ -67,6 +69,7 @@ const readableBy = (botId: string) => ({
     { assigneeBotId: null },
     { assigneeBot: { is: { access: "space" } } },
     { assigneeBotId: botId },
+    { assigneeBot: { is: { access: "space" } } },
   ],
 });
 
@@ -133,6 +136,28 @@ describe("ticket tools", () => {
 
     const listed = (result as { tickets: { description: string }[] }).tickets[0]!;
     expect(listed.description).toBe(`${"x".repeat(198)}…`);
+  });
+
+  it("reads a ticket assigned to another selected bot with the same people", async () => {
+    const findMany = vi.fn(async (_query: unknown) => []);
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+    prisma.bot.findUnique.mockResolvedValue({
+      spaceId: "ws",
+      access: "selected",
+      userId: "user-1",
+      members: [{ userId: "user-1" }],
+    } as never);
+    prisma.spaceMember.findMany.mockResolvedValue([{ userId: "user-1" }] as never);
+
+    await listBoardTickets({ prisma } as never, { spaceId: "ws", botId: "bot-1" });
+
+    const where = (findMany.mock.calls[0]![0] as { where: Record<string, unknown> }).where;
+    const readable = (where.AND as { OR: Record<string, unknown>[] }[])[0]!.OR;
+    expect(readable).toContainEqual({
+      assigneeBot: {
+        is: expect.objectContaining({ access: "selected", userId: { in: ["user-1"] } }),
+      },
+    });
   });
 
   it("pages older tickets with a cursor and rejects a bad one", async () => {
@@ -351,11 +376,17 @@ function mutationDeps() {
     thread: { findUnique: vi.fn(async () => ({ groupId: null, spaceId: "ws" })) },
     // Row locks, and the same-people check between a bot and a ticket's assignee.
     $queryRaw: vi.fn(async () => [{ ok: true }]),
-    bot: { findFirst: vi.fn(async () => ({ access: "space" })) },
+    bot: {
+      findFirst: vi.fn(async () => ({ access: "space" })),
+      findUnique: vi.fn(async () => ({ access: "space" })),
+    },
   };
   const prisma = {
     ...boardSpace(),
-    bot: { findFirst: vi.fn(async () => ({ id: "bot-2" })) },
+    bot: {
+      findFirst: vi.fn(async () => ({ id: "bot-2" })),
+      findUnique: vi.fn(async () => ({ access: "space" })),
+    },
     ticket: tx.ticket,
     ticketComment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),

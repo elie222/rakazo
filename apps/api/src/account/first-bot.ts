@@ -44,7 +44,24 @@ export async function ensureFirstBot(
   return { botId };
 }
 
+async function firstBot(prisma: PrismaClient, spaceId: string) {
+  return prisma.bot.findFirst({
+    where: { spaceId, spawnKey: FIRST_BOT_SPAWN_KEY },
+    select: { id: true, archivedAt: true },
+  });
+}
+
 async function existingFirstBot(prisma: PrismaClient, actor: Actor): Promise<string | null> {
+  // A Chief someone else keeps private still holds the Space's first-bot key. Do not offer it,
+  // but do not make another one: the unique key would reject the insert.
+  const taken = await firstBot(prisma, actor.spaceId);
+  if (taken && !taken.archivedAt) {
+    const visible = await prisma.bot.findFirst({
+      where: { id: taken.id, archivedAt: null, ...botVisibleWhere(actor.userId) },
+      select: { id: true },
+    });
+    return visible?.id ?? null;
+  }
   const candidates = await prisma.bot.findMany({
     where: {
       spaceId: actor.spaceId,
@@ -64,6 +81,16 @@ async function existingFirstBot(prisma: PrismaClient, actor: Actor): Promise<str
 }
 
 async function createFirstBot(deps: FirstBotDeps, actor: Actor): Promise<string | null> {
+  // A private Chief another member made still reserves the key; a visible archived one is freed by createBot.
+  const taken = await firstBot(deps.prisma, actor.spaceId);
+  if (taken) {
+    if (!taken.archivedAt) return null;
+    const visible = await deps.prisma.bot.findFirst({
+      where: { id: taken.id, archivedAt: null, ...botVisibleWhere(actor.userId) },
+      select: { id: true },
+    });
+    if (!visible) return null;
+  }
   if (await hasChatHistory(deps.prisma, actor)) return null;
   const bot = await deps.createBot(actor, {
     name: FIRST_BOT_NAME,

@@ -1,7 +1,8 @@
 import { parseTicketRef } from "@rakazo/contracts";
 import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { botReadableTicketsWhere, coerceTicketStatus } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { botReadableTicketsWhere, coerceTicketStatus, sameAudienceWhere } from "@rakazo/db";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 
 const MAX_TICKET_CONTEXT_BYTES = 4 * 1024;
 
@@ -70,9 +71,21 @@ export function renderTicketContext(
   return `${frame}${lines.join("")}\n${closing}`;
 }
 
+async function ticketAudience(
+  prisma: PrismaClient,
+  botId: string,
+  threadId: string | undefined,
+): Promise<Prisma.BotWhereInput> {
+  const speakers = threadId ? await chatSpeakers(prisma, botId, threadId) : [botId];
+  const audiences = await Promise.all(
+    speakers.map((speaker) => sameAudienceWhere(prisma, speaker)),
+  );
+  return audiences.length === 1 ? audiences[0]! : { AND: audiences };
+}
+
 export async function loadAgentTicketContext(
   deps: { prisma: PrismaClient },
-  input: { spaceId: string; botId: string; text: string },
+  input: { spaceId: string; botId: string; threadId?: string; text: string },
   maxBytes = MAX_TICKET_CONTEXT_BYTES,
 ): Promise<string | undefined> {
   if (!TICKET_REF_HINT.test(input.text)) return undefined;
@@ -94,7 +107,10 @@ export async function loadAgentTicketContext(
       spaceId: input.spaceId,
       boardId: board.id,
       number: { in: wanted.map((item) => item.number) },
-      ...botReadableTicketsWhere(input.botId),
+      ...botReadableTicketsWhere(
+        input.botId,
+        await ticketAudience(deps.prisma, input.botId, input.threadId),
+      ),
     },
   });
   if (rows.length === 0) return undefined;
