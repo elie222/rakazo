@@ -3,6 +3,7 @@ import { APPROVAL_RULES_CHANGED } from "@rakazo/contracts";
 import { ClientError, toolAllowsStandingApproval } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { storedText } from "../database/text-sanitization.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
 type Scope = { userId: string; spaceId: string };
@@ -96,10 +97,12 @@ export async function listApprovalRules(
 export async function saveApprovalRule(
   tx: ConfirmationsTx,
   scope: Scope,
-  rule: ApprovalRuleInput,
+  input: ApprovalRuleInput,
   requested?: SettingsScope,
   expected?: EffectiveApprovalTarget,
 ) {
+  // The row stores the match value repaired, so the lock, the comparison and the save go by that.
+  const rule = { ...input, matchValue: storedText(input.matchValue, "matchValue") };
   if (
     rule.effect === "always_allow" &&
     rule.matchKind === "tool" &&

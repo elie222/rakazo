@@ -41,6 +41,7 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/meetings/media/audio-worklet.js": "public: static audio worklet",
   "GET /api/meetings/media/session": "a signed expiring bearer grant scoped to one meeting",
   "POST /api/meetings/media/turn": "a signed expiring bearer grant scoped to one admitted meeting",
+  "POST /api/meetings/media/status": "a signed expiring bearer grant scoped to one meeting",
   "GET /api/meetings/calendar/oauth/callback":
     "a fixed mobile relay or one-time Desktop loopback state; web completion requires the initiating user",
   "GET /api/meetings/calendar/oauth/desktop":

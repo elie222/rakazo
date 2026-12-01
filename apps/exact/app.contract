@@ -1,6 +1,6 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
-use SignInOptions, SessionCheck from "./src/auth/shapes.contract"
+use SignInOptions, SignInReply, SessionCheck from "./src/auth/shapes.contract"
 use Inbox, Signals from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
@@ -25,14 +25,21 @@ routes nav
     botRoutines "/bot/:id/routines"
     newRoutine "/bot/:id/routines/new"
 
-fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="") }
+fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
 
 // The root holds the routes: who is signed in decides between the sign-in screen and the app,
 // and the app is the chat list and what it pushes. A wide window shows the list beside the chat.
 component App
   state server = ""
+  state name = ""
   state email = ""
   state password = ""
+  // The sign-in form's mode ("in", "up" or "forgot"), and whether it sent an email.
+  state authMode = "in"
+  state emailSent = false
+  state formEpoch = 0
+  state sentEpoch = 0
+  state authError = ""
   resource time = exactTime() as shape Time
   resource page = exactPage() as shape Page
   // A phone gets the platform's navigation bars. A window draws its own pane headers.
@@ -53,27 +60,59 @@ component App
   state sessionEpoch = 0 persist
   resource session = session() with sessionEpoch as shape Session
   resource options = signInOptions(serverText) as shape SignInOptions else empty()
-  mutation signedIn as shape Reply refreshes session then afterSignIn
+  mutation signedIn as shape SignInReply refreshes session then afterSignIn
+  mutation resetRequested as shape Reply then afterReset
   mutation signedOut as shape Reply refreshes session then afterSignOut
   derive serverText = server == "" ? session.server : server
-  derive signInError = match signedIn { case some(r) => r.error, case none => "" }
+  derive authBusy = pending(signedIn) or pending(resetRequested)
 
   action editServer(v: string)
     server = v
+    formEpoch = formEpoch + 1
+    authMode = "in"
+    authError = ""
+    emailSent = false
+  action editName(v: string)
+    name = v
   action editEmail(v: string)
     email = v
   action editPassword(v: string)
     password = v
-  action signIn
-    if email.trim() != "" and password != "" and not pending(signedIn)
-      send signedIn = signIn(serverText, email, password)
+  action switchAuthMode(m: string)
+    authMode = m
+    authError = ""
+    emailSent = false
+  action submitAuth
+    if email.trim() != "" and not authBusy
+      sentEpoch = formEpoch
+      if authMode == "forgot"
+        send resetRequested = requestPasswordReset(serverText, email)
+      else if password != "" and authMode == "up"
+        send signedIn = signUp(serverText, name, email, password, page.platform)
+      else if password != ""
+        send signedIn = signIn(serverText, email, password)
   action signInDemo
-    if not pending(signedIn)
+    if not authBusy
+      sentEpoch = formEpoch
       send signedIn = signInDemo(serverText)
   action afterSignIn
-    if signInError == ""
+    let failure = match signedIn { case some(r) => r.error, case none => "" }
+    let checkEmail = match signedIn { case some(r) => r.checkEmail, case none => false }
+    if failure == "" and not checkEmail
       password = ""
+      authMode = "in"
       sessionEpoch = sessionEpoch + 1
+    else if sentEpoch == formEpoch
+      authError = failure
+      if failure == ""
+        password = ""
+        emailSent = true
+  action afterReset
+    if sentEpoch == formEpoch
+      let failure = match resetRequested { case some(r) => r.error, case none => "" }
+      authError = failure
+      if failure == ""
+        emailSent = true
   action signOut
     picked = ""
     send signedOut = signOut()
@@ -129,7 +168,17 @@ component App
     query = v
   action pick(id: string)
     picked = id
+    heldUnread = ""
     routineBot = ""
+    send kept = keepChat(inbox.spaceId, id)
+  // The chat a window showed in this Space last time opens again, if it is still listed. It waits
+  // for the first picture, so a launch from the kept list shows the list without building the chat first.
+  mutation kept as shape Reply
+  task restoreChat when page.presented and session.signedIn and inbox.lastChat != "" key=inbox.spaceId
+    change(restoreKept)
+  action restoreKept
+    if pickedChat.name == "" and inbox.lastChat != ""
+      picked = inbox.lastChat
   action toggleSearch
     searching = not searching
     query = ""
@@ -139,6 +188,56 @@ component App
       searching = false
   action reload
     refresh inbox
+  // A bot's settings changed here, so what reads the bot reads again before the server's signal.
+  state botsChanged = 0
+  action botDidChange
+    botsChanged = botsChanged + 1
+    refresh inbox
+  // The chat list's own writes: each shows at once, and they reach the server in the order made.
+  mutation organized as shape Reply queue refreshes inbox then afterOrganized
+  // A refused change says so for a moment, as the web does, while the list goes back.
+  state notice = ""
+  state noticed = 0
+  action afterOrganized
+    if match organized { case some(r) => r.error, case none => "" } != ""
+      refused()
+  action refused
+    notice = "Could not save"
+    noticed = noticed + 1
+  // An archived chat stops being the one a window shows or reopens only once the server agrees.
+  mutation archived as shape Reply queue refreshes inbox then afterArchive
+  state archiving = ""
+  action afterArchive
+    if match archived { case some(r) => r.error, case none => "" } != ""
+      refused()
+    else if picked == archiving
+      picked = ""
+      send kept = keepChat(inbox.spaceId, "")
+  task hideNotice when notice != "" key=noticed
+    after(4000, clearNotice)
+  action clearNotice
+    notice = ""
+  // Each write names the Space it was chosen in, so one still queued when the Space changes keeps to it.
+  action pinChosen(kind: string, id: string, pinned: bool)
+    send organized = pinChat(inbox.spaceId, kind, id, pinned)
+  // The open chat marked unread by hand stays unread until it is opened again.
+  state heldUnread = ""
+  action unreadChosen(kind: string, id: string, unread: bool)
+    heldUnread = unread ? id : heldUnread == id ? "" : heldUnread
+    send organized = markChat(inbox.spaceId, kind, id, unread)
+  action snoozeChosen(kind: string, id: string, preset: string)
+    send organized = snoozeChat(inbox.spaceId, kind, id, preset, time.epochAtZero + performanceNow())
+  action moveChosen(kind: string, id: string, sectionId: string)
+    send organized = moveChat(inbox.spaceId, kind, id, sectionId)
+  action archiveChosen(kind: string, id: string)
+    archiving = id
+    send archived = archiveChat(inbox.spaceId, kind, id)
+  // A snoozed chat returns to the list when its time comes.
+  task wakeSnoozed when inbox.nextWake > 0 key=inbox.nextWake
+    every(30000, checkWake)
+  action checkWake
+    if time.epochAtZero + performanceNow() >= inbox.nextWake
+      refresh inbox
   // A window swaps the settings section shown; a phone pushes it over the list of sections.
   derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane"
   action follow(url: string)
@@ -174,6 +273,7 @@ component App
   action afterCreate
     if createError == "" and createdId != "" and top(nav).name == "newBot"
       picked = createdId
+      send kept = keepChat(inbox.spaceId, createdId)
       nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
   action chooseSpace(id: string)
     send spaceChosen = chooseSpace(id)
@@ -191,16 +291,24 @@ component App
               justify-content="center"
               progress aria-label="Loading"
           else if not session.signedIn
-            SignIn(entry=e, server=serverText, email=email, password=password, demo=options.demo,
-              busy=pending(signedIn), error=signInError, editServer=editServer, editEmail=editEmail,
-              editPassword=editPassword, signIn=signIn, signInDemo=signInDemo)
+            SignIn(entry=e, mode=authMode, sent=emailSent, server=serverText, name=name, email=email,
+              password=password, demo=options.demo, canSignUp=options.signUp, canReset=options.reset,
+              busy=authBusy, error=authError, editServer=editServer, editName=editName, editEmail=editEmail,
+              editPassword=editPassword, submit=submitAuth, signInDemo=signInDemo, switchMode=switchAuthMode)
           else
             if nativeBar
               ChatList(entry=e, inbox=inbox, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
                 toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
-                openApps=openApps)
+                openApps=openApps, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
+                archive=archiveChosen)
+            else if not page.presented
+              // The window's first picture is only its panes' ground, so a launch from kept answers
+              // shows the window as soon as one without them, and draws the panes just after.
+              row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+                background-color="background"
+                column width="20rem" flex-shrink=0 background-color="sidebar" border-right="1px solid sidebar-border"
             else
               // A window: the chats, the chat picked, and what belongs to its bot, side by side.
               row navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
@@ -209,12 +317,14 @@ component App
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, chooseSpace=chooseSpace, pick=pick,
-                  appsRevision=signals.integrations + appsChanged, openApps=openApps)
+                  appsRevision=signals.integrations + appsChanged, openApps=openApps, pin=pinChosen,
+                  markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
-                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time)
+                  ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
+                    modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id))
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
@@ -231,7 +341,7 @@ component App
                         routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id))
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
-            openBot=openBotSettings(e.params.id))
+            modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id))
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, back=goBack)
@@ -242,7 +352,8 @@ component App
           SettingsScreen(entry=e, pane=e.params.pane, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
         if e.name == "botSettings" and session.signedIn
-          BotSettings(entry=e, botId=e.params.id, done=goBack, changed=reload, removed=botRemoved)
+          BotSettings(entry=e, botId=e.params.id, revision=botsChanged, done=goBack, changed=botDidChange,
+            removed=botRemoved)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, time=time,
             openNew=openRoutine(e.params.id), back=goBack)
@@ -251,3 +362,7 @@ component App
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)
+      if notice != ""
+        text notice role="alert" position="absolute" bottom=96 left="50%" translate="-50% 0" padding="10px 16px"
+          border-radius="radius.card" background-color="foreground" color="background" font="-exact-subheadline"
+          font-weight=500 testId="notice"

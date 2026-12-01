@@ -11,6 +11,7 @@ export const iconRoles = {
   attach: { lucide: "plus", sf: "plus", exact: "add" },
   back: { lucide: "chevron-left", sf: "chevron.left", exact: "back" },
   check: { lucide: "check", sf: "checkmark", exact: "checkmark" },
+  chooser: { lucide: "chevrons-up-down", sf: "chevron.up.chevron.down", exact: "chooser" },
   close: { lucide: "x", sf: "xmark", exact: "close" },
   document: { lucide: "file-text", sf: "doc", exact: "document" },
   download: { lucide: "download", sf: "arrow.down.to.line", exact: "download" },

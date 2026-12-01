@@ -30,8 +30,8 @@ import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
-import { createUserDeviceAccess, deviceName } from "./auth/user-device.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
+import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
@@ -46,6 +46,7 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
+  serverHeadersFor,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
@@ -666,6 +667,7 @@ app.whenReady().then(async () => {
   desktop.userDevices = createUserDeviceAccess({
     userDataDir,
     cipher: deviceTokenCipher(),
+    serverHeaders: (url) => serverHeadersFor(url, desktop.currentSetup),
     device: async () => ({
       name: await deviceName(),
       platform:
@@ -678,10 +680,7 @@ app.whenReady().then(async () => {
       (desktop.mainWindow && !desktop.mainWindow.isDestroyed()
         ? desktop.mainWindow.webContents.session
         : net
-      ).fetch(url, {
-        ...init,
-        bypassCustomProtocolHandlers: true,
-      }),
+      ).fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
     connect: (origin, token, events) =>
       startUserDeviceClient({
         serverUrl: origin,

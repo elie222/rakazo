@@ -926,7 +926,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       () => ({
         runtime: env.agentRuntime,
         sandbox: env.sandboxProvider,
-        integrations: [stack.composio, pipedream].flatMap((provider) =>
+        integrations: [stack.composio, pipedream, connectors.digitalocean].flatMap((provider) =>
           provider ? [provider.describe().id] : [],
         ),
         messaging: Boolean(messaging),

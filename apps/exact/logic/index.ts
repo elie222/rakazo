@@ -1,17 +1,22 @@
 import type { Answer, Overlay, Sources } from "../app.contract.d.ts";
 import { appsSources } from "./apps/apps.ts";
 import { sessionSources } from "./auth/session.ts";
+import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { inboxSources } from "./inbox/inbox.ts";
+import { inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineSources } from "./routines/routines.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { draftSources } from "./thread/drafts.ts";
+import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
 
 // A person names their own server at run time, so any HTTPS host is allowed, and plain HTTP only
 // to this machine (a local server in development). The kept names are KEPT's, in api/client.ts.
 // A chat's pictures are kept in the cache to show them, and a picked file is read to send it.
+// Unsent drafts are kept in the app's data.
 // The displays are read to centre the Mac's Settings window.
 export const grants = [
   "fs.read app:/cache/artifacts",
@@ -19,6 +24,8 @@ export const grants = [
   "fs.read app:/cache/files",
   "fs.write app:/cache/files",
   "fs.read app:/tmp/picked",
+  "fs.read app:/data/composer-drafts.json",
+  "fs.write app:/data/composer-drafts.json",
   "device.window-management",
   "net.fetch https:",
   "net.fetch loopback",
@@ -26,21 +33,27 @@ export const grants = [
   "secret.keep session.server",
   "secret.keep session.profile",
   "secret.keep session.space",
+  "secret.keep session.chats",
 ].join("\n");
 
 const sources: Sources = {
   ...sessionSources,
   ...inboxSources,
+  ...organizeSources,
   ...newBotSources,
   ...threadSources,
+  ...mentionSources,
+  ...draftSources,
   ...panelSources,
   ...routineSources,
   ...appsSources,
   ...settingsSources,
   ...botSettingsSources,
+  ...botModelSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>
   sources[source](args, store, storage, native);
 
-export const overlay: Overlay = threadOverlay;
+export const overlay: Overlay = (source, args, answer, writes) =>
+  threadOverlay(source, args, answer, writes) ?? inboxOverlay(source, args, answer, writes);

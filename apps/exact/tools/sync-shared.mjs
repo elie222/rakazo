@@ -3,10 +3,15 @@
 // Exact type-checks a data module against `.d.ts` files only, and traces every import it
 // resolves, so the packages' source (hundreds of modules) is turned into a few files:
 //   live-thread.js    the live-thread reducers of `@rakazo/core`, bundled, with live-thread.d.ts
-//   avatar-art.js     the still bot avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
+//   avatar-art.js     the still bot avatar, group avatar and chat colours of `@rakazo/core`, with avatar-art.d.ts
 //   app-catalog.js    the app catalog's ordering, state and naming of `@rakazo/core`, with app-catalog.d.ts
-//   thread-cards.js   how `@rakazo/core` reads questions, tool work, failed runs and message actions, with thread-cards.d.ts
+//   thread-cards.js   how `@rakazo/core` reads questions, tool work, failed runs, message actions and replies, with thread-cards.d.ts
 //   routine-presets.js  the routine schedule presets of `@rakazo/core`, with routine-presets.d.ts
+//   bot-model.js     a bot's model and thinking choices from `@rakazo/core`, with bot-model.d.ts
+//   model-providers.js how `@rakazo/core` groups model choices by provider, with model-providers.d.ts
+//   signup-policy.js  whether a sign-up of `@rakazo/core` waits for the person to confirm their email, with signup-policy.d.ts
+//   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
+//   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
@@ -29,6 +34,11 @@ const CODE = {
   "app-catalog": "core/src/integrations/app-catalog",
   "thread-cards": "core/src/threads/thread-cards",
   "routine-presets": "core/src/routines/routine-presets",
+  "bot-model": "core/src/bots/bot-model",
+  "model-providers": "core/src/models/model-providers",
+  "signup-policy": "core/src/account/signup-policy",
+  "chat-snooze": "core/src/threads/chat-snooze",
+  "bot-sections": "core/src/bots/bot-sections",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 

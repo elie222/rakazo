@@ -56,6 +56,9 @@ export function SandboxedHtmlPreview({
         source={{ html: appShell ? html : withSandboxedArtifactCsp(html), baseUrl: "about:blank" }}
         style={[styles.webview, { backgroundColor: background }]}
         scrollEnabled={scrollEnabled}
+        // Left unset the library hands the scroll view a rate of 0 at every drag, which iOS clamps to
+        // its slowest: a fling stops after a few points.
+        decelerationRate="normal"
         injectedJavaScriptBeforeContentLoaded={
           onMessage && !appShell ? FORWARD_WINDOW_MESSAGES : undefined
         }

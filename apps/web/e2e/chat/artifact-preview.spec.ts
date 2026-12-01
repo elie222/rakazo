@@ -154,15 +154,23 @@ test("MP4 attachments play inside the transcript", async ({ page }, testInfo) =>
   });
   const composer = page.getByRole("combobox", { name: /Message/ });
   await composer.fill("Here is the video");
-  await composer.press("Enter");
 
   const transcript = page.getByTestId("transcript");
   let artifactReads = 0;
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/rpc/artifacts/get") artifactReads++;
   });
-  await transcript.getByRole("button", { name: `Play ${name}` }).click();
+  await composer.press("Enter");
+
   const video = transcript.locator(`video[aria-label="${name}"]`);
+  await expect(video).toBeVisible();
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState))
+    .toBeGreaterThanOrEqual(2);
+  expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
+  await captureScreenshot(page, testInfo, "inline-video-thumbnail");
+
+  await transcript.getByRole("button", { name: `Play ${name}` }).click();
   await expect(video).toHaveAttribute("controls", "");
   await expect
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
