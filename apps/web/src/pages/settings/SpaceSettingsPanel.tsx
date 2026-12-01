@@ -1,11 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, Input } from "@rakazo/ui-web";
+import { Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { SpaceMembersSettings } from "../../components/spaces/SpaceMembersSettings";
 import { ToolCallRecordsSetting } from "../../components/spaces/ToolCallRecordsSetting";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
+import { errorText } from "../../lib/query/user-error";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import { DeleteSpaceDialog } from "../shell/create-delete-dialogs";
 import { SpaceSettingOverrides } from "./SpaceSettingOverrides";
@@ -16,6 +18,7 @@ import { SpaceSettingOverrides } from "./SpaceSettingOverrides";
  */
 export function SpaceSettingsPanel({
   space,
+  lone = false,
   onRename,
   onDelete,
   onLeft,
@@ -23,6 +26,8 @@ export function SpaceSettingsPanel({
   onBusyChange,
 }: {
   space: SettingsSpace;
+  /** The only Space follows the account, so its overrides show only once one was customized. */
+  lone?: boolean;
   onRename: (name: string, client: RpcClient) => Promise<void>;
   onDelete: () => Promise<void>;
   /** After leaving, with the space the server moved this person to. */
@@ -49,7 +54,6 @@ export function SpaceSettingsPanel({
   function save() {
     const trimmed = draft.trim();
     if (pending) return;
-    // An empty or unchanged name keeps the current one without a request.
     if (!trimmed || trimmed === space.name) {
       setDraft(space.name);
       rename.reset();
@@ -97,7 +101,7 @@ export function SpaceSettingsPanel({
           >
             {rename.error ? (
               <p role="alert" className="pt-2 text-body-sm text-destructive">
-                {rename.error.message.trim() || t`Could not rename space`}
+                {errorText(rename.error, t`Could not rename space`)}
               </p>
             ) : null}
           </SettingsRow>
@@ -105,13 +109,14 @@ export function SpaceSettingsPanel({
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
       <ToolCallRecordsSetting />
-      <SpaceSettingOverrides onClose={onClose} onBusyChange={setOverridesBusy} />
+      <SpaceSettingOverrides
+        hideUntilCustomized={lone}
+        onClose={onClose}
+        onBusyChange={setOverridesBusy}
+      />
       {space.canDelete ? (
-        <Button
-          variant="destructive"
-          className="rounded-full"
-          onClick={() => setConfirmingDelete(true)}
-        >
+        <Button variant="destructive-secondary" onClick={() => setConfirmingDelete(true)}>
+          <Trash2 data-icon="inline-start" />
           <Trans>Delete space</Trans>
         </Button>
       ) : null}

@@ -1,3 +1,5 @@
+import { decodeHtmlEntities } from "@rakazo/contracts";
+
 const PAYLOAD_MARK = "\uE000";
 /**
  * A preview collapses to one line. Cap the source so a huge reply cannot
@@ -38,6 +40,14 @@ export function plainTextFromMarkdown(
   const source = boundedPreviewSource(markdown, maxSource);
   let text = source.text.replaceAll(PAYLOAD_MARK, markToken);
   text = takeFencedCode(text, stash, source.truncated);
+  // Recognize the closing marker before inline formatting changes the line.
+  text = text.replace(
+    /(^|\n)( {0,3}#{1,6}(?=[ \t])[^\n]*?)[ \t]#+[ \t]*(?=\n|$)/g,
+    (marker, lineStart: string, heading: string, index: number) =>
+      source.truncated && index + marker.length === text.length
+        ? marker
+        : `${lineStart}${heading} `,
+  );
   text = takeInlineCode(text, stash);
   text = takeEscapes(text, stash);
   // Autolinks may contain stashed escapes; flatten only those literal payloads.
@@ -52,10 +62,19 @@ export function plainTextFromMarkdown(
   // it can see them: a marked line interrupts the table instead of becoming a
   // phantom row, while its stripped text still previews. Runs before the
   // emphasis strips so "| **a** |" still reads "a".
+  // Emphasis needs CommonMark flanking: the opener is followed by a non-space
+  // and the closer is preceded by one, so `2 * y * 3` and `2 ** 3 ** 4` keep
+  // their operators. A preview that is only an empty marker pair stays empty.
   text = flattenTableRows(text)
-    .replace(/(\*\*)(.*?)\1/g, "$2")
-    .replace(/(\*)([^*\n]+)\1/g, "$2")
+    .replace(/^\s*(?:\*\*[ \t]*\*\*|\*[ \t]+\*)\s*$/, "")
+    .replace(/(\*\*)(?=\S)(.*?\S)\1/g, "$2")
+    .replace(/(\*)(?=\S)([^*\n]*[^*\s])\1/g, "$2")
     .replace(/~~(.*?)~~/g, "$1");
+  // Entities decode last, outside stashed code, so `&amp;` in code stays literal.
+  // A decoded private-use mark becomes a literal-mark payload, never a token.
+  text = text.replace(/[^\uE000]+/g, (part) =>
+    decodeHtmlEntities(part).replaceAll(PAYLOAD_MARK, markToken),
+  );
   return restore(text).replace(/\s+/g, " ").trim();
 }
 
@@ -78,8 +97,8 @@ function stripLineMarker(line: string): string {
   const stripped = line
     .replace(/^\s{0,3}#{1,6}\s+/, "")
     .replace(/^\s*>\s?/, "")
-    .replace(/^\s*[-*+]\s+/, "")
-    .replace(/^\s*\d+[.)]\s+/, "");
+    .replace(/^\s*[-*+]\s+(?:\[[ xX]\](?:\s+|$))?/, "")
+    .replace(/^\s*\d+[.)]\s+(?:\[[ xX]\](?:\s+|$))?/, "");
   return /^\s*[-*_]{3,}\s*$/.test(stripped) ? "" : stripped;
 }
 
@@ -202,6 +221,12 @@ function stripUnderscoreEmphasis(text: string): string {
 /** Strip Markdown first so truncation cannot land inside a marker. */
 export function truncatedPlainText(markdown: string, maxChars: number): string {
   return truncatePlainText(plainTextFromMarkdown(markdown), maxChars);
+}
+
+/** A chat's last message as the first words of one plain line, for a chat list row. */
+export function previewSnippet(markdown: string, maxWords = 12): string {
+  const words = plainTextFromMarkdown(markdown).split(/\s+/).filter(Boolean);
+  return words.slice(0, maxWords).join(" ");
 }
 
 /** Keep UTF-16 offsets while avoiding cuts inside a surrogate pair. */

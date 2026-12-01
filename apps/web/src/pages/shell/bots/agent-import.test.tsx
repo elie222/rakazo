@@ -5,29 +5,37 @@ import type { AgentImportPlan, Bot } from "@rakazo/contracts";
 import type * as Core from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import { QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
-import type { Root } from "react-dom/client";
-import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AGENT_DOCUMENT_MAX_BYTES } from "../../../lib/bots/agent-document";
+import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
     parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
+  return {
+    useLingui: () => ({ t }),
+    Trans: ({ children }: { children: ReactNode }) => children,
+    Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
+      (value === 1 ? one : other).replace("#", String(value)),
+  };
 });
 
 const importPreview = vi.fn();
 const importCreate = vi.fn();
-vi.mock("../../../lib/query/rpc", () => ({
-  rpc: {
+const importMany = vi.fn();
+vi.mock("../../../lib/query/rpc", () => {
+  const rpc = {
     bots: {
       importPreview: (input: unknown) => importPreview(input),
       importCreate: (input: unknown) => importCreate(input),
+      importMany: (input: unknown) => importMany(input),
     },
-  },
-}));
+  };
+  return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
+});
 
 vi.mock("@rakazo/core", async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -43,12 +51,44 @@ vi.mock("@rakazo/core", async (importOriginal) => ({
 
 import { AgentImportForm } from "./agent-import";
 
-let root: Root | null = null;
+let root: ReturnType<typeof createQueryRoot> | null = null;
 let container: HTMLDivElement | null = null;
+
+function press(label: string) {
+  return act(async () =>
+    [...container!.querySelectorAll("button")]
+      .find(
+        (item) =>
+          item.textContent === label ||
+          item.getAttribute("aria-label") === label ||
+          // A card's name follows its hidden initial.
+          item.lastElementChild?.textContent === label,
+      )!
+      .click(),
+  );
+}
+
+/** Opens the import on its first step, then picks where the agent comes from. */
+async function open(origin: string, form = <AgentImportForm onClose={noop} onCreated={noop} />) {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createQueryRoot(container, new QueryClient());
+  await act(async () => {
+    root!.render(form);
+  });
+  await press(origin);
+}
+
+function noop() {}
+
+function field<T extends Element>(selector: string) {
+  return container!.querySelector<T>(selector)!;
+}
 
 beforeEach(() => {
   importPreview.mockReset();
   importCreate.mockReset();
+  importMany.mockReset();
   i18n.load("en", {});
   i18n.activate("en");
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,13 +116,14 @@ describe("choosing backups while a file is being read", () => {
       ...plan,
       suggestedName: files[0]?.content,
     }));
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(<AgentImportForm onClose={() => undefined} onCreated={() => undefined} />);
-    });
-    return container.querySelector<HTMLInputElement>('[data-testid="agent-import-archive"]')!;
+    await open("OpenClaw");
+    return field<HTMLInputElement>('[data-testid="agent-import-archive"]');
+  }
+
+  async function documentInput() {
+    await press("Back");
+    await press("Another assistant");
+    return field<HTMLInputElement>('[data-testid="agent-import-document"]');
   }
 
   async function select(input: HTMLInputElement, file?: File) {
@@ -127,12 +168,9 @@ describe("choosing backups while a file is being read", () => {
     const first = deferred<ArrayBuffer>();
     const archive = await render();
     await select(archive, backup(first.promise));
-    const documentInput = container!.querySelector<HTMLInputElement>(
-      '[data-testid="agent-import-document"]',
-    )!;
     const documentFile = new File(["Document"], "agent.md", { type: "text/markdown" });
     Object.defineProperty(documentFile, "text", { value: async () => "Document" });
-    await select(documentInput, documentFile);
+    await select(await documentInput(), documentFile);
     expect(names()).toContain("Document");
 
     await act(async () => first.resolve(new Uint8Array([1]).buffer));
@@ -143,14 +181,16 @@ describe("choosing backups while a file is being read", () => {
 
   it("keeps a backup selected while an older document is still reading", async () => {
     const documentRead = deferred<string>();
-    const archive = await render();
-    const documentInput = container!.querySelector<HTMLInputElement>(
-      '[data-testid="agent-import-document"]',
-    )!;
+    await render();
     const documentFile = new File(["Document"], "agent.md", { type: "text/markdown" });
     Object.defineProperty(documentFile, "text", { value: () => documentRead.promise });
-    await select(documentInput, documentFile);
-    await select(archive, backup(Promise.resolve(new Uint8Array([2]).buffer)));
+    await select(await documentInput(), documentFile);
+    await press("Back");
+    await press("OpenClaw");
+    await select(
+      field<HTMLInputElement>('[data-testid="agent-import-archive"]'),
+      backup(Promise.resolve(new Uint8Array([2]).buffer)),
+    );
     expect(names()).toContain("Second");
 
     await act(async () => documentRead.resolve("Document"));
@@ -164,28 +204,24 @@ describe("choosing backups while a file is being read", () => {
     const archive = await render();
     importPreview.mockReturnValueOnce(finishPreview.promise);
     await select(archive, backup(Promise.resolve(new Uint8Array([1]).buffer)));
-    const chooseBackup = [...container!.querySelectorAll("button")].find(
-      (button) => button.textContent === "Choose backup",
-    )!;
-    expect(chooseBackup.disabled).toBe(true);
+    const button = (label: string) =>
+      [...container!.querySelectorAll("button")].find((item) => item.textContent === label)!;
+    expect(button("Choose backup").disabled).toBe(true);
 
-    const documentInput = container!.querySelector<HTMLInputElement>(
-      '[data-testid="agent-import-document"]',
-    )!;
     const documentFile = new File([], "large.md", { type: "text/markdown" });
     Object.defineProperty(documentFile, "size", { value: AGENT_DOCUMENT_MAX_BYTES + 1 });
-    await select(documentInput, documentFile);
+    await select(await documentInput(), documentFile);
     expect(container!.querySelector('[role="alert"]')?.textContent).toContain(
       "These files are too large to import.",
     );
-    expect(chooseBackup.disabled).toBe(false);
+    expect(button("Choose file").disabled).toBe(false);
 
     await act(async () => finishPreview.resolve({ ...plan, suggestedName: "First" }));
     expect(container!.querySelector('[role="alert"]')?.textContent).toContain(
       "These files are too large to import.",
     );
-    expect(container!.querySelector('[data-testid="agent-import-choose"]')).not.toBeNull();
-    expect(chooseBackup.disabled).toBe(false);
+    expect(container!.querySelector('[data-testid="agent-import-preview"]')).toBeNull();
+    expect(button("Choose file").disabled).toBe(false);
   });
 
   it("discards a pending backup when the native file picker is cancelled", async () => {
@@ -197,7 +233,7 @@ describe("choosing backups while a file is being read", () => {
     });
     await act(async () => first.resolve(new Uint8Array([1]).buffer));
     expect(importPreview).not.toHaveBeenCalled();
-    expect(container!.querySelector('[data-testid="agent-import-choose"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="agent-import-files"]')).not.toBeNull();
   });
 
   it("discards a pending backup when the selection is cleared", async () => {
@@ -207,10 +243,10 @@ describe("choosing backups while a file is being read", () => {
     await select(input);
     await act(async () => first.resolve(new Uint8Array([1]).buffer));
     expect(importPreview).not.toHaveBeenCalled();
-    expect(container!.querySelector('[data-testid="agent-import-choose"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="agent-import-files"]')).not.toBeNull();
   });
 
-  it.each(["Back", "Cancel new bot"])("discards a pending backup on %s", async (label) => {
+  it.each(["Back", "Close"])("discards a pending backup on %s", async (label) => {
     const first = deferred<ArrayBuffer>();
     const input = await render();
     await select(input, backup(first.promise));
@@ -280,21 +316,15 @@ const plan: AgentImportPlan = {
   mcpServers: [],
   routines: [],
   apiKeys: [],
+  leftovers: [],
   skipped: [],
 };
 
 describe("an item whose text looks like it contains a key", () => {
   it("starts unticked, says so, and can still be ticked", async () => {
     importPreview.mockResolvedValue(plan);
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(<AgentImportForm onClose={() => undefined} onCreated={() => undefined} />);
-    });
-    const reply = container.querySelector<HTMLTextAreaElement>(
-      '[data-testid="agent-import-another"] textarea[aria-label="Paste the reply"]',
-    )!;
+    await open("Another assistant");
+    const reply = field<HTMLTextAreaElement>('[data-testid="agent-import-another"] textarea');
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
         reply,
@@ -302,19 +332,16 @@ describe("an item whose text looks like it contains a key", () => {
       );
       reply.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const continueButton = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-testid="agent-import-another"] button',
-      ),
-    ].find((button) => button.textContent === "Continue")!;
-    await act(async () => continueButton.click());
+    await press("Continue");
 
     const box = (label: string) =>
       container!.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${label}"]`)!;
-    const memory = container.querySelector('[data-testid="agent-import-memory"]')!;
+    const memory = container!.querySelector('[data-testid="agent-import-memory"]')!;
     expect(memory.textContent).toContain("Looks like it contains a key");
     expect(box("notes").getAttribute("aria-checked")).toBe("false");
-    // Everything else keeps its usual default.
+    // Everything else keeps its usual default, in a row that starts closed.
+    expect(box("Instructions")).toBeNull();
+    await press("Instructions");
     expect(box("Instructions").getAttribute("aria-checked")).toBe("true");
 
     await act(async () => box("notes").click());
@@ -340,15 +367,8 @@ describe("an item whose text looks like it contains a key", () => {
         },
       ],
     } satisfies AgentImportPlan);
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(<AgentImportForm onClose={() => undefined} onCreated={() => undefined} />);
-    });
-    const reply = container.querySelector<HTMLTextAreaElement>(
-      '[data-testid="agent-import-another"] textarea[aria-label="Paste the reply"]',
-    )!;
+    await open("Another assistant");
+    const reply = field<HTMLTextAreaElement>('[data-testid="agent-import-another"] textarea');
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
         reply,
@@ -356,21 +376,13 @@ describe("an item whose text looks like it contains a key", () => {
       );
       reply.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () =>
-      [
-        ...container!.querySelectorAll<HTMLButtonElement>(
-          '[data-testid="agent-import-another"] button',
-        ),
-      ]
-        .find((button) => button.textContent === "Continue")!
-        .click(),
-    );
-    const labels = [...container.querySelectorAll("[aria-label]")].map((element) =>
+    await press("Continue");
+    const labels = [...container!.querySelectorAll("[aria-label]")].map((element) =>
       element.getAttribute("aria-label"),
     );
     expect(labels).toEqual(expect.arrayContaining(["Memory 1", "Skill 1", "Memory for Memory 1"]));
-    const memory = container.querySelector('[data-testid="agent-import-memory"]')!;
-    const skills = container.querySelector('[data-testid="agent-import-skills"]')!;
+    const memory = container!.querySelector('[data-testid="agent-import-memory"]')!;
+    const skills = container!.querySelector('[data-testid="agent-import-skills"]')!;
     for (const section of [memory, skills]) {
       const summary = section.querySelector("ul > li > div > div")!;
       expect(summary.textContent).not.toContain(key);
@@ -390,15 +402,8 @@ describe("creating a bot", () => {
     importPreview.mockResolvedValue(plan);
     const onClose = vi.fn();
     const onCreated = vi.fn();
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(<AgentImportForm onClose={onClose} onCreated={onCreated} />);
-    });
-    const archive = container.querySelector<HTMLInputElement>(
-      '[data-testid="agent-import-archive"]',
-    )!;
+    await open("OpenClaw", <AgentImportForm onClose={onClose} onCreated={onCreated} />);
+    const archive = field<HTMLInputElement>('[data-testid="agent-import-archive"]');
     const file = new File(["backup"], "backup.zip", { type: "application/zip" });
     Object.defineProperty(file, "arrayBuffer", {
       value: () => Promise.resolve(new Uint8Array([2]).buffer),
@@ -454,34 +459,22 @@ describe("creating a bot", () => {
       Reflect.deleteProperty(navigator, "clipboard");
     });
     importPreview.mockResolvedValue(plan);
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
+    await open("Another assistant");
+    await press("Copy prompt");
+    const reply = field<HTMLTextAreaElement>('[data-testid="agent-import-another"] textarea');
     await act(async () => {
-      root!.render(<AgentImportForm onClose={() => undefined} onCreated={() => undefined} />);
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        reply,
+        "# Instructions\nBe brief.\n",
+      );
+      reply.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const copyPrompt = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-testid="agent-import-another"] button',
-      ),
-    ].find((item) => item.textContent === "Copy prompt")!;
-    await act(async () => copyPrompt.click());
-    const archive = container.querySelector<HTMLInputElement>(
-      '[data-testid="agent-import-archive"]',
-    )!;
-    const file = new File(["backup"], "backup.zip", { type: "application/zip" });
-    Object.defineProperty(file, "arrayBuffer", {
-      value: () => Promise.resolve(new Uint8Array([2]).buffer),
-    });
-    await act(async () => {
-      Object.defineProperty(archive, "files", { configurable: true, value: [file] });
-      archive.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(container.querySelector('[data-testid="agent-import-preview"]')).not.toBeNull();
+    await press("Continue");
+    expect(container!.querySelector('[data-testid="agent-import-preview"]')).not.toBeNull();
 
     await act(async () => refuse.reject(new Error("denied")));
     await act(async () => button("Back").click());
-    expect(container.querySelector('[data-testid="agent-import-preview"]')).toBeNull();
+    expect(container!.querySelector('[data-testid="agent-import-another"]')).not.toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });
@@ -499,15 +492,8 @@ describe("a plain-HTTP LAN server, where crypto.randomUUID is missing", () => {
       },
     });
     importPreview.mockResolvedValue(plan);
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(<AgentImportForm onClose={() => undefined} onCreated={() => undefined} />);
-    });
-    const reply = container.querySelector<HTMLTextAreaElement>(
-      '[data-testid="agent-import-another"] textarea[aria-label="Paste the reply"]',
-    )!;
+    await open("Another assistant");
+    const reply = field<HTMLTextAreaElement>('[data-testid="agent-import-another"] textarea');
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
         reply,
@@ -515,29 +501,19 @@ describe("a plain-HTTP LAN server, where crypto.randomUUID is missing", () => {
       );
       reply.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () =>
-      [
-        ...container!.querySelectorAll<HTMLButtonElement>(
-          '[data-testid="agent-import-another"] button',
-        ),
-      ]
-        .find((button) => button.textContent === "Continue")!
-        .click(),
-    );
+    await press("Continue");
     expect(importPreview).toHaveBeenCalledTimes(1);
     expect(container!.querySelector('[data-testid="agent-import-preview"]')).not.toBeNull();
   });
 });
 
 describe("a Grok Bot reply with several Bots", () => {
-  it("asks which Bot, and forgets the choice when another source is read", async () => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(<AgentImportForm onClose={() => undefined} onCreated={() => undefined} />);
-    });
-    const grok = container.querySelector('[data-testid="agent-import-grok"]')!;
+  async function paste() {
+    await open(
+      "Grok Bot",
+      <AgentImportForm onClose={noop} onCreated={(bot) => created.push(bot.name)} />,
+    );
+    const grok = container!.querySelector('[data-testid="agent-import-grok"]')!;
     const reply = grok.querySelector<HTMLTextAreaElement>("textarea")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
@@ -546,41 +522,118 @@ describe("a Grok Bot reply with several Bots", () => {
           bots: [
             { name: "Bramble", memories: ["A"] },
             { name: "Wren", memories: ["B"] },
+            { name: "Finch", memories: ["C"] },
           ],
         }),
       );
       reply.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () =>
-      [...grok.querySelectorAll("button")].find((item) => item.textContent === "Continue")!.click(),
+    await press("Continue");
+    return grok;
+  }
+  const created: string[] = [];
+  beforeEach(() => {
+    created.length = 0;
+  });
+  const boxes = () => [
+    ...container!.querySelectorAll('[data-testid="agent-import-grok-bots"] [role="checkbox"]'),
+  ];
+  const sent = () =>
+    (importMany.mock.calls.at(-1)![0] as { agents: { files: { content: string }[] }[] }).agents.map(
+      (agent) =>
+        (JSON.parse(agent.files[0]!.content) as { bots: { name: string }[] }).bots[0]!.name,
     );
-    expect(grok.textContent).toContain("Which Bot?");
-    expect(importPreview).not.toHaveBeenCalled();
+  const bot = (name: string) => ({ bot: { id: name, name } as Bot });
 
-    const archive = container.querySelector<HTMLInputElement>(
-      '[data-testid="agent-import-archive"]',
-    )!;
-    const file = new File(["backup"], "backup.zip", { type: "application/zip" });
-    Object.defineProperty(file, "arrayBuffer", {
-      value: () => Promise.reject(new Error("unreadable")),
-    });
-    await act(async () => {
-      Object.defineProperty(archive, "files", { configurable: true, value: [file] });
-      archive.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(grok.textContent).not.toContain("Which Bot?");
+  it("imports only the ticked Bots in one request, then opens the first", async () => {
+    await paste();
+    expect(boxes()).toHaveLength(3);
+    expect(importPreview).not.toHaveBeenCalled();
+    await act(async () => (boxes()[1] as HTMLElement).click());
+    importMany.mockResolvedValue([bot("Bramble"), bot("Finch")]);
+    await press("Import 2 Bots");
+    expect(sent()).toEqual(["Bramble", "Finch"]);
+    expect(created).toEqual(["Bramble"]);
+  });
+
+  it("keeps the list after a refusal, and imports again only what is left", async () => {
+    await paste();
+    importMany.mockResolvedValue([bot("Bramble"), { error: "Too long" }, bot("Finch")]);
+    await press("Import 3 Bots");
+    expect(created).toEqual([]);
+    expect(container!.textContent).toContain("Too long");
+    expect(boxes()).toHaveLength(1);
+
+    importMany.mockResolvedValue([bot("Wren")]);
+    await press("Import 1 Bot");
+    expect(sent()).toEqual(["Wren"]);
+    expect(created).toEqual(["Bramble"]);
+  });
+
+  it("finishes with what was imported once the refused Bots are unticked", async () => {
+    await paste();
+    importMany.mockResolvedValue([
+      bot("Bramble"),
+      { error: "Server text", data: { reason: "instructions_too_long" } },
+      { error: "Busy" },
+    ]);
+    await press("Import 3 Bots");
+    // The refusal reads as it does for one Bot's import.
+    expect(container!.textContent).toContain("Instructions are too long. Untick some files.");
+    await act(async () => (boxes()[0] as HTMLElement).click());
+    importMany.mockResolvedValue([bot("Finch")]);
+    await press("Import 1 Bot");
+    // The unticked Bot still says why it was not imported.
+    expect(container!.textContent).toContain("Instructions are too long. Untick some files.");
+    await press("Done");
+    expect(created).toEqual(["Bramble"]);
+  });
+
+  it("reviews one Bot on its own, and comes back to the list keeping what was imported", async () => {
+    importPreview.mockResolvedValue(plan);
+    await paste();
+    importMany.mockResolvedValue([bot("Bramble"), { error: "Too long" }, bot("Finch")]);
+    await press("Import 3 Bots");
+    const key = (importMany.mock.calls[0]![0] as { agents: { importKey: string }[] }).agents[1]!
+      .importKey;
+    await press("Review Wren");
+    expect(importPreview).toHaveBeenCalledTimes(1);
+    expect(container!.querySelector('[data-testid="agent-import-preview"]')).not.toBeNull();
+
+    await press("Back");
+    expect(boxes()).toHaveLength(1);
+    importMany.mockResolvedValue([bot("Wren")]);
+    await press("Import 1 Bot");
+    expect(
+      (importMany.mock.calls[1]![0] as { agents: { importKey: string }[] }).agents[0]!.importKey,
+    ).toBe(key);
+  });
+
+  it("creates a reviewed Bot under the key its batch used", async () => {
+    importPreview.mockResolvedValue(plan);
+    await paste();
+    importMany.mockRejectedValue(new Error("server down"));
+    await press("Import 3 Bots");
+    const key = (importMany.mock.calls[0]![0] as { agents: { importKey: string }[] }).agents[1]!
+      .importKey;
+    await press("Review Wren");
+    importCreate.mockResolvedValue({ id: "wren", name: "Wren" });
+    await press("Create");
+    expect((importCreate.mock.calls[0]![0] as { importKey: string }).importKey).toBe(key);
+  });
+
+  it("forgets the Bots on Back", async () => {
+    await paste();
+    await press("Back");
+    await press("Grok Bot");
+    expect(boxes()).toHaveLength(0);
   });
 });
 
 describe("choosing Grok Bot files", () => {
   it("disables Continue while the chosen files are read", async () => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(<AgentImportForm onClose={() => undefined} onCreated={() => undefined} />);
-    });
-    const grok = container.querySelector('[data-testid="agent-import-grok"]')!;
+    await open("Grok Bot");
+    const grok = container!.querySelector('[data-testid="agent-import-grok"]')!;
     const reply = grok.querySelector<HTMLTextAreaElement>("textarea")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
@@ -609,5 +662,246 @@ describe("choosing Grok Bot files", () => {
     expect(button("Continue").disabled).toBe(true);
     expect(button("Choose file").disabled).toBe(true);
     await act(async () => finish.resolve("not an export"));
+  });
+});
+
+describe("choosing a Rakazo bot's export", () => {
+  const exported = JSON.stringify({
+    version: 1,
+    exportedAt: "2026-11-20T09:00:00.000Z",
+    bot: { name: "Juniper", description: "", instructions: "Check the forecast first." },
+    memory: [{ path: "beds.md", content: "Bed 3 gets afternoon shade.\n" }],
+    routines: [],
+    files: [{ path: "notes/plan.md", content: "Sow in March." }],
+    history: [{ id: "message-1", role: "user", blocks: [] }],
+  });
+  const exportFile = (name: string) => {
+    const file = new File([exported], name, { type: "application/json", lastModified: 1 });
+    Object.defineProperty(file, "text", { value: () => Promise.resolve(exported) });
+    return file;
+  };
+  const choose = (...files: File[]) =>
+    act(async () => {
+      const input = field<HTMLInputElement>('[data-testid="agent-import-rakazo-file"]');
+      Object.defineProperty(input, "files", { configurable: true, value: files });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  it("sends neither its files nor its history, and keeps its import key when chosen again", async () => {
+    importPreview.mockResolvedValue({ ...plan, source: "rakazo" });
+    importCreate.mockRejectedValue(new Error("server down"));
+    await open("Rakazo");
+    await choose(exportFile("juniper-export.json"));
+    await press("Create");
+    await press("Back");
+    await choose(exportFile("juniper-export.json"));
+    await press("Create");
+
+    const sent = JSON.parse(
+      (importPreview.mock.calls[0]![0] as { files: { content: string }[] }).files[0]!.content,
+    );
+    expect(sent).not.toHaveProperty("files");
+    expect(sent).not.toHaveProperty("history");
+    expect(sent.leftOut).toEqual(["files", "history"]);
+    const keys = importCreate.mock.calls.map(
+      ([input]) => (input as { importKey: string }).importKey,
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("lists two files with the same export as two bots, each with its own key", async () => {
+    await open("Rakazo");
+    await choose(exportFile("juniper-export.json"), exportFile("juniper-export.json"));
+    expect(
+      container!.querySelectorAll('[data-testid="agent-import-grok-bots"] [role="checkbox"]'),
+    ).toHaveLength(2);
+    importMany.mockResolvedValue([{ bot: { id: "a" } }, { bot: { id: "b" } }]);
+    await press("Import 2 bots");
+    const agents = (importMany.mock.calls[0]![0] as { agents: { importKey: string }[] }).agents;
+    expect(new Set(agents.map((agent) => agent.importKey)).size).toBe(2);
+  });
+
+  it("lists a file that holds no export with why, and imports the others", async () => {
+    const made: string[] = [];
+    await open("Rakazo", <AgentImportForm onClose={noop} onCreated={(bot) => made.push(bot.id)} />);
+    const notes = new File(["{}"], "notes.json", { type: "application/json", lastModified: 1 });
+    Object.defineProperty(notes, "text", { value: () => Promise.resolve('{"title":"Notes"}') });
+    await choose(exportFile("juniper-export.json"), notes);
+    expect(container!.textContent).toContain("notes.json");
+    expect(container!.textContent).toContain("That isn't a bot export from Rakazo.");
+    importMany.mockResolvedValue([{ bot: { id: "a", name: "Juniper" } }]);
+    await press("Import 1 bot");
+    expect((importMany.mock.calls[0]![0] as { agents: unknown[] }).agents).toHaveLength(1);
+    expect(made).toEqual([]);
+    await press("Done");
+    expect(made).toEqual(["a"]);
+  });
+
+  it("sends nothing while the ticked exports are more than one import takes", async () => {
+    await open("Rakazo");
+    const big = JSON.stringify({
+      ...JSON.parse(exported),
+      memory: [{ path: "journal.md", content: "x".repeat(900_000) }],
+    });
+    const files = Array.from({ length: 5 }, (_, index) => {
+      const file = new File(["{}"], `bot-${index}.json`, { lastModified: 1 });
+      Object.defineProperty(file, "text", { value: () => Promise.resolve(big) });
+      return file;
+    });
+    await choose(...files);
+    expect(container!.textContent).toContain(
+      "Too many for one import. Untick some, then import the rest after.",
+    );
+    const button = [...container!.querySelectorAll("button")].find(
+      (item) => item.textContent === "Import 5 bots",
+    )!;
+    expect(button.disabled).toBe(true);
+    await act(async () => button.click());
+    expect(importMany).not.toHaveBeenCalled();
+  });
+
+  const withJournal = (length: number) =>
+    JSON.stringify({
+      ...JSON.parse(exported),
+      memory: [{ path: "journal.md", content: "x".repeat(length) }],
+    });
+  const fileOf = (name: string, text: string) => {
+    const file = new File(["{}"], name, { type: "application/json", lastModified: 1 });
+    Object.defineProperty(file, "text", { value: () => Promise.resolve(text) });
+    return file;
+  };
+  const rakazoBoxes = () => [
+    ...container!.querySelectorAll<HTMLElement>(
+      '[data-testid="agent-import-grok-bots"] [role="checkbox"]:not([data-disabled])',
+    ),
+  ];
+
+  const named = (name: string) =>
+    JSON.stringify({ ...JSON.parse(exported), bot: { ...JSON.parse(exported).bot, name } });
+  const sentKeys = (call: number) =>
+    (importMany.mock.calls[call]![0] as { agents: { importKey: string }[] }).agents.map(
+      (agent) => agent.importKey,
+    );
+
+  it("never takes another export with the same file name, size and date for an imported one", async () => {
+    // A later export of the same bot differs only in what an import leaves on the device.
+    const later = JSON.stringify({ ...JSON.parse(exported), history: [] });
+    await open("Rakazo");
+    await choose(fileOf("export.json", exported), fileOf("other.json", named("Finch")));
+    importMany.mockResolvedValue([{ bot: { id: "a" } }, { bot: { id: "b" } }]);
+    await press("Import 2 bots");
+    await choose(fileOf("export.json", later), fileOf("other.json", named("Finch")));
+    expect(rakazoBoxes()).toHaveLength(1);
+    importMany.mockResolvedValue([{ bot: { id: "c" } }]);
+    await press("Import 1 bot");
+    expect(sentKeys(1)).toHaveLength(1);
+    expect(sentKeys(0)).not.toContain(sentKeys(1)[0]);
+  });
+
+  it("drops a refusal once its bot is created from its review, then finishes", async () => {
+    const made: string[] = [];
+    importPreview.mockResolvedValue({ ...plan, source: "rakazo" });
+    importCreate.mockResolvedValue({ id: "b" });
+    await open("Rakazo", <AgentImportForm onClose={noop} onCreated={(bot) => made.push(bot.id)} />);
+    await choose(
+      fileOf("wren.json", named("Wren")),
+      fileOf("heron.json", named("Heron")),
+      fileOf("finch.json", named("Finch")),
+    );
+    await act(async () => rakazoBoxes()[2]!.click());
+    importMany.mockResolvedValue([
+      { bot: { id: "a" } },
+      { error: "Server text", data: { reason: "instructions_too_long" } },
+    ]);
+    await press("Import 2 bots");
+    expect(container!.textContent).toContain("Its instructions are longer than a bot can have.");
+    await press("Review Heron");
+    await press("Create");
+    expect(container!.textContent).not.toContain(
+      "Its instructions are longer than a bot can have.",
+    );
+    await act(async () => rakazoBoxes()[0]!.click());
+    importMany.mockResolvedValue([{ bot: { id: "c" } }]);
+    await press("Import 1 bot");
+    expect(made).toEqual(["a"]);
+  });
+
+  it("lists an export too large to send as refused, and imports the others", async () => {
+    await open("Rakazo");
+    await choose(exportFile("juniper-export.json"), fileOf("big.json", withJournal(1_100_000)));
+    expect(container!.textContent).toContain("big.json");
+    expect(container!.textContent).toContain("This export is too large to import.");
+    importMany.mockResolvedValue([{ bot: { id: "a", name: "Juniper" } }]);
+    await press("Import 1 bot");
+    expect((importMany.mock.calls[0]![0] as { agents: unknown[] }).agents).toHaveLength(1);
+  });
+
+  it("stays open after a part while any bot is left, until Done", async () => {
+    const made: string[] = [];
+    await open("Rakazo", <AgentImportForm onClose={noop} onCreated={(bot) => made.push(bot.id)} />);
+    const big = withJournal(900_000);
+    await choose(...Array.from({ length: 10 }, (_, index) => fileOf(`bot-${index}.json`, big)));
+    for (const box of rakazoBoxes().slice(4)) await act(async () => box.click());
+    importMany.mockResolvedValue(["a", "b", "c", "d"].map((id) => ({ bot: { id } })));
+    await press("Import 4 bots");
+    expect(made).toEqual([]);
+    expect(rakazoBoxes()).toHaveLength(6);
+    for (const box of rakazoBoxes().slice(0, 4)) await act(async () => box.click());
+    importMany.mockResolvedValue(["e", "f", "g", "h"].map((id) => ({ bot: { id } })));
+    await press("Import 4 bots");
+    expect(made).toEqual([]);
+    expect(rakazoBoxes()).toHaveLength(2);
+    await press("Done");
+    expect(made).toEqual(["a"]);
+  });
+
+  it("goes back to the list after creating a reviewed bot while others are left", async () => {
+    const made: string[] = [];
+    importPreview.mockResolvedValue({ ...plan, source: "rakazo" });
+    importCreate.mockResolvedValue({ id: "a", name: "Juniper" });
+    await open("Rakazo", <AgentImportForm onClose={noop} onCreated={(bot) => made.push(bot.id)} />);
+    await choose(exportFile("juniper-export.json"), exportFile("juniper-export (1).json"));
+    await press("Review Juniper");
+    await press("Create");
+    expect(made).toEqual([]);
+    expect(container!.querySelector('[aria-label="Imported"]')).not.toBeNull();
+    importMany.mockResolvedValue([{ bot: { id: "b" } }]);
+    await press("Import 1 bot");
+    const agents = (importMany.mock.calls[0]![0] as { agents: { importKey: string }[] }).agents;
+    expect(agents.map((agent) => agent.importKey)).not.toContain(
+      (importCreate.mock.calls[0]![0] as { importKey: string }).importKey,
+    );
+    expect(made).toEqual(["a"]);
+  });
+
+  it("shows a refused file after creating the only reviewable bot", async () => {
+    const made: string[] = [];
+    importPreview.mockResolvedValue({ ...plan, source: "rakazo" });
+    importCreate.mockResolvedValue({ id: "a", name: "Juniper" });
+    await open("Rakazo", <AgentImportForm onClose={noop} onCreated={(bot) => made.push(bot.id)} />);
+    await choose(exportFile("juniper-export.json"), fileOf("notes.json", "{}"));
+    await press("Review Juniper");
+    await press("Create");
+    expect(made).toEqual([]);
+    expect(container!.textContent).toContain("That isn't a bot export from Rakazo.");
+    await press("Done");
+    expect(made).toEqual(["a"]);
+  });
+
+  it("names a single export too large to send, with why", async () => {
+    await open("Rakazo");
+    await choose(fileOf("big.json", withJournal(1_100_000)));
+    expect(container!.textContent).toContain("big.json");
+    expect(container!.textContent).toContain("This export is too large to import.");
+    expect(importPreview).not.toHaveBeenCalled();
+  });
+
+  it("asks for fewer files than one import can take, before reading any", async () => {
+    await open("Rakazo");
+    const many = Array.from({ length: 101 }, (_, index) => exportFile(`bot-${index}.json`));
+    await choose(...many);
+    expect(container!.textContent).toContain("Choose at most 100 exports at a time.");
+    expect(importPreview).not.toHaveBeenCalled();
   });
 });

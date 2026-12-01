@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
 import {
   Redirect,
@@ -29,22 +30,28 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotOrganizeModal } from "../components/inbox/bot-organize-modal";
 import { ActivitySection } from "../components/inbox/inbox-activity";
 import { InboxErrorState } from "../components/inbox/inbox-error-state";
+import { InboxFooter } from "../components/inbox/inbox-footer";
 import { InboxHeader } from "../components/inbox/inbox-header";
 import {
   InboxListFooter,
+  InboxNewBot,
   SWIPE_ROWS,
   useInboxRenderItem,
 } from "../components/inbox/inbox-render-item";
 import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inbox-rows";
 import { createInboxStyles } from "../components/inbox/inbox-styles";
+import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
 import { OrganizationTitleMenu } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
+import { ServerTitleMenu } from "../components/inbox/server-menu";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals } from "../lib/api/roster-signals";
+import { savedServers } from "../lib/api/saved-servers";
+import { showsServerTitle } from "../lib/api/server-menu";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -57,10 +64,12 @@ import { signOut } from "../lib/auth/api-auth";
 import { explicitSignInRoute } from "../lib/auth/auth-routing";
 import { offerPasskeyOnce } from "../lib/auth/passkey";
 import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user";
+import { offerSelfHostedSupportOnce } from "../lib/billing/self-hosted-support";
 import { AvatarViewportScope, createAvatarViewport } from "../lib/bots/avatar-life";
 import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
 import { useUiLocale } from "../lib/i18n/i18n";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
+import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
 import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../lib/inbox/inbox-retention";
@@ -78,25 +87,27 @@ import {
   spaceInboxItems,
 } from "../lib/inbox/inbox-spaces";
 import { applyUnreadOverrides, withoutArchiving } from "../lib/inbox/inbox-swipe";
+import { inboxChats, preloadChats } from "../lib/inbox/preload-chats";
 import { loadSavedInbox } from "../lib/inbox/saved-chats";
 import type { OrganizeTarget } from "../lib/inbox/sections/organize-target";
 import { findOrganizeTarget } from "../lib/inbox/sections/organize-target";
 import { useCollapsedSections } from "../lib/inbox/sections/use-collapsed-sections";
 import { useInbox } from "../lib/inbox/use-inbox";
-import { chatRpc, useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
+import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
 import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
 import { useSpaceActivity } from "../lib/inbox/use-space-activity";
 import { readableGutters } from "../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
-import { useHeaderHeightIfAny } from "../lib/layout/floating-header";
+import { useTopBarInset } from "../lib/layout/floating-header";
 import { useSplitView } from "../lib/layout/split-view";
 import { hapticImpact, hapticSelection } from "../lib/native/haptics";
 import { native, useThemedStyles } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notifications/app-badge";
 import { registerPushToken } from "../lib/notifications/push";
+import { askForReviewIfDue } from "../lib/platform/store-review";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
 import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
 import {
@@ -187,6 +198,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     badgeLoad,
     inboxRequestId,
     inboxLoaded,
+    creatingFirstBot,
     loadBots,
     refreshBots,
   } = useInbox(spaceActionRef);
@@ -216,7 +228,15 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     useCallback(() => {
       if (!userId) return;
       let active = true;
-      void offerPasskeyOnce(userId, () => active);
+      // One prompt per visit: the passkey offer, then the support offer, then the store rating.
+      void bestEffort(
+        "inbox prompts",
+        (async () => {
+          if (await offerPasskeyOnce(userId, () => active)) return;
+          if (await offerSelfHostedSupportOnce(() => active)) return;
+          await askForReviewIfDue(() => active);
+        })(),
+      );
       return () => {
         active = false;
       };
@@ -373,7 +393,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
         undefined,
         snoozeNow,
       );
-    // Android pins sit above the list; iOS keeps rows with native swipe and context menus.
+    // Pins sit above the list as tiles, as on desktop.
     const otherSpaces = shownSpaces.filter((space) => space.id !== me?.spaceId);
     const pinned: PinnedChat[] = [
       ...[...visible, ...otherSpaces.flatMap((space) => space.bots)]
@@ -386,13 +406,11 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     // A snoozed pin waits under Snoozed rather than in the tiles.
     const sidebarSpaces = inboxSpaces.map((space) => ({
       ...space,
-      bots: space.bots.filter((bot) => SWIPE_ROWS || !bot.pinned || chatSnoozed(bot, snoozeNow)),
-      groups: space.groups.filter(
-        (group) => SWIPE_ROWS || !group.pinned || chatSnoozed(group, snoozeNow),
-      ),
+      bots: space.bots.filter((bot) => !bot.pinned || chatSnoozed(bot, snoozeNow)),
+      groups: space.groups.filter((group) => !group.pinned || chatSnoozed(group, snoozeNow)),
     }));
     const items: InboxItem[] = spaceInboxItems(sidebarSpaces, collapsed, me?.spaceId, snoozeNow);
-    return !SWIPE_ROWS && pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
+    return pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
   }, [
     inboxSpaces,
     collapsed,
@@ -404,6 +422,10 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     onShareSelect,
     snoozeNow,
   ]);
+  // The first chats the inbox lists open from a saved copy on their first tap.
+  useEffect(() => {
+    if (inboxLoaded.current && !onShareSelect) void preloadChats(inboxChats(listData));
+  }, [listData, onShareSelect]);
   // Snoozed chats stay off the icon until they wake.
   const badgeCount = me
     ? unreadChatCount(
@@ -442,7 +464,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // Liquid Glass uses the native bar: glass bar items and a native menu.
   // The list beside a chat and the share picker have no navigation bar of their own.
   const nativeHeader = iosAtLeast(26) && !embedded && !onShareSelect;
-  const headerHeight = useHeaderHeightIfAny();
+  const showToolbar = nativeHeader && ready && hasSession;
+  const topBarInset = useTopBarInset();
   const listRef = useRef<FlatList<InboxItem>>(null);
   const jumpSignals = useSyncExternalStore(
     mobileLogoAvatarActivity.subscribe,
@@ -469,7 +492,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     keys: jumpKeys,
     listRef,
     // The Liquid Glass header floats over the list; the older header sits above it.
-    topInset: nativeHeader ? headerHeight : 0,
+    topInset: nativeHeader ? topBarInset : 0,
     bottomInset: contentBottomInset,
   });
   const router = useRouter();
@@ -646,16 +669,22 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
 
   const organizations = useOrganizations(hasSession && !onShareSelect).data;
   const hasOrganizationMenu = organizationSwitchActions(organizations).length > 0;
-  const headerTitle = useMemo(
-    () => (hasOrganizationMenu ? () => <OrganizationTitleMenu list={organizations} /> : undefined),
-    [hasOrganizationMenu, organizations],
-  );
+  const currentServer = currentApiBase();
+  const servers = savedServers();
+  const hasServerMenu = hasSession && !onShareSelect && showsServerTitle(currentServer, servers);
+  const headerTitle = useMemo(() => {
+    if (hasServerMenu) {
+      return () => (
+        <ServerTitleMenu current={currentServer} servers={servers} organizations={organizations} />
+      );
+    }
+    if (hasOrganizationMenu) return () => <OrganizationTitleMenu list={organizations} />;
+  }, [hasServerMenu, currentServer, servers, hasOrganizationMenu, organizations]);
 
   useInboxHeader({
     nativeHeader,
     ready,
     hasSession,
-    initials,
     activityMode,
     toggleActivityMode,
     runCreateAction,
@@ -817,12 +846,16 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
         onRetry={() => void refreshBots()}
         onSignIn={() => void signInAgain()}
       />
-    ) : activityView ? undefined : (
-      <Text style={styles.empty}>{me && !onShareSelect ? t`Tap + to create a bot` : null}</Text>
+    ) : activityView || !me || onShareSelect || creatingFirstBot ? undefined : (
+      <InboxNewBot onPress={() => newBot()} />
     );
   const listFooter = activityView ? undefined : (
     <InboxListFooter
-      createHint={!onShareSelect && !showLoadFailure && inboxNeedsCreateHint(listData)}
+      onNewBot={
+        !onShareSelect && !showLoadFailure && !creatingFirstBot && inboxNeedsCreateHint(listData)
+          ? () => newBot()
+          : undefined
+      }
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
@@ -832,6 +865,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
 
   return (
     <View style={styles.screen}>
+      {showToolbar ? <InboxToolbar /> : null}
       {nativeHeader || onShareSelect ? null : (
         <InboxHeader
           embedded={embedded}
@@ -866,10 +900,12 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                     right: Math.max(0, columnInsets.right - insets.right),
                   }}
                   column={columnInsets}
+                  width={embedded ? inboxWidth : windowWidth}
                   avatarViewport={avatarViewport}
                   onRefresh={refreshInbox}
                   signals={jumpSignals}
                   showJumpPills={!onShareSelect && !refreshing && !inboxHasNoChats(rows)}
+                  bottomBar={showToolbar ? INBOX_TOOLBAR_ROOM : 0}
                 />
               ) : (
                 <FlatList<InboxItem>
@@ -914,6 +950,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           </View>
         </CompactRowsContext.Provider>
       </SelectedChatContext.Provider>
+      {/* Keep Settings available even if the account details haven't loaded. */}
+      {embedded && !onShareSelect ? <InboxFooter columnInsets={columnInsets} /> : null}
       {organizeChat && organizeTarget ? (
         <BotOrganizeModal
           bot={organizeChat}

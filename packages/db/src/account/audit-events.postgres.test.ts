@@ -3,7 +3,8 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem } from "../database/row-security.js";
 import {
-  auditLogOrganization,
+  auditLogAccess,
+  exportAuditEvents,
   installAuditEventStore,
   listAuditEvents,
   pruneAuditEvents,
@@ -106,19 +107,33 @@ describePostgres("audit events (PostgreSQL)", () => {
     expect(remaining).toEqual([{ action: "test.new" }]);
   });
 
-  it("lets only the organization's owners and admins read it", async () => {
+  it("lets owners and admins read everyone's events and a member only their own", async () => {
     await prisma.space.create({
       data: { id: `${spaceId}-current`, organizationId, name: "Current" },
     });
     const reader = (role: string) =>
-      auditLogOrganization(prisma, {
+      auditLogAccess(prisma, {
         userId: `audit-user-${suffix}-${role}`,
         spaceId: `${spaceId}-current`,
       });
-    expect(await reader("owner")).toBe(organizationId);
-    expect(await reader("admin")).toBe(organizationId);
-    expect(await reader("member")).toBeNull();
+    expect(await reader("owner")).toEqual({ organizationId, actorId: null });
+    expect(await reader("admin")).toEqual({ organizationId, actorId: null });
+    expect(await reader("member")).toEqual({
+      organizationId,
+      actorId: `audit-user-${suffix}-member`,
+    });
     expect(await reader("stranger")).toBeNull();
+  });
+
+  it("yields no lines when exporting with a filter that holds a NUL byte", async () => {
+    const { id } = await prisma.auditEvent.create({
+      data: { organizationId, actorType: "system", action: "test.nul_filter", outcome: "success" },
+    });
+
+    const exported: string[] = [];
+    for await (const line of exportAuditEvents(prisma, organizationId, { actorId: `a\u0000${id}` }))
+      exported.push(line);
+    expect(exported).toEqual([]);
   });
 
   it("keeps a guest's Space vault use in the space, an account item's also in theirs", async () => {

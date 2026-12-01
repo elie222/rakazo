@@ -19,6 +19,20 @@ import { BOT, FixtureTranscript } from "./thread-fixture";
 
 const SCOUT = { botId: "bot-2", name: "Scout", color: botColor("green") };
 const LEDGER = { botId: "bot-3", name: "Ledger", color: botColor("red") };
+const INSTRUCTIONS_BEFORE = [
+  "Reply in English.",
+  "Sign off as the team, never by name.",
+  "Draft replies; ask before sending.",
+  "Flag invoices over 500.",
+  "Summarize long threads in bullets.",
+  "Skip newsletters.",
+  "Archive receipts after filing them.",
+  "Never share calendar details.",
+].join("\n");
+const INSTRUCTIONS_AFTER = INSTRUCTIONS_BEFORE.replace(
+  "Summarize long threads in bullets.",
+  "Keep summaries to one paragraph.",
+);
 
 function botColor(id: string) {
   return BOT_COLOR_LIST.find((color) => color.id === id)!.hex;
@@ -186,10 +200,52 @@ const approvalActions = [
   { id: "always", label: "Always allow this tool" },
   { id: "deny", label: "Deny" },
 ];
+const batchedAppAction: Scenario = {
+  id: "batched-app-action",
+  label: "Batched app action",
+  messages: [
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "batch-effect",
+        text: "Allow Googledrive create file, Gmail send email?",
+        detail:
+          "Googledrive create file\nFile name: Workshop notes.txt\n\nGmail send email\nTo email: sam@example.test\n\nGoogledrive create file\nText content: The workshop starts at ten on Friday. We will review the sample designs and choose two to prototype. Please bring a sketch and one question for the group. After the session, we will collect feedback and share the next steps.",
+        status: "pending",
+        actions: approvalActions,
+      },
+    ]),
+  ],
+};
 const approvals: Scenario = {
   id: "approvals",
   label: "Approvals",
   messages: [
+    bot(
+      [
+        {
+          kind: "ask",
+          text: "Gmail",
+          approvalEffectId: "draft-effect",
+          status: "pending",
+          actions: [
+            { id: "allow", label: "Send" },
+            { id: "deny", label: "Discard" },
+          ],
+          outgoingDraft: {
+            source: "Gmail",
+            keys: { to: "recipient_email", subject: "subject", body: "body" },
+            values: {
+              kind: "email",
+              to: "sam@example.test",
+              subject: "Friday handoff",
+              body: "Hi Sam,\n\nThe report is ready for review. Could you take a look before Friday?\n\nThanks!",
+            },
+          },
+        },
+      ],
+      { runId: "draft-run" },
+    ),
     // A tool's server asking mid-call; its text is the server's, so markdown stays literal.
     bot([
       {
@@ -305,19 +361,39 @@ const approvals: Scenario = {
         status: "pending",
         instructionUpdate: {
           botId: BOT.botId,
-          before: "Reply in English.",
-          after: "Reply in English. Keep summaries to one paragraph.",
+          before: INSTRUCTIONS_BEFORE,
+          after: INSTRUCTIONS_AFTER,
           reason: "You asked for shorter summaries.",
         },
-        detail: instructionUpdateDiff(
-          "Reply in English.",
-          "Reply in English. Keep summaries to one paragraph.",
-        ),
+        detail: instructionUpdateDiff(INSTRUCTIONS_BEFORE, INSTRUCTIONS_AFTER),
         detailFormat: "code",
         actions: [
           { id: "allow", label: "Apply" },
           { id: "deny", label: "Dismiss" },
         ],
+      },
+    ]),
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "effect-6",
+        text: "Update “Groceries”?",
+        routineUpdate: {
+          changes: [
+            {
+              field: "schedule",
+              before: "Every Monday at 10:00 AM",
+              after: "Every Monday at 11:00 AM",
+            },
+            {
+              field: "prompt",
+              before: "Order the usual groceries",
+              after: "Order the usual groceries\nSkip cheddar when it is out of stock",
+            },
+          ],
+        },
+        status: "pending",
+        actions: approvalActions,
       },
     ]),
     bot([
@@ -380,10 +456,10 @@ const secrets: Scenario = {
     bot([
       {
         kind: "ask",
-        text: "I need an API key for the analytics service.",
+        text: "Repository access token for example/project (needs permission to read issues, edit files, and open pull requests)",
         input: "secret",
         purpose: "api_key",
-        credential: { name: "ANALYTICS_KEY", origin: "", auth: { type: "command" } },
+        credential: { name: "repo-token", origin: "", auth: { type: "command" } },
         status: "pending",
       },
     ]),
@@ -548,6 +624,42 @@ const team: Scenario = {
   ],
 };
 
+const routine = (
+  change: "created" | "updated" | "enabled" | "disabled" | "deleted",
+  name: string,
+) => message("system", [{ kind: "routine_event", change, name }]);
+const routines: Scenario = {
+  id: "routines",
+  label: "Routine changes",
+  messages: [
+    user("Remind me to stretch every morning."),
+    routine("created", "Morning stretch"),
+    say("Done. I'll remind you at 8:00 every day."),
+    routine("updated", "Morning stretch"),
+    routine("updated", "Morning stretch"),
+    routine("disabled", "Morning stretch"),
+    routine("enabled", "Morning stretch"),
+    say("Back on."),
+    routine("deleted", "Morning stretch"),
+  ],
+};
+
+const feedback: Scenario = {
+  id: "feedback",
+  label: "Feedback receipt",
+  messages: [
+    user("Send a bug report about the blank preview."),
+    bot([
+      {
+        kind: "feedback_receipt",
+        reportId: "example-report-1",
+        reportKind: "bug",
+        description: "The preview stayed blank after I opened a file.",
+      },
+    ]),
+  ],
+};
+
 const rich: Scenario = {
   id: "rich",
   label: "Rich content",
@@ -702,6 +814,8 @@ const textStyles: Scenario = {
         "### Heading 3",
         "A plain paragraph that runs long enough to wrap, so line height and measure show the way a real answer reads.",
         "**Bold**, *italic*, ***bold italic***, ~~strikethrough~~, `inline code` and a [link](https://example.test).",
+        String.raw`The area of a circle with radius $r$ is $A = \pi r^2$. Its circumference is:`,
+        String.raw`\[C = 2\pi r\]`,
         "> A blockquote that also runs long enough to wrap onto a second line.",
         "- A bullet\n- Another bullet\n  - A nested bullet",
         "1. **A bold lead-in:** then the rest of the item, long enough to wrap.\n2. A second item",
@@ -719,9 +833,12 @@ const SCENARIOS: Scenario[] = [
   textStyles,
   questions,
   approvals,
+  batchedAppAction,
   secrets,
   working,
   team,
+  routines,
+  feedback,
   rich,
   calls,
 ];

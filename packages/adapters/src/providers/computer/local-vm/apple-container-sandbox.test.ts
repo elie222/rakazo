@@ -1,8 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
-import { afterEach, describe, expect, it } from "vitest";
+import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ExecComputer } from "../../../computers/sandbox/exec-computer.js";
 import {
   assertSandboxReadLimit,
   assertSandboxWorkspaceContract,
@@ -128,6 +133,34 @@ describe("AppleContainerSandboxProvider", () => {
     expect(verify!.argv.slice(-4)).toEqual(["list", "table", "inet", "rakazo"]);
   });
 
+  it.each(["exit", "throw"])(
+    "reports an unavailable computer and removes the VM and network when readiness probes %s",
+    async (failure) => {
+      const fake = fakeCli();
+      const probe = vi.spyOn(ExecComputer.prototype, "run");
+      if (failure === "throw") probe.mockRejectedValue(new Error("screen gateway unreachable"));
+      else probe.mockResolvedValue({ code: 1, stdout: "", stderr: "" });
+      // Expire the existing fake provider's deadline without a real wait.
+      const now = vi.spyOn(Date, "now").mockReturnValueOnce(0).mockReturnValue(5_000);
+      try {
+        const provision = fake.provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+        await expect(provision).rejects.toBeInstanceOf(SandboxUnavailableError);
+        const name = fake.calls().find((call) => call.argv[0] === "run")!.argv[3];
+        await expect(provision).rejects.toMatchObject({
+          cause: new Error(`VM computer ${name} did not become ready within 5000 ms`),
+        });
+        expect(probe).toHaveBeenCalledOnce();
+        expect(fake.vms()).toEqual({});
+        expect(fake.calls().map((call) => call.argv.join(" "))).toEqual(
+          expect.arrayContaining([`rm --force ${name}`, `network rm ${name}`]),
+        );
+      } finally {
+        now.mockRestore();
+        probe.mockRestore();
+      }
+    },
+  );
+
   it("re-applies the firewall when reusing a running VM of the same bot", async () => {
     const fake = fakeCli({ "rakazo-old": { botId: "bot-a" } });
     const computer = await fake.provider.provision(
@@ -234,6 +267,72 @@ describe("AppleContainerSandboxProvider", () => {
       context,
     );
     expect(fake.calls().at(-1)!.stdin).toBe("secret notes");
+  });
+
+  it("pauses the container pipe while the reader is behind", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "rakazo-exec-pressure-"));
+    const countPath = path.join(dir, "count");
+    const cli = path.join(dir, "container");
+    const chunkBytes = 1024 * 1024;
+    writeFileSync(
+      cli,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const countPath = ${JSON.stringify(countPath)};
+process.stdout.on("error", () => {});
+const chunk = Buffer.alloc(${chunkBytes}, 97);
+let written = 0;
+function write() {
+  while (written < 64) {
+    const ok = process.stdout.write(chunk);
+    written += 1;
+    fs.writeFileSync(countPath, String(written));
+    if (!ok) {
+      process.stdout.once("drain", write);
+      return;
+    }
+  }
+  process.exit(0);
+}
+write();
+`,
+    );
+    chmodSync(cli, 0o755);
+    const provider = new AppleContainerSandboxProvider({
+      cli,
+      computerImage: "computer:test",
+    });
+    const gate = deferred();
+    let bytes = 0;
+    let exit = -1;
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of provider.execute(ref("vm"), { argv: ["tar"] }, context)) {
+        if (event.type === "exit") exit = event.code;
+        if (event.type !== "stdout") continue;
+        bytes += event.data.length;
+        expect(event.data.charCodeAt(0)).toBe(97);
+        if (!stalled) {
+          stalled = true;
+          await gate.promise;
+        }
+      }
+    })();
+    const count = () => Number(readFileSync(countPath, "utf8"));
+    try {
+      await vi.waitFor(() => {
+        expect(count()).toBeGreaterThanOrEqual(8);
+        expect(count()).toBeLessThan(16);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(count()).toBeLessThan(16);
+    } finally {
+      gate.resolve();
+      await consuming;
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(bytes).toBe(64 * chunkBytes);
+    expect(exit).toBe(0);
   });
 
   it("ends an aborted command with exit 130", async () => {

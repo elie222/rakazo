@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../generated/prisma/client.js";
-import { sanitizeWriteArgs, withTextSanitization } from "./text-sanitization.js";
+import { sanitizeWriteArgs, storedText, withTextSanitization } from "./text-sanitization.js";
 
 describe("sanitizeWriteArgs", () => {
   it("replaces NUL and unpaired surrogates in written text and json", () => {
@@ -28,6 +28,40 @@ describe("sanitizeWriteArgs", () => {
     // Filters are not rewritten, and the caller's object is not mutated.
     expect(out.where).toBe(args.where);
     expect(args.data.prompt).toBe("hi\0there 😀");
+  });
+
+  it("drops directional controls from written text", () => {
+    const out = sanitizeWriteArgs("create", {
+      data: {
+        name: "\u202EAlice\u202C",
+        workspaceName: "\u2067Acme\u2069",
+        participantNames: ["\u202ECarol\u202C"],
+        title: { set: "\u202EDave\u202C" },
+        text: "mixed\u200F direction",
+        blocks: [{ kind: "channel_message", fromLabel: "\u202EBob\u202C", text: "hi\u200F" }],
+        note: "fine",
+      },
+    }) as {
+      data: {
+        name: string;
+        workspaceName: string;
+        participantNames: string[];
+        title: { set: string };
+        text: string;
+        blocks: Array<{ fromLabel: string; text: string }>;
+        note: string;
+      };
+    };
+    // A name draws as another name with a control in it, so the controls go.
+    expect(out.data.name).toBe("Alice");
+    expect(out.data.workspaceName).toBe("Acme");
+    expect(out.data.participantNames).toEqual(["Carol"]);
+    expect(out.data.title.set).toBe("Dave");
+    expect(out.data.blocks[0]?.fromLabel).toBe("Bob");
+    // Message content keeps what the person wrote, marks included.
+    expect(out.data.text).toBe("mixed\u200F direction");
+    expect(out.data.blocks[0]?.text).toBe("hi\u200F");
+    expect(out.data.note).toBe("fine");
   });
 
   it("covers both sides of an upsert and returns clean args unchanged", () => {
@@ -71,6 +105,15 @@ describe("sanitizeWriteArgs", () => {
   it("leaves reads alone", () => {
     const args = { where: { name: "a\0" } };
     expect(sanitizeWriteArgs("findFirst", args)).toBe(args);
+  });
+});
+
+describe("storedText", () => {
+  it("is what a write stores, so a raw query or a lookup agrees with the row", () => {
+    expect(storedText("a\u0000b\uD800c", "name")).toBe("a\uFFFDb\uFFFDc");
+    expect(storedText("\u202EDave\u202C", "name")).toBe("Dave");
+    // A field that is not a name keeps its characters, as its write does.
+    expect(storedText("mixed\u200F direction", "text")).toBe("mixed\u200F direction");
   });
 });
 

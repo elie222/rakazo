@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
+import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -265,9 +266,11 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     while (true) {
       if (await this.screenGatewayUp(computer, context)) return;
       if (Date.now() >= deadline) {
-        throw new Error(
-          `VM computer ${name} did not become ready within ${this.readyTimeoutMs} ms`,
-        );
+        throw new SandboxUnavailableError({
+          cause: new Error(
+            `VM computer ${name} did not become ready within ${this.readyTimeoutMs} ms`,
+          ),
+        });
       }
       await sleep(500, undefined, { signal: context.signal });
     }
@@ -354,8 +357,19 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       ],
       { stdio: ["pipe", "pipe", "pipe"] },
     );
-    const channel = new RawExecChannel(signal, timeoutMs, () => child.kill("SIGTERM"));
-    child.stdout.on("data", (data: Buffer) => channel.push({ type: "stdout", data }));
+    const stdout = child.stdout;
+    const channel = new RawExecChannel(
+      signal,
+      timeoutMs,
+      () => child.kill("SIGTERM"),
+      (paused) => {
+        // The pipe is the backpressure: a paused stdout blocks the child on its next write.
+        if (!stdout) return;
+        if (paused) stdout.pause();
+        else if (!stdout.destroyed) stdout.resume();
+      },
+    );
+    stdout?.on("data", (data: Buffer) => channel.push({ type: "stdout", data }));
     child.stderr.on("data", (data: Buffer) => channel.push({ type: "stderr", data }));
     child.once("error", (error) => channel.stop(127, `${error.message}\n`));
     child.once("close", (code) => channel.finish(code ?? 1));

@@ -1,13 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BillingStatus } from "@rakazo/contracts";
+import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
 import { paymentOverdue } from "@rakazo/contracts";
+import { formatBillingPrice } from "@rakazo/i18n/billing";
 import { Button } from "@rakazo/ui-web";
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { AccountMenu } from "../../components/account/AccountMenu";
-import { CreditChoice } from "../../components/billing/ModelCredits";
+import { CreditChoice } from "../../components/billing/CreditChoice";
 import { useSignOut } from "../../lib/auth/sign-out";
-import { formatBillingPrice } from "../../lib/billing/billing";
 import type { RpcClient } from "../../lib/query/rpc";
 import { AuthFrame, submitClass } from "./Auth";
 
@@ -15,16 +15,27 @@ export function PaywallPage({
   status,
   client,
   dismissible = false,
+  initialTier,
+  initialInterval,
 }: {
   status: BillingStatus;
   /** The space `status` was read for, so a choice bills the organization whose prices show. */
   client: RpcClient;
   /** Opened from the app rather than required, so it closes instead of logging out. */
   dismissible?: boolean;
+  initialTier?: ByokTier;
+  initialInterval?: ByokInterval;
 }) {
   // A new plan would bill beside the overdue one, so only the billing portal is offered.
   return status.funding !== undefined && !(paymentOverdue(status) && !dismissible) ? (
-    <CreditChoice status={status} client={client} dismissible={dismissible} />
+    <CreditChoice
+      key={`${initialTier ?? ""}:${initialInterval ?? ""}`}
+      status={status}
+      client={client}
+      dismissible={dismissible}
+      initialTier={initialTier}
+      initialInterval={initialInterval}
+    />
   ) : (
     <LegacyPaywallPage status={status} client={client} />
   );
@@ -102,7 +113,7 @@ function LegacyPaywallPage({ status, client }: { status: BillingStatus; client: 
           </ul>
         ) : null}
         {showCheckout ? (
-          <Button type="submit" size="lg" disabled={pending || signingOut} className={submitClass}>
+          <Button type="submit" size="xl" disabled={pending || signingOut} className={submitClass}>
             {status.trialAvailable ? (
               <Trans>Start {trialDays}-day free trial</Trans>
             ) : (
@@ -113,7 +124,7 @@ function LegacyPaywallPage({ status, client }: { status: BillingStatus; client: 
         {showPortal ? (
           <Button
             type="button"
-            size="lg"
+            size="xl"
             variant={showCheckout ? "secondary" : "default"}
             disabled={pending || signingOut}
             className={submitClass}

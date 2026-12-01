@@ -34,7 +34,7 @@ import {
 } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
-import { composioToolBatch } from "../providers/integration/composio/composio-batch.js";
+import { composioMcpToolFields } from "../providers/integration/composio/composio-batch.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { mcpToolAppResourceUri, mcpToolVisibleToModel } from "./mcp-app.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
@@ -42,6 +42,7 @@ import {
   callMcpToolAsking,
   MCP_ANSWER_ALLOWANCE_MS,
   McpElicitationRouter,
+  mcpRequestMeta,
   newRemoteMcpClient,
 } from "./mcp-elicitation.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
@@ -138,20 +139,23 @@ const resolveHostname: ResolveHostname = (hostname) =>
  * and app routing differ by caller. */
 export function mcpToolFields(
   tool: Tool,
-): Pick<ConnectorTool, "inputSchema" | "readOnly" | "batch"> {
+  endpoint?: string | null,
+): Pick<ConnectorTool, "inputSchema" | "readOnly" | "batch" | "outgoingDraft"> {
   return {
     inputSchema: tool.inputSchema as Record<string, unknown>,
     readOnly: tool.annotations?.readOnlyHint,
-    batch: composioToolBatch(tool.name),
+    ...composioMcpToolFields(tool.name, endpoint),
   };
 }
 
 export async function listRemoteMcpTools(options: RemoteMcpOptions): Promise<ConnectorTool[]> {
-  const list = async (client: Client, signal: AbortSignal | undefined): Promise<ConnectorTool[]> =>
-    (await listMcpTools(client, { signal, timeout: MCP_TIMEOUT_MS })).tools.map((tool) => ({
+  const list: McpRun<ConnectorTool[]> = async (client, signal, router) =>
+    (
+      await listMcpTools(client, { signal, timeout: MCP_TIMEOUT_MS }, router !== undefined)
+    ).tools.map((tool) => ({
       name: tool.name,
       description: tool.description ?? tool.title ?? tool.name,
-      ...mcpToolFields(tool),
+      ...mcpToolFields(tool, options.endpoint),
       appResourceUri: mcpToolAppResourceUri(tool),
     }));
   return withScopedMcpClient(options, list);
@@ -173,14 +177,20 @@ function positiveIntegerOrDefault(value: string | undefined, fallback: number): 
 export async function listMcpTools(
   client: Client,
   options: RequestOptions,
+  elicitation = false,
 ): Promise<{ tools: Tool[]; ttlMs?: number }> {
+  const meta = mcpRequestMeta(elicitation);
   const maxTools = positiveIntegerOrDefault(process.env.MCP_MAX_TOOLS, DEFAULT_MAX_MCP_TOOLS);
   const maxPages = positiveIntegerOrDefault(process.env.MCP_MAX_PAGES, DEFAULT_MAX_MCP_PAGES);
   const tools: Tool[] = [];
   let ttlMs: number | undefined;
   let cursor: string | undefined;
   for (let page = 0; page < maxPages && tools.length < maxTools; page += 1) {
-    const result = await client.listTools(cursor ? { cursor } : undefined, options);
+    const params = { ...(cursor ? { cursor } : {}), ...(meta ? { _meta: meta } : {}) };
+    const result = await client.listTools(
+      Object.keys(params).length > 0 ? params : undefined,
+      options,
+    );
     const visible = result.tools.filter(mcpToolVisibleToModel);
     tools.push(...visible.slice(0, maxTools - tools.length));
     if (typeof result.ttlMs === "number" && Number.isFinite(result.ttlMs))
@@ -231,7 +241,7 @@ async function callMcpTool(
 ): Promise<unknown> {
   const result =
     long || router
-      ? await callMcpToolAsking(client, router ?? new McpElicitationRouter(), toolName, args, {
+      ? await callMcpToolAsking(client, router, toolName, args, {
           signal,
           idleMs: long ? MCP_TOOL_TIMEOUT_MS : MCP_TIMEOUT_MS,
           totalMs: long ? MCP_TOOL_MAX_TOTAL_MS : MCP_TIMEOUT_MS,

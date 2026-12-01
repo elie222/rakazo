@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ messages: vi.fn() }));
 vi.mock("../../lib/query/rpc", () => {
@@ -25,17 +26,15 @@ vi.mock("@lingui/react/macro", () => {
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
-vi.mock("@rakazo/ui-web", () => {
+vi.mock("@rakazo/ui-web", async () => {
+  const dialog = await import("@rakazo/ui-web/components/ui/dialog");
   const Container = ({ children, ...props }: { children?: ReactNode }) => (
     <div {...props}>{children}</div>
   );
   return {
     BotAvatar: () => null,
     Button: Container,
-    Dialog: Container,
-    DialogClose: Container,
-    DialogContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-    DialogTitle: Container,
+    ...dialog,
     Spinner: () => null,
   };
 });
@@ -60,10 +59,15 @@ vi.mock("../../components/pages/PageBlockCard", () => ({
   ),
 }));
 
+import { spaceQueries } from "../../lib/query/query";
 import { PeerMessagesOverlay } from "./PeerMessagesOverlay";
 
-const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
-const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get");
+let scrollHeight: MockInstance<() => number>;
+let clientHeight: MockInstance<() => number>;
+beforeEach(() => {
+  scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
+  clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get");
+});
 
 let root: Root | undefined;
 let queryClient: QueryClient | undefined;
@@ -85,12 +89,22 @@ function exchange(count: number) {
   }));
 }
 
-async function open(onClose = () => undefined) {
+async function open(onClose = () => undefined, cachedHistory?: ReturnType<typeof exchange>) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient = client;
+  if (cachedHistory) {
+    const queries = spaceQueries(null, null);
+    client.setQueryData(
+      [
+        ...queries.threads.messages.queryKey({ input: { botId: "chief", includePeerRuns: true } }),
+        "peer-history",
+      ],
+      cachedHistory,
+    );
+  }
   root = createRoot(container);
   await act(async () =>
     root?.render(
@@ -108,7 +122,7 @@ async function open(onClose = () => undefined) {
     ),
   );
   await settle();
-  const transcript = container.querySelector<HTMLElement>(
+  const transcript = document.querySelector<HTMLElement>(
     '[data-testid="peer-conversation-transcript"]',
   );
   if (!transcript) throw new Error("transcript did not render");
@@ -137,6 +151,17 @@ it("opens a long exchange at its latest message", async () => {
   api.messages.mockResolvedValue({ messages: exchange(40), olderCursor: null });
 
   const { transcript } = await open();
+
+  expect(transcript.textContent).toContain("note 39");
+  expect(transcript.scrollTop).toBe(5_000);
+});
+
+it("opens a cached long exchange at its latest message", async () => {
+  scrollHeight.mockReturnValue(5_000);
+  clientHeight.mockReturnValue(600);
+  api.messages.mockReturnValue(deferred().promise);
+
+  const { transcript } = await open(undefined, exchange(40));
 
   expect(transcript.textContent).toContain("note 39");
   expect(transcript.scrollTop).toBe(5_000);

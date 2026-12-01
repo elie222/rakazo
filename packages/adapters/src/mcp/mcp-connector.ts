@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   OAuthError,
@@ -27,7 +28,7 @@ import {
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { availableInSpace, itemSecretIn } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
@@ -53,7 +54,11 @@ import {
 } from "../tools/lazy-tool-catalog.js";
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import { closeMcpResource } from "./mcp-close.js";
-import { UNAVAILABLE_TOOL, unavailableTool } from "./mcp-connector.tool-definition.js";
+import {
+  mcpCatalogGroups,
+  UNAVAILABLE_TOOL,
+  unavailableTool,
+} from "./mcp-connector.tool-definition.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import {
   accessTokenExpiresAt,
@@ -71,9 +76,11 @@ import {
   isNpxCommand,
   parseNpxLaunch,
 } from "./mcp-package-installer.js";
+import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
-import { mcpToolAllowed } from "./mcp-tool-permissions.js";
+import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import { mcpContinuationApproval, mcpToolAllowed } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError, mcpToolFields } from "./remote-mcp.js";
@@ -96,7 +103,8 @@ type SessionEntry = {
   launchSecrets?: string[];
 };
 class McpSecretChangedError extends Error {
-  constructor() {
+  /** `missing`: the server's current secret record could not be read, which a retry rarely fixes. */
+  constructor(readonly missing = false) {
     super("Secret changed during MCP connection; retry");
   }
 }
@@ -158,10 +166,15 @@ const UNREACHABLE_CODES = new Set([
 function expectedFailure(error: unknown, depth = 0): ExpectedFailure | undefined {
   if (depth > 5 || !(error instanceof Error)) return undefined;
   if (error instanceof McpConnectFailure) return error.expected;
-  if (error instanceof McpDiscoveryTimeoutError) return "unreachable";
+  // The credential changed again after the one reconnect; the next try reads the new one.
+  if (
+    error instanceof McpDiscoveryTimeoutError ||
+    (error instanceof McpSecretChangedError && !error.missing)
+  )
+    return "unreachable";
   if (error instanceof McpReauthorizationRequiredError || error instanceof UnauthorizedError)
     return "reconnect";
-  if (error instanceof StreamableHTTPError) {
+  if (error instanceof StreamableHTTPError || error instanceof SseError) {
     // A timeout, rate limit or server error is the server's own outage.
     if (error.code === 408 || error.code === 429 || (error.code ?? 0) >= 500) return "unreachable";
     // A 4xx or a non-MCP body (often an HTML page) means the endpoint is not an MCP server.
@@ -247,8 +260,9 @@ export type McpConnectorOptions = {
   stdioEnabled?: boolean;
   allowedCommands?: string[];
   network?: RemoteTransportDependencies;
-  /** Audit sink for failed discovery. Without it the log line stays the only trace. */
-  events?: Pick<ThreadEvents, "append">;
+  /** Audit sink for failed discovery. Without it the log line stays the only trace. With
+   * `notify`, an expired sign-in also leaves its authorization card in the run's chat. */
+  events?: Pick<ThreadEvents, "append"> & Partial<Pick<ThreadEvents, "notify">>;
   allowPrivateEndpoint?: boolean;
   /** Where `npx` packages are installed; see `defaultMcpPackagesRoot`. */
   packagesDir?: string;
@@ -483,7 +497,7 @@ export class McpConnector implements ConnectorProvider {
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     if (!context.botId) return [];
-    const usable = { enabled: true, ...availableInSpace(context) };
+    const usable = { enabled: true, ...personalOrOrganizationItemIn(context) };
     const [assigned, shared] = await Promise.all([
       this.prisma.botMcpServer.findMany({
         where: {
@@ -496,14 +510,30 @@ export class McpConnector implements ConnectorProvider {
         include: { server: true },
       }),
       this.prisma.mcpServer.findMany({
-        where: { ...usable, allBots: true, assignments: { none: { botId: context.botId } } },
+        where: {
+          ...usable,
+          allBots: true,
+          assignments: {
+            none: { botId: context.botId, spaceId: context.spaceId, userId: context.userId },
+          },
+        },
       }),
     ]);
-    const assignments = [...assigned, ...shared.map(sharedAssignment)];
+    const all = [...assigned, ...shared.map(sharedAssignment)];
+    // Tool names come from the slug, so a member's own server keeps a name the organization's
+    // server also uses, and that one waits until one of them is renamed.
+    const ownSlugs = new Set(
+      all.filter((item) => !item.server.organizationId).map((item) => item.server.slug),
+    );
+    const assignments = all.filter(
+      (item) => !item.server.organizationId || !ownSlugs.has(item.server.slug),
+    );
+    const catalogGroups = mcpCatalogGroups(assignments.map(({ server }) => server));
     const groups = await Promise.all(
       assignments.map(async (assignment): Promise<ConnectorTool[]> => {
         const startedAt = Date.now();
         const server = assignment.server;
+        const catalogGroup = catalogGroups.get(server.id);
         const key = this.sessionKey(server, context);
         const live = this.sessions.get(key)?.revision === server.revision;
         // As an idle connection that is closed and reopened would, a session nobody used for
@@ -517,6 +547,7 @@ export class McpConnector implements ConnectorProvider {
             unavailableTool(
               server,
               "it is still installing its package; its tools will be available on a later turn",
+              catalogGroup,
             ),
           ];
         // A server that just failed is not retried on every turn; a live session, a new
@@ -529,7 +560,7 @@ export class McpConnector implements ConnectorProvider {
           Date.now() < backoff.until &&
           !recoveredSince(server, backoff.since)
         )
-          return [unavailableTool(server, backoff.reason)];
+          return [unavailableTool(server, backoff.reason, catalogGroup)];
         let entry: SessionEntry | undefined;
         // Past the deadline this run stops waiting for its own tools/list request only;
         // the session and other calls on it carry on.
@@ -560,13 +591,14 @@ export class McpConnector implements ConnectorProvider {
             .map((tool) => ({
               name: `mcp__${assignment.server.slug}__${tool.name}`,
               description: tool.description ?? tool.name,
-              ...mcpToolFields(tool),
+              ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint),
+              ...mcpContinuationApproval(tool.name),
               route: {
                 connectorId: "mcp",
                 resourceId: assignment.serverId,
                 resourceRevision: assignment.server.revision,
                 toolName: tool.name,
-                catalogGroup: assignment.server.slug,
+                catalogGroup,
                 appResourceUri: mcpToolAppResourceUri(tool),
               },
             }));
@@ -630,7 +662,15 @@ export class McpConnector implements ConnectorProvider {
             startedAt,
             secrets,
           );
-          return [unavailableTool(assignment.server, reason)];
+          // Only the bot's own assignment: the card's Authorize re-approves it.
+          if ("botId" in assignment)
+            await reportExpiredMcpSignIn(
+              { prisma: this.prisma, events: this.options.events },
+              context,
+              server,
+              error,
+            );
+          return [unavailableTool(server, reason, catalogGroup)];
         }
       }),
     );
@@ -703,7 +743,7 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: "MCP tools require a bot context" };
       return;
     }
-    const usable = { enabled: true, ...availableInSpace(context) };
+    const usable = { enabled: true, ...personalOrOrganizationItemIn(context) };
     const assignment =
       (await this.prisma.botMcpServer.findFirst({
         where: {
@@ -755,7 +795,19 @@ export class McpConnector implements ConnectorProvider {
         });
       });
       const secrets = [...(material ? oauthMaterialSecrets(material) : []), ...launchSecrets];
-      yield { type: "result", data: redactConnectorPayload(result, secrets) };
+      const deduplicatedContent = withoutDuplicatedStructuredText(
+        result.content,
+        result.structuredContent,
+        result.isError === true,
+      );
+      const modelResult =
+        deduplicatedContent === result.content ||
+        (Array.isArray(deduplicatedContent) &&
+          Array.isArray(result.content) &&
+          deduplicatedContent.length === result.content.length)
+          ? result
+          : { ...result, content: deduplicatedContent };
+      yield { type: "result", data: redactConnectorPayload(modelResult, secrets) };
       const app = await readMcpApp(
         assignment.server.name,
         call.withApp ? call.route.appResourceUri : undefined,
@@ -952,6 +1004,17 @@ export class McpConnector implements ConnectorProvider {
     await closeEntry(entry);
   }
 
+  private readCurrentSecretPointer(server: McpServer, context: AdapterContext) {
+    return this.prisma.mcpServer.findFirst({
+      where: {
+        id: server.id,
+        revision: server.revision,
+        ...personalOrOrganizationItemIn(context),
+      },
+      select: { secretId: true },
+    });
+  }
+
   /**
    * Streamable HTTP servers answer 404 for a session they expired or lost on restart; many
    * (including the SDK's own "Server not initialized") answer 400 naming the session instead.
@@ -973,10 +1036,7 @@ export class McpConnector implements ConnectorProvider {
         if (retriedRotation) {
           // A further rotation may have happened before this connection registered its ref.
           // Verify the adopted record once; a mismatch exhausts the existing retry budget.
-          const current = await this.prisma.mcpServer.findFirst({
-            where: { id: server.id, revision: server.revision, ...availableInSpace(context) },
-            select: { secretId: true },
-          });
+          const current = await this.readCurrentSecretPointer(server, context);
           if (
             !current ||
             (current.secretId ?? undefined) !== this.sessions.get(sessionKey)?.recordId
@@ -993,10 +1053,7 @@ export class McpConnector implements ConnectorProvider {
         retriedRotation = true;
         // Cleanup may leave the old secret row readable after the server moved on.
         // Retry from its current pointer, rather than reconnecting with that old row.
-        const current = await this.prisma.mcpServer.findFirst({
-          where: { id: server.id, revision: server.revision, ...availableInSpace(context) },
-          select: { secretId: true },
-        });
+        const current = await this.readCurrentSecretPointer(server, context);
         if (!current) throw error;
         // Keep the caller's snapshot current too: execute reads the app resource
         // with this same object after the tool call has recovered its session.
@@ -1156,25 +1213,22 @@ export class McpConnector implements ConnectorProvider {
     try {
       let secret = server.secretId
         ? await this.prisma.secret.findFirst({
-            where: { id: server.secretId, ...itemSecretIn(context) },
+            where: { id: server.secretId, ...serverSecretIn(context) },
           })
         : null;
       if (server.secretId && !secret) {
         // OAuth refresh replaces the secret without updating this run's server snapshot.
-        const current = await this.prisma.mcpServer.findFirst({
-          where: { id: server.id, revision: server.revision, ...availableInSpace(context) },
-          select: { secretId: true },
-        });
+        const current = await this.readCurrentSecretPointer(server, context);
         // The server was edited, reconnected or removed from the space after this run read it.
         // Re-adding it keeps its revision, so only wait briefly.
         if (!current)
           throw new McpConnectFailure("MCP server changed while connecting", "unreachable");
         if (current.secretId) {
           secret = await this.prisma.secret.findFirst({
-            where: { id: current.secretId, ...itemSecretIn(context) },
+            where: { id: current.secretId, ...serverSecretIn(context) },
           });
         }
-        if (!secret) throw new McpSecretChangedError();
+        if (!secret) throw new McpSecretChangedError(true);
       }
       let ref = secret?.ciphertext;
       let recordId = secret?.id;
@@ -1260,7 +1314,9 @@ export class McpConnector implements ConnectorProvider {
           const tokens = await provider?.tokens();
           const expiresAt = accessTokenExpiresAt(material.oauth);
           if (!tokens || (expiresAt !== undefined && Date.now() >= expiresAt))
-            throw new McpReauthorizationRequiredError(server.id);
+            throw provider?.renewalPending
+              ? new McpConnectFailure("MCP sign-in could not be renewed yet", "unreachable")
+              : new McpReauthorizationRequiredError(server.id);
           values = {
             access_token: tokens.access_token,
             refresh_token: tokens.refresh_token,

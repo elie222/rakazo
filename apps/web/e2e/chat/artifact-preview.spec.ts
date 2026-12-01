@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
@@ -56,9 +57,10 @@ test("agent-attached files appear as cards with previews and downloads", async (
   await expect(dialog.getByRole("heading", { name: "Project preview" })).toBeVisible();
   const closeButton = dialog.getByRole("button", { name: "Close preview" });
   const downloadButton = dialog.getByRole("button", { name: "Download preview.md" });
+  const copyButton = dialog.getByRole("button", { name: "Copy preview.md" });
   await expect(closeButton).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(downloadButton).toBeFocused();
+  await expect(copyButton).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(closeButton).toBeFocused();
   await captureScreenshot(page, testInfo, "markdown-preview-open");
@@ -139,4 +141,44 @@ test("audio attachments can retry a failed preview without leaving the card", as
   await expect(play).toHaveCount(0);
   await expect(page.getByText("Could not load this file.", { exact: true })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "audio-preview-recovered");
+});
+
+test("MP4 attachments play inside the transcript", async ({ page }, testInfo) => {
+  await signup(page, `inline-video-${Date.now()}@rakazo.test`, "password12", "Inline Video");
+  await completeOnboarding(page);
+  const name = "demo.mp4";
+  await page.locator('input[type="file"]').setInputFiles({
+    name,
+    mimeType: "video/mp4",
+    buffer: readFileSync(new URL("../fixtures/inline-video.mp4", import.meta.url)),
+  });
+  const composer = page.getByRole("combobox", { name: /Message/ });
+  await composer.fill("Here is the video");
+
+  const transcript = page.getByTestId("transcript");
+  let artifactReads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/rpc/artifacts/get") artifactReads++;
+  });
+  await composer.press("Enter");
+
+  const video = transcript.locator(`video[aria-label="${name}"]`);
+  await expect(video).toBeVisible();
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState))
+    .toBeGreaterThanOrEqual(2);
+  expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
+  await captureScreenshot(page, testInfo, "inline-video-thumbnail");
+
+  await transcript.getByRole("button", { name: `Play ${name}` }).click();
+  await expect(video).toHaveAttribute("controls", "");
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+    .toBeGreaterThan(0);
+  await expect(page.getByRole("dialog", { name })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "inline-video-player");
+  const downloadPromise = page.waitForEvent("download");
+  await transcript.getByRole("button", { name: `Download ${name}` }).click();
+  expect((await downloadPromise).suggestedFilename()).toBe(name);
+  expect(artifactReads).toBe(1);
 });

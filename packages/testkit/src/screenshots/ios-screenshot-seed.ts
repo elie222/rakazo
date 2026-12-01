@@ -5,6 +5,7 @@ import { allocateTicketNumber, createDb, createThreadMessage, ensureBoard } from
 import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { PNG } from "pngjs";
 import { sessionCookieHeader } from "../index.js";
+import { ensureMcpServer } from "./mcp-server-fixture.js";
 
 const MARKER = "marigold checklist";
 const READY = "The fixture workspace is ready.";
@@ -344,6 +345,7 @@ export async function seedIosScreenshotFixture(input: {
       userId: me.userId,
       botId: researcher.id,
     });
+    await ensureMcpServer(db.prisma, { ...me, botIds: [researcher.id, writer.id] });
     await ensureRequestCards(db.prisma, { threadId: support.threadId, botId: support.id });
     await ensurePayments(db.prisma, {
       spaceId: me.spaceId,
@@ -524,6 +526,19 @@ async function ensureThreadCopy(
             "**Checklist** with *italic* and `code`.",
             "",
             `The unique search phrase is ${MARKER}.`,
+            "",
+            "- [x] Customer quotes",
+            "- [ ] Changelog",
+            "",
+            "| Item | Owner |",
+            "| --- | --- |",
+            "| Quotes | Dana |",
+            "",
+            "> Ship after the changelog lands.",
+            "",
+            "```ts",
+            'const launch = "Thursday";',
+            "```",
             "",
             "![Remote diagram](https://example.com/diagram.png)",
           ].join("\n"),
@@ -740,7 +755,7 @@ async function ensureTickets(
 }
 
 /** Subscribes through the API and the billing provider, so every billing screen reads it back. */
-async function ensurePlan(input: {
+export async function ensurePlan(input: {
   apiUrl: string;
   headers: Record<string, string>;
   prisma: ReturnType<typeof createDb>["prisma"];
@@ -910,7 +925,7 @@ async function ensureText(
   });
 }
 
-async function ensureUser(apiUrl: string, email: string, password: string, name: string) {
+export async function ensureUser(apiUrl: string, email: string, password: string, name: string) {
   const signup = await postAuth(apiUrl, "sign-up", { email, password, name });
   const session = signup.ok ? signup : await postAuth(apiUrl, "sign-in", { email, password });
   if (!session.ok || !session.token) {
@@ -961,7 +976,7 @@ async function postAuth(
   };
 }
 
-async function rpc<T>(
+export async function rpc<T>(
   apiUrl: string,
   headers: Record<string, string>,
   procedure: string,

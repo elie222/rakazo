@@ -1,7 +1,8 @@
 import { MCP_SIGNIN_WINDOW_PREFIX } from "@rakazo/contracts";
 import { MCP_OAUTH_CALLBACK_PATH } from "../auth/sign-in-next";
 import { desktopBridge } from "../platform/desktop";
-import { rpc } from "../query/rpc";
+import type { RpcClient } from "../query/rpc";
+import { createSpaceRpc, rpc, selectedSpaceId } from "../query/rpc";
 import { MCP_OAUTH_CHANNEL } from "./mcp-oauth-channel";
 
 export { MCP_OAUTH_CHANNEL } from "./mcp-oauth-channel";
@@ -21,6 +22,17 @@ export function mcpOAuthRedirectUri(): string {
   return `${window.location.origin}${MCP_OAUTH_CALLBACK_PATH}`;
 }
 
+/**
+ * The desktop shell's sign-in window reads the code from a loopback redirect itself, so the
+ * server may fall back to one for a provider that refuses the web callback. A browser popup
+ * would only land on an address nothing answers.
+ */
+function capturesLoopback(): true | undefined {
+  const desktop = desktopBridge();
+  // An older desktop app has no loopback capture to report the code with.
+  return desktop?.mcpBrowser && desktop.oauth ? true : undefined;
+}
+
 /** Run the browser OAuth popup flow for an MCP server: request an
  * authorization URL, open the popup, and wait until the callback page
  * broadcasts completion or the popup is closed without finishing.
@@ -29,10 +41,21 @@ export function mcpOAuthRedirectUri(): string {
  * provider login pages with COOP sever the opener link. The desktop shell
  * gives each server its own browser session, so its popup never reaches the
  * callback page; the main process captures the code and reports it instead. */
-export async function connectMcpOauth(serverId: string): Promise<McpOauthResult> {
-  const started = await rpc.mcp.oauth.begin({ serverId, redirectUri: mcpOAuthRedirectUri() });
+export async function connectMcpOauth(
+  serverId: string,
+  /** The Space the sign-in is for; unset follows the selected one. */
+  spaceId?: string | null,
+  card?: { botId: string; threadId: string; messageId: string },
+): Promise<McpOauthResult> {
+  const client = spaceId === undefined ? rpc : createSpaceRpc(spaceId);
+  const started = await client.mcp.oauth.begin({
+    serverId,
+    card,
+    redirectUri: mcpOAuthRedirectUri(),
+    capturesLoopback: capturesLoopback(),
+  });
   if (started.status !== "authorization_required") return started.status;
-  return await signInInPopup(serverId, started);
+  return await signInInPopup(serverId, started, client, spaceId);
 }
 
 /** Adds a remote MCP server by URL, or reuses the one already added, and signs in to it. The
@@ -45,6 +68,7 @@ export async function connectMcpEndpoint(input: {
   const { server, signIn } = await rpc.mcp.servers.connect({
     ...input,
     redirectUri: mcpOAuthRedirectUri(),
+    capturesLoopback: capturesLoopback(),
   });
   if (signIn.status !== "authorization_required") return signIn.status;
   // The popup opens only now: on desktop its name carries the server id.
@@ -54,7 +78,16 @@ export async function connectMcpEndpoint(input: {
 async function signInInPopup(
   serverId: string,
   started: { sessionId: string; authorizationUrl: string },
+  client: RpcClient = rpc,
+  spaceId: string | null = selectedSpaceId(),
 ): Promise<McpOauthResult> {
+  // The callback page finishes the sign-in in this Space, in a popup or after this tab leaves.
+  const spaceKey = `${MCP_OAUTH_CHANNEL}:${started.sessionId}`;
+  try {
+    localStorage.setItem(spaceKey, spaceId ?? "");
+  } catch {
+    // Without storage the callback page finishes in the selected Space, as before.
+  }
   const browser = desktopBridge()?.mcpBrowser;
   const popup = window.open(
     started.authorizationUrl,
@@ -79,6 +112,14 @@ async function signInInPopup(
     const finish = (result: McpOauthResult | Error) => {
       if (settled) return;
       settled = true;
+      // The desktop shell finishes here; a browser sign-in leaves it for the callback page.
+      if (browser) {
+        try {
+          localStorage.removeItem(spaceKey);
+        } catch {
+          // A key left behind only names a finished sign-in's Space.
+        }
+      }
       window.clearInterval(pollTimer);
       window.clearTimeout(timeoutTimer);
       channel.close();
@@ -117,15 +158,14 @@ async function signInInPopup(
       if (type !== "mcp-oauth-complete") return;
       finish("connected");
     };
-    unsubscribe = browser?.onOAuthCallback((callback) => {
-      if (callback.serverId !== serverId || callback.state !== started.sessionId) return;
+    const complete = (code: string | null) => {
       // A sign-in session completes only once; ignore a repeated report.
       if (captured) return;
       captured = true;
       window.clearTimeout(timeoutTimer);
-      if (callback.code === null) return finish("cancelled");
-      void rpc.mcp.oauth
-        .complete({ sessionId: callback.state, code: callback.code, state: callback.state })
+      if (code === null) return finish("cancelled");
+      void client.mcp.oauth
+        .complete({ sessionId: started.sessionId, code, state: started.sessionId })
         .then(
           () => {
             // Other open views refresh on the same signal the callback page sends.
@@ -134,6 +174,21 @@ async function signInInPopup(
           },
           (error: unknown) => finish(error instanceof Error ? error : new Error(String(error))),
         );
+    };
+    const releaseCallback = browser?.onOAuthCallback((callback) => {
+      if (callback.serverId !== serverId || callback.state !== started.sessionId) return;
+      complete(callback.code);
     });
+    // A provider sent back to a loopback address is captured as any loopback sign-in is; the
+    // state says it is this one.
+    const releaseLoopback = browser
+      ? desktopBridge()?.oauth?.onCallback((callback) => {
+          if (callback.state === started.sessionId) complete(callback.code);
+        })
+      : undefined;
+    unsubscribe = () => {
+      releaseCallback?.();
+      releaseLoopback?.();
+    };
   });
 }

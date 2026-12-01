@@ -1,4 +1,18 @@
+import type { SandboxTypeEnum } from "@boatdev/sdk";
+import type { ComputerSize } from "@rakazo/contracts";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
+
+export const BOAT_MACHINE_TYPES: Record<ComputerSize, SandboxTypeEnum> = {
+  standard: "default",
+  large: "large",
+  xlarge: "xlarge",
+};
+
+export function boatComputerSize(
+  type: SandboxTypeEnum | null | undefined,
+): ComputerSize | undefined {
+  return type === "default" ? "standard" : type === "large" || type === "xlarge" ? type : undefined;
+}
 
 export const boatComputer: ComputerProviderDefinition = {
   capabilities: {
@@ -10,22 +24,52 @@ export const boatComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    readStoppedFiles: true,
+    sizedUsage: true,
+    browserVmMemory: true,
   },
   env: {
     boatApiKey: { name: "BOAT_API_KEY", required: true },
     boatApiUrl: { name: "BOAT_API_URL" },
+    boatOAuthClientId: { name: "BOAT_OAUTH_CLIENT_ID" },
+    boatOAuthClientSecret: { name: "BOAT_OAUTH_CLIENT_SECRET" },
   },
   settings: {
     displayName: "Boat",
+    perAccount: true,
     fields: [
       { key: "apiKey", option: "boatApiKey", label: "API key", kind: "secret" },
       { key: "apiUrl", option: "boatApiUrl", label: "API URL", kind: "url" },
     ],
+    signIn: {
+      authorizeUrl: "https://boat.dev/api/boat/oauth2/authorize",
+      tokenUrl: "https://boat.dev/api/boat/oauth2/token",
+      revokeUrl: "https://boat.dev/api/boat/oauth2/revoke",
+      // Deleting is limited to sandboxes Rakazo created; nothing else in the account is touched.
+      scopes: [
+        "sandbox.read",
+        "sandbox.create",
+        "sandbox.resume",
+        "sandbox.update",
+        "sandbox.stop",
+        "sandbox.delete-own",
+        "exec",
+        "file.read",
+        "file.write",
+        "desktop",
+        "host",
+        "snapshot.read",
+        "snapshot.write",
+      ],
+      clientId: "boatOAuthClientId",
+      clientSecret: "boatOAuthClientSecret",
+      credential: "boatApiKey",
+    },
   },
   async create(opts) {
     const { BoatSandboxProvider } = await import("./boat-sandbox.js");
     return new BoatSandboxProvider({
-      apiKey: opts.boatApiKey!,
+      apiKey: opts.accessToken ?? opts.boatApiKey!,
       apiUrl: opts.boatApiUrl,
       unreferencedMachines: opts.unreferencedMachines,
     });

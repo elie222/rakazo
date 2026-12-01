@@ -41,6 +41,12 @@ describe("run activity copy", () => {
     },
   );
 
+  it.each(["created", "call_end"])("shows no prompt for a %s run", (trigger) => {
+    expect(
+      activityPreview({ trigger, prompt: "You were just created. Call ask_user right away." }),
+    ).toEqual({ promptSnippet: "", agentMessage: null });
+  });
+
   it("caps the whole legacy label and the structured text independently", () => {
     expect(activityPreview({ trigger: "user", prompt: " hello\n world " })).toEqual({
       promptSnippet: "hello world",
@@ -72,12 +78,12 @@ describe("run activity copy", () => {
     const emoji = "\u{1f600}";
     const preview = (prompt: string) => activityPreview({ trigger: "user", prompt }).promptSnippet;
     expect(preview("a".repeat(118) + emoji)).toBe("a".repeat(118) + emoji);
-    expect(preview("a".repeat(118) + emoji + "x")).toBe("a".repeat(118) + "\u2026");
-    expect(preview("a".repeat(117) + emoji + "xx")).toBe("a".repeat(117) + emoji + "\u2026");
+    expect(preview(`${"a".repeat(118) + emoji}x`)).toBe(`${"a".repeat(118)}\u2026`);
+    expect(preview(`${"a".repeat(117) + emoji}xx`)).toBe(`${"a".repeat(117) + emoji}\u2026`);
   });
 
   it("keeps structured agent message text intact at the same boundary", () => {
-    const text = "a".repeat(118) + "\u{1f600}x";
+    const text = `${"a".repeat(118)}\u{1f600}x`;
     const preview = activityPreview({
       trigger: "bot_message",
       prompt: "internal",
@@ -94,7 +100,7 @@ describe("run activity copy", () => {
     expect(preview.agentMessage).toEqual({
       fromBotName: "Peer",
       kind: "request",
-      text: "a".repeat(118) + "\u2026",
+      text: `${"a".repeat(118)}\u2026`,
     });
   });
 

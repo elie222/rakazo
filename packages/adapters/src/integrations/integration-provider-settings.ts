@@ -7,8 +7,13 @@ import type {
 import type { IntegrationProviderConfig as SubmittedConfig } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
-import { ComposioConnector } from "../providers/integration/composio/composio-connector.js";
+import {
+  ComposioConnector,
+  sanitizeIntegrationError,
+} from "../providers/integration/composio/composio-connector.js";
+import { DigitalOceanConnector } from "../providers/integration/digitalocean/digitalocean-connector.js";
 import { PipedreamConnector } from "../providers/integration/pipedream/pipedream-connector.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 
@@ -22,6 +27,7 @@ const IntegrationProviderConfigSchema = z.discriminatedUnion("provider", [
     projectId: z.string().trim().min(1).max(512),
     environment: z.enum(["production", "development"]).default("production"),
   }),
+  z.object({ provider: z.literal("digitalocean"), token: z.string().trim().min(1).max(16384) }),
 ]);
 type IntegrationProviderConfig = z.infer<typeof IntegrationProviderConfigSchema>;
 type IntegrationProviderId = IntegrationProviderConfig["provider"];
@@ -55,9 +61,17 @@ export class IntegrationProviderSettings {
 
   private create(config: IntegrationProviderConfig): ManagedConnectorProvider {
     if (this.factory) return this.factory(config);
-    return config.provider === "composio"
-      ? new ComposioConnector({ apiKey: config.apiKey })
-      : new PipedreamConnector({ ...config, identitySecret: this.identitySecret });
+    switch (config.provider) {
+      case "composio":
+        return new ComposioConnector({ apiKey: config.apiKey });
+      case "pipedream":
+        return new PipedreamConnector({ ...config, identitySecret: this.identitySecret });
+      case "digitalocean":
+        return new DigitalOceanConnector({
+          token: config.token,
+          identitySecret: this.identitySecret,
+        });
+    }
   }
 
   /** Whether this build has an integration provider with that id. */
@@ -141,17 +155,33 @@ export class IntegrationProviderSettings {
     this.cache.delete(config.provider);
   }
 
-  /** Connected app slugs from the provider whose app ids match plugin slugs. */
-  async listConnectedPluginSlugs(userId: string): Promise<string[]> {
+  /**
+   * Connected app slugs from the provider whose app ids match plugin slugs, with the refs of
+   * the signed-in accounts when the provider lists them. `refsFailed` says that listing was
+   * tried and failed, so rows must not be matched to accounts this time.
+   */
+  async listConnectedPlugins(
+    userId: string,
+  ): Promise<{ slugs: string[]; refs?: string[]; refsFailed?: boolean }> {
     const provider = await this.resolve(PLUGIN_SLUG_PROVIDER);
-    if (!provider) return [];
-    return provider.listConnectedExternalIds({
+    if (!provider) return { slugs: [] };
+    const context = {
       userId,
       spaceId: "",
       operationId: "connections.sync",
       traceId: "connections.sync",
       signal: AbortSignal.timeout(15_000),
-    });
+    };
+    let refsFailed = false;
+    const [slugs, refs] = await Promise.all([
+      provider.listConnectedExternalIds(context),
+      provider.listConnectedRefs?.(context).catch((error: unknown) => {
+        getLogger().warn("signed-in accounts could not be listed", { error });
+        refsFailed = true;
+        return undefined;
+      }),
+    ]);
+    return { slugs, refs, refsFailed };
   }
 
   providers(): ManagedConnectorProvider[] {
@@ -163,13 +193,21 @@ export class IntegrationProviderSettings {
     for (const id of INTEGRATION_PROVIDER_IDS) {
       void this.resolve(id)
         .then((provider) => provider?.warmDirectory?.())
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          getLogger().warn(`${id} catalog could not be loaded`, {
+            error: sanitizeIntegrationError(error),
+          });
+        });
     }
   }
 }
 
 class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
+  readonly prepareAccountIdentityLookup?: ManagedConnectorProvider["prepareAccountIdentityLookup"];
+  readonly connectedAccountIdentity?: ManagedConnectorProvider["connectedAccountIdentity"];
   readonly resolveConnectedAccountId?: ManagedConnectorProvider["resolveConnectedAccountId"];
+  readonly legacySignInLifetimeMs?: number;
+  readonly listAccountsBeforeSignIn?: ManagedConnectorProvider["listAccountsBeforeSignIn"];
   readonly cancelAuthorizationRequest?: ManagedConnectorProvider["cancelAuthorizationRequest"];
   readonly revokeUnreferencedAccounts?: ManagedConnectorProvider["revokeUnreferencedAccounts"];
 
@@ -179,7 +217,11 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
     private readonly prepared?: ManagedConnectorProvider,
   ) {
     // Only a prepared provider is known up front; callers branch on which of these exist.
+    this.prepareAccountIdentityLookup = prepared?.prepareAccountIdentityLookup?.bind(prepared);
+    this.connectedAccountIdentity = prepared?.connectedAccountIdentity?.bind(prepared);
     this.resolveConnectedAccountId = prepared?.resolveConnectedAccountId?.bind(prepared);
+    this.legacySignInLifetimeMs = prepared?.legacySignInLifetimeMs;
+    this.listAccountsBeforeSignIn = prepared?.listAccountsBeforeSignIn?.bind(prepared);
     this.cancelAuthorizationRequest = prepared?.cancelAuthorizationRequest?.bind(prepared);
     this.revokeUnreferencedAccounts = prepared?.revokeUnreferencedAccounts?.bind(prepared);
   }
@@ -232,6 +274,9 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
   }
   async needsReconnect(context: AdapterContext, externalId: string) {
     return (await (await this.resolve())?.needsReconnect?.(context, externalId)) ?? false;
+  }
+  async listConnectedRefs(context: AdapterContext) {
+    return (await this.resolve())?.listConnectedRefs?.(context);
   }
   async listReconnectRefs(context: AdapterContext) {
     return (await (await this.resolve())?.listReconnectRefs?.(context)) ?? [];

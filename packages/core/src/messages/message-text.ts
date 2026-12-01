@@ -8,11 +8,22 @@ export function channelMessageLine(
   return `${block.fromLabel} (${messagingProviderLabel(block.provider, block.transport)}): ${block.text}`;
 }
 
-/** The message's text exactly as written (text, ask and progress, no chrome), for selection. */
+export function feedbackReceiptText(
+  block: Extract<MessageBlock, { kind: "feedback_receipt" }>,
+): string {
+  return `${block.description}\nReceipt ${block.reportId}`;
+}
+
+export function isFeedbackReceiptMessage(blocks: readonly MessageBlock[]): boolean {
+  return blocks.length > 0 && blocks.every((block) => block.kind === "feedback_receipt");
+}
+
+/** The message text available for selection, including receipt references. */
 export function selectableMessageText(message: { blocks: readonly MessageBlock[] }): string {
   return message.blocks
     .map((block) => {
       if (block.kind === "channel_message") return channelMessageLine(block);
+      if (block.kind === "feedback_receipt") return feedbackReceiptText(block);
       if (block.kind === "text" || block.kind === "progress" || block.kind === "ask")
         return block.text;
       return "";
@@ -24,4 +35,11 @@ export function selectableMessageText(message: { blocks: readonly MessageBlock[]
 /** Plain message text for clipboard copy. */
 export function copyableMessageText(message: { blocks: readonly MessageBlock[] }): string {
   return selectableMessageText(message).trim();
+}
+
+/** Several messages for one clipboard copy, in the order given, a blank line between them. */
+export function copyableMessagesText(
+  messages: readonly { blocks: readonly MessageBlock[] }[],
+): string {
+  return messages.map(copyableMessageText).filter(Boolean).join("\n\n");
 }

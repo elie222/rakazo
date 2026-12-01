@@ -3,15 +3,16 @@ import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapt
 import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { PLOT_TOOL_GUIDE, searchChartCatalog } from "@rakazo/core/plot-catalog";
 import { getLogger } from "@rakazo/logging";
-import { JSDOM } from "jsdom";
 import {
   displayBotWorkspacePath,
   resolveBotWorkspacePath,
+  shellQuote,
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
+import { imageToolResult, isToolImage, TOOL_IMAGE_MAX_BYTES } from "../media/tool-result-image.js";
 import { publishMessage } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
@@ -35,12 +36,21 @@ export type RunWorkspace = {
 };
 
 /** Names the file as the shell sees it: on a Team Computer the shell starts in the bot's home, not the Team root. */
+function shellPathOf(computerMode: ComputerMode, botId: string, storedPath: string) {
+  return computerMode === "team"
+    ? path.posix.relative(teamBotWorkspaceDirectory(botId), storedPath)
+    : storedPath;
+}
+
 function fileTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
-  const shellPath =
-    computerMode === "team"
-      ? path.posix.relative(teamBotWorkspaceDirectory(botId), storedPath)
-      : storedPath;
-  return `file is over ${READ_FILE_MAX_KB} KB; read parts of ${shellPath} with shell (grep, sed -n, tail)`;
+  return `file is over ${READ_FILE_MAX_KB} KB; read parts of ${shellPathOf(computerMode, botId, storedPath)} with shell (grep, sed -n, tail)`;
+}
+
+function imageTooLarge(computerMode: ComputerMode, botId: string, storedPath: string) {
+  const source = shellPathOf(computerMode, botId, storedPath);
+  const { dir, name } = path.posix.parse(source);
+  const copy = path.posix.join(dir, `${name}-small.jpg`);
+  return `image is over ${TOOL_IMAGE_MAX_BYTES / 1024 / 1024} MB; save a smaller copy with shell (convert ${shellQuote(source)} -resize 2000x2000 ${shellQuote(copy)}) and read that`;
 }
 
 /** An optional argument the model must send as a positive integer; anything else is ignored. */
@@ -68,7 +78,9 @@ function readFileRangeResult(
   text: string,
   args: Record<string, unknown>,
 ): ReadFileRangeResult | { error: string; path: string; totalLines: number } {
-  const lines = text.split("\n");
+  // A trailing newline ends the last line; it does not start another one.
+  const endsWithNewline = text.endsWith("\n");
+  const lines = (endsWithNewline ? text.slice(0, -1) : text).split("\n");
   const totalLines = lines.length;
   const offset = positiveIntegerArg(args.offset) ?? 1;
   const limit = positiveIntegerArg(args.limit);
@@ -83,9 +95,11 @@ function readFileRangeResult(
   const wanted = Math.min(limit ?? totalLines - first, totalLines - first);
   const rangeResult = (count: number): ReadFileRangeResult => {
     const endLine = offset + count - 1;
+    const body = lines.slice(first, first + count).join("\n");
     return {
       path: filePath,
-      content: lines.slice(first, first + count).join("\n"),
+      // A range that reaches the last line keeps the file's trailing newline, so chunks rejoin exactly.
+      content: endLine === totalLines && endsWithNewline ? `${body}\n` : body,
       totalLines,
       startLine: offset,
       endLine,
@@ -99,8 +113,9 @@ function readFileRangeResult(
   };
   // The full range with no continuation note can be shorter than one line less, so check it
   // apart; below `wanted` the note is always present and the length grows with every line.
-  if (JSON.stringify(rangeResult(wanted)).length <= TOOL_RESULT_TEXT_LIMIT) {
-    return rangeResult(wanted);
+  const requestedRange = rangeResult(wanted);
+  if (JSON.stringify(requestedRange).length <= TOOL_RESULT_TEXT_LIMIT) {
+    return requestedRange;
   }
   let lo = 0;
   let hi = wanted - 1;
@@ -191,25 +206,39 @@ export async function listFilesFromTool(
   };
 }
 
+/** A picture comes back as image input when the run's model can see, and as a short note when not. */
 export async function readFileFromTool(
   sandbox: SandboxProvider,
   workspace: RunWorkspace,
   args: Record<string, unknown>,
+  readStoppedFile?: (storedPath: string, maxBytes: number) => Promise<Uint8Array | undefined>,
+  modelSeesImages = false,
 ) {
   const { botId, computerMode, computer, context, runSecrets } = workspace;
   const filePath = String(args.path ?? "");
   const storedPath = resolveBotWorkspacePath(computerMode, botId, filePath);
+  // Read up to the picture limit whatever the name: the bytes decide, and text keeps its limit below.
+  const namedImage = inferAttachmentMimeType(filePath)?.startsWith("image/") === true;
+  const maxBytes = TOOL_IMAGE_MAX_BYTES;
+  const tooLarge = () =>
+    namedImage
+      ? imageTooLarge(computerMode, botId, storedPath)
+      : fileTooLarge(computerMode, botId, storedPath);
   let bytes: Uint8Array;
   try {
-    bytes = await sandbox.readFile(await computer(), storedPath, context, {
-      maxBytes: READ_FILE_MAX_BYTES,
-    });
+    bytes =
+      (await readStoppedFile?.(storedPath, maxBytes)) ??
+      (await sandbox.readFile(await computer(), storedPath, context, { maxBytes }));
   } catch (error) {
     if (error instanceof SandboxFileTooLargeError) {
-      return { error: fileTooLarge(computerMode, botId, storedPath), path: filePath };
+      return { error: tooLarge(), path: filePath };
     }
     throw error;
   }
+  if (bytes.byteLength > maxBytes) {
+    return { error: tooLarge(), path: filePath, size: bytes.byteLength };
+  }
+  if (isToolImage(bytes)) return imageToolResult(bytes, { path: filePath }, modelSeesImages);
   if (bytes.byteLength > READ_FILE_MAX_BYTES) {
     return {
       error: fileTooLarge(computerMode, botId, storedPath),
@@ -262,6 +291,7 @@ export async function renderPlotFromTool(
   // everything else (reading the data file, rasterizing, attaching) is ours.
   let checkingSpec = false;
   try {
+    const { JSDOM } = await import("jsdom");
     let rows = Array.isArray(args.data) ? (args.data as unknown[]) : undefined;
     const dataPath =
       typeof args.data_path === "string" && args.data_path ? args.data_path : undefined;
@@ -317,6 +347,7 @@ export async function renderPlotFromTool(
           prisma: deps.prisma,
           artifacts: deps.artifacts,
           maxUploadSizeBytes: deps.maxUploadSizeBytes,
+          events: deps.events,
         },
         {
           spaceId: run.spaceId,

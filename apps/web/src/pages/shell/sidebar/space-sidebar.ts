@@ -21,15 +21,6 @@ type SidebarSpace<TBot extends SidebarChat, TGroup extends SidebarChat> = {
   botSections: readonly { id: string; name: string }[];
 };
 
-function spaceHeaderMenu(space: { canRename?: boolean; canDelete?: boolean }, hostsMenu: boolean) {
-  return {
-    canRenameSpace: hostsMenu && space.canRename === true,
-    canDeleteSpace: hostsMenu && space.canDelete === true,
-    // Every member can open a space's settings, so the menu does not depend on rename or delete.
-    canOpenSpaceSettings: hostsMenu,
-  };
-}
-
 export async function commitSpaceRename(input: {
   rename: () => Promise<void>;
   apply: () => void;
@@ -53,7 +44,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
     needle
       ? `${chat.name} ${chat.preview ?? ""}`.toLowerCase().includes(needle)
       : !chatSnoozed(chat, now);
-  return spaces.flatMap((space) => {
+  const groups = spaces.flatMap((space) => {
     const visibleBots = space.bots.filter(listed);
     const visibleGroups = space.groups.filter(listed);
     const grouped = groupBotsForSidebar(
@@ -89,22 +80,42 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
       ];
       grouped.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     }
-    const sections = grouped.map((group, index) => ({
-      ...group,
-      sectionId: group.key.startsWith("section:") ? group.key.slice("section:".length) : null,
-      key: showSpaceNames ? `space:${space.id}:${group.key}` : group.key,
-      // A header holding the space menu is never blank, even for the only space.
-      title: showSpaceNames ? space.name : index === 0 && !group.title ? space.name : group.title,
-      subtitle: showSpaceNames && group.title ? group.title : undefined,
-      showLock: showSpaceNames,
-      shared: space.shared === true,
-      // Once per Space: every heading that names it, or a lone Space's first heading.
-      hasGuests: space.hasGuests === true && (showSpaceNames || index === 0),
-      emptySpaceId: undefined as string | undefined,
-      spaceId: space.id,
-      spaceName: space.name,
-      ...spaceHeaderMenu(space, index === 0),
-    }));
+    // Pinned chats show as tiles under no heading of their own, so without saved sections the
+    // list after them is simply the Space's.
+    const headed = grouped.map((group) =>
+      group.key === "pinned" || (group.key === "unassigned" && space.botSections.length === 0)
+        ? { ...group, title: null }
+        : group,
+    );
+    // A Space whose chats are all pinned keeps its name above the tiles.
+    const listIndex = headed.findIndex((group) => group.key !== "pinned");
+    const firstHeader = Math.max(listIndex, 0);
+    const sections = headed.map((group, index) => {
+      const untitledTiles = group.key === "pinned" && index !== firstHeader;
+      // The first header needs a title so it can host the Space settings button.
+      const title = untitledTiles
+        ? null
+        : showSpaceNames || (index === firstHeader && !group.title)
+          ? space.name
+          : group.title;
+      return {
+        ...group,
+        tiles: group.key === "pinned",
+        sectionId: group.key.startsWith("section:") ? group.key.slice("section:".length) : null,
+        key: showSpaceNames ? `space:${space.id}:${group.key}` : group.key,
+        title,
+        subtitle: showSpaceNames && group.title ? group.title : undefined,
+        showLock: showSpaceNames,
+        shared: space.shared === true,
+        // Once per Space: every heading that names it, or a lone Space's first heading.
+        hasGuests:
+          space.hasGuests === true && title !== null && (showSpaceNames || index === firstHeader),
+        emptySpaceId: undefined as string | undefined,
+        spaceId: space.id,
+        spaceName: space.name,
+        canOpenSpaceSettings: index === firstHeader,
+      };
+    });
     if (sections.length > 0) return sections;
     // Keep empty spaces selectable; chat clicks are the only switch control.
     if (needle && (space.bots.length > 0 || space.groups.length > 0)) return [];
@@ -117,6 +128,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
           title: showSpaceNames ? space.name : section.name,
           subtitle: showSpaceNames ? section.name : undefined,
           bots: [] as (typeof sections)[number]["bots"],
+          tiles: false,
           sectionId: section.id as string | null,
           showLock: showSpaceNames,
           shared: space.shared === true,
@@ -124,7 +136,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
           emptySpaceId: undefined as string | undefined,
           spaceId: space.id,
           spaceName: space.name,
-          ...spaceHeaderMenu(space, false),
+          canOpenSpaceSettings: false,
         }));
     // A lone space is the selected one, so its settings stay in the account menu too.
     const lone = !showSpaceNames && !space.canRename && !space.canDelete;
@@ -137,6 +149,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
         title: space.name,
         subtitle: undefined,
         bots: [],
+        tiles: false,
         sectionId: null,
         showLock: showSpaceNames,
         shared: space.shared === true,
@@ -144,11 +157,15 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
         emptySpaceId: showSpaceNames ? space.id : undefined,
         spaceId: space.id,
         spaceName: space.name,
-        ...spaceHeaderMenu(space, true),
+        canOpenSpaceSettings: true,
       },
       ...emptySections,
     ];
   });
+  // Untitled tiles would read as part of the Space listed above them, so every Space's pinned
+  // chats lead the list.
+  const untitledTiles = groups.filter((group) => group.tiles && group.title === null);
+  return [...untitledTiles, ...groups.filter((group) => !untitledTiles.includes(group))];
 }
 
 /** Count the unread flags the roster renders. Pass unfiltered groups for the app badge. */

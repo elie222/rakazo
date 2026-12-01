@@ -36,7 +36,10 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { BillingService } from "../billing/billing.js";
+import { cleanOrganizationConnections } from "../integrations/organization-connection-deletion.js";
+import type { RouterDeps } from "../router.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
+import { disconnectMeetingCalendarsForDeletion } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
 
 /** Bounds one account or organization deletion attempt. Providers may ignore the abort signal, so
@@ -59,17 +62,16 @@ export async function deleteAccountContent(
 ): Promise<void> {
   const deadline = requestDeadline(DELETION_TIMEOUT_MS, "Account deletion timed out");
   let claim: Awaited<ReturnType<typeof claimSpacesLeavingWithAccount>> | undefined;
-  let stage = "billing" as "billing" | "teardown" | "done";
+  let stage = "preflight" as "preflight" | "teardown" | "done";
   let leaseSignal: AbortSignal | undefined;
   // Given up because someone joined: another deletion may claim them, and that is no takeover.
   const released = new Set<string>();
   /** Lets the next attempt start at once: nothing of this one is left running. */
   const handBack = async (taken: NonNullable<typeof claim>) => {
     const { claimId, attemptId, takenOver } = taken;
-    // Nothing was destroyed before billing finished, so the account stays as it was: give back
-    // only what this attempt claimed, keeping claims an earlier attempt left and other deletions'
-    // markers. From teardown on, a retry takes the claims over at once.
-    if (stage === "billing")
+    // Before teardown, give back only what this attempt claimed, keeping claims an earlier
+    // attempt left and other deletions' markers. From teardown on, a retry takes over at once.
+    if (stage === "preflight")
       await restoreSpaceDeletionClaims(deps.prisma, { claimId, attemptId }, takenOver);
     else await expireSpaceDeletionClaims(deps.prisma, { claimId, attemptId });
   };
@@ -88,6 +90,11 @@ export async function deleteAccountContent(
     // refused by it, so nobody joins after this passes.
     await assertNoOwnedOrganizationWithMembers(deps.prisma, userId);
     const { claimId, spaceIds } = claim;
+    lease.signal.throwIfAborted();
+    await disconnectMeetingCalendarsForDeletion(deps, { userId });
+    lease.signal.throwIfAborted();
+    await disconnectClaimedSpaceCalendars(deps, spaceIds);
+    lease.signal.throwIfAborted();
     // Cancel under the claims, so a checkout opened while another organization's cancellation
     // waits is refused by the deletion check instead of outliving the account.
     await deps.billing?.cancelForDeletedUser(userId);
@@ -121,12 +128,30 @@ export async function deleteAccountContent(
     });
     stage = "done";
 
-    // Pages in Spaces that stay go with the user row; their links' tokens leave the store now.
-    const memberPageSecrets = await deps.prisma.$transaction(async (tx) => {
+    // Pages in Spaces that stay go now; their links' tokens and pictures leave the stores after.
+    const memberPages = { userId, spaceId: { notIn: spaceIds } };
+    const removedPages = await deps.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      return deletePageShareSecrets(tx, { userId, spaceId: { notIn: spaceIds } });
+      const secrets = await deletePageShareSecrets(tx, memberPages);
+      const images = await tx.pageImage.findMany({
+        where: { page: { is: memberPages } },
+        select: { spaceId: true, storageKey: true },
+      });
+      await tx.page.deleteMany({ where: memberPages });
+      return { secrets, images };
     });
-    if (deps.secrets) await forgetPageShareSecrets(deps.secrets, memberPageSecrets);
+    // The rows are gone, so a retry could not find these again; failures only log.
+    const pictureCleanup = await Promise.allSettled(
+      removedPages.images.map(({ spaceId, storageKey }) =>
+        deps.artifacts.remove(
+          storageKey,
+          adapterContext(`account-delete:${userId}`, userId, spaceId),
+        ),
+      ),
+    );
+    for (const result of pictureCleanup)
+      if (result.status === "rejected") getLogger().error("page picture cleanup", result.reason);
+    if (deps.secrets) await forgetPageShareSecrets(deps.secrets, removedPages.secrets);
 
     // Bot deletion cleans these best-effort; here a failure fails the account deletion, and the
     // retry finds the ids again in bot_deletions.
@@ -172,14 +197,15 @@ export async function deleteAccountContent(
   }
 }
 
-type OrganizationDeletionDeps = SpaceDeletionDeps & {
-  billing?: Pick<BillingService, "cancelForDeletedOrganization">;
-};
+type OrganizationDeletionDeps = SpaceDeletionDeps &
+  Pick<RouterDeps, "connectors"> & {
+    billing?: Pick<BillingService, "cancelOrganizationSubscriptions">;
+  };
 
 /**
- * Claiming hides the organization from the owner's list. Its subscriptions are cancelled before
- * anything is destroyed, and a billing failure releases the claim, so the organization stays as it
- * was; any later failure leaves the Spaces claimed, and deleting again, or the sweep once the lease
+ * Claiming hides the organization from the owner's list. Calendar cleanup and subscription
+ * cancellation run before content teardown, and a failure there releases a fresh claim.
+ * Any later failure leaves the Spaces claimed, and deleting again, or the sweep once the lease
  * lapses, finishes. One attempt at a time holds the organization's lease, and renewing it keeps
  * the Spaces' claim fresh too, since space and account deletion still judge a claim by its age.
  * Audit events keep no foreign key to their organization, so the record outlives it.
@@ -238,10 +264,18 @@ export async function deleteOrganization(
     // Work cut off by the deadline or a lost lease that resumes later starts nothing new: a later
     // attempt may own it.
     const stillLeased = () => lease.signal.throwIfAborted();
+    await disconnectClaimedSpaceCalendars(deps, spaceIds);
+    stillLeased();
     await keepOrganizationTrialUse(deps.prisma, organizationId);
     stillLeased();
-    await deps.billing?.cancelForDeletedOrganization(organizationId);
+    await deps.billing?.cancelOrganizationSubscriptions(organizationId);
     billingCancelled = true;
+    stillLeased();
+    await cleanOrganizationConnections(
+      deps,
+      { organizationId, userId, spaceId: spaceIds[0] ?? organizationId },
+      lease,
+    );
     stillLeased();
     const inOrganization = { spaceId: { in: spaceIds } };
     // The claim leaves the owner as its only member, so every Space goes: its files can go before
@@ -329,6 +363,12 @@ export function finishStalledOrganizationDeletions(
     });
 }
 
+function disconnectClaimedSpaceCalendars(deps: SpaceDeletionDeps, spaceIds: string[]) {
+  return settleAll(
+    spaceIds.map((spaceId) => disconnectMeetingCalendarsForDeletion(deps, { spaceId })),
+  );
+}
+
 /** Tears down the bots and computers matched, then deletes the claimed Spaces and their files. */
 async function deleteClaimedSpaces(
   deps: SpaceDeletionDeps,
@@ -351,6 +391,7 @@ async function deleteClaimedSpaces(
 ): Promise<void> {
   const context = (spaceId: string, botId?: string) =>
     adapterContext(input.operationId, input.userId, spaceId, botId, input.signal);
+  input.signal?.throwIfAborted();
   const bots = await deps.prisma.bot.findMany({
     where: input.bots,
     select: {

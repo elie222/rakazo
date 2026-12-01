@@ -3,6 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { EncryptedSecretStore, InMemoryRealtimeFanout } from "@rakazo/adapters";
 import type { AgentImportPlan, Bot, MemoryDocument } from "@rakazo/contracts";
+import { RAKAZO_BOT_EXPORT_PATH } from "@rakazo/contracts";
+import {
+  agentImportSelection,
+  agentImportUncheckedByDefault,
+  readRakazoBotExport,
+} from "@rakazo/core";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
@@ -112,9 +118,10 @@ describeIntegration("agent import", () => {
   let db: PrismaClient;
   let stop: () => Promise<void>;
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-agent-import-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-agent-import-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -139,8 +146,11 @@ describeIntegration("agent import", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("previews, then creates the bot with only the chosen items and no overwrites", async () => {
@@ -622,6 +632,70 @@ describeIntegration("agent import", () => {
     expect((await raw(app, other, "routines/list", { botId: bot.id })).status).not.toBe(200);
   });
 
+  it("honors a deployment model provider allowlist on connect and import", async () => {
+    const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
+    process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "google";
+    try {
+      const cookie = await signup(app, `import-allowlist-${stamp}@rakazo.test`, "Allowlist User");
+      const user = await db.user.findUniqueOrThrow({
+        where: { email: `import-allowlist-${stamp}@rakazo.test` },
+      });
+      const botsBefore = await db.bot.count();
+
+      const refused = await raw(app, cookie, "models/connect", {
+        provider: "anthropic",
+        apiKey: "placeholder-anthropic-key",
+      });
+      expect(refused.status).toBe(400);
+      expect(await refused.text()).toContain("This model provider is not allowed on this server.");
+      expect(
+        await db.userModelCredential.count({ where: { userId: user.id, provider: "anthropic" } }),
+      ).toBe(0);
+
+      // The account default does not move to a provider the list refuses either.
+      const setDefault = await raw(app, cookie, "models/setDefault", {
+        provider: "anthropic",
+        modelId: "claude-haiku-5-5",
+      });
+      expect(setDefault.status).toBe(400);
+      expect(await setDefault.text()).toContain(
+        "This model provider is not allowed on this server.",
+      );
+
+      const setBackups = await raw(app, cookie, "models/setBackups", [
+        { provider: "anthropic", modelId: "claude-haiku-5-5" },
+      ]);
+      expect(setBackups.status).toBe(400);
+      expect(await setBackups.text()).toContain(
+        "This model provider is not allowed on this server.",
+      );
+
+      const preview = await rpc<AgentImportPlan>(app, cookie, "bots/importPreview", {
+        files: settingsHome,
+      });
+      expect(preview.model?.status).toBe("unknown");
+
+      const create = await raw(app, cookie, "bots/importCreate", {
+        files: settingsHome,
+        includeSecrets: true,
+        name: "Allowlisted",
+        selection: {
+          instructions: [],
+          memory: [],
+          skills: [],
+          model: true,
+          mcpServers: [],
+          routines: [],
+        },
+      });
+      expect(create.status).toBe(400);
+      expect(await db.bot.count()).toBe(botsBefore);
+    } finally {
+      if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
+      else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
+    }
+  });
+
   it("writes nothing at all when the last write of the import fails", async () => {
     const cookie = await signup(app, `import-rollback-${stamp}@rakazo.test`, "Rollback User");
     const firstBot = await rpc<Bot>(app, cookie, "bots/create", { name: "First" });
@@ -889,6 +963,74 @@ describeIntegration("agent import", () => {
       select: { spaceId: true, userId: true },
     });
     expect(await db.agentImport.count({ where: owner })).toBe(2);
+  });
+
+  it("imports a Rakazo bot's export alone and in a retried batch, as the client sends it", async () => {
+    const cookie = await signup(app, `import-rakazo-${stamp}@rakazo.test`, "Rakazo User");
+    const instructions =
+      "\n# Persona\r\n\r\nWarm and brief.  \r\n\r\nCheck the forecast first.\n\n";
+    // Shaped as export.bot returns it; the client keeps neither files nor history.
+    const exported = (name: string) => ({
+      version: 1,
+      exportedAt: "2026-11-20T09:00:00.000Z",
+      bot: {
+        name,
+        description: "Keeps the garden on schedule",
+        instructions,
+        color: "#22C55E::shape_2",
+      },
+      memory: [{ path: "MEMORY.md", content: `# ${name}\n\nBed 3 gets afternoon shade.\n` }],
+      routines: [
+        {
+          name: "Morning watering",
+          prompt: "Plan today's watering.",
+          crons: ["0 7 * * *"],
+          timezone: "Europe/Lisbon",
+        },
+        { name: "Seed orders", prompt: "File each seed order.", crons: [], timezone: "UTC" },
+      ],
+      files: [{ path: "notes/sowing.md", content: "Sow tomatoes in March.\n" }],
+      history: [{ id: "message-1", role: "user", blocks: [] }],
+    });
+    const sent = (name: string) => [
+      {
+        path: RAKAZO_BOT_EXPORT_PATH,
+        content: JSON.stringify(readRakazoBotExport(JSON.stringify(exported(name)))),
+      },
+    ];
+    const files = sent("Juniper");
+    expect(files[0]!.content).not.toContain("Sow tomatoes");
+
+    const plan = await rpc<AgentImportPlan>(app, cookie, "bots/importPreview", { files });
+    const bot = await rpc<Bot>(app, cookie, "bots/importCreate", {
+      files,
+      name: plan.suggestedName,
+      computerMode: "team",
+      selection: agentImportSelection(plan, {
+        unchecked: new Set(agentImportUncheckedByDefault(plan)),
+        destinations: {},
+        modelUsable: false,
+      }),
+    });
+    expect(bot.instructions).toBe(instructions);
+    const memory = await db.memoryDocument.findMany({ where: { botId: bot.id } });
+    expect(memory.map((doc) => [doc.scope, doc.path, doc.content])).toEqual([
+      ["bot", "MEMORY.md", "# Juniper\n\nBed 3 gets afternoon shade.\n"],
+    ]);
+    const routines = await db.routine.findMany({ where: { botId: bot.id } });
+    expect(routines.map((row) => [row.name, row.active, row.crons, row.timezone])).toEqual([
+      ["Morning watering", false, ["0 7 * * *"], "Europe/Lisbon"],
+    ]);
+    const chat = JSON.stringify(
+      await db.message.findMany({ where: { thread: { botId: bot.id } }, select: { blocks: true } }),
+    );
+    expect(chat).toContain("File each seed order.");
+
+    const batch = { agents: [{ importKey: `rakazo-batch-${stamp}`, files: sent("Otter") }] };
+    const [first] = await rpc<{ bot: Bot }[]>(app, cookie, "bots/importMany", batch);
+    const [retried] = await rpc<{ bot: Bot }[]>(app, cookie, "bots/importMany", batch);
+    expect(first!.bot.name).toBe("Otter");
+    expect(retried!.bot.id).toBe(first!.bot.id);
   });
 
   it("ignores disallowed fields a client sends anyway", async () => {

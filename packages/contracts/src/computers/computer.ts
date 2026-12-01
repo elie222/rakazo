@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { Id, SandboxKind } from "../ids.js";
+import { Id, IsoDate, SandboxKind } from "../ids.js";
 import type { ProviderSettingsField } from "../models/provider-settings.js";
 import { ProviderSettingsFieldSchema } from "../models/provider-settings.js";
 
@@ -28,6 +28,13 @@ export const ComputerUpdateSchema = z.object({
   stage: z.enum(COMPUTER_UPDATE_STAGES),
 });
 export type ComputerUpdate = z.infer<typeof ComputerUpdateSchema>;
+
+/** The error code of a restore refused because the computer is running. */
+export const COMPUTER_RUNNING_ERROR = "COMPUTER_RUNNING";
+
+/** An earlier saved copy of a computer's home that its owner can restore. */
+export const ComputerHomeVersionSchema = z.object({ id: Id, savedAt: IsoDate });
+export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 
 export const ComputerStatusSchema = z.object({
   botId: Id,
@@ -78,7 +85,8 @@ export const ComputerProviderDescriptorSchema = z.object({
   id: z.string(),
   displayName: z.string(),
   fields: z.array(ComputerProviderFieldSchema),
-  capabilities: z.object({ perAccount: z.boolean() }),
+  /** `signIn`: an account connects it by signing in to the provider instead of entering keys. */
+  capabilities: z.object({ perAccount: z.boolean(), signIn: z.boolean() }),
 });
 export type ComputerProviderDescriptor = z.infer<typeof ComputerProviderDescriptorSchema>;
 export const ComputerProviderSettingsSchema = z.object({
@@ -87,6 +95,8 @@ export const ComputerProviderSettingsSchema = z.object({
   providers: z.array(ComputerProviderDescriptorSchema),
   values: z.record(z.string(), z.string()),
   savedSecrets: z.record(z.string(), z.boolean()),
+  /** How the saved connection was made by signing in; `expired` once the provider ended it. */
+  signedIn: z.enum(["active", "expired"]).nullable(),
 });
 export type ComputerProviderSettings = z.infer<typeof ComputerProviderSettingsSchema>;
 export const ComputerProviderUpdateSchema = z.object({
@@ -94,6 +104,69 @@ export const ComputerProviderUpdateSchema = z.object({
   values: z.record(z.string().max(64), z.string().trim().max(4096)).default({}),
 });
 export type ComputerProviderUpdate = z.infer<typeof ComputerProviderUpdateSchema>;
+/** The web page a computer provider sends a sign-in back to: its registered redirect URI. */
+export const COMPUTER_SIGN_IN_CALLBACK_PATH = "/computers/sign-in/callback";
+export const ComputerSignInCompleteSchema = z.object({
+  state: z.string().min(1).max(1024),
+  code: z.string().min(1).max(4096),
+});
+
+/**
+ * The Space's cloud computers whose size can be chosen. `available` is what the plan allows;
+ * the larger sizes still show so an owner can see where an upgrade leads.
+ */
+export const CloudComputersSchema = z.object({
+  computers: z.array(
+    z.object({
+      id: Id,
+      scope: ComputerModeSchema,
+      botName: z.string().nullable(),
+      /** The size it starts at: the saved size, or the largest the plan allows below it. */
+      size: ComputerSizeSchema,
+      /** The size its owner chose, which `size` returns to if the plan grows again. */
+      savedSize: ComputerSizeSchema,
+    }),
+  ),
+  available: z.array(ComputerSizeSchema),
+  /** Size changes what the organization's hours buy, so only who manages billing makes them. */
+  canManage: z.boolean(),
+});
+export type CloudComputers = z.infer<typeof CloudComputersSchema>;
+
+/** Record a confirmed size without inventing a missing row or overriding the list's plan limits. */
+export function applySavedCloudComputerSize(
+  listed: CloudComputers | null | undefined,
+  computerId: string,
+  size: ComputerSize,
+): CloudComputers | undefined {
+  if (!listed?.computers.some((computer) => computer.id === computerId)) return;
+  return {
+    ...listed,
+    computers: listed.computers.map((computer) =>
+      computer.id === computerId
+        ? {
+            ...computer,
+            size: listed.available.includes(size) ? size : computer.size,
+            savedSize: size,
+          }
+        : computer,
+    ),
+  };
+}
+
+/**
+ * What picking `size` for a cloud computer does: an upgrade prompt when the plan excludes it,
+ * nothing when it is already the saved size, otherwise a save. A plan that shrank shows the size
+ * it allows, so picking that saves it in place of the larger saved size.
+ */
+export function computerSizeChoice(
+  size: ComputerSize,
+  computer: { savedSize: ComputerSize },
+  available: readonly ComputerSize[],
+): "upgrade" | "unchanged" | "save" {
+  if (!available.includes(size)) return "upgrade";
+  return size === computer.savedSize ? "unchanged" : "save";
+}
 
 /** The vCPUs and memory each computer size provides. */
 export const COMPUTER_SIZE_SPECS: Record<ComputerSize, { vcpus: number; memoryGb: number }> = {

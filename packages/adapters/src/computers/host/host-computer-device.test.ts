@@ -66,9 +66,40 @@ describe("this computer's screen on the desktop app's own server", () => {
     expect(await gateway().pairedSince("user")).toBeNull();
   });
 
+  it("never substitutes the local host for an explicit unavailable paired id", async () => {
+    expect(await gateway().connected("user", "missing")).toBeNull();
+    expect((await gateway().connected("user", HOST_COMPUTER_DEVICE_ID))?.deviceId).toBe(
+      HOST_COMPUTER_DEVICE_ID,
+    );
+    expect(await gateway().list("user")).toEqual([
+      expect.objectContaining({ deviceId: HOST_COMPUTER_DEVICE_ID, connected: true, bound: true }),
+    ]);
+  });
+
   it("is offline while the desktop app refuses access", async () => {
     server.setEnabled(false);
     expect(await gateway().connected("user")).toBeNull();
+  });
+
+  it("stays listed, offline, when it misses an answer while access is on", async () => {
+    const devices = gateway();
+    await devices.list("user");
+    server.setEnabled(false);
+    expect(await devices.list("user")).toEqual([
+      expect.objectContaining({ deviceId: HOST_COMPUTER_DEVICE_ID, connected: false }),
+    ]);
+    computerHost = "docker";
+    expect(await devices.list("user")).toEqual([]);
+  });
+
+  it("forgets the last answer once access is turned off and on again", async () => {
+    const devices = gateway();
+    await devices.list("user");
+    computerHost = "docker";
+    await devices.list("user");
+    computerHost = "this-mac";
+    server.setEnabled(false);
+    expect(await devices.list("user")).toEqual([]);
   });
 
   it("drives the app the request names and refuses commands", async () => {
@@ -122,6 +153,7 @@ describe("this computer's screen on the desktop app's own server", () => {
 
   it("prefers a paired computer and leaves its requests to it", async () => {
     const paired: UserDeviceGateway = {
+      list: async () => [],
       connected: async () => ({ deviceId: "laptop", name: "Laptop", platform: "darwin" }),
       pairedSince: async () => grantedAt,
       request: vi.fn(async function* () {

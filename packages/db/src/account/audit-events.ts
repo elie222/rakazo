@@ -14,10 +14,11 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { GUEST_ROLE, ownedOrganizationId } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { parsePositiveInteger } from "../database/client.js";
 import { JsonObject, readJsonColumn, warnJsonColumnOnce } from "../database/json-column.js";
 import { runAsSystem } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
+import { parseRetentionDays } from "../history/retention-days.js";
+import { organizationRole } from "../spaces/organization-members.js";
 import { securityEventMetadata, securityRequestCaller } from "./security-events.js";
 
 type AuditEventDb = Pick<PrismaClient, "auditEvent" | "space" | "user" | "member">;
@@ -222,21 +223,33 @@ function bounded(value: string | null | undefined, max: number): string | null {
   return value ? value.slice(0, max) : null;
 }
 
-/** The memberships that may read the audit log of the organization that owns this space. */
-function auditLogReaderWhere(spaceId: string): Prisma.MemberWhereInput {
-  return { role: { in: ["owner", "admin"] }, organization: { spaces: { some: { id: spaceId } } } };
-}
-
-/** The organization whose audit log this actor may read, if any. */
-export async function auditLogOrganization(
+/**
+ * The organization whose audit log this actor may read, and whose events. Owners and admins read
+ * everyone's (`actorId` null); another full member reads only what they did themselves.
+ */
+export async function auditLogAccess(
   db: Pick<PrismaClient, "member">,
   actor: { userId: string; spaceId: string },
-): Promise<string | null> {
+): Promise<{ organizationId: string; actorId: string | null } | null> {
   const member = await db.member.findFirst({
-    where: { userId: actor.userId, ...auditLogReaderWhere(actor.spaceId) },
-    select: { organizationId: true },
+    where: {
+      userId: actor.userId,
+      role: { not: GUEST_ROLE },
+      organization: { spaces: { some: { id: actor.spaceId } } },
+    },
+    select: { organizationId: true, role: true },
   });
-  return member?.organizationId ?? null;
+  if (!member) return null;
+  const everyone = organizationRole(member.role) !== "member";
+  return { organizationId: member.organizationId, actorId: everyone ? null : actor.userId };
+}
+
+/** The filter with the reader's own limit applied over whatever they asked for. */
+export function auditLogScope<T extends AuditEventFilter>(
+  access: { actorId: string | null },
+  filter: T,
+): T {
+  return access.actorId ? { ...filter, actorId: access.actorId } : filter;
 }
 
 function filterWhere(
@@ -259,12 +272,23 @@ function filterWhere(
   };
 }
 
+/**
+ * No stored text holds a NUL byte, so a filter or cursor with one matches nothing. Answering that
+ * without a read keeps Postgres, which refuses the byte, from failing the query.
+ */
+function matchesNoEvent(input: AuditEventListInput): boolean {
+  return [input.spaceId, input.actorId, input.action, input.cursor].some((value) =>
+    value?.includes("\u0000"),
+  );
+}
+
 /** One organization's events, newest first. The caller has already authorized the organization. */
 export async function listAuditEvents(
   db: Pick<PrismaClient, "auditEvent">,
   organizationId: string,
   input: AuditEventListInput,
 ): Promise<AuditEventPage> {
+  if (matchesNoEvent(input)) return { events: [], nextCursor: null };
   const after = input.cursor
     ? await db.auditEvent.findFirst({
         where: { id: input.cursor, organizationId },
@@ -361,7 +385,8 @@ function storedAuditMetadata(row: { id: string; metadata: unknown }): AuditEvent
 export const DEFAULT_AUDIT_EVENT_RETENTION_DAYS = 365;
 
 export function auditEventRetentionDays(source: NodeJS.ProcessEnv = process.env): number {
-  return parsePositiveInteger(
+  return parseRetentionDays(
+    "AUDIT_EVENT_RETENTION_DAYS",
     source.AUDIT_EVENT_RETENTION_DAYS,
     DEFAULT_AUDIT_EVENT_RETENTION_DAYS,
   );

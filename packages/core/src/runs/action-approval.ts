@@ -1,4 +1,9 @@
-import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
+import type {
+  EffectiveApprovalTarget,
+  RpcInput,
+  RpcOutput,
+  ActionApprovalRule as StoredActionApprovalRule,
+} from "@rakazo/contracts";
 import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
@@ -12,6 +17,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "browser_snapshot",
   "browser_act",
   "list_files",
+  "user_computer_list",
   "read_file",
   "read_history",
   "search_history",
@@ -46,6 +52,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "cloud_agent_status",
   "computer_observe",
   "list_files",
+  "user_computer_list",
   "list_fleet",
   "list_secrets",
   "message_user",
@@ -60,7 +67,6 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "schedule_list",
   "scratchpad_list",
   "search_history",
-  "service_search",
   "skill_read",
   "task_catalog",
   "web_fetch",
@@ -68,6 +74,9 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
 ]);
 
 const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
+  "create_calendar_event",
+  "create_reminder",
+  "complete_reminder",
   "generate_image",
   "generate_video",
   "service_call",
@@ -75,6 +84,9 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "secret_request",
   "forget_secret",
   "forget_memory",
+  "delete_shared_memory",
+  "skill_delete",
+  "remove_mcp_server",
   // Permanent, and only for mail the bot received; its owner may still want it.
   "delete_email",
   "cloud_agent_launch",
@@ -83,19 +95,16 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "user_computer_shell",
   "user_computer_observe",
   "user_computer_act",
-  "create_group",
-  "update_group",
-  "create_child_routine",
   "feedback",
   "send_email",
+  "create_space",
+  "set_child_bot_model",
 ]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
   "respond_agent_connection",
-  "create_space",
   "set_child_instructions",
-  "set_child_bot_model",
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -224,13 +233,63 @@ export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
 }
 
+const MCP_CONTINUATION_RULE_NAME =
+  /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
+
+/** Standing rules store only names, including legacy names from approval cards. */
+export function toolAllowsStandingApproval(toolName: string): boolean {
+  const name = toolName.trim().toLowerCase();
+  return !toolRequiresExplicitApproval(name) && !MCP_CONTINUATION_RULE_NAME.test(name);
+}
+
 /**
- * A run the owner started: their own message, a follow-up they wrote, or the close of their call.
- * Bot messages, channels, spawns, tickets, webhooks and routines are not, nor is anything new.
+ * A run the owner started: their own message in the app or a chat app they linked, a follow-up
+ * they wrote, the close of their call, or a routine, whose prompt they wrote. A chat-app message
+ * from anyone else (`otherPersonChat`), bot messages, spawns, tickets and webhooks are not, nor is
+ * anything new.
  */
-export function isOwnerStartedRun(trigger: string, followUpFromUser: boolean): boolean {
+export function isOwnerStartedRun(
+  trigger: string,
+  followUpFromUser: boolean,
+  otherPersonChat = false,
+): boolean {
   if (trigger === "follow_up") return followUpFromUser;
-  return trigger === "user" || trigger === "call_end";
+  if (trigger === "messaging") return !otherPersonChat;
+  return trigger === "user" || trigger === "call_end" || trigger === "routine";
+}
+
+/**
+ * Runs nobody is watching when they ask: a schedule, a webhook, another bot (a message or a new
+ * bot's first task) or a ticket started them. An approval card one of them posts expires unanswered after this long, and the action does
+ * not run; a card from a chat someone is in stays open until answered.
+ */
+export const UNATTENDED_APPROVAL_EXPIRE_AFTER_MS = 30 * 60 * 1000;
+
+/** One minute to thirty days, the same span the stuck-work settings accept. */
+const UNATTENDED_APPROVAL_MIN_MS = 60 * 1000;
+const UNATTENDED_APPROVAL_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * How long an unattended approval card stays open, in ms: the deployment's
+ * `UNATTENDED_APPROVAL_EXPIRE_AFTER_MS` when it names a span from one minute to thirty days,
+ * else the 30-minute default. A routine that should wait for an evening approval and one that
+ * should give up before the next tick cannot both use one constant.
+ */
+export function unattendedApprovalExpireAfterMs(
+  raw: string | undefined = process.env.UNATTENDED_APPROVAL_EXPIRE_AFTER_MS,
+): number {
+  const value = raw?.trim() ? Number(raw) : Number.NaN;
+  return Number.isFinite(value) &&
+    value >= UNATTENDED_APPROVAL_MIN_MS &&
+    value <= UNATTENDED_APPROVAL_MAX_MS
+    ? value
+    : UNATTENDED_APPROVAL_EXPIRE_AFTER_MS;
+}
+
+const UNATTENDED_TRIGGERS = new Set(["routine", "webhook", "bot_message", "spawn", "tickets"]);
+
+export function approvalCardExpires(trigger: string): boolean {
+  return UNATTENDED_TRIGGERS.has(trigger);
 }
 
 /**
@@ -264,7 +323,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "request_secret",
   "save_memory",
   "save_page",
-  "save_shared_memory",
+  "delete_shared_memory",
   "schedule_cancel",
   "schedule_create",
   "schedule_list",
@@ -301,23 +360,137 @@ export function connectorReadRequiresApproval(input: {
   return input.tainted && !input.connectorTrusted;
 }
 
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "save_shared_memory"]);
+const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
 const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**
- * A memory or skill save goes through the run's approval mode like any consequential action
- * whenever the run's current action permissions are reduced: fresh outside input entered it, or
- * someone other than the owner started it (another bot, a spawn, a routine). Saved text outlives
- * the run, so outside text written there would steer every later run. Saved notes, summaries and
- * recall are derived data and add no prompt by themselves. The predicate is only checked for
- * these writes.
+ * A memory or skill save is checked by the approval model in Auto once outside text entered the
+ * run (see isRunTainted): saved text outlives the run, so text written there would steer every
+ * later run. Like every taint check it only informs the review; Ask and Never ask treat the save
+ * as they treat any other. The predicate is only checked for these writes.
  */
-export async function savedContextWriteNeedsApproval(
+export async function savedContextWriteNeedsReview(
   toolName: string,
   actionTainted: () => Promise<boolean>,
 ): Promise<boolean> {
   return (
     (MEMORY_WRITE_TOOLS.has(toolName) || SKILL_WRITE_TOOLS.has(toolName)) && (await actionTainted())
+  );
+}
+
+export type LastingWrite = "memory" | "routine" | "instructions";
+
+/** Providers send omitted optional fields as null or blank; only anything else counts as given. */
+export function argumentGiven(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  return typeof value !== "string" || value.trim().length > 0;
+}
+
+/**
+ * The write that outlives the run an Auto Review is about, which gets its own narrow question:
+ * a memory or skill save after outside content, a routine's words, or the bot's own instructions.
+ * A routine update writes its words only when it changes its prompt or events; a pause or a new
+ * time does not. A child bot's instructions always ask its owner, unreviewed. Each is judged on the
+ * owner's own words only.
+ */
+export function lastingWriteKind(input: {
+  toolName: string;
+  args: Record<string, unknown>;
+  newSite?: boolean;
+  savedContextWrite?: boolean;
+  ownComputerAction?: boolean;
+}): LastingWrite | undefined {
+  if (input.newSite || input.ownComputerAction) return undefined;
+  if (input.savedContextWrite) return "memory";
+  if (input.toolName === "schedule_create" || input.toolName === "create_child_routine")
+    return "routine";
+  if (
+    input.toolName === "schedule_update" &&
+    (argumentGiven(input.args.prompt) || argumentGiven(input.args.on))
+  )
+    return "routine";
+  // A blank value leaves the instructions as they are, and a paged read (an offset) only returns
+  // the settings, as the update reads its arguments.
+  if (
+    input.toolName === "update_bot" &&
+    argumentGiven(input.args.instructions) &&
+    !argumentGiven(input.args.instructions_offset ?? input.args.instructionsOffset)
+  )
+    return "instructions";
+  return undefined;
+}
+
+/** What open_path opens as a page rather than a workspace file, as its handler decides. */
+const HTTP_LINK = /^https?:\/\//i;
+/** Page actions that put text or files the bot chose into the page. */
+const PAGE_TYPING_KINDS = new Set(["fill", "type", "upload"]);
+
+function actionsOf(args: Record<string, unknown>): Record<string, unknown>[] {
+  return Array.isArray(args.actions)
+    ? args.actions.filter(
+        (action): action is Record<string, unknown> => !!action && typeof action === "object",
+      )
+    : [];
+}
+
+/**
+ * Whether a call on the bot's own computer could send something off it, and so goes to the approval
+ * model in Auto once outside text entered the run (see isRunTainted): a shell command, which can
+ * reach anything; a page opened, or typed or uploaded into, on a site the run was not given
+ * (`pageSiteGiven`, see outboundSiteGate); desktop typing or key presses (which can paste), or an
+ * app opened with a URI. Page clicks, pointer moves, scrolling and opening a file or app send
+ * nothing the bot chose. Like every taint check it only informs the review; Ask and Never ask treat
+ * the call as they treat any other. The predicates are only checked for calls that could send
+ * something.
+ */
+export async function ownComputerActionNeedsReview(
+  toolName: string,
+  args: Record<string, unknown>,
+  checks: { tainted: () => Promise<boolean>; pageSiteGiven: () => Promise<boolean> },
+): Promise<boolean> {
+  const sends = whatCouldSend(toolName, args);
+  if (!sends || !(await checks.tainted())) return false;
+  return sends !== "page" || !(await checks.pageSiteGiven());
+}
+
+/** "page" when what leaves goes to a page's site, which may be one the run was given. */
+function whatCouldSend(
+  toolName: string,
+  args: Record<string, unknown>,
+): "page" | "other" | undefined {
+  switch (toolName) {
+    case "shell":
+      return "other";
+    case "browser_navigate":
+      return "page";
+    case "open_path":
+      // Only an http(s) link opens as a page; anything else is a workspace file.
+      return HTTP_LINK.test(String(args.path ?? "").trim()) ? "page" : undefined;
+    case "browser_act":
+      return actionsOf(args).some((action) => PAGE_TYPING_KINDS.has(String(action.kind)))
+        ? "page"
+        : undefined;
+    case "computer_act":
+      // Keys can paste or spell out text as well as typing can; only the pointer sends nothing.
+      return actionsOf(args).some(
+        (action) =>
+          action.kind === "type" || action.kind === "key" || String(action.uri ?? "").trim(),
+      )
+        ? "other"
+        : undefined;
+    case "launch_app":
+      return String(args.uri ?? "").trim() ? "other" : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** A click before what a page action types can leave the page, so the typing lands on another. */
+export function clicksBeforeTyping(args: Record<string, unknown>): boolean {
+  const kinds = actionsOf(args).map((action) => String(action.kind));
+  const firstClick = kinds.indexOf("click");
+  return (
+    firstClick !== -1 && kinds.slice(firstClick + 1).some((kind) => PAGE_TYPING_KINDS.has(kind))
   );
 }
 
@@ -334,18 +507,6 @@ export function outboundSiteGate(input: {
   rules: ActionApprovalRule[];
 }): "allow" | "new" {
   return input.trusted || siteAlwaysAllowed(input.rules, input.site) ? "allow" : "new";
-}
-
-/**
- * A new site that Auto Review did not pass needs a person. A webhook run has nobody to ask, so
- * there it is refused.
- */
-export function newSiteOutcome(input: {
-  trigger: string;
-  decision: "ask" | "allow";
-}): "ask" | "allow" | "deny" {
-  if (input.decision === "allow") return "allow";
-  return input.trigger === "webhook" ? "deny" : "ask";
 }
 
 /**
@@ -606,11 +767,12 @@ export function approvalPreferenceFromMode(mode: ApprovalMode): {
 export type AutoReviewJudgeDecision = "pass" | "ask" | "error";
 
 /**
- * The gate after rule resolution. A block refuses in every mode. A purchase asks in every mode, Never
- * ask included, and no allow rule or review passes it. An approval a person must give
- * asks, except in Never ask, which never waits: there it runs, unless `steerable` says outside
- * text could have asked for it. Otherwise Never ask runs it, an ask rule asks, and anything that
- * would ask goes to the approval model in Auto, falling back to asking when no model is set up.
+ * The gate after rule resolution: the approval mode alone decides whether a call asks. A block
+ * refuses in every mode. Never ask runs everything else without waiting (the spending limit still
+ * applies), except a call `steerable` says outside text could have asked for. A purchase or an
+ * approval a person must give asks in Ask and Auto, and no allow rule or review passes it.
+ * Otherwise an ask rule asks, and anything that would ask goes to the approval model in Auto,
+ * falling back to asking when no model is set up.
  */
 export function planActionGate(input: {
   resolved: ActionApprovalResolved;
@@ -621,23 +783,20 @@ export function planActionGate(input: {
   steerable?: boolean;
   consequential: boolean;
   /**
-   * A read whose arguments outside content may have chosen (see connectorReadRequiresApproval).
-   * It goes to a connection the owner set up, so only the approval model checks it.
+   * A call outside content may have steered (a connector read, a memory or skill save, a routine
+   * naming a new site or adding a trigger, a settings change, an action on the bot's own
+   * computer). Only the approval model checks it.
    */
   reviewOnly?: boolean;
   checkerConfigured: boolean;
   /** A fetch to a site the run was not given (see outboundSiteGate). */
   newDestination?: boolean;
-  /** A click that completes a purchase: a person approves it each time, in every mode. */
+  /** A click that completes a purchase: a person approves it each time in Ask and Auto. */
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
-  if (input.purchase) return "ask";
-  if (input.mandatory) {
-    if (input.mode !== "never") return "ask";
-    return input.steerable ? "deny" : "allow";
-  }
-  if (input.mode === "never") return "allow";
+  if (input.mode === "never") return input.steerable ? "deny" : "allow";
+  if (input.purchase || input.mandatory) return "ask";
   if (input.resolved.decision === "ask") return "ask";
   const review = input.mode === "auto" && input.checkerConfigured ? "judge" : "ask";
   // A rule for the whole tool is not a choice of sites, so it never allows a new one; only a site
@@ -717,15 +876,102 @@ export function approvalRuleEffectChoices(
   rule: ActionApprovalRule,
 ): ReadonlyArray<ActionApprovalRule["effect"]> {
   if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && toolRequiresExplicitApproval(rule.matchValue)) {
+  if (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) {
     return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
   }
   return APPROVAL_RULE_EFFECTS;
 }
 
+export type AppPermissionTool = RpcOutput<"connections/tools">[number];
+export type AppToolPermission = ActionApprovalRule["effect"] | "default";
+export type AppToolPermissionChange = { key: string; permission: AppToolPermission };
+
+export function appToolPermissionChoices(mode: ApprovalMode | null | undefined) {
+  return [
+    { permission: "default", disabled: false },
+    ...APPROVAL_RULE_EFFECTS.map((permission) => ({
+      permission,
+      disabled: !approvalRuleApplies(mode, permission),
+    })),
+  ] satisfies { permission: AppToolPermission; disabled: boolean }[];
+}
+
+export function groupAppPermissionTools(tools: readonly AppPermissionTool[]) {
+  const reads: AppPermissionTool[] = [];
+  const other: AppPermissionTool[] = [];
+  for (const tool of tools) {
+    const group = connectorToolRequiresApproval(tool.name, tool.readOnly) ? other : reads;
+    group.push(tool);
+  }
+  return { reads, other };
+}
+
+export function appToolRules(rules: readonly StoredActionApprovalRule[]) {
+  return new Map(
+    rules
+      .filter((rule) => rule.matchKind === "tool")
+      .map((rule) => [rule.matchValue.toLowerCase(), rule]),
+  );
+}
+
+type AppToolPermissionRequest =
+  | { kind: "set"; input: RpcInput<"approvalRules/set"> }
+  | { kind: "remove"; input: RpcInput<"approvalRules/remove"> };
+
+export function appToolPermissionRequest(
+  { key, permission }: AppToolPermissionChange,
+  rules: ReturnType<typeof appToolRules>,
+  expectedTarget: EffectiveApprovalTarget,
+): AppToolPermissionRequest | undefined {
+  if (permission === "default") {
+    const rule = rules.get(key.toLowerCase());
+    return rule ? { kind: "remove", input: { id: rule.id, expectedTarget } } : undefined;
+  }
+  return {
+    kind: "set",
+    input: { effect: permission, matchKind: "tool", matchValue: key, expectedTarget },
+  };
+}
+
+const APP_TOOL_RULE_PREFIX = "app-tool/";
+
+export function appToolApprovalKey(route?: {
+  connectionId?: string;
+  connectorId: string;
+  resourceId?: string;
+  toolName: string;
+}): string | undefined {
+  if (!route?.connectionId || !route.resourceId) return undefined;
+  return (
+    APP_TOOL_RULE_PREFIX + JSON.stringify([route.connectorId, route.resourceId, route.toolName])
+  );
+}
+
+export function connectorToolApprovalIdentity(
+  name: string,
+  route?: Parameters<typeof appToolApprovalKey>[0],
+) {
+  const approvalName = route?.connectionId ? route.toolName : name;
+  const aliases = approvalName === name ? [] : [name];
+  const appKey = appToolApprovalKey(route);
+  if (appKey) aliases.push(appKey);
+  return { name: approvalName, aliases };
+}
+
 /** A site reads as itself; a tool, app or older category by its name. */
 export function approvalRuleLabel(rule: ActionApprovalRule): string {
-  return rule.matchKind === "site" ? rule.matchValue : humanizeToolName(rule.matchValue);
+  if (rule.matchKind === "site") return rule.matchValue;
+  if (rule.matchKind === "tool" && rule.matchValue.startsWith(APP_TOOL_RULE_PREFIX)) {
+    try {
+      const parts: unknown = JSON.parse(rule.matchValue.slice(APP_TOOL_RULE_PREFIX.length));
+      if (Array.isArray(parts) && typeof parts[1] === "string" && typeof parts[2] === "string") {
+        return `${humanizeToolName(parts[1])} · ${humanizeToolName(parts[2])}`;
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  return humanizeToolName(rule.matchValue);
 }
 
 /** A built-in tool a person can add a rule for. */

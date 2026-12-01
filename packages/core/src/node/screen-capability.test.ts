@@ -63,6 +63,52 @@ describe("sealed screen capabilities", () => {
     expect(issue("first")).toBe(issue("first"));
     expect(issue("second")).not.toBe(issue("first"));
   });
+  it("keeps issued remote links compatible with existing viewers", () => {
+    const issued = new URL(
+      issueScreenCapability(
+        "https://screen.example/vnc.html",
+        "fake-secret",
+        "https://app.example",
+        scope,
+        100,
+        { cookie: "fixture" },
+      ),
+    );
+    // Produced by the original screen capability codec for these fixture inputs.
+    const priorPath =
+      "/novnc/session/view/3600000.ddPyhv6h6qc50CILkZ3_KkdkMwJWZWREt7EJdMcmPECYz-iZXNhUxVR3ZgZDXNI4HmFm2rde1cPZdGsEe3eOwnyWyZYDo6X8W1l9gK3ShaSz8BOTfGJDirz0aroH80rhA4aWeL62sluQCWIqUUElKRGmbwEu-obsvgiUPZAl2s7kKtBLwQm6iPOCTQ4oOzPhpmV5tQQz45hbyfDSi6XCDNgcaV3Z4tygfobTPJgcgj1uRZ8_hNokFoy0ciqa3NdxCIKSDFRV-YIakck0UpG1iD64DQ/vnc.html";
+    expect(issued.pathname).toBe(priorPath);
+    expect(openScreenCapability(priorPath, "fake-secret", 101)?.target.headers).toEqual({
+      cookie: "fixture",
+    });
+  });
+
+  it("seals the tunnel a screen is reached through, and refuses a plain one off this machine", () => {
+    const seal = (tunnel: string) =>
+      issueScreenCapability(
+        "http://screen.invalid:6100/vnc.html",
+        "secret",
+        "https://app.example",
+        scope,
+        100,
+        { authorization: "Bearer fake-tunnel-token" },
+        tunnel,
+      );
+    const tunnel = "wss://tunnel.example/port-forward/6100";
+    const opened = openScreenCapability(new URL(seal(tunnel)).pathname, "secret", 101);
+    expect(opened?.target).toMatchObject({ hostname: "screen.invalid", port: 6100, tunnel });
+    // The same screen without its tunnel names a host the proxy must never try to reach.
+    const untunneled = issueScreenCapability(
+      "http://screen.invalid:6100/vnc.html",
+      "secret",
+      "https://app.example",
+      scope,
+      100,
+    );
+    expect(openScreenCapability(new URL(untunneled).pathname, "secret", 101)).toBeNull();
+    expect(() => seal("ws://tunnel.example/port-forward/6100")).toThrow("Invalid screen tunnel");
+  });
+
   it.each<Record<string, string>>([
     { cookie: "fake\r\nInjected: value" },
     { host: "other.example" },
