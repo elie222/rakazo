@@ -74,7 +74,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         // Without this a broken integration goes unnoticed: the model sees the error and may work
         // around it. The message stays out because provider errors can echo the user's content.
         getLogger().warn("connector.tool_failed", {
-          "tool.name": name,
+          "tool.name": connectorCall.route?.toolName ?? name,
           "connector.id": connectorCall.route?.connectorId,
           "run.id": run.id,
           "space.id": run.spaceId,
