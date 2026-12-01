@@ -133,14 +133,24 @@ const accountComputers = (userId: string, space: { computerSize?: null } = {}) =
 
 /** The organizations that run a computer the account's size covers. */
 async function accountOrganizationIds(prisma: PrismaClient, userId: string): Promise<string[]> {
-  const computers = await runAsSystem("read the computers an account's size covers", () =>
+  const computers = await accountComputerRows(prisma, userId);
+  return [...new Set(computers.map(({ space }) => space.organizationId))];
+}
+
+function accountComputerRows(prisma: PrismaClient, userId: string) {
+  return runAsSystem("read the computers an account's size covers", () =>
     prisma.computer.findMany({
       where: accountComputers(userId),
-      distinct: ["spaceId"],
-      select: { space: { select: { organizationId: true } } },
+      select: { size: true, space: { select: { organizationId: true, computerSize: true } } },
     }),
   );
-  return [...new Set(computers.map(({ space }) => space.organizationId))];
+}
+
+/** The largest size one of these computers kept for itself, which still wins where it applies. */
+function largestKept(computers: readonly { size: string }[]): ComputerSize | undefined {
+  return ComputerSizeSchema.options.findLast((size) =>
+    computers.some((computer) => computer.size === size && size !== "standard"),
+  );
 }
 
 /**
@@ -151,24 +161,26 @@ async function readAccountComputerSize(
   prisma: PrismaClient,
   userId: string,
 ): Promise<ComputerSizeSetting | null> {
-  const [user, organizationIds] = await Promise.all([
+  const [user, computers] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { computerSize: true } }),
-    accountOrganizationIds(prisma, userId),
+    accountComputerRows(prisma, userId),
   ]);
-  if (!user || organizationIds.length === 0) return null;
+  if (!user || computers.length === 0) return null;
   const organizations = await prisma.organization.findMany({
-    where: { id: { in: organizationIds } },
+    where: { id: { in: [...new Set(computers.map(({ space }) => space.organizationId))] } },
     select: COMPUTER_SIZE_PLAN_SELECT,
   });
   // Plans allow every size up to their largest, so the longest list holds all the others.
   const available = organizations
     .map((organization) => allowedComputerSizes(organization))
     .reduce((widest, sizes) => (sizes.length > widest.length ? sizes : widest), ["standard"]);
-  // Never chosen stays null, so picking the Standard it shows still saves and covers every computer.
+  // Never chosen stays null and shows a size a computer the account covers kept for itself, so
+  // picking any size saves and covers every computer.
   const savedSize = user.computerSize === null ? null : savedSizeOf(user.computerSize);
+  const kept = largestKept(computers.filter(({ space }) => space.computerSize === null));
   return {
     savedSize,
-    size: effectiveComputerSize(savedSize ?? "standard", available),
+    size: effectiveComputerSize(savedSize ?? kept ?? "standard", available),
     available,
     canManage: true,
   };
@@ -195,10 +207,7 @@ async function readSpaceComputerSize(
   if (!space || computers.length === 0) return null;
   const savedSize = space.computerSize === null ? null : savedSizeOf(space.computerSize);
   // Following its members, a Space still shows a size a computer kept for itself, the largest.
-  const kept = ComputerSizeSchema.options.findLast((size) =>
-    computers.some((computer) => computer.size === size && size !== "standard"),
-  );
-  const shown = savedSize ?? kept ?? null;
+  const shown = savedSize ?? largestKept(computers) ?? null;
   return {
     savedSize,
     size: shown && effectiveComputerSize(shown, available),
