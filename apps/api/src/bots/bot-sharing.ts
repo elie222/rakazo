@@ -1,7 +1,7 @@
 import type { Actor, BotShareMode, BotSharing, SetBotSharingInput } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, Prisma, visibleBotsWhere } from "@rakazo/db";
+import { botVisibleWhere, IsolationError, Prisma, visibleBotsWhere } from "@rakazo/db";
 
 const SELECTED: BotShareMode = "selected";
 
@@ -113,6 +113,87 @@ export async function assertBotSharingChange(
   }
 }
 
+const SHARING_WIDEN_REFUSAL =
+  "Widening this bot would show work from a bot shared with fewer people. Keep the current people, or widen those bots first.";
+
+/** Bot-to-bot messages, files and tickets already filed on this bot. */
+async function contributingBotIds(tx: Prisma.TransactionClient, botId: string): Promise<string[]> {
+  const rows = await tx.$queryRaw<Array<{ botId: string | null }>>(Prisma.sql`
+    SELECT DISTINCT elem->>'fromBotId' AS "botId"
+    FROM messages m
+    JOIN threads t ON t.id = m."threadId"
+    CROSS JOIN LATERAL jsonb_array_elements(m.blocks) elem
+    WHERE t."botId" = ${botId}
+      AND elem ? 'fromBotId'
+      AND elem->>'fromBotId' IS NOT NULL
+    UNION
+    SELECT DISTINCT r."botId" AS "botId"
+    FROM artifacts a
+    JOIN runs r ON r.id = a."runId"
+    WHERE a."botId" = ${botId} AND r."botId" <> ${botId}
+    UNION
+    SELECT DISTINCT c."authorBotId" AS "botId"
+    FROM ticket_comments c
+    JOIN tickets t ON t.id = c."ticketId"
+    WHERE t."assigneeBotId" = ${botId} AND c."authorBotId" IS NOT NULL
+    UNION
+    SELECT DISTINCT t."createdByBotId" AS "botId"
+    FROM tickets t
+    WHERE t."assigneeBotId" = ${botId} AND t."createdByBotId" IS NOT NULL
+  `);
+  return [
+    ...new Set(
+      rows.map((row) => row.botId).filter((id): id is string => Boolean(id) && id !== botId),
+    ),
+  ];
+}
+
+/**
+ * A bot may only open its chat to more people when every bot that put work there is seen by all of
+ * them. Otherwise widening would reveal a private bot's message, file or ticket to someone its
+ * creator never chose. Source rows are locked in id order, like delivery.
+ */
+async function assertWideningKeepsBotContent(
+  tx: Prisma.TransactionClient,
+  bot: SharingBot,
+  mode: BotShareMode,
+  memberIds: string[],
+  owners: string[],
+) {
+  const sourceIds = (await contributingBotIds(tx, bot.id)).sort();
+  for (const sourceId of sourceIds)
+    await tx.$queryRaw`SELECT id FROM bots WHERE id = ${sourceId} FOR NO KEY UPDATE`;
+  if (!sourceIds.length) return;
+  const sources = await tx.bot.findMany({
+    where: { id: { in: sourceIds }, spaceId: bot.spaceId },
+    select: { id: true, name: true, access: true },
+  });
+  const audience = [...new Set([bot.userId, ...memberIds, ...owners])];
+  const unsafe: string[] = [];
+  for (const source of sources) {
+    if (source.access === "space") continue;
+    if (mode === "space") {
+      unsafe.push(source.name);
+      continue;
+    }
+    const seen = await tx.bot.findFirst({
+      where: {
+        id: source.id,
+        spaceId: bot.spaceId,
+        AND: audience.map((userId) => botVisibleWhere(userId)),
+      },
+      select: { id: true },
+    });
+    if (!seen) unsafe.push(source.name);
+  }
+  if (unsafe.length) {
+    throw new ClientError(
+      "CONFLICT",
+      `${SHARING_WIDEN_REFUSAL} (${[...new Set(unsafe)].join(", ")})`,
+    );
+  }
+}
+
 export async function setBotSharing(
   prisma: PrismaClient,
   actor: Actor,
@@ -132,15 +213,36 @@ export async function setBotSharing(
     // that the audience still fits. FOR NO KEY UPDATE still lets a new row's foreign key check.
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "bots" WHERE id = ${bot.id} FOR NO KEY UPDATE`);
 
+    const current = await tx.bot.findFirst({
+      where: { id: bot.id, ...visibleBotsWhere(actor) },
+      select: { id: true, spaceId: true, name: true, userId: true, access: true },
+    });
+    if (!current) throw new IsolationError();
+    if (current.userId !== actor.userId) {
+      // Hold the membership row while deciding: a departure cannot remove the owner's standing
+      // between this read and the sharing update.
+      const [membership] = await tx.$queryRaw<Array<{ role: string }>>`
+        SELECT role FROM "space_members"
+        WHERE "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
+        FOR SHARE
+      `;
+      if (!membership?.role.includes("owner")) {
+        throw new ClientError(
+          "FORBIDDEN",
+          "Only the bot's creator or a Space owner can change who it is shared with.",
+        );
+      }
+    }
+
     if (input.mode === SELECTED) {
       const computer = await tx.bot.findFirst({
-        where: { id: bot.id },
+        where: { id: current.id },
         select: { computer: { select: { scope: true } } },
       });
       if (computer?.computer?.scope !== "dedicated") {
         throw new ClientError(
           "CONFLICT",
-          `Give ${bot.name} its own computer before sharing it with only some people. A Team Computer's files are shared by everyone in the Space.`,
+          `Give ${current.name} its own computer before sharing it with only some people. A Team Computer's files are shared by everyone in the Space.`,
         );
       }
       await assertMembersInSpace(tx, actor.spaceId, memberIds);
@@ -150,15 +252,26 @@ export async function setBotSharing(
       where: { spaceId: actor.spaceId, role: { contains: "owner" } },
       select: { userId: true },
     });
+    const ownerIds = owners.map((owner) => owner.userId);
+    const currentMembers = await tx.botMember.findMany({
+      where: { botId: current.id },
+      select: { userId: true },
+    });
+    const widening =
+      input.mode === "space"
+        ? current.access !== "space"
+        : current.access === "selected" &&
+          memberIds.some((userId) => !currentMembers.some((member) => member.userId === userId));
+    if (widening) await assertWideningKeepsBotContent(tx, current, input.mode, memberIds, ownerIds);
 
     await tx.bot.update({
-      where: { id: bot.id },
+      where: { id: current.id },
       data: { access: input.mode, screenGeneration: { increment: 1 } },
     });
     if (input.mode !== SELECTED) return;
     // A routine belongs to the person who made it. Someone who can no longer see the bot, or a
     // group this change hides from them, must not keep waking work on a schedule.
-    const allowed = new Set([bot.userId, ...memberIds, ...owners.map((owner) => owner.userId)]);
+    const allowed = new Set([current.userId, ...memberIds, ...ownerIds]);
     await tx.routine.updateMany({
       where: {
         userId: { notIn: [...allowed] },
@@ -167,12 +280,12 @@ export async function setBotSharing(
       data: { active: false, nextRunAt: null, resumeOnRestore: false },
     });
     await tx.botMember.deleteMany({
-      where: { botId: bot.id, userId: { notIn: memberIds } },
+      where: { botId: current.id, userId: { notIn: memberIds } },
     });
     if (memberIds.length > 0) {
       await tx.botMember.createMany({
         data: memberIds.map((userId) => ({
-          botId: bot.id,
+          botId: current.id,
           spaceId: actor.spaceId,
           userId,
         })),

@@ -273,6 +273,61 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
   });
 
+  it("refuses to widen a bot after another private bot sent it work", async () => {
+    const source = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Private source",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    const receiver = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Private receiver",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    for (const id of [source.id, receiver.id]) {
+      await setBotSharing(prisma, actorFor(creator), {
+        botId: id,
+        mode: "selected",
+        memberIds: [chosen.userId],
+      });
+    }
+    await asSystem(prisma).message.create({
+      data: {
+        id: `bot-sharing-received-${suffix}`,
+        threadId: receiver.threadId,
+        seq: 1,
+        role: "user",
+        blocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: source.id,
+            fromBotName: source.name,
+            text: "Only for chosen people",
+            hop: 1,
+          },
+        ],
+        createdAt: new Date(),
+      },
+    });
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId: receiver.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
   it("shows a group holding a selected bot only to people who see all of its bots", async () => {
     const groupId = `bot-sharing-group-${suffix}`;
     await asSystem(prisma).chatGroup.create({
