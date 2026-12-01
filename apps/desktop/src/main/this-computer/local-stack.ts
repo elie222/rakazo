@@ -12,6 +12,7 @@ import {
   dockerSpawnEnv,
   resolveDockerBinary,
 } from "./docker-cli.js";
+import { waitForStackReady } from "./stack-readiness.js";
 
 export const STACK_DIR_NAME = "stack";
 export const STACK_PROJECT_NAME = "rakazo-desktop";
@@ -769,20 +770,24 @@ export class LocalStackController extends StackLifecycle {
     }
 
     this.push({ type: "wait-start" });
-    const sleep = this.deps.sleep ?? defaultSleep;
-    const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
-    while (!signal.aborted) {
-      if ((await this.deps.probe(this.currentWebUrl, signal, stackToken)) === this.deps.imageTag) {
-        if (this.deps.hostComputer)
-          await writePrivateFile(
-            path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE),
-            this.hostConfigIdentity(),
-          );
-        this.push({ type: "ready" });
-        return;
-      }
-      if (Date.now() >= deadline) break;
-      await sleep(HEALTH_POLL_INTERVAL_MS, signal);
+    const stackReady = await waitForStackReady({
+      timeoutMs: this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS,
+      intervalMs: HEALTH_POLL_INTERVAL_MS,
+      signal,
+      sleep: this.deps.sleep ?? defaultSleep,
+      webUrl: this.currentWebUrl,
+      imageTag: this.deps.imageTag,
+      stackToken,
+      probe: this.deps.probe,
+    });
+    if (stackReady) {
+      if (this.deps.hostComputer)
+        await writePrivateFile(
+          path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE),
+          this.hostConfigIdentity(),
+        );
+      this.push({ type: "ready" });
+      return;
     }
     this.push({
       type: "failed",
