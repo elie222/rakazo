@@ -79,7 +79,9 @@ const rpc = {
 
 const noBots: Bot[] = [];
 const bots = [{ id: "bot-b", name: "Scout", notifyOnFinish: true } as Bot];
-const groups: Array<{ id: string; snoozedUntil?: string | null }> = [{ id: "group-g" }];
+const groups: Array<{ id: string; snoozedUntil?: string | null; muted?: boolean }> = [
+  { id: "group-g" },
+];
 const roster = { changed: vi.fn() };
 
 type HarnessProps = { botId?: string; groupId?: string; notificationSounds?: boolean };
