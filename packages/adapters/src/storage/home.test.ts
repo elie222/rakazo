@@ -331,6 +331,25 @@ describe("LocalAgentHomeStore path containment", () => {
     expect(onOversizedFile).toHaveBeenCalledExactlyOnceWith(4);
   });
 
+  it("stops reading files once its signal aborts", async () => {
+    const { store, home } = await fixture();
+    for (const name of ["a.txt", "b.txt", "c.txt"]) await writeFile(path.join(home, name), name);
+    const opened: string[] = [];
+    hooks.beforeOpen = async (target) => {
+      if (target.endsWith(".txt")) opened.push(target);
+    };
+
+    const stop = new AbortController();
+    const files = store
+      .exportHome("bot-1", context, { signal: stop.signal })
+      [Symbol.asyncIterator]();
+    await files.next();
+    stop.abort();
+
+    await expect(files.next()).rejects.toThrow();
+    expect(opened).toHaveLength(1);
+  });
+
   it("skips hidden top-level links to visible entries without hiding their targets", async () => {
     const { store, home } = await fixture();
     await mkdir(path.join(home, "settings"), { recursive: true });

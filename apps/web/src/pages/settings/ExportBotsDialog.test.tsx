@@ -57,9 +57,7 @@ beforeEach(() => {
 async function open(bots: { id: string; name: string }[]) {
   client.bots.list = async () => bots;
   await act(async () => {
-    root.render(
-      <ExportBotsDialog spaceId="space-1" onClose={() => {}} onPendingChange={() => {}} />,
-    );
+    root.render(<ExportBotsDialog spaceId="space-1" onClose={() => {}} />);
   });
   await vi.waitFor(() => expect(document.body.textContent).toContain(bots[0]!.name));
 }

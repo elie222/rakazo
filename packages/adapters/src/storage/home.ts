@@ -718,12 +718,14 @@ async function* walkFiles(
   outputPath = "",
   visited = new Set<string>(),
 ): AsyncGenerator<PortableFile> {
-  const { skipHidden = false } = options;
+  const { skipHidden = false, signal } = options;
+  signal?.throwIfAborted();
   const resolvedCurrent = await exportTarget(root, current, skipHidden);
   if (!resolvedCurrent || visited.has(resolvedCurrent)) return;
   visited.add(resolvedCurrent);
   const entries = await readdir(resolvedCurrent, { withFileTypes: true });
   for (const entry of entries) {
+    signal?.throwIfAborted();
     const portablePath = path.posix.join(outputPath, entry.name);
     if (skipHidden && portablePath.startsWith(".")) continue;
     const full = await exportTarget(root, path.join(resolvedCurrent, entry.name), skipHidden);

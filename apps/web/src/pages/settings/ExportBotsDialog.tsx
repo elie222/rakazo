@@ -13,15 +13,7 @@ import { errorText } from "../../lib/query/user-error";
  * The Space's bots, all ticked, saved by the server as one .zip holding each one's Export file.
  * A group ticks or unticks its bots in one step.
  */
-export function ExportBotsDialog({
-  spaceId,
-  onClose,
-  onPendingChange,
-}: {
-  spaceId: string;
-  onClose: () => void;
-  onPendingChange: (pending: boolean) => void;
-}) {
+export function ExportBotsDialog({ spaceId, onClose }: { spaceId: string; onClose: () => void }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const bots = useQuery(queries.bots.list.queryOptions()).data ?? [];
@@ -72,10 +64,6 @@ export function ExportBotsDialog({
     },
     onSaved: onClose,
   });
-  useEffect(() => {
-    onPendingChange(exporting.pending);
-    return () => onPendingChange(false);
-  }, [exporting.pending, onPendingChange]);
 
   function tick(ids: readonly string[], checked: boolean) {
     setUnticked((current) => {

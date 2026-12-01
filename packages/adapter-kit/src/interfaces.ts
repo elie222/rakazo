@@ -528,7 +528,10 @@ export interface HomeExportOptions {
    */
   maxFileBytes?: number | (() => number);
   onOversizedFile?: (sizeAtLeast: number) => void;
-  /** Stops a restore of a stored copy not cached here, leaving nothing half restored. */
+  /**
+   * Stops a restore of a stored copy not cached here, leaving nothing half restored, and the
+   * reading of files before each one.
+   */
   signal?: AbortSignal;
 }
 

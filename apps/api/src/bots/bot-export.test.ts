@@ -197,24 +197,28 @@ describe("a bot's export within a budget", () => {
     expect(prisma.routine.findMany).not.toHaveBeenCalled();
   });
 
-  it("refuses memory that could not fit before reading it, and checks none unbudgeted", async () => {
+  it("refuses memory that could not fit before reading it", async () => {
     const prisma = botDb({
       sql: (text) => (text.includes("FROM memory_documents") ? [{ bytes: 5_000 }] : []),
     });
-    const deps = { prisma: prisma as never, home: homeOf() };
 
     await expect(
       exportBotManifest(
-        deps,
+        { prisma: prisma as never, home: homeOf() },
         actor,
         juniper,
         new ExportBudget(1_000, new AbortController().signal),
       ),
     ).rejects.toThrow(BotExportTooLargeError);
     expect(prisma.memoryDocument.findMany).not.toHaveBeenCalled();
+  });
 
-    prisma.$queryRaw.mockClear();
-    await expect(exportBotManifest(deps, actor, juniper)).resolves.toMatchObject({ memory: [] });
+  it("asks for no stored sizes when exporting without a budget", async () => {
+    const prisma = botDb();
+
+    await expect(
+      exportBotManifest({ prisma: prisma as never, home: homeOf() }, actor, juniper),
+    ).resolves.toMatchObject({ memory: [] });
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 

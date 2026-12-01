@@ -1,10 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, Input } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { SpaceMembersSettings } from "../../components/spaces/SpaceMembersSettings";
-import { useSave } from "../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
@@ -45,10 +46,13 @@ export function SpaceSettingsPanel({
   const pending = rename.pending;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [exportingBots, setExportingBots] = useState(false);
-  const [exportPending, setExportPending] = useState(false);
   const [overridesBusy, setOverridesBusy] = useState(false);
-  // A rename or export in flight holds the dialog open, so a failure is shown, not lost on leaving.
-  const busy = pending || overridesBusy || exportPending;
+  // `botCount` also counts archived bots, which the export does not list.
+  const queries = useSpaceQueries();
+  const hasBotsToExport = (useQuery(queries.bots.list.queryOptions()).data ?? []).length > 0;
+  // A rename in flight, or the export dialog that shows its own outcome, holds this one open, so
+  // a failure is shown, not lost on leaving.
+  const busy = pending || overridesBusy || exportingBots;
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
@@ -115,7 +119,7 @@ export function SpaceSettingsPanel({
         onClose={onClose}
         onBusyChange={setOverridesBusy}
       />
-      {space.botCount !== 0 ? (
+      {hasBotsToExport ? (
         <SettingsGroup>
           <SettingsRow
             label={<Trans>Bots</Trans>}
@@ -133,11 +137,7 @@ export function SpaceSettingsPanel({
         </SettingsGroup>
       ) : null}
       {exportingBots ? (
-        <ExportBotsDialog
-          spaceId={space.id}
-          onClose={() => setExportingBots(false)}
-          onPendingChange={setExportPending}
-        />
+        <ExportBotsDialog spaceId={space.id} onClose={() => setExportingBots(false)} />
       ) : null}
       {space.canDelete ? (
         <Button variant="destructive-secondary" onClick={() => setConfirmingDelete(true)}>

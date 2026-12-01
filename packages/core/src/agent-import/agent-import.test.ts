@@ -1349,6 +1349,23 @@ describe("a Rakazo bot's export", () => {
     ]);
   });
 
+  it("names a malformed file saved as an export in a .zip, and still skips other JSON", async () => {
+    const zipped = zipSync({
+      "juniper-export.json": strToU8(JSON.stringify(exported)),
+      "moss-export.json": strToU8('{"bot": {"name": "Moss"'),
+      "notes.json": strToU8('{"title": "Garden'),
+    });
+    expect(
+      (await readRakazoBotArchive(zipped, budget())).map((entry) => [
+        entry.path,
+        "error" in entry && entry.error.message,
+      ]),
+    ).toEqual([
+      ["juniper-export.json", false],
+      ["moss-export.json", "not_export"],
+    ]);
+  });
+
   it("names each zipped export once, as a file any system can save", () => {
     expect(
       rakazoBotExportPaths([

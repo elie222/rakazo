@@ -117,6 +117,11 @@ export function spendRakazoReadBudget(budget: { bytes: number }, bytes: number):
   budget.bytes -= bytes;
 }
 
+/** Only a file saved under this name is known as an export before it has been read. */
+function isSavedExportName(path: string): boolean {
+  return path.toLowerCase().endsWith("-export.json");
+}
+
 export type RakazoBotArchiveEntry = { path: string } & (
   | { hash: number; exported: RakazoBotImport }
   | { error: GrokBotExportError | AgentImportArchiveError }
@@ -124,9 +129,10 @@ export type RakazoBotArchiveEntry = { path: string } & (
 
 /**
  * The bot exports in a .zip of them, each read as its own file would be. Other JSON inside is
- * skipped; a .zip with no export is not one. What its JSON holds comes out of `budget`, shared by
- * every file chosen with it. Only each export's hash is kept of its text, and the page gets a turn
- * between files.
+ * skipped, unless it is named as an export is saved, when a file that cannot be read gets a row
+ * saying why; a .zip with no export is not one. What its JSON holds comes out of `budget`, shared
+ * by every file chosen with it. Only each export's hash is kept of its text, and the page gets a
+ * turn between files.
  */
 export async function readRakazoBotArchive(
   data: Uint8Array,
@@ -162,14 +168,15 @@ export async function readRakazoBotArchive(
         throw error;
       }
       // Unread, a file is known as an export only by the name an export is saved under.
-      if (path.toLowerCase().endsWith("-export.json")) entries.push({ path, error });
+      if (isSavedExportName(path)) entries.push({ path, error });
       continue;
     }
     try {
       entries.push({ path, hash: textHash(text), exported: readRakazoBotExport(text) });
     } catch (error) {
       if (!(error instanceof GrokBotExportError)) throw error;
-      if (error.code !== "not_export") entries.push({ path, error });
+      // Other JSON is not an export, but one saved as an export that cannot be read is damaged.
+      if (error.code !== "not_export" || isSavedExportName(path)) entries.push({ path, error });
     }
   }
   if (entries.length === 0) throw new GrokBotExportError("not_export");
