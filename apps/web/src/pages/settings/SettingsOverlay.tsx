@@ -142,7 +142,9 @@ export function SettingsOverlay({
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
+  // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
+    computerSettingsEnabled ||
     showComputerSetup ||
     (cloud.data?.computers.length ?? 0) > 0 ||
     cloud.isError ||
@@ -463,20 +465,20 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "computer" && showComputer ? (
                     <div className="space-y-8">
-                      {showComputerSetup ? (
-                        <ComputerSettingsPanel
-                          sandboxProvider={sandboxProvider}
-                          onSandboxProviderChange={(next) => {
-                            onSandboxProviderChange?.(next);
-                            holdComputerRecovery();
-                          }}
-                          onRecoveryDismissed={releaseComputerRecovery}
-                          computerSettingsEnabled={computerSettingsEnabled}
+                      <ComputerSettingsPanel
+                        setup={showComputerSetup}
+                        sandboxProvider={sandboxProvider}
+                        onSandboxProviderChange={(next) => {
+                          onSandboxProviderChange?.(next);
+                          holdComputerRecovery();
+                        }}
+                        onRecoveryDismissed={releaseComputerRecovery}
+                        computerSettingsEnabled={computerSettingsEnabled}
+                      >
+                        <CloudComputerSizes
+                          onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
                         />
-                      ) : null}
-                      <CloudComputerSizes
-                        onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
-                      />
+                      </ComputerSettingsPanel>
                       <ComputerDeviceSettings />
                     </div>
                   ) : null}

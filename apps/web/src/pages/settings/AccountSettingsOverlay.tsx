@@ -26,6 +26,7 @@ import {
   ToggleGroupItem,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
@@ -588,11 +589,17 @@ export function ComputerSettingsPanel({
   onSandboxProviderChange,
   onRecoveryDismissed,
   computerSettingsEnabled = false,
+  setup = true,
+  children,
 }: {
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   onRecoveryDismissed?: () => void;
   computerSettingsEnabled?: boolean;
+  /** Whether the account may choose where its cloud computer runs, or must recover it. */
+  setup?: boolean;
+  /** The cloud computer's other rows, such as its size. */
+  children?: ReactNode;
 }) {
   // Once shown, the hint stays mounted so a successful check can show its confirmation.
   const unavailable = computersAreUnavailable(sandboxProvider);
@@ -600,7 +607,7 @@ export function ComputerSettingsPanel({
   if (unavailable && !hintShown) setHintShown(true);
   return (
     <div data-testid="computers-setup-settings" className="space-y-4">
-      {hintShown ? (
+      {setup && hintShown ? (
         <ComputersUnavailableHint
           className="text-body-sm leading-relaxed text-muted-foreground"
           sandboxProvider={sandboxProvider}
@@ -608,10 +615,16 @@ export function ComputerSettingsPanel({
           onRecoveryDismissed={onRecoveryDismissed}
         />
       ) : null}
-      {/* The server decides what an account may change, including removing keys it saved. */}
-      {computerSettingsEnabled && sandboxProvider ? (
-        <ComputerProviderSettings scope="account" />
-      ) : null}
+      {/* Shown once any of its rows is: each loads on its own and may have nothing to show. */}
+      <div className="[&:not(:has([data-slot=settings-row]))]:hidden">
+        <SettingsGroup title={<Trans>Cloud computer</Trans>}>
+          {/* The server decides what an account may change, including removing keys it saved. */}
+          {setup && computerSettingsEnabled && sandboxProvider ? (
+            <ComputerProviderSettings scope="account" />
+          ) : null}
+          {children}
+        </SettingsGroup>
+      </div>
     </div>
   );
 }

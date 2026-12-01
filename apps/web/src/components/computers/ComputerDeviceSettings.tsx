@@ -63,8 +63,11 @@ function thisComputerQuery(userId: string | null) {
 export function useThisComputer() {
   const userId = useQueryUserId();
   const query = thisComputerQuery(userId);
+  const read = useQuery(query);
   return {
-    thisComputer: useQuery(query).data ?? null,
+    thisComputer: read.data ?? null,
+    // A window with no desktop app never asks, so only a read in flight counts as loading.
+    thisComputerPending: read.isLoading,
     plainHttp: plainHttpDesktop(desktopBridge()),
     queryKey: query.queryKey,
   };
@@ -72,7 +75,12 @@ export function useThisComputer() {
 
 export function ComputerDeviceSettings() {
   const { t } = useLingui();
-  const { thisComputer, plainHttp, queryKey: thisComputerKey } = useThisComputer();
+  const {
+    thisComputer,
+    thisComputerPending,
+    plainHttp,
+    queryKey: thisComputerKey,
+  } = useThisComputer();
   const queryClient = useQueryClient();
   const devicesQuery = userDevicesQuery(useQueryUserId());
   const devicesRead = useQuery(devicesQuery);
@@ -94,8 +102,6 @@ export function ComputerDeviceSettings() {
       ]),
   });
   const pending = change.pending;
-
-  if (devices.length === 0 && !devicesFailed && !thisComputer && !plainHttp) return null;
 
   return (
     <SettingsGroup title={<Trans>Your devices</Trans>} data-testid="computer-devices">
@@ -144,6 +150,16 @@ export function ComputerDeviceSettings() {
             </Button>
           }
         />
+      ) : null}
+      {/* Only once both reads have answered, so loading never looks like having none. */}
+      {devicesRead.isSuccess &&
+      devices.length === 0 &&
+      !thisComputerPending &&
+      !thisComputer &&
+      !plainHttp ? (
+        <p className="px-4 py-3 text-body-sm text-muted-foreground">
+          <Trans>Sign in to the desktop app on a computer to let your bots use it.</Trans>
+        </p>
       ) : null}
       {devices.map((device) => (
         <SettingsRow
