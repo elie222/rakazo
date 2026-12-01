@@ -168,8 +168,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
       {/* Spending is the person's own across every Space, so it is set with the account's approvals. */}
       {scope === "account" ? <SpendingLimitSettings /> : null}
       <section className="space-y-4">
-        {/* Inset like a settings group title, so the heading starts where row text does. */}
-        <div className="mx-px flex items-center justify-between gap-3 px-4">
+        <div className="flex items-center justify-between gap-3">
           <SectionHeading variant="heading">
             <Trans>Rules</Trans>
           </SectionHeading>

@@ -184,8 +184,7 @@ export function MemorySettingsOverlay({
             </p>
           ) : (
             <section className="space-y-3">
-              {/* Inset like the card's content, so the heading starts where its text does. */}
-              <div className="flex items-center justify-between gap-3 px-4">
+              <div className="flex items-center justify-between gap-3">
                 <SectionHeading variant="heading">
                   <Trans>Memory provider</Trans>
                 </SectionHeading>

@@ -57,8 +57,7 @@ export function KnowledgeSection({ botId }: { botId: string }) {
 export function SpaceMemorySection() {
   return (
     <section className="space-y-3" data-testid="space-memory-documents">
-      {/* Inset like the card's rows, so the heading starts where their text does. */}
-      <div className="px-4">
+      <div>
         <SectionHeading variant="heading">
           <Trans>Shared memory</Trans>
         </SectionHeading>

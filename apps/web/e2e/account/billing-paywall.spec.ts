@@ -745,7 +745,7 @@ test("computers settings set the account's computer size, and a Space can set it
   });
   await page.reload();
   const settings = await openUserSettings(page, "computer");
-  const accountSize = settings.getByRole("combobox", { name: "Computer size" });
+  const accountSize = settings.getByRole("combobox", { name: "Size", exact: true });
   await expect(accountSize).toHaveText("Standard");
   await expect(settings.getByText("Team Computer")).toHaveCount(0);
   await accountSize.click();

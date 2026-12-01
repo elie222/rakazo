@@ -7,7 +7,7 @@ import { Button, OptionSelect } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { SettingsGroup, SettingsRow } from "../settings/SettingsRows";
+import { SettingsRow } from "../settings/SettingsRows";
 
 const SAME_AS_ACCOUNT = "account";
 
@@ -15,43 +15,40 @@ export function useCloudComputers(scope: SettingsScope = "account") {
   return useQuery(useSpaceQueries().cloudComputers.size.get.queryOptions({ input: { scope } }));
 }
 
-/** The size the user's bots' computers start at, in every Space that sets none of its own. */
+/**
+ * The size the user's bots' computers start at, in every Space that sets none of its own: a row
+ * for the parent's group.
+ */
 export function CloudComputerSizes({ onUpgrade }: { onUpgrade?: () => void }) {
   const { data, error, isFetching, refetch } = useCloudComputers();
   if (!data && error) {
     return (
-      <SettingsGroup data-testid="cloud-computers">
-        <SettingsRow
-          label={
-            <p className="text-destructive" role="alert">
-              <Trans>Could not load</Trans>
-            </p>
-          }
-          control={
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={isFetching}
-              onClick={() => void refetch()}
-            >
-              <Trans>Retry</Trans>
-            </Button>
-          }
-        />
-      </SettingsGroup>
+      <SettingsRow
+        label={
+          <p className="text-destructive" role="alert">
+            <Trans>Could not load</Trans>
+          </p>
+        }
+        control={
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            <Trans>Retry</Trans>
+          </Button>
+        }
+      />
     );
   }
   if (!data) return null;
-  return (
-    <SettingsGroup data-testid="cloud-computers">
-      <ComputerSizeRow scope="account" setting={data} onUpgrade={onUpgrade} />
-    </SettingsGroup>
-  );
+  return <ComputerSizeRow scope="account" setting={data} onUpgrade={onUpgrade} />;
 }
 
 /**
- * The "Computer size" row for the account, or for the bound Space, where it can follow the
- * account until changed. Place it in a `SettingsGroup`.
+ * The size row for the account, under its cloud computer's provider, or for the bound Space,
+ * where it follows the account until changed. Place it in a `SettingsGroup`.
  */
 export function ComputerSizeRow({
   scope,
@@ -87,7 +84,8 @@ export function ComputerSizeRow({
   // A pending return to "Same as yours" saves null, which shows as that choice right away.
   const shown = overPlan ?? (change.pending ? (change.input ?? null) : setting.size);
   const sameAsAccount = t`Same as yours`;
-  const label = t`Computer size`;
+  // Beside the provider the account row needs no more; a Space's settings name the computer.
+  const label = scope === "account" ? t`Size` : t`Computer size`;
 
   return (
     <SettingsRow
@@ -95,8 +93,7 @@ export function ComputerSizeRow({
       control={
         setting.canManage ? (
           <OptionSelect
-            className="w-auto min-w-32 shrink-0"
-            size="sm"
+            className="w-56"
             aria-label={label}
             data-testid={`computer-size-${scope}`}
             value={shown ?? SAME_AS_ACCOUNT}
