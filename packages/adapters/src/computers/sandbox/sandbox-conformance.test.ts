@@ -11,6 +11,7 @@ import { fakeBoxdProvider } from "../../providers/computer/boxd/boxd-sandbox.tes
 import { emulatedCreateOS } from "../../providers/computer/createos/createos-sandbox.test-support.js";
 import { emulatedDaytona } from "../../providers/computer/daytona/daytona-sandbox.test-support.js";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
+import { emulatedDigitalOcean } from "../../providers/computer/digitalocean/digitalocean-sandbox.test-support.js";
 import { DockerSandboxProvider } from "../../providers/computer/docker/docker-sandbox.js";
 import { emulatedDockerSupervisor } from "../../providers/computer/docker/docker-sandbox.test-support.js";
 import { E2BSandboxProvider } from "../../providers/computer/e2b/e2b-sandbox.js";
@@ -109,6 +110,11 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
   },
   daytona: { provider: () => emulatedDaytona().provider, workspace: true, unsetEnv: true },
   railway: { provider: () => emulatedRailway().provider, workspace: false, unsetEnv: true },
+  digitalocean: {
+    provider: () => emulatedDigitalOcean().provider,
+    workspace: true,
+    unsetEnv: true,
+  },
   "local-vm": { provider: () => fakeCli().provider, workspace: false, unsetEnv: false },
 };
 

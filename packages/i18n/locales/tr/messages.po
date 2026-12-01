@@ -172,6 +172,11 @@ msgstr "{0} tekrar"
 msgid "{0} of {1} left"
 msgstr "{0} / {1} kaldı"
 
+#. placeholder {0}: entry.label
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+msgid "{0} options"
+msgstr "{0} seçenekleri"
+
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "{0} rollup hours"
@@ -1108,6 +1113,7 @@ msgstr "Etkinlik"
 msgid "Activity log"
 msgstr "Etkinlik günlüğü"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
@@ -1218,10 +1224,6 @@ msgstr "Kredi ekle"
 msgid "Add custom"
 msgstr "Özel ekle"
 
-#: apps/mobile/app/routine.tsx
-msgid "Add email trigger"
-msgstr "E-posta tetikleyicisi ekle"
-
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Add fallback"
@@ -1249,9 +1251,11 @@ msgstr "Giriş ekle"
 msgid "Add MCP server"
 msgstr "MCP sunucusu ekle"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/mobile/lib/models/model-settings.ts
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Add model"
 msgstr "Model ekle"
 
@@ -1259,11 +1263,6 @@ msgstr "Model ekle"
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Add open work"
 msgstr "Açık iş ekle"
-
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Add organization model"
-msgstr "Kuruluş modeli ekle"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -1293,10 +1292,6 @@ msgstr "Anımsatıcı eklensin mi?"
 msgid "Add rule"
 msgstr "Kural ekle"
 
-#: apps/mobile/app/routine.tsx
-msgid "Add schedule"
-msgstr "Zamanlama ekle"
-
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add server"
@@ -1319,6 +1314,7 @@ msgstr "Beceri ekle"
 msgid "Add to routine"
 msgstr "Rutine ekle"
 
+#: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "Add trigger"
 msgstr "Tetikleyici ekle"
@@ -1372,7 +1368,7 @@ msgstr "Adres satırı 2"
 msgid "Adds"
 msgstr "Eklenecekler"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Admin"
@@ -1722,9 +1718,9 @@ msgid "Anything using this key stops working."
 msgstr "Bu anahtarı kullanan her şey çalışmayı durdurur."
 
 #: apps/mobile/app/(settings)/model-connection.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
-#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/lib/vault/vault.ts
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
@@ -1735,8 +1731,8 @@ msgstr "Bu anahtarı kullanan her şey çalışmayı durdurur."
 #: apps/web/src/pages/model-settings/compatible-key-field.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "API key"
 msgstr "API anahtarı"
@@ -2049,6 +2045,7 @@ msgstr "Avatar Stüdyosu"
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/parts.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
@@ -2090,9 +2087,9 @@ msgstr "Toplantılara dön"
 msgid "Back to sign in"
 msgstr "Oturum açmaya geri dön"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Base URL"
 msgstr "Temel URL"
 
@@ -2440,7 +2437,8 @@ msgstr "Görselleri okuyamaz"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/skill.tsx
@@ -2471,7 +2469,6 @@ msgstr "Görselleri okuyamaz"
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
 #: apps/mobile/components/models/model-providers.tsx
-#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/settings/space-bots-model.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -2502,10 +2499,10 @@ msgstr "Görselleri okuyamaz"
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
@@ -2519,7 +2516,7 @@ msgstr "İptal"
 msgid "Cancel dictation"
 msgstr "Dikteyi iptal et"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Cancel invitation"
 msgstr "Daveti iptal et"
@@ -2767,10 +2764,6 @@ msgstr "Seç"
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "Bir bot şekli ve rengi seçin veya görüntü yükleyin"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-msgid "Choose a connection"
-msgstr "Bir bağlantı seç"
-
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/lib/composer/composer-model.ts
@@ -2792,7 +2785,7 @@ msgstr "Yeni bir parola seçin"
 msgid "Choose a plan"
 msgstr "Bir plan seç"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Choose a provider"
 msgstr "Sağlayıcı seç"
@@ -3401,11 +3394,6 @@ msgstr "Bağlanıyor…"
 msgid "Connection"
 msgstr "Bağlantı"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Connection name"
-msgstr "Bağlantı adı"
-
 #: apps/mobile/app/(settings)/model-settings.tsx
 msgid "Connection not found"
 msgstr "Bağlantı bulunamadı"
@@ -3666,7 +3654,7 @@ msgstr "Dosyalar eklenemedi"
 msgid "Could not authorize this app"
 msgstr "Bu uygulama yetkilendirilemedi"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Could not cancel invitation"
 msgstr "Davet iptal edilemedi"
 
@@ -3694,7 +3682,7 @@ msgstr "Dil değiştirilemedi"
 msgid "Could not change password"
 msgstr "Parola değiştirilemedi"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Could not change role"
 msgstr "Rol değiştirilemedi"
 
@@ -3932,6 +3920,7 @@ msgstr "Bu çıktı silinemedi"
 msgid "Could not delete this artifact."
 msgstr "Bu çıktı silinemedi."
 
+#: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Could not delete transcript"
 msgstr "Döküm silinemedi"
@@ -4027,7 +4016,7 @@ msgstr "Bağlayıcı kurulamadı"
 msgid "Could not install plugin"
 msgstr "Eklenti kurulamadı"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -4159,7 +4148,7 @@ msgstr "MCP sunucuları yüklenemedi"
 msgid "Could not load MCP servers."
 msgstr "MCP sunucuları yüklenemedi."
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -4182,6 +4171,11 @@ msgstr "Hafıza yüklenemedi"
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Could not load model settings"
 msgstr "Model ayarları yüklenemedi"
+
+#: apps/mobile/components/models/model-role-settings.tsx
+#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+msgid "Could not load organization models"
+msgstr "Kuruluş modelleri yüklenemedi"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not load pages."
@@ -4282,6 +4276,10 @@ msgstr "Sesler yüklenemedi"
 #: apps/mobile/app/(settings)/wallet.tsx
 msgid "Could not load wallet"
 msgstr "Cüzdan yüklenemedi"
+
+#: apps/mobile/app/(settings)/skills.tsx
+msgid "Could not load your skills"
+msgstr "Becerilerin yüklenemedi"
 
 #: apps/web/src/lib/auth/sign-out.ts
 msgid "Could not log out. Try again."
@@ -4418,7 +4416,7 @@ msgstr "Kaldırılamadı"
 msgid "Could not remove connector"
 msgstr "Bağlayıcı kaldırılamadı"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -4565,8 +4563,10 @@ msgstr "Model kaydedilemedi"
 msgid "Could not save model settings"
 msgstr "Model ayarları kaydedilemedi"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/mobile/components/models/model-role-settings.tsx
+#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Could not save organization model"
 msgstr "Kuruluş modeli kaydedilemedi"
 
@@ -4678,7 +4678,7 @@ msgstr "Dosya paylaşılamadı"
 msgid "Could not share image"
 msgstr "Görsel paylaşılamadı"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 msgid "Could not share invite link"
 msgstr "Davet bağlantısı paylaşılamadı"
 
@@ -5245,7 +5245,7 @@ msgstr "Varsayılan kapsam"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/memory-note.tsx
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/(settings)/space.tsx
@@ -5356,7 +5356,7 @@ msgstr "Girişi sil"
 msgid "Delete memories too"
 msgstr "Hafızayı da sil"
 
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -5583,6 +5583,7 @@ msgstr "Vazgeçildi"
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -5824,7 +5825,7 @@ msgstr "Profili Düzenle"
 msgid "Edit routine"
 msgstr "Rutini düzenle"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/app/space-members.tsx
@@ -5839,6 +5840,7 @@ msgstr "Rutini düzenle"
 msgid "Email"
 msgstr "E-posta"
 
+#: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgctxt "routine trigger"
@@ -6058,6 +6060,10 @@ msgstr "Buradaki herkes bu alanın sohbetlerini, botlarını ve hafızasını g�
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
 msgstr "Bu botun alanındaki herkes {app} üzerinden aldığı sohbetleri okuyabilir."
+
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Everyone's computers run on"
+msgstr "Herkesin bilgisayarlarının sağlayıcısı"
 
 #: apps/mobile/app/new-group.tsx
 msgid "Ex: Project Falcon"
@@ -6984,7 +6990,7 @@ msgstr "Geçersiz kod"
 msgid "Invitation sent"
 msgstr "Davet gönderildi"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -7016,12 +7022,12 @@ msgstr "Davet bağlantısı"
 msgid "Invite link copied"
 msgstr "Davet bağlantısı kopyalandı"
 
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Invite people"
 msgstr "Kişileri davet et"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Invited"
 msgstr "Davet edildi"
@@ -7526,12 +7532,12 @@ msgstr "Ana model"
 msgid "Make a copy"
 msgstr "Kopya oluştur"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make admin"
 msgstr "Yönetici yap"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Make member"
 msgstr "Üye yap"
@@ -7565,10 +7571,6 @@ msgstr "MCP sunucularını yönet"
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Manage model"
 msgstr "Modeli yönet"
-
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Manage organization models"
-msgstr "Kuruluş modellerini yönet"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -7706,8 +7708,8 @@ msgstr "Üye"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/_layout.tsx
-#: apps/mobile/app/(settings)/organization-members.tsx
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/spaces.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
@@ -7846,6 +7848,10 @@ msgstr "Botlarını çalıştırmak için (rutinler dahil) mesajlar, sohbet geç
 msgid "Messages, files, bot instructions, memories and connected-app content are sent to run your bots."
 msgstr "Botlarını çalıştırmak için mesajlar, dosyalar, bot talimatları, hafıza kayıtları ve bağlı uygulama içerikleri gönderilir."
 
+#: apps/mobile/lib/settings/ai-consent.ts
+msgid "Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it."
+msgstr "Yardımcı veya yedek bir model onu kullandığında mesajlar, dosyalar, bot talimatları, hafıza kayıtları ve bağlı uygulama içerikleri gönderilir. Şimdi değil: bu alandaki botlar onu kullanmaz."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
@@ -7915,8 +7921,8 @@ msgstr "Model"
 msgid "Model id"
 msgstr "Model kimliği"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Model ID"
 msgstr "Model kimliği"
 
@@ -7949,10 +7955,14 @@ msgstr "Model: {model}, {detail}"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/models/connection-model-list.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/model-settings/provider-page.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+#: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Models"
@@ -8067,11 +8077,12 @@ msgid "Muted"
 msgstr "Sessiz"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
-msgid "My computers"
-msgstr "Bilgisayarlarım"
+msgid "My computers run on"
+msgstr "Bilgisayarlarımın sağlayıcısı"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/group-settings.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -8091,6 +8102,7 @@ msgstr "Bilgisayarlarım"
 #: apps/web/src/pages/plugins/source-form.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
@@ -8231,10 +8243,6 @@ msgstr "Yeni bot"
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New card"
 msgstr "Yeni kart"
-
-#: apps/web/src/components/computers/ComputerProviderSettings.tsx
-msgid "New computers run on"
-msgstr "Yeni bilgisayarlar şununla çalışır"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New contact"
@@ -8811,6 +8819,7 @@ msgstr "Daha eski yorumlar"
 msgid "On a call with {name}"
 msgstr "{name} ile görüşmede"
 
+#: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/RoutineSchedule.tsx
 msgid "On a schedule"
@@ -8865,6 +8874,7 @@ msgstr "Yalnızca ben"
 msgid "Only the bot's creator can see its webhook key."
 msgstr "Botun webhook anahtarını yalnızca onu oluşturan kişi görebilir."
 
+#: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Only the bot's creator can set its webhook key."
 msgstr "Botun webhook anahtarını yalnızca onu oluşturan kişi ayarlayabilir."
@@ -9059,10 +9069,12 @@ msgstr "Veya bir API anahtarı yapıştır"
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
 #: apps/web/src/pages/plugins/parts.tsx
@@ -9076,14 +9088,13 @@ msgstr "Kuruluş"
 msgid "Organization API key"
 msgstr "Kuruluş API anahtarı"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
+msgid "Organization not found"
+msgstr "Kuruluş bulunamadı"
+
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Organization options"
 msgstr "Kuruluş seçenekleri"
-
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Organization override for this Space"
-msgstr "Bu Alan için kuruluş modeli geçersiz kılma"
 
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "Organization settings"
@@ -9139,7 +9150,7 @@ msgstr "Çıktı"
 msgid "Own computer"
 msgstr "Kendi bilgisayarı"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/space-members.tsx
@@ -9629,12 +9640,12 @@ msgstr "Korumalı oturum açma kullanılamıyor."
 msgid "Protocol"
 msgstr "Protokol"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
-#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Provider"
 msgstr "Sağlayıcı"
@@ -10001,7 +10012,8 @@ msgstr "Uzak MCP sunucusu"
 
 #: apps/mobile/app/(settings)/approvals.tsx
 #: apps/mobile/app/(settings)/computers.tsx
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -10011,7 +10023,6 @@ msgstr "Uzak MCP sunucusu"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
-#: apps/mobile/components/models/organization-model-settings.tsx
 #: apps/mobile/components/vault/login-fields-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
@@ -10023,26 +10034,22 @@ msgstr "Uzak MCP sunucusu"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Remove"
 msgstr "Kaldır"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: device.name
-#. placeholder {0}: entry.label
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
 msgstr "{0} kaldır"
 
-#. placeholder {0}: connection.label
 #. placeholder {0}: removing.label
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Remove {0} for everyone in the organization?"
 msgstr "{0}, kuruluştaki herkes için kaldırılsın mı?"
 
@@ -10065,6 +10072,10 @@ msgstr "{0} kaldırılsın mı?"
 msgid "Remove {label}"
 msgstr "{label} öğesini kaldır"
 
+#: apps/mobile/app/(settings)/organization/models.tsx
+msgid "Remove {label} for everyone in the organization?"
+msgstr "{label}, kuruluştaki herkes için kaldırılsın mı?"
+
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Remove {memberName}?"
 msgstr "{memberName} çıkarılsın mı?"
@@ -10076,7 +10087,7 @@ msgstr "{memberName} çıkarılsın mı?"
 msgid "Remove {name}"
 msgstr "{name} kaldır"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/tool-source.tsx
 #: apps/mobile/app/(settings)/vault.tsx
@@ -10143,10 +10154,6 @@ msgstr "Üstbilgiyi kaldır"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove message trigger"
 msgstr "Mesaj tetikleyicisini kaldır"
-
-#: apps/mobile/components/models/organization-model-settings.tsx
-msgid "Remove organization model"
-msgstr "Kuruluş modelini kaldır"
 
 #: apps/mobile/app/bot-settings.tsx
 msgid "Remove photo"
@@ -10506,6 +10513,7 @@ msgstr "Bildirimleri sürdür"
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Retry"
 msgstr "Yeniden dene"
@@ -11297,7 +11305,7 @@ msgstr "{name} paylaş"
 msgid "Share data with {name}?"
 msgstr "{name} ile veri paylaşılsın mı?"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/space-members.tsx
 msgid "Share invite link"
 msgstr "Davet bağlantısını paylaş"
@@ -11497,10 +11505,6 @@ msgstr "{0} hesabında yeniden oturum aç"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in to Rakazo"
 msgstr "Rakazo'da oturum aç"
-
-#: packages/i18n/src/user-error.ts
-msgid "Sign in to your account, then link this provider in settings"
-msgstr "Hesabında oturum aç, sonra bu sağlayıcıyı ayarlardan bağla"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in with demo account"
@@ -11795,7 +11799,7 @@ msgstr "Alanlar"
 msgid "Spaces keep work apart. Bots, chats, memory and computers never cross between them."
 msgstr "Alanlar işleri ayrı tutar. Botlar, sohbetler, hafıza ve bilgisayarlar asla aralarında geçiş yapmaz."
 
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 msgid "Spaces only they use pass to you."
 msgstr "Yalnızca bu kişinin kullandığı alanlar sana geçer."
@@ -12557,6 +12561,10 @@ msgstr "Bu cihaz"
 msgid "This draft isn't available"
 msgstr "Bu taslak kullanılamıyor"
 
+#: packages/i18n/src/user-error.ts
+msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
+msgstr "Bu e-postanın zaten bir hesabı var. Daha önce nasıl oturum açtıysan öyle oturum aç, ardından bu oturum açma yöntemini ayarlardan bağla."
+
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
 msgstr "Bu dışa aktarım, Rakazo'nun okuyabileceğinden daha yeni. Rakazo'yu güncelle ve tekrar dene."
@@ -13010,6 +13018,7 @@ msgstr "Güvenilen siteler"
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/first-bot.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/routines/RoutineRunHistory.tsx
 #: apps/web/src/pages/SharedPage.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -13020,7 +13029,7 @@ msgstr "Tekrar dene"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/(settings)/bot-template.tsx
-#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/app/artifacts.tsx
@@ -13080,7 +13089,7 @@ msgstr "Aç"
 msgid "Type"
 msgstr "Tür"
 
-#: apps/mobile/app/(settings)/organization.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Type {name} to confirm"
 msgstr "Onaylamak için {name} yazın"
@@ -13101,8 +13110,8 @@ msgstr "Yanıtını yaz"
 msgid "Unassigned"
 msgstr "Atanmamış"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
+#: apps/mobile/components/models/model-role-settings.tsx
+#: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Unavailable organization model"
 msgstr "Kullanılamayan kuruluş modeli"
 
@@ -13417,11 +13426,6 @@ msgstr "Parolalar için Korumalı giriş'i kullan."
 msgid "Use Rakazo credits"
 msgstr "Rakazo kredilerini kullan"
 
-#: apps/mobile/components/models/organization-model-settings.tsx
-#: apps/web/src/pages/model-settings/organization-model-settings.tsx
-msgid "Use saved main model"
-msgstr "Kayıtlı ana modeli kullan"
-
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Use space default"
 msgstr "Alan varsayılanını kullan"
@@ -13655,6 +13659,7 @@ msgstr "Web, masaüstü ve mobil"
 msgid "Web, desktop and mobile apps"
 msgstr "Web, masaüstü ve mobil uygulamalar"
 
+#: apps/mobile/app/routine.tsx
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "Webhook"

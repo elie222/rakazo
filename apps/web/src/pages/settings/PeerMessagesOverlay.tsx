@@ -56,6 +56,8 @@ export function PeerMessagesOverlay({
 }) {
   const { t } = useLingui();
   const desktop = desktopBridge();
+  const chromeKind = windowChromeKind(desktop);
+  const hasWindowChrome = chromeKind !== "none";
   const queries = useSpaceQueries();
   const history = useQuery({
     queryKey: [
@@ -109,14 +111,14 @@ export function PeerMessagesOverlay({
       >
         {/* macOS keeps its native window controls on the physical left. */}
         <div
-          dir={windowChromeKind(desktop) === "darwin" ? "ltr" : undefined}
+          dir={chromeKind === "darwin" ? "ltr" : undefined}
           className={`app-drag grid items-center gap-4 border-b border-sidebar-border px-[18px] py-3.5 ${
-            desktop
+            hasWindowChrome
               ? "grid-cols-[72px_minmax(0,1fr)_72px]"
               : "grid-cols-[1.75rem_minmax(0,1fr)_1.75rem]"
           }`}
         >
-          <div>{desktop ? <WindowChrome /> : null}</div>
+          <div>{hasWindowChrome ? <WindowChrome /> : null}</div>
           <DialogTitle
             className="flex min-w-0 max-w-full items-center justify-self-center gap-2 rounded-full bg-muted px-4 py-2 text-body-sm font-medium"
             dir="auto"

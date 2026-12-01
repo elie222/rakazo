@@ -46,13 +46,7 @@ function draftFrom(settings: Settings): Draft {
   return { provider: settings.provider, values: settings.values };
 }
 
-export function ComputerProviderSettings({
-  scope,
-  onProviderChange,
-}: {
-  scope: "deployment" | "account";
-  onProviderChange?: (sandboxProvider: string) => void;
-}) {
+export function ComputerProviderSettings({ scope }: { scope: "deployment" | "account" }) {
   const { t } = useLingui();
   const fieldLabel = useFieldLabel();
   const selectId = useId();
@@ -69,9 +63,6 @@ export function ComputerProviderSettings({
       setSettings(next);
       setDraft(draftFrom(next));
       setSaved(true);
-      // An account's choice covers only its Team Computers, never what the deployment runs.
-      if (scope === "deployment")
-        onProviderChange?.(next.provider === "default" ? next.defaultProvider : next.provider);
     },
   });
   const signIn = useSave({
@@ -117,138 +108,130 @@ export function ComputerProviderSettings({
   const signsIn = scope === "account" && descriptor?.capabilities.signIn;
   const signedIn = draft.provider === settings.provider ? settings.signedIn : null;
   return (
-    <>
-      <form
-        className="mt-4 grid gap-3"
-        data-testid="computer-provider-settings"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save.run(draft);
-        }}
-      >
-        {/* Edits made while a save is in flight would be replaced by what it saved. */}
-        <fieldset className="contents" disabled={pending}>
-          <Field>
-            <FieldLabel htmlFor={selectId}>
-              {scope === "deployment" ? (
-                <Trans>Everyone's computers run on</Trans>
-              ) : (
-                <Trans>My computers run on</Trans>
-              )}
-            </FieldLabel>
-            <OptionSelect
-              id={selectId}
-              value={draft.provider}
-              onValueChange={(provider) =>
-                set({
-                  provider,
-                  values: provider === settings.provider ? settings.values : {},
-                })
-              }
-              options={[
-                { value: "default", label: t`Default` },
-                ...settings.providers.map((provider) => ({
-                  value: provider.id,
-                  label: provider.displayName,
-                })),
-              ]}
-            />
-          </Field>
-          {signsIn
-            ? null
-            : descriptor?.fields.map((field) => {
-                const saved =
-                  draft.provider === settings.provider &&
-                  settings.savedSecrets[field.key] &&
-                  !descriptor.fields.some(
-                    (candidate) =>
-                      candidate.kind === "url" &&
-                      draft.values[candidate.key] !== settings.values[candidate.key],
-                  );
-                const change = (value: string) =>
-                  set({ values: { ...draft.values, [field.key]: value } });
-                return field.kind === "select" ? (
-                  <Field key={field.key}>
-                    <FieldLabel htmlFor={`${selectId}-${field.key}`}>
-                      {fieldLabel(field)}
-                    </FieldLabel>
-                    <OptionSelect
-                      id={`${selectId}-${field.key}`}
-                      value={draft.values[field.key] || (field.required ? null : "")}
-                      onValueChange={change}
-                      required={field.required}
-                      className="w-fit"
-                      options={[
-                        ...(field.required ? [] : [{ value: "", label: t`Default` }]),
-                        ...(field.options ?? []),
-                      ]}
-                    />
-                  </Field>
-                ) : (
-                  <TextField
-                    key={field.key}
-                    label={fieldLabel(field)}
-                    value={draft.values[field.key] ?? ""}
-                    onChange={change}
-                    required={field.required && !saved}
-                    secret={field.kind === "secret"}
-                    type={field.kind === "url" ? "url" : "text"}
-                    placeholder={saved ? t`Saved` : undefined}
-                  />
-                );
-              })}
-        </fieldset>
-        {save.error ? (
-          <p role="alert" className="text-body-sm text-destructive">
-            {errorText(save.error, t`Could not save computer settings`)}
-          </p>
-        ) : null}
-        {signIn.error ? (
-          <p role="alert" className="text-body-sm text-destructive">
-            {errorText(signIn.error, t`Could not start signing in`)}
-          </p>
-        ) : null}
-        <div className="flex items-center gap-3">
-          {signsIn && descriptor ? (
-            signedIn === "active" ? (
-              // Ending the sign-in sends the account's computers back to the deployment.
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive-secondary"
-                disabled={pending}
-                onClick={() => save.run({ provider: "default", values: {} })}
-              >
-                <Unplug data-icon="inline-start" />
-                <Trans>Disconnect</Trans>
-              </Button>
+    <form
+      className="mt-4 grid gap-3"
+      data-testid="computer-provider-settings"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save.run(draft);
+      }}
+    >
+      {/* Edits made while a save is in flight would be replaced by what it saved. */}
+      <fieldset className="contents" disabled={pending}>
+        <Field>
+          <FieldLabel htmlFor={selectId}>
+            {scope === "deployment" ? (
+              <Trans>Everyone's computers run on</Trans>
             ) : (
-              <Button
-                type="button"
-                size="sm"
-                disabled={pending}
-                onClick={() => signIn.run(descriptor.id)}
-              >
-                {signedIn === "expired" ? (
-                  <Trans>Sign in to {descriptor.displayName} again</Trans>
-                ) : (
-                  <Trans>Sign in to {descriptor.displayName}</Trans>
-                )}
-              </Button>
-            )
-          ) : (
-            <Button type="submit" size="sm" disabled={pending}>
-              <Trans>Save</Trans>
-            </Button>
-          )}
-          {saved ? <SuccessPop label={t`Saved`} /> : null}
-        </div>
-      </form>
-      {scope === "deployment" &&
-      settings.providers.some((provider) => provider.capabilities.perAccount) ? (
-        <ComputerProviderSettings scope="account" />
+              <Trans>My computers run on</Trans>
+            )}
+          </FieldLabel>
+          <OptionSelect
+            id={selectId}
+            value={draft.provider}
+            onValueChange={(provider) =>
+              set({
+                provider,
+                values: provider === settings.provider ? settings.values : {},
+              })
+            }
+            options={[
+              { value: "default", label: t`Default` },
+              ...settings.providers.map((provider) => ({
+                value: provider.id,
+                label: provider.displayName,
+              })),
+            ]}
+          />
+        </Field>
+        {signsIn
+          ? null
+          : descriptor?.fields.map((field) => {
+              const saved =
+                draft.provider === settings.provider &&
+                settings.savedSecrets[field.key] &&
+                !descriptor.fields.some(
+                  (candidate) =>
+                    candidate.kind === "url" &&
+                    draft.values[candidate.key] !== settings.values[candidate.key],
+                );
+              const change = (value: string) =>
+                set({ values: { ...draft.values, [field.key]: value } });
+              return field.kind === "select" ? (
+                <Field key={field.key}>
+                  <FieldLabel htmlFor={`${selectId}-${field.key}`}>{fieldLabel(field)}</FieldLabel>
+                  <OptionSelect
+                    id={`${selectId}-${field.key}`}
+                    value={draft.values[field.key] || (field.required ? null : "")}
+                    onValueChange={change}
+                    required={field.required}
+                    className="w-fit"
+                    options={[
+                      ...(field.required ? [] : [{ value: "", label: t`Default` }]),
+                      ...(field.options ?? []),
+                    ]}
+                  />
+                </Field>
+              ) : (
+                <TextField
+                  key={field.key}
+                  label={fieldLabel(field)}
+                  value={draft.values[field.key] ?? ""}
+                  onChange={change}
+                  required={field.required && !saved}
+                  secret={field.kind === "secret"}
+                  type={field.kind === "url" ? "url" : "text"}
+                  placeholder={saved ? t`Saved` : undefined}
+                />
+              );
+            })}
+      </fieldset>
+      {save.error ? (
+        <p role="alert" className="text-body-sm text-destructive">
+          {errorText(save.error, t`Could not save computer settings`)}
+        </p>
       ) : null}
-    </>
+      {signIn.error ? (
+        <p role="alert" className="text-body-sm text-destructive">
+          {errorText(signIn.error, t`Could not start signing in`)}
+        </p>
+      ) : null}
+      <div className="flex items-center gap-3">
+        {signsIn && descriptor ? (
+          signedIn === "active" ? (
+            // Ending the sign-in sends the account's computers back to the deployment.
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive-secondary"
+              disabled={pending}
+              onClick={() => save.run({ provider: "default", values: {} })}
+            >
+              <Unplug data-icon="inline-start" />
+              <Trans>Disconnect</Trans>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              disabled={pending}
+              onClick={() => signIn.run(descriptor.id)}
+            >
+              {signedIn === "expired" ? (
+                <Trans>Sign in to {descriptor.displayName} again</Trans>
+              ) : (
+                <Trans>Sign in to {descriptor.displayName}</Trans>
+              )}
+            </Button>
+          )
+        ) : (
+          <Button type="submit" size="sm" disabled={pending}>
+            <Trans>Save</Trans>
+          </Button>
+        )}
+        {saved ? <SuccessPop label={t`Saved`} /> : null}
+      </div>
+    </form>
   );
 }
 

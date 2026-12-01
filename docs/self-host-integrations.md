@@ -149,8 +149,10 @@ space or owner mismatch that keeps the server's tools from that bot.
 To offer a larger managed app catalog in Integrations, set a [Composio](https://composio.dev)
 Platform project key as `COMPOSIO_API_KEY` on the API and worker. Pipedream is another managed
 connector provider. Set `PIPEDREAM_CLIENT_ID`, `PIPEDREAM_CLIENT_SECRET`, `PIPEDREAM_PROJECT_ID`
-and `PIPEDREAM_ENVIRONMENT` (`development` or `production`) on both services. Recreate the
-services with the updated environment. People authorize their individual apps from Integrations.
+and `PIPEDREAM_ENVIRONMENT` (`development` or `production`) on both services. DigitalOcean Action
+Gateway is a third: set `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` to a DigitalOcean API token with the
+Action Gateway scopes on both services. Apps that need your own OAuth app appear once you register
+one for them in Action Gateway. Recreate the services with the updated environment. People authorize their individual apps from Integrations.
 
 People can also bring a personal tool gateway as an MCP connection. The built-in **Executor**
 option uses browser sign-in and exposes the apps the person has configured in their Executor

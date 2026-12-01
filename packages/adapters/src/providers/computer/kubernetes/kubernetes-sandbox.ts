@@ -10,7 +10,12 @@ import type {
   V1PodSpec,
   V1Status,
 } from "@kubernetes/client-node";
-import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerRef,
+  PageBrowserCommand,
+  PageBrowserResult,
+} from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -60,6 +65,38 @@ export interface KubernetesSandboxOptions {
 export interface KubernetesSandboxSdk {
   core: Pick<CoreV1Api, "createNamespacedPod" | "deleteNamespacedPod" | "readNamespacedPod">;
   exec: Pick<Exec, "exec">;
+}
+
+type ExecSocket = Awaited<ReturnType<KubernetesSandboxSdk["exec"]["exec"]>>;
+
+/**
+ * `client-node` writes each stdout frame and ignores `write()`'s return value, so a paused
+ * stream only stops this process from queueing more. Pausing the exec socket stops the
+ * websocket from reading further frames. Resume the stream first so bytes already accepted
+ * can drain, then the socket.
+ */
+function setStdoutPressure(paused: boolean, stdout: PassThrough, socket: ExecSocket | undefined) {
+  if (paused) {
+    if (!stdout.destroyed) stdout.pause();
+    socket?.pause();
+    return;
+  }
+  if (!stdout.destroyed) stdout.resume();
+  socket?.resume();
+}
+
+/** Resolves once `stream` has emitted the bytes it already accepted, or has been destroyed. */
+function whenStreamRead(stream: PassThrough): Promise<void> {
+  if (stream.readableEnded || stream.destroyed) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      stream.off("end", done);
+      stream.off("close", done);
+      resolve();
+    };
+    stream.on("end", done);
+    stream.on("close", done);
+  });
 }
 
 export class KubernetesSandboxProvider extends ImageComputerSandbox {
@@ -233,6 +270,20 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
 
   async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
     await this.deletePod(this.podId(computer));
+  }
+
+  /**
+   * The page tools on the computer's Chrome, through the image's `rakazo-page-browser` helper.
+   * Exec-over-pod carries the request on stdin, so `browser_act` fills a saved login without
+   * the value reaching argv. This also tells the run the page tools exist: the tool selection
+   * offers them only when a provider implements `pageBrowser`.
+   */
+  async pageBrowser(
+    computer: ComputerRef,
+    request: PageBrowserCommand,
+    context: AdapterContext,
+  ): Promise<PageBrowserResult> {
+    return this.desktops.pageBrowser(computer, request, context);
   }
 
   private async clients(): Promise<KubernetesSandboxSdk> {
@@ -434,13 +485,44 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     stdin?: Readable,
     tty = false,
   ): AsyncIterable<RawExecEvent> {
-    let socket: Awaited<ReturnType<KubernetesSandboxSdk["exec"]["exec"]>> | undefined;
-    const channel = new RawExecChannel(signal, timeoutMs, () => socket?.close());
+    let socket: ExecSocket | undefined;
     const stdout = new PassThrough();
     const stderr = tty ? undefined : new PassThrough();
+    const channel = new RawExecChannel(
+      signal,
+      timeoutMs,
+      () => socket?.close(),
+      (paused) => setStdoutPressure(paused, stdout, socket),
+    );
     stdout.on("data", (data: Buffer) => channel.push({ type: "stdout", data: Buffer.from(data) }));
     stderr?.on("data", (data: Buffer) => channel.push({ type: "stderr", data: Buffer.from(data) }));
     const fail = (error: unknown) => channel.fail(error);
+    // client-node ends stdout and reports status in the same turn, and it ignores write()'s
+    // return value. Bytes already sitting in a paused stream must be emitted before the exit,
+    // or push drops them once the channel has ended. A status code beats a later close's 1.
+    // Abort, timeout and failure have already ended the channel and do not wait here.
+    let terminalCode: number | undefined;
+    let terminalIsStatus = false;
+    const finishWhenFlushed = (code: number, fromStatus: boolean) => {
+      if (channel.done) return;
+      if (terminalCode !== undefined) {
+        if (fromStatus && !terminalIsStatus) {
+          terminalCode = code;
+          terminalIsStatus = true;
+        }
+        return;
+      }
+      terminalCode = code;
+      terminalIsStatus = fromStatus;
+      const streams: PassThrough[] = [stdout];
+      if (stderr) streams.push(stderr);
+      for (const stream of streams) {
+        if (!stream.destroyed && !stream.writableEnded) stream.end();
+      }
+      void Promise.all(streams.map((stream) => whenStreamRead(stream))).then(() => {
+        if (!channel.done && terminalCode !== undefined) channel.finish(terminalCode);
+      });
+    };
     // A failing input stream (for example a workspace iterator that throws)
     // would otherwise leave the exec waiting for input until the timeout.
     stdin?.on("error", fail);
@@ -456,7 +538,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
             stderr ?? null,
             stdin ?? null,
             tty,
-            (status) => channel.finish(exitCode(status)),
+            (status) => finishWhenFlushed(exitCode(status), true),
           ),
         );
         await Promise.race([
@@ -467,7 +549,9 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
                 connected.close();
                 return;
               }
-              connected.onclose = () => channel.finish(1);
+              // Frames can arrive before `exec` resolves. Catch up if they already filled the queue.
+              if (channel.stdoutPaused) connected.pause();
+              connected.onclose = () => finishWhenFlushed(1, false);
               connected.onerror = (event) => fail(execSocketError(event));
             },
             (event) => fail(execSocketError(event)),

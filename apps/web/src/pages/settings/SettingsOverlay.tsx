@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { BotAvatarSet, LabFeature, SpaceMemoryConfig } from "@rakazo/contracts";
+import type { BotAvatarSet, LabFeature } from "@rakazo/contracts";
 import {
   Button,
   Dialog,
@@ -77,12 +77,9 @@ export function SettingsOverlay({
   billingEnabled = false,
   sandboxProvider,
   onSandboxProviderChange,
-  canConfigureComputers = false,
   computerSettingsEnabled = false,
   messagingEnabled = false,
   paymentWalletProvider = null,
-  memoryConfig,
-  onMemoryConfigChange,
   onClose,
   onVoiceStatusMaybeChanged,
   onLeftSpace,
@@ -114,13 +111,10 @@ export function SettingsOverlay({
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   /** Admins choose where new computers run. */
-  canConfigureComputers?: boolean;
   computerSettingsEnabled?: boolean;
   messagingEnabled?: boolean;
   /** The wallet this deployment lets bots spend from; none hides Wallet. */
   paymentWalletProvider?: { id: string; name: string } | null;
-  memoryConfig: SpaceMemoryConfig | null | undefined;
-  onMemoryConfigChange: (config: SpaceMemoryConfig | null) => void;
   onClose: () => void;
   onVoiceStatusMaybeChanged?: () => void | Promise<void>;
   /** After leaving a space, with the space the server moved this person to. */
@@ -142,8 +136,7 @@ export function SettingsOverlay({
   const keepComputerRecovery = recoveryHold !== null;
   const showComputerSetup =
     computerSettingsEnabled &&
-    (canConfigureComputers ||
-      canChooseOwnComputer(sandboxProvider) ||
+    (canChooseOwnComputer(sandboxProvider) ||
       keepComputerRecovery ||
       computersAreUnavailable(sandboxProvider));
   const cloud = useCloudComputers();
@@ -169,9 +162,14 @@ export function SettingsOverlay({
       ? "general"
       : requestedSection;
   const panelBusy = memoryBusy || voiceBusy;
-  // Only a space's own page binds to it; every other section, memory included, acts on the
-  // space the app is showing.
-  const spaceId = section === "space" ? (space?.id ?? null) : undefined;
+  // Settings are the account's, so they name no Space and the server reads the default one. Only
+  // a Space's own page names its Space; billing and the organization follow the one open.
+  const spaceId =
+    section === "space"
+      ? (space?.id ?? null)
+      : section === "billing" || section === "organization"
+        ? undefined
+        : null;
   const releaseComputerRecovery = useCallback(() => setRecoveryHold(null), []);
   const holdComputerRecovery = useCallback(() => setRecoveryHold({}), []);
   useTimeout(releaseComputerRecovery, recoveryHold ? 4000 : null, recoveryHold);
@@ -473,7 +471,6 @@ export function SettingsOverlay({
                             holdComputerRecovery();
                           }}
                           onRecoveryDismissed={releaseComputerRecovery}
-                          canConfigureComputers={canConfigureComputers}
                           computerSettingsEnabled={computerSettingsEnabled}
                         />
                       ) : null}
@@ -501,8 +498,6 @@ export function SettingsOverlay({
                     <MemorySettingsOverlay
                       embedded
                       onClose={requestClose}
-                      config={memoryConfig}
-                      onConfigChange={onMemoryConfigChange}
                       onBusyChange={setMemoryBusy}
                     />
                   ) : null}
