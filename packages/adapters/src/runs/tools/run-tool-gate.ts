@@ -23,7 +23,12 @@ import {
 } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
-import { runSecretKind } from "@rakazo/db";
+import {
+  JsonColumnMismatchError,
+  readJsonColumn,
+  reportJsonColumnOnce,
+  runSecretKind,
+} from "@rakazo/db";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
@@ -568,7 +573,20 @@ export async function gateToolCall(
         : name === USER_COMPUTER_ACT_TOOL
           ? desktopActRequest
           : desktopShellRequest;
-    desktopRequest = schema.parse(applied.effect.request);
+    try {
+      desktopRequest = readJsonColumn<DesktopInvocationRequest>(
+        schema,
+        applied.effect.request,
+        { table: "external_effects", column: "request", id: applied.effect.id },
+        "reject",
+      );
+    } catch (error) {
+      if (!(error instanceof JsonColumnMismatchError)) throw error;
+      reportJsonColumnOnce("Invalid stored Desktop request", error.row);
+      return {
+        result: refusal("invalid_desktop_request", "The saved computer request is invalid."),
+      };
+    }
     args = desktopRequest;
   } else if (desktopAction && applied) {
     const saved = applied.effect.request;

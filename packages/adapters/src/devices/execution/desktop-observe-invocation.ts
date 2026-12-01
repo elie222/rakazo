@@ -43,7 +43,6 @@ export type DesktopInvocationScope = {
   lease: RunLease;
   request: DesktopInvocationRequest;
 };
-export type DesktopObserveScope = DesktopInvocationScope & { request: DesktopObserveRequest };
 
 function actionFor(request: DesktopInvocationRequest) {
   if ("command" in request) return USER_COMPUTER_SHELL_TOOL;
@@ -387,8 +386,3 @@ export function consumeDesktopShellDelivery(
     approved.data,
   );
 }
-
-export const stageDesktopObserveInvocation = stageDesktopInvocation;
-export const claimDesktopObserveInvocation = claimDesktopInvocation;
-export const completeDesktopObserveInvocation = completeDesktopInvocation;
-export const refuseQueuedDesktopObserveInvocation = refuseQueuedDesktopInvocation;

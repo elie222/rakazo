@@ -4625,6 +4625,27 @@ describe("user_computer_shell", () => {
     expect(requests).toEqual([]);
   });
 
+  it("refuses a damaged stored command on replay without using the current arguments", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({
+      ...ownRun,
+      userDevices: {
+        ...gateway,
+        desktopGrantRevision: async () => "2c46322e-af31-430e-baaa-2c289226e04d",
+      },
+    });
+    f.setCalls([call("echo fixture")]);
+    await f.run();
+    const effect = f.effects[0]!;
+    effect.status = "approved";
+    effect.request = { computerId: device.deviceId };
+    await f.run();
+    expect(f.results.at(-1)).toEqual({ error: "The saved computer request is invalid." });
+    expect(requests).toEqual([]);
+    expect(f.effects).toEqual([effect]);
+    expect(effect.status).toBe("approved");
+  });
+
   it("returns a refusal if enrollment wins the race to record a legacy command", async () => {
     const { gateway, requests } = devices();
     const f = fixture({

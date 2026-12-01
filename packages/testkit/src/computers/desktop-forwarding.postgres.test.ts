@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { serve } from "@hono/node-server";
 import type { AdapterContext, AgentRunRequest } from "@rakazo/adapter-kit";
 import {
+  DESKTOP_WRITE_UNGRANTED_REVISION,
   EmailEmulator,
   FakeSandboxProvider,
   migrateJobQueue,
@@ -177,11 +178,56 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     await Promise.all(apis.map((api) => api && stopForwardingApi(api)));
   }, 60_000);
 
+  it("keeps a configured write closed when its explicitly selected pairing becomes invalid", async () => {
+    const { url, handles } = first!;
+    const { token, cookie, userId, deviceId } = await pairDesktop(url, "linux");
+    const response = await fetch(new URL(desktopActionPaths.execute.grant, url), {
+      method: "PUT",
+      headers: { cookie, origin: url, authorization: `Bearer ${token}`, "if-match": '"initial"' },
+    });
+    expect(response.status).toBe(200);
+    const revision = JSON.parse(response.headers.get("etag")!);
+    const gateway = new UserDevices({
+      prisma: handles.prisma,
+      forwardSecret: userDeviceForwardSecret(encryptionKey),
+    });
+    const enrollment = () => gateway.desktopGrantRevision(userId, deviceId, "user_computer_shell");
+    expect(await enrollment()).toBe(revision);
+    await runAsSystem(
+      "check the explicitly paired desktop after credential and session changes",
+      async () => {
+        const { prisma } = handles;
+        const where = { id: deviceId };
+        const device = await prisma.userDevice.findUniqueOrThrow({ where });
+        await prisma.userDevice.update({ where, data: { tokenHash: randomUUID() } });
+        expect(await enrollment()).toBe(DESKTOP_WRITE_UNGRANTED_REVISION);
+        await prisma.userDevice.update({
+          where,
+          data: { tokenHash: device.tokenHash, sessionId: null },
+        });
+        expect(await enrollment()).toBe(DESKTOP_WRITE_UNGRANTED_REVISION);
+        await prisma.userDevice.update({
+          where,
+          data: { sessionId: device.sessionId, revokedAt: new Date() },
+        });
+        expect(await enrollment()).toBe(DESKTOP_WRITE_UNGRANTED_REVISION);
+        await prisma.userDevice.update({ where, data: { revokedAt: null } });
+        expect(await enrollment()).toBe(revision);
+        await prisma.session.update({
+          where: { id: device.sessionId! },
+          data: { expiresAt: new Date(0) },
+        });
+        expect(await enrollment()).toBe(DESKTOP_WRITE_UNGRANTED_REVISION);
+      },
+    );
+  });
+
   it.skipIf(!process.env.DATABASE_MIGRATION_URL).each([
     ["observe", "active"],
     ["observe", "revoked"],
     ["act", "active"],
     ["act", "revoked"],
+    ["act", "revoked before chat"],
     ["act", "declined"],
     ["act", "legacy client"],
     ["act", "pending enrollment"],
@@ -189,6 +235,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     ["act", "unenrolled routine"],
     ["shell", "active"],
     ["shell", "revoked"],
+    ["shell", "revoked before chat"],
     ["shell", "declined"],
     ["shell", "legacy client"],
     ["shell", "enrolled routine"],
@@ -208,7 +255,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
       const method = ({ act: "screenAct", observe: "screenObserve", shell: "execute" } as const)[
         action
       ];
-      const kind = `user_computer_${action}`;
+      const kind = `user_computer_${action}` as const;
       const paths = desktopActionPaths[method];
       const grantUrl = new URL(paths.grant, url);
       const deliveryUrl = new URL(paths.delivery, url);
@@ -395,6 +442,13 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         expect(unmarked).toHaveBeenCalledTimes(grantStatus === "enrolled routine" ? 0 : 1);
         return;
       }
+      if (grantStatus === "revoked before chat") {
+        const revoked = await fetch(grantUrl, { method: "DELETE", headers });
+        expect(await revoked.json()).toEqual({ allowed: false, configured: true });
+        expect(await gateway.desktopGrantRevision(userId, deviceId, kind)).toBe(
+          DESKTOP_WRITE_UNGRANTED_REVISION,
+        );
+      }
       const { runId } = await rpc<{ runId: string }>("threads/send", {
         botId: bot.id,
         text: prompt,
@@ -406,6 +460,39 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
             include: { deviceInvocation: true },
           }),
         );
+      const card = () =>
+        runAsSystem("find the screen approval", () =>
+          handles.prisma.message.findFirst({
+            where: { runId, blocks: { path: ["0", "kind"], equals: "ask" } },
+          }),
+        );
+      if (grantStatus === "revoked before chat") {
+        await vi.waitFor(
+          async () => {
+            const run = await runAsSystem("read the refused desktop request", () =>
+              handles.prisma.run.findUniqueOrThrow({
+                where: { id: runId },
+                select: { status: true },
+              }),
+            );
+            expect(run.status).toBe("completed");
+          },
+          { timeout: 20_000 },
+        );
+        const decision = await runAsSystem("read the denied desktop call", () =>
+          handles.prisma.auditEvent.findFirst({
+            where: { runId, targetId: kind, action: "tool.call", outcome: "denied" },
+            select: { metadata: true },
+          }),
+        );
+        expect(decision?.metadata).toMatchObject({ reason: "user_computer_unsupported" });
+        expect(await effect()).toBeNull();
+        expect(await card()).toBeNull();
+        expect(unmarked).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(deliveries).toEqual([]);
+        return;
+      }
       await vi.waitFor(
         async () => {
           const request = (await effect())?.request;
@@ -414,12 +501,6 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         },
         { timeout: 20_000 },
       );
-      const card = () =>
-        runAsSystem("find the screen approval", () =>
-          handles.prisma.message.findFirst({
-            where: { runId, blocks: { path: ["0", "kind"], equals: "ask" } },
-          }),
-        );
       await vi.waitFor(async () => expect(await card()).toBeTruthy(), { timeout: 10_000 });
       expect(calls).toEqual([]);
       if (grantStatus === "pending enrollment") {
@@ -457,7 +538,12 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         await vi.waitFor(async () =>
           expect(await gateway.connected(userId, other.deviceId)).toBeTruthy(),
         );
-        expect((await fetch(grantUrl, { method: "DELETE", headers })).ok).toBe(true);
+        const revoked = await fetch(grantUrl, { method: "DELETE", headers });
+        expect(revoked.ok).toBe(true);
+        if (action === "observe")
+          expect(await gateway.desktopGrantRevision(userId, deviceId, kind)).toBe(
+            JSON.parse(revoked.headers.get("etag")!),
+          );
       }
       await rpc("threads/answer", {
         botId: bot.id,

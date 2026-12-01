@@ -36,15 +36,12 @@ import {
 } from "./desktop-observe-grant.js";
 import {
   claimDesktopInvocation,
-  claimDesktopObserveInvocation,
   completeDesktopInvocation,
-  completeDesktopObserveInvocation,
   consumeDesktopActDelivery,
   consumeDesktopObserveDelivery,
   consumeDesktopShellDelivery,
-  refuseQueuedDesktopObserveInvocation,
+  refuseQueuedDesktopInvocation,
   stageDesktopInvocation,
-  stageDesktopObserveInvocation,
 } from "./desktop-observe-invocation.js";
 
 const url = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
@@ -241,7 +238,7 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
       }),
     );
     const scope = { userId, spaceId, runId, effectId: effect.id, lease, request };
-    const stage = () => stageDesktopObserveInvocation(prisma, scope, status, deadline);
+    const stage = () => stageDesktopInvocation(prisma, scope, status, deadline);
     const { botId } = await system.run.findUniqueOrThrow({
       where: { id: runId },
       select: { botId: true },
@@ -671,23 +668,23 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     ).toEqual([{ task_identifier: "device.invocation-expire.v2" }]);
     expect(await receive(id!)).toBe(false);
     const other = { ...scope, request: { ...scope.request, query: "Different" } };
-    expect(await claimDesktopObserveInvocation(prisma, other, id!)).toBe(false);
+    expect(await claimDesktopInvocation(prisma, other, id!)).toBe(false);
     const claims = await Promise.all([
-      claimDesktopObserveInvocation(prisma, scope, id!),
-      claimDesktopObserveInvocation(prisma, scope, id!),
+      claimDesktopInvocation(prisma, scope, id!),
+      claimDesktopInvocation(prisma, scope, id!),
     ]);
     expect(claims.sort()).toEqual([false, true]);
     const summary = { app: "Test App", title: "Example", width: 12, height: 20 };
     expect(
-      await completeDesktopObserveInvocation(prisma, scope, id!, { ...summary, tree: "example" }),
+      await completeDesktopInvocation(prisma, scope, id!, { ...summary, tree: "example" }),
     ).toBe(false);
-    expect(await completeDesktopObserveInvocation(prisma, other, id!, summary)).toBe(false);
-    expect(await completeDesktopObserveInvocation(prisma, scope, id!, summary)).toBe(false);
+    expect(await completeDesktopInvocation(prisma, other, id!, summary)).toBe(false);
+    expect(await completeDesktopInvocation(prisma, scope, id!, summary)).toBe(false);
     expect(await receive(id!, { botId: "wrong-bot" })).toBe(false);
     expect(await receive(id!, { app: "other-app" })).toBe(false);
     expect((await Promise.all([receive(id!), receive(id!)])).sort()).toEqual([false, true]);
-    expect(await completeDesktopObserveInvocation(prisma, scope, id!, summary)).toBe(true);
-    expect(await completeDesktopObserveInvocation(prisma, scope, id!, summary)).toBe(false);
+    expect(await completeDesktopInvocation(prisma, scope, id!, summary)).toBe(true);
+    expect(await completeDesktopInvocation(prisma, scope, id!, summary)).toBe(false);
     const effect = await system.externalEffect.findUniqueOrThrow({ where: { id: scope.effectId } });
     expect(resolveDuplicateEffectGate(effect, "user_computer_observe")).toMatchObject({
       action: "return",
@@ -709,17 +706,13 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     const id = await stage();
     expect(id).toBeTruthy();
     expect(
-      await claimDesktopObserveInvocation(
-        prisma,
-        { ...scope, lease: { ...scope.lease, fence: 2 } },
-        id!,
-      ),
+      await claimDesktopInvocation(prisma, { ...scope, lease: { ...scope.lease, fence: 2 } }, id!),
     ).toBe(false);
     const disabled = await revoke();
     if (!disabled || disabled === "stale")
       throw new Error("Could not revoke observation in fixture");
     await grant(disabled.etag);
-    expect(await claimDesktopObserveInvocation(prisma, scope, id!)).toBe(false);
+    expect(await claimDesktopInvocation(prisma, scope, id!)).toBe(false);
     expect(await system.externalEffect.findUnique({ where: { id: scope.effectId } })).toMatchObject(
       {
         status: "completed",
@@ -800,8 +793,8 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     const { scope, stage } = await desktop();
     const id = await stage();
     const result = { error: "The selected computer is disconnected." };
-    expect(await refuseQueuedDesktopObserveInvocation(prisma, scope, id!, result)).toBe(true);
-    expect(await claimDesktopObserveInvocation(prisma, scope, id!)).toBe(false);
+    expect(await refuseQueuedDesktopInvocation(prisma, scope, id!, result)).toBe(true);
+    expect(await claimDesktopInvocation(prisma, scope, id!)).toBe(false);
     await handlers["device.invocation-expire.v2"]({ invocationId: id! });
     expect(await system.deviceInvocation.findUnique({ where: { id: id! } })).toMatchObject({
       phase: "expired",

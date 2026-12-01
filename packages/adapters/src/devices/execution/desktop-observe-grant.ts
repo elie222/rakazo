@@ -12,7 +12,7 @@ export type DesktopAction =
   | typeof USER_COMPUTER_ACT_TOOL
   | typeof USER_COMPUTER_SHELL_TOOL;
 
-/** Disabled sibling entry from desktop_v1_grants. Real action grant revisions can never use it. */
+/** A configured write without permission. Real action grant revisions can never use it. */
 export const DESKTOP_WRITE_UNGRANTED_REVISION = "00000000-0000-0000-0000-000000000000";
 
 type Target = { userId: string; deviceId: string };
@@ -79,15 +79,24 @@ export async function desktopEnrollment(
   target: Target,
   action: DesktopAction,
 ) {
-  const rows = await runAsSystem(
+  const [grant] = await runAsSystem(
     "check paired desktop action enrollment",
     () =>
       prisma.$queryRaw<{ revision: string }[]>`
-      SELECT g.revision::text FROM user_devices d JOIN desktop_v1_grants g ON g."deviceId" = d.id AND g.action = ${action}
+      SELECT CASE WHEN g.action = ${USER_COMPUTER_OBSERVE_TOOL} OR (
+        g.allowed AND d."revokedAt" IS NULL AND g."credentialDigest" = d."tokenHash"
+        AND (d.platform IN ('darwin', 'win32') OR (d.platform = 'linux' AND g.action = 'user_computer_shell'))
+        AND EXISTS (
+          SELECT 1 FROM "session" s JOIN "user" u ON u.id = s."userId"
+          WHERE s.id = g."sessionId" AND s.id = d."sessionId" AND s."userId" = d."userId"
+            AND s."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC') AND u."deactivatedAt" IS NULL
+        )
+      ) THEN g.revision::text ELSE ${DESKTOP_WRITE_UNGRANTED_REVISION} END AS revision
+      FROM user_devices d JOIN desktop_v1_grants g ON g."deviceId" = d.id AND g.action = ${action}
       WHERE d.id = ${target.deviceId} AND d."userId" = ${target.userId}
     `,
   );
-  return rows[0]?.revision ?? null;
+  return grant?.revision ?? null;
 }
 
 export class DesktopActionInFlightError extends Error {
