@@ -15,6 +15,7 @@ export async function inboundEmailBodyText(
   rawHtml: string | undefined,
 ): Promise<{ keyText: string; text: string; wholeText: string; modelText: string }> {
   const plain = plainText?.trim() ?? "";
+  const plainForPrompt = cleanPlainText(plain.slice(0, MAX_BODY_SCAN_CHARS));
   if (rawHtml) {
     const { originalText, text, filteredText } = await htmlTextWithOmissions(
       rawHtml.slice(0, MAX_BODY_SCAN_CHARS),
@@ -23,12 +24,19 @@ export async function inboundEmailBodyText(
     if (filteredText || !plain) {
       const cut = rawHtml.length > MAX_BODY_SCAN_CHARS ? "\n[…]" : "";
       const wholeText = text + cut;
+      const htmlForPrompt = filteredText + cut;
+      // Hidden text from a stylesheet can consume the first prompt without helping the bot.
+      const completePlainTextFits =
+        plain.length <= MAX_BODY_SCAN_CHARS &&
+        plainForPrompt.length > 0 &&
+        plainForPrompt.length <= INBOUND_EMAIL_TEXT_MAX_CHARS;
+      const htmlWasCut = cut !== "" || htmlForPrompt.length > INBOUND_EMAIL_TEXT_MAX_CHARS;
       return {
         // Relays can retry a message stored by the plain-text-first parser.
         keyText: limitBody(plain || originalText),
         text: limitBody(wholeText),
         wholeText,
-        modelText: limitBody(filteredText + cut),
+        modelText: completePlainTextFits && htmlWasCut ? plainForPrompt : limitBody(htmlForPrompt),
       };
     }
   }
@@ -37,7 +45,7 @@ export async function inboundEmailBodyText(
     keyText: text,
     text,
     wholeText: limitBody(plain, MAX_BODY_SCAN_CHARS),
-    modelText: limitBody(cleanPlainText(plain.slice(0, MAX_BODY_SCAN_CHARS))),
+    modelText: limitBody(plainForPrompt),
   };
 }
 

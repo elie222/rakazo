@@ -452,6 +452,18 @@ describe("readInboundEmail", () => {
     expect(modelText).toBe(text);
   });
 
+  it("uses a complete plain-text alternative when the HTML would cut the delivery prompt", async () => {
+    const request = "Please confirm delivery on Tuesday.";
+    const hiddenPreview = "preview ".repeat(3_000);
+    const { modelText, wholeText } = await inboundEmailBodyText(
+      request,
+      `<style>.preview{display:none}</style><div class="preview">${hiddenPreview}</div><p>${request}</p>`,
+    );
+
+    expect(modelText).toBe(request);
+    expect(wholeText).toContain(request);
+  });
+
   it("refuses mail with more parts than real mail has", async () => {
     const boundary = "b2";
     const parts = Array.from(
