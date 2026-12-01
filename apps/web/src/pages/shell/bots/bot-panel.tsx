@@ -279,14 +279,23 @@ export function BotSettings({
   // The chat menu mutes and unmutes too, without touching the bot or its updatedAt, so the switch
   // follows the member's mute whenever it changes, unless they are changing it here.
   const memberNotify = bot.muted === undefined ? (bot.notifyOnFinish ?? true) : !bot.muted;
-  useEffect(() => {
-    // A save in flight sets the accepted value when it lands, so applying a mute that arrived
-    // meanwhile would leave the switch and the accepted value disagreeing.
-    if (pendingSavesRef.current > 0) return;
+  const memberNotifyRef = useRef(memberNotify);
+  memberNotifyRef.current = memberNotify;
+  /** Follows a mute the chat menu or another device made, unless a save in flight owns the value. */
+  const reconcileMemberNotify = () => {
+    const current = memberNotifyRef.current;
     const accepted = acceptedAutomatic.current.notifyOnFinish;
-    if (memberNotify === accepted) return;
-    setNotifyOnFinish((shown) => (shown === accepted ? memberNotify : shown));
-    acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: memberNotify };
+    if (current === accepted) return;
+    setNotifyOnFinish((shown) => (shown === accepted ? current : shown));
+    acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: current };
+  };
+  const reconcileMemberNotifyRef = useRef(reconcileMemberNotify);
+  reconcileMemberNotifyRef.current = reconcileMemberNotify;
+  useEffect(() => {
+    // A save in flight sets the accepted value when it lands; a mute that arrived meanwhile is
+    // applied by that save's completion instead.
+    if (pendingSavesRef.current > 0) return;
+    reconcileMemberNotifyRef.current();
   }, [memberNotify]);
 
   const {
@@ -469,6 +478,8 @@ export function BotSettings({
       pendingSavesRef.current -= 1;
       if (pendingSavesRef.current === 0) {
         setDisabledBuiltinTools([...persistedDisabledToolsRef.current]);
+        // A mute that arrived while this save ran was skipped; the queue is empty now.
+        if (patchOverrides?.notifyOnFinish === undefined) reconcileMemberNotifyRef.current();
       }
       setSaving(pendingSavesRef.current > 0);
     }
