@@ -38,6 +38,7 @@ const f = vi.hoisted(() => {
     selection: "view-space",
     storage: new Map<string, string>(),
     native: vi.fn<typeof fetch>(),
+    report: vi.fn<(error: Error, operation: string) => void>(),
     caps: vi.fn(async () => ({ androidDeviceEnrollment: true })),
   };
 });
@@ -51,6 +52,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "android" },
 }));
 vi.mock("expo/fetch", () => ({ fetch: f.native }));
+vi.mock("../platform/monitoring", () => ({ reportMobileError: f.report }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async (key: string) => f.storage.get(key) ?? null,
   setItemAsync: async (key: string, value: string) => {
@@ -114,6 +116,7 @@ beforeEach(() => {
   streams.length = 0;
   reads.length = 0;
   pending.mockReset();
+  f.report.mockClear();
   f.caps.mockReset().mockResolvedValue({ androidDeviceEnrollment: true });
   pending.mockImplementation(async () => Response.json({ pending: ref(id()) }));
   f.native.mockReset().mockImplementation(async (input, init = {}) => {
@@ -229,6 +232,62 @@ it("aborts account A before account B rebinds in the same selected Space and dro
   f.state = "active";
   f.app.send();
   await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe("phone-2"));
+});
+
+it("reports one sanitized failure until a pending read succeeds", async () => {
+  savePairing();
+  pending.mockResolvedValueOnce(new Response(null, { status: 500 }));
+  stop = watchAndroidForegroundWork();
+  await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
+  expect(f.report).toHaveBeenCalledWith(
+    new Error("Android pending work read failed (HTTP 500)"),
+    "rpc.transport",
+  );
+  expect(currentAndroidForegroundWork()).toBeNull();
+
+  pending.mockResolvedValueOnce(new Response(null, { status: 500 }));
+  send(0, '{"json":{"type":"androidWork"}}');
+  await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(2));
+  await flush();
+  expect(f.report).toHaveBeenCalledOnce();
+  send(0, '{"json":{"type":"androidWork"}}');
+  await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe(id()));
+
+  pending.mockResolvedValueOnce(new Response("private response contents"));
+  send(0, '{"json":{"type":"androidWork"}}');
+  await vi.waitFor(() => expect(f.report).toHaveBeenCalledTimes(2));
+  const [failure, operation] = f.report.mock.calls[1]!;
+  expect([failure.message, failure.cause, operation]).toEqual([
+    "Android pending work read failed",
+    undefined,
+    "rpc.transport",
+  ]);
+  expect(currentAndroidForegroundWork()).toBeNull();
+});
+
+it("keeps denied, unavailable and abandoned reads out of monitoring", async () => {
+  savePairing();
+  pending.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  stop = watchAndroidForegroundWork();
+  await vi.waitFor(() => expect(pending).toHaveBeenCalledOnce());
+  for (const status of [403, 404]) {
+    const count = pending.mock.calls.length;
+    pending.mockResolvedValueOnce(new Response(null, { status }));
+    send(0, '{"json":{"type":"androidWork"}}');
+    await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(count + 1));
+  }
+  pending.mockRejectedValueOnce(new TypeError("Network request failed"));
+  send(0, '{"json":{"type":"androidWork"}}');
+  await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(4));
+  const late = deferred<Response>();
+  pending.mockReturnValueOnce(late.promise);
+  send(0, '{"json":{"type":"androidWork"}}');
+  await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(5));
+  f.state = "background";
+  f.app.send();
+  late.reject(new Error("private request URL"));
+  await flush();
+  expect(f.report).not.toHaveBeenCalled();
 });
 
 it("keeps the lane off for an older server, then picks up initial pairing without restarting the app", async () => {

@@ -1,5 +1,11 @@
 import { ANDROID_DEVICE_AUTHORIZATION_HEADER } from "@rakazo/contracts/android-device-enrollment";
-import { anySignal, cancelResponseBody, createRefreshCoalescer } from "@rakazo/core";
+import {
+  anySignal,
+  cancelResponseBody,
+  createRefreshCoalescer,
+  errorStatus,
+  isConnectionFailure,
+} from "@rakazo/core";
 import { fetch as nativeFetch } from "expo/fetch";
 import { AppState, Platform } from "react-native";
 import type { ApiRequestContext } from "../api/api";
@@ -19,6 +25,7 @@ import {
 } from "../api/session";
 import { passwordResetCapabilities } from "../auth/api-auth";
 import { subscribeAppState } from "../platform/app-foreground";
+import { reportMobileError } from "../platform/monitoring";
 import {
   readAndroidPairing,
   readAndroidPending,
@@ -99,10 +106,12 @@ export function watchAndroidForegroundWork(): () => void {
       const forget = () => {
         if (pending?.signal === signal) pending = undefined;
       };
+      let reportedReadFailure = false;
       const refresh = createRefreshCoalescer(async () => {
         forget();
         if (signal.aborted || !eligible()) return;
         const reference = await readAndroidPending(context, pairing, signal);
+        reportedReadFailure = false;
         if (
           !signal.aborted &&
           eligible() &&
@@ -122,7 +131,17 @@ export function watchAndroidForegroundWork(): () => void {
       );
       const reconcile = () => {
         if (pairing.token === refusedToken) return;
-        void refresh.invalidate().catch(forget);
+        void refresh.invalidate().catch((error: unknown) => {
+          if (reportedReadFailure || signal.aborted || !eligible() || isConnectionFailure(error))
+            return;
+          const status = errorStatus(error);
+          if (status === 401 || status === 403 || status === 404) return;
+          reportedReadFailure = true;
+          // Raw network and parser errors can contain the request URL or response data.
+          const http =
+            status !== undefined && status >= 100 && status < 600 ? ` (HTTP ${status})` : "";
+          reportMobileError(new Error(`Android pending work read failed${http}`), "rpc.transport");
+        });
       };
       return {
         fetch: async (url, init) => {

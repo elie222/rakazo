@@ -42,8 +42,8 @@ type AccountScope = { apiBase: string; sessionGeneration: number };
 export type AndroidSettings = AccountScope & { storageScope: string };
 type Binding = z.infer<typeof androidDeviceEnrollmentResult>;
 const storedPairing = z.object({
-  pairingKey: z.uuidv4(),
-  binding: androidDeviceEnrollmentResult.optional(),
+  pairingKey: z.uuidv4().optional().catch(undefined),
+  binding: androidDeviceEnrollmentResult.optional().catch(undefined),
 });
 
 class AndroidDeviceRequestError extends Error {
@@ -164,7 +164,13 @@ function storageKey(scope: AndroidSettings) {
 
 async function readPairing(key: string) {
   const value = await SecureStore.getItemAsync(key);
-  return value === null ? null : storedPairing.parse(JSON.parse(value));
+  if (value === null) return null;
+  try {
+    return storedPairing.parse(JSON.parse(value));
+  } catch {
+    // Only explicit pairing writes the replacement; a late lookup must never erase it.
+    return null;
+  }
 }
 
 const pairingListeners = new Set<() => void>();
@@ -217,7 +223,7 @@ export function pairThisAndroid(
     requireCurrent(scope);
     if (!current() || (previous?.binding && previous.binding.deviceId !== retiredId)) return;
     const pairingKey =
-      previous && !previous.binding ? previous.pairingKey : globalThis.expo.uuidv4();
+      previous?.pairingKey && !previous.binding ? previous.pairingKey : globalThis.expo.uuidv4();
     await SecureStore.setItemAsync(key, JSON.stringify({ pairingKey }));
     const context = await account(scope);
     if (!current()) return;

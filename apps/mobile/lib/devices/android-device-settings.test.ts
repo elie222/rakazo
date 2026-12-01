@@ -6,12 +6,15 @@ import {
   androidDeviceGrantConfirmationPath,
 } from "@rakazo/contracts/android-device-enrollment";
 import { androidUsageGrantPath } from "@rakazo/contracts/devices/android-device-settings";
+import { deferred } from "@rakazo/core/test-async";
+import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   allowThisAndroidUsage,
   listAndroidDevices,
   pairThisAndroid,
   readAndroidGrant,
+  readAndroidPairing,
   readAndroidSettings,
   readThisAndroid,
   revokeAndroidGrant,
@@ -28,7 +31,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("expo/fetch", () => ({ fetch: state.fetch }));
 vi.mock("expo-secure-store", () => ({
-  getItemAsync: async (key: string) => state.storage.get(key) ?? null,
+  getItemAsync: vi.fn(async (key: string) => state.storage.get(key) ?? null),
   deleteItemAsync: async (key: string) => {
     state.storage.delete(key);
   },
@@ -61,6 +64,7 @@ const scope = {
 const target = { deviceId: "phone", token: "c".repeat(64) };
 const uuid = "2fbb2d4d-912a-46a1-a1cb-6935026c5383";
 const challenge = "d".repeat(64);
+const storageKey = `rakazo.android_device.a.${scope.storageScope}`;
 beforeEach(() => {
   state.fetch.mockReset();
   state.alert.mockReset();
@@ -122,6 +126,57 @@ it("replays a lost response with the saved pairing key and sends no consent or G
   await pairThisAndroid(scope, "Pixel");
   expect(state.fetch).toHaveBeenCalledTimes(2);
   expect(state.alert).not.toHaveBeenCalled();
+});
+
+it.each(["{", "null", JSON.stringify({ pairingKey: false, binding: {} })])(
+  "lets the user replace a damaged record only by explicitly pairing (%s)",
+  async (damaged) => {
+    state.storage.set(storageKey, damaged);
+    await expect(readAndroidPairing(scope)).resolves.toBeUndefined();
+    await expect(readThisAndroid(scope)).resolves.toEqual({ paired: false });
+    expect(state.storage.get(storageKey)).toBe(damaged);
+    expect(state.fetch).not.toHaveBeenCalled();
+
+    const stale = deferred<string | null>();
+    vi.mocked(SecureStore.getItemAsync).mockReturnValueOnce(stale.promise);
+    const lookup = readAndroidPairing(scope);
+    reply(target);
+    await Promise.all([pairThisAndroid(scope, "Pixel"), pairThisAndroid(scope, "Pixel")]);
+    stale.resolve(damaged);
+    await expect(lookup).resolves.toBeUndefined();
+    await expect(readAndroidPairing(scope)).resolves.toEqual(target);
+    expect(sent(0).body).toEqual({ name: "Pixel", pairingKey: uuid });
+    expect(state.fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("preserves the usable part of a partially damaged record", async () => {
+  const originalKey = "ddf2eea3-2859-493a-9631-f6bd6a11adbb";
+  state.storage.set(storageKey, JSON.stringify({ pairingKey: originalKey, binding: {} }));
+  await expect(readThisAndroid(scope)).resolves.toEqual({ paired: false });
+  await pair();
+  expect(sent(0).body).toEqual({ name: "Pixel", pairingKey: originalKey });
+
+  const saved = JSON.stringify({ pairingKey: "damaged", binding: target });
+  state.storage.set(storageKey, saved);
+  await expect(readAndroidPairing(scope)).resolves.toEqual(target);
+  await pairThisAndroid(scope, "Pixel");
+  expect(state.storage.get(storageKey)).toBe(saved);
+  expect(state.fetch).toHaveBeenCalledTimes(1);
+});
+
+it("propagates a SecureStore read failure without replacing the existing credential", async () => {
+  const saved = JSON.stringify({ pairingKey: uuid, binding: target });
+  state.storage.set(storageKey, saved);
+  const unavailable = new Error("SecureStore is unavailable");
+  const get = vi.mocked(SecureStore.getItemAsync);
+  get.mockRejectedValueOnce(unavailable);
+  await expect(readThisAndroid(scope)).rejects.toBe(unavailable);
+  get.mockRejectedValueOnce(unavailable);
+  await expect(pairThisAndroid(scope, "Pixel")).rejects.toBe(unavailable);
+  await pairThisAndroid(scope, "Pixel");
+  expect(state.storage.get(storageKey)).toBe(saved);
+  expect(state.fetch).not.toHaveBeenCalled();
 });
 
 it("requires a second, separately confirmed on-device prompt for the action Grant", async () => {
