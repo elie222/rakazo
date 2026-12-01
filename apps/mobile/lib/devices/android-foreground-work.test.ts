@@ -5,7 +5,7 @@ import { deferred, flush } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useLiveStream } from "../api/roster-signals";
+import { subscribeRosterOpened, useLiveStream } from "../api/roster-signals";
 import { pairThisAndroid } from "./android-device-settings";
 import {
   currentAndroidForegroundWork,
@@ -79,6 +79,8 @@ vi.mock("../api/api", () => ({
   subscribeApiBase: f.server.subscribe,
   subscribeSpaceSelection: f.space.subscribe,
   noteServerReachable: vi.fn(),
+  httpError: (message: string, response: Response) =>
+    Object.assign(new Error(message), { status: response.status }),
 }));
 vi.mock("../bots/logo-avatar-activity", () => ({}));
 vi.mock("../computers/computer-updates", () => ({ computerUpdates: {} }));
@@ -217,6 +219,10 @@ it("aborts account A before account B rebinds in the same selected Space and dro
   send(1, '{"json":{"type":"androidWork"}}');
   await vi.waitFor(() => expect(reads).toHaveLength(4));
   expect(currentAndroidForegroundWork()).toBeNull();
+  // A pending 403 before the Grant must leave the paired subscription usable after approval.
+  send(1, '{"json":{"type":"androidWork"}}');
+  await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe("phone-2"));
+  expect(streams).toHaveLength(2);
   f.state = "background";
   f.app.send();
   expect(streams[1]!.init.signal?.aborted).toBe(true);
@@ -239,6 +245,93 @@ it("keeps the lane off for an older server, then picks up initial pairing withou
   );
   await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe("phone-1"));
   expect(streams).toHaveLength(1);
+});
+
+it.each([401, 403])(
+  "restores ordinary notifications after a paired subscription returns %i and accepts a new proof",
+  async (status) => {
+    savePairing();
+    const serve = f.native.getMockImplementation()!;
+    const ordinary = vi.fn(serve);
+    vi.stubGlobal("fetch", ordinary);
+    const oldProof = `Bearer ${proof()}`;
+    const replacement = "c".repeat(64);
+    const refused = vi.fn();
+    f.native.mockImplementation(async (url, init = {}) => {
+      if (String(url).endsWith("/enroll"))
+        return Response.json({ deviceId: id(), token: replacement });
+      if (
+        String(url).endsWith("/notifications/subscribe") &&
+        new Headers(init.headers).get(ANDROID_DEVICE_AUTHORIZATION_HEADER) === oldProof
+      ) {
+        refused();
+        return new Response(null, { status });
+      }
+      return serve(url, init);
+    });
+    const opened = vi.fn();
+    const unsubscribe = subscribeRosterOpened(opened);
+    try {
+      stop = watchAndroidForegroundWork();
+      await vi.waitFor(() => expect(streams).toHaveLength(1));
+      const headers = new Headers(streams[0]!.init.headers);
+      expect(headers.get("authorization")).toBe("Bearer account-1");
+      expect(headers.has(ANDROID_DEVICE_AUTHORIZATION_HEADER)).toBe(false);
+      send(0, '{"json":{"type":"androidWork"}}');
+      send(0, '{"json":{"type":"roster"}}');
+      await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+      expect(reads).toHaveLength(0);
+      expect(JSON.parse(f.storage.get(`rakazo.android_device.host.${scope()}`)!)).toEqual(stored());
+
+      streams[0]!.wire.close();
+      await vi.waitFor(() => expect(ordinary).toHaveBeenCalledTimes(2), { timeout: 5000 });
+      expect(refused).toHaveBeenCalledOnce();
+      expect(new Headers(streams[1]!.init.headers).has(ANDROID_DEVICE_AUTHORIZATION_HEADER)).toBe(
+        false,
+      );
+      await pairThisAndroid(
+        { apiBase: f.base, sessionGeneration: 1, storageScope: scope() },
+        "Replacement phone",
+        id(),
+      );
+      await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe(id()));
+      expect(new Headers(streams[2]!.init.headers).get(ANDROID_DEVICE_AUTHORIZATION_HEADER)).toBe(
+        `Bearer ${replacement}`,
+      );
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+it("waits for a new identity when the ordinary subscription also refuses the account", async () => {
+  vi.useFakeTimers();
+  savePairing();
+  const serve = f.native.getMockImplementation()!;
+  const refused = vi.fn();
+  f.native.mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/notifications/subscribe") && f.generation === 1) {
+      refused();
+      return new Response(null, { status: 403 });
+    }
+    return serve(url, init);
+  });
+  const ordinary = vi.fn(async () => new Response(null, { status: 401 }));
+  vi.stubGlobal("fetch", ordinary);
+  try {
+    stop = watchAndroidForegroundWork();
+    await vi.waitFor(() => expect(ordinary).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refused).toHaveBeenCalledOnce();
+    expect(ordinary).toHaveBeenCalledOnce();
+    f.generation++;
+    savePairing();
+    f.session.send();
+    await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe("phone-2"));
+    expect(new Headers(streams[0]!.init.headers).get("authorization")).toBe("Bearer account-2");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("recovers failed pairing discovery on the ordinary connection and shares it with a screen holder", async () => {

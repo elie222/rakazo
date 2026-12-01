@@ -13,6 +13,7 @@ import { queryClient } from "../../lib/query/query";
 const fixture = vi.hoisted(() => ({
   server: "https://example.test",
   generation: 1,
+  readyGeneration: 1,
   platform: { OS: "android", constants: { Model: "Pixel" } },
   changed: new Set<() => void>(),
   alert: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("../../lib/api/api", () => ({
 }));
 vi.mock("../../lib/api/session", () => ({
   currentSessionGeneration: () => fixture.generation,
+  currentReadySessionGeneration: () => fixture.readyGeneration,
   subscribeSessionGeneration: (fn: () => void) => {
     fixture.changed.add(fn);
     return () => fixture.changed.delete(fn);
@@ -103,6 +105,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   queryClient.clear();
   fixture.generation = 1;
+  fixture.readyGeneration = 1;
   fixture.platform.OS = "android";
   fixture.available.mockImplementation(async () => ({
     apiBase: fixture.server,
@@ -135,9 +138,10 @@ async function click(title: string) {
   await act(async () => button!.click());
   await act(flush);
 }
-async function switchAccount() {
+async function publishSession(generation: number, readyGeneration: number) {
   await act(async () => {
-    fixture.generation++;
+    fixture.generation = generation;
+    fixture.readyGeneration = readyGeneration;
     for (const listener of fixture.changed) listener();
   });
   await act(flush);
@@ -173,7 +177,7 @@ it("drops a pending revoke when a different account opens the same device Settin
   await click("Revoke app usage access");
   const accept = fixture.alert.mock.lastCall![2][1].onPress;
   fixture.list.mockResolvedValue([]);
-  await switchAccount();
+  await publishSession(2, 2);
   await act(async () => accept());
   expect(fixture.revoke).not.toHaveBeenCalled();
   expect(host.textContent).not.toContain(phone.name);
@@ -184,11 +188,30 @@ it("a prior account's late list never becomes the replacement account's list", a
   const pending = deferred<{ id: string; name: string }[]>();
   fixture.list.mockImplementationOnce(() => pending.promise).mockResolvedValue([]);
   await show();
-  await switchAccount();
+  await publishSession(2, 2);
   await act(async () => pending.resolve([phone]));
   await act(flush);
   expect(host.textContent).toContain("No paired Android devices");
   expect(host.textContent).not.toContain(phone.name);
+});
+
+it("hides the old account and reads the new account once its token is ready in the same generation", async () => {
+  await show();
+  expect(findButton(phone.name)).toBeDefined();
+  fixture.available.mockClear();
+  fixture.list.mockClear().mockResolvedValue([{ id: "new", name: "Replacement phone" }]);
+  fixture.local.mockClear();
+
+  await publishSession(2, 1);
+  expect(findButton(phone.name)).toBeUndefined();
+  expect(fixture.available).not.toHaveBeenCalled();
+  expect(fixture.list).not.toHaveBeenCalled();
+  expect(fixture.local).not.toHaveBeenCalled();
+
+  await publishSession(2, 2);
+  expect(fixture.available).toHaveBeenCalledOnce();
+  expect(findButton("Replacement phone")).toBeDefined();
+  expect(findButton(phone.name)).toBeUndefined();
 });
 
 it("a server without the feature issues no device reads or writes", async () => {

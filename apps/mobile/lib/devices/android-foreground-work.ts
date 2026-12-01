@@ -1,5 +1,5 @@
 import { ANDROID_DEVICE_AUTHORIZATION_HEADER } from "@rakazo/contracts/android-device-enrollment";
-import { anySignal, createRefreshCoalescer } from "@rakazo/core";
+import { anySignal, cancelResponseBody, createRefreshCoalescer } from "@rakazo/core";
 import { fetch as nativeFetch } from "expo/fetch";
 import { AppState, Platform } from "react-native";
 import type { ApiRequestContext } from "../api/api";
@@ -11,7 +11,7 @@ import {
   subscribeSpaceSelection,
 } from "../api/api";
 import { bindAndroidWorkStream, subscribeRosterOpened } from "../api/roster-signals";
-import { serverHeadersForUrl } from "../api/server-headers";
+import { fetchServer, serverHeadersForUrl } from "../api/server-headers";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -55,6 +55,12 @@ export function watchAndroidForegroundWork(): () => void {
   let visit = new AbortController();
   let release: (() => void) | undefined;
   let retryOnOpen = false;
+  let refusedToken: string | undefined;
+
+  function identityChanged() {
+    refusedToken = undefined;
+    reset();
+  }
 
   function reset() {
     retryOnOpen = false;
@@ -85,6 +91,7 @@ export function watchAndroidForegroundWork(): () => void {
         !eligible() ||
         !current(context) ||
         connection.aborted ||
+        pairing.token === refusedToken ||
         context.headers.authorization !== scope.headers.authorization
       )
         return;
@@ -114,6 +121,7 @@ export function watchAndroidForegroundWork(): () => void {
         { once: true },
       );
       const reconcile = () => {
+        if (pairing.token === refusedToken) return;
         void refresh.invalidate().catch(forget);
       };
       return {
@@ -138,6 +146,16 @@ export function watchAndroidForegroundWork(): () => void {
             credentials: "omit",
             signal,
           });
+          if (
+            (response.status === 401 || response.status === 403) &&
+            !signal.aborted &&
+            eligible()
+          ) {
+            // Ask once without device proof. The ordinary stream keeps its own refusal/backoff.
+            refusedToken = pairing.token;
+            cancelResponseBody(response);
+            return fetchServer(url, init, context.apiBase);
+          }
           // An opening connection reconciles work missed in the background or during a disconnect.
           if (response.ok && response.body && !signal.aborted) reconcile();
           return response;
@@ -151,9 +169,9 @@ export function watchAndroidForegroundWork(): () => void {
       if (retryOnOpen) reset();
     }),
     subscribeAppState(reset),
-    subscribeApiBase(reset),
-    subscribeSessionGeneration(reset),
-    subscribeSpaceSelection(reset),
+    subscribeApiBase(identityChanged),
+    subscribeSessionGeneration(identityChanged),
+    subscribeSpaceSelection(identityChanged),
     subscribeAndroidPairing(reset),
   ];
   reset();

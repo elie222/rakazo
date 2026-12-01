@@ -5,7 +5,11 @@ import { ActivityIndicator, Alert, AppState, Platform, ScrollView, Text } from "
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { currentApiBase, subscribeApiBase } from "../../lib/api/api";
-import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
+import {
+  currentReadySessionGeneration,
+  currentSessionGeneration,
+  subscribeSessionGeneration,
+} from "../../lib/api/session";
 import type { AndroidSettings } from "../../lib/devices/android-device-settings";
 import {
   allowThisAndroidUsage,
@@ -28,15 +32,18 @@ function grantQuery(scope: AndroidSettings, id: string) {
   return accountQuery(`androidUsageGrant:${id}`, () => readAndroidGrant(scope, id));
 }
 
+function readySession() {
+  const generation = currentSessionGeneration();
+  return generation === currentReadySessionGeneration() ? generation : null;
+}
+
 export default function AndroidDevices() {
   const { t } = useLingui();
   const server = useSyncExternalStore(subscribeApiBase, currentApiBase, currentApiBase);
-  const session = useSyncExternalStore(
-    subscribeSessionGeneration,
-    currentSessionGeneration,
-    currentSessionGeneration,
-  );
-  const available = useScreenQuery(accountQuery("androidSettings", readAndroidSettings));
+  const session = useSyncExternalStore(subscribeSessionGeneration, readySession, readySession);
+  const available = useScreenQuery(accountQuery("androidSettings", readAndroidSettings), {
+    enabled: session !== null,
+  });
   const styles = useThemedStyles(createSettingsPageStyles);
   const insets = useSideInsets();
   return (
@@ -46,14 +53,14 @@ export default function AndroidDevices() {
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
       >
-        {available.isError ? (
+        {session === null || available.isPending ? (
+          <ActivityIndicator accessibilityLabel={t`Loading…`} />
+        ) : available.isError ? (
           <SettingsRow
             title={t`Could not load`}
             value={t`Retry`}
             onPress={() => void available.refetch()}
           />
-        ) : available.data === undefined ? (
-          <ActivityIndicator accessibilityLabel={t`Loading…`} />
         ) : available.data === null ? (
           <Text style={styles.error}>{t`Android device settings are unavailable`}</Text>
         ) : (
