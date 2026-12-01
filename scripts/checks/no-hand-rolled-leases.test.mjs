@@ -33,6 +33,10 @@ const EXISTING = new Set([
   // process that took it (a takeover keeps it for hours and a later worker takes it back by run id),
   // it is taken inside other transactions, and those transactions end it by run id.
   "ComputerExecutionLease.fence",
+  // Immutable receipt of the Run lease that authorized delivery. The invocation never acquires or
+  // renews a lease. A worker compares these values to Run to refuse delivery after a takeover.
+  "DeviceInvocation.desktopLeaseOwner",
+  "DeviceInvocation.desktopLeaseFence",
   // OAuth claims describe identity information in tokens, independent of work ownership.
   "OauthResource.customClaims",
   "OauthRefreshToken.requestedUserInfoClaims",

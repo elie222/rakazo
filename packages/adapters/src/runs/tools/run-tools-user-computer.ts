@@ -1,7 +1,7 @@
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
 import { desktopInvocationEffectKind } from "@rakazo/contracts/user-devices";
 import type { ApprovalMode } from "@rakazo/core";
-import { redactSecrets } from "@rakazo/core";
+import { deadlineSignal, redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -617,10 +617,7 @@ async function desktopDelivery(ctx: RunContext, call: ToolCall) {
   } else if (await claimDesktopInvocation(prisma, invocation.scope, invocation.id)) {
     return {
       connected,
-      signal: AbortSignal.any([
-        signal,
-        AbortSignal.timeout(Math.max(0, invocation.deadline.getTime() - Date.now())),
-      ]),
+      signal: deadlineSignal(Math.max(0, invocation.deadline.getTime() - Date.now()), signal),
     };
   }
   const prior = await prisma.externalEffect.findUnique({

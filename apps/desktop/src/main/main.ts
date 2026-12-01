@@ -5,12 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
-import type {
-  DesktopLocalStackState,
-  DesktopReachability,
-  DesktopSetup,
-  RakazoDesktopDevice,
-} from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import {
@@ -31,10 +26,10 @@ import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-ciphe
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
+import { registerDeviceIpc } from "./devices/device-ipc.js";
 import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
-import type { IpcCaller } from "./ipc/ipc.js";
-import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
@@ -856,44 +851,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.computer.revokeAccess", async (event) => {
     if (isManagedComputerRequest(event)) await revokeLocalComputerAccess();
   });
-  /** The remote server the app window shows; null for the local stack, or once the window moved on. */
-  const remoteDeviceOrigin = (event: IpcCaller) =>
-    sentFrom("app", event) ? remoteServerOrigin() : null;
-  const deviceState = async (origin: string | null): Promise<RakazoDesktopDevice | null> => {
-    const state = origin === null ? null : desktop.userDevices?.state(origin);
-    return state ? { ...state, name: await deviceName() } : null;
-  };
-  handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
-  const handleGrant =
-    (method: "screenObserve" | "screenAct" | "execute") =>
-    (event: IpcCaller, deviceId: unknown, allowed?: unknown) => {
-      const origin = remoteDeviceOrigin(event);
-      if (
-        !origin ||
-        typeof deviceId !== "string" ||
-        (allowed !== undefined && typeof allowed !== "boolean")
-      )
-        return null;
-      return (
-        desktop.userDevices?.actionGrant(
-          method,
-          origin,
-          allowed,
-          () =>
-            remoteDeviceOrigin(event) === origin &&
-            desktop.userDevices?.state(origin)?.deviceId === deviceId,
-        ) ?? null
-      );
-    };
-  handleIpc("desktop.device.observeGrant", handleGrant("screenObserve"));
-  handleIpc("desktop.device.actGrant", handleGrant("screenAct"));
-  handleIpc("desktop.device.shellGrant", handleGrant("execute"));
-  handleIpc("desktop.device.setAllowed", async (event, allowed) => {
-    const origin = remoteDeviceOrigin(event);
-    if (origin === null || typeof allowed !== "boolean") return null;
-    await desktop.userDevices?.setAllowed(origin, allowed);
-    return deviceState(remoteDeviceOrigin(event));
-  });
+  registerDeviceIpc();
   handleIpc(
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
