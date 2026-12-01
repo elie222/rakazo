@@ -1634,7 +1634,10 @@ export class McpOAuthBroker {
       await networkFetch.close().catch(() => undefined);
     }
     if (retryOnLoopback)
-      return this.beginAttempt({ ...input, redirectUri: MCP_LOOPBACK_REDIRECT_URI });
+      return this.beginAttempt(
+        { ...input, redirectUri: MCP_LOOPBACK_REDIRECT_URI },
+        { skipExistingTokenProbe: true },
+      );
     if (retryWithCimd)
       return this.beginAttempt(input, {
         skipDcrBeforeCimd: true,
@@ -1963,6 +1966,7 @@ export class McpOAuthBroker {
           : {}),
         allowPrivateEndpoint: this.allowPrivateEndpoint,
         clientMetadataDocuments: this.clientMetadataDocuments,
+        preferDcrBeforeCimd: true,
         ...options,
       },
     );

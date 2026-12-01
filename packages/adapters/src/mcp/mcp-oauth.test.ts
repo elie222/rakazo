@@ -1,3 +1,4 @@
+import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { MCP_OAUTH_CLIENT_REQUIRED, MOBILE_MCP_OAUTH_STATE_PREFIX } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -4650,7 +4651,7 @@ describe("MCP OAuth client metadata documents (CIMD)", () => {
   });
 
   it.each([
-    [403, false],
+    [401, false],
     [403, true],
     [404, false],
     [405, false],
@@ -5050,5 +5051,116 @@ describe("MCP OAuth client metadata documents (CIMD)", () => {
     expect(authorizationUrl.searchParams.get("client_id")).toBe(WEB_CIMD_URL);
     expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(WEB_CALLBACK);
     expect(harness.registrations).toEqual([]);
+  });
+
+  it("prefers DCR over CIMD on runtime providers so dual-mode servers never persist web CIMD before Electron loopback retry", async () => {
+    const dualModeDiscovery = {
+      authorizationServerUrl: "https://auth.example.test",
+      authorizationServerMetadata: {
+        issuer: "https://auth.example.test",
+        authorization_endpoint: "https://auth.example.test/authorize",
+        token_endpoint: "https://auth.example.test/token",
+        registration_endpoint: "https://auth.example.test/register",
+        response_types_supported: ["code"],
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none"],
+        client_id_metadata_document_supported: true,
+      },
+    };
+    const harness = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      asMetadata: { registration_endpoint: "https://auth.example.test/register" },
+      initialMaterial: {
+        oauth: {
+          redirectUri: WEB_CALLBACK,
+          discoveryState: dualModeDiscovery,
+        },
+      },
+      onRegister: (redirect) => {
+        if (new URL(redirect).hostname !== "127.0.0.1") {
+          return Response.json(
+            { error: "invalid_redirect_uri", error_description: "Loopback redirects only" },
+            { status: 400 },
+          );
+        }
+        return Response.json(
+          { client_id: "dcr-loopback-client", redirect_uris: [redirect] },
+          { status: 201 },
+        );
+      },
+    });
+
+    const runtimeProvider = await harness.broker.providerFor(
+      { id: "server-1", endpoint: "https://mcp.example.test/mcp", secretId: "secret-0" },
+      { spaceId: "workspace-1", userId: "user-1" },
+    );
+    expect(runtimeProvider).toBeDefined();
+    expect(runtimeProvider!.clientMetadataUrl).toBeUndefined();
+
+    await expect(
+      auth(runtimeProvider!, {
+        serverUrl: new URL("https://mcp.example.test/mcp"),
+        fetchFn: TEST_NETWORK.fetch,
+      }),
+    ).rejects.toThrow("Loopback redirects only");
+    expect(harness.registrations).toEqual([WEB_CALLBACK]);
+    expect(harness.currentStoredMaterial()?.oauth?.clientInformation).toBeUndefined();
+
+    const started = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+      capturesLoopback: true,
+    });
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(harness.registrations).toEqual([WEB_CALLBACK, WEB_CALLBACK, MCP_LOOPBACK_REDIRECT_URI]);
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe("dcr-loopback-client");
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(MCP_LOOPBACK_REDIRECT_URI);
+  });
+
+  it("ignores published CIMD client IDs from an earlier WEB_ORIGIN on re-login", async () => {
+    const oldOrigin = "https://old.example.test";
+    const webFromOldOrigin = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      initialMaterial: storedCimdMaterial(
+        `${oldOrigin}${MCP_CLIENT_METADATA_PATH}`,
+        `${oldOrigin}/mcp/oauth/callback`,
+        "stale-token",
+      ),
+    });
+    const webStarted = await webFromOldOrigin.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+    });
+    expect(webStarted.status).toBe("authorization_required");
+    if (webStarted.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(webStarted.authorizationUrl).searchParams.get("client_id")).toBe(WEB_CIMD_URL);
+
+    const desktopFromOldOrigin = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      initialMaterial: storedCimdMaterial(
+        `${oldOrigin}${MCP_DESKTOP_CLIENT_METADATA_PATH}`,
+        MCP_LOOPBACK_REDIRECT_URI,
+        "stale-token",
+      ),
+    });
+    const desktopStarted = await desktopFromOldOrigin.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+    });
+    expect(desktopStarted.status).toBe("authorization_required");
+    if (desktopStarted.status !== "authorization_required")
+      throw new Error("OAuth was not requested");
+    expect(new URL(desktopStarted.authorizationUrl).searchParams.get("client_id")).toBe(
+      DESKTOP_CIMD_URL,
+    );
   });
 });

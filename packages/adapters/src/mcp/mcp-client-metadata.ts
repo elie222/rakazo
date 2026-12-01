@@ -37,7 +37,17 @@ export type McpClientMetadataDocuments = {
   desktop: McpClientMetadataDocument;
 };
 
-const NON_PUBLIC_HOST_DOMAINS = ["ts.net", "home.arpa", "localdomain"] as const;
+const NON_PUBLIC_HOST_DOMAINS = [
+  "ts.net",
+  "home.arpa",
+  "localdomain",
+  "lan",
+  "home",
+  "corp",
+  "onion",
+  "in-addr.arpa",
+  "ip6.arpa",
+] as const;
 
 function isPrivateOnlyDomain(host: string): boolean {
   return NON_PUBLIC_HOST_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
