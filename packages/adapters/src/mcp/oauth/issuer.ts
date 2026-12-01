@@ -224,6 +224,29 @@ export function resolvedIssParameterSupported(
   return metadataIssParameterSupported(oauth?.discoveryState?.authorizationServerMetadata);
 }
 
+/**
+ * Compares a stored `grantIssuer` against the validated discovery issuer.
+ * Matches exact strings or bare-origin root-slash equivalents (`https://host` vs `https://host/`)
+ * so an earlier bare-origin stdio row without AS metadata survives resaving to a slashless issuer,
+ * while keeping path-bearing issuers (`/a` vs `/a/`) and all different origins strictly distinct.
+ */
+export function sameGrantIssuer(left: string, right: string | undefined): boolean {
+  if (right === undefined) return false;
+  if (left === right) return true;
+  if (!URL.canParse(left) || !URL.canParse(right)) return false;
+  const a = new URL(left);
+  const b = new URL(right);
+  return (
+    a.origin === b.origin &&
+    a.pathname === "/" &&
+    b.pathname === "/" &&
+    a.search === "" &&
+    b.search === "" &&
+    a.hash === "" &&
+    b.hash === ""
+  );
+}
+
 /** Resolves the issuer string previously associated with a cached discovery record. */
 export function previousDiscoveryIssuer(
   discovery: OAuthDiscoveryState | undefined,

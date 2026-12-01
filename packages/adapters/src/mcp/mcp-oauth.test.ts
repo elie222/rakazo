@@ -5733,4 +5733,223 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       expect(requested).toEqual([]);
     }
   });
+
+  it("keeps refreshing a legacy bare-origin stdio grant without AS metadata across resave while rejecting path-bearing grantIssuer mismatches", async () => {
+    const requested: string[] = [];
+    let refreshCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = logicalHref(input, init);
+        requested.push(`${request.method} ${url}`);
+        if (url === "https://issuer.example.test/token" && request.method === "POST") {
+          refreshCount += 1;
+          return Response.json({
+            access_token: `access-${refreshCount}`,
+            refresh_token: `rt-${refreshCount}`,
+            token_type: "Bearer",
+            expires_in: 3600,
+          });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+
+    const legacyNoMetadata: OAuthMaterial = {
+      oauthClient: {
+        client_id: "stdio-client",
+        client_secret: "stdio-secret",
+        authorization_server: "https://issuer.example.test/",
+      },
+      oauth: {
+        discoveryState: { authorizationServerUrl: "https://issuer.example.test/" },
+        obtainedAt: Date.now() - 7200_000,
+        tokens: {
+          access_token: "expired-0",
+          refresh_token: "rt-0",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+      },
+    };
+    const store = makeStore(legacyNoMetadata, null);
+    const provider = await store
+      .createBroker()
+      .providerFor({ id: "server-1", endpoint: null, secretId: store.serverRow.secretId }, CONTEXT);
+    await expect(provider?.tokens({ allowStale: false })).resolves.toMatchObject({
+      access_token: "access-1",
+    });
+    expect(store.storedMaterial()?.oauth?.grantIssuer).toBe("https://issuer.example.test/");
+
+    // After resaving with the slashless issuer, even if `grantIssuer` still carries the legacy
+    // bare-origin trailing slash, refresh succeeds and aligns `grantIssuer` to the new value.
+    const resavedStore = makeStore(
+      {
+        oauthClient: {
+          ...legacyNoMetadata.oauthClient!,
+          authorization_server: "https://issuer.example.test/",
+          authorization_server_issuer: "https://issuer.example.test",
+        },
+        oauth: {
+          ...store.storedMaterial()!.oauth!,
+          discoveryState: { authorizationServerUrl: "https://issuer.example.test" },
+          obtainedAt: Date.now() - 7200_000,
+        },
+      },
+      null,
+    );
+    const resavedProvider = await resavedStore
+      .createBroker()
+      .providerFor(
+        { id: "server-1", endpoint: null, secretId: resavedStore.serverRow.secretId },
+        CONTEXT,
+      );
+    await expect(resavedProvider?.tokens({ allowStale: false })).resolves.toMatchObject({
+      access_token: "access-2",
+    });
+    expect(resavedStore.storedMaterial()?.oauth?.grantIssuer).toBe("https://issuer.example.test");
+
+    // Path-bearing `grantIssuer` trailing-slash differences remain strictly rejected before `/token`.
+    requested.length = 0;
+    const pathMismatchStore = makeStore(
+      {
+        oauthClient: {
+          client_id: "stdio-client",
+          client_secret: "stdio-secret",
+          authorization_server: "https://issuer.example.test/a/",
+          authorization_server_issuer: "https://issuer.example.test/a/",
+        },
+        oauth: {
+          grantIssuer: "https://issuer.example.test/a",
+          discoveryState: { authorizationServerUrl: "https://issuer.example.test/a/" },
+          obtainedAt: Date.now() - 7200_000,
+          tokens: {
+            access_token: "expired-path",
+            refresh_token: "rt-path",
+            token_type: "Bearer",
+            expires_in: 3600,
+          },
+        },
+      },
+      null,
+    );
+    const pathMismatchProvider = await pathMismatchStore
+      .createBroker()
+      .providerFor(
+        { id: "server-1", endpoint: null, secretId: pathMismatchStore.serverRow.secretId },
+        CONTEXT,
+      );
+    await expect(pathMismatchProvider?.tokens({ allowStale: false })).rejects.toBeInstanceOf(
+      McpOAuthIssuerMismatchError,
+    );
+    expect(requested).toEqual([]);
+  });
+
+  it("clears rejected dynamic clients on cross-process completion only when no live grant exists", async () => {
+    let issuer = "https://auth-a.example.test";
+    let clientCounter = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = logicalHref(input, init);
+        if (url === "https://mcp.example.test/mcp") {
+          return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+        }
+        if (url.includes("/.well-known/oauth-protected-resource")) {
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: [issuer],
+          });
+        }
+        if (url === `${issuer}/.well-known/oauth-authorization-server`) {
+          return Response.json({
+            issuer,
+            authorization_endpoint: `${issuer}/authorize`,
+            token_endpoint: `${issuer}/token`,
+            registration_endpoint: `${issuer}/register`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+          });
+        }
+        if (url === `${issuer}/register` && request.method === "POST") {
+          clientCounter += 1;
+          return Response.json(
+            { client_id: `dyn-client-${clientCounter}`, redirect_uris: [CALLBACK] },
+            { status: 201 },
+          );
+        }
+        if (url === `${issuer}/token` && request.method === "POST") {
+          return Response.json({ error: "invalid_client" }, { status: 400 });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+
+    // 1. Fresh server (no live tokens): cross-process invalid_client clears dynamic clientInformation.
+    const freshStore = makeStore(null);
+    const freshStarted = await freshStore
+      .createBroker()
+      .begin({ serverId: "server-1", ...CONTEXT, redirectUri: CALLBACK });
+    if (freshStarted.status !== "authorization_required") throw new Error("Expected redirect");
+    expect(freshStore.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("dyn-client-1");
+    await expect(
+      freshStore.createBroker().complete({
+        sessionId: freshStarted.sessionId,
+        code: "code-1",
+        state: freshStarted.sessionId,
+        ...CONTEXT,
+      }),
+    ).rejects.toThrow("Could not complete MCP OAuth");
+    expect(freshStore.storedMaterial()?.oauth?.clientInformation).toBeUndefined();
+
+    // 2. Reconnect over a live grant at a different issuer: cross-process invalid_client leaves
+    // the live grant's tokens, clientInformation, grantIssuer, and discovery untouched.
+    issuer = "https://auth-b.example.test";
+    const liveStore = makeStore({
+      oauth: {
+        tokens: {
+          access_token: "live-access",
+          refresh_token: "live-rt",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now() - 10_000,
+        grantIssuer: "https://auth-a.example.test",
+        clientInformation: { client_id: "live-client-a" },
+        discoveryState: {
+          authorizationServerUrl: "https://auth-a.example.test",
+          resourceMetadata: {
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://auth-b.example.test"],
+          },
+          authorizationServerMetadata: {
+            issuer: "https://auth-a.example.test",
+            authorization_endpoint: "https://auth-a.example.test/authorize",
+            token_endpoint: "https://auth-a.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+      },
+    });
+    const reconnectStarted = await liveStore
+      .createBroker()
+      .begin({ serverId: "server-1", ...CONTEXT, redirectUri: CALLBACK });
+    if (reconnectStarted.status !== "authorization_required") throw new Error("Expected redirect");
+    await expect(
+      liveStore.createBroker().complete({
+        sessionId: reconnectStarted.sessionId,
+        code: "code-2",
+        state: reconnectStarted.sessionId,
+        ...CONTEXT,
+      }),
+    ).rejects.toThrow("Could not complete MCP OAuth");
+    expect(liveStore.storedMaterial()?.oauth).toMatchObject({
+      grantIssuer: "https://auth-a.example.test",
+      clientInformation: { client_id: "live-client-a" },
+      tokens: { access_token: "live-access", refresh_token: "live-rt" },
+      discoveryState: { authorizationServerUrl: "https://auth-a.example.test" },
+    });
+  });
 });

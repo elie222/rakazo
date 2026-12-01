@@ -257,6 +257,9 @@ function alignLegacyOAuthDiscovery(
   if (nextOAuth.expectedIssuer === fromAuthorizationServer) {
     nextOAuth = { ...nextOAuth, expectedIssuer: toAuthorizationServer };
   }
+  if (nextOAuth.grantIssuer === fromAuthorizationServer) {
+    nextOAuth = { ...nextOAuth, grantIssuer: toAuthorizationServer };
+  }
   return nextOAuth;
 }
 

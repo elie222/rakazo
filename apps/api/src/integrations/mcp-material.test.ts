@@ -768,6 +768,7 @@ describe("buildMcpUpdateMaterial", () => {
           },
           oauth: {
             tokens: { access_token: "t", refresh_token: "rt" },
+            grantIssuer: "https://accounts.example.test/",
             discoveryState: {
               authorizationServerUrl: "https://accounts.example.test/",
               authorizationServerMetadata: {
@@ -795,6 +796,7 @@ describe("buildMcpUpdateMaterial", () => {
             },
             oauth: {
               tokens: { access_token: "t", refresh_token: "rt" },
+              grantIssuer: "https://accounts.example.test",
               discoveryState: {
                 authorizationServerUrl: "https://accounts.example.test",
                 authorizationServerMetadata: {
@@ -819,6 +821,37 @@ describe("buildMcpUpdateMaterial", () => {
         expect(legacyWithDiscovery.oauth.discoveryState.authorizationServerUrl).toBe(
           "https://accounts.example.test/",
         );
+        expect(legacyWithDiscovery.oauth.grantIssuer).toBe("https://accounts.example.test/");
+
+        // Metadata-less bare-origin stdio rows also align discoveryState and grantIssuer on resave.
+        const legacyWithoutMetadata = {
+          oauthClient: legacyWithDiscovery.oauthClient,
+          oauth: {
+            tokens: { access_token: "t", refresh_token: "rt" },
+            grantIssuer: "https://accounts.example.test/",
+            discoveryState: { authorizationServerUrl: "https://accounts.example.test/" },
+          },
+        };
+        expect(
+          buildMcpUpdateMaterial(legacyWithoutMetadata, { ...stdio, oauthClient: sameClient }),
+        ).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              client_secret: "secret-a",
+              scope: "mail.read",
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_issuer: "https://accounts.example.test",
+            },
+            oauth: {
+              tokens: { access_token: "t", refresh_token: "rt" },
+              grantIssuer: "https://accounts.example.test",
+              discoveryState: { authorizationServerUrl: "https://accounts.example.test" },
+            },
+          },
+        });
 
         // Saving an explicit trailing slash against slashless cached metadata clears the grant.
         expect(

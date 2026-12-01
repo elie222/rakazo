@@ -65,6 +65,7 @@ import {
   previousDiscoveryIssuer,
   resolveCachedDiscoveryState,
   resolvedIssParameterSupported,
+  sameGrantIssuer,
   stdioIssuerOptions,
   validateDiscoveryIssuer,
 } from "./oauth/issuer.js";
@@ -665,6 +666,8 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   private readonly observedIssSupport = new Map<string, boolean>();
   /** True after discarding cached discovery for an issuer mismatch until live metadata validates. */
   private requireLiveMetadata = false;
+  /** True while staging non-token writes in memory only to protect an existing live grant. */
+  private deferNonTokenWrites: boolean;
 
   constructor(
     readonly serverId: string,
@@ -673,9 +676,15 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     private readonly options: ProviderOptions = {},
   ) {
     this.storedGrantKey = grantKey(material.oauth?.tokens);
+    this.deferNonTokenWrites = Boolean(options.deferPersistenceUntilTokens);
     if (options.redirectUri) {
       this.material.oauth = { ...(this.material.oauth ?? {}), redirectUri: options.redirectUri };
     }
+  }
+
+  /** Keeps non-token writes staged in memory until `saveTokens` commits a new grant. */
+  deferNonTokenPersistence(): void {
+    this.deferNonTokenWrites = true;
   }
 
   /**
@@ -968,11 +977,11 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     const issuerChanged = Boolean(
       nextIssuer &&
         ((previousIssuer && previousIssuer !== nextIssuer) ||
-          (oauth.grantIssuer && oauth.grantIssuer !== nextIssuer)),
+          (oauth.grantIssuer && !sameGrantIssuer(oauth.grantIssuer, nextIssuer))),
     );
     if (issuerChanged) {
       delete oauth.clientInformation;
-      if (this.options.deferPersistenceUntilTokens) {
+      if (this.deferNonTokenWrites) {
         applyGrant(oauth, {});
       }
     }
@@ -999,7 +1008,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     if (resolved.discardedMismatch) this.requireLiveMetadata = true;
     if (resolved.discardedServerUrl && this.material.oauth) {
       delete this.material.oauth.clientInformation;
-      if (this.options.deferPersistenceUntilTokens) {
+      if (this.deferNonTokenWrites) {
         applyGrant(this.material.oauth, {});
       }
     }
@@ -1047,7 +1056,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
 
   /** `issued` marks a write carrying tokens the server just issued, which replace any stored grant. */
   private async persist(issued = false): Promise<void> {
-    if (!issued && this.options.deferPersistenceUntilTokens) return;
+    if (!issued && this.deferNonTokenWrites) return;
     const snapshot = structuredClone(this.material);
     const held = this.material.oauth?.tokens;
     const storedGrantKey = issued ? undefined : this.storedGrantKey;
@@ -1381,7 +1390,10 @@ async function requestRefresh(
     serverEndpoint,
     stdioIssuerOptions(material.oauthClient, serverEndpoint),
   );
-  if (material.oauth?.grantIssuer !== undefined && material.oauth.grantIssuer !== validatedIssuer) {
+  if (
+    material.oauth?.grantIssuer !== undefined &&
+    !sameGrantIssuer(material.oauth.grantIssuer, validatedIssuer)
+  ) {
     throw new McpOAuthIssuerMismatchError(
       "MCP OAuth grant issuer does not match the discovered authorization server",
     );
@@ -1781,7 +1793,7 @@ export class McpOAuthBroker {
           {
             redirectUri: session.redirectUri,
             state: session.id,
-            deferPersistenceUntilTokens: true,
+            deferPersistenceUntilTokens: Boolean(loaded.material.oauth?.tokens),
           },
         ),
         expectedIssuer: sessionExpectedIssuer,
@@ -1825,6 +1837,7 @@ export class McpOAuthBroker {
     if (current) {
       const stored = await this.loadMaterial(current, input);
       pending.provider.adoptClientBinding(stored.material.oauthClient);
+      if (stored.material.oauth?.tokens) pending.provider.deferNonTokenPersistence();
     }
     const networkFetch = oauthFetch(
       pending.endpoint,
