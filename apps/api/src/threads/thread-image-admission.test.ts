@@ -85,6 +85,7 @@ function fixture(group = false) {
   const send = (
     imageAdmission?: Parameters<typeof sendThreadMessage>[0]["imageAdmission"],
     imageHandling: "confirm" | "file" | null = "confirm",
+    replyToMessageId?: string,
   ) =>
     sendThreadMessage(
       {
@@ -109,6 +110,7 @@ function fixture(group = false) {
         clientNonce: "image-send-1",
         imageHandling: imageHandling ?? undefined,
         mentions: group ? ["bot-1", "bot-2"] : undefined,
+        replyToMessageId,
       } as Parameters<typeof sendThreadMessage>[3],
       releaseTakeover,
     );
@@ -520,6 +522,42 @@ describe("current image send admission", () => {
     expect(tx.message.create).not.toHaveBeenCalled();
   });
 
+  it("uses a quoted waiting question's pinned run although newer messages follow it", async () => {
+    const { tx, send } = fixture();
+    const question = { kind: "ask", text: "Question", status: "pending" };
+    tx.message.findMany = vi.fn().mockResolvedValue([{ id: "ask-1", blocks: [question] }]);
+    tx.message.findFirst.mockImplementation((async ({ where }: { where: { id?: string } }) =>
+      where.id === "ask-1"
+        ? { id: "ask-1", role: "bot", botId: "bot-1", runId: "waiting", blocks: [question] }
+        : {
+            id: "newer",
+            seq: 9,
+            role: "user",
+            runId: null,
+            blocks: [{ kind: "text", text: "Something else" }],
+          }) as never);
+    tx.bot.findFirst.mockResolvedValue({
+      id: "bot-1",
+      modelProvider: "openrouter",
+      modelId: "openai/gpt-4o",
+    });
+    tx.run.findMany.mockResolvedValue([
+      {
+        id: "waiting",
+        taskId: "task-waiting",
+        status: "waiting_input",
+        trigger: "routine",
+        userId: "user-1",
+        modelProvider: "openrouter",
+        modelId: "deepseek/deepseek-v4-pro",
+        modelPinned: true,
+      },
+    ] as never);
+    // The quote makes the text answer the question, so its text-only run decides admission.
+    await expect(send(undefined, "confirm", "ask-1")).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(tx.message.create).not.toHaveBeenCalled();
+  });
+
   it("does not use an obsolete waiting pin when the actual send starts a new turn", async () => {
     const { tx, send } = fixture();
     tx.bot.findFirst.mockResolvedValue({
@@ -612,6 +650,44 @@ function organizationModel(supportsImages: boolean | null) {
     deploymentSettings: { findUnique: async () => null },
   };
 }
+
+it("admits an image using the named account rather than the automatic account", async () => {
+  const modelId = "fixture-vision-model";
+  const { tx, send } = fixture();
+  tx.bot.findFirst.mockResolvedValue({
+    modelProvider: "openai-compatible",
+    modelId,
+    thinkingLevel: null,
+    modelCredentialId: "named",
+  });
+  tx.userModelCredential.findFirst.mockImplementation(async ({ where }) => {
+    if (where.id !== "named") return null;
+    return {
+      id: "named",
+      secretId: "secret-1",
+      userPreferences: [],
+      provider: "openai-compatible",
+    };
+  });
+  await send({
+    deployment: null,
+    secrets: {
+      load: async () =>
+        JSON.stringify({
+          kind: "openai_compatible",
+          baseUrl: "https://models.example.test",
+          enabledModelIds: [modelId],
+          models: { [modelId]: { images: true } },
+        }),
+    },
+  });
+  expect(tx.userModelCredential.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: "named", provider: "openai-compatible", userId: "user-1" },
+    }),
+  );
+  expect(tx.message.create).toHaveBeenCalled();
+});
 
 it("uses the organization image setting without runtime configuration", async () => {
   const prisma = organizationModel(true);

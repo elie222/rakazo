@@ -1,5 +1,7 @@
+import type { ModelCredential } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  botModelConnections,
   botsWithOwnModel,
   canUseCompatibleModelAsDefault,
   chatModelChoices,
@@ -836,4 +838,20 @@ describe("connectionForModelChoice", () => {
     expect(pick("glm-other")).toBe("preferred");
     expect(pick("glm-flash", "newest")).toBe("newest");
   });
+});
+
+it("offers only the accounts that serve this catalog model", () => {
+  const credentials = ["automatic", "named"].map((id) => ({
+    id,
+    provider: "acme",
+    hasKey: true,
+    authKind: "api_key",
+  })) as ModelCredential[];
+  expect(
+    botModelConnections(
+      credentials,
+      [{ provider: "acme", id: "vision", auth: "api-key", credentialIds: ["named"] }],
+      { provider: "acme", modelId: "vision" },
+    ).map(({ id }) => id),
+  ).toEqual(["named"]);
 });

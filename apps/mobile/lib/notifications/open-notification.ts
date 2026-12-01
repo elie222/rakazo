@@ -3,12 +3,13 @@ import { router, useNavigationContainerRef } from "expo-router";
 import type { NavigationState, PartialState } from "expo-router/react-navigation";
 import { CommonActions } from "expo-router/react-navigation";
 import { useEffect } from "react";
-import { loadSessionToken } from "../api/session";
+import { currentSessionGeneration, snapshotSessionToken } from "../api/session";
 import { closeSettingsSheet } from "../settings/settings-sheet";
 import type { NotificationRoute } from "./notification-open";
 import { notificationResponseRoute, threadRouteId } from "./notification-open";
 
-const openedResponses = new Set<string>();
+// A retryable response keeps the session generation from its first attempt.
+const responseStates = new Map<string, number | "claimed">();
 
 type NotificationNavigation = Pick<
   ReturnType<typeof useNavigationContainerRef>,
@@ -59,7 +60,7 @@ function openNotificationThread(navigation: NotificationNavigation, target: Noti
 
 /** Expo's request identifier is the scheduled request. These pushes use the
  * thread id for that value, so a later delivery of the same thread shares it.
- * The payload delivery id is the occurrence. */
+ * Legacy pushes without a delivery id can still be distinguished by their Expo delivery date. */
 function occurrenceKey(response: Notifications.NotificationResponse): string | null {
   const identifier = response.notification.request.identifier;
   if (!identifier) return null;
@@ -69,13 +70,15 @@ function occurrenceKey(response: Notifications.NotificationResponse): string | n
       ? (data as Record<string, unknown>).deliveryId
       : undefined;
   const occurrence = typeof deliveryId === "string" ? deliveryId.trim() : "";
-  return occurrence ? `${identifier}\0${occurrence}` : identifier;
+  if (occurrence) return JSON.stringify([identifier, "deliveryId", occurrence]);
+  const { date } = response.notification;
+  if (Number.isFinite(date) && date > 0) return JSON.stringify([identifier, "date", date]);
+  return JSON.stringify([identifier]);
 }
 
-function clearNotificationResponseIfCurrent(response: Notifications.NotificationResponse): void {
+function clearNotificationResponseIfCurrent(key: string): void {
   const last = Notifications.getLastNotificationResponse();
-  const key = occurrenceKey(response);
-  if (last && key && key === occurrenceKey(last)) Notifications.clearLastNotificationResponse();
+  if (last && key === occurrenceKey(last)) Notifications.clearLastNotificationResponse();
 }
 
 export async function openNotificationResponse(
@@ -84,26 +87,47 @@ export async function openNotificationResponse(
 ): Promise<boolean> {
   if (!response) return false;
   const key = occurrenceKey(response);
-  if (!key || openedResponses.has(key)) return false;
+  if (!key) return false;
+  const previous = responseStates.get(key);
+  if (previous === "claimed") return false;
   const target = notificationResponseRoute(response, Notifications.DEFAULT_ACTION_IDENTIFIER);
   if (!target) return false;
   // Claim before the session read so a cold-start hook and the tap listener
   // cannot both open the same response.
-  openedResponses.add(key);
+  const currentGeneration = currentSessionGeneration();
+  const generation = previous ?? currentGeneration;
+  responseStates.set(key, "claimed");
   try {
-    if (!(await loadSessionToken())) {
-      // Expo keeps this tap as the last response. Leaving it there would open
-      // the thread on a later cold start, after sign-in, with no new tap.
-      // A newer delivery can become last while this session read is in flight.
-      clearNotificationResponseIfCurrent(response);
-      openedResponses.delete(key);
+    const session =
+      generation === currentGeneration
+        ? await snapshotSessionToken().catch(() => "rejected" as const)
+        : null;
+    if (session === null || generation !== currentSessionGeneration()) {
+      // Consume this delivery so a second callback cannot open it in the replacement session.
+      clearNotificationResponseIfCurrent(key);
+      return false;
+    }
+    if (session === "rejected") {
+      console.warn("The session read unexpectedly failed for a notification tap");
+      responseStates.set(key, generation);
+      return false;
+    }
+    if (!session.ok || !session.value) {
+      // Only a confirmed sign-out clears the tap. An unreadable session can retry.
+      if (session.ok) {
+        clearNotificationResponseIfCurrent(key);
+        responseStates.delete(key);
+      } else {
+        console.warn("Could not read the session for a notification tap");
+        responseStates.set(key, generation);
+      }
       return false;
     }
     openNotificationThread(navigation, target);
-    clearNotificationResponseIfCurrent(response);
+    clearNotificationResponseIfCurrent(key);
     return true;
   } catch {
-    openedResponses.delete(key);
+    if (generation === currentSessionGeneration()) responseStates.set(key, generation);
     return false;
   }
 }

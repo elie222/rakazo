@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type {
   AdapterContext,
   AdapterDescriptor,
@@ -49,6 +50,31 @@ export abstract class ImageComputerSandbox extends LinuxDesktopSandbox implement
       }),
       run: (computer, command, context) =>
         this.shell.run(computer, ["bash", "-c", command], context),
+      // The page browser reads its request on stdin, never in argv, so a saved login's fill
+      // never shows up in the pod's process list. Providers whose exec transport carries stdin
+      // and add `pageBrowser` themselves get the page tools.
+      runWithInput: async (computer, command, input, timeoutMs, context) => {
+        // The caller's deadline is timeoutMs, but the transport waits a further grace before
+        // it stops the exec, so end the wait here and report the timeout the caller expects.
+        const deadline = AbortSignal.timeout(timeoutMs);
+        // A page can be cut anywhere, including inside a multi-byte character.
+        const decoder = new TextDecoder();
+        let stdout = "";
+        let code = 0;
+        for await (const event of this.execRaw(
+          computer,
+          ["bash", "-c", command],
+          AbortSignal.any([context.signal, deadline]),
+          timeoutMs,
+          Readable.from([input]),
+        )) {
+          if (event.type === "stdout") stdout += decoder.decode(event.data, { stream: true });
+          else if (event.type === "exit") code = event.code;
+        }
+        stdout += decoder.decode();
+        // The caller cancelling the run is not the helper missing its deadline.
+        return { code: deadline.aborted && !context.signal.aborted ? 124 : code, stdout };
+      },
       // Stock vnc.html reads localStorage, which throws in the opaque origin of the sandboxed
       // screen frame and leaves a black screen; the image's embed.html works there.
       screenUrl: async (computer, port, context) => {

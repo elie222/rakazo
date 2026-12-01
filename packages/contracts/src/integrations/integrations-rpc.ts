@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import {
@@ -53,6 +53,14 @@ const McpOAuthBeginSchema = z.discriminatedUnion("status", [
   }),
   z.object({ status: z.enum(["already_connected", "authorization_not_requested"]) }),
 ]);
+
+/** A decision on a chat's MCP card; `messageId` names the card when it came from one. */
+const McpCardDecisionInput = z.object({
+  botId: Id,
+  serverId: Id,
+  threadId: Id.optional(),
+  messageId: Id.optional(),
+});
 
 /** Which agents can use an MCP server: all of them, or only `botIds`. */
 const McpServerAccessInput = z.object({
@@ -184,12 +192,8 @@ export const integrationsRpc = {
     assignments: {
       list: oc.input(botId).output(z.array(BotMcpServerSchema)),
       all: oc.output(z.array(BotMcpServerSchema)),
-      approve: oc
-        .input(z.object({ botId: Id, serverId: Id, threadId: Id.optional() }))
-        .output(BotMcpServerSchema),
-      dismiss: oc
-        .input(z.object({ botId: Id, serverId: Id, threadId: Id.optional() }))
-        .output(z.object({ ok: z.literal(true) })),
+      approve: oc.input(McpCardDecisionInput).output(BotMcpServerSchema),
+      dismiss: oc.input(McpCardDecisionInput).output(z.object({ ok: z.literal(true) })),
       replace: oc
         .input(
           z.object({
@@ -210,6 +214,7 @@ export const integrationsRpc = {
         .input(
           z.object({
             serverId: Id,
+            card: z.object({ botId: Id, threadId: Id, messageId: Id }).optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,
@@ -337,7 +342,7 @@ export const integrationsRpc = {
       .input(z.object({ url: z.string().min(1).max(8192) }))
       .output(z.object({ site: z.string() })),
     remove: oc
-      .input(z.object({ site: z.string().min(1).max(253) }))
+      .input(z.object({ site: z.string().min(1).max(253).refine(hasNoNulByte, NO_NUL_MESSAGE) }))
       .output(z.object({ ok: z.literal(true) })),
   },
   autoReview: {

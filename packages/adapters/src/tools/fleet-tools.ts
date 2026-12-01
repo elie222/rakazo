@@ -41,7 +41,10 @@ import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
 import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import type { BotModelChangeDeps } from "../models/model-selection.js";
-import { validateBotModelChange } from "../models/model-selection.js";
+import {
+  namedBotConnectionChangeError,
+  validateBotModelChange,
+} from "../models/model-selection.js";
 import { routineEndInZone } from "../routines/routine-end.js";
 import {
   hasRoutineEvents,
@@ -293,13 +296,16 @@ async function prepareChildModel(
       })
     : undefined;
   if (chosen && !chosen.ok) return refuse(chosen.error);
+  const next = { provider: chosen?.provider ?? null, model: chosen?.model ?? null };
+  const connectionError = namedBotConnectionChangeError(child, next);
+  if (connectionError) return refuse(connectionError);
   const validated = await validateBotModelChange(
     { prisma: deps.prisma, ...deps.modelChange },
     {
       userId: run.userId,
       spaceId: run.spaceId,
-      provider: chosen?.provider ?? null,
-      model: chosen?.model ?? null,
+      ...next,
+      credentialId: child.modelCredentialId ?? undefined,
       thinkingLevel: thinkingLevel ?? null,
       current: previous,
     },
@@ -917,13 +923,16 @@ export async function setChildBotModel(
   ) {
     return { error: "That bot's model changed since you approved; ask again." };
   }
+  const next = { provider: text(canonical.provider) ?? null, model: text(canonical.model) ?? null };
+  const connectionError = namedBotConnectionChangeError(child, next);
+  if (connectionError) return { error: connectionError };
   const validated = await validateBotModelChange(
     { prisma: deps.prisma, ...deps.modelChange },
     {
       userId: run.userId,
       spaceId: run.spaceId,
-      provider: text(canonical.provider) ?? null,
-      model: text(canonical.model) ?? null,
+      ...next,
+      credentialId: child.modelCredentialId ?? undefined,
       thinkingLevel: text(canonical.thinkingLevel) ?? null,
       current: { provider: child.modelProvider, model: child.modelId },
     },
@@ -940,6 +949,7 @@ export async function setChildBotModel(
       expectedSettings: {
         modelProvider: child.modelProvider,
         modelId: child.modelId,
+        modelCredentialId: child.modelCredentialId,
         thinkingLevel: child.thinkingLevel ?? null,
       },
       data: {
@@ -1111,6 +1121,7 @@ const botSelect = {
   name: true,
   modelProvider: true,
   modelId: true,
+  modelCredentialId: true,
   thinkingLevel: true,
   userId: true,
   thread: { select: { id: true } },

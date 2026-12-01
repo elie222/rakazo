@@ -111,7 +111,8 @@ export function botModelState({
     defaultEntry,
     choices,
     /** The model key to save for a pick: "" for the Space default's, so the bot keeps following it. */
-    savedModelKey: (key: string) => (key === defaultModelKey ? "" : key),
+    savedModelKey: (key: string) =>
+      modelCredentialId && key === shownKey ? selectedModelKey : key === defaultModelKey ? "" : key,
     // Selecting a named account makes the in-effect model explicit, even if it matches the default.
     connectionModelKey: (connection: string) =>
       connection ? shownKey : shownKey === defaultModelKey ? "" : selectedModelKey,

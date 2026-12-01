@@ -645,6 +645,15 @@ async function loadModelSecret(
   }
 }
 
+/** Chat tools cannot silently replace a named account with automatic funding. */
+export function namedBotConnectionChangeError(
+  bot: { modelCredentialId?: string | null; modelProvider: string | null; modelId: string | null },
+  next: { provider: string | null; model: string | null },
+): string | undefined {
+  if (bot.modelCredentialId && (bot.modelProvider !== next.provider || bot.modelId !== next.model))
+    return "This bot uses a named model connection. Change its model in bot settings.";
+}
+
 export type ConnectedModelResolution = {
   /** The connection a role row is pinned to; nothing else may serve it. */
   credentialId?: string | null;

@@ -29,6 +29,7 @@ type ModelChoice = {
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
+  modelCredentialId?: string | null;
 };
 export type ImageAdmissionRun = ModelChoice & {
   status: string;
@@ -53,7 +54,7 @@ export async function assertThreadImageInput(
   if (!blocks.some((block) => block.kind === "image")) return;
   const bot = await prisma.bot.findFirst({
     where: { id: botId, spaceId: actor.spaceId },
-    select: { modelProvider: true, modelId: true, thinkingLevel: true },
+    select: { modelProvider: true, modelId: true, thinkingLevel: true, modelCredentialId: true },
   });
   if (!bot) return;
   // A running turn has already selected its model, including any backup switch.
@@ -61,29 +62,38 @@ export async function assertThreadImageInput(
   const override = run ? runModelChoice(run, bot) : bot;
   const credentialFor = (choice: ModelChoice) =>
     choice.modelProvider && choice.modelId
-      ? configuration
-        ? findConnectedModelCredential(
-            prisma,
-            configuration.secrets,
-            actor,
-            choice.modelProvider,
-            choice.modelId,
-          )
-        : findModelCredential(prisma, actor, choice.modelProvider, choice.modelId)
+      ? choice.modelCredentialId
+        ? findModelCredentialById(prisma, actor, choice.modelCredentialId, choice.modelProvider)
+        : configuration
+          ? findConnectedModelCredential(
+              prisma,
+              configuration.secrets,
+              actor,
+              choice.modelProvider,
+              choice.modelId,
+            )
+          : findModelCredential(prisma, actor, choice.modelProvider, choice.modelId)
       : null;
   const overrideCredential = await credentialFor(override);
-  const selected = selectConfiguredModel({
-    override,
-    overrideCredential,
-    main: configuration
-      ? await resolveMemberMainModel({ prisma, secretStore: configuration.secrets }, actor)
-      : await mainModelWithoutSecrets(prisma, actor),
-    defaults: {
-      settings: await prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
-      deployment: configuration?.deployment ?? null,
-    },
-    hostedProvider: configuration?.hostedProvider,
-  });
+  const selected = override.modelCredentialId
+    ? {
+        provider: override.modelProvider,
+        id: override.modelId,
+        credential: overrideCredential,
+        connectionId: override.modelCredentialId,
+      }
+    : selectConfiguredModel({
+        override,
+        overrideCredential,
+        main: configuration
+          ? await resolveMemberMainModel({ prisma, secretStore: configuration.secrets }, actor)
+          : await mainModelWithoutSecrets(prisma, actor),
+        defaults: {
+          settings: await prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
+          deployment: configuration?.deployment ?? null,
+        },
+        hostedProvider: configuration?.hostedProvider,
+      });
   const provider = running ? run.modelProvider : selected.provider;
   const id = running ? run.modelId : selected.id;
   if (!provider || !id) return;
@@ -146,6 +156,10 @@ export async function assertThreadImageInput(
     if (live?.supportsImages !== undefined) supportsImages = live.supportsImages;
   }
   const unknownInput =
+    (override.modelCredentialId &&
+      selected.provider === provider &&
+      selected.id === id &&
+      !credential) ||
     organizationConnection === null ||
     (supportsImages === undefined && !runtimeModelAcceptsImages(provider, id));
   if (supportsImages === false || unknownInput)

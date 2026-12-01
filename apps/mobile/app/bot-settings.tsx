@@ -224,7 +224,6 @@ function BotSettings() {
   }, [focus]);
 
   function selectModel(key: string) {
-    if (modelCredentialId && key === shownKey) return;
     const saved = savedModelKey(key);
     if (saved === selectedModelKey) return;
     setModelKey(saved);

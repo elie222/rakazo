@@ -10,7 +10,11 @@ import {
   resolveModelChoice,
   words,
 } from "../models/model-choice.js";
-import { prepareAllowedThinkingLevels, validateBotModelChange } from "../models/model-selection.js";
+import {
+  namedBotConnectionChangeError,
+  prepareAllowedThinkingLevels,
+  validateBotModelChange,
+} from "../models/model-selection.js";
 import { OPENAI_COMPATIBLE_VOICE_PROVIDER_ID } from "../providers/voice/openai-compatible/openai-compatible-voice.js";
 import type { FleetPrepareDeps } from "../tools/fleet-tools.js";
 import { botModelLabel } from "../tools/fleet-tools.js";
@@ -26,6 +30,7 @@ export type OwnBotSettingsRow = {
   dailyCheckIns: boolean;
   modelProvider: string | null;
   modelId: string | null;
+  modelCredentialId?: string | null;
   thinkingLevel: string | null;
   autoSpeak: boolean;
   voiceId: string | null;
@@ -239,7 +244,7 @@ export function resolveVoiceChoice(
 export async function prepareOwnBotSettings(
   deps: FleetPrepareDeps,
   scope: Pick<Actor, "userId" | "spaceId">,
-  bot: Pick<OwnBotSettingsRow, "modelProvider" | "modelId" | "thinkingLevel">,
+  bot: Pick<OwnBotSettingsRow, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">,
   args: { model?: unknown; thinkingLevel?: unknown; readAloud?: unknown; voice?: unknown },
   listVoices: () => Promise<VoiceInfo[] | null> = async () => null,
 ): Promise<{ data: BotSettingsValues } | { error: string }> {
@@ -279,12 +284,15 @@ export async function prepareOwnBotSettings(
     provider = chosen.provider;
     modelId = chosen.model;
   }
+  const connectionError = namedBotConnectionChangeError(bot, { provider, model: modelId });
+  if (connectionError) return { error: connectionError };
   const validate = (thinkingLevel: string | null) =>
     validateBotModelChange(modelDeps, {
       ...scope,
       provider,
       model: modelId,
       thinkingLevel,
+      credentialId: bot.modelCredentialId ?? undefined,
       current: { provider: bot.modelProvider, model: bot.modelId },
     });
   let validated = await validate(level || bot.thinkingLevel);

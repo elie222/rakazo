@@ -1610,6 +1610,20 @@ describe("setChildBotModel", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("refuses a model change if the owner selected a named account while approval waited", async () => {
+    const { deps, prisma } = fakeFleet({
+      bots: fleet.bots.map((bot) =>
+        bot.id === "bot-scout" ? { ...bot, modelCredentialId: "owner-connection" } : bot,
+      ),
+    });
+    expect(
+      await setChildBotModel({ ...deps, events: writeDeps(prisma).events }, run, canonical),
+    ).toEqual({
+      error: "This bot uses a named model connection. Change its model in bot settings.",
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("requires all three original model values in the atomic write", async () => {
     const { deps, prisma } = fakeFleet(fleet);
     const tx = {

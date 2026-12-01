@@ -60,7 +60,8 @@ listed there, including banks created by another app using that prefix.
 
 Remote MCP servers and installed API / GraphQL connectors default to public HTTPS. The deployment
 owner can attach one on localhost, the same LAN, or a Docker network. Set
-`MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and worker to allow these for every user. Cloud
+`MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and worker to allow these for every user. It also
+lets bots send [saved credentials](./bot-secrets.md) to HTTPS origins on private addresses. Cloud
 metadata addresses stay blocked. Leave the flag unset on public installs.
 
 Remote MCP servers that use OAuth normally register Rakazo with their provider on the first
@@ -148,8 +149,10 @@ space or owner mismatch that keeps the server's tools from that bot.
 To offer a larger managed app catalog in Integrations, set a [Composio](https://composio.dev)
 Platform project key as `COMPOSIO_API_KEY` on the API and worker. Pipedream is another managed
 connector provider. Set `PIPEDREAM_CLIENT_ID`, `PIPEDREAM_CLIENT_SECRET`, `PIPEDREAM_PROJECT_ID`
-and `PIPEDREAM_ENVIRONMENT` (`development` or `production`) on both services. Recreate the
-services with the updated environment. People authorize their individual apps from Integrations.
+and `PIPEDREAM_ENVIRONMENT` (`development` or `production`) on both services. DigitalOcean Action
+Gateway is a third: set `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` to a DigitalOcean API token with the
+Action Gateway scopes on both services. Apps that need your own OAuth app appear once you register
+one for them in Action Gateway. Recreate the services with the updated environment. People authorize their individual apps from Integrations.
 
 People can also bring a personal tool gateway as an MCP connection. The built-in **Executor**
 option uses browser sign-in and exposes the apps the person has configured in their Executor

@@ -36,8 +36,8 @@ function desktop(platform: string): RakazoDesktop {
 }
 
 describe("window chrome", () => {
-  it("does not paint fake traffic lights in the browser", () => {
-    expect(windowChromeKind(undefined)).toBe("spacer");
+  it("reserves no window chrome in the browser", () => {
+    expect(windowChromeKind(undefined)).toBe("none");
   });
 
   it("leaves macOS traffic lights to Electron", () => {
@@ -45,7 +45,7 @@ describe("window chrome", () => {
   });
 
   it("leaves the native Windows frame to Electron when advertised", () => {
-    expect(windowChromeKind({ ...desktop("win32"), nativeWindowFrame: true })).toBe("spacer");
+    expect(windowChromeKind({ ...desktop("win32"), nativeWindowFrame: true })).toBe("none");
   });
 
   it("keeps controls for older frameless Windows clients and Linux", () => {

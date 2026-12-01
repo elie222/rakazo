@@ -1,0 +1,99 @@
+// Buttons drawn the Rakazo way: primary is ink, never a hue.
+
+// The one strong action of a surface, a round button holding a symbol. It is ink, or the
+// colour `tint` names (a bot's own, in its chat); with nothing to act on it is a quiet fill.
+component RoundAction
+  props
+    symbol: string
+    label: string
+    enabled: bool
+    tint: string
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" width=30 height=30 border-radius="radius.full" flex-shrink=0
+      background-color=(not enabled ? "secondary" : tint == "" ? "primary" : tint)
+      color=(not enabled ? "faint-foreground" : tint == "" ? "primary-foreground" : "chat-user-foreground")
+      display="flex" align-items="center" justify-content="center" retainFocus=true aria-label=label testId=testId
+      :active
+        opacity = 0.7
+      image symbol font="-exact-subheadline" font-weight=600
+
+// A full-width ink button with a label, for the action a form ends in.
+component PrimaryButton
+  props
+    label: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" min-height="control.xl" border-radius="radius.card"
+      background-color="primary" color="primary-foreground" display="flex" align-items="center"
+      justify-content="center" opacity=(enabled ? 1 : 0.5) testId=testId
+      text label font-weight=600
+
+// A quiet full-width outlined button, for the alternative beside a primary action.
+component SecondaryButton
+  props
+    label: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" min-height="control.xl" border-radius="radius.card"
+      background-color="transparent" border="1px solid border" color="foreground" display="flex" align-items="center"
+      justify-content="center" opacity=(enabled ? 1 : 0.5) testId=testId
+      :hover
+        background-color = "accent"
+      text label font-weight=500
+
+// A round symbol button for a pane's own header, where the platform draws no bar. `fill` is its
+// surface.
+component IconButton
+  props
+    symbol: string
+    label: string
+    fill: string
+    press: action
+    testId: string
+  view
+    button press=press appearance="none" width="control.sm" height="control.sm" border-radius="radius.full" flex-shrink=0 display="flex"
+      align-items="center" justify-content="center" background-color=fill color="foreground"
+      box-shadow="0 0 0 1px border" aria-label=label testId=testId
+      :active
+        opacity = 0.6
+      image symbol font="-exact-subheadline"
+
+// A small outlined button beside what it acts on. `height`, `inset` and `font` fit it to its row,
+// and `fill` is the surface it sits on.
+component SmallButton
+  props
+    label: string
+    height: number
+    inset: number
+    font: string
+    fill: string
+    busy: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=busy appearance="none" min-height=height padding=`0 ${inset}px`
+      border-radius=(height < 24 ? "radius.mark" : "radius.control") flex-shrink=0 display="flex" align-items="center" justify-content="center"
+      background-color=fill border="1px solid border" color="foreground" opacity=(busy ? 0.5 : 1) testId=testId
+      :hover
+        background-color = "accent"
+      text label font=font font-weight=500
+
+// A bare text button, for a link between forms ("Sign up", "Forgot password?").
+component TextButton
+  props
+    label: string
+    enabled: bool
+    press: action
+    testId: string
+  view
+    button press=press disabled=(not enabled) appearance="none" background-color="transparent" color="foreground"
+      padding=0 min-height="control.touch" opacity=(enabled ? 1 : 0.5) testId=testId
+      :hover
+        opacity = 0.7
+      text label font="-exact-subheadline" font-weight=600

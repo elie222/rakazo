@@ -79,7 +79,8 @@ import {
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
-import { mcpToolAllowed } from "./mcp-tool-permissions.js";
+import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import { mcpContinuationApproval, mcpToolAllowed } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError, mcpToolFields } from "./remote-mcp.js";
@@ -591,6 +592,7 @@ export class McpConnector implements ConnectorProvider {
               name: `mcp__${assignment.server.slug}__${tool.name}`,
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint),
+              ...mcpContinuationApproval(tool.name),
               route: {
                 connectorId: "mcp",
                 resourceId: assignment.serverId,
@@ -793,7 +795,19 @@ export class McpConnector implements ConnectorProvider {
         });
       });
       const secrets = [...(material ? oauthMaterialSecrets(material) : []), ...launchSecrets];
-      yield { type: "result", data: redactConnectorPayload(result, secrets) };
+      const deduplicatedContent = withoutDuplicatedStructuredText(
+        result.content,
+        result.structuredContent,
+        result.isError === true,
+      );
+      const modelResult =
+        deduplicatedContent === result.content ||
+        (Array.isArray(deduplicatedContent) &&
+          Array.isArray(result.content) &&
+          deduplicatedContent.length === result.content.length)
+          ? result
+          : { ...result, content: deduplicatedContent };
+      yield { type: "result", data: redactConnectorPayload(modelResult, secrets) };
       const app = await readMcpApp(
         assignment.server.name,
         call.withApp ? call.route.appResourceUri : undefined,

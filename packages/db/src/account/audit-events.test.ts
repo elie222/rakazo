@@ -456,6 +456,19 @@ describe("listAuditEvents", () => {
       .where;
     expect(where).toMatchObject({ organizationId: "org-1", action: "space.created" });
   });
+
+  it("answers an empty page for a filter or cursor with a NUL byte, without reading", async () => {
+    const db = { auditEvent: { findFirst: vi.fn(), findMany: vi.fn() } };
+
+    for (const input of [{ action: "a\u0000b" }, { cursor: "a\u0000b" }]) {
+      expect(await listAuditEvents(db as never, "org-1", { ...input, limit: 10 })).toEqual({
+        events: [],
+        nextCursor: null,
+      });
+    }
+    expect(db.auditEvent.findFirst).not.toHaveBeenCalled();
+    expect(db.auditEvent.findMany).not.toHaveBeenCalled();
+  });
 });
 
 describe("stored audit metadata", () => {

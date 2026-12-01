@@ -15,6 +15,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Field,
+  FieldGroup,
+  FieldLabel,
   Input,
   OptionSelect,
   SectionHeading,
@@ -694,7 +697,6 @@ export function BotSettings({
                 choices={modelChoices}
                 value={shownKey}
                 onModelChange={(key) => {
-                  if (modelCredentialId && key === shownKey) return;
                   const saved = savedModelKey(key);
                   if (saved === selectedModelKey) return;
                   setModelKey(saved);
@@ -708,23 +710,24 @@ export function BotSettings({
                 }
               />
               {shownKey && (eligibleConnections.length > 0 || modelCredentialId) ? (
-                <label
-                  htmlFor={`${ids}-model-connection`}
-                  className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground"
-                >
-                  <Trans>Model connection</Trans>
-                  <OptionSelect
-                    id={`${ids}-model-connection`}
-                    className="w-fit max-w-2/3"
-                    value={modelCredentialId}
-                    onValueChange={(id) => {
-                      setModelKey(connectionModelKey(id));
-                      setModelCredentialId(id);
-                      setThinkingLevel("");
-                    }}
-                    options={connectionOptions}
-                  />
-                </label>
+                <FieldGroup>
+                  <Field orientation="horizontal" className="min-h-12">
+                    <FieldLabel htmlFor={`${ids}-model-connection`}>
+                      <Trans>Model connection</Trans>
+                    </FieldLabel>
+                    <OptionSelect
+                      id={`${ids}-model-connection`}
+                      className="w-fit max-w-2/3"
+                      value={modelCredentialId}
+                      onValueChange={(id) => {
+                        setModelKey(connectionModelKey(id));
+                        setModelCredentialId(id);
+                        setThinkingLevel("");
+                      }}
+                      options={connectionOptions}
+                    />
+                  </Field>
+                </FieldGroup>
               ) : null}
               <SwitchRow
                 id={`${ids}-notify-finish`}

@@ -313,7 +313,10 @@ export function credentialForModel<C extends CredentialModelRef>(
 /** Connections advertised for an explicit model. The server rechecks the selected connection. */
 export function botModelConnections(
   credentials: readonly ModelCredential[],
-  catalog: readonly Pick<ModelCatalogEntry, "provider" | "id" | "auth" | "placeholder">[],
+  catalog: readonly Pick<
+    ModelCatalogEntry,
+    "provider" | "id" | "auth" | "placeholder" | "credentialIds"
+  >[],
   model: { provider: string; modelId: string } | null,
 ): ModelCredential[] {
   if (!model) return [];
@@ -330,7 +333,8 @@ export function botModelConnections(
         credential.authKind !== "oauth" &&
         credential.authKind !== "openai_compatible") ||
       credential.reconnectRequired ||
-      canonicalPiProviderId(credential.provider) !== provider
+      canonicalPiProviderId(credential.provider) !== provider ||
+      (entry?.credentialIds !== undefined && !entry.credentialIds.includes(credential.id))
     )
       return false;
     if (provider === OPENAI_COMPATIBLE_PROVIDER_ID || !entry) {

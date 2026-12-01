@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import type {
   AdapterContext,
@@ -11,7 +10,7 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { RoutineWatch, RoutineWatchState } from "@rakazo/contracts";
+import type { RoutineWatch, RoutineWatchState, StoredRoutineWatchState } from "@rakazo/contracts";
 import {
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
@@ -30,8 +29,10 @@ import {
   appendEventInTransaction,
   connectionIn,
   createThreadMessageInTransaction,
+  JsonColumnMismatchError,
   listApprovalRules,
   parseComputerMode,
+  reportJsonColumnOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
@@ -54,8 +55,42 @@ import { recordVaultItemUse } from "../secrets/vault/vault-activity.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
-import { ROUTINE_WATCH_NOTE_START, routineWatchNote } from "./routine-watch.prompt.js";
+import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
+import { checkRoutineMcpWatch, storedMcpWatchState } from "./routine-mcp-watch.js";
+import {
+  ROUTINE_WATCH_NOTE_START,
+  routineMcpEventNote,
+  routineWatchNote,
+} from "./routine-watch.prompt.js";
 import { resolveWatchArgs } from "./routine-watch-args.js";
+import {
+  RoutineWatchError,
+  RoutineWatchRetry,
+  RoutineWatchToolFailure,
+} from "./routine-watch-errors.js";
+import type { Reading } from "./routine-watch-reading.js";
+import {
+  compareReading,
+  MAX_TRACKED_ENTRIES,
+  readItems,
+  readJsonItems,
+  sha256,
+  stableStringify,
+  toolResultText,
+} from "./routine-watch-reading.js";
+
+export {
+  RoutineWatchError,
+  RoutineWatchRetry,
+  RoutineWatchToolFailure,
+} from "./routine-watch-errors.js";
+export {
+  compareReading,
+  describeEntryChanges,
+  readItems,
+  stableStringify,
+  toolResultText,
+} from "./routine-watch-reading.js";
 
 /**
  * The checker behind a routine's "when something changes" trigger. It never
@@ -70,10 +105,7 @@ const CHECK_TIMEOUT_MS = 60_000;
 const PROVISION_TIMEOUT_MS = 5 * 60_000;
 /** A busy or still-booting computer is tried again this soon, not counted as a failure. */
 const RETRY_AFTER_MS = 60_000;
-/** Above this, a files watch keeps only the fingerprint and reports a count. */
-const MAX_TRACKED_ENTRIES = 2_000;
 const MAX_DETAIL = 1_500;
-const MAX_LISTED = 20;
 
 export type RoutineWatchDeps = {
   prisma: PrismaClient;
@@ -83,6 +115,7 @@ export type RoutineWatchDeps = {
   events: ThreadEvents;
   dataDir?: string;
   connector?: ConnectorProvider;
+  mcpEvents?: RoutineMcpEvents;
   /** The shell tool's desktop-protection guard: why a command is refused on a graphical computer. */
   commandRefusal?: (command: string) => string | undefined;
   /** Decrypts Vault credentials. Absent, a command watch runs without them. */
@@ -102,16 +135,12 @@ export type RoutineWatchTarget = {
   watchState: unknown;
 };
 
-/** Thrown when a check cannot be completed; the routine is paused and the bot says why. */
-export class RoutineWatchError extends Error {}
-
-/** Thrown when a check cannot run yet for a passing reason; it is retried shortly, not paused. */
-export class RoutineWatchRetry extends Error {}
-
 export type RoutineWatchOutcome = {
-  state: RoutineWatchState;
+  state: StoredRoutineWatchState;
   /** True when the routine should run now. */
   changed: boolean;
+  batch?: RoutineMcpEventBatch;
+  delayMs?: number;
 };
 
 export function parseRoutineWatch(value: unknown): RoutineWatch | null {
@@ -152,6 +181,7 @@ export function nextRoutineWatchAt(watch: Pick<RoutineWatch, "everyMinutes">, fr
 
 /** What a watch looks at, in a few words, for messages and the routine list. */
 export function describeRoutineWatch(watch: RoutineWatch): string {
+  if (watch.kind === "mcp") return "MCP event";
   if (watch.kind === "files") return (watch.paths ?? []).join(", ");
   if (watch.kind === "command") return `\`${watch.command ?? ""}\``;
   // A status URL can contain an access token, so do not copy it into messages.
@@ -166,6 +196,8 @@ export async function checkRoutineWatch(
 ): Promise<RoutineWatchOutcome> {
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
+  if (watch.kind === "mcp")
+    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now);
   const previous = parseRoutineWatchState(routine.watchState);
   const reading =
     watch.kind === "http"
@@ -175,15 +207,6 @@ export async function checkRoutineWatch(
         : await readComputer(deps, routine, watch);
   return compareReading(previous, reading, now);
 }
-
-type Reading = {
-  fingerprint: string;
-  entries?: Record<string, string>;
-  /** Shown when the reading differs from the last one. */
-  detail: string | null;
-  /** Hidden from a change description, which can name items from the last reading. */
-  secrets?: readonly string[];
-};
 
 /** A structured public GET, never a shell command or an authenticated server session. */
 async function readHttp(
@@ -273,207 +296,6 @@ function httpFailureKind(error: unknown): string {
     current = cause;
   }
   return "transport";
-}
-
-/** Pure: decides baseline / unchanged / changed and describes the change. */
-export function compareReading(
-  previous: RoutineWatchState | null,
-  reading: Reading,
-  now: Date,
-): RoutineWatchOutcome {
-  const base = {
-    checkedAt: now.toISOString(),
-    fingerprint: reading.fingerprint,
-    ...(reading.entries ? { entries: reading.entries } : {}),
-  };
-  // A first check, or the first good one after a failure, only records where things stand.
-  if (!previous?.fingerprint) {
-    return { changed: false, state: { ...base, outcome: "baseline", detail: null } };
-  }
-  if (previous.fingerprint === reading.fingerprint) {
-    return { changed: false, state: { ...base, outcome: "unchanged", detail: null } };
-  }
-  const detail =
-    reading.entries && previous.entries
-      ? redactSecrets(
-          describeEntryChanges(previous.entries, reading.entries),
-          reading.secrets ?? [],
-        )
-      : reading.detail;
-  return { changed: true, state: { ...base, outcome: "changed", detail } };
-}
-
-export function describeEntryChanges(
-  before: Record<string, string>,
-  after: Record<string, string>,
-): string {
-  const items = [...Object.values(before), ...Object.values(after)].some((signature) =>
-    signature.startsWith(ITEM_SIGNATURE),
-  );
-  // Files are named by path; tracked items by the title saved in their signature.
-  const name = (key: string, signature: string | undefined) =>
-    items ? (itemTitle(signature) ?? key) : key;
-  const added: string[] = [];
-  const edited: string[] = [];
-  const removed: string[] = [];
-  for (const [key, signature] of Object.entries(after)) {
-    if (!(key in before)) added.push(name(key, signature));
-    else if (itemFields(before[key]) !== itemFields(signature)) edited.push(name(key, signature));
-  }
-  for (const key of Object.keys(before)) if (!(key in after)) removed.push(name(key, before[key]));
-  const lines: string[] = [];
-  const list = (label: string, names: string[]) => {
-    if (!names.length) return;
-    const shown = names.sort().slice(0, MAX_LISTED);
-    const more = names.length - shown.length;
-    lines.push(`${label}: ${shown.join(", ")}${more > 0 ? ` (and ${more} more)` : ""}`);
-  };
-  list("New", added);
-  list(items ? "Updated" : "Edited", edited);
-  list(items ? "Gone" : "Removed", removed);
-  return lines.join("\n") || (items ? "The watched items changed." : "The watched files changed.");
-}
-
-/** Marks an item signature, so a note can name items by title rather than identity. */
-const ITEM_SIGNATURE = "item:";
-const TITLE_FIELDS = ["name", "title", "subject", "summary", "filename", "snippet"];
-
-function itemTitle(signature: string | undefined): string | null {
-  if (!signature?.startsWith(ITEM_SIGNATURE)) return null;
-  try {
-    const { title } = JSON.parse(signature.slice(ITEM_SIGNATURE.length)) as { title?: unknown };
-    return typeof title === "string" && title ? title : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Titles are display details, never implicit tracked fields. */
-function itemFields(signature: string | undefined): string | undefined {
-  if (!signature?.startsWith(ITEM_SIGNATURE)) return signature;
-  return stableStringify(
-    (JSON.parse(signature.slice(ITEM_SIGNATURE.length)) as { fields: unknown }).fields,
-  );
-}
-
-/**
- * The items in a JSON result, compared by the tracked fields only. Every object
- * anywhere in the result that carries the first field is an item; that field
- * is its identity, and the rest decide whether it was updated.
- */
-export function readItems(
-  data: unknown,
-  track: readonly string[],
-  secrets: readonly string[] = [],
-): Reading {
-  return readJsonItems(resultJson(data), track, secrets);
-}
-
-function readJsonItems(
-  data: unknown,
-  track: readonly string[],
-  secrets: readonly string[] = [],
-): Reading {
-  const [identity, ...fields] = track;
-  const items = new Map<string, { fields: string[]; titles: string[] }>();
-  let count = 0;
-  const visit = (value: unknown) => {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    if (!value || typeof value !== "object") return;
-    const record = value as Record<string, unknown>;
-    const id = identity ? record[identity] : undefined;
-    if (typeof id === "string" || typeof id === "number") {
-      const key = String(id);
-      const item = items.get(key) ?? { fields: [], titles: [] };
-      item.fields.push(stableStringify(fields.map((field) => record[field] ?? null)));
-      const titleField = TITLE_FIELDS.find((field) => typeof record[field] === "string");
-      if (titleField) item.titles.push(String(record[titleField]).slice(0, 120));
-      items.set(key, item);
-      count++;
-    }
-    for (const child of Object.values(record)) visit(child);
-  };
-  visit(redactJsonStrings(data, secrets));
-  // IDs can repeat in nested results. Preserve every object's values, independent of order.
-  const entries = Object.fromEntries(
-    [...items].map(([id, item]) => [
-      id,
-      `${ITEM_SIGNATURE}${stableStringify({ fields: item.fields.sort(), title: item.titles.sort()[0] ?? null })}`,
-    ]),
-  );
-  const fingerprint = sha256(
-    stableStringify(
-      Object.fromEntries(
-        Object.entries(entries).map(([id, signature]) => [id, itemFields(signature)]),
-      ),
-    ),
-  );
-  return count > MAX_TRACKED_ENTRIES
-    ? { fingerprint, detail: `${count} watched items; something among them changed.` }
-    : { fingerprint, entries, detail: null, secrets };
-}
-
-/** A result as JSON: the parsed text of an MCP or text result, or the data itself. */
-function resultJson(data: unknown): unknown {
-  if (isMcpEnvelope(data)) {
-    const structured = (data as { structuredContent?: unknown }).structuredContent;
-    if (structured && typeof structured === "object" && !Array.isArray(structured)) {
-      return structured;
-    }
-    const texts = toolResultTextParts(data);
-    if (texts.length > 1) {
-      try {
-        return texts.map((text) => JSON.parse(text));
-      } catch {
-        // Some servers split one JSON document across text blocks instead.
-      }
-    }
-  }
-  const text = typeof data === "string" || isMcpEnvelope(data) ? toolResultText(data) : null;
-  if (text === null) return data;
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new RoutineWatchError("The result is not JSON, so its tracked fields cannot be read.");
-  }
-}
-
-function redactJsonStrings(value: unknown, secrets: readonly string[]): unknown {
-  if (!secrets.length) return value;
-  if (typeof value === "string") return redactSecrets(value, secrets);
-  if (Array.isArray(value)) return value.map((item) => redactJsonStrings(item, secrets));
-  if (value && typeof value === "object") {
-    const redacted: Record<string, unknown> = {};
-    for (const [key, child] of Object.entries(value)) {
-      redacted[redactSecrets(key, secrets)] = redactJsonStrings(child, secrets);
-    }
-    return redacted;
-  }
-  return value;
-}
-
-function isMcpEnvelope(data: unknown): boolean {
-  return Array.isArray((data as { content?: unknown } | null)?.content);
-}
-
-function sha256(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
-/** JSON with sorted keys, so the same data always fingerprints the same. */
-export function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
 }
 
 function clip(text: string): string {
@@ -747,7 +569,9 @@ async function readTool(
   try {
     tools = await connector.discoverTools(ctx);
   } catch (error) {
-    throw new RoutineWatchError(`Could not list the integration's tools: ${errorText(error)}`);
+    throw new RoutineWatchToolFailure(
+      `Could not list the integration's tools: ${errorText(error)}`,
+    );
   }
   // Discovery waits on every provider; the tool call gets its own full budget.
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
@@ -757,8 +581,9 @@ async function readTool(
   const resolved = tool
     ? { call: { ...call, route: tool.route }, tool }
     : await connector.resolveCall?.(call, ctx).catch(() => undefined);
+  // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
-    throw new RoutineWatchError(`No connected integration has a tool named ${toolName}.`);
+    throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
   const approval = connectorToolApprovalIdentity(resolved.tool.name, resolved.tool.route);
   const refusal = watchToolRefusal({
@@ -790,65 +615,13 @@ async function readTool(
     if (result.isError === true || result.error != null)
       failure = toolResultText(result.error ?? data);
   }
-  if (failure) throw new RoutineWatchError(`${toolName} failed: ${clip(failure)}`);
+  if (failure) throw new RoutineWatchToolFailure(`${toolName} failed: ${clip(failure)}`);
   if (watch.track) return readItems(data, watch.track);
   // The fingerprint covers the whole result; only the note the bot reads is unwrapped.
   return {
     fingerprint: sha256(stableStringify(data ?? null)),
     detail: clip(toolResultText(data)),
   };
-}
-
-/**
- * What a tool returned, as text a bot can read: an MCP result's text parts
- * beside its structured copy, rather than its `{content:[{type:"text",text}]}`
- * envelope. A text block that only repeated the structured data is dropped on
- * the way in, so any text left is supplemental — the note needs both to keep
- * the details that triggered the routine. An error result keeps its text on the
- * way in; when the structured copy only repeats that text, the text alone is the
- * message, and any other diagnostic keeps the structured copy.
- */
-export function toolResultText(data: unknown): string {
-  if (typeof data === "string") return data;
-  const texts = toolResultTextParts(data);
-  const { structuredContent: structured, isError } =
-    (data as { structuredContent?: unknown; isError?: unknown } | null) ?? {};
-  const text = texts.join("\n");
-  if (isError === true && text.trim() && repeatsErrorText(structured, text)) return text;
-  if (structured && typeof structured === "object" && !Array.isArray(structured)) {
-    const json = stableStringify(structured);
-    return texts.length ? `${text}\n${json}` : json;
-  }
-  if (texts.length) return text;
-  return stableStringify(data ?? null);
-}
-
-/**
- * Whether a structured error only repeats the error text: an object whose sole fields are
- * `error` or `message` strings the text already contains. Any other field is a diagnostic the
- * note keeps, with its key.
- */
-function repeatsErrorText(data: unknown, text: string): boolean {
-  if (data === null || data === undefined) return true;
-  if (typeof data !== "object" || Array.isArray(data)) return false;
-  return Object.entries(data).every(
-    ([key, value]) =>
-      (key === "error" || key === "message") && typeof value === "string" && text.includes(value),
-  );
-}
-
-function toolResultTextParts(data: unknown): string[] {
-  const content = (data as { content?: unknown } | null)?.content;
-  if (Array.isArray(content)) {
-    return content
-      .filter(
-        (part): part is { type: "text"; text: string } =>
-          (part as { type?: unknown })?.type === "text" &&
-          typeof (part as { text?: unknown }).text === "string",
-      )
-      .map((part) => part.text);
-  }
-  return [];
 }
 
 function errorText(error: unknown): string {
@@ -867,7 +640,7 @@ type TickRoutine = RoutineWatchTarget & {
 
 export type RoutineWatchTick =
   | { run: false }
-  | { run: true; state: RoutineWatchState; nextRunAt: Date; note: string };
+  | { run: true; state: StoredRoutineWatchState; nextRunAt: Date; note: string };
 
 /**
  * The owner's part of a routine run's task prompt, as saved when it fired: the routine's
@@ -897,45 +670,70 @@ export async function tickRoutineWatch(
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
     outcome = await checkRoutineWatch(deps, routine, now);
   } catch (error) {
+    const corruptState = watch?.kind === "mcp" && error instanceof JsonColumnMismatchError;
+    if (
+      watch?.kind === "mcp" &&
+      !(error instanceof RoutineWatchError) &&
+      !(error instanceof RoutineWatchRetry) &&
+      !corruptState
+    )
+      throw error;
+    if (corruptState) reportJsonColumnOnce("MCP event cursor state is invalid", error.row);
+    const mcp =
+      watch?.kind === "mcp" && !corruptState ? storedMcpWatchState(routine)?.mcp : undefined;
+    const oneMoreCheck = error instanceof RoutineWatchToolFailure && previous?.retrying !== true;
     // Defer a key outage instead of pausing the routine.
-    if (error instanceof RoutineWatchRetry || error instanceof VaultKeyUnavailableError) {
+    if (
+      oneMoreCheck ||
+      error instanceof RoutineWatchRetry ||
+      error instanceof VaultKeyUnavailableError
+    ) {
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
-      const retryAt =
-        watch?.kind === "http"
-          ? nextRoutineWatchAt(watch, now)
-          : new Date(now.getTime() + RETRY_AFTER_MS);
+      // These wait a full interval and record the failure, so the next check can tell.
+      const remoteCheck = watch?.kind === "http" || watch?.kind === "mcp";
+      const recorded = watch && (remoteCheck || oneMoreCheck);
+      const retryAt = recorded
+        ? nextRoutineWatchAt(watch, now)
+        : new Date(now.getTime() + RETRY_AFTER_MS);
       const deferred = await deps.prisma.routine.updateMany({
         where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
         data: {
           nextRunAt: retryAt,
-          ...(watch?.kind === "http"
+          ...(recorded
             ? {
                 watchState: {
                   checkedAt: now.toISOString(),
                   outcome: "failed",
                   retrying: true,
                   fingerprint: previous?.fingerprint ?? null,
+                  ...(mcp ? { mcp } : {}),
+                  ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
                   detail: error.message,
-                } satisfies RoutineWatchState,
+                } satisfies StoredRoutineWatchState,
               }
             : {}),
         },
       });
       if (deferred.count === 1) {
         await deps.jobs.enqueue(routineWakeupJob(routine.id, retryAt));
-        if (watch?.kind === "http" && previous?.retrying !== true) {
+        if (remoteCheck && previous?.retrying !== true) {
+          const label = watch.kind === "http" ? "HTTPS" : "MCP event";
           await postRoutineWatchMessage(deps, {
             spaceId: routine.spaceId,
             ...target,
             role: "system",
-            text: `The **${routine.name}** routine's HTTPS check failed: ${error.message} I'll keep checking.`,
+            text: `The **${routine.name}** routine's ${label} check failed: ${error.message} I'll keep checking.`,
           });
         }
       }
       return { run: false };
     }
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = corruptState
+      ? "The saved MCP event cursor is invalid."
+      : error instanceof Error
+        ? error.message
+        : String(error);
     const paused = await deps.prisma.routine.updateMany({
       where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
       data: {
@@ -944,10 +742,11 @@ export async function tickRoutineWatch(
         watchState: {
           checkedAt: now.toISOString(),
           outcome: "failed",
-          fingerprint: previous?.fingerprint ?? null,
-          ...(previous?.entries ? { entries: previous.entries } : {}),
+          fingerprint: corruptState ? null : (previous?.fingerprint ?? null),
+          ...(mcp ? { mcp } : {}),
+          ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
           detail: reason,
-        } satisfies RoutineWatchState,
+        } satisfies StoredRoutineWatchState,
       },
     });
     if (paused.count === 1) {
@@ -961,16 +760,19 @@ export async function tickRoutineWatch(
     }
     return { run: false };
   }
-  const nextRunAt = nextRoutineWatchAt(
-    watch,
-    new Date(Math.max(now.getTime(), scheduledAt.getTime())),
-  );
+  // A backlog still runs at the owner's interval. A server can ask us to slow down.
+  const base = Math.max(now.getTime(), scheduledAt.getTime());
+  const interval = watch.everyMinutes * 60_000;
+  const delay = Math.max(interval, outcome.delayMs ?? 0);
+  const nextRunAt = new Date(base + delay);
   if (outcome.changed) {
     return {
       run: true,
       state: outcome.state,
       nextRunAt,
-      note: routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
+      note: outcome.batch
+        ? routineMcpEventNote(outcome.batch)
+        : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
@@ -1063,7 +865,8 @@ export async function validateRoutineWatch(
   assertWatchToolReadOnly(name, declaredRead(tool));
 }
 
-/** A batch runs whatever actions its arguments name, so it is never a declared read. */
+/** A batch or explicit-approval tool is never a declared read. */
 function declaredRead(tool: ConnectorTool): boolean | undefined {
+  if (tool.explicitApproval) return false;
   return tool.batch ? undefined : tool.readOnly;
 }

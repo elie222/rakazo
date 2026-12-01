@@ -1,6 +1,6 @@
 import type { DesktopSetup } from "@rakazo/contracts";
 import type { BrowserWindow } from "electron";
-import type { UserDeviceAccess } from "./auth/user-device.js";
+import type { UserDeviceAccess } from "./devices/user-device.js";
 import type { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { StackController } from "./this-computer/local-stack.js";
 import type { DesktopUpdateController } from "./updates/auto-update.js";
@@ -10,6 +10,7 @@ export const desktop = {
   mainWindow: null,
   replacedAppWindow: null,
   setupWindow: null,
+  pageAppWindow: null,
   currentSetup: null,
   currentTargetUrl: null,
   setupError: null,
@@ -31,6 +32,8 @@ export const desktop = {
    */
   replacedAppWindow: BrowserWindow | null;
   setupWindow: BrowserWindow | null;
+  /** In an installed page app, its one window. */
+  pageAppWindow: BrowserWindow | null;
   currentSetup: DesktopSetup | null;
   currentTargetUrl: string | null;
   setupError: string | null;

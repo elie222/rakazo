@@ -77,6 +77,22 @@ describe("approval rules", () => {
     });
   });
 
+  it("lock, compare and save by the match value as its row stores it", async () => {
+    const client = confirmationsClient();
+    const stored = { ...rule, matchValue: "a\uFFFDb" };
+
+    await saveApprovalRule(client.prisma, scope, { ...rule, matchValue: "a\u0000b" });
+
+    // The member's settings row lock is the first raw query; the rule's own lock is the second.
+    const lock = vi.mocked(client.prisma.$queryRaw).mock.calls[1]?.[0] as { values: unknown[] };
+    expect(lock.values).toEqual(["approval-rule:account:user:tool:a\uFFFDb"]);
+    expect(client.userActionApprovalRule.upsert).toHaveBeenCalledWith({
+      where: { userId_effect_matchKind_matchValue: { userId: "user", ...stored } },
+      create: { userId: "user", ...stored },
+      update: {},
+    });
+  });
+
   it("use the Space's own copy when it overrides confirmations", async () => {
     const client = confirmationsClient({ overridden: true });
 
@@ -119,6 +135,26 @@ describe("approval rules", () => {
         spaceId: scope.spaceId,
       }),
     ).rejects.toMatchObject({ kind: "CONFLICT", code: APPROVAL_RULES_CHANGED });
+  });
+
+  it("rejects saving always_allow for a renamed MCP continuation while allowing deny", async () => {
+    const client = confirmationsClient();
+
+    await expect(
+      saveApprovalRule(client.prisma, scope, {
+        effect: "always_allow",
+        matchKind: "tool",
+        matchValue: "installed__install-1__resume",
+      }),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+    expect(client.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+
+    await saveApprovalRule(client.prisma, scope, {
+      effect: "deny",
+      matchKind: "tool",
+      matchValue: "installed__install-1__resume",
+    });
+    expect(client.userActionApprovalRule.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("rejects resetting a displayed rule that no longer exists", async () => {

@@ -79,6 +79,17 @@ describe("botModelState", () => {
     expect(state.savedModelKey("gone::old")).toBe("");
   });
 
+  it("keeps the named connection when chat reselects the active Space-default model", () => {
+    const state = botModelState({
+      credentials,
+      catalog,
+      me,
+      modelKey: "acme::fast",
+      modelCredentialId: "named",
+    });
+    expect(state.savedModelKey(state.shownKey)).toBe(state.selectedModelKey);
+  });
+
   it("follows the bot's own model", () => {
     const state = botModelState({
       credentials,
