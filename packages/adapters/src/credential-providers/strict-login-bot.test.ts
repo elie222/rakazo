@@ -190,6 +190,25 @@ describe("making a bot a strict login bot", () => {
     await expect(make("user")).rejects.toThrow("Stop the bot first.");
   });
 
+  it("keeps an earlier attestation when it refuses a busy bot", async () => {
+    const w = await setup();
+    const make = () =>
+      makeStrictLoginBot(
+        w.deps as never,
+        { userId: "user_a", spaceId: "space-1" },
+        "bot-1",
+        context,
+      );
+    await make();
+    (w.deps.prisma as unknown as { run: { findFirst: unknown } }).run.findFirst = async () => ({
+      id: "run-1",
+    });
+    await expect(make()).rejects.toThrow("Stop the bot first.");
+    expect(
+      w.db.secretRows().filter((row) => row.kind.startsWith("strict-login-bot:")),
+    ).toHaveLength(1);
+  });
+
   it("refuses when the bot moved to another computer since it was read, leaving the home", async () => {
     const w = await setup();
     const bots = (w.deps.prisma as unknown as { bot: { updateMany: ReturnType<typeof vi.fn> } })

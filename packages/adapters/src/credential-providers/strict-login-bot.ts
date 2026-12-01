@@ -89,8 +89,6 @@ export async function makeStrictLoginBot(
   });
   if (claimed.count !== 1) throw new StrictLoginBotError("The computer is busy. Try again.");
   try {
-    // An earlier attestation ends now, so a failure below leaves the bot not strict.
-    await deleteProviderRows(deps, actor.userId, [strictLoginBotKind(bot.id)]);
     // A run could use the computer while its home is deleted, or run code with the tools it was
     // offered before they were turned off. A new bot's intro question can do neither: it is
     // offered only ask_user and update_bot (see selectBuiltinToolsForRun), and its answer starts
@@ -106,6 +104,9 @@ export async function makeStrictLoginBot(
     if (active) throw new StrictLoginBotError("Stop the bot first.");
     if (hasActiveComputerControl(computer))
       throw new StrictLoginBotError("Release the computer first.");
+    // An earlier attestation ends now, so a failure below leaves the bot not strict. The checks
+    // above change nothing, so a bot they refuse stays as it was.
+    await deleteProviderRows(deps, actor.userId, [strictLoginBotKind(bot.id)]);
     const disabledBuiltinTools = [
       ...new Set([...bot.disabledBuiltinTools, ...CODE_CAPABLE_TOOLS]),
     ].sort();
