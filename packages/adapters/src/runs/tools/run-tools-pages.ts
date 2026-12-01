@@ -1,4 +1,3 @@
-import type { MessageBlock } from "@rakazo/contracts";
 import {
   Id,
   IsoDate,
@@ -36,7 +35,7 @@ import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent, neverAsks } from "../assembly/run-context.js";
-import { publishMessage } from "../assembly/run-messages.js";
+import { publishMessage, replaceRunPageCard } from "../assembly/run-messages.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import type { PageImageSources } from "./run-tools-page-images.js";
@@ -516,12 +515,17 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       : signalPageUsers(deps.events, [run.userId]);
     await bestEffort("signal page save", change);
   }
-  const block: MessageBlock = { kind: "page", ...saved };
+  const block = { kind: "page" as const, ...saved };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");
   try {
     // A routine speaks only through its final reply, which may be silence, so refreshing a
-    // page it already showed posts no card; its first save still does.
-    if (!page || run.trigger !== "routine") await publishMessage(deps, run, "bot", [block]);
+    // page it already showed posts no card; its first save still does. A run saving a page it
+    // already showed, such as a large change split into several, moves that card instead.
+    if (
+      (!page || run.trigger !== "routine") &&
+      !(page && (await replaceRunPageCard(deps, run, block)))
+    )
+      await publishMessage(deps, run, "bot", [block]);
   } catch (error) {
     // The page is saved; only its card in the chat is missing, so the bot can still link it.
     return {

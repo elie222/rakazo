@@ -8,6 +8,7 @@ import {
 import type { Prisma, RunLease } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  changeMessageBlocks,
   createThreadMessageInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -150,6 +151,50 @@ export async function publishMessage(
       getLogger().error("thread message realtime notification", error);
     });
   return committed.message;
+}
+
+/**
+ * Points this run's earlier card for the page at the saved version, so a run that saves one page
+ * several times shows a single card. False when the run has posted no card for it yet.
+ */
+export async function replaceRunPageCard(
+  deps: ExecutorDeps,
+  run: { id: string; spaceId: string; threadId: string; botId: string },
+  block: Extract<MessageBlock, { kind: "page" }>,
+): Promise<boolean> {
+  const lease = runLeaseFor(deps, run.id);
+  const eventSeq = await withTransactionRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      const messages = await tx.message.findMany({
+        where: { threadId: run.threadId, runId: run.id, role: "bot" },
+        orderBy: { seq: "desc" },
+        select: { id: true, blocks: true },
+      });
+      for (const message of messages) {
+        const changed = changeMessageBlocks(message, (entry) =>
+          entry.kind === "page" && entry.pageId === block.pageId ? block : entry,
+        );
+        if (!changed) continue;
+        await tx.message.update({ where: { id: message.id }, data: { blocks: changed.stored } });
+        const event = await appendEventInTransaction(tx, {
+          spaceId: run.spaceId,
+          threadId: run.threadId,
+          botId: run.botId,
+          runId: run.id,
+          lease,
+          type: "thread.message.updated",
+          payload: { messageId: message.id, role: "bot", blocks: changed.blocks },
+        });
+        return event.seq;
+      }
+      return null;
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+  if (eventSeq === null) return false;
+  await deps.events.notify(run.threadId, eventSeq).catch((error) => {
+    getLogger().error("thread message realtime notification", error);
+  });
+  return true;
 }
 
 export async function persistMessageInTransaction(

@@ -6,9 +6,11 @@ import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import type { RunContext } from "../assembly/run-context.js";
 
 const publishMessage = vi.fn();
+const replaceRunPageCard = vi.fn(async (..._args: unknown[]) => false);
 vi.mock("../assembly/run-messages.js", async (importActual) => ({
   ...(await importActual<typeof import("../assembly/run-messages.js")>()),
   publishMessage: (...args: unknown[]) => publishMessage(...args),
+  replaceRunPageCard: (...args: unknown[]) => replaceRunPageCard(...args),
 }));
 
 const { holdSharedPageSave, pageTools } = await import("./run-tools-pages.js");
@@ -64,7 +66,32 @@ const request = (args: Record<string, unknown>, nextApprovedTool?: string) =>
   };
 
 describe("save_page", () => {
-  beforeEach(() => publishMessage.mockReset());
+  beforeEach(() => {
+    publishMessage.mockReset();
+    replaceRunPageCard.mockReset().mockResolvedValue(false);
+  });
+
+  it("moves the run's earlier card for a page to the new version instead of posting another", async () => {
+    replaceRunPageCard.mockResolvedValueOnce(true);
+    const tx = {
+      page: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findUniqueOrThrow: vi.fn(async () => ({ title: "Plan" })),
+      },
+      pageVersion: { create: vi.fn() },
+    };
+    await pageTools.save_page!(
+      context(tx, { currentVersion: 1 }),
+      call({ pageId: "page-1", source: source("Plan 2") }),
+    );
+    expect(replaceRunPageCard).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      kind: "page",
+      pageId: "page-1",
+      version: 2,
+      title: "Plan",
+    });
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
 
   it("keeps a saved page when its chat card cannot be posted, and says how to link it", async () => {
     publishMessage.mockRejectedValueOnce(new Error("run was cancelled"));
