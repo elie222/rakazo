@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import { sendUserMessage } from "../threads/events.js";
-import { readRunSourceImage } from "./run-source-image.js";
+import { readRunSourceImage, readRunSourceImageInTransaction } from "./run-source-image.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -132,6 +133,114 @@ describePostgres("leased owner-DM image source (PostgreSQL)", () => {
     await expect(
       runAsTenant({ ...owner, userId: "another-user" }, () => readRunSourceImage(db.prisma, run)),
     ).resolves.toBeNull();
+  });
+
+  it("rechecks text and storage identity against the exact original snapshot", async () => {
+    const { run, artifact, sent, blocks } = await fixture();
+    const expected = await read(run);
+    if (!expected) throw new Error("Fixture source missing");
+    const recheck = () => runAsTenant(owner, () => readRunSourceImage(db.prisma, run, expected));
+    await expect(recheck()).resolves.toEqual(expected);
+    await system.message.update({
+      where: { id: sent.messageId },
+      data: { blocks: [{ kind: "text", text: "A replacement caption" }, blocks[1]!] },
+    });
+    await expect(recheck()).resolves.toBeNull();
+    await system.message.update({ where: { id: sent.messageId }, data: { blocks } });
+    await system.artifact.update({
+      where: { id: artifact.id },
+      data: { storageKey: randomUUID() },
+    });
+    await expect(recheck()).resolves.toBeNull();
+  });
+
+  it("waits for an in-flight artifact change and refuses the previously checked digest", async () => {
+    const { run, artifact } = await fixture();
+    const expected = await read(run);
+    if (!expected) throw new Error("Fixture source missing");
+    const edited = deferred<number>();
+    const commit = deferred();
+    const change = system.$transaction(async (tx) => {
+      await tx.artifact.update({ where: { id: artifact.id }, data: { hash: "f".repeat(64) } });
+      const [backend] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      edited.resolve(backend.pid);
+      await commit.promise;
+    });
+    void change.catch(edited.reject);
+    let pending: Promise<typeof expected | null> | undefined;
+    try {
+      const blocker = await edited.promise;
+      pending = runAsTenant(owner, () => readRunSourceImage(db.prisma, run, expected));
+      await expect
+        .poll(
+          async () => {
+            const [lock] = await system.$queryRaw<[{ waiting: boolean }]>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+              AND ${blocker}::integer = ANY(pg_blocking_pids(pid))
+          ) AS waiting
+        `;
+            return lock.waiting;
+          },
+          { timeout: 4_000 },
+        )
+        .toBe(true);
+      commit.resolve();
+      await change;
+      await expect(pending).resolves.toBeNull();
+      expect((await read(run))?.artifact.hash).toBe("f".repeat(64));
+    } finally {
+      commit.resolve();
+      await Promise.allSettled([change, pending]);
+    }
+  });
+
+  it("keeps the snapshot locks with the enclosing tenant transaction", async () => {
+    const { run, artifact } = await fixture();
+    await expect(
+      system.$transaction((tx) => readRunSourceImageInTransaction(tx, run)),
+    ).resolves.toBeNull();
+    const locked = deferred<number>();
+    const commit = deferred();
+    const reading = runAsTenant(owner, () =>
+      db.prisma.$transaction(async (tx) => {
+        expect(await readRunSourceImageInTransaction(tx, run)).not.toBeNull();
+        const [backend] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+        locked.resolve(backend.pid);
+        await commit.promise;
+      }),
+    );
+    void reading.catch(locked.reject);
+    let writing: Promise<unknown> | undefined;
+    try {
+      const blocker = await locked.promise;
+      writing = system.artifact.update({
+        where: { id: artifact.id },
+        data: { hash: "a".repeat(64) },
+      });
+      await expect
+        .poll(
+          async () => {
+            const [lock] = await system.$queryRaw<[{ waiting: boolean }]>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+              AND ${blocker}::integer = ANY(pg_blocking_pids(pid))
+          ) AS waiting
+        `;
+            return lock.waiting;
+          },
+          { timeout: 4_000 },
+        )
+        .toBe(true);
+      commit.resolve();
+      await reading;
+      await writing;
+    } finally {
+      commit.resolve();
+      await Promise.allSettled([reading, writing]);
+    }
   });
 
   it("refuses a superseded worker and an expired lease", async () => {
