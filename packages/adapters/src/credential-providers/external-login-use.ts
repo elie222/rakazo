@@ -342,11 +342,12 @@ export function noteToolLookup(ctx: RunContext, completion: AgentToolCompletion)
  * Whether content from outside the login's own sites entered this run: a message someone else
  * sent, what a routine's change trigger read (an MCP event, a changed page), any tool result the
  * replayed thread history carries (which tells no site apart), earlier messages read with the
- * history tools, a page the page tools read on any other site, a result of any other tool that
- * brings in outside text (connector and MCP reads such as chat history, web pages fetched or
- * searched, email, files, the screen, other bots, a find_tool call that found more than built-in
- * tools), or anything a tool's own handler marked as outside content though its name counts as
- * the bot's own state (recalled memory, a reflection, a saved page's source or titles).
+ * history tools, a page the page tools read on any other site or on one the run never saw (what a
+ * failed step shows of the page left open), a result of any other tool that brings in outside
+ * text (connector and MCP reads such as chat history, web pages fetched or searched, email, files,
+ * the screen, other bots, a find_tool call that found more than built-in tools), or anything a
+ * tool's own handler marked as outside content though its name counts as the bot's own state
+ * (recalled memory, a reflection, a saved page's source or titles).
  * The call doing the fill is left out: nothing it reads reaches the model before the fill. A call
  * refused before it ran is recorded as reading from no site. A call whose sites are not known (one
  * still running beside this call, or one from a checkpoint that predates them) counts, and so does

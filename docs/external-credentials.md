@@ -86,9 +86,10 @@ Before the call is gated and again at the fill, all of these must hold:
    no change a routine's trigger read (an MCP event, a changed page), no earlier turn's tool
    result that the run replays from its thread (the rule that starts such a run as one that read
    outside content; replayed results don't say which site they came from, so any of them counts,
-   a sign-in's own pages included), no page the page tools read on another site, no result of a
-   tool that reads outside text (a connector or MCP read such as chat history, a fetched or
-   searched page, email, files, the screen, another bot), no read of earlier messages with
+   a sign-in's own pages included), no page the page tools read on another site or on one the run
+   never saw (a failed step can show a dialog of the page left open), no result of a tool that
+   reads outside text (a connector or MCP read such as chat history, a fetched or searched page,
+   email, files, the screen, another bot), no read of earlier messages with
    `read_history` or `search_history`, which return what replay would and reach past a cleared
    conversation, and nothing a tool marks as outside content itself, such as recalled memory, a
    reflection, or a saved page's source or titles, which an earlier run may have filled from

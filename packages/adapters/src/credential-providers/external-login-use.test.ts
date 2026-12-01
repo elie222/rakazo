@@ -753,6 +753,46 @@ describe("a browser_act call that fills a provider login", () => {
       await refused(w, /outside content/);
     });
 
+    it("counts what a failed page step showed as from the page before it", async () => {
+      const w = await world({ tainted: true });
+      const first = JSON.stringify(["pi-tool", "main", "call-0"]);
+      w.ctx.deps.prisma.event.findMany = async () => [
+        { payload: { name: "browser_navigate", executionId: first } },
+      ];
+      const browser = w.ctx.providers.browser as unknown as Record<string, unknown>;
+      // A failed step names the page it asked for; its text came from the page left open.
+      let fail = true;
+      browser.navigate = vi.fn(async (_computer: unknown, request: { url: string }) =>
+        fail
+          ? {
+              url: request.url,
+              title: "",
+              fallback: "computer_act",
+              error: "A confirm dialog is open",
+            }
+          : { ok: true, url: request.url, title: "Sign in", snapshot: "" },
+      );
+      const navigate = () =>
+        pageBrowserTool(
+          w.ctx as never,
+          {
+            name: "browser_navigate",
+            args: { url: `${SITE}/login` },
+            executionId: first,
+            finish: async (value: unknown) => value,
+          } as never,
+        );
+      // A page the run never saw.
+      await navigate();
+      await refused(w, /outside content/);
+      // The login's own page.
+      fail = false;
+      await navigate();
+      fail = true;
+      await navigate();
+      expect((await prepare(w, { actions: signIn() })).refusal).toBeUndefined();
+    });
+
     it("does not count a call refused before it touched the page", async () => {
       // The run read the login page, then a first sign-in was refused.
       const w = await world({ tainted: true, calledTools: ["browser_navigate"] });
