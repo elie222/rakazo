@@ -578,7 +578,6 @@ export class NativeStackController extends StackLifecycle {
       if (down)
         throw new StartFailure(servicesFailed(), [...down.tail, `${down.spec.name} exited`]);
     };
-    const runtimeRoot = await this.runtimeRoot(runtime.cli);
     const stackReady = await waitForStackReady({
       timeoutMs: this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS,
       intervalMs: HEALTH_POLL_INTERVAL_MS,
@@ -592,6 +591,7 @@ export class NativeStackController extends StackLifecycle {
       beforeAttempt: failIfCrashed,
     });
     if (stackReady) {
+      const runtimeRoot = await this.runtimeRoot(runtime.cli);
       // A service that exits while the probe resolves is not restarted, so fail, not report ready.
       failIfCrashed();
       this.push({ type: "ready" });
