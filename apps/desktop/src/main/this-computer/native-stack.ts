@@ -592,6 +592,7 @@ export class NativeStackController extends StackLifecycle {
     });
     if (stackReady) {
       const runtimeRoot = await this.runtimeRoot(runtime.cli);
+      if (signal.aborted) throw new Error("aborted");
       // A service that exits while the probe resolves is not restarted, so fail, not report ready.
       failIfCrashed();
       this.push({ type: "ready" });
