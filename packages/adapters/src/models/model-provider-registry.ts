@@ -182,6 +182,7 @@ export const modelProviders = {
   },
   google: {
     recommendedModel: "gemini-4-hydrogen",
+    deployment: { keyEnv: "GEMINI_API_KEY", defaultModel: "gemini-4-hydrogen" },
     // "No longer available to new users" (the 2.5 family).
     unservedModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
     keyCheck: {

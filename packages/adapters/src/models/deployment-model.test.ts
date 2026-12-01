@@ -80,6 +80,34 @@ describe("resolveDeploymentModel", () => {
     });
   });
 
+  it("uses the Gemini key only when Google is the selected deployment provider", () => {
+    const keys = { GEMINI_API_KEY: "gemini-fixture", OPENROUTER_API_KEY: "openrouter-fixture" };
+    expect(resolveDeploymentModel(keys).key).toBe(keys.OPENROUTER_API_KEY);
+    expect(resolveDeploymentModel({ ...keys, PI_DEFAULT_PROVIDER: "google" })).toEqual({
+      provider: "google",
+      model: "gemini-4-hydrogen",
+      key: keys.GEMINI_API_KEY,
+      configured: true,
+      hostCredentials: false,
+    });
+    expect(
+      resolveDeploymentModel({
+        ...keys,
+        PI_DEFAULT_PROVIDER: "google",
+        PI_DEFAULT_MODEL: "gemini-3.8-flash",
+      }),
+    ).toMatchObject({ model: "gemini-3.8-flash", key: keys.GEMINI_API_KEY });
+    expect(
+      resolveDeploymentModel({
+        PI_DEFAULT_PROVIDER: "google",
+        OPENROUTER_API_KEY: keys.OPENROUTER_API_KEY,
+      }),
+    ).toMatchObject({ key: undefined, configured: false });
+    expect(
+      resolveDeploymentModel({ ...keys, PI_DEFAULT_PROVIDER: "google-vertex" }).key,
+    ).toBeUndefined();
+  });
+
   it("runs a provider that authenticates from the host without a key", () => {
     vi.stubEnv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/v2/credentials/example");
     const taskRole = {
