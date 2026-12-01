@@ -1,9 +1,40 @@
 import type { Server } from "node:http";
 import { createServer } from "node:http";
-import type { RakazoDesktopOAuthCallback } from "@rakazo/contracts";
+import type { RakazoDesktopOAuthCallback, RakazoDesktopOAuthExpectation } from "@rakazo/contracts";
+import { matchesOAuthCallbackIss, readOAuthCallbackIss } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import type { IpcHandler } from "../ipc/ipc.js";
 import { LOOPBACK_HOSTS, mcpLoopbackRefusalFrom } from "./oauth-callback.js";
+
+const MAX_ISSUER_LENGTH = 2048;
+
+function parseBrowserAuthExpectation(raw: unknown): RakazoDesktopOAuthExpectation | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invalid sign-in expectation.");
+  }
+  const record = raw as Record<string, unknown>;
+  const expectedIssuer = record.expectedIssuer;
+  const issRequired = record.issRequired;
+  if (
+    expectedIssuer !== undefined &&
+    (typeof expectedIssuer !== "string" ||
+      expectedIssuer.length === 0 ||
+      expectedIssuer.length > MAX_ISSUER_LENGTH)
+  ) {
+    throw new Error("Invalid sign-in expectation.");
+  }
+  if (issRequired !== undefined && typeof issRequired !== "boolean") {
+    throw new Error("Invalid sign-in expectation.");
+  }
+  if (issRequired === true && expectedIssuer === undefined) {
+    throw new Error("Invalid sign-in expectation.");
+  }
+  return {
+    ...(expectedIssuer !== undefined ? { expectedIssuer } : {}),
+    ...(issRequired !== undefined ? { issRequired } : {}),
+  };
+}
 
 /** Native transport only: providers still own PKCE, token exchange and persistence. */
 export async function openBrowserAuth(
@@ -13,6 +44,7 @@ export async function openBrowserAuth(
     openExternal: (url: string) => Promise<unknown>;
     onCallback: (callback: RakazoDesktopOAuthCallback) => void;
     onClose?: () => void;
+    expectation?: RakazoDesktopOAuthExpectation;
   },
 ): Promise<void> {
   const url = new URL(authorizationUrl);
@@ -74,6 +106,14 @@ export async function openBrowserAuth(
           }
           const target = new URL(request.url ?? "/", callback.origin);
           const code = target.searchParams.get("code");
+          const issResult = readOAuthCallbackIss(target.searchParams);
+          const checksIss =
+            options.expectation !== undefined &&
+            (options.expectation.expectedIssuer !== undefined ||
+              options.expectation.issRequired === true);
+          const issMatches =
+            issResult.ok &&
+            (!checksIss || matchesOAuthCallbackIss(issResult.iss, options.expectation!));
           const ours =
             !consumed &&
             request.method === "GET" &&
@@ -81,8 +121,10 @@ export async function openBrowserAuth(
             target.origin === callback.origin &&
             target.pathname === callback.pathname &&
             target.searchParams.getAll("state").length === 1 &&
-            target.searchParams.get("state") === state;
+            target.searchParams.get("state") === state &&
+            issMatches;
           // The user declined at the provider: nothing will ever arrive, so stop listening.
+          // Only verified `state` + `iss` refusals consume the listener.
           if (ours && mcpLoopbackRefusalFrom(target.href)) {
             consumed = true;
             response.end(t("You can close this tab and return to Rakazo."), close);
@@ -99,7 +141,11 @@ export async function openBrowserAuth(
           }
           consumed = true;
           response.end(t("You can close this tab and return to Rakazo."), close);
-          options.onCallback({ code, state });
+          options.onCallback({
+            code,
+            state,
+            ...(issResult.iss !== undefined ? { iss: issResult.iss } : {}),
+          });
         });
         server.requestTimeout = 10_000;
         server.headersTimeout = 10_000;
@@ -147,8 +193,9 @@ export async function openBrowserAuth(
  */
 export function createBrowserAuthHandlers(openExternal: (url: string) => Promise<unknown>) {
   const attempts = new Map<string, AbortController>();
-  const open: IpcHandler<"desktop.oauth.open"> = async (event, url) => {
+  const open: IpcHandler<"desktop.oauth.open"> = async (event, url, rawExpectation) => {
     if (typeof url !== "string" || url.length > 16_384) throw new Error("Invalid sign-in request.");
+    const expectation = parseBrowserAuthExpectation(rawExpectation);
     if (attempts.has(url) || attempts.size >= 8) {
       throw new Error(t("A sign-in attempt is already active. Cancel it and retry."));
     }
@@ -174,6 +221,7 @@ export function createBrowserAuthHandlers(openExternal: (url: string) => Promise
         signal: controller.signal,
         onClose: stop,
         openExternal,
+        expectation,
         onCallback: (callback) => {
           if (!event.sender.isDestroyed()) event.sender.send("desktop.oauth.callback", callback);
         },

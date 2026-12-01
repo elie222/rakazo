@@ -1,9 +1,17 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { mobileMcpOAuthReturnUrl } from "@rakazo/contracts";
+import {
+  matchesOAuthCallbackIss,
+  mobileMcpOAuthReturnUrl,
+  readOAuthCallbackIss,
+} from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MCP_OAUTH_CHANNEL } from "../../lib/integrations/mcp-connect";
+import {
+  readStoredMcpOAuthSession,
+  removeStoredMcpOAuthSession,
+} from "../../lib/integrations/mcp-oauth-channel";
 import { createSpaceRpc, rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 
@@ -25,38 +33,54 @@ export function McpOAuthCallbackPage() {
       window.location.replace(appReturn);
       return;
     }
-    const fail = (message: string) => {
+    const states = params.getAll("state");
+    const state = states.length === 1 ? states[0] || null : null;
+    const codes = params.getAll("code");
+    const code = codes.length === 1 ? codes[0] || null : null;
+    const issResult = readOAuthCallbackIss(params);
+    const storedSession = state ? readStoredMcpOAuthSession(POPUP_NAME, state) : null;
+    const issMatches =
+      issResult.ok &&
+      (storedSession?.expectedIssuer !== undefined
+        ? matchesOAuthCallbackIss(issResult.iss, storedSession)
+        : storedSession?.issRequired !== true);
+    const fail = (message: string, sessionId: string) => {
       setError(message);
       const channel = new BroadcastChannel(POPUP_NAME);
-      channel.postMessage({ type: "mcp-oauth-failed", sessionId: params.get("state"), message });
+      channel.postMessage({ type: "mcp-oauth-failed", sessionId, message });
       channel.close();
     };
-    const code = params.get("code");
-    const state = params.get("state");
+    const forget = () => {
+      if (state) removeStoredMcpOAuthSession(POPUP_NAME, state);
+    };
     if (!code || !state) {
-      fail(params.get("error_description") ?? t`OAuth authorization was cancelled.`);
+      if (state && handledState.current === state) return;
+      // Never show `error_description` or abort the active session before verifying `state` + `iss`.
+      if (!state || codes.length > 0 || !storedSession || !issMatches) {
+        setError(t`OAuth authorization could not be verified.`);
+        return;
+      }
+      handledState.current = state;
+      forget();
+      fail(params.get("error_description") ?? t`OAuth authorization was cancelled.`, state);
+      return;
+    }
+    if (!issMatches) {
+      setError(t`OAuth authorization could not be verified.`);
       return;
     }
     if (handledState.current === state) return;
     handledState.current = state;
     // The sign-in finishes in the Space that began it, which another tab may since have left.
-    const spaceKey = `${POPUP_NAME}:${state}`;
-    let spaceId: string | null = null;
-    try {
-      spaceId = localStorage.getItem(spaceKey);
-    } catch {
-      // Without storage it finishes in the selected Space.
-    }
+    const spaceId = storedSession?.spaceId ?? null;
     const client = spaceId === null ? rpc : createSpaceRpc(spaceId || null);
-    const forget = () => {
-      try {
-        localStorage.removeItem(spaceKey);
-      } catch {
-        // A key left behind only names a finished sign-in's Space.
-      }
-    };
     void client.mcp.oauth
-      .complete({ sessionId: state, code, state })
+      .complete({
+        sessionId: state,
+        code,
+        state,
+        ...(issResult.iss !== undefined ? { iss: issResult.iss } : {}),
+      })
       .then(() => {
         forget();
         const channel = new BroadcastChannel(POPUP_NAME);
@@ -71,7 +95,7 @@ export function McpOAuthCallbackPage() {
       })
       .catch((err: unknown) => {
         forget();
-        fail(errorText(err, t`Could not complete OAuth`));
+        fail(errorText(err, t`Could not complete OAuth`), state);
       });
   }, [navigate, params, t]);
   const showReturn = Boolean(error) && !window.name.startsWith(`${POPUP_NAME}:`);

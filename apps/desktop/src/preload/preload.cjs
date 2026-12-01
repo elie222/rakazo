@@ -99,7 +99,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     install: () => ipcRenderer.invoke("desktop.update.install"),
   },
   oauth: {
-    open: (url) => ipcRenderer.invoke("desktop.oauth.open", url),
+    open: (url, expectation) => ipcRenderer.invoke("desktop.oauth.open", url, expectation),
     cancel: (url) => ipcRenderer.invoke("desktop.oauth.cancel", url),
     onCallback: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the code.
@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   mcpBrowser: {
     clear: (serverId) => ipcRenderer.invoke("desktop.mcpBrowser.clear", serverId),
+    expectOAuth: (expectation) => ipcRenderer.invoke("desktop.mcpBrowser.expectOAuth", expectation),
     onOAuthCallback: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the code.
       const handler = (_event, callback) => listener(callback);

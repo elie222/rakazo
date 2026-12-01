@@ -1,9 +1,13 @@
-import { MCP_SIGNIN_WINDOW_PREFIX } from "@rakazo/contracts";
+import { MCP_SIGNIN_WINDOW_PREFIX, matchesOAuthCallbackIss } from "@rakazo/contracts";
 import { MCP_OAUTH_CALLBACK_PATH } from "../auth/sign-in-next";
 import { desktopBridge } from "../platform/desktop";
 import type { RpcClient } from "../query/rpc";
 import { createSpaceRpc, rpc, selectedSpaceId } from "../query/rpc";
-import { MCP_OAUTH_CHANNEL } from "./mcp-oauth-channel";
+import {
+  MCP_OAUTH_CHANNEL,
+  removeStoredMcpOAuthSession,
+  writeStoredMcpOAuthSession,
+} from "./mcp-oauth-channel";
 
 export { MCP_OAUTH_CHANNEL } from "./mcp-oauth-channel";
 
@@ -77,18 +81,36 @@ export async function connectMcpEndpoint(input: {
 
 async function signInInPopup(
   serverId: string,
-  started: { sessionId: string; authorizationUrl: string },
+  started: {
+    sessionId: string;
+    authorizationUrl: string;
+    expectedIssuer: string;
+    issRequired: boolean;
+  },
   client: RpcClient = rpc,
   spaceId: string | null = selectedSpaceId(),
 ): Promise<McpOauthResult> {
-  // The callback page finishes the sign-in in this Space, in a popup or after this tab leaves.
-  const spaceKey = `${MCP_OAUTH_CHANNEL}:${started.sessionId}`;
-  try {
-    localStorage.setItem(spaceKey, spaceId ?? "");
-  } catch {
-    // Without storage the callback page finishes in the selected Space, as before.
-  }
+  // The callback page finishes the sign-in in this Space and verifies `state` + `iss`
+  // before showing any provider error description, in a popup or after this tab leaves.
+  writeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId, {
+    spaceId,
+    expectedIssuer: started.expectedIssuer,
+    issRequired: started.issRequired,
+  });
   const browser = desktopBridge()?.mcpBrowser;
+  if (browser?.expectOAuth) {
+    try {
+      await browser.expectOAuth({
+        serverId,
+        state: started.sessionId,
+        expectedIssuer: started.expectedIssuer,
+        issRequired: started.issRequired,
+      });
+    } catch (error) {
+      removeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId);
+      throw error;
+    }
+  }
   const popup = window.open(
     started.authorizationUrl,
     // The desktop shell gives a per-server window its own browser session.
@@ -113,13 +135,7 @@ async function signInInPopup(
       if (settled) return;
       settled = true;
       // The desktop shell finishes here; a browser sign-in leaves it for the callback page.
-      if (browser) {
-        try {
-          localStorage.removeItem(spaceKey);
-        } catch {
-          // A key left behind only names a finished sign-in's Space.
-        }
-      }
+      if (browser) removeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId);
       window.clearInterval(pollTimer);
       window.clearTimeout(timeoutTimer);
       channel.close();
@@ -158,14 +174,25 @@ async function signInInPopup(
       if (type !== "mcp-oauth-complete") return;
       finish("connected");
     };
-    const complete = (code: string | null) => {
+    const expected = {
+      expectedIssuer: started.expectedIssuer,
+      issRequired: started.issRequired,
+    };
+    const complete = (code: string | null, iss?: string) => {
+      // Validate RFC 9207 `iss` before consuming the attempt or treating a refusal as cancel.
+      if (!matchesOAuthCallbackIss(iss, expected)) return;
       // A sign-in session completes only once; ignore a repeated report.
       if (captured) return;
       captured = true;
       window.clearTimeout(timeoutTimer);
       if (code === null) return finish("cancelled");
       void client.mcp.oauth
-        .complete({ sessionId: started.sessionId, code, state: started.sessionId })
+        .complete({
+          sessionId: started.sessionId,
+          code,
+          state: started.sessionId,
+          ...(iss !== undefined ? { iss } : {}),
+        })
         .then(
           () => {
             // Other open views refresh on the same signal the callback page sends.
@@ -177,13 +204,13 @@ async function signInInPopup(
     };
     const releaseCallback = browser?.onOAuthCallback((callback) => {
       if (callback.serverId !== serverId || callback.state !== started.sessionId) return;
-      complete(callback.code);
+      complete(callback.code, callback.iss);
     });
     // A provider sent back to a loopback address is captured as any loopback sign-in is; the
     // state says it is this one.
     const releaseLoopback = browser
       ? desktopBridge()?.oauth?.onCallback((callback) => {
-          if (callback.state === started.sessionId) complete(callback.code);
+          if (callback.state === started.sessionId) complete(callback.code, callback.iss);
         })
       : undefined;
     unsubscribe = () => {

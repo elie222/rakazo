@@ -692,10 +692,23 @@ describe("MCP server health", () => {
         } as never,
       });
 
-      await client.mcp.oauth.complete({ sessionId: "session-1", code: "code", state: "session-1" });
+      await client.mcp.oauth.complete({
+        sessionId: "session-1",
+        code: "code",
+        state: "session-1",
+        iss: "https://auth.example.test",
+      });
       await flush();
 
       expect(complete).toHaveBeenCalledTimes(1);
+      expect(complete).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: "session-1",
+          code: "code",
+          state: "session-1",
+          iss: "https://auth.example.test",
+        }),
+      );
       expect(h.probe).toHaveBeenCalledTimes(1);
     });
 

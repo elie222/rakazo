@@ -28,6 +28,7 @@ import {
 } from "electron";
 import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
+import { registerMcpBrowserIpc } from "./auth/mcp-browser-ipc.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
@@ -145,7 +146,6 @@ import {
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerDeepLinkHandlers } from "./windows/second-instance.js";
 import { registerWindowControls } from "./windows/window-controls.js";
-import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
 
 process.setSourceMapsEnabled(true);
 installDesktopEarlyErrorReporting();
@@ -825,20 +825,7 @@ app.whenReady().then(async () => {
   app.on("before-quit", browserAuth.cancelAll);
   handleIpc("desktop.oauth.open", browserAuth.open);
   handleIpc("desktop.oauth.cancel", browserAuth.cancel);
-  // Signing an MCP server in again with another account starts from an empty
-  // browser: no cookies, no cached login pages, no stored site data.
-  handleIpc("desktop.mcpBrowser.clear", async (_event, serverId) => {
-    const target = permissionTarget();
-    if (!target || !isMcpOAuthServerId(serverId))
-      throw new Error("Invalid sign-in browser request.");
-    const browser = session.fromPartition(mcpOAuthPartition(target.url, serverId));
-    await Promise.all([
-      browser.clearStorageData(),
-      browser.clearCache(),
-      browser.clearAuthCache(),
-      browser.clearCodeCaches({}),
-    ]);
-  });
+  registerMcpBrowserIpc();
   handleIpc(
     "desktop.computer.requestAccess",
     createComputerAccessHandler({

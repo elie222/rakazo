@@ -50,6 +50,8 @@ const McpOAuthBeginSchema = z.discriminatedUnion("status", [
     status: z.literal("authorization_required"),
     sessionId: Id,
     authorizationUrl: z.string().url(),
+    expectedIssuer: z.string().min(1),
+    issRequired: z.boolean(),
   }),
   z.object({ status: z.enum(["already_connected", "authorization_not_requested"]) }),
 ]);
@@ -222,7 +224,14 @@ export const integrationsRpc = {
         )
         .output(McpOAuthBeginSchema),
       complete: oc
-        .input(z.object({ sessionId: Id, code: z.string().min(1), state: z.string().min(1) }))
+        .input(
+          z.object({
+            sessionId: Id,
+            code: z.string().min(1),
+            state: z.string().min(1),
+            iss: z.string().max(2048).optional(),
+          }),
+        )
         .output(z.object({ ok: z.literal(true) })),
       disconnect: oc.input(z.object({ serverId: Id })).output(z.object({ ok: z.literal(true) })),
     },

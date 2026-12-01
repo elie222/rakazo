@@ -13,6 +13,7 @@ vi.mock("../query/rpc", () => ({
 }));
 
 const authorizationUrl = "https://provider.example.com/authorize?state=session-1";
+const expectedIssuer = "https://provider.example.com";
 
 function openPopup() {
   const value = { closed: false, close: vi.fn(() => (value.closed = true)) };
@@ -22,15 +23,24 @@ function openPopup() {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  localStorage.clear();
   rpcMock.mcp.oauth.begin.mockReset().mockResolvedValue({
     status: "authorization_required",
     sessionId: "session-1",
     authorizationUrl,
+    expectedIssuer,
+    issRequired: false,
   });
   rpcMock.mcp.oauth.complete.mockReset().mockResolvedValue({ ok: true });
   rpcMock.mcp.servers.connect.mockReset().mockResolvedValue({
     server: { id: "clx456" },
-    signIn: { status: "authorization_required", sessionId: "session-1", authorizationUrl },
+    signIn: {
+      status: "authorization_required",
+      sessionId: "session-1",
+      authorizationUrl,
+      expectedIssuer,
+      issRequired: false,
+    },
   });
 });
 
@@ -238,6 +248,117 @@ it("does not offer a loopback redirect from a browser or an older desktop app", 
     void connectMcpOauth("clx123").catch(() => undefined);
     await vi.waitFor(() => expect(rpcMock.mcp.oauth.begin).toHaveBeenCalledTimes(2));
     expect(rpcMock.mcp.oauth.begin.mock.calls[1]?.[0].capturesLoopback).toBeUndefined();
+  } finally {
+    delete window.rakazoDesktop;
+  }
+});
+
+it("registers expectedIssuer with desktop main before opening popup and validates/forwards iss on both channels", async () => {
+  const order: string[] = [];
+  const expectOAuth = vi.fn(async () => {
+    order.push("expectOAuth");
+  });
+  let popupCallback: ((callback: RakazoDesktopMcpOAuthCallback) => void) | undefined;
+  let loopbackCallback: ((callback: RakazoDesktopOAuthCallback) => void) | undefined;
+  rpcMock.mcp.oauth.begin.mockResolvedValue({
+    status: "authorization_required",
+    sessionId: "session-1",
+    authorizationUrl,
+    expectedIssuer,
+    issRequired: true,
+  });
+  window.rakazoDesktop = {
+    platform: "darwin",
+    mcpBrowser: {
+      clear: vi.fn(),
+      expectOAuth,
+      onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
+        popupCallback = listener;
+        return () => undefined;
+      },
+    },
+    oauth: {
+      onCallback: (listener: (callback: RakazoDesktopOAuthCallback) => void) => {
+        loopbackCallback = listener;
+        return () => undefined;
+      },
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  const popup = { closed: false, close: vi.fn(() => (popup.closed = true)) };
+  vi.spyOn(window, "open").mockImplementation(() => {
+    order.push("window.open");
+    return popup as unknown as Window;
+  });
+
+  try {
+    const connecting = connectMcpOauth("clx123");
+    await vi.waitFor(() => expect(popupCallback).toBeTypeOf("function"));
+    expect(order).toEqual(["expectOAuth", "window.open"]);
+    expect(expectOAuth).toHaveBeenCalledWith({
+      serverId: "clx123",
+      state: "session-1",
+      expectedIssuer,
+      issRequired: true,
+    });
+
+    // Unverified refusals and mismatched/missing iss codes must be ignored without aborting.
+    popupCallback?.({ serverId: "clx123", code: null, state: "session-1" });
+    popupCallback?.({
+      serverId: "clx123",
+      code: null,
+      state: "session-1",
+      iss: "https://evil.example",
+    });
+    popupCallback?.({ serverId: "clx123", code: "bad", state: "session-1" });
+    loopbackCallback?.({ code: "bad-lb", state: "session-1", iss: `${expectedIssuer}/` });
+    expect(rpcMock.mcp.oauth.complete).not.toHaveBeenCalled();
+
+    // A matching loopback callback completes and forwards `iss`.
+    loopbackCallback?.({ code: "good-lb", state: "session-1", iss: expectedIssuer });
+    await expect(connecting).resolves.toBe("connected");
+    expect(rpcMock.mcp.oauth.complete).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "session-1",
+      code: "good-lb",
+      state: "session-1",
+      iss: expectedIssuer,
+    });
+  } finally {
+    delete window.rakazoDesktop;
+  }
+});
+
+it("forwards iss from desktop mcpBrowser.onOAuthCallback to mcp.oauth.complete", async () => {
+  let captured: ((callback: RakazoDesktopMcpOAuthCallback) => void) | undefined;
+  rpcMock.mcp.oauth.begin.mockResolvedValue({
+    status: "authorization_required",
+    sessionId: "session-1",
+    authorizationUrl,
+    expectedIssuer,
+    issRequired: true,
+  });
+  window.rakazoDesktop = {
+    platform: "linux",
+    mcpBrowser: {
+      clear: vi.fn(),
+      onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
+        captured = listener;
+        return () => undefined;
+      },
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  openPopup();
+
+  try {
+    const connecting = connectMcpOauth("clx123");
+    await vi.waitFor(() => expect(captured).toBeTypeOf("function"));
+    captured?.({ serverId: "clx123", code: "code-iss", state: "session-1", iss: expectedIssuer });
+    await expect(connecting).resolves.toBe("connected");
+    expect(rpcMock.mcp.oauth.complete).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "session-1",
+      code: "code-iss",
+      state: "session-1",
+      iss: expectedIssuer,
+    });
   } finally {
     delete window.rakazoDesktop;
   }

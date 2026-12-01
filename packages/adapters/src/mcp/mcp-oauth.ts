@@ -45,6 +45,13 @@ import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup
 import { attemptSecretCleanup, cleanUpUnsavedSecret } from "../secrets/secret-cleanup.js";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 import { holdSecretNotifications } from "../secrets/secret-store-factory.js";
+import {
+  isAuthorizationServerDiscoveryUrl,
+  McpOAuthIssuerMismatchError,
+  metadataIssParameterSupported,
+  readDiscoveryMetadataIssSupport,
+  validateDiscoveryIssuer,
+} from "./mcp-oauth-issuer.js";
 import type { FailedOAuthRequest } from "./mcp-server-health.js";
 import {
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
@@ -59,11 +66,20 @@ import {
 } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 
+export { McpOAuthIssuerMismatchError } from "./mcp-oauth-issuer.js";
+
 type OAuthState = {
   tokens?: OAuthTokens;
   obtainedAt?: number;
   clientInformation?: OAuthClientInformationMixed;
   discoveryState?: OAuthDiscoveryState;
+  /** Whether the authorization server metadata advertised RFC 9207 `iss` support.
+   * Persisted alongside `discoveryState` because SDK 1.32.2's OIDC schema strips it. */
+  issParameterSupported?: boolean;
+  /** Validated RFC 8414 §3.3 issuer bound to a pending authorization session. */
+  expectedIssuer?: string;
+  /** Whether a pending authorization session's callback must include `iss`. */
+  issRequired?: boolean;
   redirectUri?: string;
   codeVerifier?: string;
 };
@@ -413,7 +429,11 @@ type ActorRef = { spaceId: string; userId: string };
 class McpCredentialRefusedError extends Error {}
 
 function isCredentialRefusal(error: unknown): boolean {
-  return error instanceof McpCredentialRefusedError || error instanceof McpOAuthServerMismatchError;
+  return (
+    error instanceof McpCredentialRefusedError ||
+    error instanceof McpOAuthServerMismatchError ||
+    error instanceof McpOAuthIssuerMismatchError
+  );
 }
 
 /** Our own text, so callers may show it as is. */
@@ -501,7 +521,17 @@ type ProviderOptions = {
   refresh?: (heldRefreshToken: string) => Promise<TokenGrant>;
   /** The instance opt-in that lets OAuth URLs use plain HTTP on a private network. */
   allowPrivateEndpoint?: boolean;
+  /** The MCP server endpoint (`null` for stdio), used to distinguish SDK v1 origin fallback. */
+  serverEndpoint?: string | null;
+  /** Force fresh AS metadata discovery before starting interactive authorization when RFC 9207
+   * capability is unknown on a cached pre-Stage-0 discovery record. */
+  rediscoverUnknownIss?: boolean;
 };
+
+function resolvedIssParameterSupported(oauth: OAuthState | undefined): boolean | undefined {
+  if (typeof oauth?.issParameterSupported === "boolean") return oauth.issParameterSupported;
+  return metadataIssParameterSupported(oauth?.discoveryState?.authorizationServerMetadata);
+}
 
 /** Refresh before expiry to cover clock skew and request time. */
 export const TOKEN_REFRESH_SKEW_MS = 60_000;
@@ -622,6 +652,8 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   private served?: OAuthTokens;
   /** The grant storage held when this provider last read or wrote it. */
   private storedGrantKey: string | null;
+  /** Raw RFC 9207 `authorization_response_iss_parameter_supported` observed per discovery issuer. */
+  private readonly observedIssSupport = new Map<string, boolean>();
 
   constructor(
     readonly serverId: string,
@@ -746,23 +778,43 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   wrapFetch(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
     return async (input, init) => {
       const body = init?.body instanceof URLSearchParams ? init.body : undefined;
-      if (!this.options.refresh || body?.get("grant_type") !== "refresh_token")
-        return fetch(input, init);
-      // Skip it when a concurrent request already renewed the token the SDK read.
-      if (body.get("refresh_token") === this.material.oauth?.tokens?.refresh_token) {
-        try {
-          await this.renew();
-        } catch {
-          // The SDK starts re-authorization, which drops the grant, on any other failure.
-          return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
+      if (this.options.refresh && body?.get("grant_type") === "refresh_token") {
+        // Skip it when a concurrent request already renewed the token the SDK read.
+        if (body.get("refresh_token") === this.material.oauth?.tokens?.refresh_token) {
+          try {
+            await this.renew();
+          } catch (error) {
+            if (error instanceof McpOAuthIssuerMismatchError) throw error;
+            // The SDK starts re-authorization, which drops the grant, on any other failure.
+            return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
+          }
         }
+        const tokens = this.material.oauth?.tokens;
+        this.served = tokens;
+        return tokens
+          ? Response.json(tokens)
+          : Response.json({ error: "invalid_grant" }, { status: 400 });
       }
-      const tokens = this.material.oauth?.tokens;
-      this.served = tokens;
-      return tokens
-        ? Response.json(tokens)
-        : Response.json({ error: "invalid_grant" }, { status: 400 });
+      const response = await fetch(input, init);
+      await this.captureDiscoveryCapability(input, init, response);
+      return response;
     };
+  }
+
+  private async captureDiscoveryCapability(
+    input: string | URL | Request,
+    init: RequestInit | undefined,
+    response: Response,
+  ): Promise<void> {
+    if (!response.ok) return;
+    const request = input instanceof Request ? input : undefined;
+    const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+    if (method !== "GET") return;
+    const href = request ? request.url : String(input);
+    if (!URL.canParse(href)) return;
+    if (!isAuthorizationServerDiscoveryUrl(new URL(href))) return;
+    const observed = await readDiscoveryMetadataIssSupport(response);
+    if (observed) this.observedIssSupport.set(observed.issuer, observed.issParameterSupported);
   }
 
   /**
@@ -860,7 +912,15 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return canonicalResource(resource, this.options.allowPrivateEndpoint);
   }
   async saveDiscoveryState(value: OAuthDiscoveryState): Promise<void> {
-    this.oauth().discoveryState = value;
+    validateDiscoveryIssuer(value, this.options.serverEndpoint);
+    const oauth = this.oauth();
+    oauth.discoveryState = value;
+    const metadata = value.authorizationServerMetadata;
+    const issSupported = metadata
+      ? (this.observedIssSupport.get(metadata.issuer) ?? metadataIssParameterSupported(metadata))
+      : undefined;
+    if (issSupported !== undefined) oauth.issParameterSupported = issSupported;
+    else delete oauth.issParameterSupported;
     await this.persist();
   }
   /** When the held access token lapses, if the grant says. */
@@ -868,7 +928,29 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return accessTokenExpiresAt(this.material.oauth);
   }
   discoveryState(): OAuthDiscoveryState | undefined {
-    return this.material.oauth?.discoveryState;
+    const discovery = this.material.oauth?.discoveryState;
+    if (!discovery) return undefined;
+    validateDiscoveryIssuer(discovery, this.options.serverEndpoint);
+    // An older cached OIDC record may have had `authorization_response_iss_parameter_supported`
+    // stripped by SDK 1.32.2; drop cached AS metadata so `auth()` rediscovers through `wrapFetch`.
+    if (
+      this.options.rediscoverUnknownIss &&
+      discovery.authorizationServerMetadata &&
+      resolvedIssParameterSupported(this.material.oauth) === undefined
+    ) {
+      const { authorizationServerMetadata: _stale, ...withoutMetadata } = discovery;
+      return withoutMetadata;
+    }
+    return discovery;
+  }
+  expectedIssuer(): string | undefined {
+    return validateDiscoveryIssuer(
+      this.material.oauth?.discoveryState,
+      this.options.serverEndpoint,
+    );
+  }
+  issRequired(): boolean {
+    return resolvedIssParameterSupported(this.material.oauth) === true;
   }
   async invalidateCredentials(
     scope: "all" | "client" | "tokens" | "verifier" | "discovery",
@@ -883,7 +965,12 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         delete this.material.oauth.obtainedAt;
       }
       if (scope === "verifier") delete this.material.oauth.codeVerifier;
-      if (scope === "discovery") delete this.material.oauth.discoveryState;
+      if (scope === "discovery") {
+        delete this.material.oauth.discoveryState;
+        delete this.material.oauth.issParameterSupported;
+        delete this.material.oauth.expectedIssuer;
+        delete this.material.oauth.issRequired;
+      }
     }
     await this.persist();
   }
@@ -925,6 +1012,10 @@ type Pending = {
   /** The stored authorization generation this flow began at. */
   generation: number;
   provider: StoredMcpOAuthProvider;
+  /** Validated RFC 8414 §3.3 issuer bound to this sign-in attempt. */
+  expectedIssuer?: string;
+  /** Whether the callback must include RFC 9207 `iss`. */
+  issRequired: boolean;
   /** The bot that gets the server once this sign-in finishes. */
   botId: string | null;
   createdAt: number;
@@ -1024,7 +1115,8 @@ function oauthFetch(
     refusedRedirect: () => lastRejection?.code === "invalid_redirect_uri",
     failedRequest: () => lastFailedRequest,
     publicError: (error, message) => {
-      if (error instanceof McpOAuthStoreError) return error;
+      if (error instanceof McpOAuthStoreError || error instanceof McpOAuthIssuerMismatchError)
+        return error;
       const secrets = oauthMaterialSecrets(material);
       if (error instanceof Error && networkErrors.has(error)) {
         const reason = sanitizeConnectorError(error, secrets);
@@ -1215,8 +1307,10 @@ async function requestRefresh(
   refreshToken: string,
   fetchFn: typeof fetch,
   allowPrivateEndpoint: boolean,
+  serverEndpoint: string | null,
 ): Promise<OAuthTokens> {
   const discovery = material.oauth?.discoveryState;
+  validateDiscoveryIssuer(discovery, serverEndpoint);
   const clientInformation = material.oauthClient
     ? boundClient(material.oauthClient, discovery?.authorizationServerUrl)
     : material.oauth?.clientInformation;
@@ -1347,7 +1441,13 @@ export class McpOAuthBroker {
      * only loopback redirects (RFC 8252) is tried again on one when it refuses ours. */
     capturesLoopback?: boolean;
   }): Promise<
-    | { status: "authorization_required"; sessionId: string; authorizationUrl: string }
+    | {
+        status: "authorization_required";
+        sessionId: string;
+        authorizationUrl: string;
+        expectedIssuer: string;
+        issRequired: boolean;
+      }
     | { status: "already_connected" | "authorization_not_requested" }
   > {
     const server = await this.prisma.mcpServer.findFirst({
@@ -1384,6 +1484,7 @@ export class McpOAuthBroker {
     const provider = this.createProvider(server, context, loaded, {
       redirectUri: input.redirectUri,
       state: sessionId,
+      rediscoverUnknownIss: true,
       onAuthorization: (url) => {
         authorizationUrl = url;
       },
@@ -1416,7 +1517,11 @@ export class McpOAuthBroker {
           await authorizeAtIssuer(provider, target, provider.wrapFetch(networkFetch.fetch));
       }
     } catch (error) {
-      if (error instanceof McpOAuthServerMismatchError) throw error;
+      if (
+        error instanceof McpOAuthServerMismatchError ||
+        error instanceof McpOAuthIssuerMismatchError
+      )
+        throw error;
       if (
         needsMcpOAuthClient(error) ||
         (!loaded.material.oauthClient &&
@@ -1444,8 +1549,20 @@ export class McpOAuthBroker {
       }
       return { status: "authorization_not_requested" };
     }
+    const expectedIssuer = provider.expectedIssuer();
+    if (!expectedIssuer)
+      throw new McpOAuthRefusedError("MCP OAuth authorization server is unknown");
+    const issRequired = provider.issRequired();
+    const sessionPayload: OAuthMaterial = {
+      ...loaded.material,
+      oauth: {
+        ...(loaded.material.oauth ?? {}),
+        expectedIssuer,
+        issRequired,
+      },
+    };
     const sessionMaterial = await this.secrets.put(
-      JSON.stringify(loaded.material),
+      JSON.stringify(sessionPayload),
       {
         operationId: "mcp.oauth.session",
         traceId: "mcp.oauth.session",
@@ -1483,6 +1600,8 @@ export class McpOAuthBroker {
       stdio: !server.endpoint,
       generation: loaded.material.oauthGeneration ?? 0,
       provider,
+      expectedIssuer,
+      issRequired,
       botId: input.botId ?? null,
       createdAt: Date.now(),
       expiry,
@@ -1491,6 +1610,8 @@ export class McpOAuthBroker {
       status: "authorization_required",
       sessionId,
       authorizationUrl: authorizationUrl.toString(),
+      expectedIssuer,
+      issRequired,
     };
   }
 
@@ -1498,6 +1619,7 @@ export class McpOAuthBroker {
     sessionId: string;
     code: string;
     state: string;
+    iss?: string;
     spaceId: string;
     userId: string;
   }): Promise<{ serverId: string; revision: number; botId: string | null }> {
@@ -1528,8 +1650,25 @@ export class McpOAuthBroker {
       });
       if (!server) throw new McpOAuthRefusedError(SESSION_INVALID);
       const context = { spaceId: input.spaceId, userId: input.userId };
+      const sessionMaterial = await this.read(session.oauthCiphertext, session.id);
+      const discoveredIssuer = validateDiscoveryIssuer(
+        sessionMaterial.oauth?.discoveryState,
+        server.endpoint === null ? null : session.endpoint,
+      );
+      const sessionExpectedIssuer = sessionMaterial.oauth?.expectedIssuer ?? discoveredIssuer;
+      const sessionIssRequired =
+        sessionMaterial.oauth?.issRequired ??
+        resolvedIssParameterSupported(sessionMaterial.oauth) === true;
+      const {
+        expectedIssuer: _expectedIssuer,
+        issRequired: _issRequired,
+        ...providerOAuth
+      } = sessionMaterial.oauth ?? {};
       const loaded = {
-        material: await this.read(session.oauthCiphertext, session.id),
+        material: {
+          ...sessionMaterial,
+          ...(sessionMaterial.oauth ? { oauth: providerOAuth } : {}),
+        },
         ...(server.secretId ? { secretId: server.secretId } : {}),
       };
       // A stdio sign-in began at its authorization server; one that began anywhere else began
@@ -1559,10 +1698,25 @@ export class McpOAuthBroker {
           loaded,
           { redirectUri: session.redirectUri, state: session.id },
         ),
+        expectedIssuer: sessionExpectedIssuer,
+        issRequired: sessionIssRequired,
         botId: session.botId,
         createdAt: session.createdAt.getTime(),
         expiry: undefined,
       };
+    }
+    // Validate RFC 9207 `iss` against the saved issuer before consuming the session
+    // or sending the authorization code to any token endpoint.
+    if (input.iss !== undefined) {
+      if (!pending.expectedIssuer || input.iss !== pending.expectedIssuer) {
+        throw new McpOAuthIssuerMismatchError(
+          "MCP OAuth callback issuer does not match the expected authorization server",
+        );
+      }
+    } else if (pending.issRequired) {
+      throw new McpOAuthIssuerMismatchError(
+        "MCP OAuth callback is missing the required issuer parameter",
+      );
     }
     // Consume the session up front so a failed token exchange cannot be
     // retried with a replayed code; the user starts a fresh flow instead.
@@ -1594,13 +1748,14 @@ export class McpOAuthBroker {
       { oauth: { clientInformation: pending.provider.clientInformation() } },
       this.allowPrivateEndpoint,
     );
+    const exchangeFetch = pending.provider.wrapFetch(networkFetch.fetch);
     try {
       if (pending.stdio)
-        await authorizeAtIssuer(pending.provider, pending.endpoint, networkFetch.fetch, input.code);
+        await authorizeAtIssuer(pending.provider, pending.endpoint, exchangeFetch, input.code);
       else {
         const transport = new StreamableHTTPClientTransport(new URL(pending.endpoint), {
           authProvider: pending.provider,
-          fetch: networkFetch.fetch,
+          fetch: exchangeFetch,
         });
         try {
           await transport.finishAuth(input.code);
@@ -1609,6 +1764,7 @@ export class McpOAuthBroker {
         }
       }
     } catch (error) {
+      if (error instanceof McpOAuthIssuerMismatchError) throw error;
       throw networkFetch.publicError(error, "Could not complete MCP OAuth");
     } finally {
       await networkFetch.close().catch(() => undefined);
@@ -1754,6 +1910,7 @@ export class McpOAuthBroker {
             }
           : {}),
         allowPrivateEndpoint: this.allowPrivateEndpoint,
+        serverEndpoint: endpoint,
         ...options,
       },
     );
@@ -1804,6 +1961,7 @@ export class McpOAuthBroker {
                     current,
                     network.fetch,
                     this.allowPrivateEndpoint,
+                    endpoint,
                   ),
                 };
                 grant.obtainedAt = Date.now();

@@ -10,6 +10,7 @@ vi.mock("@lingui/core/macro", () => ({
 }));
 
 const SESSION = "mobile-session-1";
+const ISSUER = "https://auth.example.test";
 const send = vi.fn();
 
 beforeEach(() => {
@@ -20,15 +21,18 @@ beforeEach(() => {
           status: "authorization_required",
           sessionId: SESSION,
           authorizationUrl: "https://auth.example.test/authorize",
+          expectedIssuer: ISSUER,
+          issRequired: false,
         }
       : { ok: true },
   );
 });
 
-function returnWith(params: Record<string, string>) {
+function returnWith(params: Record<string, string> | string) {
+  const query = typeof params === "string" ? params : new URLSearchParams(params).toString();
   vi.mocked(openAuthSessionAsync).mockResolvedValue({
     type: "success",
-    url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?${new URLSearchParams(params)}`,
+    url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?${query}`,
   });
 }
 
@@ -79,4 +83,75 @@ it("skips the browser when the server is already signed in", async () => {
 
   await expect(signIn()).resolves.toBe("already_connected");
   expect(openAuthSessionAsync).not.toHaveBeenCalled();
+});
+
+it("forwards verified iss and rejects missing, mismatched, or duplicate iss", async () => {
+  send.mockImplementation(async (path: string) =>
+    path === "mcp/oauth/begin"
+      ? {
+          status: "authorization_required",
+          sessionId: SESSION,
+          authorizationUrl: "https://auth.example.test/authorize",
+          expectedIssuer: ISSUER,
+          issRequired: true,
+        }
+      : { ok: true },
+  );
+
+  returnWith({ code: "code-1", state: SESSION, iss: ISSUER });
+  await expect(signIn()).resolves.toBe("connected");
+  expect(send).toHaveBeenCalledWith("mcp/oauth/complete", {
+    sessionId: SESSION,
+    state: SESSION,
+    code: "code-1",
+    iss: ISSUER,
+  });
+
+  send.mockClear();
+  for (const query of [
+    `code=code-1&state=${SESSION}`,
+    `code=code-1&state=${SESSION}&iss=https%3A%2F%2Fevil.example.test`,
+    `code=code-1&state=${SESSION}&iss=${encodeURIComponent(`${ISSUER}/`)}`,
+    `code=code-1&state=${SESSION}&iss=${encodeURIComponent(ISSUER)}&iss=https%3A%2F%2Fevil.example.test`,
+  ]) {
+    returnWith(query);
+    await expect(signIn()).rejects.toThrow("Could not sign in");
+  }
+  expect(send).not.toHaveBeenCalledWith("mcp/oauth/complete", expect.anything());
+});
+
+it("refuses unverified error callbacks before showing error_description or returning cancelled", async () => {
+  send.mockImplementation(async (path: string) =>
+    path === "mcp/oauth/begin"
+      ? {
+          status: "authorization_required",
+          sessionId: SESSION,
+          authorizationUrl: "https://auth.example.test/authorize",
+          expectedIssuer: ISSUER,
+          issRequired: true,
+        }
+      : { ok: true },
+  );
+
+  for (const query of [
+    `error=access_denied&state=wrong-state&iss=${encodeURIComponent(ISSUER)}`,
+    `error=server_error&error_description=Spoofed+error&state=wrong-state&iss=${encodeURIComponent(ISSUER)}`,
+    `error=access_denied&state=${SESSION}`,
+    `error=server_error&error_description=Spoofed+error&state=${SESSION}&iss=https%3A%2F%2Fevil.example.test`,
+    `error=server_error&error_description=Spoofed+error&state=${SESSION}&iss=${encodeURIComponent(ISSUER)}&iss=https%3A%2F%2Fevil.example.test`,
+  ]) {
+    returnWith(query);
+    await expect(signIn(), query).rejects.toThrow("Could not sign in");
+  }
+
+  // Verified error callback with matching state and iss still works normally.
+  returnWith({ error: "access_denied", state: SESSION, iss: ISSUER });
+  await expect(signIn()).resolves.toBe("cancelled");
+  returnWith({
+    error: "server_error",
+    error_description: "Provider is down",
+    state: SESSION,
+    iss: ISSUER,
+  });
+  await expect(signIn()).rejects.toThrow("Provider is down");
 });

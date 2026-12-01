@@ -97,7 +97,15 @@ describe("desktop preload bridge", () => {
     expect(invoke).toHaveBeenCalledWith("desktop.device.setAllowed", true);
     await bridge.locale?.set("es-CL");
     expect(invoke).toHaveBeenCalledWith("desktop.locale.set", "es-CL");
-    await bridge.oauth.open?.("https://provider.example.com/authorize");
+    await bridge.oauth.open?.("https://provider.example.com/authorize", {
+      expectedIssuer: "https://provider.example.com",
+      issRequired: true,
+    });
+    expect(invoke).toHaveBeenCalledWith(
+      "desktop.oauth.open",
+      "https://provider.example.com/authorize",
+      { expectedIssuer: "https://provider.example.com", issRequired: true },
+    );
     await bridge.oauth.cancel?.("https://provider.example.com/authorize");
     await bridge.monitoring?.enabled();
     await bridge.passkeys?.rpIds();
@@ -147,11 +155,25 @@ describe("desktop preload bridge", () => {
     await browser.clear("clx123abc");
     expect(invoke).toHaveBeenCalledWith("desktop.mcpBrowser.clear", "clx123abc");
 
+    const expectation = {
+      serverId: "clx123abc",
+      state: "s",
+      expectedIssuer: "https://auth.example.test",
+      issRequired: true,
+    };
+    await browser.expectOAuth?.(expectation);
+    expect(invoke).toHaveBeenCalledWith("desktop.mcpBrowser.expectOAuth", expectation);
+
     const received: unknown[] = [];
     const unsubscribe = browser.onOAuthCallback((callback) => received.push(callback));
     expect(on).toHaveBeenCalledWith("desktop.mcpBrowser.callback", expect.any(Function));
-    listeners[0]?.({ sender: "ipc-event" }, { serverId: "clx123abc", code: "mcp_123", state: "s" });
-    expect(received).toEqual([{ serverId: "clx123abc", code: "mcp_123", state: "s" }]);
+    listeners[0]?.(
+      { sender: "ipc-event" },
+      { serverId: "clx123abc", code: "mcp_123", state: "s", iss: "https://auth.example.test" },
+    );
+    expect(received).toEqual([
+      { serverId: "clx123abc", code: "mcp_123", state: "s", iss: "https://auth.example.test" },
+    ]);
 
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.mcpBrowser.callback", expect.any(Function));
@@ -170,8 +192,13 @@ describe("desktop preload bridge", () => {
     const unsubscribe = bridge.oauth.onCallback((callback) => received.push(callback));
 
     expect(on).toHaveBeenCalledWith("desktop.oauth.callback", expect.any(Function));
-    listeners[0]?.({ sender: "ipc-event" }, { code: "ac_123", state: "verifier_456" });
-    expect(received).toEqual([{ code: "ac_123", state: "verifier_456" }]);
+    listeners[0]?.(
+      { sender: "ipc-event" },
+      { code: "ac_123", state: "verifier_456", iss: "https://auth.example.test" },
+    );
+    expect(received).toEqual([
+      { code: "ac_123", state: "verifier_456", iss: "https://auth.example.test" },
+    ]);
 
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.oauth.callback", expect.any(Function));

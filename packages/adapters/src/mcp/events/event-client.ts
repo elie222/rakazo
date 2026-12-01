@@ -22,6 +22,7 @@ import { isPermanentDecryptFailure } from "../../secrets/secrets.js";
 import { closeMcpResource } from "../mcp-close.js";
 import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
 import {
+  McpOAuthIssuerMismatchError,
   McpOAuthServerMismatchError,
   McpOAuthStoreError,
   McpReauthorizationRequiredError,
@@ -363,6 +364,7 @@ export class McpEventClient {
       if (
         error instanceof McpReauthorizationRequiredError ||
         error instanceof McpOAuthServerMismatchError ||
+        error instanceof McpOAuthIssuerMismatchError ||
         error instanceof OAuthError
       ) {
         throw new McpEventRequestError("Reconnect the MCP server to receive events.");

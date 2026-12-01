@@ -37,6 +37,14 @@ export interface RakazoDesktopUpdate {
 export interface RakazoDesktopOAuthCallback {
   code: string;
   state?: string;
+  /** RFC 9207 authorization server issuer from the callback query, when present. */
+  iss?: string;
+}
+
+/** Optional RFC 9207 issuer expectation checked by the desktop loopback listener. */
+export interface RakazoDesktopOAuthExpectation {
+  expectedIssuer?: string;
+  issRequired?: boolean;
 }
 
 /**
@@ -45,12 +53,22 @@ export interface RakazoDesktopOAuthCallback {
  */
 export const MCP_SIGNIN_WINDOW_PREFIX = "rakazo-mcp-signin:";
 
+/** Expected `state` and RFC 9207 issuer for an in-app MCP sign-in popup. */
+export interface RakazoDesktopMcpSignInExpectation {
+  serverId: string;
+  state: string;
+  expectedIssuer: string;
+  issRequired: boolean;
+}
+
 /** A code the app's own MCP callback page carried, captured before that page loads. */
 export interface RakazoDesktopMcpOAuthCallback {
   serverId: string;
   /** Null when the provider refused or the user declined. */
   code: string | null;
   state: string;
+  /** RFC 9207 authorization server issuer from the callback query, when present. */
+  iss?: string;
 }
 
 export interface RakazoDesktopDevice {
@@ -197,6 +215,12 @@ export interface RakazoDesktop {
     /** Empties that jar, cache included, so the next sign-in looks like a first visit. */
     clear: (serverId: string) => Promise<void>;
     /**
+     * Registers the expected `state` and RFC 9207 issuer before opening the sign-in
+     * popup, so main ignores unverified redirects instead of closing the window.
+     * Absent on older desktop releases.
+     */
+    expectOAuth?: (expectation: RakazoDesktopMcpSignInExpectation) => Promise<void>;
+    /**
      * Codes captured from that browser's redirect to the app callback, which has
      * no app session of its own. Returns an unsubscribe function.
      */
@@ -217,7 +241,7 @@ export interface RakazoDesktop {
      * Open system-browser auth. A redirect_uri must be HTTP loopback with state;
      * URLs without a redirect use backend polling. Optional for older desktops.
      */
-    open?: (authorizationUrl: string) => Promise<void>;
+    open?: (authorizationUrl: string, expectation?: RakazoDesktopOAuthExpectation) => Promise<void>;
     cancel?: (authorizationUrl: string) => Promise<void>;
     /**
      * Authorization codes captured from the system browser or a legacy popup.

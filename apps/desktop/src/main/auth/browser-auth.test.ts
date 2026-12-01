@@ -1,7 +1,7 @@
 import { get } from "node:http";
 import { createServer, Server } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openBrowserAuth } from "./browser-auth.js";
+import { createBrowserAuthHandlers, openBrowserAuth } from "./browser-auth.js";
 
 const controllers: AbortController[] = [];
 afterEach(() => {
@@ -248,5 +248,74 @@ describe("system browser authentication", () => {
     const second = await setup();
     await expect(openBrowserAuth(authorization.href, second.options)).rejects.toThrow();
     expect(second.options.openExternal).not.toHaveBeenCalled();
+  });
+
+  it("validates RFC 9207 iss before consuming or forwarding callbacks and refusals", async () => {
+    const issuer = "https://auth.example.test";
+    const encodedIssuer = encodeURIComponent(issuer);
+    const { authorization, callback, options } = await setup();
+    await openBrowserAuth(authorization.href, {
+      ...options,
+      expectation: { expectedIssuer: issuer, issRequired: true },
+    });
+
+    // Spoofed/mismatched/missing/duplicate iss must NOT consume or close the listener.
+    for (const url of [
+      `${callback}?error=access_denied&state=test-state`,
+      `${callback}?error=access_denied&state=test-state&iss=https://evil.example.test`,
+      `${callback}?error=access_denied&state=test-state&iss=${encodeURIComponent(`${issuer}/`)}`,
+      `${callback}?error=access_denied&state=test-state&iss=${encodedIssuer}&iss=https://evil.example.test`,
+      `${callback}?code=x&state=test-state`,
+      `${callback}?code=x&state=test-state&iss=https://evil.example.test`,
+      `${callback}?code=x&state=test-state&iss=${encodedIssuer}&iss=https://evil.example.test`,
+    ]) {
+      expect((await fetch(url)).status, url).toBe(400);
+    }
+    expect(options.onCallback).not.toHaveBeenCalled();
+    expect(options.onClose).not.toHaveBeenCalled();
+
+    // A matching callback still succeeds and forwards decoded `iss`.
+    expect(
+      (await fetch(`${callback}?code=good-code&state=test-state&iss=${encodedIssuer}`)).status,
+    ).toBe(200);
+    expect(options.onCallback).toHaveBeenCalledExactlyOnceWith({
+      code: "good-code",
+      state: "test-state",
+      iss: issuer,
+    });
+    expect(options.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("closes the listener on a refusal whose state and iss both match", async () => {
+    const issuer = "https://auth.example.test";
+    const { authorization, callback, options } = await setup();
+    await openBrowserAuth(authorization.href, {
+      ...options,
+      expectation: { expectedIssuer: issuer, issRequired: true },
+    });
+
+    const response = await fetch(
+      `${callback}?error=access_denied&state=test-state&iss=${encodeURIComponent(issuer)}`,
+    );
+    expect(response.status).toBe(200);
+    expect(options.onCallback).not.toHaveBeenCalled();
+    expect(options.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("rejects malformed expectation payloads in desktop.oauth.open IPC handler", async () => {
+    const handlers = createBrowserAuthHandlers(vi.fn(async () => undefined));
+    const sender = {
+      once: vi.fn(),
+      removeListener: vi.fn(),
+      isDestroyed: () => false,
+      send: vi.fn(),
+    };
+    const event = { sender, senderFrame: null } as never;
+    await expect(
+      handlers.open(event, "https://provider.example.com/device", { issRequired: true }),
+    ).rejects.toThrow("Invalid sign-in expectation.");
+    await expect(
+      handlers.open(event, "https://provider.example.com/device", "bad"),
+    ).rejects.toThrow("Invalid sign-in expectation.");
   });
 });

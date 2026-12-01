@@ -6,11 +6,7 @@ import { DEFAULT_APP_ICON } from "@rakazo/contracts";
 import { requestDeadline, withAbort } from "@rakazo/core";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
-import {
-  mcpLoopbackRefusalFrom,
-  mcpOAuthCallbackFrom,
-  oauthCallbackFrom,
-} from "../auth/oauth-callback.js";
+import { capturePopupOAuthCallback, mcpOAuthExpectations } from "../auth/oauth-callback.js";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t, withDetail } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
@@ -430,29 +426,22 @@ export function createWindow(url: string, partition: string | null) {
     }) => {
       // will-redirect can fire for iframes; only the top-level callback counts.
       if (details.isMainFrame === false) return;
-      if (mcpServerId !== null && appOrigin !== null) {
-        // The app's own callback, or a refusal on a loopback redirect that is not the app's.
-        const mcpCallback =
-          mcpOAuthCallbackFrom(details.url, appOrigin) ??
-          (safeOrigin(details.url) === appOrigin ? undefined : mcpLoopbackRefusalFrom(details.url));
-        if (mcpCallback) {
-          details.preventDefault();
-          if (!win.isDestroyed())
-            win.webContents.send("desktop.mcpBrowser.callback", {
-              serverId: mcpServerId,
-              ...mcpCallback,
-            });
-          if (!popup.isDestroyed()) popup.close();
-          return;
-        }
-      }
-      const callback = oauthCallbackFrom(details.url, {
+      const expectation =
+        mcpServerId !== null ? mcpOAuthExpectations.get(win.webContents, mcpServerId) : undefined;
+      const decision = capturePopupOAuthCallback({
+        url: details.url,
+        appOrigin,
         frameName,
-        excludeOrigins: appOrigin !== null ? [appOrigin] : [],
+        mcpServerId,
+        expectation,
       });
-      if (!callback) return;
-      details.preventDefault();
-      if (!win.isDestroyed()) win.webContents.send("desktop.oauth.callback", callback);
+      if (decision.action === "allow") return;
+      if (decision.preventDefault) details.preventDefault();
+      if (decision.action === "ignore") return;
+      if (mcpServerId !== null && expectation) {
+        mcpOAuthExpectations.clear(win.webContents, mcpServerId, expectation.state);
+      }
+      if (!win.isDestroyed()) win.webContents.send(decision.channel, decision.payload);
       if (!popup.isDestroyed()) popup.close();
     };
     popup.webContents.on("will-redirect", (details) => capture(details));

@@ -64,6 +64,7 @@ import {
   accessTokenExpiresAt,
   launchArgSecrets,
   looksLikeSecretValue,
+  McpOAuthIssuerMismatchError,
   McpReauthorizationRequiredError,
   oauthMaterialSecrets,
   TOKEN_REFRESH_SKEW_MS,
@@ -196,7 +197,12 @@ function expectedFailure(error: unknown, depth = 0): ExpectedFailure | undefined
     return "unreachable";
   // The authorization server refused our client or grant, or cannot register a client at
   // all; the user signs in again or enters a pre-registered client.
-  if (error instanceof OAuthError || needsMcpOAuthClient(error)) return "reconnect";
+  if (
+    error instanceof OAuthError ||
+    error instanceof McpOAuthIssuerMismatchError ||
+    needsMcpOAuthClient(error)
+  )
+    return "reconnect";
   const code = (error as { code?: unknown }).code;
   if (code === "ENOTFOUND") return "reconnect";
   if (typeof code === "string" && UNREACHABLE_CODES.has(code)) return "unreachable";

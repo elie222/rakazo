@@ -173,6 +173,8 @@ describe.skipIf(!enabled)("MCP catalog connect (PostgreSQL, offline providers)",
         status: "authorization_required",
         sessionId: "session-1",
         authorizationUrl: "https://auth.tracker.example.test/authorize",
+        expectedIssuer: "https://auth.tracker.example.test",
+        issRequired: false,
       });
       const rpc = client();
 

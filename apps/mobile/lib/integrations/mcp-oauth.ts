@@ -1,6 +1,10 @@
 import { t } from "@lingui/core/macro";
 import type { RpcOutput } from "@rakazo/contracts";
-import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
+import {
+  MOBILE_MCP_OAUTH_CALLBACK_URL,
+  matchesOAuthCallbackIss,
+  readOAuthCallbackIss,
+} from "@rakazo/contracts";
 import type { SaveSend } from "../query/query";
 
 export type McpSignIn = "connected" | "cancelled" | RpcOutput<"mcp/oauth/begin">["status"];
@@ -26,14 +30,32 @@ export async function finishMcpSignIn(
   );
   if (result.type !== "success") return "cancelled";
   const params = new URL(result.url).searchParams;
-  const code = params.get("code");
-  const state = params.get("state");
+  const states = params.getAll("state");
+  const state = states.length === 1 ? states[0] : null;
+  const issResult = readOAuthCallbackIss(params);
+  const issValid =
+    issResult.ok &&
+    (started.expectedIssuer !== undefined
+      ? matchesOAuthCallbackIss(issResult.iss, started)
+      : started.issRequired !== true);
+  // Validate `state` and RFC 9207 `iss` before trusting `error_description`,
+  // treating a refusal as cancelled, or completing the authorization code.
+  if (state !== started.sessionId || !issValid) {
+    throw new Error(t`Could not sign in`);
+  }
+  const codes = params.getAll("code");
+  if (codes.length > 1) throw new Error(t`Could not sign in`);
+  const code = codes[0];
   if (!code) {
     const error = params.get("error");
     if (!error || error === "access_denied") return "cancelled";
     throw new Error(params.get("error_description") ?? t`Could not sign in`);
   }
-  if (state !== started.sessionId) throw new Error(t`Could not sign in`);
-  await send("mcp/oauth/complete", { sessionId: started.sessionId, code, state });
+  await send("mcp/oauth/complete", {
+    sessionId: started.sessionId,
+    code,
+    state,
+    ...(issResult.iss !== undefined ? { iss: issResult.iss } : {}),
+  });
   return "connected";
 }

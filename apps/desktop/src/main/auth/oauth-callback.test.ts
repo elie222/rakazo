@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  capturePopupOAuthCallback,
+  createMcpOAuthExpectationStore,
   mcpLoopbackRefusalFrom,
   mcpOAuthCallbackFrom,
   oauthCallbackFrom,
+  parseMcpOAuthExpectation,
 } from "./oauth-callback.js";
 
 describe("loopback OAuth callbacks", () => {
@@ -148,10 +151,146 @@ describe("an MCP sign-in refused on a loopback redirect", () => {
       "http://127.0.0.1:53682/callback?error=access_denied",
       "http://127.0.0.1:53682/callback?error=access_denied&state=s&state=t",
       "http://127.0.0.1:53682/callback?error=&state=s",
+      "http://127.0.0.1:53682/callback?error=access_denied&state=s&iss=https://a.test&iss=https://b.test",
       "https://127.0.0.1:53682/callback?error=access_denied&state=s",
       "https://provider.example.com/callback?error=access_denied&state=s",
       "not a url",
     ])
       expect(mcpLoopbackRefusalFrom(url)).toBeUndefined();
+  });
+});
+
+describe("RFC 9207 iss handling and popup expectation validation", () => {
+  const appOrigin = "https://rakazo.example.com";
+  const issuer = "https://auth.example.test";
+  const encodedIssuer = encodeURIComponent(issuer);
+  const expectation = {
+    serverId: "clx123",
+    state: "session-1",
+    expectedIssuer: issuer,
+    issRequired: true,
+  };
+
+  it("extracts decoded iss verbatim and rejects duplicate iss across callback readers", () => {
+    expect(
+      mcpOAuthCallbackFrom(
+        `${appOrigin}/mcp/oauth/callback?code=c&state=s&iss=${encodedIssuer}`,
+        appOrigin,
+      ),
+    ).toEqual({ code: "c", state: "s", iss: issuer });
+    expect(
+      mcpOAuthCallbackFrom(
+        `${appOrigin}/mcp/oauth/callback?code=c&state=s&iss=${encodedIssuer}&iss=https://evil.test`,
+        appOrigin,
+      ),
+    ).toBeUndefined();
+    expect(
+      oauthCallbackFrom(`http://127.0.0.1:53682/callback?code=c&state=s&iss=${encodedIssuer}`),
+    ).toEqual({ code: "c", state: "s", iss: issuer });
+    expect(
+      oauthCallbackFrom(
+        `http://127.0.0.1:53682/callback?code=c&state=s&iss=${encodedIssuer}&iss=https://evil.test`,
+      ),
+    ).toBeUndefined();
+    expect(
+      mcpLoopbackRefusalFrom(
+        `http://127.0.0.1:53682/callback?error=access_denied&state=s&iss=${encodedIssuer}`,
+      ),
+    ).toEqual({ code: null, state: "s", iss: issuer });
+  });
+
+  it("ignores unverified or mismatched redirects without tearing down the active popup", () => {
+    for (const url of [
+      // App callback error responses with mismatched, missing, duplicate iss, or wrong state.
+      `${appOrigin}/mcp/oauth/callback?error=access_denied&error_description=Spoofed&state=session-1&iss=https://evil.test`,
+      `${appOrigin}/mcp/oauth/callback?error=access_denied&state=session-1&iss=${encodeURIComponent(`${issuer}/`)}`,
+      `${appOrigin}/mcp/oauth/callback?error=access_denied&state=session-1`,
+      `${appOrigin}/mcp/oauth/callback?error=access_denied&state=session-1&iss=${encodedIssuer}&iss=https://evil.test`,
+      `${appOrigin}/mcp/oauth/callback?error=access_denied&state=wrong-state&iss=${encodedIssuer}`,
+      // App callback code responses with mismatched or missing iss.
+      `${appOrigin}/mcp/oauth/callback?code=c&state=session-1&iss=https://evil.test`,
+      `${appOrigin}/mcp/oauth/callback?code=c&state=session-1`,
+      // Loopback refusals and codes with mismatched, missing, or duplicate iss.
+      `http://127.0.0.1:53682/callback?error=access_denied&state=session-1&iss=https://evil.test`,
+      `http://127.0.0.1:53682/callback?error=access_denied&state=session-1`,
+      `http://127.0.0.1:53682/callback?code=c&state=session-1&iss=https://evil.test`,
+      `http://127.0.0.1:53682/callback?code=c&state=session-1`,
+      `http://127.0.0.1:53682/callback?code=c&state=session-1&iss=${encodedIssuer}&iss=https://evil.test`,
+    ]) {
+      expect(
+        capturePopupOAuthCallback({
+          url,
+          appOrigin,
+          frameName: "rakazo-mcp-signin:clx123",
+          mcpServerId: "clx123",
+          expectation,
+        }),
+        url,
+      ).toMatchObject({ action: "ignore" });
+    }
+  });
+
+  it("captures verified MCP popup callbacks and refusals with matching state and iss", () => {
+    expect(
+      capturePopupOAuthCallback({
+        url: `${appOrigin}/mcp/oauth/callback?code=mcp_123&state=session-1&iss=${encodedIssuer}`,
+        appOrigin,
+        frameName: "rakazo-mcp-signin:clx123",
+        mcpServerId: "clx123",
+        expectation,
+      }),
+    ).toEqual({
+      action: "capture",
+      preventDefault: true,
+      channel: "desktop.mcpBrowser.callback",
+      payload: { serverId: "clx123", code: "mcp_123", state: "session-1", iss: issuer },
+    });
+
+    expect(
+      capturePopupOAuthCallback({
+        url: `${appOrigin}/mcp/oauth/callback?error=access_denied&state=session-1&iss=${encodedIssuer}`,
+        appOrigin,
+        frameName: "rakazo-mcp-signin:clx123",
+        mcpServerId: "clx123",
+        expectation,
+      }),
+    ).toEqual({
+      action: "capture",
+      preventDefault: true,
+      channel: "desktop.mcpBrowser.callback",
+      payload: { serverId: "clx123", code: null, state: "session-1", iss: issuer },
+    });
+
+    expect(
+      capturePopupOAuthCallback({
+        url: `http://127.0.0.1:53682/callback?code=lb_123&state=session-1&iss=${encodedIssuer}`,
+        appOrigin,
+        frameName: "rakazo-mcp-signin:clx123",
+        mcpServerId: "clx123",
+        expectation,
+      }),
+    ).toEqual({
+      action: "capture",
+      preventDefault: true,
+      channel: "desktop.oauth.callback",
+      payload: { code: "lb_123", state: "session-1", iss: issuer },
+    });
+  });
+
+  it("validates untrusted expectation payloads and expires stored expectations", () => {
+    expect(parseMcpOAuthExpectation(expectation)).toEqual(expectation);
+    expect(parseMcpOAuthExpectation({ ...expectation, serverId: "../bad" })).toBeUndefined();
+    expect(parseMcpOAuthExpectation({ ...expectation, expectedIssuer: "" })).toBeUndefined();
+    expect(parseMcpOAuthExpectation({ ...expectation, issRequired: "true" })).toBeUndefined();
+
+    let now = 1_000;
+    const store = createMcpOAuthExpectationStore(() => now);
+    const owner = {};
+    store.set(owner, expectation);
+    expect(store.get(owner, "clx123")).toEqual(expectation);
+    store.clear(owner, "clx123", "other-state");
+    expect(store.get(owner, "clx123")).toEqual(expectation);
+    now += 10 * 60_000 + 1;
+    expect(store.get(owner, "clx123")).toBeUndefined();
   });
 });
