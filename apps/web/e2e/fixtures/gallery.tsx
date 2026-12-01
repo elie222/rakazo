@@ -1,5 +1,5 @@
 import { I18nProvider } from "@lingui/react";
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import type { ThreadMessage } from "@rakazo/contracts";
 import { BOT_COLOR_LIST } from "@rakazo/contracts";
 import { instructionUpdateDiff } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
@@ -12,6 +12,7 @@ import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
 import "../../src/styles.css";
+import { bot, message, say, user } from "./gallery-messages";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -37,30 +38,6 @@ const INSTRUCTIONS_AFTER = INSTRUCTIONS_BEFORE.replace(
 function botColor(id: string) {
   return BOT_COLOR_LIST.find((color) => color.id === id)!.hex;
 }
-
-let seq = 0;
-function message(
-  role: ThreadMessage["role"],
-  blocks: MessageBlock[],
-  extra: Partial<ThreadMessage> = {},
-): ThreadMessage {
-  seq += 1;
-  return {
-    id: `message-${seq}`,
-    threadId: "thread-1",
-    seq,
-    role,
-    blocks,
-    ...(role === "bot" ? { botId: BOT.botId } : {}),
-    createdAt: new Date(Date.UTC(2026, 9, 26, 9, seq)).toISOString(),
-    ...extra,
-  };
-}
-const user = (text: string, extra?: Partial<ThreadMessage>) =>
-  message("user", [{ kind: "text", text }], extra);
-const bot = (blocks: MessageBlock[], extra?: Partial<ThreadMessage>) =>
-  message("bot", blocks, extra);
-const say = (text: string, extra?: Partial<ThreadMessage>) => bot([{ kind: "text", text }], extra);
 
 type Scenario = {
   id: string;
