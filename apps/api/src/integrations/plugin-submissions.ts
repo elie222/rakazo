@@ -252,29 +252,6 @@ async function saveClaim(
   return { ...saved, token };
 }
 
-async function linkExistingPlugins(db: SubmissionDb, claim: PluginSubmissionRow) {
-  if (!claim.website) return;
-  const host = websiteHost(claim.website);
-  const candidates = await db.pluginSubmission.findMany({
-    where: {
-      email: claim.email,
-      name: { equals: claim.name, mode: "insensitive" },
-      source: { not: null },
-      pageSubmissionId: null,
-    },
-    select: { id: true, website: true },
-  });
-  const ids = candidates.flatMap(({ id, website }) =>
-    website && websiteHost(website) === host ? [id] : [],
-  );
-  if (ids.length > 0) {
-    await db.pluginSubmission.updateMany({
-      where: { id: { in: ids }, pageSubmissionId: null },
-      data: { pageSubmissionId: claim.id },
-    });
-  }
-}
-
 export function pluginSubmissionRoutes(
   deps: EmailDeps & {
     prisma: PrismaClient;
@@ -287,6 +264,7 @@ export function pluginSubmissionRoutes(
   const submissions = windowCounter(HOUR_MS);
   const previews = windowCounter(HOUR_MS);
   const confirmations = windowCounter(EMAIL_WINDOW_MS);
+  const receipts = windowCounter(EMAIL_WINDOW_MS);
   const adminNotices = windowCounter(EMAIL_WINDOW_MS);
   const notifyAdmins = (row: PluginSubmissionRow) => {
     const reviewUrl = new URL("/admin/plugins", deps.webOrigin).href;
@@ -355,7 +333,8 @@ export function pluginSubmissionRoutes(
     const email = submission.data.email.toLowerCase();
     const data = { ...submission.data, email };
     const requestedClaim = submission.requestedClaim;
-    const canSendEmail = confirmations(email) <= CONFIRMATIONS_PER_EMAIL_PER_DAY;
+    const sent = data.claim || requestedClaim ? confirmations : receipts;
+    const canSendEmail = sent(email) <= CONFIRMATIONS_PER_EMAIL_PER_DAY;
     if ((data.claim || requestedClaim) && !canSendEmail) {
       return c.json({ error: "Too many confirmation emails. Try again later." }, 429, {
         "retry-after": String(EMAIL_WINDOW_MS / 1000),
@@ -365,7 +344,7 @@ export function pluginSubmissionRoutes(
       saveSubmission(
         db,
         submission.match,
-        { ...data, ...(pageSubmissionId && { pageSubmissionId }) },
+        { ...data, pageSubmissionId: pageSubmissionId ?? null },
         ["pending"],
       );
     const result = data.claim
@@ -418,15 +397,11 @@ export function pluginSubmissionRoutes(
     if (row.confirmExpiresAt.getTime() < Date.now()) {
       return c.redirect(`${integrationPageUrl(row.claim)}claim/?expired`, 303);
     }
-    const confirmed = await deps.prisma.$transaction(async (tx) => {
-      const confirmed = await tx.pluginSubmission.updateMany({
-        where: { id: row.id, status: "unconfirmed", confirmToken: row.confirmToken },
-        data: { status: "pending", confirmToken: null, confirmExpiresAt: null },
-      });
-      if (confirmed.count > 0) await linkExistingPlugins(tx, row);
-      return confirmed.count > 0;
+    const confirmed = await deps.prisma.pluginSubmission.updateMany({
+      where: { id: row.id, status: "unconfirmed", confirmToken: row.confirmToken },
+      data: { status: "pending", confirmToken: null, confirmExpiresAt: null },
     });
-    if (confirmed) notifyAdmins(row);
+    if (confirmed.count > 0) notifyAdmins(row);
     return c.redirect(`${integrationPageUrl(row.claim)}claim/?confirmed`, 303);
   });
 

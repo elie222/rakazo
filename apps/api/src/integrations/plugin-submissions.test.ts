@@ -573,18 +573,24 @@ describe("integration page claims", () => {
     expect(plugin.pageSubmissionId).not.toBe(confirmed.id);
   });
 
-  it("links a standalone claim to the same owner's earlier plugin after confirmation", async () => {
+  it("drops a page claim from a plugin resubmitted without one", async () => {
     const { rows, prisma } = fakePrisma();
-    const { submit, open, email } = routes(prisma);
-    await submit({ ...valid, email: claim.email, website: "https://acme.test/mcp" });
-    await submit(claim);
-    expect(rows[0]!.pageSubmissionId).toBeUndefined();
-    await vi.waitFor(() => expect(email.sent).toHaveLength(3));
-    const confirmation = email.sent.find((message) =>
-      message.text.includes("/api/v1/integration-claims/confirm"),
-    )!;
-    expect((await open(confirmLink(confirmation))).status).toBe(303);
-    expect(rows[0]!.pageSubmissionId).toBe(rows[1]!.id);
+    const { submit } = routes(prisma);
+    const owner = { ...valid, email: claim.email, website: claim.website };
+    await submit({ ...owner, claimPage: claim.claim });
+    const plugin = rows.find((row) => row.source)!;
+    expect(plugin.pageSubmissionId).toBeTruthy();
+    expect((await submit(owner)).status).toBe(200);
+    expect(plugin.pageSubmissionId).toBeNull();
+  });
+
+  it("does not count plugin receipts against the claim confirmation limit", async () => {
+    const { prisma } = fakePrisma();
+    const { submit } = routes(prisma);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await submit({ ...valid, email: claim.email, name: `Plugin ${attempt}` });
+    }
+    expect((await submit(claim)).status).toBe(201);
   });
 
   it("keeps the last confirmation link usable when a repeat claim hits the email limit", async () => {
