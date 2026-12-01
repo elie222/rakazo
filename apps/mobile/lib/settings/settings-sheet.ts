@@ -9,6 +9,7 @@ const settingsScreens = new Set([
   "billing",
   "account",
   "ai-data-sharing",
+  "android-devices",
   "app-icon",
   "approval-rule-add",
   "approvals",

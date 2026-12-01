@@ -21,6 +21,16 @@
       "development": "./src/clients/client-build.ts",
       "default": "./src/clients/client-build.ts"
     },
+    "./android-device-enrollment": {
+      "types": "./src/devices/android-device-enrollment.ts",
+      "development": "./src/devices/android-device-enrollment.ts",
+      "default": "./src/devices/android-device-enrollment.ts"
+    },
+    "./devices/android-device-settings": {
+      "types": "./src/devices/android-device-settings.ts",
+      "development": "./src/devices/android-device-settings.ts",
+      "default": "./src/devices/android-device-settings.ts"
+    },
     "./network-host": {
       "types": "./src/clients/network-host.ts",
       "development": "./src/clients/network-host.ts",

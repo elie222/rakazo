@@ -56,6 +56,8 @@ export const authCapabilitiesSchema = z.object({
   emailCode: z.boolean().optional(),
   /** Whether this request may create an account on the app-managed local stack. Omitted by other servers. */
   registrationOpen: z.boolean().optional(),
+  /** An Android client can offer pairing when its server advertises enrollment. */
+  androidDeviceEnrollment: z.boolean().optional(),
   billing: z.boolean().optional(),
   /** WebAuthn relying party ID; null or omitted when this server does not offer passkeys. */
   passkeyRpId: z.string().min(1).nullable().optional(),
@@ -106,7 +108,7 @@ export type AccountSecurity = z.infer<typeof accountSecuritySchema>;
 
 /** Only a complete pre-SSO shape may opt into password-only compatibility. */
 export const legacyAuthCapabilitiesSchema = authCapabilitiesSchema
-  .omit({ sso: true, passwordAuth: true })
+  .omit({ sso: true, passwordAuth: true, androidDeviceEnrollment: true })
   .strict()
   .transform((value) => ({ ...value, passwordAuth: true, sso: null }));
 

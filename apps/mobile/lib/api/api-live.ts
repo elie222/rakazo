@@ -1,6 +1,7 @@
 import type { IncomingBotCall, PageAskEvent } from "@rakazo/contracts";
 import { IncomingBotCallSchema, PageAskEventSchema, SpaceChangeKind } from "@rakazo/contracts";
 import {
+  anySignal,
   cancelResponseBody,
   displayIdentityEvent,
   IDLE_TIMEOUT_MS,
@@ -83,6 +84,26 @@ export async function subscribeIncomingCallEvents(
     context,
   );
 }
+
+// The legacy decoder joins data lines and JSON.parse collapses duplicate keys. The private
+// wake accepts only its discriminator. SSE metadata does not change the payload.
+function isBareAndroidWork(lines: string[]): boolean {
+  const events = lines.filter((line) => line.startsWith("event:"));
+  if (events.some((line) => line.slice(6).trim() !== "message")) return false;
+  const data = lines
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(5))
+    .join("\n");
+  return /^\s*\{\s*"json"\s*:\s*\{\s*"type"\s*:\s*"androidWork"\s*\}\s*\}\s*$/.test(data);
+}
+
+export type OpenAndroidWorkStream = (
+  context: ApiRequestContext,
+  connection: AbortSignal,
+) =>
+  | { fetch: (url: string, init: RequestInit) => Promise<Response>; refresh: () => void }
+  | undefined;
+
 /**
  * Calls `onSignal` for each roster signal, `onSpaceChange` for each Space change signal and
  * `onOrganizationsChange` when the user's organizations or their members may have changed: each
@@ -93,12 +114,24 @@ export async function subscribeRosterSignals(
   signal: AbortSignal,
   onSpaceChange: (kind: SpaceChangeKind) => void = () => {},
   onOrganizationsChange: () => void = () => {},
+  openAndroidWork?: OpenAndroidWorkStream,
 ) {
   const context = await captureApiRequestContext();
+  // EOF ends private reads, not the identity listener that owns the reconnect delay.
+  const wakeController = openAndroidWork ? new AbortController() : undefined;
+  const wakeConnection = wakeController ? anySignal([signal, wakeController.signal]) : signal;
+  const work = openAndroidWork?.(context, wakeConnection);
   return subscribeRpcEvents(
     "notifications/subscribe",
     {},
-    (event) => {
+    (event, lines) => {
+      if (
+        work &&
+        !wakeConnection.aborted &&
+        event.type === "androidWork" &&
+        isBareAndroidWork(lines)
+      )
+        work.refresh();
       if (event.type === "roster") onSignal();
       if (event.type === "organizations") onOrganizationsChange();
       const kind = SpaceChangeKind.safeParse(event.type);
@@ -106,7 +139,10 @@ export async function subscribeRosterSignals(
     },
     signal,
     context,
-  );
+    undefined,
+    undefined,
+    work?.fetch,
+  ).finally(() => wakeController?.abort());
 }
 /** A page's question to its bot: the text of the bot's reply, or null when there is none. */
 export async function askPage(
@@ -136,13 +172,15 @@ const threadEventFrame = (json: ThreadEvent) =>
 async function subscribeRpcEvents<Event = ThreadEvent>(
   procedure: string,
   input: Record<string, unknown>,
-  onEvent: (event: Event) => void,
+  onEvent: (event: Event, lines: string[]) => void,
   signal: AbortSignal,
   context: ApiRequestContext,
   onClose: () => void = () => {},
   read: (json: ThreadEvent) => Event | null = threadEventFrame as (
     json: ThreadEvent,
   ) => Event | null,
+  fetchEvents: (url: string, init: RequestInit) => Promise<Response> = (url, init) =>
+    fetchServer(url, init, context.apiBase),
 ) {
   const current = () =>
     context.apiBase === currentApiBase() &&
@@ -151,21 +189,17 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
     onClose();
     return;
   }
-  const res = await fetchServer(
-    `${context.apiBase}/rpc/${procedure}`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "text/event-stream",
-        origin: "rakazo://",
-        ...context.headers,
-      },
-      body: JSON.stringify({ json: input }),
-      signal,
+  const res = await fetchEvents(`${context.apiBase}/rpc/${procedure}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "text/event-stream",
+      origin: "rakazo://",
+      ...context.headers,
     },
-    context.apiBase,
-  ).catch((error: unknown) => {
+    body: JSON.stringify({ json: input }),
+    signal,
+  }).catch((error: unknown) => {
     onClose();
     if (current() && !signal.aborted && isServerUnreachable(error)) noteServerReachable(false);
     throw error;
@@ -198,9 +232,8 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       used = required;
     };
     const emitFrame = (bytes: Uint8Array) => {
-      const data = decoder
-        .decode(bytes)
-        .split("\n")
+      const lines = decoder.decode(bytes).split("\n");
+      const data = lines
         .filter((line) => line.startsWith("data:"))
         .map((line) => line.slice(5).trim())
         .join("");
@@ -213,7 +246,7 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
             onClose();
             return;
           }
-          onEvent(event);
+          onEvent(event, lines);
         }
       } catch {
         // Malformed frames and callback errors do not interrupt the subscription.

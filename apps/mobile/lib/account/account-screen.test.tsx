@@ -23,6 +23,7 @@ import type * as ApiAuth from "../auth/api-auth";
 import {
   deleteAccount,
   fetchAccountSecurity,
+  passwordResetCapabilities,
   requestAccountDeletionCode,
   signOut,
 } from "../auth/api-auth";
@@ -1024,6 +1025,31 @@ it("shows the spending limit only once its read says so, and leaves it out when 
   expect(rows(failed)).toContain("Skills");
   vi.mocked(rpc).mockImplementation(fallback);
 });
+
+it.each([true, false])(
+  "offers Android device Settings only on servers advertising enrollment (%s)",
+  async (enabled) => {
+    await vi.mocked(passwordResetCapabilities).withImplementation(
+      async () => ({
+        sso: null,
+        passwordAuth: true,
+        passwordReset: false,
+        resetUrl: null,
+        ...(enabled && { androidDeviceEnrollment: true as const }),
+      }),
+      async () => {
+        const view = await renderAccount();
+        await act(flush);
+        expect(Boolean(view.button("Android devices"))).toBe(enabled);
+        expect(view.button("Computers")).toBeDefined();
+        if (enabled) {
+          await view.press("Android devices");
+          expect(account.push).toHaveBeenCalledWith("/android-devices");
+        }
+      },
+    );
+  },
+);
 
 it("shows the Board shortcut only to accounts that turned it on in Labs", async () => {
   const titles = (view: Awaited<ReturnType<typeof renderAccount>>) =>

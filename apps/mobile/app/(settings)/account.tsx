@@ -6,7 +6,7 @@ import { accountDisplay, formatTimeUntil } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { OrganizationRowMenu } from "../../components/inbox/organization-menu";
@@ -23,10 +23,11 @@ import {
 } from "../../components/settings/settings-group";
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
 import { AppMark } from "../../components/ui/app-mark";
-import { rpc } from "../../lib/api/api";
+import { currentApiBase, rpc, subscribeApiBase } from "../../lib/api/api";
 import type { MobileMe } from "../../lib/api/mobile-types";
+import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { errorText } from "../../lib/api/user-error";
-import { signOut } from "../../lib/auth/api-auth";
+import { passwordResetCapabilities, signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
 import { selfHosted, showSelfHostedSupport } from "../../lib/billing/self-hosted-support";
 import { endCallBeforeSessionEnd } from "../../lib/calls/call-session";
@@ -36,6 +37,8 @@ import { native, useMobileTokens, useThemedStyles } from "../../lib/native/nativ
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
+import { accountQuery } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
 import { openFromSettings, useRestoreSpaces } from "../../lib/settings/back-to-settings";
@@ -78,6 +81,13 @@ export default function Account() {
   const approvals = useApprovalSettings(ACCOUNT_SETTINGS);
   const spending = useSpendingStatus();
   const organizations = useOrganizations().data;
+  useSyncExternalStore(subscribeApiBase, currentApiBase, currentApiBase);
+  useSyncExternalStore(
+    subscribeSessionGeneration,
+    currentSessionGeneration,
+    currentSessionGeneration,
+  );
+  const capabilities = useScreenQuery(accountQuery("authCapabilities", passwordResetCapabilities));
 
   const icon = ({ ios, android }: Icon) => (
     <NativeSymbol ios={ios} android={android} color={tokens.mutedForeground} />
@@ -351,6 +361,13 @@ export default function Account() {
             href: "/computers",
             icon: { ios: "desktopcomputer", android: "desktop-outline" },
           })}
+          {capabilities.data?.androidDeviceEnrollment && !capabilities.isError
+            ? settingsLink({
+                title: t`Android devices`,
+                href: "/android-devices",
+                icon: { ios: "iphone", android: "phone-portrait-outline" },
+              })
+            : null}
           {me?.paymentWalletProvider
             ? settingsLink({
                 title: t`Wallet`,

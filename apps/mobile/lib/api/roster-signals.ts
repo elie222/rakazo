@@ -8,6 +8,7 @@ import { useAppForeground } from "../platform/app-foreground";
 import { refreshRpcQueries } from "../query/query";
 import { refreshOrganizationReads } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
+import type { OpenAndroidWorkStream } from "./api-live";
 import { subscribeRosterSignals } from "./api-live";
 import { subscribeSessionGeneration } from "./session";
 
@@ -18,14 +19,41 @@ function refreshCapabilities() {
 }
 
 const spaceChangeListeners = new Set<(kind: SpaceChangeKind) => void>();
+let androidWork: OpenAndroidWorkStream | undefined;
+const bindingListeners = new Set<() => void>();
+
+/** Rebind the existing subscription when this app has loaded another paired identity. */
+export function bindAndroidWorkStream(open: OpenAndroidWorkStream): () => void {
+  androidWork = open;
+  for (const listener of bindingListeners) listener();
+  const release = hold();
+  return () => {
+    release();
+    if (androidWork !== open) return;
+    androidWork = undefined;
+    for (const listener of bindingListeners) listener();
+  };
+}
+
+const openedListeners = new Set<() => void>();
+
+export function subscribeRosterOpened(listener: () => void) {
+  openedListeners.add(listener);
+  return () => {
+    openedListeners.delete(listener);
+  };
+}
+
 let holders = 0;
 let close: (() => void) | undefined;
 
 /** The stream speaks for one session and Space, so either changing reopens it. */
 function followIdentity(listener: () => void): () => void {
+  bindingListeners.add(listener);
   const unfollowSpace = subscribeSpaceSelection(listener);
   const unfollowSession = subscribeSessionGeneration(listener);
   return () => {
+    bindingListeners.delete(listener);
     unfollowSpace();
     unfollowSession();
   };
@@ -44,7 +72,10 @@ async function follow(signal: AbortSignal) {
       await subscribeRosterSignals(
         () => {
           if (connection.signal.aborted) return;
-          opened = true;
+          if (!opened) {
+            opened = true;
+            for (const listener of openedListeners) listener();
+          }
           refreshCapabilities();
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
@@ -79,6 +110,7 @@ async function follow(signal: AbortSignal) {
         () => {
           if (!connection.signal.aborted) void refreshOrganizationReads();
         },
+        androidWork,
       );
     } catch (error) {
       failure = error;

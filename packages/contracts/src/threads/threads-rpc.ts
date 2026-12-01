@@ -29,6 +29,11 @@ import {
   threadTarget,
 } from "./thread-send.js";
 
+// Existing notification clients read frame.alert. A device wake has no payload at all.
+const androidWorkFrame: z.ZodType<{ type: "androidWork"; alert?: never }> = z.strictObject({
+  type: z.literal("androidWork"),
+});
+
 export const threadsRpc = {
   threads: {
     head: oc.input(threadTarget).output(
@@ -226,16 +231,19 @@ export const threadsRpc = {
      */
     subscribe: oc.output(
       eventIterator(
-        z.object({
-          type: z.enum([
-            "alert",
-            "roster",
-            ...SpaceChangeKind.options,
-            "organizations",
-            "heartbeat",
-          ]),
-          alert: ChatAlertSchema.optional(),
-        }),
+        z.union([
+          z.object({
+            type: z.enum([
+              "alert",
+              "roster",
+              ...SpaceChangeKind.options,
+              "organizations",
+              "heartbeat",
+            ]),
+            alert: ChatAlertSchema.optional(),
+          }),
+          androidWorkFrame,
+        ]),
       ),
     ),
     subscribeCalls: oc.output(

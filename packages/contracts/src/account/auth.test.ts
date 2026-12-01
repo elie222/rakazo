@@ -23,6 +23,16 @@ it("requires explicit password and SSO capabilities", () => {
   ).toBe(false);
 });
 
+it("keeps Android enrollment optional for current and pre-enrollment servers", () => {
+  const base = { passwordAuth: false, passwordReset: false, resetUrl: null, sso: null };
+  expect(authCapabilitiesSchema.parse(base).androidDeviceEnrollment).toBeUndefined();
+  for (const enabled of [false, true]) {
+    const caps = authCapabilitiesSchema.parse({ ...base, androidDeviceEnrollment: enabled });
+    expect(caps.androidDeviceEnrollment).toBe(enabled);
+    expect(caps.passwordAuth).toBe(false);
+  }
+});
+
 it("lists sign-in providers and falls back to the older SSO field", () => {
   const base = { passwordAuth: true, passwordReset: false, resetUrl: null, sso: null };
   expect(signInProviders(authCapabilitiesSchema.parse(base))).toEqual([]);
@@ -66,6 +76,7 @@ it("only accepts complete legacy capabilities without partial SSO fields", () =>
     { passwordReset: false },
     { passwordReset: false, resetUrl: null, passwordAuth: false },
     { passwordReset: false, resetUrl: null, sso: null },
+    { passwordReset: false, resetUrl: null, androidDeviceEnrollment: true },
     { passwordReset: "false", resetUrl: null },
   ]) {
     expect(legacyAuthCapabilitiesSchema.safeParse(value).success).toBe(false);
