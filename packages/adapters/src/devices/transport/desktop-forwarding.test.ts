@@ -3,7 +3,6 @@ import {
   DesktopDeviceForwarder,
   DesktopDispatchRefusal,
   forwardedDesktopStream,
-  UserDeviceOfflineError,
   userDeviceForwardBody,
 } from "./desktop-forwarding.js";
 
@@ -131,9 +130,9 @@ describe("the existing desktop forwarding wire format", () => {
       };
       const frames = client.frames(address, route, action, new AbortController().signal);
       const first = frames[Symbol.asyncIterator]().next();
-      await expect(first).rejects.toBeInstanceOf(
-        status === 503 ? UserDeviceOfflineError : DesktopDispatchRefusal,
-      );
+      if (status === 503)
+        await expect(first).rejects.toThrow("Rakazo could not reach your computer.");
+      else await expect(first).rejects.toBeInstanceOf(DesktopDispatchRefusal);
       expect(send).toHaveBeenCalledOnce();
     },
   );
