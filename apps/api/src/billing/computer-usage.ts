@@ -24,6 +24,7 @@ import {
   sandboxAllowancePlan,
   sandboxRunHoursByComputer,
 } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 
 const sizedKinds = () => sandboxKindsWhere((capabilities) => capabilities.sizedUsage === true);
 
@@ -36,6 +37,35 @@ async function planSizes(prisma: PrismaClient, organizationId: string) {
 }
 
 const savedSizeOf = (stored: string) => ComputerSizeSchema.catch("standard").parse(stored);
+
+/** A size saved for an account or Space. One no longer offered reads as never chosen, and says so. */
+function storedChoice(stored: string | null, column: string): ComputerSize | null {
+  if (stored === null) return null;
+  const size = ComputerSizeSchema.safeParse(stored);
+  if (size.success) return size.data;
+  getLogger().warn("unknown saved computer size", { column, stored });
+  return null;
+}
+
+/**
+ * A saved account or Space size as the choice to show. A size a covered computer kept for itself
+ * still wins at start, so while one is kept the setting shows it and reads as unchosen: picking
+ * any size then saves and clears it.
+ */
+function sizeSetting(
+  saved: ComputerSize | null,
+  kept: ComputerSize | undefined,
+  available: ComputerSize[],
+  canManage: boolean,
+): ComputerSizeSetting {
+  const shown = kept ?? saved;
+  return {
+    savedSize: kept ? null : saved,
+    size: shown && effectiveComputerSize(shown, available),
+    available,
+    canManage,
+  };
+}
 
 /** The Space's sized computers; a private one shows only while its bot does. */
 async function readCloudComputers(
@@ -174,16 +204,14 @@ async function readAccountComputerSize(
   const available = organizations
     .map((organization) => allowedComputerSizes(organization))
     .reduce((widest, sizes) => (sizes.length > widest.length ? sizes : widest), ["standard"]);
-  // Never chosen stays null and shows a size a computer the account covers kept for itself, so
-  // picking any size saves and covers every computer.
-  const savedSize = user.computerSize === null ? null : savedSizeOf(user.computerSize);
-  const kept = largestKept(computers.filter(({ space }) => space.computerSize === null));
-  return {
-    savedSize,
-    size: effectiveComputerSize(savedSize ?? kept ?? "standard", available),
+  const setting = sizeSetting(
+    storedChoice(user.computerSize, "user.computerSize"),
+    largestKept(computers.filter(({ space }) => space.computerSize === null)),
     available,
-    canManage: true,
-  };
+    true,
+  );
+  // An account always has a size; never chosen, it is Standard.
+  return { ...setting, size: setting.size ?? effectiveComputerSize("standard", available) };
 }
 
 /** The size this Space's computers start at instead of their owners' own; null follows them. */
@@ -205,15 +233,12 @@ async function readSpaceComputerSize(
     }),
   ]);
   if (!space || computers.length === 0) return null;
-  const savedSize = space.computerSize === null ? null : savedSizeOf(space.computerSize);
-  // Following its members, a Space still shows a size a computer kept for itself, the largest.
-  const shown = savedSize ?? largestKept(computers) ?? null;
-  return {
-    savedSize,
-    size: shown && effectiveComputerSize(shown, available),
+  return sizeSetting(
+    storedChoice(space.computerSize, "spaces.computerSize"),
+    largestKept(computers),
     available,
     canManage,
-  };
+  );
 }
 
 /**

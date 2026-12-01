@@ -152,6 +152,25 @@ export function SpaceSettingOverrides({
         })}
         {computerSize.data ? (
           <ComputerSizeRow scope="space" setting={computerSize.data} onUpgrade={onUpgrade} />
+        ) : computerSize.isError ? (
+          <SettingsRow
+            label={<p>{t`Computer size`}</p>}
+            description={
+              <span role="alert" className="text-destructive">
+                {errorText(computerSize.error)}
+              </span>
+            }
+            control={
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={computerSize.isFetching}
+                onClick={() => void computerSize.refetch()}
+              >
+                {t`Retry`}
+              </Button>
+            }
+          />
         ) : null}
       </SettingsGroup>
       {override.error ? (

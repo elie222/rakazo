@@ -2257,6 +2257,7 @@ model Computer {
   homeVersions            ComputerHomeVersion[]
 
   @@index([spaceId, scope])
+  @@index([userId])
   @@map("computers")
 }
 

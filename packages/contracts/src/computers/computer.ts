@@ -2,6 +2,7 @@ import * as z from "zod";
 import { Id, IsoDate, SandboxKind } from "../ids.js";
 import type { ProviderSettingsField } from "../models/provider-settings.js";
 import { ProviderSettingsFieldSchema } from "../models/provider-settings.js";
+import type { SettingsScope } from "../settings-scope.js";
 
 export const ComputerModeSchema = z.enum(["team", "dedicated"]);
 export type ComputerMode = z.infer<typeof ComputerModeSchema>;
@@ -173,6 +174,40 @@ export function computerSizeChoice(
 ): "upgrade" | "unchanged" | "save" {
   if (!available.includes(size)) return "upgrade";
   return size === computer.savedSize ? "unchanged" : "save";
+}
+
+/** The menu value of a Space's "Same as yours" size, which follows its members' own. */
+export const SAME_AS_ACCOUNT_SIZE = "account";
+
+/** The menu values a size setting offers: a Space can also follow its members. */
+export function computerSizeOptions(
+  scope: SettingsScope,
+): Array<ComputerSize | typeof SAME_AS_ACCOUNT_SIZE> {
+  return scope === "space"
+    ? [SAME_AS_ACCOUNT_SIZE, ...ComputerSizeSchema.options]
+    : [...ComputerSizeSchema.options];
+}
+
+/**
+ * What picking a menu value for a size setting does. Returning to "Same as yours" saves null,
+ * unless the Space already follows its members and shows no size a computer kept for itself.
+ */
+export function pickComputerSize(
+  value: string,
+  setting: ComputerSizeSetting,
+):
+  | { kind: "save"; size: ComputerSize | null }
+  | { kind: "upgrade"; size: ComputerSize }
+  | { kind: "unchanged" } {
+  if (value === SAME_AS_ACCOUNT_SIZE) {
+    return setting.savedSize === null && setting.size === null
+      ? { kind: "unchanged" }
+      : { kind: "save", size: null };
+  }
+  const size = ComputerSizeSchema.safeParse(value);
+  if (!size.success) return { kind: "unchanged" };
+  const choice = computerSizeChoice(size.data, setting, setting.available);
+  return choice === "unchanged" ? { kind: "unchanged" } : { kind: choice, size: size.data };
 }
 
 /** The vCPUs and memory each computer size provides. */

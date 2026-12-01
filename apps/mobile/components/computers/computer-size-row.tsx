@@ -1,7 +1,12 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { ComputerSize, ComputerSizeSetting } from "@rakazo/contracts";
-import { applySavedComputerSize, ComputerSizeSchema, computerSizeChoice } from "@rakazo/contracts";
+import {
+  applySavedComputerSize,
+  computerSizeOptions,
+  pickComputerSize,
+  SAME_AS_ACCOUNT_SIZE,
+} from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
 import { computerSizeLabel } from "@rakazo/i18n/computer-usage";
 import { useRouter } from "expo-router";
@@ -11,8 +16,6 @@ import { selectedSpaceId } from "../../lib/api/api";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { SettingsRow } from "../settings/settings-group";
-
-const SAME_AS_ACCOUNT = "account";
 
 /** The size the account's bots' computers start at, or the Space's own over it. */
 export function computerSizeRead(target: SettingsTarget) {
@@ -48,16 +51,9 @@ export function ComputerSizeRow({
   const sameAsYours = t`Same as yours`;
 
   function choose(id: string) {
-    if (id === SAME_AS_ACCOUNT) {
-      if (setting.savedSize === null && setting.size === null) return;
-      setChanged(false);
-      return resize.run(null);
-    }
-    const size = ComputerSizeSchema.safeParse(id);
-    if (!size.success) return;
-    const choice = computerSizeChoice(size.data, setting, setting.available);
-    if (choice === "unchanged") return;
-    if (choice === "upgrade") {
+    const pick = pickComputerSize(id, setting);
+    if (pick.kind === "unchanged") return;
+    if (pick.kind === "upgrade") {
       // Billing opens on the selected Space, so another Space's plan is only named.
       const billsHere = target.scope === "account" || target.spaceId === selectedSpaceId();
       Alert.alert(
@@ -73,7 +69,7 @@ export function ComputerSizeRow({
       return;
     }
     setChanged(false);
-    resize.run(size.data);
+    resize.run(pick.size);
   }
 
   const row = (
@@ -86,16 +82,16 @@ export function ComputerSizeRow({
     />
   );
   if (!setting.canManage) return row;
-  const options = [
-    ...(target.scope === "space" ? [{ id: SAME_AS_ACCOUNT, title: sameAsYours }] : []),
-    ...ComputerSizeSchema.options.map((size) => ({ id: size, title: computerSizeLabel(size) })),
-  ];
+  const options = computerSizeOptions(target.scope).map((id) => ({
+    id,
+    title: id === SAME_AS_ACCOUNT_SIZE ? sameAsYours : computerSizeLabel(id),
+  }));
   return (
     <MenuView
       actions={options.map(({ id, title }) => ({
         id,
         title,
-        state: id === (shown ?? SAME_AS_ACCOUNT) ? ("on" as const) : ("off" as const),
+        state: id === (shown ?? SAME_AS_ACCOUNT_SIZE) ? ("on" as const) : ("off" as const),
         attributes: { disabled: resize.pending },
       }))}
       onPressAction={({ nativeEvent }) => choose(nativeEvent.event)}

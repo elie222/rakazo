@@ -160,7 +160,17 @@ export default function SpaceSettings() {
           {row("voice", t`Voice`)}
           {row("confirmations", t`Approvals`)}
           {row("credentials", t`Vault`)}
-          {computerSize ? <ComputerSizeRow target={target} setting={computerSize} /> : null}
+          {computerSize ? (
+            <ComputerSizeRow target={target} setting={computerSize} />
+          ) : computerSizeQuery.error ? (
+            <SettingsRow
+              accessibilityRole="button"
+              title={t`Computer size`}
+              value={t`Retry`}
+              detail={errorText(computerSizeQuery.error, t`Could not load`)}
+              onPress={() => void refetchComputerSize()}
+            />
+          ) : null}
         </SettingsGroup>
         {overrides?.includes("confirmations") ? (
           <SettingsGroup>

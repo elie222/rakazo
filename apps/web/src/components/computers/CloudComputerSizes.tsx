@@ -1,6 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerSize, ComputerSizeSetting, SettingsScope } from "@rakazo/contracts";
-import { applySavedComputerSize, ComputerSizeSchema, computerSizeChoice } from "@rakazo/contracts";
+import {
+  applySavedComputerSize,
+  computerSizeOptions,
+  pickComputerSize,
+  SAME_AS_ACCOUNT_SIZE,
+} from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
 import { computerSizeLabel } from "@rakazo/i18n/computer-usage";
 import { Button, OptionSelect } from "@rakazo/ui-web";
@@ -8,8 +13,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SettingsRow } from "../settings/SettingsRows";
-
-const SAME_AS_ACCOUNT = "account";
 
 export function useCloudComputers(scope: SettingsScope = "account") {
   return useQuery(useSpaceQueries().cloudComputers.size.get.queryOptions({ input: { scope } }));
@@ -96,27 +99,18 @@ export function ComputerSizeRow({
             className="w-56"
             aria-label={label}
             data-testid={`computer-size-${scope}`}
-            value={shown ?? SAME_AS_ACCOUNT}
-            options={[
-              ...(scope === "space" ? [{ value: SAME_AS_ACCOUNT, label: sameAsAccount }] : []),
-              ...ComputerSizeSchema.options.map((size) => ({
-                value: size,
-                label: computerSizeLabel(size),
-              })),
-            ]}
+            value={shown ?? SAME_AS_ACCOUNT_SIZE}
+            options={computerSizeOptions(scope).map((value) => ({
+              value,
+              label: value === SAME_AS_ACCOUNT_SIZE ? sameAsAccount : computerSizeLabel(value),
+            }))}
             disabled={change.pending}
             onValueChange={(value) => {
               change.reset();
               setChanged(false);
-              if (value === SAME_AS_ACCOUNT) {
-                setBeyondPlan(null);
-                if (setting.savedSize !== null || setting.size !== null) change.run(null);
-                return;
-              }
-              const size = ComputerSizeSchema.parse(value);
-              const choice = computerSizeChoice(size, setting, available);
-              setBeyondPlan(choice === "upgrade" ? size : null);
-              if (choice === "save") change.run(size);
+              const pick = pickComputerSize(value, setting);
+              setBeyondPlan(pick.kind === "upgrade" ? pick.size : null);
+              if (pick.kind === "save") change.run(pick.size);
             }}
           />
         ) : (
