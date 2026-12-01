@@ -121,16 +121,26 @@ struct ChatComplicationView: View {
 
 private struct ChatComplicationAvatar: View {
   let chat: WatchShelfChat?
+  @Environment(\.widgetRenderingMode) private var renderingMode
+
+  /// Tinted faces draw a picture by its opacity, so an opaque one shows as a solid disc of the tint.
+  /// Its brightness as opacity keeps the picture recognizable in the tint.
+  @ViewBuilder private func picture(_ image: Image) -> some View {
+    if renderingMode == .fullColor { image.scaledToFill() }
+    else { image.scaledToFill().luminanceToAlpha() }
+  }
 
   var body: some View {
-    if let chat, let image = picture(chat) {
-      // Tinted faces would otherwise draw the picture as a flat silhouette.
-      fullColor(Image(uiImage: image).resizable())
-        .scaledToFill()
+    if let data = chat?.avatar, let image = UIImage(data: data) {
+      picture(Image(uiImage: image).resizable())
         .clipShape(Circle())
     } else {
       ZStack {
-        AccessoryWidgetBackground().clipShape(Circle())
+        if renderingMode == .fullColor, let color = chat?.color.flatMap(Color.init(hex:)) {
+          Circle().fill(color)
+        } else {
+          AccessoryWidgetBackground().clipShape(Circle())
+        }
         if let chat {
           Text(chat.name.prefix(1).uppercased())
             .font(.system(size: 20, weight: .semibold, design: .rounded))
@@ -142,24 +152,5 @@ private struct ChatComplicationAvatar: View {
       }
     }
   }
-
-  @ViewBuilder private func fullColor(_ image: Image) -> some View {
-    if #available(watchOS 11.0, *) { image.widgetAccentedRenderingMode(.fullColor) } else { image }
-  }
-
-  /// The bot's picture, or its initial on its color as the watch app draws it.
-  private func picture(_ chat: WatchShelfChat) -> UIImage? {
-    if let data = chat.avatar, let image = UIImage(data: data) { return image }
-    guard let color = chat.color.flatMap(Color.init(hex:)) else { return nil }
-    let renderer = ImageRenderer(
-      content: ZStack {
-        Circle().fill(color)
-        Text(chat.name.prefix(1).uppercased())
-          .font(.system(size: 30, weight: .semibold, design: .rounded))
-          .foregroundStyle(chat.color.map(Color.isLight(hex:)) == true ? .black : .white)
-      }
-      .frame(width: 60, height: 60))
-    renderer.scale = 2
-    return renderer.uiImage
-  }
 }
+
