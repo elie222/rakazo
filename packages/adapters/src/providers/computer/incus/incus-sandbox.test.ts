@@ -518,6 +518,44 @@ describe("IncusSandboxProvider", () => {
     expect(fake.instances.has("box")).toBe(false);
   });
 
+  it("pauses the stdout socket while the reader is behind", async () => {
+    const fake = new FakeIncus(() => "hang");
+    fake.instances.set("box", running());
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chunk = Buffer.alloc(1024 * 1024, 3);
+    let bytes = 0;
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of providerFor(fake).execute(computer, { argv: ["tar"] }, context)) {
+        if (event.type !== "stdout") continue;
+        bytes += event.data.length;
+        if (!stalled) {
+          stalled = true;
+          await gate;
+        }
+      }
+    })();
+    await vi.waitFor(() => expect(fake.execs[0]?.handlers.size).toBe(4));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const exec = fake.execs[0];
+    if (!exec) throw new Error("missing exec");
+    for (let index = 0; index < 10; index += 1) exec.handlers.get("1")?.message(chunk, true);
+    expect(exec.paused.has("1")).toBe(true);
+    expect(exec.paused.has("2")).toBe(false);
+    exec.handlers.get("2")?.message(Buffer.from("warn"), true);
+    expect(exec.paused.has("2")).toBe(false);
+    exec.handlers.get("1")?.close();
+    exec.handlers.get("2")?.close();
+    exec.finish(0);
+    release();
+    await consuming;
+    expect(bytes).toBe(10 * 1024 * 1024);
+    expect(exec.paused.has("1")).toBe(false);
+  });
+
   it("streams stdout and stderr separately and keeps the exit code", async () => {
     const fake = new FakeIncus(() => ({ stdout: "out", stderr: "err", code: 7 }));
     fake.instances.set("box", running());

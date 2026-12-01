@@ -67,6 +67,24 @@ export interface KubernetesSandboxSdk {
   exec: Pick<Exec, "exec">;
 }
 
+type ExecSocket = Awaited<ReturnType<KubernetesSandboxSdk["exec"]["exec"]>>;
+
+/**
+ * `client-node` writes each stdout frame and ignores `write()`'s return value, so a paused
+ * stream only stops this process from queueing more. Pausing the exec socket stops the
+ * websocket from reading further frames. Resume the stream first so bytes already accepted
+ * can drain, then the socket.
+ */
+function setStdoutPressure(paused: boolean, stdout: PassThrough, socket: ExecSocket | undefined) {
+  if (paused) {
+    if (!stdout.destroyed) stdout.pause();
+    socket?.pause();
+    return;
+  }
+  if (!stdout.destroyed) stdout.resume();
+  socket?.resume();
+}
+
 export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private readonly namespace: string;
   private readonly runtimeClassName: string | undefined;
@@ -453,10 +471,15 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     stdin?: Readable,
     tty = false,
   ): AsyncIterable<RawExecEvent> {
-    let socket: Awaited<ReturnType<KubernetesSandboxSdk["exec"]["exec"]>> | undefined;
-    const channel = new RawExecChannel(signal, timeoutMs, () => socket?.close());
+    let socket: ExecSocket | undefined;
     const stdout = new PassThrough();
     const stderr = tty ? undefined : new PassThrough();
+    const channel = new RawExecChannel(
+      signal,
+      timeoutMs,
+      () => socket?.close(),
+      (paused) => setStdoutPressure(paused, stdout, socket),
+    );
     stdout.on("data", (data: Buffer) => channel.push({ type: "stdout", data: Buffer.from(data) }));
     stderr?.on("data", (data: Buffer) => channel.push({ type: "stderr", data: Buffer.from(data) }));
     const fail = (error: unknown) => channel.fail(error);
@@ -486,6 +509,8 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
                 connected.close();
                 return;
               }
+              // Frames can arrive before `exec` resolves. Catch up if they already filled the queue.
+              if (channel.stdoutPaused) connected.pause();
               connected.onclose = () => channel.finish(1);
               connected.onerror = (event) => fail(execSocketError(event));
             },
