@@ -2,6 +2,9 @@ import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
 
 /** Compatibility target from the original prototype, NOT a production-approved version. */
 export const CODEX_PROTOCOL_VERSION = "0.162.1";
+const MAX_TEXT_LENGTH = 1_000_000;
+const MAX_TEXT_ITEMS = 4_096;
+const MAX_ITEM_ID_LENGTH = 256;
 
 /**
  * Private app-server boundary. A future transport must bound JSON frames, correlate RPC
@@ -91,9 +94,41 @@ export async function* runCodexTextProtocol(
       ),
     );
     const turnId = identity(object(turn.turn).id);
+    type TextItem = { text: string; emitted: number; complete: boolean };
+    const items = new Map<string, TextItem>();
+    const ordered: TextItem[] = [];
+    let next = 0;
+    let length = 0;
     let text = "";
-    let finalText = "";
-    let streamed = false;
+    const textItem = (rawId: unknown): TextItem => {
+      const id = identity(rawId);
+      if (id.length > MAX_ITEM_ID_LENGTH) throw new Error("Invalid app-server item identity.");
+      const existing = items.get(id);
+      if (existing) return existing;
+      if (ordered.length >= MAX_TEXT_ITEMS) throw new Error("App-server text item limit exceeded.");
+      const item = { text: "", emitted: 0, complete: false };
+      items.set(id, item);
+      ordered.push(item);
+      return item;
+    };
+    const updateText = (item: TextItem, value: string) => {
+      length += value.length - item.text.length;
+      if (length > MAX_TEXT_LENGTH) throw new Error("App-server text limit exceeded.");
+      item.text = value;
+    };
+    function* flushText(terminal = false): Generator<AgentRuntimeEvent> {
+      // Later items may already be complete. Keep their bytes behind the first unfinished item.
+      for (; next < ordered.length; next++) {
+        const item = ordered[next]!;
+        const chunk = item.text.slice(item.emitted);
+        if (chunk) {
+          item.emitted = item.text.length;
+          text += chunk;
+          yield { type: "text", text: chunk };
+        }
+        if (!item.complete && !terminal) break;
+      }
+    }
     let usage:
       | { inputTokens: number; outputTokens: number; cacheReadTokens: number; totalTokens: number }
       | undefined;
@@ -130,20 +165,28 @@ export async function* runCodexTextProtocol(
       } else if (method === "item/agentMessage/delta") {
         if (p.turnId !== turnId) throw new Error("App-server run identity mismatch.");
         if (typeof p.delta !== "string") throw new Error("Invalid text delta.");
-        text += p.delta;
-        if (text.length > 1_000_000) throw new Error("App-server text limit exceeded.");
-        streamed = true;
-        yield { type: "text", text: p.delta };
+        const item = textItem(p.itemId);
+        if (item.complete) throw new Error("App-server sent text after item completion.");
+        updateText(item, item.text + p.delta);
+        yield* flushText();
       } else if (method === "item/started" || method === "item/completed") {
         if (p.turnId !== turnId) throw new Error("App-server run identity mismatch.");
         const item = object(p.item);
         if (!["userMessage", "agentMessage", "reasoning"].includes(String(item.type))) {
           throw new Error("App-server surfaced an unsupported item.");
         }
-        if (!streamed && method === "item/completed" && item.type === "agentMessage") {
-          if (typeof item.text !== "string") throw new Error("Invalid final text.");
-          finalText += item.text;
-          if (finalText.length > 1_000_000) throw new Error("App-server text limit exceeded.");
+        if (item.type === "agentMessage") {
+          const entry = textItem(item.id);
+          if (method === "item/completed") {
+            if (entry.complete || typeof item.text !== "string")
+              throw new Error("Invalid final text.");
+            // The completed item is authoritative. Only text already emitted is irreversible.
+            if (!item.text.startsWith(entry.text.slice(0, entry.emitted)))
+              throw new Error("App-server final text differs from the streamed prefix.");
+            updateText(entry, item.text);
+            entry.complete = true;
+            yield* flushText();
+          }
         }
       } else if (method === "thread/tokenUsage/updated") {
         if (p.turnId !== turnId) throw new Error("App-server run identity mismatch.");
@@ -172,8 +215,7 @@ export async function* runCodexTextProtocol(
         if (terminal.id !== turnId || terminal.status !== "completed" || terminal.error) {
           throw new Error("App-server turn did not complete successfully.");
         }
-        if (!streamed) text = finalText;
-        if (!streamed && text) yield { type: "text", text };
+        yield* flushText(true);
         yield {
           type: "usage",
           provider: "openai",
