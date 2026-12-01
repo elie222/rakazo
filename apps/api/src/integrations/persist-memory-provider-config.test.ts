@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
+  readMemoryProviderConfig,
   serializeSpaceMemoryConfig,
   updateMemoryProviderConfig,
   updateMemoryProviderDefaultScope,
@@ -667,6 +668,24 @@ describe("the account's connection", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(secretCreate).not.toHaveBeenCalled();
     expect(deps.secrets.delete).toHaveBeenLastCalledWith("cipher", "secret-new");
+  });
+});
+
+describe("readMemoryProviderConfig", () => {
+  it("shows an account record that no longer reads as nothing connected, but not a failed read", async () => {
+    const { deps } = makeDeps();
+    vi.mocked(deps.prisma.secret.findFirst).mockResolvedValue({
+      id: "account-1",
+      ciphertext: "sealed-1",
+      createdAt: new Date(),
+    } as never);
+    vi.mocked(deps.secrets.load).mockResolvedValueOnce("not json");
+    await expect(readMemoryProviderConfig(deps, actor, "account")).resolves.toBeNull();
+
+    vi.mocked(deps.secrets.load).mockRejectedValueOnce(new Error("secret store unavailable"));
+    await expect(readMemoryProviderConfig(deps, actor, "account")).rejects.toThrow(
+      "secret store unavailable",
+    );
   });
 });
 

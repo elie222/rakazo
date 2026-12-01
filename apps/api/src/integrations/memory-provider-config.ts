@@ -20,6 +20,7 @@ import type { Actor, SettingsScope } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { findSpaceMemoryConfig, Prisma, requireSpaceOwner, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 
 export interface MemoryProviderConfigDeps {
   prisma: PrismaClient;
@@ -114,9 +115,11 @@ export async function readMemoryProviderConfig(
 ) {
   const scope = await memoryConfigCopy(deps, actor, requested, false);
   const saved = await findSaved(deps, actor, scope).catch((error: unknown) => {
-    // The account's settings are sealed with its key. One that can no longer be opened shows as
-    // nothing connected, so connecting again replaces it.
-    if (scope === "space") throw error;
+    // A record that opens but no longer reads as a connection shows as nothing connected, so
+    // connecting again replaces it. Any other failure is a read to retry.
+    if (scope === "space" || !(error instanceof SyntaxError || error instanceof z.ZodError)) {
+      throw error;
+    }
     getLogger().warn("Account memory provider could not be read", {
       "error.message": error instanceof Error ? error.message : String(error),
     });

@@ -156,6 +156,13 @@ export function SpaceSettingOverrides({
         })}
         {ownsSpace && memory.data !== undefined ? (
           <MemoryProviderOverride customized={memory.data !== null} />
+        ) : ownsSpace && memory.isError ? (
+          <div role="alert" className="text-body-sm text-destructive">
+            {errorText(memory.error)}
+            <Button variant="ghost" size="sm" onClick={() => void memory.refetch()}>
+              {t`Retry`}
+            </Button>
+          </div>
         ) : null}
       </SettingsGroup>
       {override.error ? (
@@ -188,7 +195,7 @@ function MemoryProviderOverride({ customized }: { customized: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const reset = useSave({
-    save: (_: void, rpc) => rpc.memory.disconnectProvider({ scope: "space" }),
+    save: (_, rpc) => rpc.memory.disconnectProvider({ scope: "space" }),
     stale: [
       queries.memory.providerConfig.key(),
       queries.memory.list.key(),
