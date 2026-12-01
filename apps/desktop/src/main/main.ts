@@ -65,6 +65,7 @@ import {
 } from "./setup/setup-window.js";
 import { createBadgeHandler } from "./system/badge.js";
 import { createClipboardHandler } from "./system/clipboard.js";
+import { startDesktopLocalProxy } from "./system/local-proxy.js";
 import {
   configureDesktopMonitoring,
   desktopReportsErrors,
@@ -868,6 +869,7 @@ app.whenReady().then(async () => {
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
   );
+  await startDesktopLocalProxy(userDataDir);
   handleIpc(
     "desktop.badge.set",
     createBadgeHandler((count) => app.setBadgeCount(count)),
@@ -893,9 +895,6 @@ app.whenReady().then(async () => {
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
   registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  handleIpc("desktop.server.change", () => {
-    showSetupWindow();
-  });
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);
