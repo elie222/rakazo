@@ -15,12 +15,15 @@ import {
   createThreadMessageInTransaction,
   IsolationError,
   lockSpaceGroup,
+  sameAudience,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { POST_AUDIENCE_REFUSAL } from "./group-post.js";
 
 export async function handoffToGroupBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
@@ -141,6 +144,20 @@ export async function handoffToGroupBot(
     if (!target) return { error: "handoff target is not a group member" } as const;
     const targetId = target.id;
     if (targetId === run.botId) return { error: "cannot hand off to yourself" } as const;
+
+    if (!inGroup) {
+      // Leaving this chat for a group must not hand work to a bot whose people are wider.
+      const audience = [
+        ...new Set([
+          ...(await chatSpeakers(tx, run.botId, run.threadId)),
+          ...group.members.map((member) => member.bot.id),
+        ]),
+      ].sort();
+      for (const botId of audience)
+        await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR NO KEY UPDATE`;
+      if (!(await sameAudience(tx, audience, audience[0]!)))
+        return { error: `${POST_AUDIENCE_REFUSAL}. Nothing was handed off.` } as const;
+    }
 
     let sourceBlocks: MessageBlock[] = [];
     if (activeSource.sourceMessage) {

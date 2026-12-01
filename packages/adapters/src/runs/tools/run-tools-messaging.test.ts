@@ -306,6 +306,25 @@ describe("sending files to another bot", () => {
     );
   });
 
+  it("refuses a handoff into a wider group before copying files", async () => {
+    const { ctx } = context("computer-1");
+    mocks.groupPostAudienceRefusal.mockResolvedValueOnce(
+      "that group isn't shared with the same people as this chat, so you can't post there",
+    );
+    await expect(
+      messagingTools.handoff_to_bot!(
+        ctx,
+        callWith("handoff_to_bot", { group_id: "group-2", files: ["site.zip"] }),
+      ),
+    ).resolves.toEqual({
+      error:
+        "that group isn't shared with the same people as this chat, so you can't post there. Nothing was sent.",
+    });
+    expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
+    expect(mocks.saveWorkspaceFile).not.toHaveBeenCalled();
+    expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
+  });
+
   it("delivers to the bot the files were prepared for, by id", async () => {
     const { ctx } = context("computer-team");
     await messagingTools.message_bot!(

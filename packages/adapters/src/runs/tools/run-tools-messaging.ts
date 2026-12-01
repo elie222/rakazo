@@ -64,6 +64,11 @@ async function prepareSentFiles(
   const paths = filePaths(call);
   if ("error" in paths) return paths;
   if (!paths.length) return { files: [], sharedPaths: [] };
+  // Refuse before saving copies under the target group, which would show them to its members.
+  if (recipient.groupId) {
+    const refusal = await groupPostAudienceRefusal(ctx.deps.prisma, ctx.run, recipient.groupId);
+    if (refusal) return { error: `${refusal}. Nothing was sent.` };
+  }
   const target = await findRecipient(ctx, recipient);
   if (!target) {
     if (recipient.groupId) return { error: "no bot found with that id or name. Nothing was sent." };
@@ -78,7 +83,7 @@ async function prepareSentFiles(
     return { error: `${unresolvedBotError(candidates, ctx.bot.id)}. Nothing was sent.` };
   }
   const { bot } = ctx;
-  // A handoff stays in the group; anything else must not copy files to a bot other people see.
+  // A handoff's group was checked above; anything else must not copy files to a bot other people see.
   if (
     !recipient.groupId &&
     !(await sameAudience(

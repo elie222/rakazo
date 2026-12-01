@@ -20,7 +20,7 @@ function harness(
   const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1" }));
   const tx = {
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ id: "group-1" }]),
+    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ ok: true }]),
     chatGroup: {
       findFirst: vi.fn(async () => ({
         id: "group-1",
@@ -47,6 +47,7 @@ function harness(
       create: messageCreate,
     },
     thread: {
+      findUnique: vi.fn(async () => ({ groupId: null })),
       update: vi.fn(async (args: { select: { nextMessageSeq?: boolean } }) =>
         args.select.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 2 },
       ),
@@ -452,6 +453,22 @@ describe("explicit group destinations", () => {
         ([args]) => (args as { data: { prompt: string } }).data.prompt,
       ),
     ).toEqual(["Review the plan", "Check the sources"]);
+  });
+
+  it("refuses an outside handoff into a group with a different audience", async () => {
+    const h = privateTurn();
+    h.tx.$queryRaw.mockResolvedValue([{ ok: false }]);
+    await expect(
+      handoffToGroupBot(h.deps as never, run, "group-1", {
+        bot_id: "bot-b",
+        message: "Continue",
+      }),
+    ).resolves.toEqual({
+      error:
+        "that group isn't shared with the same people as this chat, so you can't post there. Nothing was handed off.",
+    });
+    expect(h.messageCreate).not.toHaveBeenCalled();
+    expect(h.runCreate).not.toHaveBeenCalled();
   });
 
   it("does not start group work after the source run stops", async () => {
