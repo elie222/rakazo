@@ -54,16 +54,18 @@ export async function findTicket(
   spaceId: string,
   board: { id: string; ticketPrefix: string },
   input: { id?: string; ref?: string },
+  /** Narrows to the tickets the reader may see (see ticketVisibleWhere). */
+  readable: Prisma.TicketWhereInput = {},
 ): Promise<TicketRow | null> {
   if (input.id) {
     return prisma.ticket.findFirst({
-      where: { id: input.id, spaceId, boardId: board.id },
+      where: { id: input.id, spaceId, boardId: board.id, ...readable },
     });
   }
   const parsed = input.ref ? parseTicketRef(input.ref, board.ticketPrefix) : null;
   if (!parsed) return null;
   return prisma.ticket.findFirst({
-    where: { number: parsed.number, spaceId, boardId: board.id },
+    where: { number: parsed.number, spaceId, boardId: board.id, ...readable },
   });
 }
 

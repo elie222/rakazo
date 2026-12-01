@@ -11,7 +11,12 @@ import {
 } from "./history-retrieval.js";
 import { historySearchText } from "./history-text.js";
 
-const scope = { spaceId: "space", threadId: "thread", botId: "bot" };
+const scope = {
+  spaceId: "space",
+  threadId: "thread",
+  botId: "bot",
+  viewerUserId: "user",
+};
 const row = (seq: number, text = "Use batch exports") => ({
   id: `message-${seq}`,
   seq,
@@ -220,7 +225,9 @@ describe("local history retrieval", () => {
       );
     }
     expect(mock.run.findMany.mock.calls[0]![0].where).toMatchObject({
-      ...scope,
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      botId: scope.botId,
       sourceMessage: { threadId: "thread", role: "user" },
     });
   });

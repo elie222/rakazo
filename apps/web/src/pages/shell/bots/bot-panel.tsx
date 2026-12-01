@@ -41,6 +41,7 @@ import {
   ToolsGroup,
   VoiceRow,
 } from "./bot-settings-sections";
+import { BotSharingSection } from "./bot-sharing";
 import { InstructionSettings } from "./instruction-settings";
 
 const ScratchpadSection = lazyComponent(() =>
@@ -632,6 +633,7 @@ export function BotSettings({
             </PanelSection>
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />
+          <BotSharingSection bot={bot} />
         </div>
         <ErrorBoundary fallback={<SectionLoadFailed />}>
           <Suspense fallback={null}>

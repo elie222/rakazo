@@ -183,6 +183,31 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     where: { id: routine.botId },
     include: { thread: true },
   });
+  if (bot?.access === "selected") {
+    const [granted, owner] = await Promise.all([
+      deps.prisma.botMember.findFirst({
+        where: { botId: bot.id, userId: routine.userId },
+        select: { id: true },
+      }),
+      deps.prisma.spaceMember.findFirst({
+        where: {
+          spaceId: routine.spaceId,
+          userId: routine.userId,
+          role: { contains: "owner" },
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (routine.userId !== bot.userId && !granted && !owner) {
+      // The owner lost access after this routine was scheduled. Pause it instead of running
+      // private work for someone who can no longer see the bot.
+      await deps.prisma.routine.updateMany({
+        where: { id: routine.id, active: true },
+        data: { active: false, nextRunAt: null, resumeOnRestore: false },
+      });
+      return;
+    }
+  }
   if (bot?.archivedAt) {
     // Archiving pauses a bot's routines; re-pause one that slipped back to active.
     await deps.prisma.routine.updateMany({

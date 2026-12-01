@@ -2,11 +2,13 @@ import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
+import { botVisibleWhere, groupVisibleSql, groupVisibleWhere } from "../bots/bot-visibility.js";
 import {
   expireComputerExecutionLeases,
   restoreBotUnderComputerQuota,
 } from "../computers/computers.js";
-import type { Prisma, PrismaClient } from "../database/client.js";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { pageImageStorageKeys } from "../pages/page-images.js";
@@ -114,7 +116,7 @@ function hasMinimumActiveMembers(members: Array<{ bot: object | null }>) {
 }
 
 async function assertSpaceBots(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "bot" | "$queryRaw">,
   actor: Actor,
   botIds: string[],
 ): Promise<GroupMember[]> {
@@ -124,11 +126,15 @@ async function assertSpaceBots(
       `Groups require ${GROUP_MEMBER_MIN} to ${GROUP_MEMBER_MAX} distinct bots`,
     );
   }
+  await prisma.$queryRaw(
+    Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join([...unique].sort())}) ORDER BY id FOR UPDATE`,
+  );
   const bots = await prisma.bot.findMany({
     where: {
       id: { in: unique },
       spaceId: actor.spaceId,
       archivedAt: null,
+      ...botVisibleWhere(actor.userId),
     },
     select: { id: true, name: true, color: true, avatarSet: true },
   });
@@ -306,6 +312,7 @@ export function createGroupRepos(prisma: PrismaClient) {
         where: {
           spaceId: { in: spaceIds },
           archivedAt: null,
+          ...groupVisibleWhere(userId),
         },
         select: {
           id: true,
@@ -336,6 +343,7 @@ export function createGroupRepos(prisma: PrismaClient) {
       await prisma.chatGroup.findMany({
         where: {
           spaceId: actor.spaceId,
+          ...groupVisibleWhere(actor.userId),
           OR: [
             { archivedAt: { not: null } },
             { members: { some: { bot: { archivedAt: { not: null } } } } },
@@ -364,6 +372,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           where: {
             spaceId: actor.spaceId,
             archivedAt: null,
+            ...groupVisibleWhere(actor.userId),
           },
           include: groupInclude(actor.userId),
           orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
@@ -383,6 +392,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           id: groupId,
           spaceId: actor.spaceId,
           ...(options.includeArchived ? {} : { archivedAt: null }),
+          ...groupVisibleWhere(actor.userId),
         },
         include: groupInclude(actor.userId),
       });
@@ -396,6 +406,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           id: groupId,
           spaceId: actor.spaceId,
           archivedAt: null,
+          ...groupVisibleWhere(actor.userId),
         },
         include: groupTargetInclude,
       });
@@ -404,12 +415,12 @@ export function createGroupRepos(prisma: PrismaClient) {
     },
 
     async createGroup(actor: Actor, input: { name: string; botIds: string[] }): Promise<Group> {
-      const members = await assertSpaceBots(prisma, actor, input.botIds);
       const created = await prisma.$transaction(async (tx) => {
         await lockSpaceForContentCreation(tx, {
           spaceId: actor.spaceId,
           userId: actor.userId,
         });
+        const members = await assertSpaceBots(tx, actor, input.botIds);
         const group = await tx.chatGroup.create({
           data: {
             spaceId: actor.spaceId,
@@ -450,9 +461,9 @@ export function createGroupRepos(prisma: PrismaClient) {
         sectionId?: string | null;
       },
     ): Promise<{ group: Group; cancelledRunIds: string[]; computers: RunTeardownTarget[] }> {
-      const members = input.botIds ? await assertSpaceBots(prisma, actor, input.botIds) : undefined;
       const updated = await prisma.$transaction(async (tx) => {
-        await lockSpaceGroup(tx, actor, input.groupId);
+        await lockSpaceGroup(tx, actor, input.groupId, { viewerUserId: actor.userId });
+        const members = input.botIds ? await assertSpaceBots(tx, actor, input.botIds) : undefined;
         const current = await tx.chatGroup.findFirst({
           where: {
             id: input.groupId,
@@ -551,7 +562,7 @@ export function createGroupRepos(prisma: PrismaClient) {
 
     async archiveGroup(actor: Actor, groupId: string) {
       return prisma.$transaction(async (tx) => {
-        await lockSpaceGroup(tx, actor, groupId);
+        await lockSpaceGroup(tx, actor, groupId, { viewerUserId: actor.userId });
         const current = await tx.chatGroup.findFirst({
           where: {
             id: groupId,
@@ -603,7 +614,7 @@ export function createGroupRepos(prisma: PrismaClient) {
     async restoreGroup(actor: Actor, groupId: string) {
       await withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
-          await lockSpaceGroup(tx, actor, groupId);
+          await lockSpaceGroup(tx, actor, groupId, { viewerUserId: actor.userId });
           const archived = await tx.chatGroupMember.findMany({
             where: { groupId, bot: { archivedAt: { not: null } } },
             select: {
@@ -630,7 +641,7 @@ export function createGroupRepos(prisma: PrismaClient) {
 
     async removeGroup(actor: Actor, groupId: string) {
       return prisma.$transaction(async (tx) => {
-        await lockSpaceGroup(tx, actor, groupId);
+        await lockSpaceGroup(tx, actor, groupId, { viewerUserId: actor.userId });
         // Wait out the thread's writers before taking the group row exclusively: their
         // foreign-key share on the group would otherwise wait on this transaction.
         const thread = await tx.thread.findUnique({
@@ -641,7 +652,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
         }
         // Exclusive from here, so no upload can reference the group after the snapshot below.
-        await lockSpaceGroup(tx, actor, groupId, { forDelete: true });
+        await lockSpaceGroup(tx, actor, groupId, { forDelete: true, viewerUserId: actor.userId });
         const group = await tx.chatGroup.findUnique({
           where: { id: groupId },
           select: {
@@ -714,23 +725,21 @@ export async function lockSpaceGroup(
   prisma: Pick<Prisma.TransactionClient, "$queryRaw">,
   actor: Pick<Actor, "spaceId">,
   groupId: string,
-  options: { forDelete?: boolean } = {},
+  options: { forDelete?: boolean; viewerUserId?: string } = {},
 ) {
-  const locked = options.forDelete
-    ? await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT id
-        FROM chat_groups
-        WHERE id = ${groupId}
-          AND "spaceId" = ${actor.spaceId}
-        FOR UPDATE
-      `
-    : await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT id
-        FROM chat_groups
-        WHERE id = ${groupId}
-          AND "spaceId" = ${actor.spaceId}
-        FOR NO KEY UPDATE
-      `;
+  // A person may only change a group they can see; bots act on groups they belong to.
+  const visible = options.viewerUserId
+    ? groupVisibleSql(Prisma.raw("chat_groups"), options.viewerUserId)
+    : Prisma.sql`TRUE`;
+  const lock = options.forDelete ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR NO KEY UPDATE`;
+  const locked = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM chat_groups
+    WHERE id = ${groupId}
+      AND "spaceId" = ${actor.spaceId}
+      AND ${visible}
+    ${lock}
+  `;
   if (locked.length !== 1) throw new IsolationError();
 }
 

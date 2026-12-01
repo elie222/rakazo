@@ -1,7 +1,7 @@
 import type { Actor, Bot } from "@rakazo/contracts";
 import { BOT_COLOR_LIST, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { botVisibleWhere, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 
 const FIRST_BOT_NAME = "Chief";
@@ -49,7 +49,10 @@ async function existingFirstBot(prisma: PrismaClient, actor: Actor): Promise<str
     where: {
       spaceId: actor.spaceId,
       archivedAt: null,
-      OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: FIRST_BOT_NAME }],
+      AND: [
+        botVisibleWhere(actor.userId),
+        { OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: FIRST_BOT_NAME }] },
+      ],
     },
     select: { id: true, spawnKey: true },
     orderBy: { createdAt: "asc" },

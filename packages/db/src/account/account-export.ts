@@ -1,5 +1,6 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
+import { visibleArtifactWhere } from "../bots/bot-visibility.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsTenant } from "../database/row-security.js";
 
@@ -155,6 +156,7 @@ async function* spaceRecords(
       position: bot.position,
       sectionId: bot.sectionId,
       archivedAt: isoOrNull(bot.archivedAt),
+      access: bot.access === "selected" ? "selected" : "space",
       parentBotId: ownBot(bot.parentBotId),
       memoryScope: bot.memoryScope,
       voiceId: bot.voiceId,
@@ -325,7 +327,12 @@ async function* spaceRecords(
   };
   for (let cursor = ""; ; ) {
     const roots = await prisma.artifact.findMany({
-      where: { ...tenant, id: { gt: cursor }, rootArtifactId: null },
+      where: {
+        ...tenant,
+        id: { gt: cursor },
+        rootArtifactId: null,
+        ...visibleArtifactWhere(tenant),
+      },
       orderBy: { id: "asc" },
       take: PAGE,
     });
@@ -333,7 +340,12 @@ async function* spaceRecords(
       yield artifactRecord(root);
       for (let version = 0; ; ) {
         const versions = await prisma.artifact.findMany({
-          where: { ...tenant, rootArtifactId: root.id, version: { gt: version } },
+          where: {
+            ...tenant,
+            rootArtifactId: root.id,
+            version: { gt: version },
+            ...visibleArtifactWhere(tenant),
+          },
           orderBy: { version: "asc" },
           take: PAGE,
         });

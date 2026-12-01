@@ -32,9 +32,32 @@ export async function resumeRoutinesAfterRestore(
   };
   const routines = await deps.prisma.routine.findMany({
     where: marked,
-    select: { id: true, spaceId: true },
+    select: {
+      id: true,
+      spaceId: true,
+      bot: { select: { id: true, access: true, userId: true } },
+    },
   });
-  for (const { id } of routines) {
+  for (const { id, spaceId, bot } of routines) {
+    if (bot.access === "selected") {
+      const [granted, owner] = await Promise.all([
+        deps.prisma.botMember.findFirst({
+          where: { botId: bot.id, userId },
+          select: { id: true },
+        }),
+        deps.prisma.spaceMember.findFirst({
+          where: { spaceId, userId, role: { contains: "owner" } },
+          select: { id: true },
+        }),
+      ]);
+      if (userId !== bot.userId && !granted && !owner) {
+        await deps.prisma.routine.update({
+          where: { id },
+          data: { resumeOnRestore: false },
+        });
+        continue;
+      }
+    }
     // Under the row lock, so the schedule is computed from the routine as it stands, and with
     // its wakeup in the same transaction, so a routine is never on without one.
     await deps.prisma.$transaction(async (tx) => {

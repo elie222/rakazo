@@ -37,14 +37,28 @@ function deps({
   groupId = null as string | null,
   publish = vi.fn(async () => undefined),
   members = ["user-1"],
+  access = "space",
+  botUserId = "user-1",
+  granted = [] as string[],
 } = {}) {
   const send = vi.fn(async () => undefined);
   const value = {
     prisma: {
       spaceMember: {
-        findMany: async ({ where }: { where: { spaceId: string } }) =>
-          where.spaceId === "space-1" ? members.map((userId) => ({ userId })) : [],
+        findMany: async ({ where }: { where: { spaceId: string; role?: string } }) => {
+          if (where.spaceId !== "space-1") return [];
+          if (where.role !== undefined) return [{ userId: botUserId }];
+          return members.map((userId) => ({ userId }));
+        },
       },
+      // The chat's selected bots, with who made each and who it is shared with.
+      bot: {
+        findMany: async () =>
+          access === "selected"
+            ? [{ userId: botUserId, members: granted.map((userId) => ({ userId })) }]
+            : [],
+      },
+      chatGroupMember: { findMany: async () => [{ botId: "bot-1" }] },
       thread: {
         findFirst: async () => ({
           bot: { id: "bot-1", name: "Scout", color: "#000000", avatarSet: "", notifyOnFinish },
@@ -68,6 +82,18 @@ function deps({
 }
 
 describe("notifyRun chat alerts", () => {
+  it("delivers a selected bot's completion only to its audience", async () => {
+    const { value, publish } = deps({
+      access: "selected",
+      botUserId: "user-2",
+      granted: ["user-1"],
+      members: ["user-1", "user-3"],
+    });
+    await notifyRun(value, run, message);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith("user-1", expect.objectContaining({ botId: "bot-1" }));
+  });
+
   it("publishes the alert for open apps alongside the push", async () => {
     const { value, publish, send } = deps();
     await notifyRun(value, run, message);

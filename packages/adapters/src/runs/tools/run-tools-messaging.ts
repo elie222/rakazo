@@ -7,6 +7,7 @@ import {
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
+import { botVisibleWhere } from "@rakazo/db";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -61,7 +62,11 @@ async function prepareSentFiles(
   if (!target) {
     if (recipient.groupId) return { error: "no bot found with that id or name. Nothing was sent." };
     const candidates = await ctx.deps.prisma.bot.findMany({
-      where: { spaceId: ctx.run.spaceId, archivedAt: null },
+      where: {
+        spaceId: ctx.run.spaceId,
+        archivedAt: null,
+        ...botVisibleWhere(ctx.run.userId),
+      },
       select: { id: true, name: true, thread: { select: { id: true } } },
     });
     return { error: `${unresolvedBotError(candidates, ctx.bot.id)}. Nothing was sent.` };

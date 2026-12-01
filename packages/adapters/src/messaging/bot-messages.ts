@@ -15,8 +15,12 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  audienceCovered,
+  audienceCoveredSql,
+  botVisibleWhere,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  Prisma,
   spaceTakesWork,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -95,6 +99,24 @@ export function unresolvedBotError(
   }`;
 }
 
+const AUDIENCE_REFUSAL =
+  "some people who use you can't see that bot, so you can't message it; ask someone who can see both to share it with them";
+
+/**
+ * A bot may message another when everyone who sees the sender can see the target, so the reply
+ * that comes back stays inside the sender's audience. An answer back to the bot that asked only
+ * needs the asker's audience to fit inside the answering bot's.
+ */
+async function audienceAllows(
+  prisma: Parameters<typeof audienceCovered>[0],
+  senderId: string,
+  targetId: string,
+  returnsToSender: boolean,
+): Promise<boolean> {
+  if (await audienceCovered(prisma, senderId, targetId)) return true;
+  return returnsToSender && (await audienceCovered(prisma, targetId, senderId));
+}
+
 export async function messageBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
   run: {
@@ -128,8 +150,17 @@ export async function messageBot(
   const intent = input.intent ?? "request";
   const hop = nextBotMessageHop(sourceContext?.hop);
 
+  const reachable = await deps.prisma.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`SELECT b.id FROM bots b WHERE b."spaceId" = ${run.spaceId} AND b."archivedAt" IS NULL
+      AND (${audienceCoveredSql(sender.id, Prisma.raw("b"))} OR b.id = ${sourceContext?.fromBotId ?? null})`,
+  );
   const candidates = await deps.prisma.bot.findMany({
-    where: { spaceId: run.spaceId, archivedAt: null },
+    where: {
+      spaceId: run.spaceId,
+      archivedAt: null,
+      id: { in: reachable.map((bot) => bot.id) },
+      ...botVisibleWhere(run.userId),
+    },
     select: { id: true, name: true, thread: { select: { id: true } } },
   });
   const target = resolveBotAddress(candidates, {
@@ -150,6 +181,8 @@ export async function messageBot(
       sourceContext.intent === "request" ||
       sourceContext.intent === "question") &&
     sourceContext?.fromBotId === target.id;
+  if (!(await audienceAllows(deps.prisma, sender.id, target.id, returnsToSender)))
+    return { ok: false as const, error: AUDIENCE_REFUSAL };
   if (botMessageHopExhausted(hop) && !returnsToSender) {
     return {
       ok: false as const,
@@ -203,6 +236,12 @@ export async function messageBot(
       deps.prisma.$transaction(async (tx) => {
         if (!(await spaceTakesWork(tx, run.spaceId)))
           return { ok: false as const, error: "this Space is being deleted" };
+        for (const botId of [sender.id, target.id].sort()) {
+          await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR UPDATE`;
+        }
+        // Sharing changes lock the bot row, so this answer holds until the delivery commits.
+        if (!(await audienceAllows(tx, sender.id, target.id, returnsToSender)))
+          return { ok: false as const, error: AUDIENCE_REFUSAL };
         for (const threadId of [run.threadId, targetThreadId].sort()) {
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
         }
@@ -242,6 +281,7 @@ export async function messageBot(
             id: target.id,
             spaceId: run.spaceId,
             archivedAt: null,
+            ...botVisibleWhere(run.userId),
           },
           select: { id: true },
         });

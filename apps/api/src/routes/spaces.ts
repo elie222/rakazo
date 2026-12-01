@@ -6,6 +6,7 @@ import {
   acceptSpaceInvite,
   accountPreferencesChangesScope,
   addSpaceMember,
+  botVisibleWhere,
   cancelSpaceInvites,
   createExternalConversationRepos,
   createSpaceForMember,
@@ -409,7 +410,9 @@ async function memberSpaceNavigation(
   ] = await Promise.all([
     repos.listBots(actor),
     groupRepos.listGroups(actor),
-    repos.listSpaceBotsForSpaces(inactiveSpaceIds, actor.userId),
+    repos.listSpaceBotsForSpaces(inactiveSpaceIds, actor.userId, {
+      visibleToUserId: actor.userId,
+    }),
     groupRepos.listSpaceGroupsForSpaces(inactiveSpaceIds, actor.userId),
     repos.listBotSectionsForSpaces(spaceIds),
     createExternalConversationRepos(deps.prisma).listForSpaces(spaceIds, actor.userId),
@@ -418,7 +421,7 @@ async function memberSpaceNavigation(
     // non-empty space cannot look empty for onboarding redirects.
     deps.prisma.bot.groupBy({
       by: ["spaceId"],
-      where: { spaceId: { in: spaceIds } },
+      where: { spaceId: { in: spaceIds }, ...botVisibleWhere(actor.userId) },
       _count: { _all: true },
     }),
     deps.prisma.chatGroup.findMany({

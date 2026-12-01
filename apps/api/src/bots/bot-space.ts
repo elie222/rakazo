@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { groupVisibleWhere, runAsSystem } from "@rakazo/db";
 
 /** The other Space holding one of the caller's own bots, among the Spaces they belong to in any organization. */
 export function otherSpaceOfBot(
@@ -40,6 +40,7 @@ export function otherSpaceOfGroup(
         archivedAt: null,
         spaceId: { not: actor.spaceId },
         space: { deletingAt: null, memberships: { some: { userId: actor.userId } } },
+        ...groupVisibleWhere(actor.userId),
       },
       select: {
         spaceId: true,

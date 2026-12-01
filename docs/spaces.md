@@ -47,16 +47,34 @@ space only: it shows up in their space list next to their own spaces, and your o
 private. They don't join your organization or take a seat. Its [audit log](./self-host-audit-log.md) records what
 they do in the space, but never names their own vault items.
 
-Sharing is per space, not per bot: you can't share one bot and keep the others private. To give
-someone just one bot, create a [new space](#create-a-space), set the bot up there, and invite only
-them. The bot can't message your other bots, and they can't message it (with the chat-app exception
-described [above](#what-stays-inside-a-space)). **Duplicate** makes its copy in the same space, so
-set the new bot up again there.
+A bot is shared with its whole space by default. Its **Sharing** settings can limit it to chosen
+people instead: only those people, the person who made the bot and the space's owners see it in
+their bot list, open its chat, search its messages or get its notifications. Everyone else in the
+space can still use the other bots.
+
+A bot limited this way runs on its own computer, because a Team Computer's files are shared by
+everyone in the space; choosing people for a bot on the Team Computer moves it to its own. Each
+place the bot shows up follows the same people:
+
+- **Group chats.** A group shows up only for people who can see every bot in it.
+- **Board tickets.** A ticket assigned to the bot shows up only for the people who can see it.
+- **Meetings, calendar auto-join and chat apps** work as for any bot. A calendar stops sending the
+  bot to meetings once its owner is no longer one of the chosen people.
+- **Other bots.** A bot can message, hand tickets to, or search the chats of another bot only when
+  everyone who can see it can also see the other one, so nothing private reaches a wider audience.
+  A bot shared with everyone can't reach one shared with chosen people; the reverse works.
+
+Switching a bot back to **Everyone** keeps its list of chosen people for next time. Someone who
+loses access has their routines on that bot paused; those routines stay paused until their owner
+turns them on again after the bot is shared with them. **Duplicate** and bots a bot creates keep
+the same people. To keep a whole team of bots apart from other people, a
+[separate space](#create-a-space) is still the simplest boundary.
 
 ### What everyone shares
 
-- **Bots, chats, memory and routines.** Everyone sees and can change them, including chats that come
-  in through a chat app a member linked.
+- **Bots, chats, memory and routines.** Everyone sees and can change them, including chats that
+  come in through a chat app a member linked, except a bot whose **Sharing** settings name only
+  some people.
 - **The computer and its browser.** A shared space has one Team Computer. A site someone signs in to
   there stays signed in for everyone, and the computer says so while you control it and on login
   requests. One person drives the screen at a time; everyone else watches until they're done.

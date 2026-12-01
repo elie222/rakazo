@@ -29,6 +29,7 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "bots.createFromTemplate": actorSpace,
   "bots.duplicate": actorSpace,
   "bots.reorder": actorSpace,
+  "bots.setSharing": actorSpace,
   "bots.update": actorSpace,
   "bots.restoreInstructions": actorSpace,
   "bots.setComputer": actorSpace,

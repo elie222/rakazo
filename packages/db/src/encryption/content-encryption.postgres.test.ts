@@ -32,7 +32,13 @@ describePostgres("content encryption (PostgreSQL)", () => {
   const spaceId = `enc-space-${suffix}`;
   const botId = `enc-bot-${suffix}`;
   const threadId = `enc-thread-${suffix}`;
-  const scope = { spaceId, userId, threadId, botId };
+  const scope = {
+    spaceId,
+    userId,
+    threadId,
+    botId,
+    viewerUserId: userId,
+  };
   const clients: Array<ReturnType<typeof createDb>> = [];
   let prisma: PrismaClient;
   let raw: ReturnType<typeof createDb>["pool"];
@@ -711,7 +717,13 @@ describePostgres("content encryption (PostgreSQL)", () => {
     const switchSpaceId = `enc-switch-space-${suffix}`;
     const switchBotId = `enc-switch-bot-${suffix}`;
     const switchThreadId = `enc-switch-thread-${suffix}`;
-    const scope = { spaceId: switchSpaceId, userId, threadId: switchThreadId, botId: switchBotId };
+    const scope = {
+      spaceId: switchSpaceId,
+      userId,
+      threadId: switchThreadId,
+      botId: switchBotId,
+      viewerUserId: userId,
+    };
     let on: ReturnType<typeof createDb>;
     let off: ReturnType<typeof createDb>;
 

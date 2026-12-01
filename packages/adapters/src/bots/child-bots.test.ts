@@ -147,7 +147,9 @@ describe("spawned bot creation", () => {
 
     const result = await spawnBot(
       {
-        prisma: {} as PrismaClient,
+        prisma: {
+          bot: { findFirst: vi.fn(async () => null) },
+        } as unknown as PrismaClient,
         jobs: { enqueue: vi.fn() } as unknown as JobPublisher,
       },
       {
@@ -212,10 +214,12 @@ describe("spawned bot archival", () => {
         context,
       ),
     ).toHaveProperty("error");
-    expect(findMany).toHaveBeenCalledWith({
-      where: { spaceId: "space-1", id: "outside" },
-      take: 2,
-    });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ spaceId: "space-1", id: "outside" }),
+        take: 2,
+      }),
+    );
   });
 
   it("refuses when confirm_name does not match exactly", () => {
@@ -280,10 +284,12 @@ describe("spawned bot archival", () => {
         context,
       ),
     ).resolves.toMatchObject({ ok: true, botId: "child-1", name: "Scout" });
-    expect(prisma.bot.findMany).toHaveBeenCalledWith({
-      where: { spaceId: "workspace-1", id: "child-1" },
-      take: 2,
-    });
+    expect(prisma.bot.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ spaceId: "workspace-1", id: "child-1" }),
+        take: 2,
+      }),
+    );
   });
 
   it("archives its own bot through the same lifecycle while the asking run finishes", async () => {

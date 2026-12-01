@@ -144,11 +144,12 @@ export const taskTools: ToolHandlers = {
     return call.finish(removed);
   },
   async board_tickets(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot } = ctx;
     const { args } = call;
     return call.finish(
       await listBoardTickets(deps, {
         spaceId: run.spaceId,
+        botId: bot.id,
         status: args.status !== undefined ? String(args.status) : undefined,
         assigneeBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
         cursor: args.cursor !== undefined ? String(args.cursor) : undefined,
@@ -156,11 +157,12 @@ export const taskTools: ToolHandlers = {
     );
   },
   async ticket_get(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot } = ctx;
     const { args } = call;
     return call.finish(
       await getTicket(deps, {
         spaceId: run.spaceId,
+        botId: bot.id,
         ref: String(args.ref ?? ""),
       }),
     );

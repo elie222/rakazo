@@ -22,9 +22,11 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  audienceCoveredWhere,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
+  groupVisibleWhere,
   InstructionConflictError,
   IsolationError,
   isRecordNotFound,
@@ -555,7 +557,7 @@ export async function listFleet(
   if (detail) return { bot: detail, bots: [], groups: [], sections: [], truncated: false };
   const [bots, groups, sections, fallback] = await Promise.all([
     prisma.bot.findMany({
-      where: activeBotsWhere(run),
+      where: await activeBotsWhere(prisma, run),
       select: {
         id: true,
         name: true,
@@ -634,9 +636,10 @@ export async function listFleet(
 async function visibleGroups(prisma: PrismaClient, run: FleetRun): Promise<FleetGroup[]> {
   const visible: FleetGroup[] = [];
   let cursor: string | undefined;
+  const reachable = await reachableGroupsWhere(prisma, run);
   for (;;) {
     const page = await prisma.chatGroup.findMany({
-      where: { spaceId: run.spaceId, archivedAt: null },
+      where: { spaceId: run.spaceId, archivedAt: null, ...reachable },
       select: {
         id: true,
         name: true,
@@ -1116,8 +1119,19 @@ const botSelect = {
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
-function activeBotsWhere(run: FleetRun): Prisma.BotWhereInput {
-  return { ...managedBotsWhere(run), archivedAt: null };
+/** Groups the caller can see whose every bot is seen by everyone who sees the calling bot. */
+async function reachableGroupsWhere(
+  prisma: PrismaClient,
+  run: FleetRun,
+): Promise<Prisma.ChatGroupWhereInput> {
+  const covered = await audienceCoveredWhere(prisma, run.botId);
+  return { AND: [groupVisibleWhere(run.userId), { members: { every: { bot: covered } } }] };
+}
+
+/** Bots the caller may manage, and that everyone who sees the calling bot can see. */
+async function activeBotsWhere(prisma: PrismaClient, run: FleetRun): Promise<Prisma.BotWhereInput> {
+  const covered = await audienceCoveredWhere(prisma, run.botId);
+  return { ...managedBotsWhere(run), archivedAt: null, AND: [covered] };
 }
 
 /** Exact ids or exact names, in the order given; every one must match exactly one active bot. */
@@ -1130,7 +1144,7 @@ async function resolveBots(
   const names = input.names ?? [];
   const rows = await prisma.bot.findMany({
     where: {
-      ...activeBotsWhere(run),
+      ...(await activeBotsWhere(prisma, run)),
       ...(ids.length ? { id: { in: ids } } : { name: { in: names } }),
     },
     select: { id: true, name: true },
@@ -1166,7 +1180,7 @@ export async function resolveBot(
   if (!id && !name) return refuse("Pass bot_id or bot_name.");
   const target = id ? { id } : { name };
   const bots = await prisma.bot.findMany({
-    where: { ...activeBotsWhere(run), ...target },
+    where: { ...(await activeBotsWhere(prisma, run)), ...target },
     select: botSelect,
     take: 2,
   });
@@ -1191,6 +1205,7 @@ async function resolveGroup(prisma: PrismaClient, run: FleetRun, args: Record<st
     where: {
       spaceId: run.spaceId,
       archivedAt: null,
+      ...(await reachableGroupsWhere(prisma, run)),
       ...(id ? { id } : { name }),
     },
     select: {

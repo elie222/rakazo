@@ -11,7 +11,7 @@ import {
 } from "@rakazo/adapters";
 import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, visibleBotsWhere } from "@rakazo/db";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
@@ -26,11 +26,13 @@ export function memoryRoutes(ctx: RouterContext) {
   return {
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {
+        if (input.botId) await repos.getBot(context.actor, input.botId);
         const docs = await deps.prisma.memoryDocument.findMany({
           where: {
             spaceId: context.actor.spaceId,
             ...(input.botId ? { botId: input.botId } : {}),
             ...(input.scope ? { scope: input.scope } : {}),
+            AND: [{ OR: [{ botId: null }, { bot: { is: visibleBotsWhere(context.actor) } }] }],
           },
         });
         return docs.map((doc) => ({
@@ -69,6 +71,7 @@ export function memoryRoutes(ctx: RouterContext) {
           },
         });
         if (!doc) throw new IsolationError();
+        if (doc.botId) await repos.getBot(context.actor, doc.botId);
         const updated = await deps.memory
           .commit(
             {
@@ -110,6 +113,7 @@ export function memoryRoutes(ctx: RouterContext) {
           },
         });
         if (!doc) throw new IsolationError();
+        if (doc.botId) await repos.getBot(context.actor, doc.botId);
         if (!isDeletableMemoryDocument(doc.path)) {
           throw new ORPCError("BAD_REQUEST", {
             message: `${doc.path} cannot be deleted; edit its content instead.`,
@@ -133,10 +137,12 @@ export function memoryRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       exportMarkdown: authed.memory.exportMarkdown.handler(async ({ context, input }) => {
+        if (input.botId) await repos.getBot(context.actor, input.botId);
         const docs = await deps.prisma.memoryDocument.findMany({
           where: {
             spaceId: context.actor.spaceId,
             ...(input.botId ? { botId: input.botId } : {}),
+            AND: [{ OR: [{ botId: null }, { bot: { is: visibleBotsWhere(context.actor) } }] }],
           },
         });
         return docs.map((d) => `# ${d.path}\n\n${d.content}`).join("\n\n");

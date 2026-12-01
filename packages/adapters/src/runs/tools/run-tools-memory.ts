@@ -58,6 +58,7 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     spaceId: run.spaceId,
     threadId: ctx.source.conversationThreadId ?? run.threadId,
     botId: run.botId,
+    viewerUserId: run.userId,
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,

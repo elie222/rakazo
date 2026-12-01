@@ -74,6 +74,7 @@ import {
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
+import { getBotSharing, setBotSharing } from "../bots/bot-sharing.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import {
@@ -353,6 +354,19 @@ export function botsRoutes(ctx: RouterContext) {
         const found = await repos.getBotView(context.actor, input.botId);
         return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
       }),
+      sharing: authed.bots.sharing.handler(async ({ context, input }) =>
+        getBotSharing(deps.prisma, context.actor, input.botId),
+      ),
+      setSharing: authed.bots.setSharing.handler(async ({ context, input }) => {
+        // Only someone who may change the sharing moves the bot for it; setBotSharing refuses
+        // everyone else, and rechecks the computer under the bot's lock.
+        if (input.mode === "selected" && input.ownComputer) {
+          const current = await getBotSharing(deps.prisma, context.actor, input.botId);
+          if (current.canManage)
+            await switchBotComputer({ ...deps, repos }, context.actor, input.botId, "dedicated");
+        }
+        return setBotSharing(deps.prisma, context.actor, input);
+      }),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, ...request } = input;
@@ -390,6 +404,10 @@ export function botsRoutes(ctx: RouterContext) {
       ),
       duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
         const source = await repos.getBot(context.actor, input.botId);
+        const sourceSharing = await deps.prisma.bot.findFirst({
+          where: { id: source.id, spaceId: context.actor.spaceId },
+          select: { access: true, members: { select: { userId: true } } },
+        });
         const duplicate = await repos.createBot(context.actor, {
           name: duplicateBotName(source.name),
           description: source.description,
@@ -403,6 +421,12 @@ export function botsRoutes(ctx: RouterContext) {
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
           replyMode: source.replyMode,
+          ...(sourceSharing?.access === "selected"
+            ? {
+                access: "selected" as const,
+                memberUserIds: sourceSharing.members.map((member) => member.userId),
+              }
+            : {}),
         });
         const assignments = await deps.prisma.botMcpServer.findMany({
           where: {

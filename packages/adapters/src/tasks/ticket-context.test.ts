@@ -80,7 +80,7 @@ it("does not query tickets for an out-of-range reference in a message", async ()
   await expect(
     loadAgentTicketContext(
       { prisma },
-      { spaceId: "space-1", text: `Check RAK-${"9".repeat(115)}` },
+      { spaceId: "space-1", botId: "bot-1", text: `Check RAK-${"9".repeat(115)}` },
     ),
   ).resolves.toBeUndefined();
   expect(findMany).not.toHaveBeenCalled();

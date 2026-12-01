@@ -32,6 +32,7 @@ import {
   IsolationError,
   isRecordNotFound,
   Prisma,
+  visibleArtifactWhere,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
@@ -333,6 +334,7 @@ export async function getSpaceArtifactById(
     where: {
       id: input.artifactId,
       spaceId: actor.spaceId,
+      ...visibleArtifactWhere(actor),
     },
   });
   if (!row) throw new IsolationError();
@@ -489,6 +491,19 @@ export async function listSpaceArtifacts(
       SELECT * FROM "artifacts"
       WHERE "spaceId" = ${actor.spaceId} ${botFilter}
         AND "createdAt" <= ${asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
+        AND (
+          "botId" IS NULL
+          OR EXISTS (
+            SELECT 1 FROM "bots" b
+            WHERE b."id" = "artifacts"."botId"
+              AND (
+                b."access" = 'space'
+                OR b."userId" = ${actor.userId}
+                OR EXISTS (SELECT 1 FROM "bot_members" bm WHERE bm."botId" = b."id" AND bm."userId" = ${actor.userId})
+                OR EXISTS (SELECT 1 FROM "space_members" sm WHERE sm."spaceId" = b."spaceId" AND sm."userId" = ${actor.userId} AND sm."role" LIKE '%owner%')
+              )
+          )
+        )
     ),
     latest AS (
       SELECT DISTINCT ON (COALESCE("rootArtifactId", id))
@@ -553,7 +568,12 @@ export async function listArtifactVersions(
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
     // A reply's kept screenshot is the bot's own, not a file a person manages.
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: {
+      id: input.familyId,
+      spaceId: actor.spaceId,
+      ...NOT_STEP_SCREENSHOT,
+      ...visibleArtifactWhere(actor),
+    },
     select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -582,7 +602,12 @@ export async function deleteArtifactFamily(
   input: { familyId: string },
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: {
+      id: input.familyId,
+      spaceId: actor.spaceId,
+      ...NOT_STEP_SCREENSHOT,
+      ...visibleArtifactWhere(actor),
+    },
     select: { id: true, rootArtifactId: true, botId: true },
   });
   if (!anchor) throw new IsolationError();

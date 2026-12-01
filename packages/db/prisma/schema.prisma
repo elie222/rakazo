@@ -1052,6 +1052,7 @@ model SpaceMember {
   userId           String
   member           Member                 @relation(fields: [organizationId, userId], references: [organizationId, userId], onDelete: Cascade)
   role             String                 @default("member")
+  botMembers       BotMember[]
   createdAt        DateTime
   organizationModelConnectionId String?
   organizationModelProvider String?
@@ -1310,6 +1311,9 @@ model Bot {
   sectionId         String?
   section           BotSection?       @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   archivedAt        DateTime?
+  /// "space": everyone in the Space sees the bot. "selected": only its members do.
+  access            String            @default("space")
+  members           BotMember[]
   parentBotId       String?
   spawnKey          String?
   memoryScope       String?
@@ -1360,6 +1364,7 @@ model Bot {
   emailMessages     BotEmailMessage[]
 
   @@unique([spaceId, spawnKey])
+  @@unique([spaceId, id])
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
   @@index([sectionId])
   @@index([computerId])
@@ -1367,6 +1372,23 @@ model Bot {
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+}
+
+/// A person a bot is shared with when the bot is not shared with its whole Space.
+model BotMember {
+  id          String      @id @default(cuid())
+  spaceId     String
+  botId       String
+  // The bot must be in this Space; a bot ID alone is not enough.
+  bot         Bot         @relation(fields: [spaceId, botId], references: [spaceId, id], onDelete: Cascade)
+  userId      String
+  // Leaving the Space removes the share with it.
+  spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+  createdAt   DateTime    @default(now())
+
+  @@unique([botId, userId])
+  @@index([userId, botId])
+  @@map("bot_members")
 }
 
 model BotSection {

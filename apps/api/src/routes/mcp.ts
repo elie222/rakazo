@@ -23,6 +23,7 @@ import {
   personalOrOrganizationItemIn,
   serverSecretIn,
   serverSecretOwner,
+  visibleBotsWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -80,7 +81,7 @@ export function mcpRoutes(ctx: RouterContext) {
         if (!decision.assign) throw new IsolationError();
         const [bot, server] = await Promise.all([
           tx.bot.findFirst({
-            where: { id: input.botId, spaceId: actor.spaceId },
+            where: { id: input.botId, ...visibleBotsWhere(actor) },
             select: { id: true },
           }),
           tx.mcpServer.findFirst({
@@ -127,7 +128,11 @@ export function mcpRoutes(ctx: RouterContext) {
     const requested = [...new Set(botIds)];
     // Any bot in the Space can use the member's own servers, as assignments.replace allows.
     const bots = await tx.bot.findMany({
-      where: { spaceId: owner.spaceId, id: { in: requested } },
+      where: {
+        spaceId: owner.spaceId,
+        id: { in: requested },
+        ...visibleBotsWhere(actor),
+      },
       select: { id: true, archivedAt: true },
     });
     if (bots.length !== requested.length) throw new IsolationError();
@@ -135,7 +140,11 @@ export function mcpRoutes(ctx: RouterContext) {
     const chosen = bots.filter((bot) => !bot.archivedAt).map((bot) => bot.id);
     // Archived bots are not offered to choose from, so their assignments stay for a restore.
     const previous = await tx.botMcpServer.findMany({
-      where: { ...owner, serverId, bot: { archivedAt: null } },
+      where: {
+        ...owner,
+        serverId,
+        bot: { archivedAt: null, ...visibleBotsWhere(actor) },
+      },
       select: { botId: true },
     });
     // A bot named in the choice is never removed, even one restored since the read above.
@@ -647,7 +656,11 @@ export function mcpRoutes(ctx: RouterContext) {
               : await chooseMcpServerBots(tx, context.actor, server.id, input.botIds);
             // As assignments.all reads them: an archived bot's row stays but is not listed.
             const assignments = await tx.botMcpServer.findMany({
-              where: { ...owner, serverId: server.id, bot: { archivedAt: null } },
+              where: {
+                ...owner,
+                serverId: server.id,
+                bot: { archivedAt: null, ...visibleBotsWhere(context.actor) },
+              },
               orderBy: { createdAt: "asc" },
             });
             return { server, assignments, seqs };
@@ -687,7 +700,7 @@ export function mcpRoutes(ctx: RouterContext) {
             where: {
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
-              bot: { archivedAt: null },
+              bot: { archivedAt: null, ...visibleBotsWhere(context.actor) },
               server: personalOrOrganizationItemIn(context.actor),
             },
             orderBy: { createdAt: "asc" },
@@ -698,7 +711,7 @@ export function mcpRoutes(ctx: RouterContext) {
           const bot = await deps.prisma.bot.findFirst({
             where: {
               id: input.botId,
-              spaceId: context.actor.spaceId,
+              ...visibleBotsWhere(context.actor),
             },
             select: { id: true },
           });
@@ -718,6 +731,11 @@ export function mcpRoutes(ctx: RouterContext) {
           approveMcpAssignment(context.actor, input),
         ),
         dismiss: authed.mcp.assignments.dismiss.handler(async ({ context, input }) => {
+          const dismissBot = await deps.prisma.bot.findFirst({
+            where: { id: input.botId, ...visibleBotsWhere(context.actor) },
+            select: { id: true },
+          });
+          if (!dismissBot) throw new IsolationError();
           // Not now resolves the card only. Assignments are never touched
           // here: a stale card must not delete a live connection, and server
           // removal belongs to the MCP settings surface.
@@ -735,7 +753,7 @@ export function mcpRoutes(ctx: RouterContext) {
             const bot = await tx.bot.findFirst({
               where: {
                 id: input.botId,
-                spaceId: context.actor.spaceId,
+                ...visibleBotsWhere(context.actor),
               },
               select: { id: true },
             });

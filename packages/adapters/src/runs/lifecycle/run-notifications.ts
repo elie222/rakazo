@@ -104,9 +104,16 @@ export async function notifyRun(
           return [run.userId];
         })
       : [run.userId];
+  const audience = await allowedRecipients(
+    deps.prisma,
+    run.spaceId,
+    { groupId: notice.groupId, botId: run.botId },
+    recipients,
+  );
+  if (!audience.length) return;
   await deliverChatNotice(deps, {
     spaceId: run.spaceId,
-    recipients,
+    recipients: audience,
     message,
     groupId: notice.groupId,
     bot: notice.bot,
@@ -123,7 +130,7 @@ export async function notifyMemberMessage(
   input: { spaceId: string; threadId: string; authorUserId: string; text: string },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
-  const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
+  let recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
     (userId) => userId !== input.authorUserId,
   );
   if (!recipients.length) return;
@@ -151,6 +158,13 @@ export async function notifyMemberMessage(
   ]);
   const botId = thread?.bot?.id ?? thread?.group?.members[0]?.botId;
   if (!thread || !botId || (!thread.groupId && !thread.bot?.notifyOnFinish)) return;
+  recipients = await allowedRecipients(
+    deps.prisma,
+    input.spaceId,
+    { groupId: thread.groupId, botId },
+    recipients,
+  );
+  if (!recipients.length) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";
   const authorName = displayName(author?.name ?? "", "Someone");
   await deliverChatNotice(deps, {
@@ -167,6 +181,46 @@ export async function notifyMemberMessage(
     groupId: thread.groupId,
     bot: thread.groupId ? undefined : (thread.bot ?? undefined),
   });
+}
+
+/**
+ * Keeps the recipients who can see the chat: a selected bot's chat is seen by the people it is
+ * shared with, its maker and the Space's owners, and a group's by whoever sees all of its bots.
+ */
+async function allowedRecipients(
+  prisma: PrismaClient,
+  spaceId: string,
+  chat: { groupId: string | null; botId: string },
+  recipients: string[],
+): Promise<string[]> {
+  const botIds = chat.groupId
+    ? (
+        await prisma.chatGroupMember.findMany({
+          where: { groupId: chat.groupId },
+          select: { botId: true },
+        })
+      ).map((member) => member.botId)
+    : [chat.botId];
+  const selected = await prisma.bot.findMany({
+    where: { id: { in: botIds }, spaceId, access: "selected" },
+    select: { userId: true, members: { select: { userId: true } } },
+  });
+  if (!selected.length) return recipients;
+  const owners = new Set(
+    (
+      await prisma.spaceMember.findMany({
+        where: { spaceId, role: { contains: "owner" } },
+        select: { userId: true },
+      })
+    ).map((owner) => owner.userId),
+  );
+  return recipients.filter(
+    (userId) =>
+      owners.has(userId) ||
+      selected.every(
+        (bot) => bot.userId === userId || bot.members.some((member) => member.userId === userId),
+      ),
+  );
 }
 
 /** Everyone in the Space. Leaving it ends their notifications from it. */

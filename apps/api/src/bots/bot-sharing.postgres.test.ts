@@ -1,0 +1,299 @@
+import { readPublicTask } from "@rakazo/adapters";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  asSystem,
+  createDb,
+  createGroupRepos,
+  createRepos,
+  IsolationError,
+  runAsTenant,
+} from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { getSpaceArtifactById, listSpaceArtifacts } from "../content/artifacts.js";
+import { listRoutineRuns } from "../routines/routine-runs.js";
+import { getBotSharing, setBotSharing } from "./bot-sharing.js";
+
+const databaseUrl = process.env.DATABASE_URL;
+const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
+
+type Identity = { userId: string; spaceId: string };
+
+describePostgres("bot sharing (PostgreSQL)", () => {
+  const suffix = `${process.pid}-${Date.now()}`;
+  const organizationId = `bot-sharing-organization-${suffix}`;
+  const spaceId = `bot-sharing-space-${suffix}`;
+  const owner: Identity = { userId: `bot-sharing-owner-${suffix}`, spaceId };
+  const creator: Identity = { userId: `bot-sharing-creator-${suffix}`, spaceId };
+  const chosen: Identity = { userId: `bot-sharing-chosen-${suffix}`, spaceId };
+  const other: Identity = { userId: `bot-sharing-other-${suffix}`, spaceId };
+  const people = [owner, creator, chosen, other];
+  let prisma: PrismaClient;
+  let close: () => Promise<void>;
+  let botId = "";
+  const artifactId = `bot-sharing-artifact-${suffix}`;
+  let otherRoutineId = "";
+  let otherTaskId = "";
+  let threadId = "";
+  let peerId = "";
+
+  const actorFor = (person: Identity) => ({
+    userId: person.userId,
+    spaceId: person.spaceId,
+    email: `${person.userId}@rakazo.test`,
+    isDeploymentOwner: false,
+  });
+
+  beforeAll(async () => {
+    const db = createDb(databaseUrl!);
+    prisma = db.prisma;
+    close = async () => {
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    };
+    const createdAt = new Date();
+    const system = asSystem(prisma);
+    await system.organization.create({
+      data: { id: organizationId, name: "Bot sharing", slug: organizationId, createdAt },
+    });
+    for (const person of people) {
+      await system.user.create({
+        data: {
+          id: person.userId,
+          name: person.userId,
+          email: `${person.userId}@rakazo.test`,
+          emailVerified: false,
+        },
+      });
+      await system.member.create({
+        data: {
+          id: `${person.userId}-member`,
+          organizationId,
+          userId: person.userId,
+          role: person === owner ? "owner" : "member",
+          createdAt,
+        },
+      });
+    }
+    await system.space.create({
+      data: { id: spaceId, organizationId, name: "Bot sharing", createdByUserId: owner.userId },
+    });
+    for (const person of people) {
+      await system.spaceMember.create({
+        data: {
+          id: `${person.userId}-space-member`,
+          spaceId,
+          organizationId,
+          userId: person.userId,
+          role: person === owner ? "owner" : "member",
+          createdAt,
+        },
+      });
+    }
+    const bot = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Team helper",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    botId = bot.id;
+    threadId = bot.threadId;
+    const otherTask = await system.task.create({
+      data: {
+        spaceId,
+        botId,
+        threadId,
+        userId: other.userId,
+        prompt: "Read the private bot",
+        status: "completed",
+      },
+    });
+    otherTaskId = otherTask.id;
+    const peer = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Peer helper",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    peerId = peer.id;
+    const otherRoutine = await system.routine.create({
+      data: {
+        spaceId,
+        botId,
+        userId: other.userId,
+        name: "Other's schedule",
+        prompt: "Say hello",
+        crons: ["0 9 * * *"],
+        active: true,
+      },
+    });
+    otherRoutineId = otherRoutine.id;
+    await system.routine.create({
+      data: {
+        spaceId,
+        botId,
+        userId: chosen.userId,
+        name: "Chosen's schedule",
+        prompt: "Say hello",
+        crons: ["0 9 * * *"],
+        active: true,
+      },
+    });
+    await system.artifact.create({
+      data: {
+        id: artifactId,
+        spaceId,
+        botId,
+        userId: creator.userId,
+        name: "private.txt",
+        mimeType: "text/plain",
+        size: 6,
+        hash: "artifact-hash",
+        storageKey: "artifact-key",
+      },
+    });
+  });
+
+  afterAll(async () => {
+    if (!prisma) return;
+    await asSystem(prisma).organization.deleteMany({ where: { id: organizationId } });
+    await asSystem(prisma).user.deleteMany({ where: { id: { in: people.map((p) => p.userId) } } });
+    await close?.();
+  });
+
+  it("starts shared with the whole Space", async () => {
+    const sharing = await runAsTenant(creator, () =>
+      getBotSharing(prisma, actorFor(creator), botId),
+    );
+    expect(sharing).toMatchObject({ mode: "space", memberIds: [], canManage: true });
+    expect(sharing.alwaysIds).toEqual(expect.arrayContaining([creator.userId, owner.userId]));
+    const asChosen = await runAsTenant(chosen, () =>
+      getBotSharing(prisma, actorFor(chosen), botId),
+    );
+    expect(asChosen.canManage).toBe(false);
+  });
+
+  it("lets its creator share it with chosen people only", async () => {
+    const sharing = await runAsTenant(creator, () =>
+      setBotSharing(prisma, actorFor(creator), {
+        botId,
+        mode: "selected",
+        memberIds: [chosen.userId],
+      }),
+    );
+    expect(sharing).toMatchObject({
+      mode: "selected",
+      memberIds: [chosen.userId],
+      canManage: true,
+    });
+    const bots = await runAsTenant(other, () => createRepos(prisma).listBots(actorFor(other)));
+    expect(bots.map((bot) => bot.id)).not.toContain(botId);
+    const routines = await asSystem(prisma).routine.findMany({
+      where: { botId },
+      select: { userId: true, active: true },
+    });
+    expect(routines.find((routine) => routine.userId === other.userId)?.active).toBe(false);
+    expect(routines.find((routine) => routine.userId === chosen.userId)?.active).toBe(true);
+  });
+
+  it("does not let a person read a routine of a bot they cannot see", async () => {
+    await expect(
+      runAsTenant(other, () => listRoutineRuns(prisma, actorFor(other), otherRoutineId)),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      runAsTenant(chosen, () => listRoutineRuns(prisma, actorFor(chosen), otherRoutineId)),
+    ).resolves.toMatchObject({ runs: [] });
+  });
+
+  it("stops returning a task once its runner is outside the audience", async () => {
+    await expect(
+      runAsTenant(other, () =>
+        readPublicTask(prisma, { taskId: otherTaskId, userId: other.userId, spaceId }),
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      runAsTenant(chosen, () =>
+        readPublicTask(prisma, { taskId: otherTaskId, userId: other.userId, spaceId }),
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("hides a restricted bot's files from people not named on it", async () => {
+    const asOther = await runAsTenant(other, () =>
+      listSpaceArtifacts({ prisma }, actorFor(other), {}),
+    );
+    expect(asOther.items.map((item) => item.id)).not.toContain(artifactId);
+    const asChosen = await runAsTenant(chosen, () =>
+      listSpaceArtifacts({ prisma }, actorFor(chosen), {}),
+    );
+    expect(asChosen.items.map((item) => item.id)).toContain(artifactId);
+    const files = { get: async () => Buffer.from("file") };
+    await expect(
+      runAsTenant(other, () =>
+        getSpaceArtifactById({ prisma, artifacts: files as never }, actorFor(other), {
+          artifactId,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      runAsTenant(chosen, () =>
+        getSpaceArtifactById({ prisma, artifacts: files as never }, actorFor(chosen), {
+          artifactId,
+        }),
+      ),
+    ).resolves.toMatchObject({ id: artifactId });
+  });
+
+  it("does not let a listed person change the list", async () => {
+    await expect(
+      runAsTenant(chosen, () =>
+        setBotSharing(prisma, actorFor(chosen), {
+          botId,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  });
+
+  it("refuses people who are not in the Space", async () => {
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId,
+          mode: "selected",
+          memberIds: ["not-a-member"],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+  });
+
+  it("shows a group holding a selected bot only to people who see all of its bots", async () => {
+    const groupId = `bot-sharing-group-${suffix}`;
+    await asSystem(prisma).chatGroup.create({
+      data: { id: groupId, spaceId, userId: creator.userId, name: "Team" },
+    });
+    await asSystem(prisma).chatGroupMember.createMany({
+      data: [
+        { groupId, botId },
+        { groupId, botId: peerId },
+      ],
+    });
+    const listedFor = async (person: Identity) =>
+      (
+        await runAsTenant(person, () =>
+          createGroupRepos(prisma).listGroups(actorFor(person), { archived: false }),
+        )
+      ).map((group) => group.id);
+    expect(await listedFor(chosen)).toContain(groupId);
+    expect(await listedFor(other)).not.toContain(groupId);
+    await expect(
+      runAsTenant(other, () => createGroupRepos(prisma).getGroup(actorFor(other), groupId)),
+    ).rejects.toBeInstanceOf(IsolationError);
+  });
+});

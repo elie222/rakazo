@@ -19,6 +19,7 @@ postgres("history retrieval (PostgreSQL)", () => {
     userId: "synthetic-user",
     threadId: "synthetic-thread",
     botId: "synthetic-bot",
+    viewerUserId: "synthetic-user",
   };
   beforeAll(async () => {
     // The migration's own statement, so the tested predicate cannot drift from production.
@@ -34,10 +35,12 @@ postgres("history retrieval (PostgreSQL)", () => {
     pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
     prisma = new PrismaClient({ adapter: new PrismaPg(pool, { schema: "pg_temp" }) });
     await pool.query(`
-      CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
+      CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz, access text DEFAULT 'space');
       CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text);
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
+      CREATE TEMP TABLE bot_members ("botId" text, "userId" text);
+      CREATE TEMP TABLE space_members ("spaceId" text, "userId" text, role text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,
         "replyToMessageId" text, "createdAt" timestamptz, blocks jsonb);
       CREATE TEMP TABLE steering_messages ("messageId" text, "botId" text, "runId" text,

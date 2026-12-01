@@ -17,6 +17,7 @@ import {
 import { ACTIVE_RUN_STATUSES, retry } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  botVisibleWhere,
   cancelRunsInTransaction,
   clearEndedRunState,
   computerScopeKey,
@@ -92,6 +93,11 @@ export async function spawnBot(
     email: "",
     isDeploymentOwner: false,
   };
+  const parent = await deps.prisma.bot.findFirst({
+    where: { id: input.spawnedBy.id, spaceId: input.spawnedBy.spaceId },
+    select: { access: true, members: { select: { userId: true } } },
+  });
+  const parentIsSelected = parent?.access === "selected";
   let duplicate = false;
   let created: Pick<Bot, "id" | "name" | "threadId">;
   try {
@@ -103,7 +109,13 @@ export async function spawnBot(
       // Creation provenance only; bots remain peers in the roster.
       parentBotId: input.spawnedBy.id,
       spawnKey: input.spawnKey,
-      computerMode: input.computerMode,
+      computerMode: parentIsSelected ? "dedicated" : input.computerMode,
+      ...(parentIsSelected
+        ? {
+            access: "selected" as const,
+            memberUserIds: parent?.members.map((member) => member.userId),
+          }
+        : {}),
       initialMessage: {
         role: "system",
         blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],
@@ -111,12 +123,13 @@ export async function spawnBot(
       },
     });
   } catch (error) {
-    const existing = await deps.prisma.bot.findUnique({
+    const existing = await deps.prisma.bot.findFirst({
       where: {
-        spaceId_spawnKey: {
-          spaceId: input.spawnedBy.spaceId,
-          spawnKey: input.spawnKey,
-        },
+        spaceId: input.spawnedBy.spaceId,
+        spawnKey: input.spawnKey,
+        userId: input.spawnedBy.userId,
+        parentBotId: input.spawnedBy.id,
+        ...botVisibleWhere(input.spawnedBy.userId),
       },
       include: { thread: true },
     });
@@ -241,8 +254,14 @@ type LifecycleBot = {
 };
 
 /** Management stays within the current space, whichever member created the bot. */
-export function managedBotsWhere(caller: { spaceId: string }): Prisma.BotWhereInput {
-  return { spaceId: caller.spaceId };
+export function managedBotsWhere(caller: {
+  spaceId: string;
+  userId?: string;
+}): Prisma.BotWhereInput {
+  return {
+    spaceId: caller.spaceId,
+    ...(caller.userId ? botVisibleWhere(caller.userId) : {}),
+  };
 }
 
 /**

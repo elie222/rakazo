@@ -103,6 +103,33 @@ export const IncomingBotCallSchema = BotSchema.pick({
 });
 export type IncomingBotCall = z.infer<typeof IncomingBotCallSchema>;
 
+/** "space" shares a bot with everyone in its Space; "selected" shares it with listed people. */
+export const BotShareModeSchema = z.enum(["space", "selected"]);
+export type BotShareMode = z.infer<typeof BotShareModeSchema>;
+
+export const BotSharingSchema = z.object({
+  mode: BotShareModeSchema,
+  /** The people listed on a selected bot. Their order is the Space's member order. */
+  memberIds: z.array(Id),
+  /** The bot's creator and the Space's owners: they always see it, whoever it is shared with. */
+  alwaysIds: z.array(Id),
+  /** Only the bot's creator and the Space's owners can change this. */
+  canManage: z.boolean(),
+});
+export type BotSharing = z.infer<typeof BotSharingSchema>;
+
+export const SetBotSharingInput = z.object({
+  botId: Id,
+  mode: BotShareModeSchema,
+  memberIds: z.array(Id).max(1_000),
+  /**
+   * Chosen people need the bot on its own computer. When it is on the Team Computer, true moves it
+   * there first instead of refusing.
+   */
+  ownComputer: z.boolean().optional(),
+});
+export type SetBotSharingInput = z.infer<typeof SetBotSharingInput>;
+
 export const ReorderBotsInput = z.object({
   botIds: z
     .array(Id)

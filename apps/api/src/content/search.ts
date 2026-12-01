@@ -10,7 +10,10 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  botVisibleSql,
+  botVisibleWhere,
   contentEncryptionOf,
+  groupVisibleSql,
   INDEXED_MESSAGE,
   LISTED_ARTIFACT,
   Prisma,
@@ -204,6 +207,7 @@ export async function querySpaceSearch(
         { name: { contains: likeQuery, mode: "insensitive" } },
         { description: { contains: likeQuery, mode: "insensitive" } },
       ],
+      AND: [botVisibleWhere(actor.userId)],
     },
     take: CONVERSATION_HIT_LIMIT,
   });
@@ -230,6 +234,7 @@ export async function querySpaceSearch(
       SELECT g.id FROM chat_groups g
       WHERE g."spaceId" = ${actor.spaceId}
         AND g."archivedAt" IS NULL
+        AND ${groupVisibleSql(Prisma.raw("g"), actor.userId)}
         AND (
           SELECT COUNT(*) FROM chat_group_members gm
           INNER JOIN bots gb ON gb.id = gm."botId"
@@ -270,7 +275,7 @@ export async function querySpaceSearch(
       groupId: null,
       botId: { not: null },
       name: { contains: likeQuery, mode: "insensitive" },
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, ...botVisibleWhere(actor.userId) },
       ...LISTED_ARTIFACT,
     },
     include: { bot: { select: { name: true } } },
@@ -355,7 +360,7 @@ export async function querySpaceSearch(
         { name: { contains: likeQuery, mode: "insensitive" } },
         { prompt: { contains: likeQuery, mode: "insensitive" } },
       ],
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, ...botVisibleWhere(actor.userId) },
     },
     include: { bot: { select: { name: true } } },
     take: SEARCH_LIMIT,
@@ -386,7 +391,8 @@ export async function querySpaceSearch(
         FROM messages m
         INNER JOIN threads t ON t.id = m."threadId"
         INNER JOIN bots b ON b.id = t."botId" AND b."spaceId" = t."spaceId"
-        WHERE t."spaceId" = ${actor.spaceId} AND b."archivedAt" IS NULL AND ${NOT_DELIVERY}`,
+        WHERE t."spaceId" = ${actor.spaceId} AND b."archivedAt" IS NULL AND ${NOT_DELIVERY}
+          AND ${botVisibleSql(Prisma.raw("b"), actor.userId)}`,
     },
     {
       destination: Prisma.sql`g.id AS "groupId", g.name AS "groupName"`,

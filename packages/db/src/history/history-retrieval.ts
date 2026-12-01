@@ -8,6 +8,12 @@ import {
   textBoundary,
 } from "@rakazo/core";
 import { LISTED_ARTIFACT } from "../artifacts/artifact-versions.js";
+import {
+  audienceCoveredSql,
+  botVisibleSql,
+  groupAudienceCoveredSql,
+  groupVisibleSql,
+} from "../bots/bot-visibility.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { searchTerms } from "../encryption/content-crypto.js";
@@ -31,6 +37,11 @@ export interface HistoryScope {
   spaceId: string;
   threadId: string;
   botId: string;
+  /**
+   * The person the run acts for. Another chat is readable only if they can see it and everyone
+   * who sees this bot's chat can see it too.
+   */
+  viewerUserId: string;
   channelId?: string;
   /** Executor-only grant: direct human app runs, never external or background runs. */
   allowMyChats?: boolean;
@@ -173,9 +184,13 @@ function visible(scope: HistoryScope, myChats = false, targetThreadId?: string):
     AND ((t."groupId" IS NULL AND EXISTS (
       SELECT 1 FROM bots b WHERE b.id = t."botId" AND b."spaceId" = ${scope.spaceId}
         AND b."archivedAt" IS NULL
+        AND ${botVisibleSql(Prisma.raw("b"), scope.viewerUserId)}
+        AND ${audienceCoveredSql(scope.botId, Prisma.raw("b"))}
     )) OR (t."botId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL
+        AND ${groupVisibleSql(Prisma.raw("g"), scope.viewerUserId)}
+        AND ${groupAudienceCoveredSql(scope.botId, Prisma.raw("g"))}
     )))`;
   const channel = scope.channelId;
   return Prisma.sql`

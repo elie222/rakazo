@@ -15,7 +15,7 @@ import {
   initialBotMemory,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
@@ -41,6 +41,7 @@ import {
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
+import { botVisibleWhere, visibleBotsWhere } from "./bot-visibility.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
   if (!isUniqueViolation(error)) return false;
@@ -188,12 +189,17 @@ export function createRepos(
     }));
   }
 
-  async function listSpaceBotsForSpaces(spaceIds: string[], userId: string): Promise<SpaceBot[]> {
+  async function listSpaceBotsForSpaces(
+    spaceIds: string[],
+    userId: string,
+    options: { visibleToUserId?: string } = {},
+  ): Promise<SpaceBot[]> {
     if (spaceIds.length === 0) return [];
     const rows = await prisma.bot.findMany({
       where: {
         spaceId: { in: spaceIds },
         archivedAt: null,
+        ...(options.visibleToUserId ? botVisibleWhere(options.visibleToUserId) : {}),
       },
       select: {
         id: true,
@@ -246,7 +252,7 @@ export function createRepos(
       await prisma.bot.findMany({
         where: {
           id: options.botId,
-          spaceId: actor.spaceId,
+          ...visibleBotsWhere(actor),
           archivedAt: options.archived ? { not: null } : null,
         },
         omit: { instructionHistory: options.botId === undefined },
@@ -318,7 +324,7 @@ export function createRepos(
           ? await tx.bot.findFirst({
               where: {
                 id: input.botId,
-                spaceId: actor.spaceId,
+                ...visibleBotsWhere(actor),
                 archivedAt: null,
               },
               select: { id: true },
@@ -439,7 +445,7 @@ export function createRepos(
       const bot = await prisma.bot.findFirst({
         where: {
           id: botId,
-          spaceId: actor.spaceId,
+          ...visibleBotsWhere(actor),
           ...(options.includeArchived ? {} : { archivedAt: null }),
         },
         include: { thread: true, computer: true },
@@ -466,6 +472,9 @@ export function createRepos(
         avatarFamily?: number;
         parentBotId?: string | null;
         computerMode?: ComputerMode;
+        /** Created private from the first row; used by copies of a selected bot. */
+        access?: "space" | "selected";
+        memberUserIds?: string[];
         spawnKey?: string;
         modelProvider?: string | null;
         modelId?: string | null;
@@ -577,6 +586,7 @@ export function createRepos(
               avatarSetPinned: input.avatarSetPinned ?? avatarSet !== defaultSet,
               position: (positions._max.position ?? -1) + 1,
               parentBotId: input.parentBotId ?? null,
+              access: input.access ?? "space",
               computerId: computer.id,
               spawnKey,
               modelProvider,
@@ -585,6 +595,21 @@ export function createRepos(
               disabledBuiltinTools,
             },
           });
+          if (input.access === "selected" && input.memberUserIds?.length) {
+            const members = await tx.spaceMember.findMany({
+              where: { spaceId: actor.spaceId, userId: { in: input.memberUserIds } },
+              select: { userId: true },
+            });
+            if (members.length !== new Set(input.memberUserIds).size) throw new IsolationError();
+            await tx.botMember.createMany({
+              data: members.map((member) => ({
+                botId: created.id,
+                spaceId: actor.spaceId,
+                userId: member.userId,
+              })),
+              skipDuplicates: true,
+            });
+          }
           const thread = await tx.thread.create({
             data: {
               spaceId: actor.spaceId,
@@ -625,12 +650,11 @@ export function createRepos(
 
       const findBySpawnKey = async () => {
         if (!spawnKey) return null;
-        return prisma.bot.findUnique({
+        return prisma.bot.findFirst({
           where: {
-            spaceId_spawnKey: {
-              spaceId: actor.spaceId,
-              spawnKey,
-            },
+            spaceId: actor.spaceId,
+            spawnKey,
+            ...botVisibleWhere(actor.userId),
           },
           include: { thread: { include: { reads: readStateFor(actor.userId) } }, computer: true },
         });
@@ -673,18 +697,23 @@ export function createRepos(
       await prisma.$transaction(async (tx) => {
         const bots = await tx.bot.findMany({
           where: {
-            spaceId: actor.spaceId,
+            ...visibleBotsWhere(actor),
             archivedAt: null,
           },
-          select: { id: true },
+          select: { id: true, position: true },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         });
-        const existing = new Set(bots.map((bot) => bot.id));
-        if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
+        const byId = new Map(bots.map((bot) => [bot.id, bot]));
+        if (botIds.length !== bots.length || botIds.some((id) => !byId.has(id))) {
           throw new IsolationError();
         }
+        // Hidden bots keep their slots: visible bots take the same positions in the new order.
+        const slots = bots.map((bot) => bot.position).sort((a, b) => a - b);
         // ponytail: rosters are small; switch to one SQL CASE update only if this becomes hot.
         await Promise.all(
-          botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
+          botIds.map((id, index) =>
+            tx.bot.update({ where: { id }, data: { position: slots[index]! } }),
+          ),
         );
       });
     },
@@ -695,6 +724,12 @@ export function createRepos(
         include: { computer: true },
       });
       if (!bot?.computer) throw new IsolationError();
+      if (bot.access === "selected" && mode !== "dedicated") {
+        throw new ClientError(
+          "CONFLICT",
+          "A bot shared with only some people needs its own computer. Share it with the whole Space before moving it to a Team Computer.",
+        );
+      }
       const kind = bot.computer.kind;
       // Keep ensure + bot link in one transaction so a capped quota lock covers
       // both steps (a computer row alone does not count until a live bot refs it).

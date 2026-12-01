@@ -1,6 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, visibleBotsWhere } from "@rakazo/db";
 
 export type BotThreadDeps = {
   prisma: PrismaClient;
@@ -9,7 +9,7 @@ export type BotThreadDeps = {
 
 export async function requireBotThread(deps: BotThreadDeps, actor: Actor, botId: string) {
   const bot = await deps.prisma.bot.findFirst({
-    where: { id: botId, spaceId: actor.spaceId },
+    where: { id: botId, ...visibleBotsWhere(actor) },
     include: { thread: true },
   });
   if (!bot?.thread) throw new IsolationError();

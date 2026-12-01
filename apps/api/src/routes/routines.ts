@@ -32,7 +32,7 @@ import {
   isOneShotRoutineCrons,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, isRecordNotFound, Prisma } from "@rakazo/db";
+import { IsolationError, isRecordNotFound, Prisma, visibleBotsWhere } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
@@ -170,7 +170,7 @@ export function routinesRoutes(ctx: RouterContext) {
         const bots = await deps.prisma.bot.findMany({
           where: {
             id: { in: input.botIds },
-            spaceId: actor.spaceId,
+            ...visibleBotsWhere(actor),
             archivedAt: null,
           },
           select: { id: true, userId: true },
@@ -238,7 +238,7 @@ export function routinesRoutes(ctx: RouterContext) {
           where: {
             id: input.routineId,
             spaceId: context.actor.spaceId,
-            bot: { archivedAt: null },
+            bot: { archivedAt: null, ...visibleBotsWhere(context.actor) },
           },
         });
         if (!existing) throw new ORPCError("NOT_FOUND");
@@ -562,6 +562,8 @@ export function routinesRoutes(ctx: RouterContext) {
           where: { id: input.routineId, spaceId: context.actor.spaceId },
         });
         if (!existing) throw new IsolationError();
+        // The routine may belong to a bot this person cannot see.
+        await repos.getBot(context.actor, existing.botId);
         await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {

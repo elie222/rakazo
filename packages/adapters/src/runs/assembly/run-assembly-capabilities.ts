@@ -12,7 +12,12 @@ import {
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
-import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
+import {
+  audienceCoveredWhere,
+  botVisibleWhere,
+  mayBeChannelMessage,
+  parseComputerMode,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
@@ -715,6 +720,9 @@ export async function selectRunTools(
             archivedAt: null,
             id: { not: bot.id },
             thread: { isNot: null },
+            ...botVisibleWhere(run.userId),
+            // Only bots that everyone who sees this one can see: their names land in its chat.
+            AND: [await audienceCoveredWhere(deps.prisma, bot.id)],
           },
           select: { id: true, name: true, description: true },
           orderBy: { createdAt: "asc" },

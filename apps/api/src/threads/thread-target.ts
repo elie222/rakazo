@@ -284,7 +284,7 @@ export async function lockAndLoadGroupMembers(
   actor: Actor,
   target: Extract<ThreadTarget, { kind: "group" }>,
 ) {
-  await lockSpaceGroup(tx, actor, target.groupId);
+  await lockSpaceGroup(tx, actor, target.groupId, { viewerUserId: actor.userId });
   const group = await tx.chatGroup.findFirst({
     where: {
       id: target.groupId,

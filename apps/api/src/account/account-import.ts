@@ -905,6 +905,9 @@ class AccountImporter implements ArchiveSink {
       avatarSet: resolveBotAvatarSet(record.avatarSet),
       // Bot ids pick the avatar shape; keep the look the bot had.
       avatarFamily: organicAvatarFamily(record.id),
+      // A selected bot needs its own computer; a backup cannot prove it had one.
+      ...(record.access === "selected" ? { computerMode: "dedicated" as const } : {}),
+      access: record.access ?? "space",
       ...carriedBotModelPin(record),
       disabledBuiltinTools: record.disabledBuiltinTools,
       seed: async (tx, botId) => {

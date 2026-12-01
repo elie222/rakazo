@@ -141,12 +141,23 @@ export function threadsRoutes(ctx: RouterContext) {
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const classifyRun = createThreadRunClassifier(deps.prisma);
+        // A stream can outlive the audience it opened for. Every frame re-checks the person's
+        // access, so a sharing change cannot leave a private event in flight.
+        const stillInAudience = async () => {
+          try {
+            await resolveThreadTarget(deps.prisma, context.actor, input);
+            return true;
+          } catch {
+            return false;
+          }
+        };
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
           context,
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
           async (event) => {
+            if (!(await stillInAudience())) throw new ORPCError("NOT_FOUND");
             switch (await classifyRun(event.runId)) {
               case "peer":
                 return shouldForwardPeerThreadEvent(event);
@@ -351,7 +362,9 @@ export function threadsRoutes(ctx: RouterContext) {
             });
             if (existing) return null;
           }
-          await lockSpaceGroup(tx, context.actor, target.groupId);
+          await lockSpaceGroup(tx, context.actor, target.groupId, {
+            viewerUserId: context.actor.userId,
+          });
           const group = await tx.chatGroup.findFirst({
             where: {
               id: target.groupId,

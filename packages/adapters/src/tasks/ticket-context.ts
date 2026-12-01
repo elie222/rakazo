@@ -1,7 +1,7 @@
 import { parseTicketRef } from "@rakazo/contracts";
 import { byteLength, escapePromptData, truncateUtf8 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { coerceTicketStatus } from "@rakazo/db";
+import { botReadableTicketsWhere, coerceTicketStatus } from "@rakazo/db";
 
 const MAX_TICKET_CONTEXT_BYTES = 4 * 1024;
 
@@ -72,7 +72,7 @@ export function renderTicketContext(
 
 export async function loadAgentTicketContext(
   deps: { prisma: PrismaClient },
-  input: { spaceId: string; text: string },
+  input: { spaceId: string; botId: string; text: string },
   maxBytes = MAX_TICKET_CONTEXT_BYTES,
 ): Promise<string | undefined> {
   if (!TICKET_REF_HINT.test(input.text)) return undefined;
@@ -94,6 +94,7 @@ export async function loadAgentTicketContext(
       spaceId: input.spaceId,
       boardId: board.id,
       number: { in: wanted.map((item) => item.number) },
+      ...botReadableTicketsWhere(input.botId),
     },
   });
   if (rows.length === 0) return undefined;

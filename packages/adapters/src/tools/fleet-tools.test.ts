@@ -29,6 +29,7 @@ type FakeBot = {
   thinkingLevel?: string | null;
   description?: string;
   pinned?: boolean;
+  access?: string;
   section?: { name: string } | null;
   instructions?: string;
   instructionHistory?: Array<{ id: string }>;
@@ -52,6 +53,24 @@ const run: FleetRun = {
   threadId: "thread-bot-self",
   runId: "run-1",
 };
+
+function matchesWhere(record: Record<string, unknown>, where: Record<string, unknown>): boolean {
+  return Object.entries(where).every(([key, condition]) => {
+    if (key === "OR") {
+      return (condition as Array<Record<string, unknown>>).some((clause) =>
+        matchesWhere(record, clause),
+      );
+    }
+    if (key === "AND") {
+      return (condition as Array<Record<string, unknown>>).every((clause) =>
+        matchesWhere(record, clause),
+      );
+    }
+    // The fake does not model relations; visible bots carry access "space".
+    if (key === "members" || key === "space") return true;
+    return matches(record[key], condition);
+  });
+}
 
 function matches(value: unknown, condition: unknown): boolean {
   if (condition === undefined) return true;
@@ -79,6 +98,7 @@ function fakeFleet(input: {
     modelId: null,
     description: "",
     pinned: false,
+    access: "space",
     section: null,
     instructions: "",
     instructionHistory: [],
@@ -89,11 +109,7 @@ function fakeFleet(input: {
   const prisma = {
     bot: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
-        bots.filter((bot) =>
-          Object.entries(where).every(([key, condition]) =>
-            matches(bot[key as keyof typeof bot], condition),
-          ),
-        ),
+        bots.filter((bot) => matchesWhere(bot as Record<string, unknown>, where)),
       ),
       findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) =>
         bots.find((bot) => bot.id === where.id),
@@ -130,11 +146,7 @@ function fakeFleet(input: {
             section: null,
             ...group,
           }))
-          .filter((group) =>
-            Object.entries(where).every(([key, condition]) =>
-              matches(group[key as keyof typeof group], condition),
-            ),
-          )
+          .filter((group) => matchesWhere(group as Record<string, unknown>, where))
           .map((group) => ({
             id: group.id,
             name: group.name,

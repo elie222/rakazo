@@ -45,7 +45,8 @@ function deps(
         : { blocks: options.hopBlocks ?? [] },
     );
   const tx = {
-    $queryRaw: vi.fn().mockResolvedValue([{ id: "thread" }]),
+    // Row locks read the id; the audience check reads ok.
+    $queryRaw: vi.fn().mockResolvedValue([{ id: "thread", ok: true }]),
     $executeRaw: vi.fn().mockResolvedValue(0),
     space: {
       findUnique: vi
@@ -79,6 +80,14 @@ function deps(
     );
   let transactionAttempts = 0;
   const prisma = {
+    // Which bots the sender can reach, then whether its audience fits the target's.
+    $queryRaw: vi
+      .fn()
+      .mockResolvedValue(
+        ((options.bots as Array<{ id: string }> | undefined) ?? [{ id: "bot-target" }]).map(
+          (bot) => ({ id: bot.id, ok: true }),
+        ),
+      ),
     bot: {
       findFirst: vi.fn().mockResolvedValue(options.requesterArchived ? null : { id: "bot-target" }),
       findMany: vi
@@ -347,9 +356,11 @@ describe("messaging another bot", () => {
     const harness = deps();
     await messageBot(harness.deps, run, sender, { bot_id: "bot-target", message: "hello" });
     expect(harness.deps.prisma.bot.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { spaceId: run.spaceId, archivedAt: null } }),
+      expect.objectContaining({
+        where: expect.objectContaining({ spaceId: run.spaceId, archivedAt: null }),
+      }),
     );
-    expect(harness.deps.prisma.bot.findMany).toHaveBeenCalledTimes(1);
+    expect(harness.deps.prisma.bot.findMany).toHaveBeenCalled();
   });
 
   it("refuses an empty message", async () => {
@@ -449,8 +460,8 @@ describe("messaging another bot", () => {
       { returnFrom: "ended" },
     );
     expect(sent.ok).toBe(true);
-    // The Space's lock, then both thread rows.
-    expect(harness.tx.$queryRaw).toHaveBeenCalledTimes(3);
+    // The Space's lock, both bot rows, the audience check, then both thread rows.
+    expect(harness.tx.$queryRaw).toHaveBeenCalledTimes(6);
     expect(harness.tx.message.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

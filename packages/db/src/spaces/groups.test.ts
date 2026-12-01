@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { groupVisibleWhere } from "../bots/bot-visibility.js";
 import type { PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { createGroupRepos } from "./groups.js";
@@ -201,6 +202,7 @@ describe("archiveGroup", () => {
       event: { deleteMany: eventDeleteMany },
     };
     prisma = {
+      $queryRaw: vi.fn(async () => []),
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
       computerExecutionLease: { updateMany: leaseUpdateMany },
     } as unknown as PrismaClient;
@@ -418,12 +420,19 @@ describe("createGroup", () => {
         findFirstOrThrow: vi.fn(async () => groupRow),
       },
       chatGroupMember: { createMany },
+      bot: {
+        findMany: vi.fn(async () => [
+          { id: "lead", name: "Lead", color: "#111", avatarSet: "organic", access: "space" },
+          { id: "build", name: "Build", color: "#222", avatarSet: "organic", access: "space" },
+        ]),
+      },
       thread: { create: vi.fn() },
       message: { findMany: vi.fn(async () => []) },
     };
     // The bots come back in a different order than the caller asked for, so the recorded
     // order has to come from the input, not from the lookup.
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
       bot: {
         findMany: vi.fn(async () => [
@@ -517,6 +526,7 @@ describe("listGroups archived", () => {
     };
     expect(query.where).toEqual({
       spaceId: "space-1",
+      ...groupVisibleWhere(actor.userId),
       OR: [
         { archivedAt: { not: null } },
         { members: { some: { bot: { archivedAt: { not: null } } } } },

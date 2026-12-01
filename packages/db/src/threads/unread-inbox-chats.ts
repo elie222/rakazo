@@ -1,6 +1,8 @@
 import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import { GUEST_ROLE } from "../billing/billing.js";
+import { botVisibleSql, groupVisibleSql } from "../bots/bot-visibility.js";
 import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 import { homeOrganizationId } from "../spaces/spaces.js";
 
@@ -32,9 +34,11 @@ export function countUnreadInboxChats(
         AND t."externalConversationId" IS NULL
         AND (
           EXISTS (SELECT 1 FROM bots b WHERE b.id = t."botId"
-            AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL)
+            AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL
+            AND ${botVisibleSql(Prisma.raw("b"), userId)})
           OR EXISTS (SELECT 1 FROM chat_groups g WHERE g.id = t."groupId"
             AND g."spaceId" = t."spaceId" AND g."archivedAt" IS NULL
+            AND ${groupVisibleSql(Prisma.raw("g"), userId)}
             AND (SELECT count(*) FROM chat_group_members gm JOIN bots b ON b.id = gm."botId"
               WHERE gm."groupId" = g.id AND b."archivedAt" IS NULL) >= ${GROUP_MEMBER_MIN})
         )`;

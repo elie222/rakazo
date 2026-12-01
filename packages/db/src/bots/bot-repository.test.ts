@@ -558,7 +558,7 @@ describe("createRepos.reorderBots", () => {
     const update = vi.fn().mockResolvedValue({});
     const tx = {
       bot: {
-        findMany: vi.fn().mockResolvedValue(ids.map((id) => ({ id }))),
+        findMany: vi.fn().mockResolvedValue(ids.map((id, position) => ({ id, position }))),
         update,
       },
     };
