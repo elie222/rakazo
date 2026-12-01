@@ -6,17 +6,18 @@ import type {
 } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
 import { createTextTurn } from "./acp-text.js";
+import { buildKimiReplayPrompt } from "./replay.prompt.js";
 
-/** A fresh, disposable process boundary. A real launcher must own the process tree,
- * cap line size before buffering, and free the isolated home on close/abort.
- * The ACP client is not itself a process or workspace sandbox.
- */
 interface ACPProviderBinding {
   readonly runId: string;
   readonly connectionId: string;
   readonly modelId: string;
 }
 
+/**
+ * A fresh, disposable process boundary. A real launcher must cap line size before buffering.
+ * The ACP client is not itself a process or workspace sandbox.
+ */
 interface IsolatedAcpChild {
   readonly cwd: string;
   readonly lines: AsyncIterable<string>;
@@ -31,6 +32,7 @@ interface IsolatedAcpChild {
   /**
    * Stop reads/writes, reap the whole isolated process tree and dispose of its home.
    * Resolve only after disposal; reject if disposal cannot be verified.
+   * An ACP session/close acknowledgment does not verify process or home disposal.
    */
   close(): Promise<void>;
 }
@@ -38,7 +40,11 @@ interface IsolatedAcpChild {
 interface KimiRuntimeOptions {
   /** Server-side, run-scoped owner/DM, human invocation, and eligible credential check. */
   admitsInteractiveOwnerTurn(request: AgentRunRequest, context?: Partial<AdapterContext>): boolean;
-  /** Operator-owned launcher boundary; no process or HTTP fallback exists here. */
+  /**
+   * Operator-owned launcher boundary; no process or HTTP fallback exists here.
+   * Start in a fresh per-run home with an explicit child environment, never inheriting
+   * KIMI_CODE_LEGACY_FLAG or other host configuration that can select a different engine.
+   */
   open(input: ACPProviderBinding & { apiKey: string; signal: AbortSignal }): IsolatedAcpChild;
 }
 
@@ -110,11 +116,7 @@ export function createKimiCodeRuntime(options: KimiRuntimeOptions): AgentRuntime
         signal.addEventListener("abort", close, { once: true });
         signal.throwIfAborted();
         // Use one ephemeral native session; conversation replay is plain text only.
-        const prompt = JSON.stringify({
-          instructions: request.instructions,
-          history: request.history.map(({ role, content }) => ({ role, content })),
-          prompt: request.prompt,
-        });
+        const prompt = buildKimiReplayPrompt(request);
         const turn = createTextTurn({ cwd: child.cwd, prompt });
         await child.send(turn.initialize);
         const output: string[] = [];

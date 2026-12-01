@@ -79,6 +79,30 @@ describe("dormant Kimi Code runtime", () => {
     );
   });
 
+  it("sends the same text-only replay fields in the ACP prompt", async () => {
+    const f = fake([message("answer"), terminal]);
+    await collect(f.runtime, {
+      ...request,
+      instructions: "Fixture instructions",
+      history: [{ id: "original-id", role: "assistant", content: "Prior reply" }],
+      prompt: "Current request",
+    });
+    expect(f.send).toHaveBeenCalledWith({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "session/prompt",
+      params: {
+        sessionId: "s",
+        prompt: [
+          {
+            type: "text",
+            text: '{"instructions":"Fixture instructions","history":[{"role":"assistant","content":"Prior reply"}],"prompt":"Current request"}',
+          },
+        ],
+      },
+    });
+  });
+
   it.each([
     ["missing", null],
     ["other run", { ...goodReceipt, runId: "different-run" }],
