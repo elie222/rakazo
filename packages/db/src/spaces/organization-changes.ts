@@ -13,27 +13,25 @@ const organizationChangesTopic = (userId: string) => `organization-changes:${use
 
 /**
  * Tells every member of the organization, and `alsoUserIds` (someone just removed), that its
- * members and their count may have changed. With no organization, it tells only `alsoUserIds`. Each person is signalled on their own topic, so only
+ * members and their count may have changed. Each person is signalled on their own topic, so only
  * those members hear it. Like the other signals it rides out a short database outage in the
  * background; call it after the change commits.
  */
 export function publishOrganizationChange(
   prisma: PrismaClient,
   realtime: RealtimeFanout | undefined,
-  organizationId: string | null,
+  organizationId: string,
   alsoUserIds: readonly string[] = [],
   options: { sleep?: (ms: number) => Promise<void>; waitForPublish?: boolean } = {},
 ): Promise<void> {
   if (!realtime) return Promise.resolve();
   const publish = async () => {
-    const members = organizationId
-      ? await runAsSystem("signal an organization's members", () =>
-          prisma.member.findMany({
-            where: { organizationId, role: { not: GUEST_ROLE } },
-            select: { userId: true },
-          }),
-        )
-      : [];
+    const members = await runAsSystem("signal an organization's members", () =>
+      prisma.member.findMany({
+        where: { organizationId, role: { not: GUEST_ROLE } },
+        select: { userId: true },
+      }),
+    );
     const userIds = new Set([...members.map((member) => member.userId), ...alsoUserIds]);
     await Promise.all(
       [...userIds].map((userId) => realtime.publish(organizationChangesTopic(userId), "")),
