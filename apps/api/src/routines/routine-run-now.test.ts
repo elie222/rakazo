@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterContext } from "../routes/context.js";
 import { findRoutineTestRun, routineRunNowTarget, routineTestRunNonce } from "./routines.js";
@@ -16,7 +17,11 @@ function setup(routine: { threadId: string | null }, groupThread: { id: string }
         ...routine,
       })),
     },
-    thread: { findFirst: vi.fn(async () => groupThread) },
+    thread: {
+      findFirst: vi.fn(async () => groupThread),
+      findUnique: vi.fn(async () => (groupThread ? { groupId: "group-1" } : null)),
+    },
+    chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
   } as unknown as PrismaClient;
   const repos = {
     getBot: vi.fn(async () => ({ id: "bot-1", thread: { id: "bot-thread" } })),
@@ -31,6 +36,15 @@ describe("routineRunNowTarget", () => {
       botId: "bot-1",
       threadId: "group-thread",
     });
+  });
+
+  it("refuses a group chat whose other bots the caller cannot see", async () => {
+    const { prisma, repos } = setup({ threadId: "group-thread" }, { id: "group-thread" });
+    (prisma.chatGroup.findFirst as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+
+    await expect(routineRunNowTarget(prisma, repos, actor, "routine-1")).rejects.toThrow(
+      IsolationError,
+    );
   });
 
   it("falls back to the bot's chat when the group is archived or the bot left it", async () => {

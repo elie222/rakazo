@@ -69,6 +69,25 @@ it("refuses to start a teaching session on an archived bot before touching its c
   await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
 });
 
+it("only starts teaching on a bot the caller can see", async () => {
+  const findFirst = vi.fn(async () => null);
+  const skills = createTaughtSkillsService({
+    prisma: { bot: { findFirst } },
+  } as unknown as TaughtSkillsDeps);
+
+  await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
+
+  expect(findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        id: "bot-1",
+        spaceId: "space-1",
+        OR: expect.any(Array),
+      }),
+    }),
+  );
+});
+
 it("starts a skill test run even when waking it fails", async () => {
   const sink = createTestSink();
   installLogger(createLogger({ service: "test", sinks: [sink] }));

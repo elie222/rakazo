@@ -175,11 +175,7 @@ function SharingDialog({
               <Trans>Chosen people</Trans>
             </Toggle>
           </div>
-          {mode === "space" ? (
-            <p className="text-body-sm text-muted-foreground">
-              <Trans>Everyone in this Space can see and chat with this bot.</Trans>
-            </p>
-          ) : (
+          {mode === "space" ? null : (
             <>
               <p className="text-body-sm text-muted-foreground">
                 <Trans>

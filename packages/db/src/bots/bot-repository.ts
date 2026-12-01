@@ -368,6 +368,7 @@ export function createRepos(
               where: {
                 id: input.groupId,
                 spaceId: actor.spaceId,
+                // Only a group this person can see can be filed, just like a bot target above.
                 ...groupVisibleWhere(actor.userId),
                 archivedAt: null,
               },

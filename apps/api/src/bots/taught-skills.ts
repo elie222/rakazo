@@ -326,7 +326,12 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
   return {
     async list(actor: Actor, botId: string): Promise<TaughtSkill[]> {
       const rows = await deps.prisma.taughtSkill.findMany({
-        where: { spaceId: actor.spaceId, botId },
+        where: {
+          spaceId: actor.spaceId,
+          botId,
+          // A skill taught to a bot shared with chosen people stays with them.
+          bot: { is: visibleBotsWhere(actor) },
+        },
         orderBy: { updatedAt: "desc" },
       });
       return rows.map((row) => skillFor(actor, row));
@@ -341,7 +346,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
 
     async start(actor: Actor, botId: string, goal: string): Promise<TaughtSkill> {
       let bot = await deps.prisma.bot.findFirst({
-        where: { id: botId, spaceId: actor.spaceId },
+        where: { id: botId, ...visibleBotsWhere(actor) },
         include: { thread: true, computer: true },
       });
       // An archived bot is not found: archiving cancelled its runs and paused its routines.

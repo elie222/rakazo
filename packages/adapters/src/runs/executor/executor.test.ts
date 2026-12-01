@@ -2297,7 +2297,9 @@ describe("createRunExecutor", () => {
       },
       thread: {
         findFirst: vi.fn(async () => ({ id: "group-thread-1" })),
+        findUnique: vi.fn(async () => ({ groupId: "group-1" })),
       },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       agentSkill: {
         findMany: vi.fn(async () => []),
       },
@@ -2375,7 +2377,9 @@ describe("createRunExecutor", () => {
       },
       thread: {
         findFirst: vi.fn(async () => ({ id: "group-thread-1" })),
+        findUnique: vi.fn(async () => ({ groupId: "group-1" })),
       },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       agentSkill: {
         findMany: vi.fn(async () => []),
       },
@@ -2619,7 +2623,8 @@ describe("createRunExecutor", () => {
           thread: { id: "dm-thread-1" },
         })),
       },
-      thread: { findFirst },
+      thread: { findFirst, findUnique: vi.fn(async () => ({ groupId: "group-1" })) },
+      chatGroup: { findFirst: vi.fn(async () => ({ id: "group-1" })) },
       agentSkill: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
@@ -2699,7 +2704,7 @@ describe("createRunExecutor", () => {
           thread: { id: "dm-thread-1" },
         })),
       },
-      thread: { findFirst },
+      thread: { findFirst, findUnique: vi.fn(async () => ({ groupId: null })) },
       agentSkill: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({

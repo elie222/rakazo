@@ -1,8 +1,9 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
-import { firstWatchCheck } from "@rakazo/adapters";
+import { firstWatchCheck, routineGroupThreadId } from "@rakazo/adapters";
 import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { canSeeGroup } from "@rakazo/db";
 
 interface ResumeDeps {
   prisma: PrismaClient;
@@ -35,10 +36,11 @@ export async function resumeRoutinesAfterRestore(
     select: {
       id: true,
       spaceId: true,
+      threadId: true,
       bot: { select: { id: true, access: true, userId: true } },
     },
   });
-  for (const { id, spaceId, bot } of routines) {
+  for (const { id, spaceId, threadId, bot } of routines) {
     if (bot?.access === "selected") {
       const [granted, owner] = await Promise.all([
         deps.prisma.botMember.findFirst({
@@ -54,6 +56,25 @@ export async function resumeRoutinesAfterRestore(
         await deps.prisma.routine.update({
           where: { id },
           data: { resumeOnRestore: false },
+        });
+        continue;
+      }
+    }
+    const groupThreadId = bot?.id
+      ? await routineGroupThreadId(deps.prisma, { threadId, spaceId }, bot.id)
+      : null;
+    if (groupThreadId) {
+      const target = await deps.prisma.thread.findUnique({
+        where: { id: groupThreadId },
+        select: { groupId: true },
+      });
+      if (
+        target?.groupId &&
+        !(await canSeeGroup(deps.prisma, { userId, spaceId }, target.groupId))
+      ) {
+        await deps.prisma.routine.update({
+          where: { id },
+          data: { active: false, nextRunAt: null, resumeOnRestore: false },
         });
         continue;
       }

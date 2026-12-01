@@ -2,7 +2,7 @@ import type { Actor } from "@rakazo/contracts";
 import { RoutineHistorySchema } from "@rakazo/contracts";
 import { runFailureError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { botVisibleWhere } from "@rakazo/db";
+import { botVisibleWhere, groupVisibleWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { listRoutineRuns } from "./routine-runs.js";
 
@@ -73,6 +73,14 @@ describe("routine history", () => {
           routineId: "routine-1",
           botId: "bot-1",
           spaceId: actor.spaceId,
+          AND: [
+            {
+              OR: [
+                { thread: { groupId: null } },
+                { thread: { group: { is: groupVisibleWhere(actor.userId) } } },
+              ],
+            },
+          ],
         },
         take: 21,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -167,7 +175,15 @@ describe("routine history", () => {
           routineId: "routine-1",
           botId: "bot-1",
           spaceId: actor.spaceId,
-          OR: [{ createdAt: { lt: at } }, { createdAt: at, id: { lt: "run-11" } }],
+          AND: [
+            {
+              OR: [
+                { thread: { groupId: null } },
+                { thread: { group: { is: groupVisibleWhere(actor.userId) } } },
+              ],
+            },
+            { OR: [{ createdAt: { lt: at } }, { createdAt: at, id: { lt: "run-11" } }] },
+          ],
         },
       }),
     );

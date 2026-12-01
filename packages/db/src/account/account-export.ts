@@ -87,7 +87,21 @@ export async function readAccountExport(
             spaceRecords(prisma, tenant, { owner: role === "owner", written }),
           ),
         artifacts: async function* () {
-          yield* written.artifacts;
+          const ids = written.artifacts.map((artifact) => artifact.id);
+          if (ids.length === 0) return;
+          // A file whose bot or group lost the exporter while the archive streamed stays out,
+          // even though its record was already written.
+          const rows = await runAsTenant(tenant, () =>
+            prisma.artifact.findMany({
+              where: {
+                id: { in: ids },
+                spaceId: tenant.spaceId,
+                ...visibleArtifactWhere(tenant),
+              },
+              select: { id: true, storageKey: true },
+            }),
+          );
+          yield* rows;
         },
         homes: () =>
           runAsTenant(tenant, async () => {
@@ -95,7 +109,7 @@ export async function readAccountExport(
               // A shared bot's home is part of what the exporter can take, even when someone
               // else created it; the Space still bounds the query.
               where: {
-                spaceId: tenant.spaceId,
+                ...visibleBotsWhere(tenant),
                 id: { in: written.botIds },
                 computerId: { not: null },
               },
@@ -162,7 +176,11 @@ async function* spaceRecords(
   const ownBot = (id: string | null) => (id && botIds.has(id) ? id : null);
   // A selected bot's chosen people travel with it, so a restore can rebuild the same audience.
   const botMembers = await prisma.botMember.findMany({
-    where: { spaceId, botId: { in: [...botIds] } },
+    where: {
+      spaceId,
+      botId: { in: [...botIds] },
+      bot: { is: visibleBotsWhere(tenant) },
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { botId: true, userId: true },
   });
@@ -283,9 +301,9 @@ async function* spaceRecords(
         id: { gt: cursor },
         externalConversationId: null,
         OR: [
-          { botId: { in: [...botIds] } },
-          { groupId: { in: [...groupIds] } },
-          { helperBotId: { in: [...botIds] } },
+          { botId: { in: [...botIds] }, bot: { is: visibleBotsWhere(tenant) } },
+          { groupId: { in: [...groupIds] }, group: { is: groupVisibleWhere(userId) } },
+          { helperBotId: { in: [...botIds] }, helperBot: { is: visibleBotsWhere(tenant) } },
         ],
       },
       orderBy: { id: "asc" },
@@ -422,7 +440,10 @@ async function* spaceRecords(
         spaceId,
         id: { gt: cursor },
         // Shared bot memory travels with the bot. Space memory stays with the person it is for.
-        OR: [{ botId: { in: [...botIds] } }, { botId: null, userId }],
+        OR: [
+          { botId: { in: [...botIds] }, bot: { is: visibleBotsWhere(tenant) } },
+          { botId: null, userId },
+        ],
       },
       orderBy: { id: "asc" },
       take: PAGE,
@@ -464,7 +485,7 @@ async function* spaceRecords(
   }
 
   const routines = await prisma.routine.findMany({
-    where: { spaceId, botId: { in: [...botIds] } },
+    where: { spaceId, botId: { in: [...botIds] }, bot: { is: visibleBotsWhere(tenant) } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const routine of routines)
@@ -490,7 +511,7 @@ async function* spaceRecords(
     };
 
   const scratchpad = await prisma.scratchpadItem.findMany({
-    where: { spaceId, botId: { in: [...botIds] } },
+    where: { spaceId, botId: { in: [...botIds] }, bot: { is: visibleBotsWhere(tenant) } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const item of scratchpad)

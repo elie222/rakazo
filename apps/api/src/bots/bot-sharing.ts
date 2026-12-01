@@ -156,12 +156,15 @@ export async function setBotSharing(
       data: { access: input.mode, screenGeneration: { increment: 1 } },
     });
     if (input.mode !== SELECTED) return;
-    // A routine belongs to the person who made it. Someone who can no longer see the bot must
-    // not keep waking it on a schedule.
+    // A routine belongs to the person who made it. Someone who can no longer see the bot, or a
+    // group this change hides from them, must not keep waking work on a schedule.
     const allowed = new Set([bot.userId, ...memberIds, ...owners.map((owner) => owner.userId)]);
     await tx.routine.updateMany({
-      where: { botId: bot.id, userId: { notIn: [...allowed] } },
-      data: { active: false },
+      where: {
+        userId: { notIn: [...allowed] },
+        OR: [{ botId: bot.id }, { thread: { group: { members: { some: { botId: bot.id } } } } }],
+      },
+      data: { active: false, nextRunAt: null, resumeOnRestore: false },
     });
     await tx.botMember.deleteMany({
       where: { botId: bot.id, userId: { notIn: memberIds } },

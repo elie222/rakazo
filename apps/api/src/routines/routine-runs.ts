@@ -3,7 +3,7 @@ import type { Actor, RoutineHistory, RoutineRun, RoutineRunCursor } from "@rakaz
 import { ROUTINE_HISTORY_PAGE_SIZE } from "@rakazo/contracts";
 import { runFailureError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { botVisibleWhere, Prisma } from "@rakazo/db";
+import { botVisibleWhere, groupVisibleWhere, Prisma } from "@rakazo/db";
 
 export async function listRoutineRuns(
   prisma: PrismaClient,
@@ -27,14 +27,25 @@ export async function listRoutineRuns(
       routineId,
       botId: routine.botId,
       spaceId: actor.spaceId,
-      ...(before
-        ? {
-            OR: [
-              { createdAt: { lt: new Date(before.createdAt) } },
-              { createdAt: new Date(before.createdAt), id: { lt: before.id } },
-            ],
-          }
-        : {}),
+      AND: [
+        // A run in a group chat is part of that chat, so it disappears with the group's audience.
+        {
+          OR: [
+            { thread: { groupId: null } },
+            { thread: { group: { is: groupVisibleWhere(actor.userId) } } },
+          ],
+        },
+        ...(before
+          ? [
+              {
+                OR: [
+                  { createdAt: { lt: new Date(before.createdAt) } },
+                  { createdAt: new Date(before.createdAt), id: { lt: before.id } },
+                ],
+              },
+            ]
+          : []),
+      ],
     },
     select: {
       id: true,

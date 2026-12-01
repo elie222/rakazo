@@ -16,6 +16,7 @@ import {
 } from "@rakazo/core";
 import {
   accountDeactivated,
+  canSeeGroup,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -218,6 +219,27 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   }
   if (!bot?.thread) return;
   const targetThreadId = await routineGroupThreadId(deps.prisma, routine, bot.id);
+  if (targetThreadId) {
+    const target = await deps.prisma.thread.findUnique({
+      where: { id: targetThreadId },
+      select: { groupId: true },
+    });
+    if (
+      target?.groupId &&
+      !(await canSeeGroup(
+        deps.prisma,
+        { userId: routine.userId, spaceId: routine.spaceId },
+        target.groupId,
+      ))
+    ) {
+      // Another bot in the group became limited to people who do not include this owner.
+      await deps.prisma.routine.updateMany({
+        where: { id: routine.id, active: true },
+        data: { active: false, nextRunAt: null, resumeOnRestore: false },
+      });
+      return;
+    }
+  }
   const thread = targetThreadId ? { id: targetThreadId } : bot.thread;
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.
