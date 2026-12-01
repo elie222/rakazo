@@ -416,8 +416,9 @@ export function modelsRoutes(ctx: RouterContext) {
           input.provider,
           input.credentialId,
         );
-        // A provider whose terms allow one account per server never gets a second connection;
-        // signing the current one in again still renews it.
+        // A personal plan whose terms forbid sharing or pooling it across people keeps one account
+        // per server and never gets a second connection; signing the current one in again still
+        // renews it.
         if (!target && cliProfile?.singleAccount) {
           const other = await deps.prisma.userModelCredential.findFirst({
             where: { provider: modelCredentialProviderFilter(input.provider) },
@@ -426,7 +427,7 @@ export function modelsRoutes(ctx: RouterContext) {
           if (other) {
             throw new ORPCError("CONFLICT", {
               message:
-                "This server already has an Antigravity account. Google's terms allow one account, so disconnect it before connecting another.",
+                "This server already has an Antigravity account. Rakazo keeps one, because Google's terms forbid sharing or pooling a personal plan across people. Disconnect it before connecting another.",
             });
           }
         }

@@ -241,7 +241,14 @@ connection in **Settings → Models**.
 ## Antigravity CLI
 
 A server that only you use can run its bots through Google's official Antigravity CLI (`agy`), so
-a Google plan that covers Antigravity works for your bots. For each turn Rakazo starts `agy acp`
+a Google plan that covers Antigravity works for your bots.
+
+> **One person only.** A personal Antigravity plan is for its owner. Google's terms forbid
+> sharing, pooling or reselling an individual entitlement across multiple users, so never connect
+> it on a Rakazo server that other people sign in to, and don't use it to run bots as a service
+> for others. Rakazo refuses Antigravity while the server has more than one account, at sign-in
+> and on every turn, but people who only message your bots from a chat app have no account and
+> are not counted: a bot that answers them still spends your plan, so keep that to your own use. For each turn Rakazo starts `agy acp`
 on the server and talks to it over the Agent Client Protocol, as described for
 [OpenCode](#opencode-cli): the CLI runs the bot's turn with Rakazo's tools and approvals, and
 Rakazo keeps the chat and memory. Every session turns off all of the CLI's built-in tools, and a
@@ -271,14 +278,24 @@ before the next turn, so signing out or switching accounts with `agy` reaches yo
 With `RAKAZO_ANTIGRAVITY_CLI=true` the CLI is also a provider in **Settings → Models**, signed in
 with `agy acp --login` into a profile folder of its own. A server keeps one Google account for
 Antigravity: Rakazo refuses a second connection and never moves a turn to another Google account,
-because Google's Antigravity terms forbid switching or pooling accounts. To change account,
-disconnect the current one first. Signing in to `agy` on the same computer with a different Google
-account than the one Rakazo uses counts as a second account too.
+so a plan is never rotated or pooled. To change account, disconnect the current one first. Signing
+in to `agy` on the same computer with a different Google account than the one Rakazo uses counts
+as a second account too.
 
 If the model id is not one the CLI offers, the run's error lists the ones it does. Bots on
 Antigravity can use their computer's screen and see the images people send, as on OpenCode. Usage
 counts against your Google plan, and Rakazo shows no cost for these runs. Your use is covered by
-[Google's Antigravity terms](https://antigravity.google/terms).
+[Google's Antigravity terms](https://antigravity.google/terms) and its
+[FAQ](https://antigravity.google/docs/faq). They allow running the unmodified CLI through its
+supported interfaces: wrapping it in another UI over the Agent Client Protocol, calling it from
+another harness, headless `agy -p`, and configuring it with MCP servers, skills, rules, hooks,
+plugins and supported prompt extensions. That is all Rakazo does: it starts `agy acp` as
+installed, gives it Rakazo's tools as an MCP server, turns off the CLI's built-in tools and appends
+the bot's instructions through the session settings the CLI offers, and leaves the Google sign-in
+to the CLI. The terms forbid using Antigravity's credentials, such as its OAuth tokens, in other
+software, modifying or bypassing the CLI or using it as a raw model backend for another agent
+loop, and sharing a plan across people. A breach can suspend your Antigravity access, with a way
+to appeal; Google says it does not affect the rest of your Google account.
 
 ## Ollama Cloud
 

@@ -86,8 +86,9 @@ export interface ModelProviderDefinition {
     disabledMessage: string;
     requiresPersonalAccess: true;
     /**
-     * The provider's terms allow one account per server: a second connection is refused, and a
-     * turn never moves to another connection of it, so accounts are never rotated or pooled.
+     * The provider's terms forbid sharing or pooling a personal plan across people, so the server
+     * keeps one account: a second connection is refused, and a turn never moves to another
+     * connection of it, so accounts are never rotated or pooled.
      */
     singleAccount?: true;
     profileIdFromCredential(credential: OAuthCredential): string | undefined;
@@ -275,7 +276,8 @@ export const modelProviders = {
       enabled: () => antigravityCliEnabled(),
       disabledMessage: "Antigravity CLI sign-in is not enabled on this server.",
       requiresPersonalAccess: true,
-      // Google's Antigravity terms forbid switching or pooling accounts.
+      // Google's Antigravity terms forbid sharing, pooling or reselling a personal
+      // plan across people, so the server keeps one Google account and never rotates accounts.
       singleAccount: true,
       profileIdFromCredential: (credential) =>
         isAntigravityProfileId(credential.accountId) ? credential.accountId : undefined,
