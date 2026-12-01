@@ -38,3 +38,18 @@ test("an admin can retry a failed access check", async ({ page }) => {
   await retry.click();
   await expect(page.getByRole("link", { name: "Free access" })).toBeVisible();
 });
+
+test("an admin can retry a failed access check on server defaults", async ({ page }) => {
+  await signup(page, `admin-defaults-retry-${Date.now()}@rakazo.test`, "password12", "Demo Admin");
+  await completeOnboarding(page);
+  let online = false;
+  await page.route("**/rpc/me", (route) => (online ? makeAdmin(route, "me") : route.abort()));
+  await page.goto("/admin/defaults");
+  const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
+  await expect(retry).toBeEnabled();
+  await expect(page).toHaveURL(/\/admin\/defaults$/);
+  online = true;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/defaults$/);
+});
