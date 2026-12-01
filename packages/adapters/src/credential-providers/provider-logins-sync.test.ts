@@ -7,6 +7,7 @@ import { EncryptedSecretStore } from "../secrets/secrets.js";
 import {
   catalogKind,
   connectionKind,
+  createConnection,
   deleteProviderRows,
   loadConnection,
   mirrorKind,
@@ -87,14 +88,19 @@ async function connected(deps: ReturnType<typeof setup>["deps"], catalog: Provid
   });
   closers.push(provider.close);
   vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${provider.origin}@${scope.userId}`);
-  await saveConnection(deps, scope, {
-    id,
-    v: 1,
-    label: "Home",
-    origin: provider.origin,
-    createdAt: new Date().toISOString(),
-    key: key.toString("base64url"),
-  });
+  await createConnection(
+    deps,
+    scope,
+    {
+      id,
+      v: 1,
+      label: "Home",
+      origin: provider.origin,
+      createdAt: new Date().toISOString(),
+      key: key.toString("base64url"),
+    },
+    10,
+  );
   return { id, provider };
 }
 
@@ -104,14 +110,19 @@ const GATEWAY = "http://gateway.example.test:8080";
 async function listed(deps: ReturnType<typeof setup>["deps"], items: ProviderCatalogItem[]) {
   const id = `c${randomBytes(9).toString("base64url")}`;
   vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${GATEWAY}@${scope.userId}`);
-  await saveConnection(deps, scope, {
-    id,
-    v: 1,
-    label: "Home",
-    origin: GATEWAY,
-    createdAt: new Date().toISOString(),
-    key: randomBytes(32).toString("base64url"),
-  });
+  await createConnection(
+    deps,
+    scope,
+    {
+      id,
+      v: 1,
+      label: "Home",
+      origin: GATEWAY,
+      createdAt: new Date().toISOString(),
+      key: randomBytes(32).toString("base64url"),
+    },
+    10,
+  );
   await relist(deps, id, items);
   return id;
 }

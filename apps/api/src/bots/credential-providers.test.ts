@@ -124,6 +124,23 @@ describe("credential provider settings", () => {
     expect((await confirmed.client.credentialProviders.status()).connections).toEqual([]);
   });
 
+  it("keeps a provider gone when it is disconnected while being paired", async () => {
+    const origin = "http://127.0.0.1:8080";
+    const { client, db, secrets } = setup({ confirmed: true, origins: `${origin}@user_a` });
+    const created = await client.credentialProviders.connect({ label: "Home", origin });
+    const put = secrets.put.bind(secrets);
+    secrets.put = async (...args) => {
+      await client.credentialProviders.disconnect({ connectionId: created.id });
+      return put(...args);
+    };
+    await expect(
+      client.credentialProviders.createPairing({ connectionId: created.id }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(
+      await loadConnection({ prisma: db.prisma, secretStore: secrets }, "user_a", created.id),
+    ).toBeUndefined();
+  });
+
   it("reads the provider's items and saves a login from one of its sites", async () => {
     const catalog = [
       {

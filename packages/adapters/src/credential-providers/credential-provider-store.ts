@@ -97,7 +97,7 @@ async function writeRow(
   scope: { userId: string; spaceId: string },
   kind: string,
   value: unknown,
-  limit?: { prefix: string; max: number },
+  { limit, existing }: { limit?: { prefix: string; max: number }; existing?: true } = {},
 ): Promise<void> {
   const id = randomBytes(12).toString("hex");
   const stored = await deps.secretStore.put(
@@ -125,6 +125,7 @@ async function writeRow(
       where: { userId: scope.userId, spaceId: null, kind },
       select: { id: true, ciphertext: true },
     });
+    if (existing && !old.length) throw new ProviderNotFoundError();
     await tx.secret.deleteMany({ where: { id: { in: old.map((row) => row.id) } } });
     await tx.secret.create({
       data: { id, userId: scope.userId, spaceId: null, kind, ciphertext: stored.ciphertext },
@@ -195,18 +196,27 @@ export async function createConnection(
 ): Promise<void> {
   const { id, ...value } = connection;
   await writeRow(deps, scope, connectionKind(id), StoredConnection.parse(value), {
-    prefix: connectionKind(""),
-    max,
+    limit: { prefix: connectionKind(""), max },
   });
 }
 
+export class ProviderNotFoundError extends ClientError {
+  constructor() {
+    super("NOT_FOUND", "Provider not found");
+    this.name = "ProviderNotFoundError";
+  }
+}
+
+/** Replaces a connection, only while it is still there: one disconnected meanwhile stays gone. */
 export async function saveConnection(
   deps: ProviderStoreDeps,
   scope: { userId: string; spaceId: string },
   connection: StoredConnection,
 ): Promise<void> {
   const { id, ...value } = connection;
-  await writeRow(deps, scope, connectionKind(id), StoredConnection.parse(value));
+  await writeRow(deps, scope, connectionKind(id), StoredConnection.parse(value), {
+    existing: true,
+  });
 }
 
 /** The connection's master key, when it was paired and not revoked. */

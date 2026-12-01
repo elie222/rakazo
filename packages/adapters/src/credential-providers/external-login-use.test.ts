@@ -37,7 +37,7 @@ import {
   storeBotSecret,
 } from "../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
-import { saveAttestation, saveConnection } from "./credential-provider-store.js";
+import { createConnection, saveAttestation, saveConnection } from "./credential-provider-store.js";
 import {
   CODE_CAPABLE_TOOLS,
   findProviderLogin,
@@ -159,14 +159,19 @@ async function world(options: WorldOptions = {}) {
   closers.push(provider.close);
   vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${provider.origin}@${USER}`);
   const store = { prisma: db.prisma, secretStore };
-  await saveConnection(store, scope, {
-    id: "conn1",
-    v: 1,
-    label: "Home vault",
-    origin: provider.origin,
-    key: KEY.toString("base64url"),
-    createdAt: "2026-11-01T00:00:00.000Z",
-  });
+  await createConnection(
+    store,
+    scope,
+    {
+      id: "conn1",
+      v: 1,
+      label: "Home vault",
+      origin: provider.origin,
+      key: KEY.toString("base64url"),
+      createdAt: "2026-11-01T00:00:00.000Z",
+    },
+    2,
+  );
   const reference = (item = ITEM): ExternalLoginReference => ({
     v: 1,
     connection: "conn1",
