@@ -810,7 +810,12 @@ describe("an item bots may not use", () => {
       bots: { allBots: false, botIds: [...listed.botIds!, "bot-2"] },
     });
     expect(db.limits().map((limit) => limit.spaceId)).toEqual(["space-1"]);
-    expect(db.assignments().map((entry) => entry.botId).sort()).toEqual(["bot-1", "bot-2"]);
+    expect(
+      db
+        .assignments()
+        .map((entry) => entry.botId)
+        .sort(),
+    ).toEqual(["bot-1", "bot-2"]);
   });
 
   it("chooses an account item's bots across every Space that uses the account vault", async () => {
