@@ -599,10 +599,7 @@ export function ComputerSettingsPanel({
   const [hintShown, setHintShown] = useState(unavailable);
   if (unavailable && !hintShown) setHintShown(true);
   return (
-    <div
-      data-testid="computers-setup-settings"
-      className="rounded-xl border border-border px-4 py-4 [&>form:first-child]:mt-0"
-    >
+    <div data-testid="computers-setup-settings" className="space-y-4">
       {hintShown ? (
         <ComputersUnavailableHint
           className="text-body-sm leading-relaxed text-muted-foreground"

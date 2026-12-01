@@ -23,7 +23,6 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
     <button {...props} />
   ),
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  FieldDescription: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
   FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
