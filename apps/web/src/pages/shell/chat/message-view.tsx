@@ -310,42 +310,47 @@ export const MessageView = memo(function MessageView({
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
-              {visibleNarrationBlocks.map((block, i) => {
-                if (block.kind === "steps") {
-                  return (
-                    <ToolActivityDisclosure
-                      key={i}
-                      live={isLive}
-                      stepCount={toolStepCount(block.steps)}
-                      durationMs={block.durationMs}
-                      runId={message.runId}
-                    >
-                      <ToolSteps
-                        steps={block.steps}
-                        currentIndex={isLive ? block.steps.length - 1 : undefined}
-                        limit={isLive ? LIVE_TOOL_STEP_WINDOW : undefined}
-                      />
-                    </ToolActivityDisclosure>
-                  );
-                }
-                if (block.kind === "text" || block.kind === "progress") {
-                  return (
-                    <div
-                      key={i}
-                      data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
-                    >
-                      <ChatMarkdown
-                        streaming={block.kind === "progress"}
-                        renderMention={renderMention}
-                        onOpenPage={openPage}
+              {(() => {
+                let runIdUsed = false;
+                return visibleNarrationBlocks.map((block, i) => {
+                  if (block.kind === "steps") {
+                    const useRunId = !runIdUsed;
+                    runIdUsed = true;
+                    return (
+                      <ToolActivityDisclosure
+                        key={i}
+                        live={isLive}
+                        stepCount={toolStepCount(block.steps)}
+                        durationMs={block.durationMs}
+                        runId={useRunId ? message.runId : undefined}
                       >
-                        {block.text}
-                      </ChatMarkdown>
-                    </div>
-                  );
-                }
-                return null;
-              })}
+                        <ToolSteps
+                          steps={block.steps}
+                          currentIndex={isLive ? block.steps.length - 1 : undefined}
+                          limit={isLive ? LIVE_TOOL_STEP_WINDOW : undefined}
+                        />
+                      </ToolActivityDisclosure>
+                    );
+                  }
+                  if (block.kind === "text" || block.kind === "progress") {
+                    return (
+                      <div
+                        key={i}
+                        data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
+                      >
+                        <ChatMarkdown
+                          streaming={block.kind === "progress"}
+                          renderMention={renderMention}
+                          onOpenPage={openPage}
+                        >
+                          {block.text}
+                        </ChatMarkdown>
+                      </div>
+                    );
+                  }
+                  return null;
+                });
+              })()}
             </div>
           </div>
           {hoverActions}
@@ -363,395 +368,405 @@ export const MessageView = memo(function MessageView({
           message.role === "user" && !peerReceipt && "items-end",
         )}
       >
-        {blocks.map((block, i) => {
-          if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
-            return (
-              <StandaloneToolActivity
-                key={i}
-                live={isLive}
-                steps={block.steps}
-                stepCount={toolStepCount(block.steps)}
-                durationMs={block.durationMs}
-                runId={message.runId}
-              />
-            );
-          }
-          if (isToolActivityBlock(block)) return null;
-          if (block.kind === "handoff") {
-            const from = memberName?.(block.fromBotId) ?? t`bot`;
-            const to = memberName?.(block.toBotId) ?? t`bot`;
-            return (
-              <div
-                key={i}
-                className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
-              >
-                <span>
-                  ↪ {to} ← {from}
-                </span>
-                <span>{block.text}</span>
-              </div>
-            );
-          }
-          if (block.kind === "bot_message_sent" || block.kind === "bot_message_received") {
-            const sent = block.kind === "bot_message_sent";
-            if (
-              i !==
-              blocks.findIndex(
-                (b) => b.kind === "bot_message_sent" || b.kind === "bot_message_received",
-              )
-            )
-              return null;
-            const peer = peerExchange?.peerBotName ?? (sent ? block.toBotName : block.fromBotName);
-            const peerBotId = sent ? block.toBotId : block.fromBotId;
-            const count = peerExchange?.count ?? 1;
-            const label =
-              count > 1
-                ? t`${plural(count, { one: `# message with ${peer}`, other: `# messages with ${peer}` })}`
-                : sent
-                  ? t`Messaged ${peer}`
-                  : t`Message from ${peer}`;
-            return (
-              <CollaborationMarker
-                key={i}
-                peerName={peer}
-                color={peerBot(peerBotId)?.color ?? FALLBACK_BOT_COLOR}
-                avatarSet={peerBot(peerBotId)?.avatarSet}
-                identity={peerBotId}
-                label={label}
-                onClick={() => onOpenPeerMessages({ peerBotId, peerBotName: peer })}
-              />
-            );
-          }
-          if (block.kind === "channel_message") {
-            return (
-              <div
-                key={i}
-                className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
-              >
-                <span className="shrink-0">
-                  {messageProviderLabel(block.provider, block.transport)}
-                </span>
-                <span>
-                  {block.fromLabel}: {block.text}
-                </span>
-              </div>
-            );
-          }
-          if (block.kind === "routine_event") {
-            return <RoutineEventRow key={i} block={block} botId={message.botId} rpc={rpc} />;
-          }
-          if (block.kind === "meta") {
-            return (
-              <div
-                key={i}
-                className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
-              >
-                <span className="text-warning">◷</span>
-                <span>{block.text}</span>
-              </div>
-            );
-          }
-          if (block.kind === "progress") {
-            return (
-              <div
-                key={i}
-                className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full"
-              >
-                <div
-                  data-testid="message-bot-bubble"
-                  className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
-                  dir="auto"
-                >
-                  <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
-                    {block.text}
-                  </ChatMarkdown>
-                </div>
-              </div>
-            );
-          }
-          if (block.kind === "subagent") {
-            const { botId } = message;
-            // A saved running card is a background helper's; a live one belongs to this turn.
-            const onStop =
-              botId && !message.id.startsWith("subagent:")
-                ? () => rpc.threads.stopHelper({ botId, messageId: message.id })
-                : undefined;
-            return <SubagentCard key={i} block={block} onStop={onStop} />;
-          }
-          if (block.kind === "child_bot") {
-            return (
-              <div key={i} className="flex items-center gap-1.5 text-body-lg">
-                <BotMention
-                  block={block}
-                  color={peerBot(block.botId)?.color}
-                  avatarSet={peerBot(block.botId)?.avatarSet}
-                  onOpenBot={onOpenBot}
+        {(() => {
+          let runIdUsed = false;
+          return blocks.map((block, i) => {
+            if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
+              const useRunId = !runIdUsed;
+              runIdUsed = true;
+              return (
+                <StandaloneToolActivity
+                  key={i}
+                  live={isLive}
+                  steps={block.steps}
+                  stepCount={toolStepCount(block.steps)}
+                  durationMs={block.durationMs}
+                  runId={useRunId ? message.runId : undefined}
                 />
-                {block.status === "created" ? null : (
-                  <span className="text-muted-foreground">
-                    {block.status === "archived" ? <Trans>archived</Trans> : <Trans>deleted</Trans>}
+              );
+            }
+            if (isToolActivityBlock(block)) return null;
+            if (block.kind === "handoff") {
+              const from = memberName?.(block.fromBotId) ?? t`bot`;
+              const to = memberName?.(block.toBotId) ?? t`bot`;
+              return (
+                <div
+                  key={i}
+                  className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
+                >
+                  <span>
+                    ↪ {to} ← {from}
                   </span>
-                )}
-              </div>
-            );
-          }
-          if (block.kind === "choice") {
-            const botId = "botId" in artifactTarget ? artifactTarget.botId : message.botId;
-            if (!botId) return null;
-            return <ChoiceCard key={i} botId={botId} block={block} onBotChanged={onBotChanged} />;
-          }
-          if (block.kind === "app_connect") {
-            const botId = "botId" in artifactTarget ? artifactTarget.botId : message.botId;
-            if (!botId) return null;
-            return (
-              <div key={i} className="flex justify-start">
-                <AppConnectCard
-                  botId={botId}
-                  threadId={message.threadId}
-                  messageId={message.id}
-                  block={block}
-                />
-              </div>
-            );
-          }
-          if (block.kind === "page") {
-            return (
-              <PageBlockCard
-                key={i}
-                block={block}
-                updated={isPageSuperseded?.(message.id, block) ?? false}
-              />
-            );
-          }
-          if (block.kind === "chart") {
-            return (
-              <div key={i} className="flex justify-start">
-                <ChartBlockView name={block.name} spec={block.spec} data={block.data} />
-              </div>
-            );
-          }
-          if (block.kind === "app") {
-            return (
-              <div key={i} className="flex justify-start">
-                <McpAppCard block={block} target={artifactTarget} />
-              </div>
-            );
-          }
-          if (block.kind === "tool_question") {
-            return (
-              <div key={i} className="flex justify-start">
-                <ToolQuestionCard
-                  block={block}
-                  messageId={message.id}
-                  target={artifactTarget}
-                  canAnswer={canAnswer}
-                />
-              </div>
-            );
-          }
-          if (block.kind === "feedback_receipt") {
-            return (
-              <BuiCard
-                key={i}
-                data-testid="feedback-receipt"
-                className="grid min-w-0 gap-1.5 px-4 py-3"
-              >
-                <div className="font-medium text-label">
-                  {block.reportKind === "bug" ? (
-                    <Trans>Bug report sent</Trans>
-                  ) : (
-                    <Trans>Feedback sent</Trans>
-                  )}
+                  <span>{block.text}</span>
                 </div>
-                <p dir="auto" className="whitespace-pre-wrap wrap-anywhere text-body">
-                  {block.description}
-                </p>
-                <div className="wrap-anywhere text-caption text-muted-foreground">
-                  <Trans>Receipt {block.reportId}</Trans>
-                </div>
-              </BuiCard>
-            );
-          }
-          if (block.kind === "import_setup") {
-            return (
-              <div key={i} className="flex justify-start">
-                <ImportSetupCard
-                  botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
-                  block={block}
-                  onOpen={onOpenImportSetup}
+              );
+            }
+            if (block.kind === "bot_message_sent" || block.kind === "bot_message_received") {
+              const sent = block.kind === "bot_message_sent";
+              if (
+                i !==
+                blocks.findIndex(
+                  (b) => b.kind === "bot_message_sent" || b.kind === "bot_message_received",
+                )
+              )
+                return null;
+              const peer =
+                peerExchange?.peerBotName ?? (sent ? block.toBotName : block.fromBotName);
+              const peerBotId = sent ? block.toBotId : block.fromBotId;
+              const count = peerExchange?.count ?? 1;
+              const label =
+                count > 1
+                  ? t`${plural(count, { one: `# message with ${peer}`, other: `# messages with ${peer}` })}`
+                  : sent
+                    ? t`Messaged ${peer}`
+                    : t`Message from ${peer}`;
+              return (
+                <CollaborationMarker
+                  key={i}
+                  peerName={peer}
+                  color={peerBot(peerBotId)?.color ?? FALLBACK_BOT_COLOR}
+                  avatarSet={peerBot(peerBotId)?.avatarSet}
+                  identity={peerBotId}
+                  label={label}
+                  onClick={() => onOpenPeerMessages({ peerBotId, peerBotName: peer })}
                 />
-              </div>
-            );
-          }
-          if (block.kind === "mcp_approval") {
-            const botId = "botId" in artifactTarget ? artifactTarget.botId : message.botId;
-            if (!botId) return null;
-            return (
-              <div key={i} className="flex justify-start">
-                <McpApprovalCard
-                  botId={botId}
-                  threadId={message.threadId}
-                  messageId={message.id}
-                  block={block}
-                />
-              </div>
-            );
-          }
-          if (block.kind === "image") {
-            // A message's pictures sit in one row, so only the first of a run draws it.
-            const run = consecutiveImageRun(blocks, i);
-            if (!run) return null;
-            const pictures: GalleryImage[] = run.map((next) => ({
-              artifactId: next.artifactId,
-              name: next.name,
-              target: artifactTarget,
-            }));
-            return (
-              <div
-                key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-              >
-                {pictures.length === 1 ? (
-                  <ArtifactImage
-                    target={artifactTarget}
-                    artifactId={block.artifactId}
-                    name={block.name}
-                  />
-                ) : (
-                  <MessageImageRow images={pictures} />
-                )}
-              </div>
-            );
-          }
-          if (block.kind === "file") {
-            return (
-              <div
-                key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-              >
-                <ArtifactFileCard
-                  target={artifactTarget}
-                  artifactId={block.artifactId}
-                  name={block.name}
-                  mimeType={block.mimeType}
-                  size={block.size}
-                />
-              </div>
-            );
-          }
-          if (block.kind === "text" && message.role === "user") {
-            // User bubbles stay literal text on web and mobile. Only explicit URLs,
-            // email addresses and page links are links, so a sent address is tappable
-            // without formatting bold or headings.
-            return (
-              <div
-                key={i}
-                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
-              >
+              );
+            }
+            if (block.kind === "channel_message") {
+              return (
                 <div
-                  data-testid="message-user-bubble"
-                  data-quote-message-id={quoteMessageId}
-                  className={cn(
-                    "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
-                    author
-                      ? "bg-muted text-foreground/90"
-                      : "bg-chat-user text-chat-user-foreground",
-                  )}
-                  dir="auto"
+                  key={i}
+                  className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
                 >
-                  <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  <span className="shrink-0">
+                    {messageProviderLabel(block.provider, block.transport)}
+                  </span>
+                  <span>
+                    {block.fromLabel}: {block.text}
+                  </span>
                 </div>
-                {i === hoverAnchorIndex ? hoverActions : null}
-              </div>
-            );
-          }
-          if (block.kind === "text") {
-            return (
-              <div
-                key={i}
-                className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
-              >
+              );
+            }
+            if (block.kind === "routine_event") {
+              return <RoutineEventRow key={i} block={block} botId={message.botId} rpc={rpc} />;
+            }
+            if (block.kind === "meta") {
+              return (
                 <div
-                  data-testid="message-bot-bubble"
-                  className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
-                  dir="auto"
+                  key={i}
+                  className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
                 >
-                  <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
+                  <span className="text-warning">◷</span>
+                  <span>{block.text}</span>
+                </div>
+              );
+            }
+            if (block.kind === "progress") {
+              return (
+                <div
+                  key={i}
+                  className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full"
+                >
+                  <div
+                    data-testid="message-bot-bubble"
+                    className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
+                    dir="auto"
+                  >
+                    <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
                       {block.text}
                     </ChatMarkdown>
                   </div>
                 </div>
-                {i === hoverAnchorIndex ? hoverActions : null}
-              </div>
-            );
-          }
-          if (block.kind === "card") {
-            return (
-              <div key={i} className="flex justify-start">
-                <div className="flex flex-col gap-2 rounded-2xl bg-muted px-5 py-4">
-                  {block.lines.map((line) => (
-                    <div key={line.k} className="flex items-baseline gap-2.5 text-body-lg">
-                      <span className="text-success">✓</span>
-                      <span className="font-semibold text-foreground">{line.k}</span>
-                      <span className="text-muted-foreground">→</span>
-                      <span>{line.v}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          }
-          if (block.kind === "ask") {
-            return (
-              <div key={i} className="relative w-full min-w-0">
-                {block.outgoingDraft ? (
-                  <OutgoingDraftCard
+              );
+            }
+            if (block.kind === "subagent") {
+              const { botId } = message;
+              // A saved running card is a background helper's; a live one belongs to this turn.
+              const onStop =
+                botId && !message.id.startsWith("subagent:")
+                  ? () => rpc.threads.stopHelper({ botId, messageId: message.id })
+                  : undefined;
+              return <SubagentCard key={i} block={block} onStop={onStop} />;
+            }
+            if (block.kind === "child_bot") {
+              return (
+                <div key={i} className="flex items-center gap-1.5 text-body-lg">
+                  <BotMention
                     block={block}
-                    message={message}
+                    color={peerBot(block.botId)?.color}
+                    avatarSet={peerBot(block.botId)?.avatarSet}
+                    onOpenBot={onOpenBot}
+                  />
+                  {block.status === "created" ? null : (
+                    <span className="text-muted-foreground">
+                      {block.status === "archived" ? (
+                        <Trans>archived</Trans>
+                      ) : (
+                        <Trans>deleted</Trans>
+                      )}
+                    </span>
+                  )}
+                </div>
+              );
+            }
+            if (block.kind === "choice") {
+              const botId = "botId" in artifactTarget ? artifactTarget.botId : message.botId;
+              if (!botId) return null;
+              return <ChoiceCard key={i} botId={botId} block={block} onBotChanged={onBotChanged} />;
+            }
+            if (block.kind === "app_connect") {
+              const botId = "botId" in artifactTarget ? artifactTarget.botId : message.botId;
+              if (!botId) return null;
+              return (
+                <div key={i} className="flex justify-start">
+                  <AppConnectCard
+                    botId={botId}
+                    threadId={message.threadId}
+                    messageId={message.id}
+                    block={block}
+                  />
+                </div>
+              );
+            }
+            if (block.kind === "page") {
+              return (
+                <PageBlockCard
+                  key={i}
+                  block={block}
+                  updated={isPageSuperseded?.(message.id, block) ?? false}
+                />
+              );
+            }
+            if (block.kind === "chart") {
+              return (
+                <div key={i} className="flex justify-start">
+                  <ChartBlockView name={block.name} spec={block.spec} data={block.data} />
+                </div>
+              );
+            }
+            if (block.kind === "app") {
+              return (
+                <div key={i} className="flex justify-start">
+                  <McpAppCard block={block} target={artifactTarget} />
+                </div>
+              );
+            }
+            if (block.kind === "tool_question") {
+              return (
+                <div key={i} className="flex justify-start">
+                  <ToolQuestionCard
+                    block={block}
+                    messageId={message.id}
                     target={artifactTarget}
                     canAnswer={canAnswer}
                   />
-                ) : (
-                  <AskCard
+                </div>
+              );
+            }
+            if (block.kind === "feedback_receipt") {
+              return (
+                <BuiCard
+                  key={i}
+                  data-testid="feedback-receipt"
+                  className="grid min-w-0 gap-1.5 px-4 py-3"
+                >
+                  <div className="font-medium text-label">
+                    {block.reportKind === "bug" ? (
+                      <Trans>Bug report sent</Trans>
+                    ) : (
+                      <Trans>Feedback sent</Trans>
+                    )}
+                  </div>
+                  <p dir="auto" className="whitespace-pre-wrap wrap-anywhere text-body">
+                    {block.description}
+                  </p>
+                  <div className="wrap-anywhere text-caption text-muted-foreground">
+                    <Trans>Receipt {block.reportId}</Trans>
+                  </div>
+                </BuiCard>
+              );
+            }
+            if (block.kind === "import_setup") {
+              return (
+                <div key={i} className="flex justify-start">
+                  <ImportSetupCard
+                    botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
                     block={block}
-                    answerIsSeparate={separateAnswers?.has(block)}
-                    canAnswer={canAnswer}
-                    canDismiss={canDismiss}
-                    onAnswer={(text, fields, remember) =>
-                      onAnswer(message, text, fields, undefined, remember)
-                    }
-                    onDismiss={() => onAnswer(message, "", undefined, true)}
-                    rpc={rpc}
-                    onOpenAgentImport={onOpenAgentImport}
+                    onOpen={onOpenImportSetup}
                   />
-                )}
-                {i === hoverAnchorIndex ? hoverActions : null}
-              </div>
-            );
-          }
-          if (block.kind === "cloud_agent") return <CloudAgentCard key={i} block={block} />;
-          if (block.kind === "skill_draft") {
-            return (
-              <div key={`${i}:${block.skillId}`} className="flex justify-start">
-                <SkillDraftCard block={block} onRefresh={onRefresh} onAddRoutine={onAddRoutine} />
-              </div>
-            );
-          }
-          if (block.kind === "computer") {
-            return (
-              <ComputerCard
-                key={i}
-                block={block}
-                botId={message.botId}
-                runId={message.runId}
-                onOpen={onOpenComputer}
-                onRelease={onReleaseComputer}
-              />
-            );
-          }
-          return null;
-        })}
+                </div>
+              );
+            }
+            if (block.kind === "mcp_approval") {
+              const botId = "botId" in artifactTarget ? artifactTarget.botId : message.botId;
+              if (!botId) return null;
+              return (
+                <div key={i} className="flex justify-start">
+                  <McpApprovalCard
+                    botId={botId}
+                    threadId={message.threadId}
+                    messageId={message.id}
+                    block={block}
+                  />
+                </div>
+              );
+            }
+            if (block.kind === "image") {
+              // A message's pictures sit in one row, so only the first of a run draws it.
+              const run = consecutiveImageRun(blocks, i);
+              if (!run) return null;
+              const pictures: GalleryImage[] = run.map((next) => ({
+                artifactId: next.artifactId,
+                name: next.name,
+                target: artifactTarget,
+              }));
+              return (
+                <div
+                  key={i}
+                  className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                >
+                  {pictures.length === 1 ? (
+                    <ArtifactImage
+                      target={artifactTarget}
+                      artifactId={block.artifactId}
+                      name={block.name}
+                    />
+                  ) : (
+                    <MessageImageRow images={pictures} />
+                  )}
+                </div>
+              );
+            }
+            if (block.kind === "file") {
+              return (
+                <div
+                  key={i}
+                  className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                >
+                  <ArtifactFileCard
+                    target={artifactTarget}
+                    artifactId={block.artifactId}
+                    name={block.name}
+                    mimeType={block.mimeType}
+                    size={block.size}
+                  />
+                </div>
+              );
+            }
+            if (block.kind === "text" && message.role === "user") {
+              // User bubbles stay literal text on web and mobile. Only explicit URLs,
+              // email addresses and page links are links, so a sent address is tappable
+              // without formatting bold or headings.
+              return (
+                <div
+                  key={i}
+                  className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+                >
+                  <div
+                    data-testid="message-user-bubble"
+                    data-quote-message-id={quoteMessageId}
+                    className={cn(
+                      "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
+                      author
+                        ? "bg-muted text-foreground/90"
+                        : "bg-chat-user text-chat-user-foreground",
+                    )}
+                    dir="auto"
+                  >
+                    <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  </div>
+                  {i === hoverAnchorIndex ? hoverActions : null}
+                </div>
+              );
+            }
+            if (block.kind === "text") {
+              return (
+                <div
+                  key={i}
+                  className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+                >
+                  <div
+                    data-testid="message-bot-bubble"
+                    className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
+                    dir="auto"
+                  >
+                    <div data-quote-message-id={quoteMessageId}>
+                      <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
+                        {block.text}
+                      </ChatMarkdown>
+                    </div>
+                  </div>
+                  {i === hoverAnchorIndex ? hoverActions : null}
+                </div>
+              );
+            }
+            if (block.kind === "card") {
+              return (
+                <div key={i} className="flex justify-start">
+                  <div className="flex flex-col gap-2 rounded-2xl bg-muted px-5 py-4">
+                    {block.lines.map((line) => (
+                      <div key={line.k} className="flex items-baseline gap-2.5 text-body-lg">
+                        <span className="text-success">✓</span>
+                        <span className="font-semibold text-foreground">{line.k}</span>
+                        <span className="text-muted-foreground">→</span>
+                        <span>{line.v}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+            if (block.kind === "ask") {
+              return (
+                <div key={i} className="relative w-full min-w-0">
+                  {block.outgoingDraft ? (
+                    <OutgoingDraftCard
+                      block={block}
+                      message={message}
+                      target={artifactTarget}
+                      canAnswer={canAnswer}
+                    />
+                  ) : (
+                    <AskCard
+                      block={block}
+                      answerIsSeparate={separateAnswers?.has(block)}
+                      canAnswer={canAnswer}
+                      canDismiss={canDismiss}
+                      onAnswer={(text, fields, remember) =>
+                        onAnswer(message, text, fields, undefined, remember)
+                      }
+                      onDismiss={() => onAnswer(message, "", undefined, true)}
+                      rpc={rpc}
+                      onOpenAgentImport={onOpenAgentImport}
+                    />
+                  )}
+                  {i === hoverAnchorIndex ? hoverActions : null}
+                </div>
+              );
+            }
+            if (block.kind === "cloud_agent") return <CloudAgentCard key={i} block={block} />;
+            if (block.kind === "skill_draft") {
+              return (
+                <div key={`${i}:${block.skillId}`} className="flex justify-start">
+                  <SkillDraftCard block={block} onRefresh={onRefresh} onAddRoutine={onAddRoutine} />
+                </div>
+              );
+            }
+            if (block.kind === "computer") {
+              return (
+                <ComputerCard
+                  key={i}
+                  block={block}
+                  botId={message.botId}
+                  runId={message.runId}
+                  onOpen={onOpenComputer}
+                  onRelease={onReleaseComputer}
+                />
+              );
+            }
+            return null;
+          });
+        })()}
         {hoverAnchorIndex === -1 ? hoverActions : null}
       </div>
       {pageCards}

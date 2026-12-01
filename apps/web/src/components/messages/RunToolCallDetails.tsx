@@ -1,6 +1,6 @@
 import { Trans } from "@lingui/react/macro";
 import type { ToolCallRecord } from "@rakazo/contracts";
-import { formatCompactDuration, formatFileSize } from "@rakazo/core";
+import { formatCompactDuration, formatFileSize, humanizeToolName } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
 
@@ -32,7 +32,7 @@ export function ToolCallExplanations({ calls }: { calls: readonly ToolCallRecord
           <div key={call.executionId} className="space-y-0.5 text-label leading-5">
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span className="min-w-0 truncate text-foreground/75" title={call.tool}>
-                {call.tool}
+                {humanizeToolName(call.tool)}
               </span>
               {call.outcome === "failed" ? (
                 <span className="text-destructive">

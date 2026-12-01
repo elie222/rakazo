@@ -209,6 +209,13 @@ describePostgres("tool call records (PostgreSQL)", () => {
     expect(await asOwner(() => runToolCallRecords(prisma, { spaceId, runId }))).toEqual([]);
   });
 
+  it("keeps nothing of a call that finishes after its conversation was cleared", async () => {
+    const runId = await runFrom(await message("clear me, then finish"));
+    await asOwner(() => clearThread(prisma, { spaceId, threadId, botId }));
+    await asOwner(() => createToolCallRecord(prisma, trace(runId, "late-after-clear")));
+    expect(await asOwner(() => runToolCallRecords(prisma, { spaceId, runId }))).toEqual([]);
+  });
+
   it("keeps nothing of a call that finishes after its run was cancelled", async () => {
     const runId = await runFrom(await message("stop that"));
     await system.run.update({ where: { id: runId }, data: { status: "cancelled" } });

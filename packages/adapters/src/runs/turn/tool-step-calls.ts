@@ -55,13 +55,15 @@ export const TOOL_CALL_SAVED_TEXT_MAX_CHARS =
   TOOL_CALL_TEXT_MAX_CHARS + notKept(Number.MAX_SAFE_INTEGER).length;
 
 export function bounded(text: string, max: number, secrets: string[] = []): string {
-  const clean = (part: string) => cleanToolText(part, secrets);
-  if (text.length <= max) return clean(text);
+  // Redact secrets across the whole text first, so a secret that straddles a cut is still
+  // hidden instead of surviving in a kept part.
+  const cleaned = cleanToolText(text, secrets);
+  if (cleaned.length <= max) return cleaned;
   const margin = 200;
   const headLength = Math.floor(max * 0.7);
   const tailLength = max - headLength;
-  const head = clean(text.slice(0, headLength + margin)).slice(0, headLength);
-  const tail = clean(text.slice(-(tailLength + margin))).slice(-tailLength);
+  const head = cleaned.slice(0, headLength + margin).slice(0, headLength);
+  const tail = cleaned.slice(-(tailLength + margin)).slice(-tailLength);
   return `${head}${notKept(text.length - max)}${tail}`;
 }
 

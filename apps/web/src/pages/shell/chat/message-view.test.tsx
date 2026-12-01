@@ -4,7 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { MessageView } from "./message-view";
 
@@ -15,6 +15,13 @@ const skills = vi.hoisted(() => ({
 }));
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
+// The kept call records are read by this component once a card is opened; one marker per read.
+vi.mock("../../../components/messages/RunToolCallDetails", () => ({
+  RunToolCallDetails: ({ runId }: { runId: string }) => (
+    <div data-testid="run-tool-calls" data-run-id={runId} />
+  ),
+}));
+
 vi.mock("@lingui/core/macro", () => ({
   plural: (count: number, forms: { one: string; other: string }) =>
     (count === 1 ? forms.one : forms.other).replace("#", String(count)),
@@ -22,6 +29,8 @@ vi.mock("@lingui/core/macro", () => ({
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
+  Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
+    (value === 1 ? one : other).replace("#", String(value)),
   useLingui: () => ({
     t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
   }),
@@ -469,4 +478,53 @@ it("draws a reply's pictures in one row instead of one under another", async () 
     "Show c.png",
   ]);
   expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
+});
+
+describe("a reply's tool cards and the run's kept failures", () => {
+  const steps = (label: string): ThreadMessage["blocks"][number] => ({
+    kind: "steps",
+    steps: [{ label, count: 1 }],
+  });
+  const handoff: ThreadMessage["blocks"][number] = {
+    kind: "handoff",
+    fromBotId: "a",
+    toBotId: "b",
+    text: "Passing it on",
+  };
+
+  function openEveryCard() {
+    for (const trigger of container.querySelectorAll<HTMLElement>(
+      '[data-testid="tool-activity"] button',
+    ))
+      act(() => trigger.click());
+  }
+
+  it.each([
+    [
+      "a reply made of text and tool cards",
+      [steps("Shell"), { kind: "text", text: "Then" }, steps("Search")],
+    ],
+    ["a reply with other blocks among its tool cards", [steps("Shell"), handoff, steps("Search")]],
+  ] as Array<[string, ThreadMessage["blocks"]]>)(
+    "shows the run's failures under one card, not under each of them: %s",
+    (_case, blocks) => {
+      renderView("bot", blocks, {
+        message: {
+          id: "message",
+          threadId: "thread",
+          seq: 1,
+          role: "bot",
+          runId: "run-1",
+          createdAt: new Date().toISOString(),
+          blocks,
+        },
+        showToolActivity: true,
+      });
+      expect(container.querySelectorAll('[data-testid="tool-activity"]')).toHaveLength(2);
+      openEveryCard();
+      const shown = container.querySelectorAll('[data-testid="run-tool-calls"]');
+      expect(shown).toHaveLength(1);
+      expect(shown[0]?.getAttribute("data-run-id")).toBe("run-1");
+    },
+  );
 });

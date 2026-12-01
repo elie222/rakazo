@@ -183,20 +183,24 @@ export function ToolOnlyNarration({
   live: boolean;
   runId?: string;
 }) {
+  let used = false;
   return (
     <>
-      {blocks.map((block, i) =>
-        block.kind === "steps" ? (
+      {blocks.map((block, i) => {
+        if (block.kind !== "steps") return null;
+        const useRunId = !used;
+        used = true;
+        return (
           <StandaloneToolActivity
             key={i}
             live={live}
             steps={block.steps}
             stepCount={toolStepCount(block.steps)}
             durationMs={block.durationMs}
-            runId={runId}
+            runId={useRunId ? runId : undefined}
           />
-        ) : null,
-      )}
+        );
+      })}
     </>
   );
 }

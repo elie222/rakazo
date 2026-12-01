@@ -1,4 +1,10 @@
-import type { Actor, RunActivityRow, RunStatus, RunTrigger, ToolCallRecord } from "@rakazo/contracts";
+import type {
+  Actor,
+  RunActivityRow,
+  RunStatus,
+  RunTrigger,
+  ToolCallRecord,
+} from "@rakazo/contracts";
 import { MessageBlock } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,

@@ -1,4 +1,5 @@
 import { TOOL_CALL_ARGUMENTS_MAX_CHARS, TOOL_CALL_RESULT_HEAD_MAX_CHARS } from "@rakazo/contracts";
+import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { historyToolCalls, recordToolCall, toolCallTrace } from "./tool-call-record.js";
 
@@ -139,13 +140,23 @@ describe("recordToolCall", () => {
     expect(String(stored?.data.arguments)).not.toContain(SECRET);
   });
 
-  it("never fails the run when the write fails", async () => {
-    const create = vi.fn(async () => {
-      throw new Error("database is down");
-    });
-    await expect(
-      recordToolCall(database(create), true, target, completion(), []),
-    ).resolves.toBeUndefined();
+  it("never fails the run when the write fails, and logs it once through the shared logger", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo", level: "warn", sinks: [sink] }));
+    try {
+      const create = vi.fn(async () => {
+        throw new Error("database is down");
+      });
+      await expect(
+        recordToolCall(database(create), true, target, completion(), []),
+      ).resolves.toBeUndefined();
+      const logged = sink.events.filter((event) =>
+        event.message.startsWith("best effort failed: keep the tool call record for run"),
+      );
+      expect(logged).toHaveLength(1);
+    } finally {
+      installLogger(createLogger({ service: "rakazo", level: "off", sinks: [] }));
+    }
   });
 });
 

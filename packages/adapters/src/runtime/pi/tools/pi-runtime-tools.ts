@@ -752,6 +752,8 @@ function isAgentToolExecutionResult(result: unknown): result is AgentToolExecuti
   );
 }
 
+const serializedResultCache = new WeakMap<object, string>();
+
 export function serializeToolResult(
   result: unknown,
   strategy: AgentRunRequest["contextStrategy"],
@@ -761,6 +763,8 @@ export function serializeToolResult(
 ) {
   try {
     const text = JSON.stringify(result);
+    if (result !== null && typeof result === "object")
+      serializedResultCache.set(result as object, text);
     if (!text) return "ok";
     // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
     if (
@@ -784,8 +788,12 @@ export function serializeToolResult(
  */
 function serializedCut(result: unknown, text: string): number | undefined {
   try {
-    const full = JSON.stringify(result);
-    return full !== undefined && full.length > text.length
+    const cached =
+      result !== null && typeof result === "object"
+        ? serializedResultCache.get(result as object)
+        : undefined;
+    const full = cached ?? JSON.stringify(result);
+    return full !== undefined && Buffer.byteLength(full, "utf8") > Buffer.byteLength(text, "utf8")
       ? Buffer.byteLength(full, "utf8")
       : undefined;
   } catch {

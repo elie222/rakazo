@@ -245,6 +245,60 @@ describe("withContentEncryption for bot inbox mail", () => {
   });
 });
 
+describe("withContentEncryption for tool call records", () => {
+  const records: SpaceKeyRecord[] = [];
+  const memory: SpaceKeyStore = {
+    forSpace: async (spaceId) => records.filter((record) => record.spaceId === spaceId),
+    byId: async (id) => records.find((record) => record.id === id),
+    insert: async (record) => {
+      records.push(record);
+      return record;
+    },
+    rowContext: unreachable,
+    sampleByMasterKey: unreachable,
+  };
+  const keys = new ContentKeyRing(
+    new LocalKeyProvider([{ id: "a", key: randomBytes(32) }]),
+    memory,
+  );
+  const writes: Array<Record<string, unknown>> = [];
+  const sealed = withContentEncryption(
+    new PrismaClient({ adapter: new PrismaPg(pool) }),
+    keys,
+  ).$extends({
+    query: {
+      $allModels: {
+        async $allOperations({ args }) {
+          writes.push((args as { data: Record<string, unknown> }).data);
+          return {};
+        },
+      },
+    },
+  }) as unknown as PrismaClient;
+
+  it("seals what a call was sent and what it answered, and leaves the rest readable", async () => {
+    const call = {
+      spaceId: "s",
+      threadId: "t",
+      botId: "b",
+      runId: "r",
+      executionId: "e",
+      tool: "mail_execute",
+      durationMs: 5,
+      outcome: "failed",
+      arguments: '{"query":"in:inbox"}',
+      error: "401 Unauthorized",
+      resultHead: "no mailbox",
+    };
+    await sealed.toolCallRecord.create({ data: call });
+    const stored = writes[0]!;
+    for (const field of ["arguments", "error", "resultHead"])
+      expect(stored[field]).toMatch(/^rkz1:/);
+    expect(stored.tool).toBe("mail_execute");
+    expect(stored.outcome).toBe("failed");
+  });
+});
+
 describe("loadSpaceContentKeys", () => {
   it("loads a Space's keys ahead so sealing its rows asks the key manager nothing", async () => {
     const provider = new LocalKeyProvider([{ id: "a", key: randomBytes(32) }]);

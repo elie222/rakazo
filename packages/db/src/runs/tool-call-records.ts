@@ -19,6 +19,15 @@ export interface ToolCallRecordInput {
   resultHead?: string;
 }
 
+/** The runs a conversation clear cancels, so a call of one of them still has its conversation. */
+const LIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
+  "queued",
+  "leased",
+  "running",
+  "waiting_input",
+  "waiting_takeover",
+]);
+
 /**
  * Keeps one call's trace, unless its run was cancelled first. A call that finishes after its run
  * was stopped or its conversation cleared has nothing left to explain, as its audit event has no
@@ -30,9 +39,19 @@ export async function createToolCallRecord(
   record: ToolCallRecordInput,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    const [run] = await tx.$queryRaw<Array<{ status: string }>>`
-      SELECT status FROM runs WHERE id = ${record.runId} FOR SHARE`;
+    const [run] = await tx.$queryRaw<Array<{ status: string; sourceMessageId: string | null }>>`
+      SELECT status, "sourceMessageId" FROM runs WHERE id = ${record.runId} FOR SHARE`;
     if (!run || run.status === "cancelled") return;
+    // A clear cancels the runs still going, so only an ended run can outlive it. Its source
+    // message is unlinked when the clear deletes it, and its replies go with it: with neither
+    // left, a late-finishing call would bring back a record for a conversation that is gone.
+    if (!run.sourceMessageId && !LIVE_RUN_STATUSES.has(run.status)) {
+      const reply = await tx.message.findFirst({
+        where: { runId: record.runId },
+        select: { id: true },
+      });
+      if (!reply) return;
+    }
     await tx.toolCallRecord.create({
       data: {
         spaceId: record.spaceId,

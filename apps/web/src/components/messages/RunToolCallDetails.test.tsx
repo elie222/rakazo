@@ -62,7 +62,7 @@ describe("ToolCallExplanations", () => {
         }),
       ]),
     );
-    expect(text).toContain("mail_execute");
+    expect(text).toContain("Mail execute");
     expect(text).toContain("Failed");
     expect(text).toContain("1.2s");
     expect(text).toContain('{"query":"in:inbox"}');
@@ -73,8 +73,19 @@ describe("ToolCallExplanations", () => {
     const text = visibleText(
       markup([record({ arguments: "{}", resultBytes: 4_321, resultShortened: true })]),
     );
-    expect(text).toContain("mail_execute");
+    expect(text).toContain("Mail execute");
     expect(text).toContain("Result shortened 4.2 KB");
+  });
+
+  it("shows the kept start of a failed result, and none for a call that worked", () => {
+    const failed = visibleText(
+      markup([record({ outcome: "failed", resultHead: "mailbox not connected" })]),
+    );
+    expect(failed).toContain("mailbox not connected");
+    const shortened = visibleText(
+      markup([record({ resultShortened: true, resultBytes: 900, resultHead: "kept start" })]),
+    );
+    expect(shortened).not.toContain("kept start");
   });
 
   it("shows nothing for a call that just worked", () => {

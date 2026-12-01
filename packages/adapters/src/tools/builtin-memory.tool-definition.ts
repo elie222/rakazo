@@ -174,7 +174,7 @@ export const memoryTools: ConnectorTool[] = [
         },
         linkedRunId: {
           type: "string",
-          description: "Inspect a run linked to this authorized message page, with its tool calls.",
+          description: "Inspect an authorized linked run and its tool calls.",
         },
         runAfterId: { type: "string", description: "Run cursor returned as nextRunId." },
         artifactAfterId: {

@@ -33,4 +33,4 @@ CREATE POLICY tool_call_records_tenant ON "tool_call_records"
 CREATE POLICY tool_call_records_system ON "tool_call_records"
   USING ((SELECT app_rls_bypass()));
 
-GRANT SELECT, INSERT, DELETE ON "tool_call_records" TO rakazo_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "tool_call_records" TO rakazo_app;
