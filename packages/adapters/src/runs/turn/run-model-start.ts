@@ -5,9 +5,10 @@ import { creditOfferingFromConnectionId, modelRoleConnectionId } from "@rakazo/c
 import { MISSING_MODEL_RUN_ERROR, MODEL_ACCESS_REQUIRED_RUN_ERROR } from "@rakazo/core";
 import { memberHasModelAccess } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { aiRecipient } from "../../models/ai-consent.js";
 import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
-import { withoutDeclinedModels } from "../../models/model-ai-recipient.js";
+import { declinedAiRecipientKeys, withoutDeclinedModels } from "../../models/model-ai-recipient.js";
 import type { DeploymentModelDefaults } from "../../models/model-roles.js";
 import {
   effectiveModelRole,
@@ -169,6 +170,21 @@ export async function startRunModel(
     }
   } else if (await modelAccessDenied()) {
     return { failure: { message: MISSING_MODEL_RUN_ERROR, accountFailure: true } };
+  }
+  if (start && selected.credential && selected.connectionId === selected.credential.id) {
+    const recipient = aiRecipient({
+      use: "model",
+      provider: start.provider,
+      baseUrl: start.resolved.baseUrl,
+    });
+    if (recipient && (await declinedAiRecipientKeys(deps.prisma, run)).has(recipient.key)) {
+      return {
+        failure: {
+          message: "Review AI data sharing for this model and try again.",
+          accountFailure: false,
+        },
+      };
+    }
   }
   start ??= await backups.startOnBackup();
   if (!start) {

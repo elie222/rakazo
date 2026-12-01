@@ -161,3 +161,56 @@ it("leaves out a backup whose provider the member declined in the Space", async 
   const backups = await runModelBackups(deps, run, {}, false, vi.fn()).load();
   expect(backups.map((choice) => choice.modelId)).toEqual(["fixture-kept"]);
 });
+
+it("does not start a named connection whose actual recipient the run user declined", async () => {
+  const provider = "openai-compatible";
+  const baseUrl = "https://selected.example.test/v1";
+  const recipient = aiRecipient({ provider, use: "model", baseUrl })!;
+  const readDeclines = vi.fn(async () => [{ recipientKey: recipient.key }]);
+  const readBackups = vi.fn();
+  const deps = {
+    prisma: {
+      aiDataDecline: { findMany: readDeclines },
+      userModelRoleChoice: { findMany: readBackups },
+      secret: {
+        findFirst: async () => ({
+          id: "named-secret",
+          ciphertext: "fixture",
+        }),
+      },
+    },
+    secretStore: {
+      load: async () => JSON.stringify({ kind: "openai_compatible", baseUrl }),
+    },
+    billingEnabled: false,
+  } as unknown as ExecutorDeps;
+  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
+  const connection = {
+    id: "named",
+    userId: run.userId,
+    provider,
+    secretId: "named-secret",
+  } as NonNullable<Parameters<typeof startRunModel>[2]["credential"]>;
+  const result = await startRunModel(
+    deps,
+    run,
+    {
+      provider,
+      id: "fixture-model",
+      credential: connection,
+      connectionId: connection.id,
+      thinkingLevel: null,
+    },
+    undefined,
+    runModelBackups(deps, run, {}, false, vi.fn(), true),
+    vi.fn(),
+  );
+  expect(result.start).toBeUndefined();
+  expect(result.failure?.message).toBe("Review AI data sharing for this model and try again.");
+  expect(readDeclines).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({ userId: run.userId, spaceId: run.spaceId }),
+    }),
+  );
+  expect(readBackups).not.toHaveBeenCalled();
+});

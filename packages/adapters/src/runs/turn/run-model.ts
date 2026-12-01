@@ -108,6 +108,7 @@ export async function fleetPrepareDeps(
     ...(deps.inboundEmailDomain ? { inboundEmailDomain: deps.inboundEmailDomain } : {}),
     modelChange: {
       hostedProvider,
+      allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint,
       secretStore: deps.secretStore,
       codexCatalog: deps.codexCatalog,
       refreshExpiredCredential: (credentialScope, secretId, provider) =>

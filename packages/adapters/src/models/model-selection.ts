@@ -786,6 +786,7 @@ export async function hasReadyModelCredential(
 
 export type BotModelChangeDeps = {
   hostedProvider?: string;
+  allowPrivateEndpoint?: boolean;
   prisma: PrismaClient;
   secretStore: Pick<SecretStore, "load">;
   codexCatalog?: CodexLiveCatalog;
@@ -832,7 +833,7 @@ export async function validateBotModelChange(
       !(await hasReadyModelCredential(deps.prisma, deps.secretStore, scope, provider, model, {
         credentialId: input.credentialId,
         codexCatalog: deps.codexCatalog,
-        allowPrivateEndpoint: input.allowPrivateEndpoint,
+        allowPrivateEndpoint: input.allowPrivateEndpoint ?? deps.allowPrivateEndpoint,
       }))
     ) {
       return {

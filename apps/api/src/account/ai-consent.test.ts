@@ -1,3 +1,4 @@
+import { aiRecipient } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import type * as Database from "@rakazo/db";
@@ -170,6 +171,62 @@ describe("consent grants", () => {
     ).rejects.toMatchObject({ code: "CONFLICT" });
     await declineAiConsent(deps, actor, { ...input, keys: [byName.get("OpenAI")!.key] });
     expect(declineUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires the named bot recipient rather than the automatic connection's recipient", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    const provider = "openai-compatible";
+    const model = "fixture-model";
+    const automaticUrl = "https://automatic.example.test/v1";
+    const exactUrl = "https://selected.example.test/v1";
+    const preference = (id: string) => ({
+      modelId: model,
+      credentialId: id,
+      credential: { id, provider, secretId: id },
+    });
+    const exact = aiRecipient({ provider, use: "model", baseUrl: exactUrl })!;
+    const automatic = aiRecipient({ provider, use: "model", baseUrl: automaticUrl })!;
+    vi.mocked(deps.prisma.bot.findMany).mockResolvedValue([
+      { modelProvider: provider, modelId: model, modelCredentialId: "named", thinkingLevel: null },
+    ] as never);
+    vi.mocked(deps.prisma.userModelPreference.findMany).mockResolvedValue([
+      preference("automatic"),
+      preference("named"),
+    ] as never);
+    deps.prisma.userModelCredential.findFirst = vi.fn(async () => ({
+      ...preference("named").credential,
+      userPreferences: [],
+    })) as never;
+    deps.prisma.secret.findFirst = vi.fn(async ({ where }) => ({
+      ciphertext: where.id === "named" ? exactUrl : automaticUrl,
+    })) as never;
+    deps.secrets = {
+      load: async (baseUrl: string) => JSON.stringify({ kind: "openai_compatible", baseUrl }),
+    } as never;
+    vi.mocked(deps.prisma.aiDataConsent.findMany).mockResolvedValue([
+      { recipientKey: automatic.key },
+    ] as never);
+    vi.mocked(deps.prisma.aiDataDecline.findMany).mockResolvedValue([
+      { recipientKey: exact.key },
+    ] as never);
+
+    const status = await aiConsentStatus(deps, actor, { botId: "bot", uses: ["model"] });
+
+    expect(status.recipients.find(({ key }) => key === exact.key)).toEqual({
+      ...exact,
+      allowed: false,
+    });
+    expect(status.recipients.find(({ key }) => key === automatic.key)).toMatchObject({
+      allowed: true,
+      optional: true,
+    });
+    expect(deps.prisma.userModelCredential.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "named", userId: actor.userId }),
+      }),
+    );
+    expect(deps.prisma.userModelPreference.findFirst).not.toHaveBeenCalled();
   });
 
   it("discloses the user's connected environment and asks again when it moves", async () => {
