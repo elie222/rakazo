@@ -4,6 +4,10 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  MCP_CLIENT_METADATA_PATH,
+  MCP_DESKTOP_CLIENT_METADATA_PATH,
+} from "./mcp-client-metadata.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import {
   launchArgSecrets,
@@ -4351,5 +4355,517 @@ describe("MCP sign-in on a loopback redirect", () => {
     });
     await expect(server.begin(true)).rejects.toBeInstanceOf(McpOAuthRefusedError);
     expect(server.registrations).toEqual(["refused", "refused"]);
+  });
+});
+
+describe("MCP OAuth client metadata documents (CIMD)", () => {
+  const WEB_ORIGIN = "https://app.example.test";
+  const WEB_CALLBACK = `${WEB_ORIGIN}/mcp/oauth/callback`;
+  const WEB_CIMD_URL = `${WEB_ORIGIN}${MCP_CLIENT_METADATA_PATH}`;
+  const DESKTOP_CIMD_URL = `${WEB_ORIGIN}${MCP_DESKTOP_CLIENT_METADATA_PATH}`;
+
+  function cimdHarness(
+    options: {
+      webOrigin?: string;
+      initialMaterial?: OAuthMaterial;
+      asMetadata?: Record<string, unknown>;
+      onRegister?: (redirectUri: string) => Response;
+      onToken?: (params: URLSearchParams) => Response;
+      acceptAccessToken?: string;
+    } = {},
+  ) {
+    const registrations: string[] = [];
+    const tokenRequests: Array<Record<string, string>> = [];
+    let acceptedToken = options.acceptAccessToken;
+    const asMetadata = {
+      issuer: "https://auth.example.test",
+      authorization_endpoint: "https://auth.example.test/authorize",
+      token_endpoint: "https://auth.example.test/token",
+      response_types_supported: ["code"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none"],
+      client_id_metadata_document_supported: true,
+      ...options.asMetadata,
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = logicalHref(input, init);
+        if (url === "https://mcp.example.test/mcp" && request.method === "POST") {
+          const authHeader = request.headers.get("authorization");
+          if (acceptedToken && authHeader === `Bearer ${acceptedToken}`) {
+            const payload = (await request.json()) as { id?: number; method?: string };
+            if (payload.method === "initialize") {
+              return Response.json({
+                jsonrpc: "2.0",
+                id: payload.id ?? 1,
+                result: {
+                  protocolVersion: "2025-11-25",
+                  capabilities: {},
+                  serverInfo: { name: "cimd-test", version: "1.0.0" },
+                },
+              });
+            }
+            return new Response(null, { status: 202 });
+          }
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate":
+                'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+            },
+          });
+        }
+        if (url === "https://mcp.example.test/mcp" && request.method === "GET") {
+          return new Response(null, { status: 405 });
+        }
+        if (url === "https://mcp.example.test/.well-known/oauth-protected-resource/mcp") {
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://auth.example.test"],
+          });
+        }
+        if (url === "https://auth.example.test/.well-known/oauth-authorization-server") {
+          return Response.json(asMetadata);
+        }
+        if (url === "https://auth.example.test/register" && request.method === "POST") {
+          const body = (await request.json()) as { redirect_uris: string[] };
+          const redirect = body.redirect_uris[0] ?? "";
+          registrations.push(redirect);
+          if (options.onRegister) return options.onRegister(redirect);
+          return Response.json(
+            { client_id: `dcr-${registrations.length}`, redirect_uris: [redirect] },
+            { status: 201 },
+          );
+        }
+        if (url === "https://auth.example.test/token" && request.method === "POST") {
+          const params = new URLSearchParams(await request.text());
+          tokenRequests.push(Object.fromEntries(params.entries()));
+          if (options.onToken) return options.onToken(params);
+          acceptedToken = "issued-access-token";
+          return Response.json({
+            access_token: acceptedToken,
+            refresh_token: "issued-refresh-token",
+            token_type: "Bearer",
+            expires_in: 3600,
+          });
+        }
+        throw new Error(`Unexpected request: ${request.method} ${url}`);
+      }),
+    );
+
+    const secretPayloads = new Map<string, string>();
+    const serverRow: {
+      id: string;
+      endpoint: string;
+      secretId: string | null;
+      revision: number;
+    } = {
+      id: "server-1",
+      endpoint: "https://mcp.example.test/mcp",
+      secretId: null,
+      revision: 1,
+    };
+    const secretRows = new Map<string, { id: string; ciphertext: string }>();
+    if (options.initialMaterial) {
+      serverRow.secretId = "secret-0";
+      secretPayloads.set("cipher-0", JSON.stringify(options.initialMaterial));
+      secretRows.set("secret-0", { id: "secret-0", ciphertext: "cipher-0" });
+    }
+    let storedCount = 0;
+    const secrets = {
+      load: vi.fn(async (ciphertext: string) => {
+        const value = secretPayloads.get(ciphertext);
+        if (value === undefined) throw new Error(`Missing secret payload: ${ciphertext}`);
+        return value;
+      }),
+      put: vi.fn(async (plaintext: string) => {
+        storedCount += 1;
+        const id = `secret-${storedCount}`;
+        const ciphertext = `cipher-${storedCount}`;
+        secretPayloads.set(ciphertext, plaintext);
+        return { id, ciphertext };
+      }),
+    };
+    const sessions = oauthSessionStore();
+    const readSecret = ({ where }: { where: { id: string } }) => secretRows.get(where.id) ?? null;
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      mcpServer: {
+        findFirst: vi.fn(async () => ({ ...serverRow })),
+        update: vi.fn(
+          async ({ data }: { data: { secretId?: string | null; revision?: unknown } }) => {
+            if (data.secretId !== undefined) serverRow.secretId = data.secretId;
+            if (data.revision) serverRow.revision += 1;
+            return { ...serverRow };
+          },
+        ),
+      },
+      secret: {
+        findFirst: vi.fn(async (args: { where: { id: string } }) => readSecret(args)),
+        create: vi.fn(async ({ data }: { data: { id: string; ciphertext: string } }) => {
+          secretRows.set(data.id, { id: data.id, ciphertext: data.ciphertext });
+          return data;
+        }),
+        deleteMany: vi.fn(async ({ where }: { where: { id: string } }) => {
+          secretRows.delete(where.id);
+          return { count: 1 };
+        }),
+      },
+    };
+    const prisma = {
+      mcpServer: tx.mcpServer,
+      secret: tx.secret,
+      mcpOAuthSession: sessions,
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const broker = new McpOAuthBroker(
+      prisma as never,
+      secrets as never,
+      TEST_NETWORK,
+      false,
+      undefined,
+      options.webOrigin,
+    );
+    const currentStoredMaterial = (): OAuthMaterial | undefined => {
+      if (!serverRow.secretId) return undefined;
+      const row = secretRows.get(serverRow.secretId);
+      if (!row) return undefined;
+      const raw = secretPayloads.get(row.ciphertext);
+      return raw ? (JSON.parse(raw) as OAuthMaterial) : undefined;
+    };
+    return {
+      broker,
+      registrations,
+      tokenRequests,
+      sessions,
+      secrets,
+      currentStoredMaterial,
+      setAcceptedToken: (token: string | undefined) => {
+        acceptedToken = token;
+      },
+    };
+  }
+
+  it("uses the web CIMD URL on a CIMD-only server and completes token exchange with it", async () => {
+    const harness = cimdHarness({ webOrigin: WEB_ORIGIN });
+    const started = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+    });
+
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe(WEB_CIMD_URL);
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(WEB_CALLBACK);
+    expect(harness.registrations).toEqual([]);
+
+    await harness.broker.complete({
+      sessionId: started.sessionId,
+      code: "cimd-code",
+      state: started.sessionId,
+      spaceId: "workspace-1",
+      userId: "user-1",
+    });
+
+    expect(harness.tokenRequests).toEqual([
+      expect.objectContaining({
+        grant_type: "authorization_code",
+        code: "cimd-code",
+        client_id: WEB_CIMD_URL,
+        redirect_uri: WEB_CALLBACK,
+      }),
+    ]);
+    expect(harness.currentStoredMaterial()?.oauth?.clientInformation?.client_id).toBe(WEB_CIMD_URL);
+  });
+
+  it("falls back to DCR when webOrigin is not a public HTTPS origin or the AS does not advertise CIMD", async () => {
+    const localHttp = cimdHarness({
+      webOrigin: "http://127.0.0.1:5173",
+      asMetadata: { registration_endpoint: "https://auth.example.test/register" },
+    });
+    const localStarted = await localHttp.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
+    });
+    expect(localStarted.status).toBe("authorization_required");
+    if (localStarted.status !== "authorization_required")
+      throw new Error("OAuth was not requested");
+    expect(new URL(localStarted.authorizationUrl).searchParams.get("client_id")).toBe("dcr-1");
+    expect(localHttp.registrations).toEqual(["http://127.0.0.1:5173/mcp/oauth/callback"]);
+
+    const dcrOnly = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      asMetadata: {
+        client_id_metadata_document_supported: false,
+        registration_endpoint: "https://auth.example.test/register",
+      },
+    });
+    const dcrStarted = await dcrOnly.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+    });
+    expect(dcrStarted.status).toBe("authorization_required");
+    if (dcrStarted.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(dcrStarted.authorizationUrl).searchParams.get("client_id")).toBe("dcr-1");
+    expect(dcrOnly.registrations).toEqual([WEB_CALLBACK]);
+
+    const localCimdOnly = cimdHarness({ webOrigin: "https://localhost:5173" });
+    await expect(
+      localCimdOnly.broker.begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri: "https://localhost:5173/mcp/oauth/callback",
+      }),
+    ).rejects.toBeInstanceOf(McpOAuthClientRequiredError);
+  });
+
+  it("keeps Electron loopback retry by probing DCR first when a server advertises both CIMD and DCR, then uses desktop CIMD", async () => {
+    const harness = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      asMetadata: { registration_endpoint: "https://auth.example.test/register" },
+      onRegister: (redirect) => {
+        if (new URL(redirect).hostname !== "127.0.0.1") {
+          return Response.json(
+            { error: "invalid_redirect_uri", error_description: "Loopback redirects only" },
+            { status: 400 },
+          );
+        }
+        return Response.json(
+          { client_id: "unexpected-dcr-loopback", redirect_uris: [redirect] },
+          { status: 201 },
+        );
+      },
+    });
+
+    const started = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+      capturesLoopback: true,
+    });
+
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    // DCR probed the web callback first, saw invalid_redirect_uri, and the loopback retry
+    // used the dedicated desktop loopback CIMD without calling DCR a second time.
+    expect(harness.registrations).toEqual([WEB_CALLBACK]);
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe(DESKTOP_CIMD_URL);
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(MCP_LOOPBACK_REDIRECT_URI);
+  });
+
+  it("falls back to web CIMD on Electron when DCR refuses registration (401/403) on a server advertising both CIMD and DCR", async () => {
+    const harness = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      asMetadata: { registration_endpoint: "https://auth.example.test/register" },
+      onRegister: () =>
+        Response.json(
+          { error: "access_denied", error_description: "Dynamic registration requires a token" },
+          { status: 403 },
+        ),
+    });
+
+    const started = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+      capturesLoopback: true,
+    });
+
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(harness.registrations).toEqual([WEB_CALLBACK]);
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe(WEB_CIMD_URL);
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(WEB_CALLBACK);
+  });
+
+  it("never pairs a stored desktop CIMD client_id with the web redirectUri on re-login, and keeps stored credentials intact if cancelled", async () => {
+    const existingMaterial: OAuthMaterial = {
+      oauth: {
+        clientInformation: {
+          client_id: DESKTOP_CIMD_URL,
+          issuer: "https://auth.example.test",
+        } as OAuthMaterial["oauth"] extends { clientInformation?: infer C } ? C : never,
+        redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+        tokens: {
+          access_token: "expired-no-refresh-token",
+          token_type: "Bearer",
+        },
+        discoveryState: {
+          authorizationServerUrl: "https://auth.example.test",
+          authorizationServerMetadata: {
+            issuer: "https://auth.example.test",
+            authorization_endpoint: "https://auth.example.test/authorize",
+            token_endpoint: "https://auth.example.test/token",
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"],
+            client_id_metadata_document_supported: true,
+          },
+        },
+      },
+    };
+    const harness = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      initialMaterial: existingMaterial,
+    });
+
+    const started = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+    });
+
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe(WEB_CIMD_URL);
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(WEB_CALLBACK);
+
+    // Before completion (or if the user cancels), persisted desktop client and tokens stay intact.
+    expect(harness.currentStoredMaterial()?.oauth?.clientInformation?.client_id).toBe(
+      DESKTOP_CIMD_URL,
+    );
+    expect(harness.currentStoredMaterial()?.oauth?.tokens?.access_token).toBe(
+      "expired-no-refresh-token",
+    );
+
+    // Completing the new authorization exchanges the code with the web CIMD and persists it.
+    await harness.broker.complete({
+      sessionId: started.sessionId,
+      code: "relogin-code",
+      state: started.sessionId,
+      spaceId: "workspace-1",
+      userId: "user-1",
+    });
+
+    expect(harness.tokenRequests).toEqual([
+      expect.objectContaining({
+        grant_type: "authorization_code",
+        code: "relogin-code",
+        client_id: WEB_CIMD_URL,
+        redirect_uri: WEB_CALLBACK,
+      }),
+    ]);
+    expect(harness.currentStoredMaterial()?.oauth?.clientInformation?.client_id).toBe(WEB_CIMD_URL);
+    expect(harness.currentStoredMaterial()?.oauth?.tokens?.access_token).toBe(
+      "issued-access-token",
+    );
+  });
+
+  it("refreshes working tokens using the stored desktop CIMD client_id before starting a web re-login", async () => {
+    const existingMaterial: OAuthMaterial = {
+      oauth: {
+        clientInformation: {
+          client_id: DESKTOP_CIMD_URL,
+          issuer: "https://auth.example.test",
+        } as OAuthMaterial["oauth"] extends { clientInformation?: infer C } ? C : never,
+        redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+        tokens: {
+          access_token: "stale-access-token",
+          refresh_token: "valid-desktop-refresh-token",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now() - 3700_000,
+        discoveryState: {
+          authorizationServerUrl: "https://auth.example.test",
+          authorizationServerMetadata: {
+            issuer: "https://auth.example.test",
+            authorization_endpoint: "https://auth.example.test/authorize",
+            token_endpoint: "https://auth.example.test/token",
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"],
+            client_id_metadata_document_supported: true,
+          },
+        },
+      },
+    };
+    const harness = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      initialMaterial: existingMaterial,
+    });
+
+    const result = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+    });
+
+    expect(result).toEqual({ status: "already_connected" });
+    expect(harness.tokenRequests).toEqual([
+      expect.objectContaining({
+        grant_type: "refresh_token",
+        refresh_token: "valid-desktop-refresh-token",
+        client_id: DESKTOP_CIMD_URL,
+      }),
+    ]);
+    expect(harness.currentStoredMaterial()?.oauth?.clientInformation?.client_id).toBe(
+      DESKTOP_CIMD_URL,
+    );
+    expect(harness.currentStoredMaterial()?.oauth?.tokens?.access_token).toBe(
+      "issued-access-token",
+    );
+  });
+
+  it("omits clientMetadataUrl when a pre-registered OAuth client is configured", async () => {
+    const harness = cimdHarness({
+      webOrigin: WEB_ORIGIN,
+      initialMaterial: {
+        oauthClient: { client_id: "manual-client-id" },
+      },
+    });
+
+    const started = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+    });
+
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(started.authorizationUrl).searchParams.get("client_id")).toBe(
+      "manual-client-id",
+    );
+  });
+
+  it("uses web CIMD directly on Electron when the server supports CIMD without DCR", async () => {
+    const harness = cimdHarness({ webOrigin: WEB_ORIGIN });
+    const started = await harness.broker.begin({
+      serverId: "server-1",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      redirectUri: WEB_CALLBACK,
+      capturesLoopback: true,
+    });
+
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe(WEB_CIMD_URL);
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(WEB_CALLBACK);
+    expect(harness.registrations).toEqual([]);
   });
 });

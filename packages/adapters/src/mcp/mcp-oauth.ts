@@ -45,6 +45,13 @@ import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup
 import { attemptSecretCleanup, cleanUpUnsavedSecret } from "../secrets/secret-cleanup.js";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 import { holdSecretNotifications } from "../secrets/secret-store-factory.js";
+import type { McpClientMetadataDocuments } from "./mcp-client-metadata.js";
+import {
+  isIncompatiblePublishedCimdClient,
+  MCP_LOOPBACK_REDIRECT_URI,
+  mcpClientMetadataDocuments,
+  mcpClientMetadataUrlForRedirect,
+} from "./mcp-client-metadata.js";
 import type { FailedOAuthRequest } from "./mcp-server-health.js";
 import {
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
@@ -501,6 +508,18 @@ type ProviderOptions = {
   refresh?: (heldRefreshToken: string) => Promise<TokenGrant>;
   /** The instance opt-in that lets OAuth URLs use plain HTTP on a private network. */
   allowPrivateEndpoint?: boolean;
+  /** Published CIMD metadata documents when WEB_ORIGIN is a public HTTPS origin. */
+  clientMetadataDocuments?: McpClientMetadataDocuments;
+  /**
+   * When true, omit `clientMetadataUrl` on the initial web-callback probe when the AS also
+   * advertises `registration_endpoint` so DCR runs first and preserves Electron loopback retry.
+   */
+  preferDcrBeforeCimd?: boolean;
+  /**
+   * During interactive `begin()`, ignore a stored published CIMD `client_id` whose
+   * `redirect_uris` does not match `redirectUri` so `auth()` picks a compatible client.
+   */
+  enforceCimdRedirectCompatibility?: boolean;
 };
 
 /** Refresh before expiry to cover clock skew and request time. */
@@ -651,6 +670,25 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return this.options.redirectUri ?? this.material.oauth?.redirectUri;
   }
 
+  get clientMetadataUrl(): string | undefined {
+    if (this.material.oauthClient) return undefined;
+    const metadata = this.material.oauth?.discoveryState?.authorizationServerMetadata;
+    const candidate = mcpClientMetadataUrlForRedirect(
+      this.options.clientMetadataDocuments,
+      this.redirectUrl,
+      metadata?.token_endpoint_auth_methods_supported,
+    );
+    if (!candidate) return undefined;
+    if (
+      this.options.preferDcrBeforeCimd &&
+      this.redirectUrl !== MCP_LOOPBACK_REDIRECT_URI &&
+      metadata?.registration_endpoint
+    ) {
+      return undefined;
+    }
+    return candidate;
+  }
+
   get clientMetadata(): OAuthClientMetadata {
     const redirectUri = this.redirectUrl;
     if (!redirectUri) throw new McpReauthorizationRequiredError(this.serverId);
@@ -683,7 +721,20 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   }
   clientInformation(): OAuthClientInformationMixed | undefined {
     const client = this.material.oauthClient;
-    if (!client) return this.material.oauth?.clientInformation;
+    if (!client) {
+      const stored = this.material.oauth?.clientInformation;
+      if (
+        this.options.enforceCimdRedirectCompatibility &&
+        isIncompatiblePublishedCimdClient(
+          this.options.clientMetadataDocuments,
+          stored?.client_id,
+          this.redirectUrl,
+        )
+      ) {
+        return undefined;
+      }
+      return stored;
+    }
     // The SDK saves discovery before asking for the client, so this is the server
     // about to receive it. The first one is kept and written with the next persist.
     const server = this.material.oauth?.discoveryState?.authorizationServerUrl;
@@ -934,12 +985,7 @@ type Pending = {
 const PENDING_TTL_MS = 10 * 60_000;
 const MAX_PENDING_SESSIONS = 100;
 
-/**
- * Where a sign-in is sent back when the authorization server registers only loopback
- * redirects. Nothing listens there: the desktop app reads the code from the navigation
- * itself, and RFC 8252 has servers accept any port on a loopback redirect.
- */
-export const MCP_LOOPBACK_REDIRECT_URI = "http://127.0.0.1:53682/callback";
+export { MCP_LOOPBACK_REDIRECT_URI };
 
 /** OAuth traffic runs through the same URL policy as runtime MCP requests
  * (HTTPS enforced, redirects rejected), with the endpoint-origin fallback
@@ -1299,6 +1345,7 @@ function summarize(material: OAuthMaterial): McpOAuthSummary {
 
 export class McpOAuthBroker {
   private readonly pending = new Map<string, Pending>();
+  private readonly clientMetadataDocuments: McpClientMetadataDocuments | undefined;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -1307,7 +1354,10 @@ export class McpOAuthBroker {
     private readonly allowPrivateEndpoint = false,
     /** The queue that retries removing a store entry a failed refresh left behind. */
     private readonly cleanupJobs?: SecretCleanupDeps["jobs"],
-  ) {}
+    webOrigin?: string,
+  ) {
+    this.clientMetadataDocuments = mcpClientMetadataDocuments(webOrigin);
+  }
 
   async statusFor(server: ServerRef, context: ActorRef): Promise<McpOAuthSummary["status"]> {
     return (await this.summaryFor(server, context)).status;
@@ -1350,6 +1400,27 @@ export class McpOAuthBroker {
     | { status: "authorization_required"; sessionId: string; authorizationUrl: string }
     | { status: "already_connected" | "authorization_not_requested" }
   > {
+    return this.beginAttempt(input);
+  }
+
+  private async beginAttempt(
+    input: {
+      serverId: string;
+      spaceId: string;
+      userId: string;
+      redirectUri: string;
+      client?: McpOAuthClientKind;
+      botId?: string;
+      capturesLoopback?: boolean;
+    },
+    attemptOptions: {
+      skipLoopbackDcrProbe?: boolean;
+      skipExistingTokenProbe?: boolean;
+    } = {},
+  ): Promise<
+    | { status: "authorization_required"; sessionId: string; authorizationUrl: string }
+    | { status: "already_connected" | "authorization_not_requested" }
+  > {
     const server = await this.prisma.mcpServer.findFirst({
       where: {
         id: input.serverId,
@@ -1380,24 +1451,112 @@ export class McpOAuthBroker {
       throw new McpOAuthRefusedError(TOO_MANY_PENDING);
     }
     const sessionId = `${input.client === "mobile" ? MOBILE_MCP_OAUTH_STATE_PREFIX : ""}${randomUUID()}`;
+    const incompatibleStoredCimd =
+      !loaded.material.oauthClient &&
+      isIncompatiblePublishedCimdClient(
+        this.clientMetadataDocuments,
+        loaded.material.oauth?.clientInformation?.client_id,
+        input.redirectUri,
+      );
+    // When a previous sign-in stored a published CIMD client_id for another redirect URI
+    // (such as desktop loopback), first check whether its existing grant still works or can
+    // refresh cleanly using that stored client_id before starting a fresh authorization.
+    if (
+      incompatibleStoredCimd &&
+      !attemptOptions.skipExistingTokenProbe &&
+      server.endpoint &&
+      loaded.material.oauth?.tokens
+    ) {
+      const probeMaterial = structuredClone(loaded.material);
+      let probeNeedsAuthorization = false;
+      const probeProvider = this.createProvider(
+        server,
+        context,
+        { material: probeMaterial, secretId: loaded.secretId },
+        {
+          redirectUri: loaded.material.oauth.redirectUri ?? input.redirectUri,
+          state: sessionId,
+          persist: false,
+          onAuthorization: () => {
+            probeNeedsAuthorization = true;
+          },
+        },
+      );
+      const probeNetwork = oauthFetch(
+        target,
+        this.network,
+        probeMaterial,
+        this.allowPrivateEndpoint,
+      );
+      try {
+        await startRemoteAuthorization(
+          probeProvider,
+          new URL(server.endpoint),
+          probeNetwork,
+          () => probeNeedsAuthorization,
+        );
+      } catch (error) {
+        if (
+          needsMcpOAuthClient(error) ||
+          refusedRegistration(probeNetwork.failedRequest(), probeProvider.discoveryState())
+        ) {
+          probeNeedsAuthorization = true;
+        }
+        if (!probeNeedsAuthorization) {
+          if (error instanceof McpOAuthServerMismatchError) throw error;
+          throw probeNetwork.publicError(error, "Could not start MCP OAuth");
+        }
+      } finally {
+        await bestEffort("close MCP OAuth probe network", probeNetwork.close());
+      }
+      if (!probeNeedsAuthorization) {
+        if (await probeProvider.tokens()) {
+          return { status: "already_connected" };
+        }
+        return { status: "authorization_not_requested" };
+      }
+    }
+    const sessionMaterial = incompatibleStoredCimd
+      ? structuredClone(loaded.material)
+      : loaded.material;
+    if (incompatibleStoredCimd && sessionMaterial.oauth) {
+      // Any existing grant was already checked above; drop tokens from this local session
+      // copy only (never from persisted storage) so auth() starts a fresh sign-in for the
+      // current redirectUri without disturbing the stored client or tokens if cancelled.
+      delete sessionMaterial.oauth.tokens;
+      delete sessionMaterial.oauth.obtainedAt;
+    }
+    const preferDcrBeforeCimd =
+      input.capturesLoopback === true &&
+      input.redirectUri !== MCP_LOOPBACK_REDIRECT_URI &&
+      !attemptOptions.skipLoopbackDcrProbe;
     let authorizationUrl: URL | undefined;
-    const provider = this.createProvider(server, context, loaded, {
-      redirectUri: input.redirectUri,
-      state: sessionId,
-      onAuthorization: (url) => {
-        authorizationUrl = url;
+    const provider = this.createProvider(
+      server,
+      context,
+      { material: sessionMaterial, secretId: loaded.secretId },
+      {
+        redirectUri: input.redirectUri,
+        state: sessionId,
+        persist: !incompatibleStoredCimd,
+        preferDcrBeforeCimd,
+        enforceCimdRedirectCompatibility: true,
+        onAuthorization: (url) => {
+          authorizationUrl = url;
+        },
       },
-    });
+    );
     // Never destroy working tokens here: if this attempt fails (network error,
     // cancelled popup), the server keeps its valid connection. The SDK itself
     // invalidates dead tokens when a refresh is rejected with invalid_grant.
     const networkFetch = oauthFetch(
       target,
       this.network,
-      server.endpoint ? loaded.material : withoutRequestCredentials(loaded.material),
+      server.endpoint ? sessionMaterial : withoutRequestCredentials(sessionMaterial),
       this.allowPrivateEndpoint,
     );
     let retryOnLoopback = false;
+    let retryWithCimd = false;
     try {
       if (server.endpoint)
         await startRemoteAuthorization(
@@ -1411,18 +1570,30 @@ export class McpOAuthBroker {
         // refresh token, or the refresh keeps failing) cannot start the process, so the
         // user re-authorizes instead of being told it is connected.
         const tokens = await provider.tokens();
-        const expiresAt = accessTokenExpiresAt(loaded.material.oauth);
+        const expiresAt = accessTokenExpiresAt(sessionMaterial.oauth);
         if (!tokens || (expiresAt !== undefined && Date.now() >= expiresAt))
           await authorizeAtIssuer(provider, target, provider.wrapFetch(networkFetch.fetch));
       }
     } catch (error) {
       if (error instanceof McpOAuthServerMismatchError) throw error;
-      if (
-        needsMcpOAuthClient(error) ||
-        (!loaded.material.oauthClient &&
-          !networkFetch.refusedRedirect() &&
-          refusedRegistration(networkFetch.failedRequest(), provider.discoveryState()))
-      )
+      const refusedDcr =
+        !sessionMaterial.oauthClient &&
+        !networkFetch.refusedRedirect() &&
+        refusedRegistration(networkFetch.failedRequest(), provider.discoveryState());
+      const discoveryMetadata = provider.discoveryState()?.authorizationServerMetadata;
+      retryWithCimd =
+        !authorizationUrl &&
+        preferDcrBeforeCimd &&
+        refusedDcr &&
+        discoveryMetadata?.client_id_metadata_document_supported === true &&
+        Boolean(
+          mcpClientMetadataUrlForRedirect(
+            this.clientMetadataDocuments,
+            input.redirectUri,
+            discoveryMetadata.token_endpoint_auth_methods_supported,
+          ),
+        );
+      if (needsMcpOAuthClient(error) || (refusedDcr && !retryWithCimd))
         throw new McpOAuthClientRequiredError(server.revision);
       // A client entered by hand was registered with its own redirect; only a registration
       // this attempt made can be made again with another one.
@@ -1430,22 +1601,28 @@ export class McpOAuthBroker {
         !authorizationUrl &&
         input.capturesLoopback === true &&
         input.redirectUri !== MCP_LOOPBACK_REDIRECT_URI &&
-        !loaded.material.oauthClient &&
+        !sessionMaterial.oauthClient &&
         networkFetch.refusedRedirect();
-      if (!authorizationUrl && !retryOnLoopback)
+      if (!authorizationUrl && !retryOnLoopback && !retryWithCimd)
         throw networkFetch.publicError(error, "Could not start MCP OAuth");
     } finally {
       await networkFetch.close().catch(() => undefined);
     }
-    if (retryOnLoopback) return this.begin({ ...input, redirectUri: MCP_LOOPBACK_REDIRECT_URI });
+    if (retryOnLoopback)
+      return this.beginAttempt({ ...input, redirectUri: MCP_LOOPBACK_REDIRECT_URI });
+    if (retryWithCimd)
+      return this.beginAttempt(input, {
+        skipLoopbackDcrProbe: true,
+        skipExistingTokenProbe: true,
+      });
     if (!authorizationUrl) {
       if (await provider.tokens()) {
         return { status: "already_connected" };
       }
       return { status: "authorization_not_requested" };
     }
-    const sessionMaterial = await this.secrets.put(
-      JSON.stringify(loaded.material),
+    const sessionPut = await this.secrets.put(
+      JSON.stringify(sessionMaterial),
       {
         operationId: "mcp.oauth.session",
         traceId: "mcp.oauth.session",
@@ -1464,10 +1641,16 @@ export class McpOAuthBroker {
         userId: input.userId,
         endpoint: target,
         redirectUri: input.redirectUri,
-        oauthCiphertext: sessionMaterial.ciphertext,
+        oauthCiphertext: sessionPut.ciphertext,
         botId: input.botId ?? null,
       },
     });
+    const pendingProvider = this.createProvider(
+      server,
+      context,
+      { material: sessionMaterial, secretId: loaded.secretId },
+      { redirectUri: input.redirectUri, state: sessionId },
+    );
     const expiry = setTimeout(() => {
       this.pending.delete(sessionId);
       void this.prisma.mcpOAuthSession
@@ -1481,8 +1664,8 @@ export class McpOAuthBroker {
       userId: input.userId,
       endpoint: target,
       stdio: !server.endpoint,
-      generation: loaded.material.oauthGeneration ?? 0,
-      provider,
+      generation: sessionMaterial.oauthGeneration ?? 0,
+      provider: pendingProvider,
       botId: input.botId ?? null,
       createdAt: Date.now(),
       expiry,
@@ -1721,20 +1904,23 @@ export class McpOAuthBroker {
     server: ServerRef,
     context: ActorRef,
     loaded: { material: OAuthMaterial; secretId?: string },
-    options: ProviderOptions = {},
+    options: ProviderOptions & { persist?: boolean } = {},
   ): StoredMcpOAuthProvider {
+    const { persist = true, ...providerOptions } = options;
     const endpoint = server.endpoint;
     // A stdio server has no endpoint; its refresh goes to the client's authorization server.
     const target = endpoint ?? loaded.material.oauthClient?.authorization_server;
     return new StoredMcpOAuthProvider(
       server.id,
       loaded.material,
-      (material, storedGrantKey) =>
-        this.replaceMaterial(server.id, material, context, {
-          expectedEndpoint: endpoint,
-          onPersisted: options.onPersisted,
-          storedGrantKey,
-        }),
+      persist
+        ? (material, storedGrantKey) =>
+            this.replaceMaterial(server.id, material, context, {
+              expectedEndpoint: endpoint,
+              onPersisted: providerOptions.onPersisted,
+              storedGrantKey,
+            })
+        : async () => undefined,
       {
         ...(target
           ? {
@@ -1748,13 +1934,14 @@ export class McpOAuthBroker {
                     target,
                     context,
                     held,
-                    options.onPersisted,
+                    providerOptions.onPersisted,
                   ),
                 ),
             }
           : {}),
         allowPrivateEndpoint: this.allowPrivateEndpoint,
-        ...options,
+        clientMetadataDocuments: this.clientMetadataDocuments,
+        ...providerOptions,
       },
     );
   }

@@ -147,6 +147,7 @@ import { mountRpcRoute } from "./http/rpc-route.js";
 import { mountScriptAssets } from "./http/script-assets.js";
 import { SYSTEM_CONTEXT_PATHS } from "./http/system-context-routes.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
+import { mountMcpClientMetadata } from "./integrations/mcp-client-metadata.js";
 import {
   isPublicPluginSubmissionPath,
   pluginSubmissionRoutes,
@@ -772,6 +773,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   }
   mountAuthCapabilities(app, { env, auth, email, billing });
   mountAppAssociation(app, env);
+  mountMcpClientMetadata(app, env.webOrigin);
   if (localEmailEmulator && env.nodeEnv === "development") {
     app.get(
       "/api/dev/emails",

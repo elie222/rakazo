@@ -97,6 +97,7 @@ export * from "./integrations/plugin-marketplace.js";
 export * from "./integrations/third-party-connector-emulator.js";
 export * from "./locks/advisory-lock.js";
 export * from "./mcp/events/event-client.js";
+export * from "./mcp/mcp-client-metadata.js";
 export * from "./mcp/mcp-connector.js";
 export * from "./mcp/mcp-emulator.js";
 export * from "./mcp/mcp-oauth.js";

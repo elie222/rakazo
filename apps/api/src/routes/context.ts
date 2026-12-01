@@ -121,7 +121,9 @@ export function createRouterContext(deps: RouterDeps) {
     connectors: deps.connectors,
     jobs: deps.jobs,
   };
-  const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
+  const mcpOAuth =
+    deps.mcpOAuth ??
+    new McpOAuthBroker(deps.prisma, deps.secrets, undefined, false, undefined, deps.env?.webOrigin);
   const {
     mcpAwaitsOAuth,
     probeMcpServer,

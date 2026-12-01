@@ -185,6 +185,7 @@ export function createConnectorRuntime(
     network,
     env.mcpAllowPrivateEndpoint,
     deps.jobs,
+    env.webOrigin,
   );
   const mcp = new McpConnector(
     prisma,
