@@ -18,6 +18,7 @@ import {
   endPasswordChange,
   endpointChangeInProgress,
   fetchMobileJson,
+  httpError,
   savePendingSignOut,
   selectedSpaceId,
 } from "../api/api";
@@ -135,8 +136,9 @@ export async function passwordResetCapabilities(): Promise<PasswordResetCapabili
   const { response, body } = await fetchMobileJson<unknown>(
     `${currentApiBase()}/api/auth/capabilities`,
     { headers: { origin: "rakazo://" } },
+    null,
   );
-  if (!response.ok) throw new Error(t`Could not load sign-in options`);
+  if (!response.ok) throw httpError(t`Could not load sign-in options`, response);
   return authCapabilitiesSchema.or(legacyAuthCapabilitiesSchema).parse(body);
 }
 export async function requestPasswordReset(email: string, redirectTo: string): Promise<void> {

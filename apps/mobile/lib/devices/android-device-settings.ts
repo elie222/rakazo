@@ -152,7 +152,7 @@ export async function revokeAndroidGrant(scope: AndroidSettings, id: string) {
   androidUsageGrantRevokedResponseSchema.parse(
     await request(await account(scope), androidUsageGrantPath(id), { method: "DELETE" }),
   );
-  publishPairingChange();
+  publishPairingChange(scope, "revoked", id);
 }
 
 function storageKey(scope: AndroidSettings) {
@@ -173,13 +173,17 @@ async function readPairing(key: string) {
   }
 }
 
-const pairingListeners = new Set<() => void>();
+type PairingChange = "paired" | "revoked" | "access-confirmed";
+type PairingListener = (change: PairingChange, deviceId: string) => void;
+const pairingListeners = new Set<PairingListener>();
 
-function publishPairingChange() {
-  for (const listener of pairingListeners) listener();
+function publishPairingChange(scope: AndroidSettings, change: PairingChange, deviceId: string) {
+  if (scope.apiBase !== currentApiBase() || scope.sessionGeneration !== currentSessionGeneration())
+    return;
+  for (const listener of pairingListeners) listener(change, deviceId);
 }
 
-export function subscribeAndroidPairing(listener: () => void) {
+export function subscribeAndroidPairing(listener: PairingListener) {
   pairingListeners.add(listener);
   return () => {
     pairingListeners.delete(listener);
@@ -238,7 +242,7 @@ export function pairThisAndroid(
     });
     const binding = androidDeviceEnrollmentResult.parse(response);
     await SecureStore.setItemAsync(key, JSON.stringify({ pairingKey, binding }));
-    if (current()) publishPairingChange();
+    if (current()) publishPairingChange(scope, "paired", binding.deviceId);
   })().finally(() => enrolling.delete(key));
   enrolling.set(key, paired);
   return paired;
@@ -284,9 +288,10 @@ export async function setThisAndroidConsent(
   if (!visible() || !binding || binding.deviceId !== id) return;
   if (!enabled) {
     const context = await account(scope);
-    if (visible() && (await consent(context, binding, { type: "disable" })).status !== "disabled")
+    if (!visible()) return;
+    if ((await consent(context, binding, { type: "disable" })).status !== "disabled")
       throw new Error(t`Could not update this phone`);
-    publishPairingChange();
+    publishPairingChange(scope, "revoked", id);
     return;
   }
   const result = await confirmAndroidTargetUsage(
@@ -302,6 +307,7 @@ export async function setThisAndroidConsent(
     },
   );
   if (result === "unavailable" && visible()) throw new Error(t`Could not update this phone`);
+  if (result === "confirmed") publishPairingChange(scope, "access-confirmed", id);
 }
 
 /** Only the target phone can submit this second confirmation, using its own stored proof. */
@@ -338,4 +344,5 @@ export async function allowThisAndroidUsage(
     },
   );
   if (result === "unavailable" && visible()) throw new Error(t`Could not allow access`);
+  if (result === "confirmed") publishPairingChange(scope, "access-confirmed", id);
 }

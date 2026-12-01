@@ -677,6 +677,20 @@ describe("mobile API sign-in and account", () => {
     await expect(fetchAccountSecurity()).rejects.toThrow();
   });
 
+  it.each([401, 403, 404, 500])(
+    "preserves the HTTP status on a non-JSON capabilities failure (%i)",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("proxy response", { status })),
+      );
+      await expect(passwordResetCapabilities()).rejects.toMatchObject({
+        message: "Could not load sign-in options",
+        status,
+      });
+    },
+  );
+
   it("rejects a malformed capabilities response", async () => {
     vi.stubGlobal(
       "fetch",

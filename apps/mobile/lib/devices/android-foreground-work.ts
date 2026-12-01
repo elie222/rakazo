@@ -56,15 +56,32 @@ function current(context: ApiRequestContext) {
   );
 }
 
+function reportFailure(
+  message: "Android foreground pairing setup failed" | "Android pending work read failed",
+  error: unknown,
+) {
+  const status = errorStatus(error);
+  if (status === 401 || status === 403 || status === 404 || isConnectionFailure(error))
+    return false;
+  // Native storage, network and parser errors can include credentials, URLs or response data.
+  const http = status !== undefined && status >= 100 && status < 600 ? ` (HTTP ${status})` : "";
+  reportMobileError(new Error(`${message}${http}`), "rpc.transport");
+  return true;
+}
+
 /** The ordinary foreground holder remains available immediately, even while pairing storage loads. */
 export function watchAndroidForegroundWork(): () => void {
   if (Platform.OS !== "android") return () => {};
   let visit = new AbortController();
   let release: (() => void) | undefined;
   let retryOnOpen = false;
+  let reportedSetupFailure = false;
+  let boundPairing: Awaited<ReturnType<typeof readAndroidPairing>>;
   let refusedToken: string | undefined;
+  let accessGeneration = 0;
 
   function identityChanged() {
+    boundPairing = undefined;
     refusedToken = undefined;
     reset();
   }
@@ -77,10 +94,18 @@ export function watchAndroidForegroundWork(): () => void {
     visit = new AbortController();
     if (AppState.currentState !== "active" || !selectedSpaceId()) return;
     const owner = visit.signal;
-    void bind(owner).catch(() => {
-      // Retry transient discovery failures on the next normal reconnect, without polling.
-      if (!owner.aborted) retryOnOpen = true;
-    });
+    void bind(owner).then(
+      () => {
+        if (!owner.aborted) reportedSetupFailure = false;
+      },
+      (error: unknown) => {
+        if (owner.aborted) return;
+        // Retry on the next ordinary stream opening, including after a suppressed network error.
+        retryOnOpen = true;
+        if (!reportedSetupFailure)
+          reportedSetupFailure = reportFailure("Android foreground pairing setup failed", error);
+      },
+    );
   }
 
   async function bind(owner: AbortSignal) {
@@ -92,6 +117,7 @@ export function watchAndroidForegroundWork(): () => void {
     if (!settings || !eligible()) return;
     const pairing = await readAndroidPairing(settings);
     if (!pairing || !eligible()) return;
+    boundPairing = pairing;
 
     release = bindAndroidWorkStream((context, connection) => {
       if (
@@ -132,15 +158,8 @@ export function watchAndroidForegroundWork(): () => void {
       const reconcile = () => {
         if (pairing.token === refusedToken) return;
         void refresh.invalidate().catch((error: unknown) => {
-          if (reportedReadFailure || signal.aborted || !eligible() || isConnectionFailure(error))
-            return;
-          const status = errorStatus(error);
-          if (status === 401 || status === 403 || status === 404) return;
-          reportedReadFailure = true;
-          // Raw network and parser errors can contain the request URL or response data.
-          const http =
-            status !== undefined && status >= 100 && status < 600 ? ` (HTTP ${status})` : "";
-          reportMobileError(new Error(`Android pending work read failed${http}`), "rpc.transport");
+          if (!reportedReadFailure && !signal.aborted && eligible())
+            reportedReadFailure = reportFailure("Android pending work read failed", error);
         });
       };
       return {
@@ -157,6 +176,7 @@ export function watchAndroidForegroundWork(): () => void {
             headers.set(key, value);
           });
           headers.set(ANDROID_DEVICE_AUTHORIZATION_HEADER, `Bearer ${pairing.token}`);
+          const openingAccess = accessGeneration;
           const response = await nativeFetch(url, {
             method: "POST",
             headers,
@@ -170,9 +190,14 @@ export function watchAndroidForegroundWork(): () => void {
             !signal.aborted &&
             eligible()
           ) {
+            cancelResponseBody(response);
+            // A confirmation can finish while the old request is still being refused.
+            if (openingAccess !== accessGeneration) {
+              reset();
+              return response;
+            }
             // Ask once without device proof. The ordinary stream keeps its own refusal/backoff.
             refusedToken = pairing.token;
-            cancelResponseBody(response);
             return fetchServer(url, init, context.apiBase);
           }
           // An opening connection reconciles work missed in the background or during a disconnect.
@@ -191,7 +216,13 @@ export function watchAndroidForegroundWork(): () => void {
     subscribeApiBase(identityChanged),
     subscribeSessionGeneration(identityChanged),
     subscribeSpaceSelection(identityChanged),
-    subscribeAndroidPairing(reset),
+    subscribeAndroidPairing((change, deviceId) => {
+      if (change === "paired") return identityChanged();
+      if (boundPairing?.deviceId !== deviceId) return;
+      if (change === "revoked") return reset();
+      accessGeneration++;
+      if (refusedToken === boundPairing.token) identityChanged();
+    }),
   ];
   reset();
   return () => {

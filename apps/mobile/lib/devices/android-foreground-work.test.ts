@@ -6,7 +6,12 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { subscribeRosterOpened, useLiveStream } from "../api/roster-signals";
-import { pairThisAndroid } from "./android-device-settings";
+import {
+  allowThisAndroidUsage,
+  pairThisAndroid,
+  revokeAndroidGrant,
+  setThisAndroidConsent,
+} from "./android-device-settings";
 import {
   currentAndroidForegroundWork,
   watchAndroidForegroundWork,
@@ -43,6 +48,10 @@ const f = vi.hoisted(() => {
   };
 });
 vi.mock("react-native", () => ({
+  Alert: {
+    alert: (_title: string, _body: string, buttons: { onPress: () => void }[]) =>
+      buttons[1]!.onPress(),
+  },
   AppState: {
     get currentState() {
       return f.state;
@@ -290,6 +299,65 @@ it("keeps denied, unavailable and abandoned reads out of monitoring", async () =
   expect(f.report).not.toHaveBeenCalled();
 });
 
+it("reports secure storage setup errors once per failure streak without retaining native error details", async () => {
+  savePairing();
+  const read = vi.spyOn(f.storage, "get");
+  const refused = () => {
+    throw new Error("private secure-storage record");
+  };
+  try {
+    read.mockImplementationOnce(refused).mockImplementationOnce(refused);
+    stop = watchAndroidForegroundWork();
+    await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
+    const [error, operation] = f.report.mock.calls[0]!;
+    expect([error.message, error.cause, operation]).toEqual([
+      "Android foreground pairing setup failed",
+      undefined,
+      "rpc.transport",
+    ]);
+    f.app.send();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await flush();
+    expect(f.report).toHaveBeenCalledOnce();
+    f.app.send();
+    await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe(id()));
+
+    f.native.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    f.app.send();
+    await vi.waitFor(() => expect(f.report).toHaveBeenCalledTimes(2));
+    expect(f.report).toHaveBeenLastCalledWith(
+      new Error("Android foreground pairing setup failed (HTTP 500)"),
+      "rpc.transport",
+    );
+  } finally {
+    read.mockRestore();
+  }
+});
+
+it("keeps expected and superseded pairing setup failures out of monitoring", async () => {
+  f.native.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  stop = watchAndroidForegroundWork();
+  await vi.waitFor(() => expect(f.native).toHaveBeenCalledOnce());
+  for (const status of [403, 404]) {
+    const count = f.native.mock.calls.length;
+    f.native.mockResolvedValueOnce(new Response(null, { status }));
+    f.app.send();
+    await vi.waitFor(() => expect(f.native).toHaveBeenCalledTimes(count + 1));
+  }
+  f.native.mockRejectedValueOnce(new TypeError("Network request failed"));
+  f.app.send();
+  await vi.waitFor(() => expect(f.native).toHaveBeenCalledTimes(4));
+  const late = deferred<Response>();
+  f.native.mockReturnValueOnce(late.promise);
+  f.app.send();
+  await vi.waitFor(() => expect(f.native).toHaveBeenCalledTimes(5));
+  f.state = "background";
+  f.app.send();
+  late.reject(new Error("private request URL"));
+  await flush();
+  expect(f.report).not.toHaveBeenCalled();
+});
+
 it("keeps the lane off for an older server, then picks up initial pairing without restarting the app", async () => {
   f.caps.mockResolvedValueOnce({ androidDeviceEnrollment: false });
   stop = watchAndroidForegroundWork();
@@ -393,46 +461,126 @@ it("waits for a new identity when the ordinary subscription also refuses the acc
   }
 });
 
-it("recovers failed pairing discovery on the ordinary connection and shares it with a screen holder", async () => {
-  savePairing();
-  const discovery = deferred<Response>();
-  f.native.mockReturnValueOnce(discovery.promise);
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const ordinary: { wire: ReadableStreamDefaultController<Uint8Array>; init: RequestInit }[] = [];
-  const ordinaryFetch = vi.fn<typeof fetch>(
-    async (_input, init = {}) =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start(wire) {
-            ordinary.push({ wire, init });
-          },
-        }),
-      ),
-  );
-  vi.stubGlobal("fetch", ordinaryFetch);
-  function Screen() {
-    useLiveStream(true);
-    return null;
-  }
-  const view = createRoot(document.createElement("div"));
-  try {
-    stop = watchAndroidForegroundWork();
-    await act(async () => view.render(createElement(Screen)));
-    await vi.waitFor(() => expect(ordinary).toHaveLength(1));
-    expect(new Headers(ordinary[0]!.init.headers).has(ANDROID_DEVICE_AUTHORIZATION_HEADER)).toBe(
-      false,
+it.each([false, true])(
+  "recovers failed pairing discovery on the next ordinary opening (already open: %s)",
+  async (alreadyOpen) => {
+    savePairing();
+    const discovery = deferred<Response>();
+    f.native.mockReturnValueOnce(discovery.promise);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const ordinary: { wire: ReadableStreamDefaultController<Uint8Array>; init: RequestInit }[] = [];
+    const ordinaryFetch = vi.fn<typeof fetch>(
+      async (_input, init = {}) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(wire) {
+              ordinary.push({ wire, init });
+            },
+          }),
+        ),
     );
-    discovery.resolve(new Response(null, { status: 503 }));
-    await flush();
-    expect(ordinary[0]!.init.signal?.aborted).toBe(false);
-    ordinary[0]!.wire.enqueue(new TextEncoder().encode('data: {"json":{"type":"roster"}}\n\n'));
-    await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe("phone-1"));
-    expect(ordinary[0]!.init.signal?.aborted).toBe(true);
-    expect(ordinaryFetch).toHaveBeenCalledOnce();
-    expect(streams).toHaveLength(1);
-    await act(async () => view.render(null));
-    expect(streams[0]!.init.signal?.aborted).toBe(false);
-  } finally {
-    await act(async () => view.unmount());
-  }
-});
+    vi.stubGlobal("fetch", ordinaryFetch);
+    function Screen() {
+      useLiveStream(true);
+      return null;
+    }
+    const view = createRoot(document.createElement("div"));
+    const opened = vi.fn();
+    const unsubscribe = subscribeRosterOpened(opened);
+    const roster = new TextEncoder().encode('data: {"json":{"type":"roster"}}\n\n');
+    try {
+      stop = watchAndroidForegroundWork();
+      await act(async () => view.render(createElement(Screen)));
+      await vi.waitFor(() => expect(ordinary).toHaveLength(1));
+      expect(new Headers(ordinary[0]!.init.headers).has(ANDROID_DEVICE_AUTHORIZATION_HEADER)).toBe(
+        false,
+      );
+      if (alreadyOpen) {
+        ordinary[0]!.wire.enqueue(roster);
+        await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+      }
+      discovery.resolve(new Response(null, { status: 503 }));
+      await flush();
+      expect(ordinary[0]!.init.signal?.aborted).toBe(false);
+      if (alreadyOpen) {
+        ordinary[0]!.wire.enqueue(roster);
+        await flush();
+        expect(f.caps).toHaveBeenCalledOnce();
+        ordinary[0]!.wire.close();
+        await vi.waitFor(() => expect(ordinary).toHaveLength(2), { timeout: 5000 });
+      }
+      const active = ordinary.at(-1)!;
+      active.wire.enqueue(roster);
+      await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe("phone-1"));
+      expect(active.init.signal?.aborted).toBe(true);
+      expect(ordinaryFetch).toHaveBeenCalledTimes(alreadyOpen ? 2 : 1);
+      expect(streams).toHaveLength(1);
+      await act(async () => view.render(null));
+      expect(streams[0]!.init.signal?.aborted).toBe(false);
+    } finally {
+      unsubscribe();
+      await act(async () => view.unmount());
+    }
+  },
+);
+
+it.each([
+  ["consent", false],
+  ["grant", false],
+  ["grant", true],
+] as const)(
+  "recovers a refused proof after local %s confirmation (refusal still in flight: %s)",
+  async (kind, inFlight) => {
+    savePairing();
+    const settings = { apiBase: f.base, sessionGeneration: f.generation, storageScope: scope() };
+    const authorize = () =>
+      kind === "consent"
+        ? setThisAndroidConsent(settings, id(), true, () => true)
+        : allowThisAndroidUsage(settings, id(), () => true);
+    const serve = f.native.getMockImplementation()!;
+    const ordinary = vi.fn(serve);
+    vi.stubGlobal("fetch", ordinary);
+    const refusal = deferred<Response>();
+    const proofs: (string | null)[] = [];
+    let allowed = false;
+    f.native.mockImplementation(async (url, init = {}) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith("/notifications/subscribe")) {
+        proofs.push(new Headers(init.headers).get(ANDROID_DEVICE_AUTHORIZATION_HEADER));
+        if (!allowed) return refusal.promise;
+      }
+      if (path.endsWith("/consent") || path.endsWith("/confirmation")) {
+        if (JSON.parse(String(init.body)).type === "confirm") {
+          allowed = true;
+          return Response.json({ status: "confirmed" });
+        }
+        return Response.json(
+          allowed
+            ? { status: kind === "consent" ? "confirmed" : "already-granted" }
+            : { status: "pending", challenge: "d".repeat(64) },
+        );
+      }
+      if (init.method === "DELETE") return Response.json({ revoked: true });
+      return serve(url, init);
+    });
+
+    stop = watchAndroidForegroundWork();
+    await vi.waitFor(() => expect(proofs).toHaveLength(1));
+    if (inFlight) await authorize();
+    refusal.resolve(new Response(null, { status: 403 }));
+    if (!inFlight) {
+      await vi.waitFor(() => expect(ordinary).toHaveBeenCalledOnce());
+      await authorize();
+    }
+    await vi.waitFor(() => expect(currentAndroidForegroundWork()?.invocationId).toBe(id()));
+    expect(proofs).toEqual([`Bearer ${proof()}`, `Bearer ${proof()}`]);
+    const active = streams.at(-1)!.init.signal!;
+    await authorize();
+    await revokeAndroidGrant(settings, "sibling");
+    expect(active.aborted).toBe(false);
+    expect(currentAndroidForegroundWork()?.invocationId).toBe(id());
+    await revokeAndroidGrant(settings, id());
+    expect(active.aborted).toBe(true);
+    expect(currentAndroidForegroundWork()).toBeNull();
+  },
+);
