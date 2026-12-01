@@ -16,7 +16,7 @@ import {
 } from "@rakazo/contracts";
 import { vaultBotsChoosable } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
-import { vaultBotsNote, vaultOwnSpaceNote, vaultSaveNotice } from "@rakazo/i18n/vault";
+import { vaultSaveNotice } from "@rakazo/i18n/vault";
 import {
   Button,
   DropdownMenu,
@@ -34,7 +34,6 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
-import { useOwnSpaces } from "../integrations/space-availability";
 import { BotEmailAddresses } from "./BotEmailAddresses";
 import { useVaultKindLabels, useVaultSubtitle, VaultTile } from "./kinds";
 import { VaultImportPage } from "./VaultImport";
@@ -50,7 +49,10 @@ const REVEAL_CANCELLED = new Error("Reveal cancelled");
 
 type Editing = { kind: VaultKind; mode: "new" | "edit"; initial?: VaultEditorInitial };
 
-/** The items in the account's vault, or in the bound Space's own once it customizes them. */
+/**
+ * The items in the account's vault, whose bots are chosen across every Space that uses it, or in
+ * the bound Space's own once it customizes them.
+ */
 export function VaultSettings({
   scope,
   onBusyChange,
@@ -62,22 +64,11 @@ export function VaultSettings({
   const rpc = useSpaceRpc();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
-  const list = queries.vault.list.queryOptions({ input: { scope } });
+  const everySpace = scope === "account";
+  const list = queries.vault.list.queryOptions({
+    input: { scope, ...(everySpace ? { everySpace } : {}) },
+  });
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
-  // Bots are chosen in the Space they're in, and a Space with its own vault never uses the
-  // account's.
-  const overrides = useQuery({
-    ...queries.spaceSettings.overrides.queryOptions(),
-    enabled: scope === "account",
-  });
-  const otherSpaces = useOwnSpaces().length > 1;
-  const ownVault = scope === "account" && Boolean(overrides.data?.includes("credentials"));
-  // Until that's known, an account item offers no bots, so no choice is saved the Space can't use.
-  const noBots = ownVault || (scope === "account" && !overrides.isSuccess);
-  const botsNote = vaultBotsNote({
-    ownVault,
-    otherSpaces: scope === "account" && !noBots && otherSpaces,
-  });
   const items = listQuery.data;
   const { one, many } = useVaultKindLabels();
   const subtitle = useVaultSubtitle();
@@ -116,6 +107,7 @@ export function VaultSettings({
     let saved: BotSecretMetadata;
     const input = {
       scope,
+      ...(everySpace ? { everySpace } : {}),
       destination: result.destination,
       ...(result.value !== undefined ? { value: result.value } : {}),
       ...(result.title !== undefined ? { title: result.title } : {}),
@@ -279,12 +271,7 @@ export function VaultSettings({
   );
   const openedItem = items?.find((item) => item.name === opened);
 
-  // Bots are offered once it's known this Space can use them, even in an editor already open.
-  const editingInitial = editing?.initial && {
-    ...editing.initial,
-    access: noBots ? undefined : editing.initial.access,
-    ...(editing.initial.access ? { botsNote } : {}),
-  };
+  const editingInitial = editing?.initial && { ...editing.initial, everySpace };
   // An item or form takes the list's place in this panel instead of opening a dialog over Settings.
   if (editing)
     return (
@@ -341,7 +328,6 @@ export function VaultSettings({
         <VaultItemDetail
           key={openedItem.name}
           scope={scope}
-          ownVault={ownVault}
           item={openedItem}
           contactTitles={new Map(contacts.map((contact) => [contact.name, contact.title]))}
           busy={busy}
@@ -446,11 +432,6 @@ export function VaultSettings({
             </div>
           ) : null}
         </div>
-      ) : null}
-      {ownVault ? (
-        <p data-testid="vault-own-space-note" className="text-body-sm text-muted-foreground">
-          {vaultOwnSpaceNote()}
-        </p>
       ) : null}
       {listQuery.isError ? (
         <p className="text-body-sm text-destructive">

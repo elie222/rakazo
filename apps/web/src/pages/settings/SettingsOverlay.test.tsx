@@ -42,15 +42,15 @@ vi.mock("./AccountSettingsOverlay", () => ({
 }));
 
 vi.mock("./UsageSettingsPanel", () => ({ UsageSettingsPanel: () => null }));
-const { memoryConfigs, memoryConfigChange, providerConfig, updaterStatus } = vi.hoisted(() => ({
-  memoryConfigs: [] as unknown[],
-  memoryConfigChange: { current: (_config: unknown) => {} },
-  providerConfig: vi.fn(async (_spaceId: string): Promise<unknown> => null),
+const { providerConfig, updaterStatus } = vi.hoisted(() => ({
+  providerConfig: vi.fn(async (_spaceId: string | null): Promise<unknown> => null),
   updaterStatus: vi.fn(async (): Promise<unknown> => ({ installKind: "compose" })),
 }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { updater: { status: updaterStatus } },
-  createSpaceRpc: () => ({ memory: { providerConfig: () => providerConfig("") } }),
+  createSpaceRpc: (spaceId: string | null) => ({
+    memory: { providerConfig: () => providerConfig(spaceId) },
+  }),
   selectedSpaceId: () => null,
   rpcForSpace: (spaceId: string) => ({
     memory: { providerConfig: () => providerConfig(spaceId) },
@@ -58,19 +58,15 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("./BillingSettingsPanel", () => ({ BillingSettingsPanel: () => null }));
 vi.mock("./PaymentWalletSettingsPanel", () => ({ PaymentWalletSettingsPanel: () => null }));
-vi.mock("./MemorySettingsOverlay", () => ({
-  MemorySettingsOverlay: ({
-    config,
-    onConfigChange,
-  }: {
-    config: unknown;
-    onConfigChange: (config: unknown) => void;
-  }) => {
-    memoryConfigs.push(config);
-    memoryConfigChange.current = onConfigChange;
-    return null;
-  },
-}));
+vi.mock("./MemorySettingsOverlay", async () => {
+  const { useSpaceRpc } = await import("../../lib/query/space-rpc");
+  return {
+    MemorySettingsOverlay: () => {
+      void useSpaceRpc().memory.providerConfig();
+      return null;
+    },
+  };
+});
 vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
   SpaceMembersSettings: ({ space }: { space: { id: string } }) => (
     <div data-testid="space-members">{space.id}</div>
@@ -168,8 +164,6 @@ async function render(props: Partial<React.ComponentProps<typeof SettingsOverlay
             labs={[]}
             labsAvailable={["board"]}
             onLabsChange={async () => undefined}
-            memoryConfig={null}
-            onMemoryConfigChange={() => undefined}
             onClose={() => undefined}
             section="general"
             onSectionChange={() => undefined}
@@ -308,28 +302,12 @@ it("edits the account's models, voice, confirmations, and vault", async () => {
   }
 });
 
-it("edits the memory of the space the app is showing, even after another space's page", async () => {
-  memoryConfigs.length = 0;
+it("reads account settings without naming the Space the app is showing", async () => {
   providerConfig.mockReset();
-  const shown = {
-    provider: "mem0",
-    settings: {},
-    defaultMemoryScope: "shared" as const,
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  };
-  const onMemoryConfigChange = vi.fn();
-  const { cleanup } = await render({
-    space: spaces[1],
-    spaces,
-    section: "memory",
-    memoryConfig: shown,
-    onMemoryConfigChange,
-  });
+  const { cleanup } = await render({ space: spaces[1], spaces, section: "memory" });
   try {
-    expect(memoryConfigs.at(-1)).toBe(shown);
-    await act(async () => memoryConfigChange.current(null));
-    expect(onMemoryConfigChange).toHaveBeenCalledWith(null);
-    expect(providerConfig).not.toHaveBeenCalled();
+    expect(providerConfig).toHaveBeenCalledWith(null);
+    expect(providerConfig).not.toHaveBeenCalledWith(spaces[1]!.id);
   } finally {
     await cleanup();
   }

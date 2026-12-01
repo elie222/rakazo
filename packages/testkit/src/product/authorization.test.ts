@@ -737,6 +737,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSecrets/put"],
       ["agentSecrets/remove"],
       ["vault/list"],
+      ["vault/bots"],
       ["vault/put"],
       ["vault/reveal"],
       ["vault/activity"],
