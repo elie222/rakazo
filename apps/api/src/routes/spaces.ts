@@ -96,12 +96,14 @@ export function spacesRoutes(ctx: RouterContext) {
         }
         return updated;
       }),
-      keepToolCallRecords: authed.spaceSettings.keepToolCallRecords.handler(
-        async ({ context }) => ({
+      keepToolCallRecords: authed.spaceSettings.keepToolCallRecords.handler(async ({ context }) => {
+        if (!(await managesToolCallRecords(deps.prisma, context.actor))) {
+          throw new ClientError("FORBIDDEN", "Only a Space owner can view this.");
+        }
+        return {
           keeps: await spaceKeepsToolCallRecords(deps.prisma, context.actor.spaceId),
-          canManage: await managesToolCallRecords(deps.prisma, context.actor),
-        }),
-      ),
+        };
+      }),
       setKeepToolCallRecords: authed.spaceSettings.setKeepToolCallRecords.handler(
         async ({ context, input }) => {
           if (!(await managesToolCallRecords(deps.prisma, context.actor))) {

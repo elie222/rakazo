@@ -108,7 +108,7 @@ export function SpaceSettingsPanel({
         </SettingsGroup>
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
-      <ToolCallRecordsSetting />
+      {space.canRename ? <ToolCallRecordsSetting /> : null}
       <SpaceSettingOverrides
         hideUntilCustomized={lone}
         onClose={onClose}

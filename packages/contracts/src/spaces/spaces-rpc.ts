@@ -121,8 +121,8 @@ export const spacesRpc = {
   /** Which account settings the bound Space overrides for the member. */
   spaceSettings: {
     overrides: oc.output(z.array(SpaceSettingSchema)),
-    /** Whether this Space keeps a short, redacted trace of each tool call, and who may change it. */
-    keepToolCallRecords: oc.output(z.object({ keeps: z.boolean(), canManage: z.boolean() })),
+    /** Whether this Space keeps a short, redacted trace of each tool call; Space owners only. */
+    keepToolCallRecords: oc.output(z.object({ keeps: z.boolean() })),
     setKeepToolCallRecords: oc
       .input(z.object({ keeps: z.boolean() }))
       .output(z.object({ keeps: z.boolean() })),

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { flush } from "@rakazo/core/test-async";
+import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,7 +79,6 @@ describe("ToolCallRecordsSetting", () => {
   it("shows the switch in the Space's current state", async () => {
     client.spaceSettings.keepToolCallRecords.mockImplementation(async () => ({
       keeps: true,
-      canManage: true,
     }));
     await render();
     expect(container.textContent).toContain("Keep tool call details");
@@ -87,10 +87,14 @@ describe("ToolCallRecordsSetting", () => {
   });
 
   it("stays out of the way of someone who cannot change it", async () => {
-    client.spaceSettings.keepToolCallRecords.mockImplementation(async () => ({
-      keeps: true,
-      canManage: false,
-    }));
+    await act(async () => root.unmount());
+    root = createRoot(
+      container,
+      new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    );
+    client.spaceSettings.keepToolCallRecords.mockRejectedValue(
+      new Error("Only a Space owner can view this."),
+    );
     await render();
     expect(toggle()).toBeNull();
     expect(container.textContent).toBe("");
@@ -99,7 +103,6 @@ describe("ToolCallRecordsSetting", () => {
   it("turns the records off for the whole Space", async () => {
     client.spaceSettings.keepToolCallRecords.mockImplementation(async () => ({
       keeps: true,
-      canManage: true,
     }));
     client.spaceSettings.setKeepToolCallRecords.mockImplementation(async () => ({ keeps: false }));
     const set = client.spaceSettings.setKeepToolCallRecords;
@@ -115,7 +118,6 @@ describe("ToolCallRecordsSetting", () => {
   it("says so when the change did not stick", async () => {
     client.spaceSettings.keepToolCallRecords.mockImplementation(async () => ({
       keeps: true,
-      canManage: true,
     }));
     client.spaceSettings.setKeepToolCallRecords.mockRejectedValue(
       new Error("Only a Space owner can change this."),

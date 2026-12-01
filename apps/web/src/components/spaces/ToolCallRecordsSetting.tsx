@@ -18,15 +18,14 @@ export function ToolCallRecordsSetting() {
   const queryClient = useQueryClient();
   const read = queries.spaceSettings.keepToolCallRecords;
   const current = useQuery(read.queryOptions());
-  // Writing back keeps the permission the read found: only a manager can get this far.
   const save = useSave({
     save: async ({ keeps }: { keeps: boolean }, rpc) => {
       const next = await rpc.spaceSettings.setKeepToolCallRecords({ keeps });
-      await writeSaved(queryClient, read.queryKey(), () => ({ ...next, canManage: true }));
+      await writeSaved(queryClient, read.queryKey(), () => next);
     },
   });
   const state = current.data;
-  if (!state?.canManage) return null;
+  if (!state) return null;
   return (
     <SettingsGroup>
       <SettingsRow

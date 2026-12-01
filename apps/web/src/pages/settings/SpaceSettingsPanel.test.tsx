@@ -234,6 +234,7 @@ describe("SpaceSettingsPanel", () => {
       space: { id: "space-a", name: "Personal", canRename: false, canDelete: false },
     });
     expect(container.querySelector("input")).toBeNull();
+    expect(container.querySelector('[data-testid="tool-call-records-setting"]')).toBeNull();
     // Every member can still customize their own settings for the space.
     expect(container.querySelector('[data-testid="space-setting-overrides"]')).not.toBeNull();
     expect(button("Delete space")).toBeUndefined();

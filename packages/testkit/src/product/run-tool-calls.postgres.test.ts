@@ -85,12 +85,8 @@ describeToolCalls("a run's kept tool calls", () => {
   it("keeps a Space's records by default and lets its owner stop", async () => {
     const cookie = await signup(app, `tools-space-${stamp}@rakazo.test`, "Space Owner");
 
-    const initial = await rpc<{ keeps: boolean; canManage: boolean }>(
-      app,
-      cookie,
-      "spaceSettings/keepToolCallRecords",
-    );
-    expect(initial).toEqual({ keeps: true, canManage: true });
+    const initial = await rpc<{ keeps: boolean }>(app, cookie, "spaceSettings/keepToolCallRecords");
+    expect(initial).toEqual({ keeps: true });
 
     const stopped = await rpc<{ keeps: boolean }>(
       app,
@@ -103,7 +99,6 @@ describeToolCalls("a run's kept tool calls", () => {
     expect(stopped).toEqual({ keeps: false });
     expect(await rpc(app, cookie, "spaceSettings/keepToolCallRecords")).toEqual({
       keeps: false,
-      canManage: true,
     });
 
     await rpc(app, cookie, "spaceSettings/setKeepToolCallRecords", { keeps: true });
