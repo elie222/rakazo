@@ -37,6 +37,12 @@ export type McpClientMetadataDocuments = {
   desktop: McpClientMetadataDocument;
 };
 
+const NON_PUBLIC_HOST_DOMAINS = ["ts.net", "home.arpa", "localdomain"] as const;
+
+function isPrivateOnlyDomain(host: string): boolean {
+  return NON_PUBLIC_HOST_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
 /**
  * Canonical HTTPS origin when `value` is reachable by external authorization servers,
  * or `undefined` for plain HTTP, localhost, loopback, private-network, internal, or
@@ -55,7 +61,8 @@ export function publicHttpsOrigin(value: string | undefined): string | undefined
   if (url.pathname !== "/" || url.search !== "" || url.hash !== "") return undefined;
   if (url.hostname.endsWith(".")) return undefined;
   const host = normalizeHost(url.hostname);
-  if (!host || isInternalHostname(host) || isCloudMetadataHost(host)) return undefined;
+  if (!host || isInternalHostname(host) || isCloudMetadataHost(host) || isPrivateOnlyDomain(host))
+    return undefined;
   if (ipVersion(host) !== 0) return isNonPublicAddress(host) ? undefined : url.origin;
   if (!host.includes(".")) return undefined;
   return url.origin;
@@ -103,11 +110,7 @@ export function mcpClientMetadataUrlForRedirect(
   supportedAuthMethods?: readonly string[],
 ): string | undefined {
   if (!documents || !redirectUri) return undefined;
-  if (
-    Array.isArray(supportedAuthMethods) &&
-    supportedAuthMethods.length > 0 &&
-    !supportedAuthMethods.includes("none")
-  ) {
+  if (Array.isArray(supportedAuthMethods) && !supportedAuthMethods.includes("none")) {
     return undefined;
   }
   if (documents.web.redirect_uris.includes(redirectUri)) return documents.web.client_id;

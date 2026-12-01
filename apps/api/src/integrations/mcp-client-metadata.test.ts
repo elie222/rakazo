@@ -71,6 +71,9 @@ describe("MCP OAuth client metadata endpoints (CIMD)", () => {
     "https://192.168.1.20",
     "https://[fd00::1]",
     "https://rakazo.local",
+    "https://rakazo.tail123.ts.net",
+    "https://box.home.arpa",
+    "https://box.localdomain",
     "https://metadata.google.internal",
     "https://rakazo",
   ])("returns 404 on both endpoints when webOrigin is not public HTTPS (%s)", async (webOrigin) => {
