@@ -22,6 +22,8 @@ CREATE TABLE "tool_call_records" (
 
 CREATE INDEX "tool_call_records_runId_createdAt_idx" ON "tool_call_records"("runId", "createdAt");
 CREATE INDEX "tool_call_records_createdAt_idx" ON "tool_call_records"("createdAt");
+-- Clearing a chat deletes its records by thread, and the thread's foreign key cascades the same way.
+CREATE INDEX "tool_call_records_threadId_idx" ON "tool_call_records"("threadId");
 
 ALTER TABLE "tool_call_records" ADD CONSTRAINT "tool_call_records_spaceId_fkey" FOREIGN KEY ("spaceId") REFERENCES "spaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "tool_call_records" ADD CONSTRAINT "tool_call_records_threadId_fkey" FOREIGN KEY ("threadId") REFERENCES "threads"("id") ON DELETE CASCADE ON UPDATE CASCADE;

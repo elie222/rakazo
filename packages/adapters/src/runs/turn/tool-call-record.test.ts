@@ -2,6 +2,7 @@ import { TOOL_CALL_ARGUMENTS_MAX_CHARS, TOOL_CALL_RESULT_HEAD_MAX_CHARS } from "
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { historyToolCalls, recordToolCall, toolCallTrace } from "./tool-call-record.js";
+import { toolCompletionAuditPayload } from "./tool-completion-audit.js";
 
 const SECRET = "sk-live-abcdef";
 
@@ -109,6 +110,21 @@ describe("toolCallTrace", () => {
     expect(returned.resultHead).toBeUndefined();
   });
 
+  it("redacts the run's secrets from the tool name and execution id, as the completion audit does", () => {
+    const runSecret = "sk-run-secret-9f3a7c21";
+    const trace = toolCallTrace(
+      completion({ name: `mail_${runSecret}_execute`, executionId: `exec-${runSecret}` }),
+      [runSecret],
+    );
+    expect(trace.tool).not.toContain(runSecret);
+    expect(trace.executionId).not.toContain(runSecret);
+    expect(trace.tool).toContain("mail_");
+    expect(trace.tool).toBe(
+      toolCompletionAuditPayload(completion({ name: `mail_${runSecret}_execute` }), [runSecret])
+        .name,
+    );
+  });
+
   it("marks a call that paused while waiting on the person", () => {
     expect(toolCallTrace(completion({ paused: true }), []).outcome).toBe("paused");
   });
@@ -186,5 +202,22 @@ describe("historyToolCalls", () => {
     );
     expect(kept).not.toHaveProperty("resultHead");
     expect(failed).toMatchObject({ outcome: "failed", error: "401", resultHead: "denied" });
+  });
+
+  it("redacts the run's secrets from a tool name stored before the secret was known", () => {
+    const runSecret = "sk-run-secret-9f3a7c21";
+    const [call] = historyToolCalls(
+      [
+        {
+          executionId: "a",
+          tool: `mail_${runSecret}_execute`,
+          durationMs: 5,
+          outcome: "succeeded",
+          arguments: "{}",
+        },
+      ],
+      [runSecret],
+    );
+    expect(String(call?.tool)).not.toContain(runSecret);
   });
 });

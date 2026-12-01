@@ -1,5 +1,6 @@
 import type { AgentToolCompletion, ConnectorTool } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
+import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "../../../tools/builtin.tool-definition.js";
 
@@ -533,6 +534,13 @@ import { maxToolCallsPerTurn } from "./pi-runtime-tools.js";
 
 const TERMINATING_REPLY =
   "I can't change that here. Make the change in Settings, or ask me again in a fresh chat.";
+
+/** A result JSON cannot hold: it contains itself. */
+function circularResult() {
+  const result: Record<string, unknown> = { name: "loop" };
+  result.self = result;
+  return result;
+}
 
 const destinationTool: ConnectorTool = {
   name: "destination.write",
@@ -1688,6 +1696,63 @@ describe("Pi connector tool dispatch", () => {
       const completion = onToolCompleted.mock.calls[0]?.[0];
       expect(completion.resultShortened).toBe(bytesBeforeCut === undefined ? undefined : true);
       expect(completion.resultBytes).toBe(bytesBeforeCut);
+    },
+  );
+
+  it.each([
+    [
+      "a result whose toJSON throws",
+      () => ({
+        toJSON() {
+          throw new Error("cannot serialize");
+        },
+      }),
+    ],
+    ["a result that refers to itself", () => circularResult()],
+  ])(
+    "still marks a result shortened, with no size, and logs once when it cannot be measured: %s",
+    async (_case, makeResult) => {
+      fakeAgentState.mode = "silent-continuation";
+      const runtime = new PiAgentRuntime();
+      const onToolCompleted = vi.fn();
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "rakazo", level: "warn", sinks: [sink] }));
+      try {
+        for await (const _event of runtime.run(
+          {
+            botId: "b",
+            threadId: "t",
+            runId: "unmeasurable-result",
+            prompt: "send the update and report back",
+            instructions: "Use the destination tool, then tell the user what happened.",
+            history: [],
+            tools: [destinationTool],
+            model: { provider: "test", id: "dispatch-test-model" },
+            executeTool: vi.fn(async () => makeResult()),
+            onToolCompleted,
+          },
+          {
+            operationId: "unmeasurable-result",
+            traceId: "unmeasurable-result",
+            spaceId: "w",
+            userId: "u",
+            signal: new AbortController().signal,
+          },
+        )) {
+          // Drained: only the completion record and the log are checked.
+        }
+
+        expect(onToolCompleted).toHaveBeenCalledTimes(1);
+        const completion = onToolCompleted.mock.calls[0]?.[0];
+        expect(completion.resultShortened).toBe(true);
+        expect(completion.resultBytes).toBeUndefined();
+        const logged = sink.events.filter((event) =>
+          event.message.startsWith("could not measure a tool result"),
+        );
+        expect(logged).toHaveLength(1);
+      } finally {
+        installLogger(createLogger({ service: "rakazo", level: "off", sinks: [] }));
+      }
     },
   );
 

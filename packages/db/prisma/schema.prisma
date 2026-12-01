@@ -1587,6 +1587,7 @@ model ToolCallRecord {
 
   @@index([runId, createdAt])
   @@index([createdAt])
+  @@index([threadId])
   @@map("tool_call_records")
 }
 

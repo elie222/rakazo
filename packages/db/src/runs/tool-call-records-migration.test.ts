@@ -43,3 +43,20 @@ describe("tool_call_records migration grants", () => {
     ]);
   });
 });
+
+describe("tool_call_records migration indexes", () => {
+  it("indexes the thread, so clearing a chat and deleting a thread do not scan every record", () => {
+    expect(statements).toContain(
+      'CREATE INDEX "tool_call_records_threadId_idx" ON "tool_call_records"("threadId")',
+    );
+  });
+
+  it("keeps the schema's indexes in step with the migration", () => {
+    const schema = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "../../prisma/schema.prisma"),
+      "utf8",
+    );
+    const model = schema.match(/^model ToolCallRecord \{[\s\S]*?^\}/m)?.[0] ?? "";
+    expect(model).toContain("@@index([threadId])");
+  });
+});

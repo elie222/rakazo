@@ -12,6 +12,7 @@ import type {
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import {
   isInternalTermination,
@@ -533,7 +534,8 @@ function toAgentTool(
           let result: unknown;
           let failure: unknown;
           // How large the result was before it was cut for the model, set only where a cut happens.
-          let fullBytes: number | undefined;
+          // Set when the result was cut; null when it was, but its full size could not be measured.
+          let fullBytes: number | null | undefined;
           try {
             result = await (async () => {
               if (tool.name === "request_takeover") {
@@ -686,7 +688,7 @@ function toAgentTool(
             if (keepToolResultWhole(tool.name, args)) return result as AgentToolResult<unknown>;
             const bounded = boundAgentToolResult(result as AgentToolResult<unknown>);
             // A cut the serializer made first measured the larger, original result.
-            fullBytes ??= clippedFrom(result, bounded);
+            if (fullBytes === undefined) fullBytes = clippedFrom(result, bounded);
             return bounded;
           } catch (error) {
             failure = error;
@@ -713,7 +715,12 @@ function toAgentTool(
               ...(result === undefined ? {} : { result }),
               ...(failure === undefined ? {} : { error: failure }),
               ...(host.pausePending ? { paused: true } : {}),
-              ...(fullBytes === undefined ? {} : { resultShortened: true, resultBytes: fullBytes }),
+              ...(fullBytes === undefined
+                ? {}
+                : {
+                    resultShortened: true,
+                    ...(fullBytes === null ? {} : { resultBytes: fullBytes }),
+                  }),
             };
             try {
               void Promise.resolve(host.request.onToolCompleted?.(completion)).catch(
@@ -784,9 +791,10 @@ export function serializeToolResult(
 /**
  * The size of the whole serialized result when the serializer cut it, so the text the model reads
  * is shorter; undefined when nothing was cut. A verbatim or small result is the same text, and an
- * empty one reads as "ok".
+ * empty one reads as "ok". A result that cannot be serialized at all reached the model as "ok", so
+ * it counts as cut with a size that is null: unknown, and logged, rather than dropped.
  */
-function serializedCut(result: unknown, text: string): number | undefined {
+function serializedCut(result: unknown, text: string): number | null | undefined {
   try {
     const cached =
       result !== null && typeof result === "object"
@@ -796,8 +804,12 @@ function serializedCut(result: unknown, text: string): number | undefined {
     return full !== undefined && Buffer.byteLength(full, "utf8") > Buffer.byteLength(text, "utf8")
       ? Buffer.byteLength(full, "utf8")
       : undefined;
-  } catch {
-    return undefined;
+  } catch (error) {
+    // Only the kind of failure is logged: its message can quote the tool's own keys and values.
+    getLogger().warn("could not measure a tool result's size; recording it as shortened", {
+      "error.type": error instanceof Error ? error.name : typeof error,
+    });
+    return null;
   }
 }
 

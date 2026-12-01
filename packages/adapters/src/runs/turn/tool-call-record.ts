@@ -6,6 +6,7 @@ import {
   TOOL_CALL_HISTORY_TEXT_MAX_CHARS,
   TOOL_CALL_RESULT_HEAD_MAX_CHARS,
 } from "@rakazo/contracts";
+import { redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createToolCallRecord } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -78,8 +79,9 @@ export function toolCallTrace(completion: AgentToolCompletion, secrets: string[]
       ? undefined
       : bounded(text, TOOL_CALL_RESULT_HEAD_MAX_CHARS, secrets);
   return {
-    executionId: completion.executionId,
-    tool: completion.name,
+    // Named and redacted as the completion audit names them: a model-chosen name can carry a secret.
+    executionId: redactSecrets(completion.executionId, secrets),
+    tool: redactSecrets(completion.name, secrets),
     durationMs: completion.durationMs,
     outcome,
     arguments: bounded(
@@ -135,7 +137,7 @@ export function historyToolCalls(
   return calls.map((call) => {
     const failed = call.outcome === "failed";
     return {
-      tool: call.tool,
+      tool: redactSecrets(call.tool, secrets),
       outcome: call.outcome,
       durationMs: call.durationMs,
       ...(call.arguments === undefined
