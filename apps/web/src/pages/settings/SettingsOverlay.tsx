@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { BotAvatarSet, LabFeature, SpaceMemoryConfig } from "@rakazo/contracts";
+import type { BotAvatarSet, LabFeature } from "@rakazo/contracts";
 import {
   Button,
   Dialog,
@@ -81,8 +81,6 @@ export function SettingsOverlay({
   computerSettingsEnabled = false,
   messagingEnabled = false,
   paymentWalletProvider = null,
-  memoryConfig,
-  onMemoryConfigChange,
   onClose,
   onVoiceStatusMaybeChanged,
   onLeftSpace,
@@ -119,8 +117,6 @@ export function SettingsOverlay({
   messagingEnabled?: boolean;
   /** The wallet this deployment lets bots spend from; none hides Wallet. */
   paymentWalletProvider?: { id: string; name: string } | null;
-  memoryConfig: SpaceMemoryConfig | null | undefined;
-  onMemoryConfigChange: (config: SpaceMemoryConfig | null) => void;
   onClose: () => void;
   onVoiceStatusMaybeChanged?: () => void | Promise<void>;
   /** After leaving a space, with the space the server moved this person to. */
@@ -498,13 +494,7 @@ export function SettingsOverlay({
                     <ModelSettingsOverlay embedded scope="account" onClose={requestClose} />
                   ) : null}
                   {section === "memory" ? (
-                    <MemorySettingsOverlay
-                      embedded
-                      onClose={requestClose}
-                      config={memoryConfig}
-                      onConfigChange={onMemoryConfigChange}
-                      onBusyChange={setMemoryBusy}
-                    />
+                    <MemorySettingsOverlay onBusyChange={setMemoryBusy} />
                   ) : null}
                   {section === "voice" ? (
                     <VoiceSettingsOverlay
