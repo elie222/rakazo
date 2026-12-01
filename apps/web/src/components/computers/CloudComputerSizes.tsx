@@ -84,7 +84,8 @@ export function ComputerSizeRow({
   const { available } = setting;
   // A plan that grew to include the size chosen above it no longer needs the upgrade prompt.
   const overPlan = beyondPlan && !available.includes(beyondPlan) ? beyondPlan : null;
-  const shown = overPlan ?? (change.pending ? change.input : undefined) ?? setting.size;
+  // A pending return to "Same as yours" saves null, which shows as that choice right away.
+  const shown = overPlan ?? (change.pending ? (change.input ?? null) : setting.size);
   const sameAsAccount = t`Same as yours`;
   const label = t`Computer size`;
 
