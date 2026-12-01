@@ -18,7 +18,8 @@ import {
   completeExternalEffect,
   parseCatalogApprovalTarget,
 } from "../../approvals/approval-effect.js";
-import type { DesktopObserveRequest } from "../../devices/execution/desktop-observe-invocation.js";
+import { USER_COMPUTER_OBSERVE_TOOL } from "../../computers/host/user-computer-tools.js";
+import type { DesktopInvocationRequest } from "../../devices/execution/desktop-observe-invocation.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
 import { APPROVAL_CONTINUATION_LEAD } from "../assembly/approval-continuation.prompt.js";
@@ -155,8 +156,8 @@ export async function recordEffect(
   legacyIdempotencyKey?: string,
   consumedIds?: Set<string>,
   batchActions?: string[],
-  bindNewObservation?: () => Promise<
-    { request: DesktopObserveRequest; revision: string } | undefined
+  bindNewDesktopAction?: () => Promise<
+    { request: DesktopInvocationRequest; revision: string } | undefined
   >,
 ) {
   if (kind === RUN_TURN_CHECKPOINT_KIND) throw new Error("Unsupported tool effect kind");
@@ -278,7 +279,7 @@ export async function recordEffect(
   }
 
   // A replay already has its original target and grant. Only resolve either on first creation.
-  const observation = await bindNewObservation?.();
+  const desktop = await bindNewDesktopAction?.();
   const effect = await underRunLease(deps, run.id, (tx) =>
     tx.externalEffect.create({
       data: {
@@ -287,8 +288,11 @@ export async function recordEffect(
         kind,
         idempotencyKey,
         status: "intended",
-        request: (observation?.request ?? request) as never,
-        ...(observation ? { desktopObserveGrantRevision: observation.revision } : {}),
+        request: (desktop?.request ?? request) as never,
+        ...(desktop &&
+          (kind === USER_COMPUTER_OBSERVE_TOOL
+            ? { desktopObserveGrantRevision: desktop.revision }
+            : { desktopActionGrantRevision: desktop.revision })),
         ...(batchActions ? { batchActions } : {}),
       },
     }),

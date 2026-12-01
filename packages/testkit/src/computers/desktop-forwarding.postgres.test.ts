@@ -21,6 +21,9 @@ import type { AppHandles } from "@rakazo/api/app";
 import { createApp } from "@rakazo/api/app";
 import type { UserDevicePairResponse } from "@rakazo/contracts/user-devices";
 import {
+  DESKTOP_ACT_DELIVERY_PATH,
+  DESKTOP_ACT_GRANT_PATH,
+  DESKTOP_INVOCATIONS_HEADER,
   DESKTOP_OBSERVE_DELIVERY_PATH,
   DESKTOP_OBSERVE_GRANT_PATH,
   USER_DEVICE_PAIR_PATH,
@@ -150,9 +153,18 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     await Promise.all(apis.map((api) => api && stopForwardingApi(api)));
   }, 60_000);
 
-  it.skipIf(!process.env.DATABASE_MIGRATION_URL).each(["active", "revoked"] as const)(
-    "executes the approved observe from chat only while the selected desktop's grant is %s",
-    async (grantStatus) => {
+  it.skipIf(!process.env.DATABASE_MIGRATION_URL).each([
+    ["observe", "active"],
+    ["observe", "revoked"],
+    ["act", "active"],
+    ["act", "revoked"],
+    ["act", "declined"],
+    ["act", "legacy client"],
+    ["act", "enrolled routine"],
+    ["act", "unenrolled routine"],
+  ] as const)(
+    "routes %s from chat with %s authorization",
+    async (action, grantStatus) => {
       const { handles, url, dataDir } = first!;
       await migrateJobQueue(process.env.DATABASE_MIGRATION_URL!);
       const { token, cookie, userId, deviceId } = await pairDesktop(url, "win32");
@@ -162,35 +174,81 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       };
-      const grantUrl = new URL(DESKTOP_OBSERVE_GRANT_PATH, url);
+      const isAct = action === "act";
+      const kind = isAct ? "user_computer_act" : "user_computer_observe";
+      const grantUrl = new URL(isAct ? DESKTOP_ACT_GRANT_PATH : DESKTOP_OBSERVE_GRANT_PATH, url);
+      const deliveryUrl = new URL(
+        isAct ? DESKTOP_ACT_DELIVERY_PATH : DESKTOP_OBSERVE_DELIVERY_PATH,
+        url,
+      );
       const state = await fetch(grantUrl, { headers });
       expect(state.status).toBe(200);
-      const grant = await fetch(grantUrl, {
-        method: "PUT",
-        headers: { ...headers, "if-match": state.headers.get("etag")! },
-      });
-      expect(grant.status).toBe(200);
-      const captures: string[] = [];
+      if (grantStatus !== "unenrolled routine") {
+        const grant = await fetch(grantUrl, {
+          method: "PUT",
+          headers: { ...headers, "if-match": state.headers.get("etag")! },
+        });
+        expect(grant.status).toBe(200);
+      }
+      const calls: string[] = [];
+      const observation = {
+        app: "Notes",
+        title: "Fixture window",
+        tree: "Transient accessibility row",
+      };
+      const actions = [
+        { kind: "menu", path: ["File", "New"] },
+        { kind: "type", text: "Fixture" },
+      ];
+      const deliveries: number[] = [];
+      const oldClientReceived = vi.fn();
+      const unmarked = vi.fn();
+      async function consume(request: object) {
+        const response = await fetch(deliveryUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(request),
+        });
+        deliveries.push(response.status);
+        return response.status === 204;
+      }
       desktop = startUserDeviceClient({
         serverUrl: url,
         token,
         root: dataDir,
         onRevoked: vi.fn(),
+        ...(isAct && grantStatus !== "legacy client"
+          ? { serverHeaders: () => ({ [DESKTOP_INVOCATIONS_HEADER]: "screen-act" }) }
+          : {}),
         async authorize(request) {
-          if (request.method !== "screenObserve" || !request.invocationId) return false;
-          const response = await fetch(new URL(DESKTOP_OBSERVE_DELIVERY_PATH, url), {
-            method: "POST",
-            headers,
-            body: JSON.stringify(request),
-          });
-          return response.status === 204;
+          if (grantStatus === "legacy client") {
+            // A released client would run ordinary act frames, even if it discarded an unknown receipt.
+            oldClientReceived();
+            return true;
+          }
+          if (request.method !== (isAct ? "screenAct" : "screenObserve")) return false;
+          if (!request.invocationId) {
+            unmarked();
+            const state = await fetch(grantUrl, { headers });
+            return state.ok && (await state.json()).configured === false;
+          }
+          if (request.method !== "screenAct") return consume(request);
+          // A different action cannot spend the receipt; an exact replay cannot spend it twice.
+          await consume({ ...request, actions: [{ kind: "wait", ms: 1 }] });
+          const allowed = await consume(request);
+          await consume(request);
+          return allowed;
         },
         screen: {
           async observe(_scope, app) {
-            captures.push(app);
-            return { app, title: "Fixture window", tree: "Transient accessibility row" };
+            calls.push(`observe ${app}`);
+            return observation;
           },
-          act: vi.fn(),
+          async act(_scope, app, received) {
+            calls.push(`act ${app}`);
+            expect(received).toEqual(actions);
+            return { completed: received.length, observation };
+          },
           close: vi.fn(),
         },
       });
@@ -211,36 +269,100 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         return (await response.json()).json;
       }
       const bot = await rpc<{ id: string }>("bots/create", {
-        name: "Observation fixture",
+        name: "Screen fixture",
         title: "",
         description: "",
         instructions: "",
         notifyOnFinish: false,
       });
+      const prompt = isAct
+        ? 'type "Fixture" in a new Notes document on my computer'
+        : "Look at Notes on my computer";
+      if (grantStatus === "enrolled routine" || grantStatus === "unenrolled routine") {
+        // Both installations have the same owner's routine approval and review mode. Only the device grant differs.
+        await rpc("autoReview/set", { mode: "never" });
+        const routine = await rpc<{ id: string }>("routines/create", {
+          botId: bot.id,
+          name: "Fixture routine",
+          prompt,
+          crons: ["0 9 * * *"],
+          timezone: "UTC",
+          active: false,
+        });
+        await rpc("routines/update", {
+          routineId: routine.id,
+          prompt,
+          useComputer: true,
+          active: true,
+        });
+        const dueAt = new Date(Date.now() - 1000);
+        await runAsSystem("fire the screen fixture routine", async () => {
+          await handles.prisma.routine.update({
+            where: { id: routine.id },
+            data: { nextRunAt: dueAt },
+          });
+          await handles.executor.wakeRoutine(routine.id, dueAt.toISOString());
+        });
+        const finished = await vi.waitFor(
+          async () => {
+            const run = await runAsSystem("read the finished screen fixture routine", () =>
+              handles.prisma.run.findFirstOrThrow({
+                where: { routineId: routine.id, trigger: "routine" },
+                select: {
+                  id: true,
+                  status: true,
+                  effects: { where: { kind }, select: { status: true, result: true } },
+                },
+              }),
+            );
+            expect(run.status).toBe("completed");
+            return run;
+          },
+          { timeout: 20_000 },
+        );
+        expect(finished.effects).toEqual(
+          grantStatus === "enrolled routine"
+            ? []
+            : [{ status: "completed", result: { app: "Notes", title: "Fixture window" } }],
+        );
+        expect(
+          await runAsSystem("count routine device receipts", () =>
+            handles.prisma.deviceInvocation.count({ where: { runId: finished.id } }),
+          ),
+        ).toBe(0);
+        expect(deliveries).toEqual([]);
+        expect(calls).toEqual(grantStatus === "enrolled routine" ? [] : ["act Notes"]);
+        expect(unmarked).toHaveBeenCalledTimes(grantStatus === "enrolled routine" ? 0 : 1);
+        return;
+      }
       const { runId } = await rpc<{ runId: string }>("threads/send", {
         botId: bot.id,
-        text: "Look at Notes on my computer",
+        text: prompt,
       });
       const effect = () =>
-        runAsSystem("read the observation test effect", () =>
+        runAsSystem("read the screen test effect", () =>
           handles.prisma.externalEffect.findFirst({
-            where: { runId, kind: "user_computer_observe" },
+            where: { runId, kind },
             include: { deviceInvocation: true },
           }),
         );
       await vi.waitFor(
         async () =>
-          expect((await effect())?.request).toEqual({ app: "Notes", computerId: deviceId }),
+          expect((await effect())?.request).toEqual({
+            app: "Notes",
+            computerId: deviceId,
+            ...(isAct ? { actions } : {}),
+          }),
         { timeout: 20_000 },
       );
       const card = () =>
-        runAsSystem("find the observation approval", () =>
+        runAsSystem("find the screen approval", () =>
           handles.prisma.message.findFirst({
             where: { runId, blocks: { path: ["0", "kind"], equals: "ask" } },
           }),
         );
       await vi.waitFor(async () => expect(await card()).toBeTruthy(), { timeout: 10_000 });
-      expect(captures).toEqual([]);
+      expect(calls).toEqual([]);
       if (grantStatus === "revoked") {
         const otherPair = await fetch(new URL(USER_DEVICE_PAIR_PATH, url), {
           method: "POST",
@@ -262,7 +384,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
           token: other.token,
           onRevoked: vi.fn(),
           authorize: async () => {
-            captures.push("Unexpected second desktop request");
+            calls.push("Unexpected second desktop request");
             return false;
           },
         });
@@ -275,8 +397,30 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         botId: bot.id,
         runId,
         messageId: (await card())!.id,
-        answer: "allow",
+        answer: grantStatus === "declined" ? "deny" : "allow",
       });
+      if (grantStatus === "legacy client") {
+        await vi.waitFor(
+          async () =>
+            expect(await effect()).toMatchObject({
+              status: "completed",
+              result: { error: expect.any(String) },
+            }),
+          { timeout: 20_000 },
+        );
+        expect((await effect())?.deviceInvocation?.desktopReceivedAt).toBeFalsy();
+        expect(oldClientReceived).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        return;
+      }
+      if (grantStatus === "declined") {
+        await vi.waitFor(async () =>
+          expect(await effect()).toMatchObject({ status: "denied", deviceInvocation: null }),
+        );
+        expect(calls).toEqual([]);
+        expect(deliveries).toEqual([]);
+        return;
+      }
       if (grantStatus === "revoked") {
         await vi.waitFor(
           async () =>
@@ -287,7 +431,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
             }),
           { timeout: 20_000 },
         );
-        expect(captures).toEqual([]);
+        expect(calls).toEqual([]);
         return;
       }
       await vi.waitFor(
@@ -297,7 +441,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
             result: { app: "Notes", title: "Fixture window" },
             deviceInvocation: {
               deviceId,
-              action: "user_computer_observe",
+              action: kind,
               actionVersion: 1,
               desktopReceivedAt: expect.any(Date),
             },
@@ -305,7 +449,8 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         { timeout: 20_000 },
       );
       expect((await effect())?.result).toEqual({ app: "Notes", title: "Fixture window" });
-      expect(captures).toEqual(["Notes"]);
+      expect(calls).toEqual([`${action} Notes`]);
+      expect(deliveries).toEqual(isAct ? [403, 204, 403] : [204]);
     },
     60_000,
   );

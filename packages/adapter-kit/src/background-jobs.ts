@@ -36,6 +36,7 @@ const payloadSchemas = {
   "run.forget-secrets": z.object({ runId: z.string().min(1) }),
   "device.invocation-expire": z.strictObject({ invocationId: z.string().min(1) }),
   "device.invocation-expire.v2": z.strictObject({ invocationId: z.string().min(1) }),
+  "device.invocation-expire.v3": z.strictObject({ invocationId: z.string().min(1) }),
   "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
   "call.expire": z.object({ threadId: z.string().min(1), callId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
@@ -353,7 +354,10 @@ export function approvalExpireJob(
 export function deviceInvocationExpiryJob(
   invocationId: string,
   availableAt: Date,
-  name: "device.invocation-expire" | "device.invocation-expire.v2" = "device.invocation-expire",
+  name:
+    | "device.invocation-expire"
+    | "device.invocation-expire.v2"
+    | "device.invocation-expire.v3" = "device.invocation-expire",
 ): BackgroundJob {
   return {
     name,

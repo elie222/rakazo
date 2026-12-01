@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
 import {
   HOST_COMPUTER_MAX_BYTES,
+  hostActDelivery,
   hostComputerRequest,
 } from "../../computers/host/host-computer-protocol.js";
 import type { UserDeviceRevokeReason } from "../../computers/host/user-device-protocol.js";
@@ -16,6 +17,8 @@ export const USER_DEVICE_DISCONNECT_PATH = "/internal/user-devices/disconnect";
 /** Private API/worker negotiation. An older socket holder cannot distinguish a lost stream from a host rejection. */
 export const DESKTOP_ERROR_ORIGIN_HEADER = "x-rakazo-desktop-error-origin";
 export class DesktopHostResponseError extends Error {}
+/** The selected socket holder refused before writing a request to the device. */
+export class DesktopVersionRefusal extends Error {}
 export const USER_DEVICE_OFFLINE_MESSAGE =
   "Your computer is not connected. Open the Rakazo desktop app.";
 export const DISCONNECTED_MESSAGE = "Your computer disconnected. Check the result before retrying.";
@@ -69,12 +72,17 @@ export const userDeviceDisconnectBody = z.object({
   reason: userDeviceRevokeReason.optional(),
 });
 
-export const userDeviceForwardBody = z.object({
+const forwardTarget = {
   deviceId: z.string().min(1).max(64),
   userId: z.string().min(1).max(128),
   connectionId: z.string().min(1).max(64),
-  request: hostComputerRequest,
-});
+};
+export const userDeviceForwardBody = z.union([
+  z.object({ ...forwardTarget, request: hostComputerRequest }),
+  z
+    .strictObject({ ...forwardTarget, invocation: hostActDelivery })
+    .transform(({ invocation, ...route }) => ({ ...route, request: invocation })),
+]);
 
 /** Sends a request to the API that holds an already-selected desktop connection. Never selects another device or retries a request. */
 export class DesktopDeviceForwarder {
@@ -94,9 +102,14 @@ export class DesktopDeviceForwarder {
       response = await this.post(
         address,
         USER_DEVICE_FORWARD_PATH,
-        { ...route, request },
+        // Older socket holders require "request". They must reject a guarded write before a
+        // legacy parser has a chance to strip its invocationId.
+        request.method === "screenAct" && request.invocationId
+          ? { ...route, invocation: request }
+          : { ...route, request },
         signal,
-        request.method === "screenObserve",
+        request.method === "screenObserve" ||
+          (request.method === "screenAct" && !!request.invocationId),
       );
     } catch (error) {
       signal.throwIfAborted();
@@ -170,7 +183,11 @@ export function forwardedDesktopStream(
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : DISCONNECTED_MESSAGE;
-        stream.enqueue(encoder.encode(`${JSON.stringify({ error: message })}\n`));
+        const failure =
+          identifyHostErrors && error instanceof DesktopVersionRefusal
+            ? { error: message, reportedBy: "socket-holder" }
+            : { error: message };
+        stream.enqueue(encoder.encode(`${JSON.stringify(failure)}\n`));
         stream.close();
       }
     },

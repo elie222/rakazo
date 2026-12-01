@@ -265,9 +265,35 @@ model UserDevice {
   revokedAt   DateTime?
   revokedBy   String?
   connections UserDeviceConnection[]
+  observeGrant DesktopObserveV1Grant?
+  actionGrants DesktopActionV1Grant[]
 
   @@index([userId, revokedAt])
   @@map("user_devices")
+}
+
+model DesktopObserveV1Grant {
+  deviceId         String     @id
+  device           UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  sessionId        String
+  credentialDigest String
+  revision         String     @db.Uuid
+  allowed          Boolean
+
+  @@map("desktop_observe_v1_grants")
+}
+
+model DesktopActionV1Grant {
+  deviceId         String
+  device           UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  action           String
+  sessionId        String
+  credentialDigest String
+  revision         String     @db.Uuid
+  allowed          Boolean
+
+  @@id([deviceId, action])
+  @@map("desktop_action_v1_grants")
 }
 
 model UserDeviceConnection {
@@ -1859,6 +1885,7 @@ model DeviceInvocation {
   packageName   String?
   desktopApp    String?
   desktopQuery  String?
+  desktopRequestDigest Bytes?
   desktopGrantEpoch String?        @db.Uuid
   desktopLeaseOwner String?
   desktopLeaseFence Int?
@@ -1871,6 +1898,8 @@ model DeviceInvocation {
 
 model ExternalEffect {
   desktopObserveGrantRevision String? @db.Uuid
+  desktopActionGrantRevision String? @db.Uuid
+  desktopApprovalMessageId String?
   deviceInvocation DeviceInvocation?
   id             String   @id @default(cuid())
   spaceId        String

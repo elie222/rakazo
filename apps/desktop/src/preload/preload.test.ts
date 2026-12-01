@@ -97,6 +97,8 @@ describe("desktop preload bridge", () => {
     expect(invoke).toHaveBeenCalledWith("desktop.device.setAllowed", true);
     await bridge.device?.observeGrant?.("d1", true);
     expect(invoke).toHaveBeenCalledWith("desktop.device.observeGrant", "d1", true);
+    await bridge.device?.actGrant?.("d1", true);
+    expect(invoke).toHaveBeenCalledWith("desktop.device.actGrant", "d1", true);
     await bridge.locale?.set("es-CL");
     expect(invoke).toHaveBeenCalledWith("desktop.locale.set", "es-CL");
     await bridge.oauth.open?.("https://provider.example.com/authorize");
@@ -120,6 +122,7 @@ describe("desktop preload bridge", () => {
       "desktop.device.state",
       "desktop.device.setAllowed",
       "desktop.device.observeGrant",
+      "desktop.device.actGrant",
       "desktop.locale.set",
       "desktop.oauth.open",
       "desktop.oauth.cancel",

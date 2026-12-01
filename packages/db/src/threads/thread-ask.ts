@@ -126,6 +126,8 @@ function resumePrompt(
 export interface AnswerRunInput {
   /** A composer message already accepted in this transaction, never client-supplied. */
   answerMessageId?: string;
+  /** Authenticated Rakazo chat session, supplied only by the thread answer route. */
+  ownerChatSessionId?: string;
   spaceId: string;
   threadId: string;
   runId: string;
@@ -311,6 +313,7 @@ async function commitAnswerRunInput(
     kind: string;
     request: Prisma.JsonValue;
     batchActions: Prisma.JsonValue;
+    desktopActionGrantRevision: string | null;
   } | null = null;
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
@@ -344,6 +347,21 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
+    if (approvalEffect.desktopActionGrantRevision && input.answer !== "deny") {
+      if (
+        input.answer !== "allow" ||
+        !input.ownerChatSessionId ||
+        callIdFromClientNonce(input.clientNonce)
+      )
+        return null;
+      const [owner] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT s.id FROM "session" s JOIN runs r ON r."userId" = s."userId"
+        WHERE s.id = ${input.ownerChatSessionId} AND s."userId" = ${input.answeredByUserId}
+          AND s."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+          AND r.id = ${input.runId} AND desktop_owner_chat(r) FOR SHARE OF s,r
+      `;
+      if (!owner) return null;
+    }
     if (pendingAsk.outgoingDraft && approvalAnswer === "allow") {
       editedDraft = editOutgoingDraft(approvalEffect, pendingAsk.outgoingDraft, input.answer);
       if (!editedDraft) return null;
@@ -470,6 +488,9 @@ async function commitAnswerRunInput(
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
         status: allowed ? "approved" : "denied",
+        ...(allowed && approvalEffect!.desktopActionGrantRevision
+          ? { desktopApprovalMessageId: message.id }
+          : {}),
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },

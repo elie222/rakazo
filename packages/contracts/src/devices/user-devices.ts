@@ -9,6 +9,16 @@ export const USER_DEVICE_SESSION_PATH = `${USER_DEVICE_PATH}/self/session`;
 export const DESKTOP_OBSERVE_GRANT_PATH = `${USER_DEVICE_PATH}/self/grants/screen-observe`;
 export const DESKTOP_OBSERVE_DELIVERY_PATH = `${USER_DEVICE_PATH}/self/invocations/screen-observe`;
 
+/** The native verifier advertises the delivery formats it consumes on this very socket. */
+export const DESKTOP_INVOCATIONS_HEADER = "x-rakazo-desktop-invocations";
+export const DESKTOP_ACT_GRANT_PATH = `${USER_DEVICE_PATH}/self/grants/screen-act`;
+export const DESKTOP_ACT_DELIVERY_PATH = `${USER_DEVICE_PATH}/self/invocations/screen-act`;
+
+export const desktopActionPaths = {
+  screenObserve: { grant: DESKTOP_OBSERVE_GRANT_PATH, delivery: DESKTOP_OBSERVE_DELIVERY_PATH },
+  screenAct: { grant: DESKTOP_ACT_GRANT_PATH, delivery: DESKTOP_ACT_DELIVERY_PATH },
+} as const;
+
 export const userDevicePairRequest = z.object({
   name: z.string().min(1).max(128),
   platform: z.enum(["darwin", "win32", "linux"]),

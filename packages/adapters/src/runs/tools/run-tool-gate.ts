@@ -28,6 +28,7 @@ import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
   buildApprovalAskBlock,
+  desktopWriteApprovalDetail,
   MAX_FETCH_URL_LENGTH,
 } from "../../approvals/approval-ask.js";
 import {
@@ -45,12 +46,13 @@ import {
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
 import { hostComputerDeadlineMs } from "../../computers/host/host-computer-protocol.js";
 import type {
-  DesktopObserveRequest,
-  DesktopObserveScope,
+  DesktopInvocationRequest,
+  DesktopInvocationScope,
 } from "../../devices/execution/desktop-observe-invocation.js";
 import {
+  desktopActRequest,
   desktopObserveRequest,
-  stageDesktopObserveInvocation,
+  stageDesktopInvocation,
 } from "../../devices/execution/desktop-observe-invocation.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
@@ -92,8 +94,9 @@ import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-sele
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
-  DesktopObservationRefusal,
-  enrolledObservation,
+  DesktopActionRefusal,
+  enrolledDesktopAction,
+  USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
   USER_COMPUTER_TOOLS,
   userComputerCallRefusal,
@@ -123,7 +126,7 @@ export interface ToolCall {
   readonly spend: PurchaseApproval | undefined;
   /** This call moved its effect to executing. request_secret can hand the claim back. */
   claimedEffect: boolean;
-  desktopObservation?: { scope: DesktopObserveScope; id: string; deadline: Date };
+  desktopInvocation?: { scope: DesktopInvocationScope; id: string; deadline: Date };
   /** Store the result on the effect; false when it could not be stored. */
   readonly persistEffectResult: (result: unknown) => Promise<boolean>;
   /** Store the result and return it, or an uncertain-effect result when storing failed. */
@@ -431,12 +434,17 @@ export async function gateToolCall(
       ),
     };
   }
+  const desktopAction =
+    deps.userDevices?.desktopGrantRevision &&
+    (name === USER_COMPUTER_OBSERVE_TOOL || name === USER_COMPUTER_ACT_TOOL)
+      ? name
+      : undefined;
   // Refused before its card and before any effect, which a later call would count as approval.
   // A resumed approval skips this; the call checks again when it runs.
   if (
     plan === "ask" &&
     USER_COMPUTER_TOOLS.has(name) &&
-    !(name === USER_COMPUTER_OBSERVE_TOOL && deps.userDevices?.observeGrantRevision) &&
+    !desktopAction &&
     nextApprovedTool !== name &&
     !approvedEffectKey
   ) {
@@ -518,24 +526,26 @@ export async function gateToolCall(
           executionId,
           ctx.state.effects.consumedIds,
           batch && (batch.complete ? batch.actions : []),
-          name === USER_COMPUTER_OBSERVE_TOOL && deps.userDevices?.observeGrantRevision
-            ? () => enrolledObservation(ctx, args, plan === "ask")
+          desktopAction
+            ? () => enrolledDesktopAction(ctx, desktopAction, args, plan === "ask")
             : undefined,
         ).catch((error: unknown) => {
-          if (error instanceof DesktopObservationRefusal) return error;
+          if (error instanceof DesktopActionRefusal) return error;
           throw error;
         });
-  if (applied instanceof DesktopObservationRefusal) {
+  if (applied instanceof DesktopActionRefusal) {
     await auditToolCall(ctx, name, "denied", { reason: "user_computer_unsupported" });
     return { result: refusal("user_computer_unsupported", applied.message) };
   }
 
-  let observation: DesktopObserveRequest | undefined;
-  if (name === USER_COMPUTER_OBSERVE_TOOL && applied?.effect.desktopObserveGrantRevision) {
-    const parsed = desktopObserveRequest.safeParse(applied.effect.request);
-    if (!parsed.success) throw new Error("The saved desktop observation request is invalid.");
-    observation = parsed.data;
-    args = observation;
+  let desktopRequest: DesktopInvocationRequest | undefined;
+  if (
+    applied &&
+    (applied.effect.desktopObserveGrantRevision || applied.effect.desktopActionGrantRevision)
+  ) {
+    const schema = name === USER_COMPUTER_OBSERVE_TOOL ? desktopObserveRequest : desktopActRequest;
+    desktopRequest = schema.parse(applied.effect.request);
+    args = desktopRequest;
   }
 
   // Refuse a repeat of a tool the user denied earlier in this run. Refusals carry a result,
@@ -626,7 +636,9 @@ export async function gateToolCall(
   }
   if (context.signal.aborted) return { result: pauseForApproval(ctx) };
 
-  const needsApproval = gateDecision === "ask";
+  // A device grant permits this protocol. Only the owner's answer on this write's card authorizes execution.
+  const requiresDesktopAnswer = Boolean(applied?.effect.desktopActionGrantRevision);
+  const needsApproval = requiresDesktopAnswer || gateDecision === "ask";
   const call = createToolCall(
     ctx,
     {
@@ -641,13 +653,16 @@ export async function gateToolCall(
       bypassApproval: gateDecision === "allow" && gated,
       spend: spends,
     },
-    observation,
+    desktopRequest,
   );
   const card = {
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime || explicitApproval,
+    onceOnly: requiresDesktopAnswer || asksEveryTime || explicitApproval,
+    desktopWriteDetail: requiresDesktopAnswer
+      ? desktopWriteApprovalDetail(args, ctx.secrets)
+      : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -714,7 +729,7 @@ export async function gateToolCall(
       }
     } else if (gate.action === "uncertain") {
       if (
-        observation &&
+        desktopRequest &&
         (await deps.prisma.deviceInvocation.findUnique({
           where: { effectId: applied.effect.id },
           select: { id: true },
@@ -731,7 +746,7 @@ export async function gateToolCall(
     }
   } else if (needsApproval && applied) {
     return { result: await requestApproval(ctx, call, card) };
-  } else if ((call.bypassApproval || observation) && applied) {
+  } else if ((call.bypassApproval || desktopRequest) && applied) {
     const early = await call.claimOrReturn("intended");
     if (early !== undefined) return { result: early, replayed: true };
   }
@@ -762,7 +777,7 @@ function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalFor
 function createToolCall(
   ctx: RunContext,
   fields: Omit<ToolCall, "claimedEffect" | "persistEffectResult" | "finish" | "claimOrReturn">,
-  observation: DesktopObserveRequest | undefined,
+  desktopRequest: DesktopInvocationRequest | undefined,
 ): ToolCall {
   const { deps } = ctx;
   const { name, args, applied } = fields;
@@ -781,36 +796,38 @@ function createToolCall(
     finish: async (result) =>
       (await call.persistEffectResult(result)) ? result : uncertainEffectResult(name, args),
     claimOrReturn: async (from) => {
-      if (observation && applied) {
+      if (desktopRequest && applied) {
         const lease = runLeaseFor(deps, ctx.runId);
-        if (!lease) throw new Error("An active run lease is required to observe this computer.");
+        if (!lease) throw new Error("An active run lease is required to use this computer.");
         const scope = {
           userId: ctx.run.userId,
           spaceId: ctx.run.spaceId,
           runId: ctx.runId,
           effectId: applied.effect.id,
-          request: observation,
+          request: desktopRequest,
           lease,
         };
         const deadline = new Date(
           Date.now() +
-            hostComputerDeadlineMs({
-              method: "screenObserve",
-              app: observation.app,
-              botId: ctx.bot.id,
-            }),
+            hostComputerDeadlineMs(
+              "actions" in desktopRequest
+                ? { method: "screenAct", ...desktopRequest, botId: ctx.bot.id }
+                : { method: "screenObserve", ...desktopRequest, botId: ctx.bot.id },
+            ),
         );
-        const id = await stageDesktopObserveInvocation(deps.prisma, scope, from, deadline);
+        const id = await stageDesktopInvocation(deps.prisma, scope, from, deadline);
         if (!id) {
           const current = await deps.prisma.externalEffect.findUnique({
             where: { id: scope.effectId },
           });
           return (
             current?.result ??
-            refusal("desktop_observe_unavailable", "This observation could not be authorized.")
+            (name === USER_COMPUTER_OBSERVE_TOOL
+              ? refusal("desktop_observe_unavailable", "This observation could not be authorized.")
+              : refusal("desktop_action_unavailable", "This action could not be authorized."))
           );
         }
-        call.desktopObservation = { scope, id, deadline };
+        call.desktopInvocation = { scope, id, deadline };
         call.claimedEffect = true;
         return undefined;
       }

@@ -63,7 +63,16 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
   };
 }
 
+/** Include optional action arguments and the exact computer in one-time Desktop approval cards. */
+export function desktopWriteApprovalDetail(args: Record<string, unknown>, secrets: string[]) {
+  const lines = [`Computer ${JSON.stringify(args.computerId)}`];
+  if (Array.isArray(args.actions))
+    lines.push(...args.actions.map((action) => JSON.stringify(action)));
+  return redactSecrets(lines.join("\n"), secrets);
+}
+
 export type ApprovalCardOptions = {
+  desktopWriteDetail?: string;
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
@@ -207,15 +216,23 @@ export function buildApprovalAskBlock(
       kind: "ask",
       approvalEffectId: effectId,
       text: `Use ${app || "an app"} on your computer?`,
-      ...(steps.length
-        ? {
-            detail: truncate(redactSecrets(steps.join("\n"), secrets), MAX_APPROVAL_DETAIL_LENGTH),
-            detailFormat: "code" as const,
-          }
-        : {}),
+      ...(options?.desktopWriteDetail !== undefined
+        ? { detail: options.desktopWriteDetail, detailFormat: "code" as const }
+        : steps.length
+          ? {
+              detail: truncate(
+                redactSecrets(steps.join("\n"), secrets),
+                MAX_APPROVAL_DETAIL_LENGTH,
+              ),
+              detailFormat: "code" as const,
+            }
+          : {}),
       status: "pending",
       actions: [
-        { id: "allow", label: "Allow in this space" },
+        {
+          id: "allow",
+          label: options?.desktopWriteDetail !== undefined ? "Allow once" : "Allow in this space",
+        },
         { id: "deny", label: "Deny" },
       ],
     };

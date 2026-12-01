@@ -130,6 +130,7 @@ describe("remote computer access", () => {
       closed: boolean;
       cancelled: number;
       revoke: (reason?: "session-ended") => void;
+      headers?: Record<string, string>;
       authorize: (request?: HostComputerRequest) => Promise<boolean>;
     }[] = [];
     const access = createUserDeviceAccess({
@@ -151,6 +152,7 @@ describe("remote computer access", () => {
           closed: false,
           cancelled: 0,
           revoke: events.onRevoked,
+          headers: events.serverHeaders?.(origin),
           authorize: (
             request: HostComputerRequest = { method: "environment", botId: "fixture-bot" },
           ) => events.authorize(request),
@@ -206,11 +208,13 @@ describe("remote computer access", () => {
       await access.select(origin);
       await access.pair();
       let active = true;
-      expect(await access.observeGrant(origin, true, () => active)).toBeNull();
+      expect(await access.actionGrant("screenObserve", origin, true, () => active)).toBeNull();
       expect(confirmObservation).not.toHaveBeenCalled();
       await access.setAllowed(origin, true);
-      expect(await access.observeGrant(origin, undefined, () => active)).toBe("unconfigured");
-      const granting = access.observeGrant(origin, true, () => active);
+      expect(await access.actionGrant("screenObserve", origin, undefined, () => active)).toBe(
+        "unconfigured",
+      );
+      const granting = access.actionGrant("screenObserve", origin, true, () => active);
       await vi.waitFor(() => expect(confirmObservation).toHaveBeenCalledWith(new URL(origin).host));
       if (choice === "caller left") active = false;
       if (choice === "local access revoked") await access.setAllowed(origin, false);
@@ -287,7 +291,7 @@ describe("remote computer access", () => {
     expect(await first.clients[0]!.authorize(observation)).toBe(true);
     old = false;
     expect(await first.clients[0]!.authorize(observation)).toBe(true);
-    await first.access.observeGrant(origin, true, () => true);
+    await first.access.actionGrant("screenObserve", origin, true, () => true);
     expect(await first.clients[0]!.authorize(observation)).toBe(false);
     expect(await first.clients[0]!.authorize(scoped)).toBe(true);
     expect(await first.clients[0]!.authorize(scoped)).toBe(false);
@@ -297,6 +301,92 @@ describe("remote computer access", () => {
     await next.access.select(origin);
     expect(await next.clients[0]!.authorize(observation)).toBe(false);
     expect(await next.clients[0]!.authorize(scoped)).toBe(false);
+  });
+
+  it("keeps app control consent and downgrade protection separate from observation", async () => {
+    const common = { botId: "fixture-bot", runId: "fixture-run", app: "Editor" };
+    const act: HostComputerRequest = {
+      ...common,
+      method: "screenAct",
+      actions: [{ kind: "wait", ms: 0 }],
+    };
+    const scoped = { ...act, invocationId: "8db3ded0-d5a5-44da-a523-ff86ad489263" };
+    let old = false;
+    let consumed = false;
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/pair"))
+        return Response.json({ deviceId: "d1", userId: "fixture-owner", token: "fixture-device" });
+      if (url.endsWith("/self/session")) return new Response(null, { status: 204 });
+      if (old) return new Response(null, { status: 404 });
+      if (url.endsWith("/invocations/screen-act")) {
+        expect(JSON.parse(String(init.body))).toEqual(scoped);
+        const status = consumed ? 403 : 204;
+        consumed = true;
+        return new Response(null, { status });
+      }
+      return Response.json(
+        { allowed: init.method === "PUT", configured: init.method === "PUT" },
+        { headers: { etag: '"initial"' } },
+      );
+    });
+    const confirmObservation = vi.fn(async () => true);
+    const confirmAppControl = vi.fn(async () => false);
+    const first = setup({ fetch, confirmObservation, confirmAppControl });
+    await first.access.select(origin);
+    await first.access.pair();
+    await first.access.setAllowed(origin, true);
+    expect(await first.access.actionGrant("screenObserve", origin, true, () => true)).toBe(true);
+    expect(first.clients[0]!.headers?.["x-rakazo-desktop-invocations"]).toBe("screen-act");
+    expect(await first.access.actionGrant("screenAct", origin, true, () => true)).toBe(false);
+    expect(confirmAppControl).toHaveBeenCalledWith(new URL(origin).host);
+    expect(
+      fetch.mock.calls.filter(
+        ([url, init]) => url.endsWith("/grants/screen-act") && init.method === "PUT",
+      ),
+    ).toHaveLength(0);
+    expect(await first.clients[0]!.authorize(act)).toBe(true);
+    confirmAppControl.mockResolvedValue(true);
+    expect(await first.access.actionGrant("screenAct", origin, true, () => true)).toBe(true);
+    expect(await first.clients[0]!.authorize(act)).toBe(false);
+    expect(await first.clients[0]!.authorize(scoped)).toBe(true);
+    expect(await first.clients[0]!.authorize(scoped)).toBe(false);
+    first.access.close();
+    old = true;
+    const next = setup({ fetch });
+    await next.access.select(origin);
+    expect(await next.clients[0]!.authorize(act)).toBe(false);
+    expect(await next.clients[0]!.authorize(scoped)).toBe(false);
+  });
+
+  it("recovers the verified write mode from a withdrawn server grant after restoring a pairing", async () => {
+    const token = "fixture-device";
+    await savePairedDevice(
+      userData,
+      origin,
+      { deviceId: "d1", userId: "fixture-owner", token },
+      cipher,
+    );
+    await saveDeviceConsent(userData, origin, { consent: "allowed", userId: "fixture-owner" });
+    let rolledBack = false;
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/self/session")) return new Response(null, { status: 204 });
+      if (rolledBack) return new Response(null, { status: 404 });
+      expect(url).toBe(`${origin}/api/devices/self/grants/screen-act`);
+      return Response.json({ allowed: false, configured: true });
+    });
+    const { access, clients } = setup({ fetch });
+    await access.select(origin);
+    const unmarked: HostComputerRequest = {
+      method: "screenAct",
+      botId: "fixture-bot",
+      runId: "fixture-run",
+      app: "Editor",
+      actions: [{ kind: "wait", ms: 0 }],
+    };
+    expect(await clients[0]!.authorize(unmarked)).toBe(false);
+    rolledBack = true;
+    expect(await clients[0]!.authorize(unmarked)).toBe(false);
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith("/grants/screen-act"))).toHaveLength(1);
   });
 
   it("uses the selected server's proxy authentication for native device pairing", async () => {

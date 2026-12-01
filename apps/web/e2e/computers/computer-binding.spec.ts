@@ -54,3 +54,44 @@ test("settings identifies the computer bound to bots among two connected compute
     await pool.end();
   }
 });
+
+test("a paired desktop can manage app control independently of viewing", async ({
+  page,
+}, testInfo) => {
+  await signup(
+    page,
+    `computer-grants-${randomUUID()}@rakazo.test`,
+    "password12",
+    "Computer Settings",
+  );
+  await completeOnboarding(page);
+  // The web CI captures the settings surface. Native confirmation is covered by desktop tests.
+  await page.addInitScript(() => {
+    let control = false;
+    Object.defineProperty(window, "rakazoDesktop", {
+      value: {
+        platform: "win32",
+        oauth: { onCallback: () => () => {} },
+        window: { state: async () => ({ minimized: false, maximized: false, fullScreen: false }) },
+        device: {
+          state: async () => ({ deviceId: "fixture-paired", name: "Desktop", allowed: true }),
+          setAllowed: async () => null,
+          observeGrant: async () => false,
+          actGrant: async (_id: string, allowed?: boolean) => {
+            if (allowed !== undefined) control = allowed;
+            return control;
+          },
+        },
+      },
+    });
+  });
+  await page.reload();
+  const settings = await openUserSettings(page, "computer");
+  const control = settings.getByRole("switch", { name: "Allow app control approved in chat" });
+  await control.check();
+  await expect(control).toBeChecked();
+  await expect(
+    settings.getByRole("switch", { name: "Allow viewing apps on this computer" }),
+  ).not.toBeChecked();
+  await captureScreenshot(page, testInfo, "desktop-action-grants");
+});

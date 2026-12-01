@@ -2,12 +2,13 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { UserDeviceSummary } from "@rakazo/contracts";
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { DESKTOP_INVOCATIONS_HEADER, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { WebSocketServer } from "ws";
-import { desktopObserveEnrollment } from "../../devices/execution/desktop-observe-grant.js";
+import type { DesktopAction } from "../../devices/execution/desktop-observe-grant.js";
+import { desktopEnrollment } from "../../devices/execution/desktop-observe-grant.js";
 import { revokeSignedOut } from "../../devices/registry/paired-device-session-revocation.js";
 import {
   forgetPairedDesktopConnection,
@@ -20,6 +21,7 @@ import type { UserDeviceRoute } from "../../devices/transport/desktop-forwarding
 import {
   DesktopDeviceForwarder,
   DesktopHostResponseError,
+  DesktopVersionRefusal,
   DISCONNECTED_MESSAGE,
   forwardedDesktopStream,
   MAX_MESSAGE_BYTES,
@@ -92,6 +94,7 @@ interface LiveDevice {
   socket: UserDeviceSocket;
   pending: Map<string, FrameQueue>;
   alive: boolean;
+  invocationMethods: ReadonlySet<string>;
 }
 
 /** Why a device was revoked, as the device is told. */
@@ -183,7 +186,12 @@ export class UserDeviceHub {
         if (!device) return reject(401, "Unauthorized", reason);
         socket.off("error", onError);
         this.wss.handleUpgrade(request, socket, head, (ws) => {
-          void this.attach(device, ws).catch((error) => {
+          const advertised = request.headers[DESKTOP_INVOCATIONS_HEADER];
+          const methods =
+            typeof advertised === "string"
+              ? advertised.split(",").map((method) => method.trim())
+              : [];
+          void this.attach(device, ws, methods).catch((error) => {
             getLogger().error("user device attach failed", error);
             ws.close(1011, "Unavailable");
           });
@@ -196,9 +204,20 @@ export class UserDeviceHub {
   };
 
   /** Registers a connected device socket; a newer socket for the same device replaces the older. */
-  async attach(device: AuthenticatedDevice, socket: UserDeviceSocket): Promise<string> {
+  async attach(
+    device: AuthenticatedDevice,
+    socket: UserDeviceSocket,
+    methods: readonly string[] = [],
+  ): Promise<string> {
     const connectionId = randomUUID();
-    const entry: LiveDevice = { device, connectionId, socket, pending: new Map(), alive: true };
+    const entry: LiveDevice = {
+      device,
+      connectionId,
+      socket,
+      pending: new Map(),
+      alive: true,
+      invocationMethods: new Set(methods),
+    };
     const previous = this.live.get(device.id);
     this.live.set(device.id, entry);
     if (previous) this.drop(previous, DISCONNECTED_MESSAGE, [4000, "Replaced"]);
@@ -246,6 +265,14 @@ export class UserDeviceHub {
     const entry = this.live.get(route.deviceId);
     if (!entry || !this.holds(route)) throw new UserDeviceOfflineError();
     signal.throwIfAborted();
+    if (
+      request.method === "screenAct" &&
+      request.invocationId &&
+      !entry.invocationMethods.has("screen-act")
+    )
+      throw new DesktopVersionRefusal(
+        "This Desktop version cannot verify the approved screen action.",
+      );
     const id = randomUUID();
     const queue = new FrameQueue();
     entry.pending.set(id, queue);
@@ -405,8 +432,8 @@ export class UserDevices implements UserDeviceGateway {
     return route && { deviceId: route.deviceId, name: route.name, platform: route.platform };
   }
 
-  observeGrantRevision(userId: string, deviceId: string) {
-    return desktopObserveEnrollment(this.deps.prisma, { userId, deviceId });
+  desktopGrantRevision(userId: string, deviceId: string, action: DesktopAction) {
+    return desktopEnrollment(this.deps.prisma, { userId, deviceId }, action);
   }
 
   /** Revokes the user's devices whose pairing sign-in ended while they were offline. */
@@ -531,6 +558,14 @@ async function* framesToValues<T>(
     const frame = hostFrame<T>(raw);
     if (!frame) throw new Error("Your computer sent an invalid response");
     if ("error" in frame) {
+      if (
+        !localHolder &&
+        raw &&
+        typeof raw === "object" &&
+        "reportedBy" in raw &&
+        raw.reportedBy === "socket-holder"
+      )
+        throw new DesktopVersionRefusal(frame.error);
       if (
         localHolder ||
         (raw && typeof raw === "object" && "reportedBy" in raw && raw.reportedBy === "desktop")

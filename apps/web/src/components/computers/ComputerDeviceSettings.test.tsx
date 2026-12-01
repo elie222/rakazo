@@ -173,10 +173,13 @@ it("reports a failed removal", async () => {
   await vi.waitFor(() => expect(vi.mocked(listUserDevices).mock.calls.length).toBeGreaterThan(1));
 });
 
-it("changes the paired computer's observation grant independently of general access", async () => {
+it.each([
+  ["observeGrant", "Set up app viewing access", "Allow viewing apps on this computer"],
+  ["actGrant", "Set up app control from chat", "Allow app control approved in chat"],
+] as const)("changes %s independently of general access", async (method, setup, labelText) => {
   vi.mocked(listUserDevices).mockResolvedValue([laptop]);
   let granted: boolean | "unconfigured" = "unconfigured";
-  const observeGrant = vi.fn(async (_deviceId: string, allowed?: boolean) => {
+  const grant = vi.fn(async (_deviceId: string, allowed?: boolean) => {
     if (allowed !== undefined) granted = allowed;
     return granted;
   });
@@ -184,24 +187,22 @@ it("changes the paired computer's observation grant independently of general acc
   desktopWith({
     state: async () => ({ deviceId: "d1", name: "Laptop", allowed: true }),
     setAllowed,
-    observeGrant,
+    [method]: grant,
   });
   await renderSettings();
-  await vi.waitFor(() => expect(host.textContent).toContain("Set up app viewing access"));
-  expect(host.textContent).not.toContain("Allow viewing apps on this computer");
+  await vi.waitFor(() => expect(host.textContent).toContain(setup));
+  expect(host.textContent).not.toContain(labelText);
   await act(async () =>
-    [...host.querySelectorAll("button")]
-      .find((b) => b.textContent === "Set up app viewing access")!
-      .click(),
+    [...host.querySelectorAll("button")].find((b) => b.textContent === setup)!.click(),
   );
-  await vi.waitFor(() => expect(host.textContent).toContain("Allow viewing apps on this computer"));
+  await vi.waitFor(() => expect(host.textContent).toContain(labelText));
   const label = [...host.querySelectorAll("label")].find(
-    (entry) => entry.textContent === "Allow viewing apps on this computer",
+    (entry) => entry.textContent === labelText,
   );
   const control = label?.control as HTMLInputElement;
   expect(control.checked).toBe(true);
   await act(async () => control.click());
-  expect(observeGrant).toHaveBeenCalledWith("d1", false);
+  expect(grant).toHaveBeenCalledWith("d1", false);
   expect(setAllowed).not.toHaveBeenCalled();
 });
 

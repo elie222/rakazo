@@ -35,6 +35,16 @@ export function confirmRemoteObservation(host: string) {
   );
 }
 
+export function confirmRemoteAppControl(host: string) {
+  return confirmComputerAccess(
+    t(
+      "Bots on {host} can click, type, and view the resulting app text and screenshots after you approve an action in chat. Unattended app control will stop on this computer, even if you turn this permission off later.",
+      { host },
+    ),
+    t("Allow app control approved in chat?"),
+  );
+}
+
 /** A bot asks while the person may be elsewhere, so bring the prompt to them. */
 export function confirmRemoteComputerAccess(host: string) {
   if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed()) {

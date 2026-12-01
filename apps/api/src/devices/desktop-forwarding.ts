@@ -25,7 +25,11 @@ export function mountUserDeviceForwardingRoutes(
     const input = userDeviceForwardBody.safeParse(parseJson(body));
     if (!input.success) return c.json({ error: "Invalid request" }, 400);
     const { request, ...route } = input.data;
-    if (request.method === "screenObserve" && c.req.header(DESKTOP_ERROR_ORIGIN_HEADER) === "1")
+    if (
+      (request.method === "screenObserve" ||
+        (request.method === "screenAct" && request.invocationId)) &&
+      c.req.header(DESKTOP_ERROR_ORIGIN_HEADER) === "1"
+    )
       return deps.hub.stream(route, request, c.req.raw.signal, true);
     return deps.hub.stream(route, request, c.req.raw.signal);
   });

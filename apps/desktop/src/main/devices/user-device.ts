@@ -13,8 +13,8 @@ import type {
   UserDevicePairResponse,
 } from "@rakazo/contracts";
 import {
-  DESKTOP_OBSERVE_DELIVERY_PATH,
-  DESKTOP_OBSERVE_GRANT_PATH,
+  DESKTOP_INVOCATIONS_HEADER,
+  desktopActionPaths,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
@@ -32,6 +32,12 @@ export interface DeviceTokenCipher {
 
 const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
+type SharedMethod = keyof typeof desktopActionPaths;
+/** Selecting the verified write path is sticky for this pairing, including after withdrawal. */
+const markerNames = { screenObserve: "observe-v1", screenAct: "writes-v1" } satisfies Record<
+  SharedMethod,
+  string
+>;
 
 export interface PairedDevice {
   token: string;
@@ -153,6 +159,7 @@ export function createUserDeviceAccess(deps: {
   /** The native consent prompt. Resolves true only when the person clicks Allow. */
   confirm: (host: string) => Promise<boolean>;
   confirmObservation?: (host: string) => Promise<boolean>;
+  confirmAppControl?: (host: string) => Promise<boolean>;
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
   serverHeaders: (url: string) => Record<string, string>;
@@ -187,15 +194,15 @@ export function createUserDeviceAccess(deps: {
     client = undefined;
   }
 
-  function observationMarker(origin: string, token: string) {
+  function grantMarker(origin: string, token: string, marker: string) {
     return deviceFile(
       deps.userDataDir,
       origin,
-      `.${createHash("sha256").update(token).digest("hex")}.observe-v1`,
+      `.${createHash("sha256").update(token).digest("hex")}.${marker}`,
     );
   }
 
-  async function markObservation(file: string) {
+  async function markGrant(file: string) {
     try {
       await writeFile(file, "1", { mode: 0o600, flag: "wx" });
     } catch (error) {
@@ -203,7 +210,7 @@ export function createUserDeviceAccess(deps: {
     }
   }
 
-  async function hasObservationMarker(file: string) {
+  async function hasGrantMarker(file: string) {
     try {
       await lstat(file);
       return true;
@@ -213,7 +220,7 @@ export function createUserDeviceAccess(deps: {
     }
   }
 
-  function observeRequest(
+  function deviceRequest(
     origin: string,
     token: string,
     route: string,
@@ -235,34 +242,35 @@ export function createUserDeviceAccess(deps: {
     });
   }
 
-  /** Once this pairing selects shared observation, an older API or Worker cannot downgrade it. */
-  async function authorizeObservation(
+  /** Once this pairing selects a shared action, an older API or Worker cannot downgrade it. */
+  async function authorizeAction(
     origin: string,
     token: string,
-    request: Extract<HostComputerRequest, { method: "screenObserve" }>,
+    request: Extract<HostComputerRequest, { method: SharedMethod }>,
   ) {
-    const file = observationMarker(origin, token);
+    const file = grantMarker(origin, token, markerNames[request.method]);
+    const paths = desktopActionPaths[request.method];
     if (request.invocationId) {
       if (!request.runId) return false;
-      const response = await observeRequest(origin, token, DESKTOP_OBSERVE_DELIVERY_PATH, "POST", {
+      const response = await deviceRequest(origin, token, paths.delivery, "POST", {
         body: JSON.stringify(request),
       });
       await response.body?.cancel();
       if (response.status !== 204) return false;
-      await markObservation(file);
+      await markGrant(file);
       return true;
     }
-    if (await hasObservationMarker(file)) return false;
-    const response = await observeRequest(origin, token, DESKTOP_OBSERVE_GRANT_PATH, "GET");
+    if (await hasGrantMarker(file)) return false;
+    const response = await deviceRequest(origin, token, paths.grant, "GET");
     if (!response.ok) {
       await response.body?.cancel();
       // A previous server has no grant endpoint. An enrolled installation never reaches here.
-      return response.status === 404 && !(await hasObservationMarker(file));
+      return response.status === 404 && !(await hasGrantMarker(file));
     }
     const grant = await response.json();
     if (grant && typeof grant === "object" && "configured" in grant) {
-      if (grant.configured === false) return !(await hasObservationMarker(file));
-      if (grant.configured === true) await markObservation(file);
+      if (grant.configured === false) return !(await hasGrantMarker(file));
+      if (grant.configured === true) await markGrant(file);
     }
     return false;
   }
@@ -275,7 +283,10 @@ export function createUserDeviceAccess(deps: {
       cancelAll: () => connection.cancelAll(),
     };
     const connection = deps.connect(origin, token, {
-      serverHeaders: deps.serverHeaders,
+      serverHeaders: (url) => ({
+        ...deps.serverHeaders(url),
+        [DESKTOP_INVOCATIONS_HEADER]: "screen-act",
+      }),
       onRevoked: (reason) => {
         if (client === active) client = undefined;
         paired.delete(origin);
@@ -284,7 +295,9 @@ export function createUserDeviceAccess(deps: {
           origin,
           Promise.all([
             deletePairedDevice(deps.userDataDir, origin),
-            rm(observationMarker(origin, token), { force: true }),
+            ...Object.values(markerNames).map((name) =>
+              rm(grantMarker(origin, token, name), { force: true }),
+            ),
           ])
             .then(() => undefined)
             .catch(() => undefined),
@@ -302,10 +315,10 @@ export function createUserDeviceAccess(deps: {
       },
       authorize: async (request) => {
         if (!(await authorize(origin))) return false;
-        if (request.method !== "screenObserve") return true;
+        if (request.method !== "screenObserve" && request.method !== "screenAct") return true;
         return (
           client === active &&
-          (await authorizeObservation(origin, token, request)) &&
+          (await authorizeAction(origin, token, request)) &&
           client === active &&
           isAllowed(origin)
         );
@@ -554,7 +567,8 @@ export function createUserDeviceAccess(deps: {
       if (origin !== current) return null;
       return { deviceId: paired.get(origin)?.deviceId ?? null, allowed: isAllowed(origin) };
     },
-    async observeGrant(
+    async actionGrant(
+      method: SharedMethod,
       origin: string,
       allowed: boolean | undefined,
       callerActive: () => boolean,
@@ -578,16 +592,16 @@ export function createUserDeviceAccess(deps: {
         !valid()
       )
         return null;
-      const request = (method: string, etag?: string) =>
-        observeRequest(origin, saved.token, DESKTOP_OBSERVE_GRANT_PATH, method, { etag });
+      const request = (verb: string, etag?: string) =>
+        deviceRequest(origin, saved.token, desktopActionPaths[method].grant, verb, { etag });
       // Old servers do not advertise this control. The bearer and the precondition remain in main.
-      const marker = observationMarker(origin, saved.token);
-      if (allowed === false) await markObservation(marker);
+      const marker = grantMarker(origin, saved.token, markerNames[method]);
+      if (allowed === false) await markGrant(marker);
       const response = await request(allowed === false ? "DELETE" : "GET");
       if (!response.ok) {
         await response.body?.cancel();
         if (allowed === undefined) return null;
-        throw new Error("Could not change observation access");
+        throw new Error("Could not change device access");
       }
       const state = await response.json();
       if (
@@ -600,16 +614,16 @@ export function createUserDeviceAccess(deps: {
         return null;
       if (allowed === undefined && "configured" in state && state.configured === false)
         return "unconfigured";
-      if ("configured" in state && state.configured === true) await markObservation(marker);
+      if ("configured" in state && state.configured === true) await markGrant(marker);
       if (allowed !== true || state.allowed) return state.allowed;
       const etag = response.headers.get("etag");
-      if (!etag || !(await deps.confirmObservation?.(new URL(origin).host)) || !valid())
-        return false;
-      await markObservation(marker);
+      const confirm = method === "screenObserve" ? deps.confirmObservation : deps.confirmAppControl;
+      if (!etag || !(await confirm?.(new URL(origin).host)) || !valid()) return false;
+      await markGrant(marker);
       if (!valid()) return false;
       const changed = await request("PUT", etag);
       await changed.body?.cancel();
-      if (!changed.ok) throw new Error("Could not change observation access");
+      if (!changed.ok) throw new Error("Could not change device access");
       return valid() ? true : null;
     },
     /**

@@ -3,9 +3,11 @@ import { deviceInvocationExpiryJob } from "@rakazo/adapter-kit";
 import { AndroidAppUsageTodayRequest } from "@rakazo/contracts/android-app-usage-request";
 import type { Prisma } from "@rakazo/db";
 import {
+  answerRunInput,
   asSystem,
   createDb,
   createPool,
+  createThreadMessage,
   provisionRuntimeRole,
   runAsSystem,
   runAsTenant,
@@ -24,12 +26,23 @@ import {
   migrateJobQueue,
 } from "../../runs/wakeups/wakeup.js";
 
-import { getDesktopObserveGrant, manageDesktopObserveGrant } from "./desktop-observe-grant.js";
 import {
+  DesktopActionInFlightError,
+  desktopEnrollment,
+  getDesktopGrant,
+  getDesktopObserveGrant,
+  manageDesktopGrant,
+  manageDesktopObserveGrant,
+} from "./desktop-observe-grant.js";
+import {
+  claimDesktopInvocation,
   claimDesktopObserveInvocation,
+  completeDesktopInvocation,
   completeDesktopObserveInvocation,
+  consumeDesktopActDelivery,
   consumeDesktopObserveDelivery,
   refuseQueuedDesktopObserveInvocation,
+  stageDesktopInvocation,
   stageDesktopObserveInvocation,
 } from "./desktop-observe-invocation.js";
 
@@ -232,8 +245,271 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
           }),
         ),
       );
-    return { scope, stage, grant, revoke, deadline, receive, revision };
+    return { scope, stage, grant, revoke, deadline, receive, revision, target, proof, botId };
   }
+
+  // Use the same card-answer transaction as a signed-in chat, including encrypted blocks.
+  async function desktopApprovalCard(effectId: string, sessionId: string) {
+    const run = await system.run.findUniqueOrThrow({ where: { id: runId } });
+    const { threadId, botId } = run;
+    const source = await tenant(() =>
+      createThreadMessage(prisma, {
+        threadId,
+        botId,
+        authorUserId: userId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Wait in the test app." }],
+      }),
+    );
+    const card = await tenant(() =>
+      createThreadMessage(prisma, {
+        threadId,
+        runId,
+        botId,
+        role: "bot",
+        blocks: [
+          {
+            kind: "ask",
+            text: "Allow this action?",
+            status: "pending",
+            actions: [
+              { id: "allow", label: "Allow" },
+              { id: "deny", label: "Deny" },
+            ],
+            approvalEffectId: effectId,
+          },
+        ],
+      }),
+    );
+    await system.run.update({
+      where: { id: runId },
+      data: { status: "waiting_input", sourceMessageId: source.id },
+    });
+    return {
+      answer: (ownerChatSessionId: string | undefined = sessionId, answer = "allow") =>
+        tenant(() =>
+          answerRunInput(prisma, {
+            spaceId,
+            threadId,
+            runId,
+            messageId: card.id,
+            answeredByUserId: userId,
+            answer,
+            ownerChatSessionId,
+          }),
+        ),
+      resume: () => system.run.update({ where: { id: runId }, data: { status: "running" } }),
+    };
+  }
+
+  it("keeps legacy workers off enrolled targets across deployment and leaves explicit other targets usable", async () => {
+    const { target, proof } = await desktop();
+    const other = await desktop();
+    const action = "user_computer_act";
+    const legacy = (computerId?: string) =>
+      tenant(() =>
+        prisma.externalEffect.create({
+          data: {
+            spaceId,
+            runId,
+            kind: action,
+            status: "intended",
+            idempotencyKey: randomUUID(),
+            request: {
+              app: "Test App",
+              actions: [{ kind: "wait", ms: 0 }],
+              ...(computerId ? { computerId } : {}),
+            },
+          },
+        }),
+      );
+    const claim = (id: string) =>
+      tenant(() => prisma.externalEffect.update({ where: { id }, data: { status: "executing" } }));
+    const grant = () =>
+      manageDesktopGrant(prisma, target, proof, { method: "PUT", expected: '"initial"' }, action);
+    const pending = await legacy(target.deviceId);
+    const pendingDefault = await legacy();
+    const inFlight = await legacy(target.deviceId);
+    const oldWorker = await admin.connect();
+    try {
+      await oldWorker.query("BEGIN");
+      await oldWorker.query("UPDATE external_effects SET status='executing' WHERE id=$1", [
+        inFlight.id,
+      ]);
+      const enable = expect(grant()).rejects.toBeInstanceOf(DesktopActionInFlightError);
+      await vi.waitFor(async () => {
+        const { rows } = await oldWorker.query(
+          "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS blocked",
+        );
+        expect(rows[0].blocked).toBe(true);
+      });
+      await oldWorker.query("COMMIT");
+      await enable;
+    } finally {
+      await oldWorker.query("ROLLBACK");
+      oldWorker.release();
+    }
+    expect(await desktopEnrollment(prisma, target, action)).toBeNull();
+    await tenant(() =>
+      prisma.externalEffect.update({
+        where: { id: inFlight.id },
+        data: { status: "completed", result: { completed: 1 } },
+      }),
+    );
+    // A write on a different, explicitly selected device does not block enrollment.
+    await claim((await legacy(other.target.deviceId)).id);
+    expect(await grant()).toMatchObject({ allowed: true });
+    await system.run.update({ where: { id: runId }, data: { trigger: "routine" } });
+    for (const old of [pending, pendingDefault])
+      await expect(claim(old.id)).rejects.toThrow(/explicitly bound invocation/);
+    await expect(legacy(target.deviceId)).rejects.toThrow(/explicitly bound invocation/);
+    await expect(legacy()).rejects.toThrow(/explicitly bound invocation/);
+    await claim((await legacy(other.target.deviceId)).id);
+    await claim((await legacy("this-computer")).id);
+    await manageDesktopGrant(prisma, target, proof, { method: "DELETE" }, action);
+    await expect(legacy(target.deviceId)).rejects.toThrow(/explicitly bound invocation/);
+    await system.run.update({ where: { id: runId }, data: { trigger: "user" } });
+    // Keep independent scenarios independent: the other device has only legacy writes.
+    await system.externalEffect.updateMany({
+      where: { runId, kind: action, status: "executing" },
+      data: { status: "completed" },
+    });
+  });
+
+  it("requires the exact act grant and consumes the approved action sequence once", async () => {
+    // This pairing is already enrolled for observation.
+    const base = await desktop();
+    const { target, proof, deadline, botId } = base;
+    const action = "user_computer_act";
+    const actions = [
+      { kind: "wait" as const, ms: 0 },
+      { kind: "wait" as const, ms: 1 },
+    ];
+    const request = { computerId: target.deviceId, app: "Test App", actions };
+    expect(await desktopEnrollment(prisma, target, action)).toBeNull();
+    const effectFor = (revision: string) =>
+      tenant(() =>
+        prisma.externalEffect.create({
+          data: {
+            runId,
+            spaceId,
+            kind: action,
+            desktopActionGrantRevision: revision,
+            request,
+            status: "intended",
+            idempotencyKey: randomUUID(),
+          },
+        }),
+      );
+    const observeOnly = await effectFor(base.revision);
+    const observeCard = await desktopApprovalCard(observeOnly.id, proof.sessionId);
+    expect(await observeCard.answer()).toBe(true);
+    await observeCard.resume();
+    expect(
+      await stageDesktopInvocation(
+        prisma,
+        { ...base.scope, request, effectId: observeOnly.id },
+        "approved",
+        deadline,
+      ),
+    ).toBeNull();
+    expect(
+      (await system.externalEffect.findUniqueOrThrow({ where: { id: observeOnly.id } })).result,
+    ).toMatchObject({ outcome: "not_started" });
+    const actGrant = await manageDesktopGrant(
+      prisma,
+      target,
+      proof,
+      { method: "PUT", expected: '"initial"' },
+      action,
+    );
+    if (!actGrant || actGrant === "stale") throw new Error("Missing desktop act grant");
+    const revision = JSON.parse(actGrant.etag) as string;
+    expect(revision).not.toBe(base.revision);
+    const effect = await effectFor(revision);
+    const scope = { ...base.scope, request, effectId: effect.id };
+    expect(await stageDesktopInvocation(prisma, scope, "intended", deadline)).toBeNull();
+    const auto = await effectFor(revision);
+    await expect(
+      system.externalEffect.update({ where: { id: auto.id }, data: { status: "approved" } }),
+    ).rejects.toThrow(/original approval card/);
+    expect(
+      await stageDesktopInvocation(prisma, { ...scope, effectId: auto.id }, "approved", deadline),
+    ).toBeNull();
+    const card = await desktopApprovalCard(effect.id, proof.sessionId);
+    expect(await card.answer(randomUUID())).toBe(false);
+    expect(await card.answer(proof.sessionId, "always")).toBe(false);
+    await system.run.update({ where: { id: runId }, data: { trigger: "routine" } });
+    expect(await card.answer()).toBe(false);
+    await system.run.update({ where: { id: runId }, data: { trigger: "follow_up" } });
+    expect(await card.answer()).toBe(true);
+    await card.resume();
+    await expect(
+      tenant(() => prisma.$transaction((tx) => claimApprovedEffect(tx, effect.id))),
+    ).rejects.toThrow(/requires its approved invocation/);
+    await system.run.update({ where: { id: runId }, data: { trigger: "routine" } });
+    expect(await stageDesktopInvocation(prisma, scope, "approved", deadline)).toBeNull();
+    await system.run.update({ where: { id: runId }, data: { trigger: "user" } });
+    const id = await stageDesktopInvocation(prisma, scope, "approved", deadline);
+    if (!id) throw new Error("Missing desktop act receipt");
+    const receive = (steps: typeof actions) =>
+      runAsSystem("test native act claim", () =>
+        prisma.$transaction((tx) =>
+          consumeDesktopActDelivery(tx, target, () => getDesktopGrant(tx, target, proof, action), {
+            invocationId: id,
+            runId,
+            botId,
+            app: request.app,
+            actions: steps,
+          }),
+        ),
+      );
+    expect(
+      (
+        await admin.query("SELECT task_identifier FROM graphile_worker.jobs WHERE key = $1", [
+          deviceInvocationExpiryJob(id, deadline).replaceKey,
+        ])
+      ).rows,
+    ).toEqual([{ task_identifier: "device.invocation-expire.v3" }]);
+    expect(
+      await claimDesktopInvocation(
+        prisma,
+        { ...scope, request: { ...request, actions: actions.slice(1) } },
+        id,
+      ),
+    ).toBe(false);
+    expect(await claimDesktopInvocation(prisma, scope, id)).toBe(true);
+    expect(
+      await completeDesktopInvocation(prisma, scope, id, { completed: 0, error: "stopped" }),
+    ).toBe(false);
+    expect(await receive([...actions].reverse())).toBe(false);
+    expect(await base.receive(id)).toBe(false);
+    expect((await Promise.all([receive(actions), receive(actions)])).sort()).toEqual([false, true]);
+    expect(
+      await completeDesktopInvocation(prisma, scope, id, { app: request.app, tree: "private" }),
+    ).toBe(false);
+    expect(await completeDesktopInvocation(prisma, scope, id, { error: "Driver stopped" })).toBe(
+      false,
+    );
+    expect(await completeDesktopInvocation(prisma, scope, id, { completed: 3 })).toBe(false);
+    expect(
+      await completeDesktopInvocation(prisma, scope, id, { completed: 1, error: "stopped" }),
+    ).toBe(true);
+    await manageDesktopGrant(prisma, target, proof, { method: "DELETE" }, action);
+    expect(await desktopEnrollment(prisma, target, "user_computer_observe")).toBe(base.revision);
+    const revoked = await effectFor(revision);
+    const revokeCard = await desktopApprovalCard(revoked.id, proof.sessionId);
+    expect(await revokeCard.answer()).toBe(true);
+    await revokeCard.resume();
+    expect(
+      await stageDesktopInvocation(
+        prisma,
+        { ...scope, effectId: revoked.id },
+        "approved",
+        deadline,
+      ),
+    ).toBeNull();
+  });
 
   it("stages the same granted observation once, claims once, and preserves the legacy result", async () => {
     const { scope, stage, receive } = await desktop("intended");
@@ -389,42 +665,82 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     );
   });
 
-  it("rejects a late desktop reply and recovers the claimed and never-dispatched effects separately", async () => {
-    const claimed = await desktop();
-    const queued = await desktop();
-    const deadline = new Date(Date.now() + 2_000);
-    const stage = (scope: typeof claimed.scope) =>
-      stageDesktopObserveInvocation(prisma, scope, "approved", deadline);
-    const [claimedId, queuedId] = await Promise.all([stage(claimed.scope), stage(queued.scope)]);
-    expect(await claimDesktopObserveInvocation(prisma, claimed.scope, claimedId!)).toBe(true);
-    await handlers["device.invocation-expire.v2"]({ invocationId: queuedId! });
-    expect((await job(queuedId!))?.run_at).toEqual(deadline);
-    await admin.query(
-      "SELECT pg_sleep(GREATEST(EXTRACT(epoch FROM $1::timestamptz - clock_timestamp()),0) + 0.02)",
-      [deadline],
-    );
-    expect(
-      await completeDesktopObserveInvocation(prisma, claimed.scope, claimedId!, {
-        app: "Test App",
-      }),
-    ).toBe(false);
-    for (const id of [claimedId, queuedId]) {
-      await handlers["device.invocation-expire.v2"]({ invocationId: id! });
-    }
-    expect(
-      await system.externalEffect.findUnique({ where: { id: queued.scope.effectId } }),
-    ).toMatchObject({
-      status: "completed",
-      result: { outcome: "not_started" },
-    });
-    expect(
-      await system.externalEffect.findUnique({ where: { id: claimed.scope.effectId } }),
-    ).toMatchObject({
-      status: "uncertain",
-      result: { uncertain: true },
-    });
-    expect(await claimDesktopObserveInvocation(prisma, claimed.scope, claimedId!)).toBe(false);
-  });
+  it.each(["observe", "act"] as const)(
+    "recovers a late %s without delivering it again",
+    async (method) => {
+      const setup = async () => {
+        const { scope, target, proof } = await desktop();
+        if (method === "observe") return scope;
+        const action = "user_computer_act";
+        const saved = await manageDesktopGrant(
+          prisma,
+          target,
+          proof,
+          { method: "PUT", expected: '"initial"' },
+          action,
+        );
+        if (!saved || saved === "stale") throw new Error("Missing act grant");
+        const request = {
+          computerId: target.deviceId,
+          app: "Test App",
+          actions: [{ kind: "wait" as const, ms: 0 }],
+        };
+        const effect = await tenant(() =>
+          prisma.externalEffect.create({
+            data: {
+              runId,
+              spaceId,
+              kind: action,
+              desktopActionGrantRevision: JSON.parse(saved.etag),
+              request,
+              status: "intended",
+              idempotencyKey: randomUUID(),
+            },
+          }),
+        );
+        const card = await desktopApprovalCard(effect.id, proof.sessionId);
+        expect(await card.answer()).toBe(true);
+        await card.resume();
+        return { ...scope, request, effectId: effect.id };
+      };
+      const claimed = await setup();
+      const queued = await setup();
+      const jobName =
+        method === "observe" ? "device.invocation-expire.v2" : "device.invocation-expire.v3";
+      const deadline = new Date(Date.now() + 2_000);
+      const stage = (scope: typeof claimed) =>
+        stageDesktopInvocation(prisma, scope, "approved", deadline);
+      const [claimedId, queuedId] = await Promise.all([stage(claimed), stage(queued)]);
+      expect(await claimDesktopInvocation(prisma, claimed, claimedId!)).toBe(true);
+      await handlers[jobName]({ invocationId: queuedId! });
+      expect((await job(queuedId!))?.run_at).toEqual(deadline);
+      await admin.query(
+        "SELECT pg_sleep(GREATEST(EXTRACT(epoch FROM $1::timestamptz - clock_timestamp()),0) + 0.02)",
+        [deadline],
+      );
+      expect(
+        await completeDesktopInvocation(prisma, claimed, claimedId!, {
+          app: "Test App",
+        }),
+      ).toBe(false);
+      for (const id of [claimedId, queuedId]) {
+        await handlers[jobName]({ invocationId: id! });
+      }
+      expect(
+        await system.externalEffect.findUnique({ where: { id: queued.effectId } }),
+      ).toMatchObject({
+        status: "completed",
+        result: { outcome: "not_started" },
+      });
+      expect(
+        await system.externalEffect.findUnique({ where: { id: claimed.effectId } }),
+      ).toMatchObject({
+        status: "uncertain",
+        result: { uncertain: true },
+      });
+      expect(await claimDesktopInvocation(prisma, claimed, claimedId!)).toBe(false);
+    },
+  );
 
   it("requires the exact approval, atomic claim and one queue entry, and rolls all three back together", async () => {
     const effect = await approval();

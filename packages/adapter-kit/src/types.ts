@@ -1101,6 +1101,7 @@ export interface BackgroundJobPayloads {
   "approval.expire": { runId: string; effectId: string };
   "device.invocation-expire": { invocationId: string };
   "device.invocation-expire.v2": { invocationId: string };
+  "device.invocation-expire.v3": { invocationId: string };
   /** The bot's call rang out: mark it missed if nobody answered. */
   "call.expire": { threadId: string; callId: string };
   "history.compact": { threadId: string; userId?: string };

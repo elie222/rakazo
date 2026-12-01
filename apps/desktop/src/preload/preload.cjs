@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     setAllowed: (allowed) => ipcRenderer.invoke("desktop.device.setAllowed", allowed),
     observeGrant: (deviceId, allowed) =>
       ipcRenderer.invoke("desktop.device.observeGrant", deviceId, allowed),
+    actGrant: (deviceId, allowed) =>
+      ipcRenderer.invoke("desktop.device.actGrant", deviceId, allowed),
   },
   locale: {
     set: (locale) => ipcRenderer.invoke("desktop.locale.set", locale),

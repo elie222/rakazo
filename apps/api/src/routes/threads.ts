@@ -578,6 +578,7 @@ export function threadsRoutes(ctx: RouterContext) {
             runId: input.runId,
             messageId: input.messageId,
             answeredByUserId: context.actor.userId,
+            ownerChatSessionId: context.sessionId,
             answer: input.answer,
             clientNonce: input.clientNonce,
             fields: input.fields,

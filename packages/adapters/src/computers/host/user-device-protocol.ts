@@ -1,5 +1,6 @@
 import type { UserDeviceSummary } from "@rakazo/contracts";
 import { z } from "zod";
+import type { DesktopAction } from "../../devices/execution/desktop-observe-grant.js";
 import type { HostComputerRequest } from "./host-computer-protocol.js";
 import { hostComputerRequest } from "./host-computer-protocol.js";
 
@@ -39,8 +40,12 @@ export type UserComputerSummary = UserDeviceSummary & Pick<UserDevice, "screenOn
 export interface UserDeviceGateway {
   /** The earliest-paired connected computer when omitted; an explicit unavailable id never falls back. */
   connected(userId: string, deviceId?: string): Promise<UserDevice | null>;
-  /** Paired desktops that opted in stay enrolled when their observation grant is revoked. */
-  observeGrantRevision?(userId: string, deviceId: string): Promise<string | null>;
+  /** Enrolled actions stay on the verified path even after the device revokes their grant. */
+  desktopGrantRevision?(
+    userId: string,
+    deviceId: string,
+    action: DesktopAction,
+  ): Promise<string | null>;
   /** Paired, allowed computers, including connection status and the omitted-id binding. */
   list(userId: string): Promise<UserComputerSummary[]>;
   /** When the oldest device still paired was paired, connected or not; null when none is. */

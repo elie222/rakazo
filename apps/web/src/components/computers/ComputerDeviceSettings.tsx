@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RakazoDesktop, UserDeviceSummary } from "@rakazo/contracts";
+import type { DesktopDeviceGrant, RakazoDesktop, UserDeviceSummary } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { Button, Label, Switch } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -75,6 +75,56 @@ export function useThisComputer() {
   };
 }
 
+function DeviceGrantControl({
+  setup,
+  label,
+  queryKey,
+  deviceId,
+  grant,
+  pending,
+  change,
+}: {
+  setup: string;
+  label: string;
+  queryKey: readonly string[];
+  deviceId: string;
+  grant: DesktopDeviceGrant;
+  pending: boolean;
+  change: (action: () => Promise<unknown>) => void;
+}) {
+  const id = useId();
+  const { data } = useQuery({ queryKey, queryFn: () => grant(deviceId) });
+  if (data === "unconfigured")
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={pending}
+        onClick={() => change(() => grant(deviceId, true))}
+      >
+        {setup}
+      </Button>
+    );
+  if (typeof data !== "boolean") return null;
+  return (
+    <SettingsRow
+      label={
+        <Label htmlFor={id} className="text-body font-normal text-foreground">
+          {label}
+        </Label>
+      }
+      control={
+        <Switch
+          id={id}
+          checked={data}
+          disabled={pending}
+          onCheckedChange={(allowed) => change(() => grant(deviceId, allowed))}
+        />
+      }
+    />
+  );
+}
+
 export function ComputerDeviceSettings() {
   const { t } = useLingui();
   const { thisComputer, plainHttp, queryKey: thisComputerKey } = useThisComputer();
@@ -84,14 +134,8 @@ export function ComputerDeviceSettings() {
   const devices = devicesRead.data ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;
   const switchId = useId();
-  const observeId = useId();
   const deviceId = thisComputer?.allowed ? thisComputer.deviceId : null;
-  const observeGrant = desktopBridge()?.device?.observeGrant;
-  const observation = useQuery({
-    queryKey: [...thisComputerKey, "observe", deviceId],
-    enabled: Boolean(deviceId && observeGrant),
-    queryFn: () => (deviceId && observeGrant ? observeGrant(deviceId) : null),
-  });
+  const bridge = desktopBridge()?.device;
 
   const change = useSave({
     save: async ({ action }: { action: () => Promise<unknown>; failure: string }) => {
@@ -138,38 +182,26 @@ export function ComputerDeviceSettings() {
           }
         />
       ) : null}
-      {deviceId && observeGrant && observation.data === "unconfigured" ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={pending}
-          onClick={() =>
-            change.run({ action: () => observeGrant(deviceId, true), failure: t`Could not change` })
-          }
-        >
-          <Trans>Set up app viewing access</Trans>
-        </Button>
+      {deviceId && bridge?.observeGrant ? (
+        <DeviceGrantControl
+          setup={t`Set up app viewing access`}
+          label={t`Allow viewing apps on this computer`}
+          queryKey={[...thisComputerKey, "observe", deviceId]}
+          deviceId={deviceId}
+          grant={bridge.observeGrant}
+          pending={pending}
+          change={(action) => change.run({ action, failure: t`Could not change` })}
+        />
       ) : null}
-      {deviceId && observeGrant && typeof observation.data === "boolean" ? (
-        <SettingsRow
-          label={
-            <Label htmlFor={observeId} className="text-body font-normal text-foreground">
-              <Trans>Allow viewing apps on this computer</Trans>
-            </Label>
-          }
-          control={
-            <Switch
-              id={observeId}
-              checked={observation.data}
-              disabled={pending}
-              onCheckedChange={(allowed) =>
-                change.run({
-                  action: () => observeGrant(deviceId, allowed),
-                  failure: t`Could not change`,
-                })
-              }
-            />
-          }
+      {deviceId && bridge?.actGrant ? (
+        <DeviceGrantControl
+          setup={t`Set up app control from chat`}
+          label={t`Allow app control approved in chat`}
+          queryKey={[...thisComputerKey, "act", deviceId]}
+          deviceId={deviceId}
+          grant={bridge.actGrant}
+          pending={pending}
+          change={(action) => change.run({ action, failure: t`Could not change` })}
         />
       ) : null}
       {devicesFailed ? (

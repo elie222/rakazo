@@ -1,20 +1,24 @@
 import { createHmac } from "node:crypto";
 import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
 import {
+  consumeDesktopActDelivery,
   consumeDesktopObserveDelivery,
   createUserDeviceToken,
-  getDesktopObserveGrant,
+  DesktopActionInFlightError,
+  getDesktopGrant,
   hashUserDeviceToken,
+  hostActDelivery,
   hostObserveDelivery,
-  manageDesktopObserveGrant,
-  revokeOwnedDesktopObserveGrant,
+  manageDesktopGrant,
+  revokeOwnedDesktopGrant,
+  USER_COMPUTER_ACT_TOOL,
+  USER_COMPUTER_OBSERVE_TOOL,
   USER_DEVICE_LIMIT,
   userDeviceBearer,
 } from "@rakazo/adapters";
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
 import {
-  DESKTOP_OBSERVE_DELIVERY_PATH,
-  DESKTOP_OBSERVE_GRANT_PATH,
+  desktopActionPaths,
   USER_DEVICE_CONNECT_PATH,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
@@ -204,7 +208,7 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
 
   app.get(USER_DEVICE_CONNECT_PATH, (c) => c.json({ error: "Upgrade required" }, 426));
 
-  async function observationCaller(request: Request) {
+  async function pairedCaller(request: Request) {
     const origin = request.headers.get("origin");
     if (origin && !deps.trustedOrigin(origin)) return 403;
     const authorization = request.headers.get("authorization");
@@ -222,43 +226,70 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     };
   }
 
-  app.on(["GET", "PUT", "DELETE"], DESKTOP_OBSERVE_GRANT_PATH, async (c) => {
-    const caller = await observationCaller(c.req.raw);
-    if (typeof caller === "number") return c.body(null, caller);
-    const method = c.req.method;
-    const result = await manageDesktopObserveGrant(
-      prisma,
-      caller.target,
-      caller.proof,
-      method === "PUT"
-        ? { method, expected: c.req.header("if-match") }
-        : { method: method === "DELETE" ? "DELETE" : "GET" },
-    );
-    if (!result) return c.json({ error: "Forbidden" }, 403);
-    if (result === "stale") return c.json({ error: "Grant changed" }, 412);
-    c.header("etag", result.etag);
-    return c.json({ allowed: result.allowed, configured: result.configured });
-  });
+  for (const [method, action, suffix] of [
+    ["screenObserve", USER_COMPUTER_OBSERVE_TOOL, "screen-observe"],
+    ["screenAct", USER_COMPUTER_ACT_TOOL, "screen-act"],
+  ] as const) {
+    app.on(["GET", "PUT", "DELETE"], desktopActionPaths[method].grant, async (c) => {
+      const caller = await pairedCaller(c.req.raw);
+      if (typeof caller === "number") return c.body(null, caller);
+      const verb = c.req.method;
+      const result = await manageDesktopGrant(
+        prisma,
+        caller.target,
+        caller.proof,
+        verb === "PUT"
+          ? { method: verb, expected: c.req.header("if-match") }
+          : { method: verb === "DELETE" ? "DELETE" : "GET" },
+        action,
+      ).catch((error: unknown) => {
+        if (error instanceof DesktopActionInFlightError) return "busy" as const;
+        throw error;
+      });
+      if (result === "busy") return c.json({ error: "A desktop action is still running" }, 409);
+      if (!result) return c.json({ error: "Forbidden" }, 403);
+      if (result === "stale") return c.json({ error: "Grant changed" }, 412);
+      c.header("etag", result.etag);
+      return c.json({ allowed: result.allowed, configured: result.configured });
+    });
 
-  app.post(DESKTOP_OBSERVE_DELIVERY_PATH, async (c) => {
-    const caller = await observationCaller(c.req.raw);
-    if (typeof caller === "number") return c.body(null, caller);
-    const body = await readBoundedBody(c.req.raw, 4096);
-    if (body === null) return c.body(null, 413);
-    const parsed = hostObserveDelivery.safeParse(parseJson(body));
-    if (!parsed.success) return c.body(null, 400);
-    const consumed = await runAsSystem("verify exact desktop observation before capture", () =>
-      prisma.$transaction((tx) =>
-        consumeDesktopObserveDelivery(
-          tx,
-          caller.target,
-          () => getDesktopObserveGrant(tx, caller.target, caller.proof),
-          parsed.data,
-        ),
-      ),
-    );
-    return c.body(null, consumed ? 204 : 403);
-  });
+    app.post(desktopActionPaths[method].delivery, async (c) => {
+      const caller = await pairedCaller(c.req.raw);
+      if (typeof caller === "number") return c.body(null, caller);
+      // A full act batch can carry 24 strings of 10,000 UTF-16 units, escaped by JSON.
+      const body = await readBoundedBody(
+        c.req.raw,
+        method === "screenAct" ? 2 * 1024 * 1024 : 4096,
+      );
+      if (body === null) return c.body(null, 413);
+      const schema = method === "screenAct" ? hostActDelivery : hostObserveDelivery;
+      const parsed = schema.safeParse(parseJson(body));
+      if (!parsed.success) return c.body(null, 400);
+      const consumed = await runAsSystem("verify a paired desktop delivery", () =>
+        prisma.$transaction((tx) => {
+          const verifyGrant = () => getDesktopGrant(tx, caller.target, caller.proof, action);
+          return parsed.data.method === "screenAct"
+            ? consumeDesktopActDelivery(tx, caller.target, verifyGrant, parsed.data)
+            : consumeDesktopObserveDelivery(tx, caller.target, verifyGrant, parsed.data);
+        }),
+      );
+      return c.body(null, consumed ? 204 : 403);
+    });
+
+    app.delete(`${USER_DEVICE_PATH}/:deviceId/grants/${suffix}`, async (c) => {
+      const origin = c.req.header("origin");
+      if (origin && !deps.trustedOrigin(origin)) return c.json({ error: "Forbidden" }, 403);
+      const session = await deps.session(c.req.raw);
+      if (!session) return c.json({ error: "Unauthorized" }, 401);
+      const revoked = await revokeOwnedDesktopGrant(
+        prisma,
+        { userId: session.userId, deviceId: c.req.param("deviceId") },
+        session.sessionId,
+        action,
+      );
+      return revoked ? c.body(null, 204) : c.json({ error: "Not found" }, 404);
+    });
+  }
 
   app.post(USER_DEVICE_SESSION_PATH, async (c) => {
     const device = await deps.hub.authenticate(c.req.header("authorization"));
@@ -289,19 +320,6 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
       metadata: { deviceId: device.id },
     });
     return c.body(null, 204);
-  });
-
-  app.delete(`${USER_DEVICE_PATH}/:deviceId/grants/screen-observe`, async (c) => {
-    const origin = c.req.header("origin");
-    if (origin && !deps.trustedOrigin(origin)) return c.json({ error: "Forbidden" }, 403);
-    const session = await deps.session(c.req.raw);
-    if (!session) return c.json({ error: "Unauthorized" }, 401);
-    const revoked = await revokeOwnedDesktopObserveGrant(
-      prisma,
-      { userId: session.userId, deviceId: c.req.param("deviceId") },
-      session.sessionId,
-    );
-    return revoked ? c.body(null, 204) : c.json({ error: "Not found" }, 404);
   });
 
   // Registered before `:deviceId` so "self" is never read as an id.

@@ -5,6 +5,10 @@ import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import {
+  desktopWriteApprovalDetail,
+  MAX_APPROVAL_DETAIL_LENGTH,
+} from "../../approvals/approval-ask.js";
 import { settleUncertainEffect, uncertainEffectResult } from "../../approvals/approval-effect.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
 import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
@@ -33,14 +37,19 @@ import {
   hostScreenAction,
   hostScreenObservation,
 } from "../../computers/screens/host-screen.js";
-import type { DesktopObserveRequest } from "../../devices/execution/desktop-observe-invocation.js";
+import type { DesktopAction } from "../../devices/execution/desktop-observe-grant.js";
+import type { DesktopInvocationRequest } from "../../devices/execution/desktop-observe-invocation.js";
 import {
-  claimDesktopObserveInvocation,
-  completeDesktopObserveInvocation,
+  claimDesktopInvocation,
+  completeDesktopInvocation,
+  desktopActRequest,
   desktopObserveRequest,
-  refuseQueuedDesktopObserveInvocation,
+  refuseQueuedDesktopInvocation,
 } from "../../devices/execution/desktop-observe-invocation.js";
-import { DesktopHostResponseError } from "../../devices/transport/desktop-forwarding.js";
+import {
+  DesktopHostResponseError,
+  DesktopVersionRefusal,
+} from "../../devices/transport/desktop-forwarding.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
@@ -356,99 +365,67 @@ function observationInput(args: Record<string, unknown>) {
   };
 }
 
-export class DesktopObservationRefusal extends Error {}
+export class DesktopActionRefusal extends Error {}
 
-/** Freeze the selected paired computer in the original effect before displaying its approval. */
-export async function enrolledObservation(
+function directDesktopChat(ctx: RunContext) {
+  return (
+    Boolean(ctx.source.userComputerOwner) &&
+    !ctx.thread.groupId &&
+    !ctx.run.routineId &&
+    !ctx.run.delegatedFromRunId &&
+    (ctx.run.trigger === "user" || ctx.run.trigger === "follow_up")
+  );
+}
+
+/** Freeze the paired computer and the normalized inputs before displaying this effect's card. */
+export async function enrolledDesktopAction(
   ctx: RunContext,
+  action: DesktopAction,
   args: Record<string, unknown>,
   checkPlatform: boolean,
-): Promise<{ request: DesktopObserveRequest; revision: string } | undefined> {
+): Promise<{ request: DesktopInvocationRequest; revision: string } | undefined> {
   const gateway = ctx.deps.userDevices;
   const owner = ctx.source.userComputerOwner;
-  if (!owner || !gateway?.observeGrantRevision) return;
+  if (!owner || !gateway?.desktopGrantRevision) return;
   const target = requestedComputer(args);
   if (target.error) return;
   const connected =
     !target.computerId || checkPlatform
       ? await connectedUserComputer(ctx, target.computerId)
       : undefined;
-  if (connected && "error" in connected) throw new DesktopObservationRefusal(LOOKUP_FAILED);
+  if (connected && "error" in connected) throw new DesktopActionRefusal(LOOKUP_FAILED);
   if (connected && checkPlatform) {
-    const reason = userComputerMismatch(USER_COMPUTER_OBSERVE_TOOL, connected.device);
-    if (reason) throw new DesktopObservationRefusal(reason);
+    const reason = userComputerMismatch(action, connected.device);
+    if (reason) throw new DesktopActionRefusal(reason);
   }
   const computerId = target.computerId ?? connected?.device.deviceId;
   if (!computerId) return;
-  const revision = await gateway.observeGrantRevision(owner, computerId);
+  const revision = await gateway.desktopGrantRevision(owner, computerId, action);
   if (!revision) return;
-  const request = { computerId, ...observationInput(args) };
-  if (!request.app)
-    throw new DesktopObservationRefusal("app must name an app on the user's computer.");
-  if (!desktopObserveRequest.safeParse(request).success)
-    throw new DesktopObservationRefusal(
+  if (action !== USER_COMPUTER_OBSERVE_TOOL && !directDesktopChat(ctx))
+    throw new DesktopActionRefusal("This computer only accepts actions approved in a direct chat.");
+  const app = userComputerAppName(args.app);
+  if (!app) throw new DesktopActionRefusal("app must name an app on the user's computer.");
+  const input =
+    action === USER_COMPUTER_OBSERVE_TOOL
+      ? desktopObserveRequest.safeParse({ computerId, ...observationInput(args) })
+      : desktopActRequest.safeParse({ computerId, app, actions: args.actions });
+  if (!input.success)
+    throw new DesktopActionRefusal(
       "The user's computer did not finish: Local computer request is invalid",
     );
-  return { request, revision };
+  if (
+    action === USER_COMPUTER_ACT_TOOL &&
+    desktopWriteApprovalDetail(input.data, ctx.secrets).length > MAX_APPROVAL_DETAIL_LENGTH
+  )
+    throw new DesktopActionRefusal(
+      "This action is too long to display for approval. Split it into shorter steps.",
+    );
+  return { request: input.data, revision };
 }
 
-export async function userComputerObserve(ctx: RunContext, call: ToolCall) {
-  const invocation = call.desktopObservation;
-  if (!invocation)
-    return userComputerScreen(ctx, call, {
-      method: "screenObserve",
-      ...observationInput(call.args),
-    });
-  const { scope, id, deadline } = invocation;
-  const { prisma, userDevices } = ctx.deps;
-  const { computerId, ...input } = scope.request;
-  const connected = await connectedUserComputer(ctx, computerId);
-  const unavailable = !connected
-    ? TARGET_UNAVAILABLE
-    : "error" in connected
-      ? connected.error
-      : userComputerMismatch(call.name, connected.device);
-  ctx.context.signal.throwIfAborted();
-  if (unavailable) {
-    const result = { error: unavailable };
-    if (await refuseQueuedDesktopObserveInvocation(prisma, scope, id, result)) return result;
-  }
-  if (unavailable || !userDevices || !(await claimDesktopObserveInvocation(prisma, scope, id))) {
-    const effect = await prisma.externalEffect.findUnique({ where: { id: scope.effectId } });
-    return effect?.result ?? uncertainEffectResult(call.name, call.args);
-  }
-  const signal = AbortSignal.any([
-    ctx.context.signal,
-    AbortSignal.timeout(Math.max(0, deadline.getTime() - Date.now())),
-  ]);
-  try {
-    const value = await lastValue(
-      userDevices.request<unknown>(
-        scope.userId,
-        {
-          method: "screenObserve",
-          invocationId: id,
-          ...input,
-          botId: ctx.bot.id,
-          runId: scope.runId,
-        },
-        signal,
-        computerId,
-      ),
-    );
-    signal.throwIfAborted();
-    const result = screenToolResult(ctx, hostScreenObservation.parse(value), "observed");
-    if (await completeDesktopObserveInvocation(prisma, scope, id, result.details)) return result;
-  } catch (error) {
-    if (error instanceof DesktopHostResponseError && !signal.aborted) {
-      const result = screenFailure(ctx, error);
-      if (await completeDesktopObserveInvocation(prisma, scope, id, result)) return result;
-    }
-  }
-  // Submission could have started/opened the app. Never substitute another capture on recovery.
-  const uncertain = await settleUncertainEffect(prisma, scope.effectId, call.name, call.args);
-  ctx.context.signal.throwIfAborted();
-  return uncertain;
+export function userComputerObserve(ctx: RunContext, call: ToolCall) {
+  return userComputerScreen(ctx, call, { method: "screenObserve", ...observationInput(call.args) });
 }
 
 export function userComputerAct(ctx: RunContext, call: ToolCall) {
@@ -469,54 +446,152 @@ type ScreenRequest =
   | { method: "screenObserve"; app: string; query?: string }
   | { method: "screenAct"; app: string; actions: HostScreenAction[] };
 
-/** The device gets the app name the approval card showed, never the raw argument. */
+/** A receipt can veto this one send. Recovery never calls the Desktop runner. */
+async function desktopDelivery(ctx: RunContext, call: ToolCall) {
+  const target = requestedComputer(call.args);
+  const invocation = call.desktopInvocation;
+  const { prisma } = ctx.deps;
+  if (target.error) return { stopped: await call.finish({ error: target.error }) };
+  const connected = await connectedUserComputer(ctx, target.computerId);
+  const unavailable = !connected
+    ? target.computerId
+      ? TARGET_UNAVAILABLE
+      : USER_COMPUTER_UNAVAILABLE
+    : "error" in connected
+      ? connected.error
+      : userComputerMismatch(call.name, connected.device);
+  const signal = ctx.context.signal;
+  signal.throwIfAborted();
+  if (!connected || "error" in connected || unavailable) {
+    const result = { error: unavailable ?? TARGET_UNAVAILABLE };
+    if (!invocation) return { stopped: await call.finish(result) };
+    if (await refuseQueuedDesktopInvocation(prisma, invocation.scope, invocation.id, result))
+      return { stopped: result };
+  } else if (!invocation) {
+    const action =
+      call.name === USER_COMPUTER_OBSERVE_TOOL
+        ? USER_COMPUTER_OBSERVE_TOOL
+        : call.name === USER_COMPUTER_ACT_TOOL
+          ? USER_COMPUTER_ACT_TOOL
+          : undefined;
+    if (
+      action &&
+      (await connected.devices.desktopGrantRevision?.(
+        connected.owner,
+        connected.device.deviceId,
+        action,
+      ))
+    )
+      return {
+        stopped: await call.finish({
+          error:
+            action === USER_COMPUTER_OBSERVE_TOOL
+              ? "The selected computer changed. Request a new observation."
+              : "This computer only accepts actions approved in a direct chat.",
+        }),
+      };
+    return { connected, signal };
+  } else if (await claimDesktopInvocation(prisma, invocation.scope, invocation.id)) {
+    return {
+      connected,
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout(Math.max(0, invocation.deadline.getTime() - Date.now())),
+      ]),
+    };
+  }
+  const prior = await prisma.externalEffect.findUnique({
+    where: { id: invocation!.scope.effectId },
+  });
+  return { stopped: prior?.result ?? uncertainEffectResult(call.name, call.args) };
+}
+
+const actReply = z.object({
+  completed: z.number().int().nonnegative(),
+  error: z.string().optional(),
+  observation: hostScreenObservation.optional(),
+});
+
+function actResult(ctx: RunContext, acted: HostScreenActResult, total: number) {
+  const note = `completed ${acted.completed} of ${total} action${total === 1 ? "" : "s"}${acted.error ? `; stopped: ${redactSecrets(acted.error, ctx.secrets)}` : ""}`;
+  return acted.observation
+    ? screenToolResult(ctx, acted.observation, note)
+    : { completed: acted.completed, ...(acted.error ? { error: note } : {}) };
+}
+
+/** The same runner, selected computer, and live result are used on both protocol versions. */
 async function userComputerScreen(ctx: RunContext, call: ToolCall, request: ScreenRequest) {
   if (!request.app) return call.finish({ error: "app must name an app on the user's computer." });
-  const target = requestedComputer(call.args);
-  if (target.error) return call.finish({ error: target.error });
-  const connected = await connectedUserComputer(ctx, target.computerId);
-  if (!connected)
-    return call.finish({
-      error: target.computerId ? TARGET_UNAVAILABLE : USER_COMPUTER_UNAVAILABLE,
-    });
-  if ("error" in connected) return call.finish(connected);
-  const mismatch = userComputerMismatch(call.name, connected.device);
-  if (mismatch) return call.finish({ error: mismatch });
-  const { owner, devices } = connected;
-  const { deviceId } = connected.device;
-  const { signal } = ctx.context;
-  if (
-    request.method === "screenObserve" &&
-    (await devices.observeGrantRevision?.(owner, deviceId))
-  ) {
-    // A legacy default can change while the approval is on screen. It cannot confer a device grant.
-    return call.finish({ error: "The selected computer changed. Request a new observation." });
-  }
+  const delivery = await desktopDelivery(ctx, call);
+  if ("stopped" in delivery) return delivery.stopped;
+  const {
+    connected: { owner, devices, device },
+    signal,
+  } = delivery;
+  const invocation = call.desktopInvocation;
   try {
     const value = await lastValue(
       devices.request<HostScreenObservation | HostScreenActResult>(
         owner,
-        { ...request, botId: ctx.bot.id, runId: ctx.runId },
+        {
+          ...request,
+          botId: ctx.bot.id,
+          runId: ctx.runId,
+          ...(invocation && { invocationId: invocation.id }),
+        },
         signal,
-        deviceId,
+        device.deviceId,
       ),
     );
-    if (request.method === "screenObserve")
-      return call.finish(screenToolResult(ctx, value as HostScreenObservation, "observed"));
-    const acted = value as HostScreenActResult;
-    const total = request.actions.length;
-    const note = `completed ${acted.completed} of ${total} action${total === 1 ? "" : "s"}${
-      acted.error ? `; stopped: ${redactSecrets(acted.error, ctx.secrets)}` : ""
-    }`;
-    return call.finish(
-      acted.observation
-        ? screenToolResult(ctx, acted.observation, note)
-        : { completed: acted.completed, ...(acted.error ? { error: note } : {}) },
-    );
+    signal.throwIfAborted();
+    const result =
+      request.method === "screenObserve"
+        ? screenToolResult(
+            ctx,
+            invocation ? hostScreenObservation.parse(value) : (value as HostScreenObservation),
+            "observed",
+          )
+        : actResult(
+            ctx,
+            invocation
+              ? actReply
+                  .extend({ completed: actReply.shape.completed.max(request.actions.length) })
+                  .parse(value)
+              : (value as HostScreenActResult),
+            request.actions.length,
+          );
+    if (!invocation) return call.finish(result);
+    if (
+      await completeDesktopInvocation(
+        ctx.deps.prisma,
+        invocation.scope,
+        invocation.id,
+        "details" in result ? result.details : result,
+      )
+    )
+      return result;
   } catch (error) {
-    if (signal.aborted) throw error;
-    return call.finish(screenFailure(ctx, error));
+    if (!invocation) {
+      if (signal.aborted) throw error;
+      return call.finish(screenFailure(ctx, error));
+    }
+    if (
+      (error instanceof DesktopHostResponseError || error instanceof DesktopVersionRefusal) &&
+      !signal.aborted
+    ) {
+      const result = screenFailure(ctx, error);
+      if (await completeDesktopInvocation(ctx.deps.prisma, invocation.scope, invocation.id, result))
+        return result;
+    }
   }
+  const uncertain = await settleUncertainEffect(
+    ctx.deps.prisma,
+    invocation!.scope.effectId,
+    call.name,
+    call.args,
+  );
+  ctx.context.signal.throwIfAborted();
+  return uncertain;
 }
 
 function screenFailure(ctx: RunContext, error: unknown) {

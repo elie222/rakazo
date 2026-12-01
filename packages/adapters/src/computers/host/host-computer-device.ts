@@ -63,9 +63,9 @@ export function withHostComputerScreen(
   }
 
   return {
-    observeGrantRevision(userId, deviceId) {
-      if (deviceId !== HOST_COMPUTER_DEVICE_ID && devices?.observeGrantRevision)
-        return devices.observeGrantRevision(userId, deviceId);
+    desktopGrantRevision(userId, deviceId, action) {
+      if (deviceId !== HOST_COMPUTER_DEVICE_ID && devices?.desktopGrantRevision)
+        return devices.desktopGrantRevision(userId, deviceId, action);
       return Promise.resolve(null);
     },
     async connected(userId, deviceId) {

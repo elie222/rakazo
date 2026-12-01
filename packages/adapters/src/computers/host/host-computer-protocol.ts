@@ -41,6 +41,13 @@ const hostObserveRequest = z.object({
   invocationId: z.uuid().optional(),
 });
 export const hostObserveDelivery = hostObserveRequest.required({ runId: true, invocationId: true });
+const hostActRequest = z.object({
+  ...base,
+  method: z.literal("screenAct"),
+  ...hostScreenMethods.screenAct,
+  invocationId: z.uuid().optional(),
+});
+export const hostActDelivery = hostActRequest.required({ runId: true, invocationId: true });
 export const hostComputerRequest = z.discriminatedUnion("method", [
   z.object({
     ...base,
@@ -71,7 +78,7 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   }),
   z.object({ ...base, method: z.literal("writeFile"), file }),
   hostObserveRequest,
-  z.object({ ...base, method: z.literal("screenAct"), ...hostScreenMethods.screenAct }),
+  hostActRequest,
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
 export interface HostComputerEnvironment {

@@ -124,6 +124,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MeetingCalendarRule",
   "NativeCalendarRequest",
   "DeviceInvocation",
+  "DesktopObserveV1Grant",
+  "DesktopActionV1Grant",
   "MemoryRevision",
   "Artifact",
   "Secret",

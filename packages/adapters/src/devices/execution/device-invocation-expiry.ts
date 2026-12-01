@@ -15,6 +15,7 @@ type LockedInvocation = {
   action: string;
   actionVersion: number;
   packageName: string | null;
+  hasDesktopDigest: boolean;
   desktopRequestMatches: boolean;
   deadline: Date;
   phase: "queued" | "claimed";
@@ -24,7 +25,7 @@ type LockedInvocation = {
 
 function matchesStoredRequest(row: LockedInvocation): boolean {
   const column = { table: "external_effects", column: "request", id: row.effectId };
-  if (row.action === USER_COMPUTER_OBSERVE_TOOL) {
+  if (row.action === USER_COMPUTER_OBSERVE_TOOL || row.hasDesktopDigest) {
     if (!row.desktopRequestMatches) {
       reportJsonColumnOnce("Device invocation request differs from its receipt", column, {
         reason: "binding_mismatch",
@@ -65,6 +66,7 @@ export async function expireDeviceInvocation(
     const [row] = await tx.$queryRaw<LockedInvocation[]>`
       SELECT i."effectId", i."deviceId", i.action, i."actionVersion", i."packageName",
              i.deadline, i.phase, e.status AS "effectStatus", e.request,
+             i."desktopRequestDigest" IS NOT NULL AS "hasDesktopDigest",
              device_invocation_matches(i, e) AS "desktopRequestMatches"
       FROM device_invocations i
       JOIN external_effects e ON e.id = i."effectId" AND e."runId" = i."runId"
@@ -85,7 +87,9 @@ export async function expireDeviceInvocation(
         const jobName =
           row.action === USER_COMPUTER_OBSERVE_TOOL
             ? "device.invocation-expire.v2"
-            : "device.invocation-expire";
+            : row.hasDesktopDigest
+              ? "device.invocation-expire.v3"
+              : "device.invocation-expire";
         await deps.jobs.enqueueIn(
           tx,
           deviceInvocationExpiryJob(invocationId, row.deadline, jobName),

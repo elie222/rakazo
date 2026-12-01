@@ -9,6 +9,8 @@ import {
   USER_DEVICE_LIMIT,
 } from "@rakazo/adapters";
 import {
+  DESKTOP_ACT_DELIVERY_PATH,
+  DESKTOP_ACT_GRANT_PATH,
   DESKTOP_OBSERVE_DELIVERY_PATH,
   DESKTOP_OBSERVE_GRANT_PATH,
   USER_DEVICE_PAIR_PATH,
@@ -156,6 +158,81 @@ describe.skipIf(!databaseUrl)("pairing holds the per-user device limit under rac
     const nextTag = (await manage("GET", cookie)).headers.get("etag")!;
     expect((await manage("PUT", cookie, nextTag)).status).toBe(200);
     expect(await eligible()).not.toBe(firstEpoch);
+  });
+
+  it("requires this paired sign-in for app control independently of observation", async () => {
+    const owner = await newAccount();
+    const cookie = await owner.signIn();
+    const otherCookie = await owner.signIn();
+    const { token, deviceId } = await (await pairRequest(cookie, "Desktop")).json();
+    const headers = {
+      cookie,
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    };
+    async function allow(path: string) {
+      const read = await handles.app.request(path, { headers });
+      expect(await read.json()).toEqual({ allowed: false, configured: false });
+      const write = await handles.app.request(path, {
+        method: "PUT",
+        headers: { ...headers, "if-match": read.headers.get("etag")! },
+      });
+      expect(write.status).toBe(200);
+    }
+    await allow(DESKTOP_OBSERVE_GRANT_PATH);
+    expect(
+      (
+        await handles.app.request(DESKTOP_ACT_GRANT_PATH, {
+          headers: { ...headers, cookie: otherCookie },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await handles.app.request(DESKTOP_ACT_GRANT_PATH, { headers: { cookie } })).status,
+    ).toBe(401);
+    await allow(DESKTOP_ACT_GRANT_PATH);
+    const unknown = {
+      method: "screenAct",
+      botId: "fixture-bot",
+      runId: "fixture-run",
+      app: "Editor",
+      invocationId: "aea49310-ad20-4c7d-84e8-919ee9758ac4",
+      actions: [{ kind: "type", text: "x".repeat(10_000) }],
+    };
+    expect(
+      (
+        await handles.app.request(DESKTOP_ACT_DELIVERY_PATH, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(unknown),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await handles.app.request(DESKTOP_OBSERVE_DELIVERY_PATH, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ ...unknown, actions: [] }),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await handles.app.request(`/api/devices/${deviceId}/grants/screen-act`, {
+          method: "DELETE",
+          headers: { cookie: otherCookie },
+        })
+      ).status,
+    ).toBe(204);
+    for (const [path, allowed] of [
+      [DESKTOP_ACT_GRANT_PATH, false],
+      [DESKTOP_OBSERVE_GRANT_PATH, true],
+    ] as const)
+      expect(await (await handles.app.request(path, { headers })).json()).toEqual({
+        allowed,
+        configured: true,
+      });
   });
 
   it("recovers concurrent retries of the same pairing at the device limit", async () => {

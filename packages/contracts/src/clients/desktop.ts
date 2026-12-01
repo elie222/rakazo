@@ -26,6 +26,11 @@ export interface DesktopUpdateState {
   checkedAt: string | null;
 }
 
+export type DesktopDeviceGrant = (
+  deviceId: string,
+  allowed?: boolean,
+) => Promise<boolean | "unconfigured" | null>;
+
 export interface RakazoDesktopUpdate {
   state: () => Promise<DesktopUpdateState>;
   check: () => Promise<DesktopUpdateState>;
@@ -136,10 +141,9 @@ export interface RakazoDesktop {
     /** Turning it on asks with a native prompt the page cannot answer. */
     setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
     /** Older releases omit this. Enabling observation requires confirmation on this computer. */
-    observeGrant?: (
-      deviceId: string,
-      allowed?: boolean,
-    ) => Promise<boolean | "unconfigured" | null>;
+    observeGrant?: DesktopDeviceGrant;
+    /** The device owner separately approves controlling apps. */
+    actGrant?: DesktopDeviceGrant;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {

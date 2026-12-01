@@ -5427,7 +5427,7 @@ describe("user computer screen control", () => {
       ...ownRun,
       userDevices: {
         ...gateway,
-        observeGrantRevision: revision,
+        desktopGrantRevision: revision,
       },
     });
     f.setCalls([

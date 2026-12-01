@@ -1,28 +1,43 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { isApprovalAskBlock } from "@rakazo/core";
 import type { Prisma, PrismaClient, RunLease } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { runAsSystem, storedMessageBlocks } from "@rakazo/db";
 import { z } from "zod";
 import { claimApprovedEffect, completeExternalEffect } from "../../approvals/approval-effect.js";
 import {
+  USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
   userComputerAppName,
 } from "../../computers/host/user-computer-tools.js";
 import { hostScreenMethods, hostScreenObservation } from "../../computers/screens/host-screen.js";
-import { getDesktopObserveGrant } from "./desktop-observe-grant.js";
+import type { DesktopAction } from "./desktop-observe-grant.js";
+import { getDesktopGrant } from "./desktop-observe-grant.js";
 
 export const desktopObserveRequest = z.strictObject({
   computerId: z.string().min(1).max(64),
   ...hostScreenMethods.screenObserve,
 });
 export type DesktopObserveRequest = z.infer<typeof desktopObserveRequest>;
-export type DesktopObserveScope = {
+export const desktopActRequest = z.strictObject({
+  computerId: desktopObserveRequest.shape.computerId,
+  ...hostScreenMethods.screenAct,
+});
+export type DesktopActRequest = z.infer<typeof desktopActRequest>;
+export type DesktopInvocationRequest = DesktopObserveRequest | DesktopActRequest;
+export type DesktopInvocationScope = {
   userId: string;
   spaceId: string;
   runId: string;
   effectId: string;
   lease: RunLease;
-  request: DesktopObserveRequest;
+  request: DesktopInvocationRequest;
 };
+export type DesktopObserveScope = DesktopInvocationScope & { request: DesktopObserveRequest };
+
+function actionFor(request: DesktopInvocationRequest) {
+  return "actions" in request ? USER_COMPUTER_ACT_TOOL : USER_COMPUTER_OBSERVE_TOOL;
+}
 
 // Only the durable details produced by screenToolResult (or a confirmed legacy error).
 // The live accessibility tree and image never enter the receipt.
@@ -36,10 +51,13 @@ const storedObservation = z.union([
     .strict(),
   z.strictObject({ error: z.string() }),
 ]);
-const notStarted = {
+const notStarted = (action: DesktopAction) => ({
   outcome: "not_started",
-  error: "The selected computer is no longer authorized or the observation expired.",
-};
+  error:
+    action === USER_COMPUTER_OBSERVE_TOOL
+      ? "The selected computer is no longer authorized or the observation expired."
+      : "The selected computer is no longer authorized or the action expired.",
+});
 
 type Tx = Prisma.TransactionClient;
 
@@ -53,47 +71,81 @@ async function currentWindow(tx: Tx, runId: string, deadline: Date) {
   return time;
 }
 
-export function stageDesktopObserveInvocation(
+export function stageDesktopInvocation(
   prisma: PrismaClient,
-  scope: DesktopObserveScope,
+  scope: DesktopInvocationScope,
   from: "approved" | "intended",
   deadline: Date,
 ): Promise<string | null> {
   const { userId, spaceId, runId, effectId, request, lease } = scope;
-  const parsed = desktopObserveRequest.safeParse(request);
+  const action = actionFor(request);
+  const parsed = ("actions" in request ? desktopActRequest : desktopObserveRequest).safeParse(
+    request,
+  );
   if (
+    (action === USER_COMPUTER_ACT_TOOL && from !== "approved") ||
     !parsed.success ||
     !request.computerId.trim() ||
     !Number.isFinite(deadline.getTime()) ||
     userComputerAppName(request.app) !== request.app ||
-    parsed.data.query !== request.query
+    !isDeepStrictEqual(parsed.data, request)
   ) {
     return Promise.resolve(null);
   }
-  return runAsSystem("admit an authorized paired desktop observation", () =>
+  return runAsSystem("admit an authorized paired desktop action", () =>
     prisma.$transaction(async (tx) => {
-      const [effect] = await tx.$queryRaw<{ revision: string | null }[]>`
-        SELECT e."desktopObserveGrantRevision"::text AS revision FROM external_effects e JOIN runs r
+      const [effect] = await tx.$queryRaw<
+        { revision: string | null; approvalMessageId: string | null }[]
+      >`
+        SELECT COALESCE(e."desktopObserveGrantRevision", e."desktopActionGrantRevision")::text AS revision,
+          e."desktopApprovalMessageId" AS "approvalMessageId" FROM external_effects e JOIN runs r
           ON r.id = e."runId" AND r."spaceId" = e."spaceId"
         WHERE e.id = ${effectId} AND e."runId" = ${runId} AND e."spaceId" = ${spaceId}
-          AND e.kind = ${USER_COMPUTER_OBSERVE_TOOL} AND e.status = ${from} AND e.result IS NULL
+          AND e.kind = ${action} AND e.status = ${from} AND e.result IS NULL
+          AND (e."desktopActionGrantRevision" IS NULL OR desktop_owner_approved_action(r,e))
           AND e.request = ${JSON.stringify(request)}::jsonb AND r."userId" = ${userId}
           AND r.status = 'running' AND r."leaseOwner" = ${lease.owner} AND r."leaseFence" = ${lease.fence}
         FOR UPDATE OF e FOR SHARE OF r
       `;
       if (!effect?.revision) return null;
-      const epoch = await getDesktopObserveGrant(tx, { userId, deviceId: request.computerId });
+      if (action === USER_COMPUTER_ACT_TOOL) {
+        if (!effect.approvalMessageId) return null;
+        // IDs and answers in the card are encrypted, so verify its contents through the
+        // normal message reader before admitting the write for this exact effect.
+        const card = await tx.message.findUnique({
+          where: { id: effect.approvalMessageId },
+          select: { id: true, blocks: true },
+        });
+        if (
+          !card ||
+          !storedMessageBlocks(card).some(
+            (block) =>
+              block.kind === "ask" &&
+              isApprovalAskBlock(block) &&
+              block.approvalEffectId === effectId &&
+              block.status === "answered" &&
+              block.answer === "allow",
+          )
+        )
+          return null;
+      }
+      const epoch = await getDesktopGrant(
+        tx,
+        { userId, deviceId: request.computerId },
+        undefined,
+        action,
+      );
       const window = await currentWindow(tx, runId, deadline);
       if (!window?.leaseLive) return null;
       if (epoch !== effect.revision || !window.beforeDeadline) {
         await tx.externalEffect.update({
           where: { id: effectId },
-          data: { status: "completed", result: notStarted },
+          data: { status: "completed", result: notStarted(action) },
         });
         return null;
       }
       // The normal tool gate explicitly allowed an intended effect (e.g. an existing app approval).
-      // Only this exact independently granted observation is promoted, inside the admission transaction.
+      // Only an observation can use a standing approval here.
       if (from === "intended") {
         await tx.externalEffect.update({ where: { id: effectId }, data: { status: "approved" } });
       }
@@ -101,27 +153,30 @@ export function stageDesktopObserveInvocation(
       await tx.$executeRaw`
         INSERT INTO device_invocations
           (id, "effectId", "deviceId", "userId", "spaceId", "runId", action, "actionVersion",
-           "desktopApp", "desktopQuery", "desktopGrantEpoch", "desktopLeaseOwner", "desktopLeaseFence", deadline)
+           "desktopApp", "desktopQuery", "desktopRequestDigest", "desktopGrantEpoch", "desktopLeaseOwner", "desktopLeaseFence", deadline)
         VALUES (${id}, ${effectId}, ${request.computerId}, ${userId}, ${spaceId}, ${runId},
-          ${USER_COMPUTER_OBSERVE_TOOL}, 1, ${request.app}, ${request.query ?? null}, ${epoch}::uuid, ${lease.owner}, ${lease.fence}, ${deadline})
+          ${action}, 1, ${request.app}, ${"query" in request ? (request.query ?? null) : null},
+          CASE WHEN ${action} = 'user_computer_act' THEN desktop_request_digest(${JSON.stringify(request)}::jsonb) END,
+          ${epoch}::uuid, ${lease.owner}, ${lease.fence}, ${deadline})
       `;
       if (!(await claimApprovedEffect(tx, effectId)))
-        throw new Error("Observation lost its approved effect");
+        throw new Error("Desktop invocation lost its approved effect");
       return id;
     }),
   );
 }
 
 /** The socket dispatch and its reply both have to match the same original effect and grant generation. */
-async function withObservation(
+async function withInvocation(
   prisma: PrismaClient,
-  scope: DesktopObserveScope,
+  scope: DesktopInvocationScope,
   invocationId: string,
   phase: "queued" | "claimed",
   write: (tx: Tx, received: boolean) => Promise<boolean>,
 ): Promise<boolean> {
   const { userId, spaceId, runId, effectId, lease, request } = scope;
-  return runAsSystem("recheck a bound paired desktop observation", () =>
+  const action = actionFor(request);
+  return runAsSystem("recheck a bound paired desktop action", () =>
     prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<{ epoch: string; deadline: Date; received: boolean }[]>`
         SELECT i."desktopGrantEpoch"::text AS epoch, i.deadline, i."desktopReceivedAt" IS NOT NULL AS received FROM device_invocations i
@@ -131,19 +186,25 @@ async function withObservation(
         WHERE i.id = ${invocationId} AND i."effectId" = ${effectId} AND i."userId" = ${userId}
           AND i."runId" = ${runId} AND i."spaceId" = ${spaceId} AND i."deviceId" = ${request.computerId}
           AND i."desktopLeaseOwner" = ${lease.owner} AND i."desktopLeaseFence" = ${lease.fence}
-          AND i.action = ${USER_COMPUTER_OBSERVE_TOOL} AND i."actionVersion" = 1 AND i.phase = ${phase}
+          AND i.action = ${action} AND i."actionVersion" = 1 AND i.phase = ${phase}
           AND e.status = 'executing' AND e.result IS NULL
+          AND (i."desktopRequestDigest" IS NULL OR desktop_owner_approved_action(r,e))
           AND device_invocation_matches(i, e) AND e.request = ${JSON.stringify(request)}::jsonb
           AND r.status = 'running' AND r."leaseOwner" = ${lease.owner} AND r."leaseFence" = ${lease.fence}
         FOR UPDATE OF i,e FOR SHARE OF r
       `;
       if (!row) return false;
-      const epoch = await getDesktopObserveGrant(tx, { userId, deviceId: request.computerId });
+      const epoch = await getDesktopGrant(
+        tx,
+        { userId, deviceId: request.computerId },
+        undefined,
+        action,
+      );
       const window = await currentWindow(tx, runId, row.deadline);
       if (!window?.leaseLive) return false;
       if (row.epoch !== epoch || !window.beforeDeadline) {
         if (phase === "queued") {
-          await completeExternalEffect(tx, effectId, "executing", notStarted);
+          await completeExternalEffect(tx, effectId, "executing", notStarted(action));
           await tx.deviceInvocation.update({
             where: { id: invocationId },
             data: { phase: "expired" },
@@ -157,58 +218,74 @@ async function withObservation(
 }
 
 /** A definitive failure before sending keeps the old Desktop error and cannot become a claimed delivery. */
-export function refuseQueuedDesktopObserveInvocation(
+export function refuseQueuedDesktopInvocation(
   prisma: PrismaClient,
-  scope: DesktopObserveScope,
+  scope: DesktopInvocationScope,
   invocationId: string,
   result: { error: string },
 ) {
-  return withObservation(prisma, scope, invocationId, "queued", async (tx) => {
+  return withInvocation(prisma, scope, invocationId, "queued", async (tx) => {
     await completeExternalEffect(tx, scope.effectId, "executing", { error: result.error });
     await tx.deviceInvocation.update({ where: { id: invocationId }, data: { phase: "expired" } });
     return true;
   });
 }
 
-export function claimDesktopObserveInvocation(
+export function claimDesktopInvocation(
   prisma: PrismaClient,
-  scope: DesktopObserveScope,
+  scope: DesktopInvocationScope,
   invocationId: string,
 ) {
-  return withObservation(prisma, scope, invocationId, "queued", async (tx) => {
+  return withInvocation(prisma, scope, invocationId, "queued", async (tx) => {
     await tx.deviceInvocation.update({ where: { id: invocationId }, data: { phase: "claimed" } });
     return true;
   });
 }
 
-export function completeDesktopObserveInvocation(
+export function completeDesktopInvocation(
   prisma: PrismaClient,
-  scope: DesktopObserveScope,
+  scope: DesktopInvocationScope,
   invocationId: string,
   storedResult: unknown,
 ) {
   // The receipt tracks delivery. Its original effect remains the single owner of the outcome.
-  const summary = storedObservation.safeParse(storedResult);
+  const schema =
+    "actions" in scope.request
+      ? z.union([
+          storedObservation,
+          z.strictObject({
+            completed: z.number().int().min(0).max(scope.request.actions.length),
+            error: z.string().optional(),
+          }),
+        ])
+      : storedObservation;
+  const summary = schema.safeParse(storedResult);
   if (!summary.success) return Promise.resolve(false);
-  return withObservation(prisma, scope, invocationId, "claimed", async (tx, received) => {
-    if (!received && !("error" in summary.data)) return false;
+  return withInvocation(prisma, scope, invocationId, "claimed", async (tx, received) => {
+    if (!received && (!("error" in summary.data) || "completed" in summary.data)) return false;
+    // The native driver may have performed part of a batch before it threw. Only a
+    // counted action result can settle that failure after native delivery.
+    if (
+      received &&
+      "actions" in scope.request &&
+      "error" in summary.data &&
+      !("completed" in summary.data)
+    )
+      return false;
     return completeExternalEffect(tx, scope.effectId, "executing", summary.data);
   });
 }
 
 /** A request ID in a socket frame carries no authority. The signed-in, paired target consumes
  * its one delivery under the same device/credential/active-grant locks as the HTTP caller. */
-export async function consumeDesktopObserveDelivery(
+async function consumeDesktopDelivery(
   tx: Tx,
   target: { deviceId: string; userId: string },
   verifyGrant: () => Promise<string | null>,
-  request: { invocationId: string; runId: string; botId: string; app: string; query?: string },
+  request: Delivery,
+  action: DesktopAction,
+  approved: DesktopInvocationRequest,
 ): Promise<boolean> {
-  const approved = {
-    computerId: target.deviceId,
-    app: request.app,
-    ...(request.query !== undefined ? { query: request.query } : {}),
-  };
   const [row] = await tx.$queryRaw<{ deadline: Date; epoch: string }[]>`
     SELECT i.deadline, i."desktopGrantEpoch"::text AS epoch FROM device_invocations i
       JOIN external_effects e ON e.id = i."effectId" AND e.kind = i.action
@@ -217,8 +294,9 @@ export async function consumeDesktopObserveDelivery(
     WHERE i.id = ${request.invocationId} AND i."deviceId" = ${target.deviceId} AND i."userId" = ${target.userId}
       AND i."runId" = ${request.runId} AND r."botId" = ${request.botId} AND r.status = 'running'
       AND r."leaseOwner" = i."desktopLeaseOwner" AND r."leaseFence" = i."desktopLeaseFence"
-      AND i.action = ${USER_COMPUTER_OBSERVE_TOOL} AND i."actionVersion" = 1 AND i.phase = 'claimed'
+      AND i.action = ${action} AND i."actionVersion" = 1 AND i.phase = 'claimed'
       AND i."desktopReceivedAt" IS NULL AND e.status = 'executing' AND e.result IS NULL
+      AND (i."desktopRequestDigest" IS NULL OR desktop_owner_approved_action(r,e))
       AND e.request = ${JSON.stringify(approved)}::jsonb AND device_invocation_matches(i,e)
     FOR UPDATE OF i,e FOR SHARE OF r
   `;
@@ -230,3 +308,37 @@ export async function consumeDesktopObserveDelivery(
     WHERE id = ${request.invocationId} AND "desktopReceivedAt" IS NULL`) === 1
   );
 }
+
+type Delivery = { invocationId: string; runId: string; botId: string };
+type Target = { deviceId: string; userId: string };
+
+export function consumeDesktopObserveDelivery(
+  tx: Tx,
+  target: Target,
+  verifyGrant: () => Promise<string | null>,
+  request: Delivery & Omit<DesktopObserveRequest, "computerId">,
+) {
+  return consumeDesktopDelivery(tx, target, verifyGrant, request, USER_COMPUTER_OBSERVE_TOOL, {
+    computerId: target.deviceId,
+    app: request.app,
+    ...(request.query !== undefined ? { query: request.query } : {}),
+  });
+}
+
+export function consumeDesktopActDelivery(
+  tx: Tx,
+  target: Target,
+  verifyGrant: () => Promise<string | null>,
+  request: Delivery & Omit<DesktopActRequest, "computerId">,
+) {
+  return consumeDesktopDelivery(tx, target, verifyGrant, request, USER_COMPUTER_ACT_TOOL, {
+    computerId: target.deviceId,
+    app: request.app,
+    actions: request.actions,
+  });
+}
+
+export const stageDesktopObserveInvocation = stageDesktopInvocation;
+export const claimDesktopObserveInvocation = claimDesktopInvocation;
+export const completeDesktopObserveInvocation = completeDesktopInvocation;
+export const refuseQueuedDesktopObserveInvocation = refuseQueuedDesktopInvocation;
