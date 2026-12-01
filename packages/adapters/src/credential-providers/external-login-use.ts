@@ -603,14 +603,16 @@ async function askProvider<T>(
     await event("with_purchase");
     return { error: SIGN_IN_AND_BUY };
   }
-  const refusal = await providerFillRefusal(ctx, reference, {
-    executionId: call.executionId,
-    sites,
-  });
-  if (refusal) {
-    await event(refusal.result);
-    return { error: refusal.error };
-  }
+  const refused = async () => {
+    const refusal = await providerFillRefusal(ctx, reference, {
+      executionId: call.executionId,
+      sites,
+    });
+    if (refusal) await event(refusal.result);
+    return refusal && { error: refusal.error };
+  };
+  const before = await refused();
+  if (before) return before;
   const connection = await loadConnection(storeDeps(ctx), run.userId, reference.connection);
   const key = connection && connectionKey(connection);
   if (!connection || !key) return { error: PROVIDER_FILL_FAILED };
@@ -644,6 +646,9 @@ async function askProvider<T>(
     await event("mismatch");
     return { error: PROVIDER_FILL_FAILED };
   }
+  // A parallel call may have brought outside content in while the provider answered.
+  const after = await refused();
+  if (after) return after;
   // Handed to the page browser, which types it only into the saved site's page.
   await event("provided");
   return { answer };

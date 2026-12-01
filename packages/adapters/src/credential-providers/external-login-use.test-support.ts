@@ -181,12 +181,20 @@ export async function fakeCredentialProvider(input: {
   catalog?: unknown[];
   code?: string;
 }) {
-  const control = { behavior: "ok" as ProviderBehavior, fills: 0, codes: 0, requests: 0 };
+  const control = {
+    behavior: "ok" as ProviderBehavior,
+    fills: 0,
+    codes: 0,
+    requests: 0,
+    /** Runs while a request is in flight, before the provider answers. */
+    onRequest: undefined as (() => void) | undefined,
+  };
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       control.requests += 1;
+      control.onRequest?.();
       if (control.behavior === "hang") return;
       const body = Buffer.concat(chunks).toString("utf8");
       const nonce = String(request.headers["x-ecp-nonce"] ?? "");

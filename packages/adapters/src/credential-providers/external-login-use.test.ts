@@ -1052,6 +1052,21 @@ describe("the fill", () => {
       expect(w.provider.control.requests).toBe(0);
     },
   );
+
+  it("checks again after the provider answers that no outside content entered meanwhile", async () => {
+    const w = await world();
+    // A parallel call brought outside content in while the provider was answering.
+    w.provider.control.onRequest = () => {
+      w.ctx.state.tainted = true;
+      w.ctx.state.resultOrigins.set("parallel", new Set([SITE]));
+      w.ctx.deps.prisma.event.findMany = async () => [
+        { payload: { name: "web_fetch", executionId: "parallel" } },
+      ];
+    };
+    expect(seen((await signInCall(w)).result)).toContain("outside content");
+    expect(w.provider.control.requests).toBe(1);
+    expect(w.acts).toEqual([]);
+  });
 });
 
 describe("strict login bots", () => {
