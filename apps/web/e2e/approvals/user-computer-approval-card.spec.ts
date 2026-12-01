@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import type { ThreadSnapshot } from "@rakazo/contracts";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
 test("asks before running a command on the user's computer", async ({ page }, testInfo) => {
@@ -43,37 +42,9 @@ test("asks before running a command on the user's computer", async ({ page }, te
 test("shows the device and exact command for a one-time desktop approval", async ({
   page,
 }, testInfo) => {
-  await signup(page, `desktop-once-${Date.now()}@rakazo.test`, "password12", "Desktop Approval");
-  await completeOnboarding(page);
+  // The gallery renders the real transcript over an inert, pending one-time approval.
+  await page.goto("/e2e/fixtures/gallery.html?scenario=desktop-approval&embed");
   const transcript = page.getByTestId("transcript");
-  await page.getByPlaceholder(/Message/).fill("run hostname on my computer");
-  await page.keyboard.press("Enter");
-  await expect(
-    transcript.getByRole("button", { name: "Allow in this space", exact: true }),
-  ).toBeVisible({
-    timeout: 60_000,
-  });
-
-  // Show the paired device's card in the pending chat. Its display-only IDs cannot answer the stored approval.
-  await page.route("**/rpc/threads/get", async (route) => {
-    const response = await route.fetch();
-    const body: { json: ThreadSnapshot } = await response.json();
-    for (const message of body.json.messages) {
-      const ask = message.blocks.find(
-        (entry) => entry.kind === "ask" && entry.text === "Run on your computer?",
-      );
-      if (ask?.kind !== "ask") continue;
-      message.id = "display-approval-message";
-      ask.approvalEffectId = "display-effect";
-      ask.detail = 'Computer "Studio Mac"\nDirectory "~"\nCommand "hostname"';
-      ask.actions = [
-        { id: "allow", label: "Allow once" },
-        { id: "deny", label: "Deny" },
-      ];
-    }
-    await route.fulfill({ response, json: body });
-  });
-  await page.reload();
   await expect(transcript.getByTestId("ask-detail")).toHaveText(
     'Computer "Studio Mac"\nDirectory "~"\nCommand "hostname"',
   );

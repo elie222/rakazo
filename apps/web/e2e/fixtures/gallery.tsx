@@ -200,6 +200,25 @@ const approvalActions = [
   { id: "always", label: "Always allow this tool" },
   { id: "deny", label: "Deny" },
 ];
+const onceOnlyActions = approvalActions.filter((action) => action.id !== "always");
+const desktopApproval: Scenario = {
+  id: "desktop-approval",
+  label: "Desktop approval",
+  messages: [
+    user("Run hostname on my computer."),
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "desktop-effect",
+        text: "Run on your computer?",
+        detail: 'Computer "Studio Mac"\nDirectory "~"\nCommand "hostname"',
+        detailFormat: "code",
+        status: "pending",
+        actions: onceOnlyActions,
+      },
+    ]),
+  ],
+};
 const batchedAppAction: Scenario = {
   id: "batched-app-action",
   label: "Batched app action",
@@ -335,10 +354,7 @@ const approvals: Scenario = {
           amountSource: "page",
         },
         status: "pending",
-        actions: [
-          { id: "allow", label: "Allow once" },
-          { id: "deny", label: "Deny" },
-        ],
+        actions: onceOnlyActions,
       },
     ]),
     bot([
@@ -834,6 +850,7 @@ const SCENARIOS: Scenario[] = [
   questions,
   approvals,
   batchedAppAction,
+  desktopApproval,
   secrets,
   working,
   team,
