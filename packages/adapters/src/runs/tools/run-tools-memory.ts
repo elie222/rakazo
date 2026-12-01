@@ -10,6 +10,7 @@ import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { editMemory } from "../../memory/memory-tools.js";
+import { chatSpeakers } from "../../messaging/chat-speakers.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -43,6 +44,24 @@ export function withoutBlankFields(args: Record<string, unknown>): Record<string
   );
 }
 
+/**
+ * Everyone who can see this chat: the intersection of each speaking bot's people. A mixed group is
+ * read only by the people who see every bot in it, so cross-chat reads must not take the reader bot
+ * alone as the audience.
+ */
+async function currentChatAudience(
+  prisma: RunContext["deps"]["prisma"],
+  run: Pick<RunContext["run"], "botId" | "threadId">,
+): Promise<string[] | undefined> {
+  const speakers = await chatSpeakers(prisma, run.botId, run.threadId);
+  const audiences = await Promise.all(speakers.map((speaker) => botAudience(prisma, speaker)));
+  const selected = audiences.filter((audience): audience is string[] => audience !== undefined);
+  if (!selected.length) return undefined;
+  return selected[0]!.filter((userId) =>
+    selected.slice(1).every((audience) => audience.includes(userId)),
+  );
+}
+
 async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
   const { name, args } = call;
@@ -59,11 +78,8 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     threadId: ctx.source.conversationThreadId ?? run.threadId,
     botId: run.botId,
     viewerUserId: run.userId,
-    // Only another chat's messages need it: they land in front of everyone who sees this bot.
-    readerAudience:
-      crossChat && (ctx.bot as { access?: string }).access === "selected"
-        ? await botAudience(deps.prisma, run.botId)
-        : undefined,
+    // Only another chat's messages need it: they land in front of everyone who sees this chat.
+    readerAudience: crossChat ? await currentChatAudience(deps.prisma, run) : undefined,
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,

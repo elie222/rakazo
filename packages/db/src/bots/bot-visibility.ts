@@ -241,7 +241,8 @@ export async function botAudience(
 
 /** SQL: everyone in `audience` (or the whole Space, when it is absent) sees the `bot` row. */
 export function audienceSeesSql(audience: string[] | undefined, bot: Prisma.Sql): Prisma.Sql {
-  if (!audience?.length) return Prisma.sql`${bot}.access = 'space'`;
+  if (audience === undefined) return Prisma.sql`${bot}.access = 'space'`;
+  if (!audience.length) return Prisma.sql`FALSE`;
   return Prisma.sql`(${bot}.access = 'space' OR (${Prisma.join(
     audience.map((userId) => botVisibleSql(bot, userId)),
     " AND ",
