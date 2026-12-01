@@ -277,6 +277,10 @@ as an alarm. On ordinary pages:
 | A status or failure that stays until something changes | `Notice`                        | Bare coloured text                   |
 | Nothing here yet                                       | `Empty`                         | Custom text block                    |
 
+A save or other finished action confirms with `toast.success` ("Saved"), never an inline
+checkmark beside the button. `SuccessPop` is only for AI moments in chat, such as a setup card
+that finished.
+
 ### Segmented control
 
 `ToggleGroup` with `variant="segmented"` draws the muted track, and its items take the selected
