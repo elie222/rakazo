@@ -24,7 +24,9 @@ struct ChatEntity: AppEntity {
   let chat: WatchShelfChat
 
   var id: String { chat.id }
-  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(chat.name)") }
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(chat.name)", subtitle: chat.space.map { "\($0)" })
+  }
 }
 
 struct ChatEntityQuery: EntityQuery {
@@ -72,7 +74,9 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
   /// The watch face editor offers one complication per bot; picking one makes it the main bot.
   func recommendations() -> [AppIntentRecommendation<ChatComplicationIntent>] {
     WatchShelf.load().map {
-      AppIntentRecommendation(intent: ChatComplicationIntent(bot: ChatEntity(chat: $0)), description: $0.name)
+      AppIntentRecommendation(
+        intent: ChatComplicationIntent(bot: ChatEntity(chat: $0)),
+        description: $0.space.map { space in "\($0.name) · \(space)" } ?? $0.name)
     }
   }
 

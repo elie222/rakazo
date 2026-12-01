@@ -114,10 +114,17 @@ private struct WatchChats: View {
         } else if scope == nil {
           ProgressView()
         } else if chats.isEmpty {
-          Text("No chats in this Space")
+          Text("No chats")
         }
-        ForEach(chats) { row in
-          NavigationLink(value: row.id) { WatchChatSummary(row: row) }
+        // The relay names Spaces only when there are several, and sends each Space's chats together.
+        ForEach(sections, id: \.first?.id) { rows in
+          Section {
+            ForEach(rows) { row in
+              NavigationLink(value: row.id) { WatchChatSummary(row: row) }
+            }
+          } header: {
+            if let space = rows.first?.space { Text(space) }
+          }
         }
       }
       .navigationTitle("Chats")
@@ -170,6 +177,13 @@ private struct WatchChats: View {
     }
   }
 
+  private var sections: [[WatchChatRow]] {
+    chats.reduce(into: []) { sections, row in
+      if let last = sections.last?.last, last.space == row.space { sections[sections.count - 1].append(row) }
+      else { sections.append([row]) }
+    }
+  }
+
   private func openVoiceTarget() {
     guard scope != nil, let target = voiceTarget,
       let row = chats.first(where: { $0.chat.kind == target.kind && $0.id == target.id })
@@ -183,7 +197,7 @@ private struct WatchChats: View {
     let saved = bots.map { bot in
       WatchShelfChat(
         kind: WatchChat.Kind.bot.rawValue, id: bot.id, name: bot.name, color: bot.color,
-        avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar)
+        avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar, space: bot.space)
     }
     guard WatchShelf.save(saved) else { return }
     WidgetCenter.shared.invalidateConfigurationRecommendations()
