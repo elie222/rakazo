@@ -93,11 +93,18 @@ export function ComputerProviderSettings({ scope }: { scope: "deployment" | "acc
   }, [scope, t]);
 
   if (!draft || !settings) {
-    return loadError ? (
-      <p role="alert" className="mt-3 text-body-sm text-destructive">
+    if (!loadError) return null;
+    const alert = (
+      <p role="alert" className="text-body-sm text-destructive">
         {loadError}
       </p>
-    ) : null;
+    );
+    // An account's error is a row of its group, so the group shows it like any other row.
+    return scope === "account" ? (
+      <SettingsRow label={<Trans>Provider</Trans>} description={alert} />
+    ) : (
+      <div className="mt-3">{alert}</div>
+    );
   }
 
   const set = (patch: Partial<Draft>) => {
