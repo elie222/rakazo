@@ -497,7 +497,7 @@ export function BotSettings({
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
   const routineCount = routines?.routines.length ?? 0;
   const headerButtons = (
-    <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
+    <Button variant="floating" size="icon-lg" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
     </Button>
   );
@@ -508,7 +508,7 @@ export function BotSettings({
         <PanelHeader>
           <Button
             variant="floating"
-            size="icon"
+            size="icon-lg"
             aria-label={t`Back`}
             onClick={() => onViewChange?.("settings")}
           >
@@ -527,7 +527,7 @@ export function BotSettings({
         <PanelHeader align="end">
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
+              render={<Button variant="floating" size="icon-lg" aria-label={t`More actions`} />}
             >
               <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
             </DropdownMenuTrigger>

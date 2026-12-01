@@ -103,7 +103,7 @@ export function ChatHeader({
           <IconTooltip label={inCall ? t`Open call` : t`Call`}>
             <Button
               variant="floating"
-              size="icon"
+              size="icon-lg"
               data-testid="call-button"
               aria-label={inCall ? t`Open call` : t`Call`}
               onClick={() => onCall(active)}
@@ -122,7 +122,7 @@ export function ChatHeader({
           <IconTooltip label={t`Invite a friend`}>
             <Button
               variant="floating"
-              size="icon"
+              size="icon-lg"
               aria-label={t`Invite a friend`}
               onClick={() => setInviteOpen(true)}
               className="app-no-drag"
@@ -159,7 +159,7 @@ function MeetingsControl({ botId }: { botId: string }) {
       <IconTooltip label={t`Meetings`}>
         <Button
           variant="floating"
-          size="icon"
+          size="icon-lg"
           aria-label={t`Meetings`}
           onClick={() => setView("meetings")}
           className="app-no-drag"

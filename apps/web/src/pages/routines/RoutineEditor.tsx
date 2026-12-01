@@ -140,7 +140,7 @@ export function RoutineEditor({
       <PanelHeader tall>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           onClick={() => leave(onBack)}
           className="text-muted-foreground"
           aria-label={t`Back`}
@@ -152,7 +152,7 @@ export function RoutineEditor({
         </div>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           onClick={() => leave(onClose)}
           className="text-muted-foreground"
           aria-label={t`Close`}

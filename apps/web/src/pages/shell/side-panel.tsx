@@ -100,7 +100,7 @@ export function ShellSidePanel({
               <div className="ml-auto flex gap-1">
                 <Button
                   variant="floating"
-                  size="icon"
+                  size="icon-lg"
                   aria-label={t`Close panel`}
                   onClick={() => setPanel(null)}
                 >

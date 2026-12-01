@@ -183,7 +183,7 @@ export function CreateGroupForm({
         </span>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           aria-label={t`Cancel new group`}
           onClick={onCancel}
           className="text-muted-foreground"
@@ -320,7 +320,7 @@ export function GroupSettings({
         </span>
         <Button
           variant="floating"
-          size="icon"
+          size="icon-lg"
           aria-label={t`Close panel`}
           disabled={saving}
           onClick={onClose}
