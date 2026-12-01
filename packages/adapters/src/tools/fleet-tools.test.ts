@@ -99,6 +99,7 @@ function fakeFleet(input: {
     description: "",
     pinned: false,
     access: "space",
+    members: [],
     section: null,
     instructions: "",
     instructionHistory: [],
@@ -106,6 +107,18 @@ function fakeFleet(input: {
     thread: { id: `thread-${bot.id}` },
   }));
   const groups = input.groups ?? [];
+  // The fake does not model relations, so evaluate the member-bot filters on groups here.
+  const groupCovered = (group: FakeGroup, where: Record<string, unknown>) =>
+    !Array.isArray(where.AND) ||
+    where.AND.every((clause) => {
+      const filter = (clause as { members?: { every?: { bot?: Record<string, unknown> } } })
+        ?.members?.every?.bot;
+      if (!filter) return true;
+      return group.memberIds.every((botId) => {
+        const bot = bots.find((candidate) => candidate.id === botId);
+        return bot ? matchesWhere(bot as Record<string, unknown>, filter) : false;
+      });
+    });
   const prisma = {
     bot: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
@@ -120,6 +133,7 @@ function fakeFleet(input: {
       update: vi.fn(),
     },
     user: { findUnique: vi.fn(async () => ({ timezone: input.timezone ?? null })) },
+    spaceMember: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
@@ -135,6 +149,18 @@ function fakeFleet(input: {
     botSection: {
       findMany: vi.fn(async () => (input.sections ?? []).map((name) => ({ name }))),
     },
+    thread: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const group = groups.find((candidate) => `thread-${candidate.id}` === where.id);
+        return group ? { groupId: group.id } : null;
+      }),
+    },
+    chatGroupMember: {
+      findMany: vi.fn(async ({ where }: { where: { groupId: string } }) => {
+        const group = groups.find((candidate) => candidate.id === where.groupId);
+        return (group?.memberIds ?? []).map((botId) => ({ botId }));
+      }),
+    },
     chatGroup: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
         groups
@@ -146,7 +172,10 @@ function fakeFleet(input: {
             section: null,
             ...group,
           }))
-          .filter((group) => matchesWhere(group as Record<string, unknown>, where))
+          .filter(
+            (group) =>
+              matchesWhere(group as Record<string, unknown>, where) && groupCovered(group, where),
+          )
           .map((group) => ({
             id: group.id,
             name: group.name,
@@ -1058,6 +1087,23 @@ describe("listFleet", () => {
       sections: [],
       truncated: false,
     });
+  });
+
+  it("leaves out bots and groups a private speaker cannot share with the chat", async () => {
+    const { deps } = fakeFleet({
+      ...fleet,
+      bots: fleet.bots.map((bot) =>
+        bot.id === "bot-scout" ? { ...bot, access: "selected" } : bot,
+      ),
+    });
+
+    expect(
+      await listFleet(
+        deps,
+        { ...run, groupId: "group-launch", threadId: "thread-group-launch" },
+        {},
+      ),
+    ).toMatchObject({ bots: [], groups: [] });
   });
 
   it("lists only the space's active bots and groups and flags the bots the caller created", async () => {

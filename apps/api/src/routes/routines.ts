@@ -562,8 +562,8 @@ export function routinesRoutes(ctx: RouterContext) {
           where: { id: input.routineId, spaceId: context.actor.spaceId },
         });
         if (!existing) throw new IsolationError();
-        // The routine may belong to a bot this person cannot see.
-        await repos.getBot(context.actor, existing.botId);
+        // The routine may belong to a bot this person cannot see; archiving does not hide it.
+        await repos.getBot(context.actor, existing.botId, { includeArchived: true });
         await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {

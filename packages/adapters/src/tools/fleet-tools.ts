@@ -41,6 +41,7 @@ import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
 import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
 import { asRecord } from "../integrations/connector-http.js";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import type { BotModelChangeDeps } from "../models/model-selection.js";
 import { validateBotModelChange } from "../models/model-selection.js";
@@ -1119,18 +1120,27 @@ const botSelect = {
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
-/** Groups the caller can see whose every bot is shared with the same people as the calling bot. */
+/** Bots shared with exactly the people who see every bot speaking in this run's chat. */
+async function speakerAudienceWhere(
+  prisma: PrismaClient,
+  run: FleetRun,
+): Promise<Prisma.BotWhereInput> {
+  const speakers = await chatSpeakers(prisma, run.botId, run.threadId);
+  return { AND: await Promise.all(speakers.map((id) => sameAudienceWhere(prisma, id))) };
+}
+
+/** Groups the caller can see whose every bot is shared with the same people as the chat. */
 async function reachableGroupsWhere(
   prisma: PrismaClient,
   run: FleetRun,
 ): Promise<Prisma.ChatGroupWhereInput> {
-  const covered = await sameAudienceWhere(prisma, run.botId);
+  const covered = await speakerAudienceWhere(prisma, run);
   return { AND: [groupVisibleWhere(run.userId), { members: { every: { bot: covered } } }] };
 }
 
-/** Bots the caller may manage that are shared with the same people as the calling bot. */
+/** Bots the caller may manage that are shared with the same people as the chat. */
 async function activeBotsWhere(prisma: PrismaClient, run: FleetRun): Promise<Prisma.BotWhereInput> {
-  const covered = await sameAudienceWhere(prisma, run.botId);
+  const covered = await speakerAudienceWhere(prisma, run);
   return { ...managedBotsWhere(run), archivedAt: null, AND: [covered] };
 }
 

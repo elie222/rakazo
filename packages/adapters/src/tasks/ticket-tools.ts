@@ -21,6 +21,7 @@ import {
   toTicketCommentDto,
   toTicketDto,
 } from "@rakazo/db";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
 
@@ -76,19 +77,6 @@ const BOT_TICKET_REFUSAL =
 const WIDENING_REFUSAL =
   "This ticket's comments are limited to the people who see its bot. Give it to a bot those same people see, or start a new ticket.";
 
-/** Whether a bot is seen by the same people as a ticket assigned to `assignee` (none: everyone). */
-async function botMatchesTicket(
-  tx: Prisma.TransactionClient,
-  botId: string,
-  assignee: string | null | undefined,
-): Promise<boolean> {
-  // `undefined` means a new ticket has no current assignee, so there is no audience to match.
-  if (assignee === undefined) return true;
-  if (assignee) return sameAudience(tx, [botId], assignee);
-  const bot = await tx.bot.findFirst({ where: { id: botId }, select: { access: true } });
-  return bot?.access !== "selected";
-}
-
 /**
  * Why a write would move a ticket outside its people, or null. A bot writes only to tickets shared
  * with exactly its own people, before and after. A person may move a ticket to a bot seen by the
@@ -98,15 +86,31 @@ async function botMatchesTicket(
  */
 async function ticketWriteRefusal(
   tx: Prisma.TransactionClient,
-  input: { botId?: string },
+  input: { botId?: string; threadId?: string },
   current: string | null | undefined,
   next: string | null | undefined,
 ): Promise<string | null> {
-  const held = [...new Set([current, next].filter((id): id is string => Boolean(id)))].sort();
-  for (const id of held) await tx.$queryRaw`SELECT id FROM bots WHERE id = ${id} FOR SHARE`;
+  const speakers = input.botId
+    ? input.threadId
+      ? await chatSpeakers(tx, input.botId, input.threadId)
+      : [input.botId]
+    : [];
+  const held = [...new Set([...speakers, current, next].filter((id): id is string => Boolean(id)))];
+  for (const id of held.sort()) await tx.$queryRaw`SELECT id FROM bots WHERE id = ${id} FOR SHARE`;
   if (input.botId) {
     for (const assignee of [current, next]) {
-      if (!(await botMatchesTicket(tx, input.botId, assignee))) return BOT_TICKET_REFUSAL;
+      if (assignee === undefined) continue;
+      // The ticket must be visible to exactly the people who can see every bot in this chat.
+      if (assignee) {
+        if (!(await sameAudience(tx, speakers, assignee))) return BOT_TICKET_REFUSAL;
+      } else if (
+        await tx.bot.findFirst({
+          where: { id: { in: speakers }, access: "selected" },
+          select: { id: true },
+        })
+      ) {
+        return BOT_TICKET_REFUSAL;
+      }
     }
     return null;
   }
@@ -280,6 +284,8 @@ export async function createTicket(
   input: {
     spaceId: string;
     botId?: string;
+    /** The chat the bot is speaking in; its other speakers bound where the ticket may go. */
+    threadId?: string;
     userId: string;
     title: string;
     description?: string;
@@ -329,6 +335,7 @@ export async function updateTicket(
   input: {
     spaceId: string;
     botId?: string;
+    threadId?: string;
     userId: string;
     id: string;
     title?: string;
@@ -391,6 +398,7 @@ export async function commentTicket(
   input: {
     spaceId: string;
     botId?: string;
+    threadId?: string;
     userId?: string;
     id: string;
     body: string;

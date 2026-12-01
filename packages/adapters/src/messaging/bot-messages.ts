@@ -31,6 +31,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { chatSpeakers } from "./chat-speakers.js";
 
 /**
  * The hop the current run sits at, read back from the message that woke this
@@ -103,27 +104,7 @@ export function unresolvedBotError(
 export const AUDIENCE_REFUSAL =
   "that bot isn't shared with the same people as this chat, so you can't message it or send it files";
 
-/**
- * The bots whose words fill a chat: the group's members, or the bot alone in its own chat. A bot
- * may only reach another that exactly the same people see as all of them, so nothing it says
- * reaches anyone new and nobody outside its people can wake the other.
- */
-export async function chatSpeakers(
-  prisma: Pick<PrismaClient, "thread" | "chatGroupMember">,
-  botId: string,
-  threadId: string,
-): Promise<string[]> {
-  const thread = await prisma.thread.findUnique({
-    where: { id: threadId },
-    select: { groupId: true },
-  });
-  if (!thread?.groupId) return [botId];
-  const members = await prisma.chatGroupMember.findMany({
-    where: { groupId: thread.groupId },
-    select: { botId: true },
-  });
-  return [...new Set([botId, ...members.map((member) => member.botId)])];
-}
+export { chatSpeakers } from "./chat-speakers.js";
 
 export async function messageBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,

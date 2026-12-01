@@ -1,7 +1,7 @@
 import { BOT_MESSAGE_MAX_LENGTH, BOT_MESSAGE_TOO_LONG } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { findPostableGroup, postToGroup } from "./group-post.js";
+import { findPostableGroup, POST_AUDIENCE_REFUSAL, postToGroup } from "./group-post.js";
 
 const run = {
   id: "run-a",
@@ -11,15 +11,31 @@ const run = {
 };
 const group = { id: "group-1", name: "Launch" };
 
-function harness(options: { member?: boolean; existing?: { id: string } } = {}) {
+function harness(
+  options: {
+    member?: boolean;
+    existing?: { id: string };
+    targetMembers?: string[];
+    audienceOk?: boolean;
+  } = {},
+) {
   const messageCreate = vi.fn(async (_args: unknown) => ({ id: "message-1" }));
   const tx = {
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ id: "group-1" }]),
+    $queryRaw: vi.fn(async (...args: unknown[]) => {
+      const sql = Array.isArray(args[0])
+        ? args[0].join("?")
+        : String((args[0] as { sql?: string }).sql ?? "");
+      return sql.includes(" AS ok ") ? [{ ok: options.audienceOk ?? true }] : [{ id: "x" }];
+    }),
+    chatGroupMember: { findMany: vi.fn(async () => []) },
     chatGroup: {
       findFirst: vi.fn(async () => ({
         thread: { id: "thread-group" },
-        members: options.member === false ? [] : [{ id: "member-a" }],
+        members:
+          options.member === false
+            ? []
+            : (options.targetMembers ?? ["bot-a"]).map((botId) => ({ botId })),
       })),
       update: vi.fn(async () => ({ id: "group-1" })),
     },
@@ -33,6 +49,7 @@ function harness(options: { member?: boolean; existing?: { id: string } } = {}) 
       create: messageCreate,
     },
     thread: {
+      findUnique: vi.fn(async () => ({ groupId: null })),
       update: vi.fn(async (args: { select: { nextMessageSeq?: boolean } }) =>
         args.select.nextMessageSeq
           ? { nextMessageSeq: 4, spaceId: "space-1" }
@@ -107,6 +124,18 @@ describe("posting into a group", () => {
     await expect(postToGroup(deps as never, run, group, { message: "hi" })).resolves.toEqual({
       error: "you are not a member of that group",
     });
+    expect(messageCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a target group with a different audience before writing", async () => {
+    const { deps, messageCreate } = harness({
+      targetMembers: ["bot-a", "bot-secret"],
+      audienceOk: false,
+    });
+
+    await expect(
+      postToGroup(deps as never, run, group, { message: "private notes" }),
+    ).resolves.toEqual({ error: POST_AUDIENCE_REFUSAL });
     expect(messageCreate).not.toHaveBeenCalled();
   });
 

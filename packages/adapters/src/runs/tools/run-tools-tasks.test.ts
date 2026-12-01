@@ -89,6 +89,14 @@ function groupRun() {
         routine: { count, findMany, findFirst, deleteMany, updateMany },
         // The calling bot is shared with the whole Space.
         bot: { findMany: findBots, findUnique: vi.fn(async () => ({ access: "space" })) },
+        thread: {
+          findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+            where.id === "group-thread" ? { groupId: "group-1" } : null,
+          ),
+        },
+        chatGroupMember: {
+          findMany: vi.fn(async () => [{ botId: "b" }, { botId: "other" }]),
+        },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
         agentSkill: { findMany: vi.fn(async () => []) },

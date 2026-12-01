@@ -8,13 +8,42 @@ import {
   IsolationError,
   isUniqueViolation,
   lockSpaceGroup,
+  sameAudience,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
 type PostingRun = { id: string; spaceId: string; threadId: string; botId: string };
+
+export const POST_AUDIENCE_REFUSAL =
+  "that group isn't shared with the same people as this chat, so you can't post there";
+
+const audienceOf = (botIds: string[]) => [...new Set(botIds)].sort();
+
+/**
+ * Whether a post may leave this chat for `groupId`: everyone in the target group must see exactly
+ * the same people as every bot speaking here. The caller uses this before copying files; the
+ * post repeats it under the group's lock.
+ */
+export async function groupPostAudienceRefusal(
+  prisma: Pick<PrismaClient, "thread" | "chatGroupMember" | "chatGroup" | "$queryRaw">,
+  run: Pick<PostingRun, "spaceId" | "threadId" | "botId">,
+  groupId: string,
+): Promise<string | null> {
+  const [speakers, target] = await Promise.all([
+    chatSpeakers(prisma, run.botId, run.threadId),
+    prisma.chatGroup.findFirst({
+      where: { id: groupId, spaceId: run.spaceId, archivedAt: null },
+      select: { members: { where: { bot: { archivedAt: null } }, select: { botId: true } } },
+    }),
+  ]);
+  if (!target) return "that group is no longer available";
+  const audience = audienceOf([...speakers, ...target.members.map((member) => member.botId)]);
+  return (await sameAudience(prisma, audience, audience[0]!)) ? null : POST_AUDIENCE_REFUSAL;
+}
 
 /**
  * A group the bot belongs to, by id or exact name, other than the one this run is in: there the
@@ -95,11 +124,25 @@ export async function postToGroup(
         where: { id: group.id, spaceId: run.spaceId, archivedAt: null },
         select: {
           thread: { select: { id: true } },
-          members: { where: { botId: run.botId, bot: { archivedAt: null } }, select: { id: true } },
+          members: {
+            where: { bot: { archivedAt: null } },
+            select: { botId: true },
+          },
         },
       });
       if (!current?.thread) return { error: "that group is no longer available" };
-      if (!current.members.length) return { error: "you are not a member of that group" };
+      if (!current.members.some((member) => member.botId === run.botId))
+        return { error: "you are not a member of that group" };
+      // Reading the source chat and the target group under the same bot locks keeps a sharing
+      // change from widening either one before the post commits.
+      const audience = audienceOf([
+        ...(await chatSpeakers(tx, run.botId, run.threadId)),
+        ...current.members.map((member) => member.botId),
+      ]);
+      for (const botId of audience)
+        await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR NO KEY UPDATE`;
+      if (!(await sameAudience(tx, audience, audience[0]!)))
+        return { error: POST_AUDIENCE_REFUSAL };
       const threadId = current.thread.id;
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
       if (clientNonce) {

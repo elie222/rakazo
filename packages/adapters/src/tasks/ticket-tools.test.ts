@@ -444,6 +444,35 @@ describe("ticket mutations", () => {
     expect(s.changes).not.toHaveBeenCalled();
   });
 
+  it("refuses a ticket write from a group with a private speaker", async () => {
+    const s = mutationDeps();
+    Object.assign(s.tx, {
+      thread: { findUnique: vi.fn(async () => ({ groupId: "group-1" })) },
+      chatGroupMember: {
+        findMany: vi.fn(async () => [{ botId: "bot-1" }, { botId: "bot-secret" }]),
+      },
+      bot: {
+        findFirst: vi.fn(async ({ where }: { where?: { access?: string } }) =>
+          where?.access === "selected" ? { id: "bot-secret" } : { access: "space" },
+        ),
+      },
+      $queryRaw: vi.fn(async () => [{ ok: false }]),
+    });
+
+    const result = await createTicket(s.deps, {
+      spaceId: "ws",
+      botId: "bot-1",
+      threadId: "group-thread",
+      userId: "user-1",
+      title: "Private notes",
+    });
+
+    expect(result).toEqual({
+      error: expect.stringContaining("isn't shared with the same people"),
+    });
+    expect(s.tx.ticket.create).not.toHaveBeenCalled();
+  });
+
   it("uses public parameter names and keeps blank comments rejected", async () => {
     const s = mutationDeps();
     await expect(

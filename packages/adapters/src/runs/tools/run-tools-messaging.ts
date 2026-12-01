@@ -15,7 +15,7 @@ import {
   respondAgentConnection,
 } from "../../bots/agent-connections.js";
 import { handoffToGroupBot } from "../../bots/group-handoff.js";
-import { findPostableGroup, postToGroup } from "../../bots/group-post.js";
+import { findPostableGroup, groupPostAudienceRefusal, postToGroup } from "../../bots/group-post.js";
 import { endCallFromTool, requestUserCall } from "../../calls/call-request.js";
 import {
   normalizeWorkspacePath,
@@ -514,6 +514,9 @@ export const messagingTools: ToolHandlers = {
       groupName: args.group_name ? String(args.group_name).trim() : undefined,
     });
     if ("error" in group) return call.finish({ error: `${group.error}. Nothing was posted.` });
+    // Refuse before saving copies under the target group, which would show them to its members.
+    const refusal = await groupPostAudienceRefusal(deps.prisma, run, group.id);
+    if (refusal) return call.finish({ error: `${refusal}. Nothing was posted.` });
     const paths = filePaths(call);
     if ("error" in paths) return call.finish({ error: paths.error });
     // A copy keeps its file name, which every member sees, so one holding a secret is refused.

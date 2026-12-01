@@ -50,6 +50,7 @@ import { toComputerRef } from "../computers/screens/computer-support.js";
 import type { MeetingService } from "../meetings/meeting-service.js";
 import { purgeClearedConversationMemory } from "../memory/conversation-memory-cleanup.js";
 import type { MemoryProviderResolver } from "../memory/memory-provider-factory.js";
+import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { removePiBotSessions } from "../runtime/pi/pi-session.js";
 import { forgetPageShareSecrets } from "../secrets/vault/page-share-secrets.js";
@@ -273,6 +274,8 @@ export async function archiveSpawnedBot(
     runId: string;
     userId: string;
     spaceId: string;
+    /** The chat the caller is in; every bot speaking there bounds what it may archive. */
+    threadId?: string;
     confirmName: string;
     botId?: string;
   },
@@ -284,12 +287,15 @@ export async function archiveSpawnedBot(
   }
 
   // Archived bots stay eligible so retries can reconcile unfinished cleanup.
+  const speakers = input.threadId
+    ? await chatSpeakers(deps.prisma, input.spawnedByBotId, input.threadId)
+    : [input.spawnedByBotId];
   const matches = await deps.prisma.bot.findMany({
     where: {
       ...managedBotsWhere(input),
       // Archiving stops the bot's work and names it in this chat, so the target must be shared
-      // with exactly the people who can read the chat, not merely visible to its owner.
-      AND: [await sameAudienceWhere(deps.prisma, input.spawnedByBotId)],
+      // with exactly the people who can read every word in it, not merely visible to its owner.
+      AND: await Promise.all(speakers.map((id) => sameAudienceWhere(deps.prisma, id))),
       ...(input.botId ? { id: input.botId } : { name: confirmName }),
     },
     take: 2,

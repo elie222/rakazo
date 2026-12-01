@@ -30,6 +30,8 @@ function deps(current: Current) {
     thread: { id: "thread-child" },
   };
   const prisma = {
+    thread: { findUnique: vi.fn(async () => ({ groupId: null })) },
+    chatGroupMember: { findMany: vi.fn(async () => []) },
     bot: {
       findMany: vi.fn(async ({ where }: { where: { id: string } }) => [{ ...child, id: where.id }]),
       findUniqueOrThrow: vi.fn(async () => current),

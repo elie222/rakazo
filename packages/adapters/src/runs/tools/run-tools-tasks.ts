@@ -174,6 +174,7 @@ export const taskTools: ToolHandlers = {
       await createTicket(deps, {
         spaceId: run.spaceId,
         botId: bot.id,
+        threadId: run.threadId,
         userId: run.userId,
         title: String(args.title ?? ""),
         description: args.description !== undefined ? String(args.description) : undefined,
@@ -189,6 +190,7 @@ export const taskTools: ToolHandlers = {
       await updateTicket(deps, {
         spaceId: run.spaceId,
         botId: bot.id,
+        threadId: run.threadId,
         userId: run.userId,
         id: String(args.id ?? ""),
         title: args.title !== undefined ? String(args.title) : undefined,
@@ -206,6 +208,7 @@ export const taskTools: ToolHandlers = {
       await commentTicket(deps, {
         spaceId: run.spaceId,
         botId: bot.id,
+        threadId: run.threadId,
         userId: run.userId,
         id: String(args.id ?? ""),
         body: String(args.body ?? ""),

@@ -198,6 +198,39 @@ describePostgres("account export (PostgreSQL)", () => {
         role: "user",
         blocks: [{ kind: "text", text: "Private to someone else" }],
       });
+      await prisma.page.create({
+        data: {
+          spaceId: sharedSpace,
+          userId: other,
+          botId: `theirs-${suffix}`,
+          title: "Their plan",
+          versions: {
+            create: [{ version: 1, title: "Their plan", source: source("Theirs"), code: "" }],
+          },
+        },
+      });
+      await prisma.artifact.create({
+        data: {
+          spaceId: sharedSpace,
+          userId: other,
+          botId: `theirs-${suffix}`,
+          name: "theirs.txt",
+          mimeType: "text/plain",
+          size: 4,
+          hash: "hash-theirs",
+          storageKey: `blob-theirs-${suffix}`,
+        },
+      });
+      await prisma.memoryDocument.create({
+        data: {
+          spaceId: sharedSpace,
+          userId: other,
+          botId: `theirs-${suffix}`,
+          scope: "bot",
+          path: "their.md",
+          content: "Their memory",
+        },
+      });
       const document = await prisma.memoryDocument.create({
         data: {
           spaceId: ownedSpace,
@@ -309,7 +342,7 @@ describePostgres("account export (PostgreSQL)", () => {
     }
   });
 
-  it("downloads only the exporter's content, decrypted", async () => {
+  it("downloads the content the exporter can see, decrypted", async () => {
     const app = new Hono();
     mountAccountExportRoute(app, {
       prisma,
@@ -397,8 +430,45 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(rawBlocks.rows.map((row) => row.blocks).join()).not.toContain("MARIGOLD");
 
     const shared = records(sharedSpace);
-    expect(shared).toEqual([expect.objectContaining({ type: "bot", id: `mine-shared-${suffix}` })]);
-    expect(decode(accountExportPaths.records(sharedSpace))).not.toContain(other);
+    // Another member's bot is shared with this Space, so its chat, page, file and memory travel
+    // with it even though that member wrote them.
+    expect(
+      shared
+        .filter((record) => record.type === "bot")
+        .map((record) => record.id)
+        .sort(),
+    ).toEqual([`mine-shared-${suffix}`, `theirs-${suffix}`].sort());
+    expect(
+      shared.some(
+        (record) =>
+          record.type === "message" &&
+          JSON.stringify(record.blocks).includes("Private to someone else"),
+      ),
+    ).toBe(true);
+    expect(shared).toContainEqual(
+      expect.objectContaining({
+        type: "page",
+        title: "Their plan",
+        botId: `theirs-${suffix}`,
+      }),
+    );
+    expect(shared).toContainEqual(
+      expect.objectContaining({
+        type: "artifact",
+        name: "theirs.txt",
+        botId: `theirs-${suffix}`,
+      }),
+    );
+    expect(
+      shared
+        .filter(
+          (record): record is Extract<AccountExportRecord, { type: "memory_document" }> =>
+            record.type === "memory_document",
+        )
+        .map((record) => record.content),
+    ).toEqual(["Their memory"]);
+    // Space memory still belongs to the person it was written for.
+    expect(decode(accountExportPaths.records(sharedSpace))).not.toContain("Not yours");
   });
 
   it("lists only files whose records it wrote, even if one is saved meanwhile", async () => {

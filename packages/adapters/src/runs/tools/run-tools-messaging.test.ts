@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
       name: "Launch",
     }),
   ),
+  groupPostAudienceRefusal: vi.fn(async (..._args: unknown[]): Promise<string | null> => null),
   postToGroup: vi.fn(async (..._args: unknown[]) => ({
     ok: true as const,
     group: "Launch",
@@ -45,6 +46,7 @@ vi.mock(import("../../messaging/bot-messages.js"), async (importOriginal) => ({
 vi.mock("../../bots/group-handoff.js", () => ({ handoffToGroupBot: mocks.handoffToGroupBot }));
 vi.mock("../../bots/group-post.js", () => ({
   findPostableGroup: mocks.findPostableGroup,
+  groupPostAudienceRefusal: mocks.groupPostAudienceRefusal,
   postToGroup: mocks.postToGroup,
 }));
 vi.mock("./run-tools-files.js", () => ({
@@ -443,6 +445,26 @@ describe("posting into a group from outside it", () => {
         files: [expect.objectContaining({ artifactId: "artifact-zip" })],
       }),
     );
+  });
+
+  it("refuses a wider group before copying files", async () => {
+    const { ctx } = context("computer-1");
+    mocks.groupPostAudienceRefusal.mockResolvedValueOnce(
+      "that group isn't shared with the same people as this chat, so you can't post there",
+    );
+
+    await expect(
+      messagingTools.post_to_group!(
+        ctx,
+        callWith("post_to_group", { group_name: "Launch", files: ["site.zip"] }),
+      ),
+    ).resolves.toEqual({
+      error:
+        "that group isn't shared with the same people as this chat, so you can't post there. Nothing was posted.",
+    });
+    expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
+    expect(mocks.saveWorkspaceFile).not.toHaveBeenCalled();
+    expect(mocks.postToGroup).not.toHaveBeenCalled();
   });
 
   it("refuses a file whose path holds a secret", async () => {

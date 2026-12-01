@@ -92,7 +92,13 @@ export async function readAccountExport(
         homes: () =>
           runAsTenant(tenant, async () => {
             const bots = await prisma.bot.findMany({
-              where: { ...tenant, id: { in: written.botIds }, computerId: { not: null } },
+              // A shared bot's home is part of what the exporter can take, even when someone
+              // else created it; the Space still bounds the query.
+              where: {
+                spaceId: tenant.spaceId,
+                id: { in: written.botIds },
+                computerId: { not: null },
+              },
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: { id: true, computer: { select: { homeKey: true, scope: true } } },
             });
@@ -128,7 +134,10 @@ async function* spaceRecords(
 ): AsyncGenerator<AccountExportRecord> {
   const { spaceId, userId } = tenant;
   const sections = await prisma.botSection.findMany({
-    where: tenant,
+    where: {
+      spaceId,
+      OR: [{ userId }, { bots: { some: { ...visibleBotsWhere(tenant) } } }],
+    },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
   for (const section of sections)
@@ -193,7 +202,8 @@ async function* spaceRecords(
     };
 
   const groups = await prisma.chatGroup.findMany({
-    where: { ...tenant, ...groupVisibleWhere(userId) },
+    // A group the exporter can see is theirs to take, whichever member made it.
+    where: { spaceId, ...groupVisibleWhere(userId) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: { members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
   });
@@ -213,7 +223,18 @@ async function* spaceRecords(
 
   for (let cursor = ""; ; ) {
     const pages = await prisma.page.findMany({
-      where: { ...tenant, id: { gt: cursor }, ...visiblePageWhere(tenant) },
+      where: {
+        spaceId,
+        id: { gt: cursor },
+        AND: [
+          visiblePageWhere(tenant),
+          // Plain pages stay with their author. Shared bots' and groups' pages go with them,
+          // even when another member wrote the page.
+          {
+            OR: [{ userId }, { botId: { in: [...botIds] } }, { groupId: { in: [...groupIds] } }],
+          },
+        ],
+      },
       orderBy: { id: "asc" },
       take: PAGE,
     });
@@ -346,10 +367,16 @@ async function* spaceRecords(
   for (let cursor = ""; ; ) {
     const roots = await prisma.artifact.findMany({
       where: {
-        ...tenant,
+        spaceId,
         id: { gt: cursor },
         rootArtifactId: null,
-        ...visibleArtifactWhere(tenant),
+        AND: [
+          visibleArtifactWhere(tenant),
+          // A file follows the bot or group it belongs to; a loose file stays with its author.
+          {
+            OR: [{ userId }, { botId: { in: [...botIds] } }, { groupId: { in: [...groupIds] } }],
+          },
+        ],
       },
       orderBy: { id: "asc" },
       take: PAGE,
@@ -359,10 +386,19 @@ async function* spaceRecords(
       for (let version = 0; ; ) {
         const versions = await prisma.artifact.findMany({
           where: {
-            ...tenant,
+            spaceId,
             rootArtifactId: root.id,
             version: { gt: version },
-            ...visibleArtifactWhere(tenant),
+            AND: [
+              visibleArtifactWhere(tenant),
+              {
+                OR: [
+                  { userId },
+                  { botId: { in: [...botIds] } },
+                  { groupId: { in: [...groupIds] } },
+                ],
+              },
+            ],
           },
           orderBy: { version: "asc" },
           take: PAGE,
@@ -379,9 +415,10 @@ async function* spaceRecords(
   for (let cursor = ""; ; ) {
     const documents = await prisma.memoryDocument.findMany({
       where: {
-        ...tenant,
+        spaceId,
         id: { gt: cursor },
-        OR: [{ botId: null }, { botId: { in: [...botIds] } }],
+        // Shared bot memory travels with the bot. Space memory stays with the person it is for.
+        OR: [{ botId: { in: [...botIds] } }, { botId: null, userId }],
       },
       orderBy: { id: "asc" },
       take: PAGE,
@@ -423,7 +460,7 @@ async function* spaceRecords(
   }
 
   const routines = await prisma.routine.findMany({
-    where: { ...tenant, botId: { in: [...botIds] } },
+    where: { spaceId, botId: { in: [...botIds] } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const routine of routines)
@@ -449,7 +486,7 @@ async function* spaceRecords(
     };
 
   const scratchpad = await prisma.scratchpadItem.findMany({
-    where: { ...tenant, botId: { in: [...botIds] } },
+    where: { spaceId, botId: { in: [...botIds] } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const item of scratchpad)

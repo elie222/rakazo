@@ -19,6 +19,8 @@ function reviewRun() {
   return {
     deps: {
       prisma: {
+        thread: { findUnique: async () => ({ groupId: "group-1" }) },
+        chatGroupMember: { findMany: async () => [{ botId: "b" }] },
         routine: { findFirst },
         bot: {
           findMany: async ({ where }: { where: { id?: string } }) =>
@@ -28,8 +30,13 @@ function reviewRun() {
         },
       },
     },
-    run: { spaceId: "s" },
-    fleetRun: { spaceId: "s", userId: "u", botId: "b" },
+    run: { spaceId: "s", threadId: "group-thread" },
+    fleetRun: {
+      spaceId: "s",
+      userId: "u",
+      botId: "b",
+      threadId: "group-thread",
+    },
     bot: { id: "b" },
     thread: { id: "group-thread", groupId: "group-1" },
     secrets: [],

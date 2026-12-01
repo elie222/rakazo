@@ -26,7 +26,8 @@ export function memoryRoutes(ctx: RouterContext) {
   return {
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {
-        if (input.botId) await repos.getBot(context.actor, input.botId);
+        // Archived bots keep their memory; visibility, not the archive flag, is the gate here.
+        if (input.botId) await repos.getBot(context.actor, input.botId, { includeArchived: true });
         const docs = await deps.prisma.memoryDocument.findMany({
           where: {
             spaceId: context.actor.spaceId,
@@ -46,7 +47,7 @@ export function memoryRoutes(ctx: RouterContext) {
         }));
       }),
       budget: authed.memory.budget.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
+        await repos.getBot(context.actor, input.botId, { includeArchived: true });
         // Read through the store a run uses, so the numbers match what the bot receives.
         const documents = await readAgentMemory(
           deps.memory,
@@ -71,7 +72,7 @@ export function memoryRoutes(ctx: RouterContext) {
           },
         });
         if (!doc) throw new IsolationError();
-        if (doc.botId) await repos.getBot(context.actor, doc.botId);
+        if (doc.botId) await repos.getBot(context.actor, doc.botId, { includeArchived: true });
         const updated = await deps.memory
           .commit(
             {
@@ -113,7 +114,7 @@ export function memoryRoutes(ctx: RouterContext) {
           },
         });
         if (!doc) throw new IsolationError();
-        if (doc.botId) await repos.getBot(context.actor, doc.botId);
+        if (doc.botId) await repos.getBot(context.actor, doc.botId, { includeArchived: true });
         if (!isDeletableMemoryDocument(doc.path)) {
           throw new ORPCError("BAD_REQUEST", {
             message: `${doc.path} cannot be deleted; edit its content instead.`,
@@ -137,7 +138,7 @@ export function memoryRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       exportMarkdown: authed.memory.exportMarkdown.handler(async ({ context, input }) => {
-        if (input.botId) await repos.getBot(context.actor, input.botId);
+        if (input.botId) await repos.getBot(context.actor, input.botId, { includeArchived: true });
         const docs = await deps.prisma.memoryDocument.findMany({
           where: {
             spaceId: context.actor.spaceId,

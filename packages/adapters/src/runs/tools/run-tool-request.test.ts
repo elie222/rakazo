@@ -180,6 +180,8 @@ describe("schedule tools on another bot's routines", () => {
       deps: {
         prisma: {
           steeringMessage: { findFirst: async () => null },
+          thread: { findUnique: async () => ({ groupId: null }) },
+          chatGroupMember: { findMany: async () => [] },
           bot: {
             findUnique: async () => ({ fleetManagement: input.fleetManagement ?? true }),
             findMany: async ({ where }: { where: { id?: string; name?: string } }) =>
@@ -191,7 +193,14 @@ describe("schedule tools on another bot's routines", () => {
         },
       },
       run: { trigger: input.trigger ?? "user", spaceId: "space-1", userId: "user-1" },
-      fleetRun: { spaceId: "space-1" },
+      fleetRun: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        groupId: null,
+        threadId: "thread-1",
+        runId: "run-1",
+      },
       bot: { id: "bot-1", name: "Me" },
       thread: { id: "thread-1", groupId: null },
       state: {},
@@ -851,7 +860,14 @@ describe("a schedule_update that needs an approval preview", () => {
         secretStore: { put: vi.fn(async () => undefined) },
       },
       run: { spaceId: "space-1", userId: owner, trigger: "user" },
-      fleetRun: { spaceId: "space-1" },
+      fleetRun: {
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        groupId: null,
+        threadId: "thread-1",
+        runId: "run-1",
+      },
       bot: { id: "bot-1", name: "Me" },
       state: {},
       thread: { id: "thread-1", groupId: null },
