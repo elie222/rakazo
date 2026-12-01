@@ -98,6 +98,24 @@ describe("posting into a group", () => {
     expect(deps.events.notify).toHaveBeenCalledWith("thread-group", expect.any(Number));
   });
 
+  it("holds the source group before reading its speakers", async () => {
+    const { deps, tx } = harness();
+    (tx.thread.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+      groupId: "group-source",
+      spaceId: "space-1",
+    } as never);
+
+    await postToGroup(deps as never, run, group, { message: "Nightly build passed" });
+
+    const groupLocks = tx.$queryRaw.mock.calls.filter((args) => {
+      const sql = Array.isArray(args[0])
+        ? args[0].join("?")
+        : String((args[0] as { sql?: string }).sql ?? "");
+      return sql.includes("chat_groups") && args.slice(1).includes("group-source");
+    });
+    expect(groupLocks).toHaveLength(1);
+  });
+
   it("starts no other member", async () => {
     const { deps, tx } = harness();
 

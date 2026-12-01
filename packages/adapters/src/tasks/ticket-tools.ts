@@ -15,7 +15,9 @@ import {
   botReadableTicketsWhere,
   ensureBoard,
   findTicket,
+  IsolationError,
   listTicketComments,
+  lockSpaceGroup,
   sameAudience,
   ticketVisibleWhere,
   toTicketCommentDto,
@@ -90,6 +92,22 @@ async function ticketWriteRefusal(
   current: string | null | undefined,
   next: string | null | undefined,
 ): Promise<string | null> {
+  if (input.botId && input.threadId) {
+    const source = await tx.thread.findUnique({
+      where: { id: input.threadId },
+      select: { groupId: true, spaceId: true },
+    });
+    if (source?.groupId) {
+      try {
+        // Hold the source group while reading its speakers, so a member change cannot add a
+        // bot after this check and before the ticket write commits.
+        await lockSpaceGroup(tx, { spaceId: source.spaceId }, source.groupId);
+      } catch (error) {
+        if (error instanceof IsolationError) return BOT_TICKET_REFUSAL;
+        throw error;
+      }
+    }
+  }
   const speakers = input.botId
     ? input.threadId
       ? await chatSpeakers(tx, input.botId, input.threadId)

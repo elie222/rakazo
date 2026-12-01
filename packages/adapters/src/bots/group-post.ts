@@ -114,8 +114,17 @@ export async function postToGroup(
   let committed: { error: string } | { messageId: string; threadId: string; eventSeq?: number };
   try {
     committed = await deps.prisma.$transaction(async (tx) => {
+      const source = await tx.thread.findUnique({
+        where: { id: run.threadId },
+        select: { groupId: true },
+      });
       try {
-        await lockSpaceGroup(tx, run, group.id);
+        // Lock both groups in id order, so a member change cannot slip in between reading the
+        // source speakers and committing the post, and two cross-posts cannot deadlock.
+        for (const groupId of [...new Set([source?.groupId, group.id])]
+          .filter((id): id is string => Boolean(id))
+          .sort())
+          await lockSpaceGroup(tx, run, groupId);
       } catch (error) {
         if (error instanceof IsolationError) return { error: "that group is no longer available" };
         throw error;

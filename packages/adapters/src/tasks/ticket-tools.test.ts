@@ -348,6 +348,7 @@ function mutationDeps() {
         ...data,
       })),
     },
+    thread: { findUnique: vi.fn(async () => ({ groupId: null, spaceId: "ws" })) },
     // Row locks, and the same-people check between a bot and a ticket's assignee.
     $queryRaw: vi.fn(async () => [{ ok: true }]),
     bot: { findFirst: vi.fn(async () => ({ access: "space" })) },

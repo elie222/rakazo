@@ -355,25 +355,30 @@ export function createRepos(
     ) {
       const { name } = input;
       return prisma.$transaction(async (tx) => {
-        const target = input.botId
-          ? await tx.bot.findFirst({
-              where: {
-                id: input.botId,
-                ...visibleBotsWhere(actor),
-                archivedAt: null,
-              },
-              select: { id: true },
-            })
-          : await tx.chatGroup.findFirst({
-              where: {
-                id: input.groupId,
-                spaceId: actor.spaceId,
-                // Only a group this person can see can be filed, just like a bot target above.
-                ...groupVisibleWhere(actor.userId),
-                archivedAt: null,
-              },
-              select: { id: true },
-            });
+        let target: { id: string } | null;
+        if (input.botId) {
+          target = await tx.bot.findFirst({
+            where: {
+              id: input.botId,
+              ...visibleBotsWhere(actor),
+              archivedAt: null,
+            },
+            select: { id: true },
+          });
+        } else {
+          // A group target follows the same rule as a bot target: only one this person can see.
+          target = input.groupId
+            ? await tx.chatGroup.findFirst({
+                where: {
+                  id: input.groupId,
+                  spaceId: actor.spaceId,
+                  ...groupVisibleWhere(actor.userId),
+                  archivedAt: null,
+                },
+                select: { id: true },
+              })
+            : null;
+        }
         if (!target) throw new IsolationError();
 
         // Sections belong to the space: a name another member already used is the same section.
