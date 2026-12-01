@@ -17,6 +17,8 @@ export const USER_DEVICE_OFFLINE_MESSAGE =
   "Your computer is not connected. Open the Rakazo desktop app.";
 export const DISCONNECTED_MESSAGE = "Your computer disconnected. Check the result before retrying.";
 export const MAX_MESSAGE_BYTES = HOST_COMPUTER_MAX_BYTES + 64 * 1024;
+const FORWARD_FAILED_MESSAGE =
+  "Rakazo could not reach your computer. Check the result before retrying.";
 
 export class UserDeviceOfflineError extends Error {
   constructor(message = USER_DEVICE_OFFLINE_MESSAGE, options?: ErrorOptions) {
@@ -91,11 +93,14 @@ export class DesktopDeviceForwarder {
       response = await this.post(address, USER_DEVICE_FORWARD_PATH, { ...route, request }, signal);
     } catch (error) {
       signal.throwIfAborted();
-      throw new UserDeviceOfflineError(undefined, { cause: error });
+      getLogger().warn("user device request forward failed", { error });
+      throw new Error(FORWARD_FAILED_MESSAGE, { cause: error });
     }
     if (!response.ok || !response.body) {
       await response.body?.cancel();
-      throw new UserDeviceOfflineError();
+      if (response.status === 409) throw new UserDeviceOfflineError();
+      getLogger().warn("user device request forward failed", { status: response.status });
+      throw new Error(FORWARD_FAILED_MESSAGE);
     }
     yield* ndjson(response.body, signal);
   }
