@@ -67,4 +67,11 @@ extension Color {
       red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255,
       blue: Double(value & 0xFF) / 255)
   }
+
+  /// Whether dark text reads better than white on this #RRGGBB.
+  static func isLight(hex: String) -> Bool {
+    guard let value = UInt32(hex.dropFirst(), radix: 16) else { return false }
+    let components = [16, 8, 0].map { Double((value >> $0) & 0xFF) / 255 }
+    return 0.299 * components[0] + 0.587 * components[1] + 0.114 * components[2] > 0.6
+  }
 }

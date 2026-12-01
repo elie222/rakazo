@@ -613,14 +613,6 @@ private enum WatchDate {
   }
 }
 
-private extension Color {
-  static func isLight(hex: String) -> Bool {
-    guard let value = UInt32(hex.dropFirst(), radix: 16) else { return false }
-    let components = [16, 8, 0].map { Double((value >> $0) & 0xFF) / 255 }
-    return 0.299 * components[0] + 0.587 * components[1] + 0.114 * components[2] > 0.6
-  }
-}
-
 private struct WatchReview: View {
   let prompt: WatchPrompt
   @Binding var busy: Bool

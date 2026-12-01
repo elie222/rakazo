@@ -23,7 +23,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var cursors: [String: Int] = [:]
   /// Small avatar copies of the listed chats, kept with a fingerprint of the picture they came
   /// from, so reloads skip decoding.
-  private var avatars: [String: (source: Int, data: Data?)] = [:]
+  private var avatars: [String: (source: Int, picture: WatchPicture?)] = [:]
   private var waiting: Task<Bool, Error>?
 
   private enum Change: String { case chat, roster, space, sessionUnavailable, sessionReady }
@@ -222,7 +222,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         return space.bots.map { (WatchChat.Kind.bot, $0, space.id, name) }
           + space.groups.map { (WatchChat.Kind.group, $0, space.id, name) }
       }
-      var avatarBudget = 16_000
+      // Room for the pictures of a dozen or so bots, which the size check below trims if needed.
+      var avatarBudget = 40_000
       let open = entries.filter { $0.1.archivedAt == nil }
       let sorted = open.sorted { $0.1.updatedAt > $1.1.updatedAt }
       // The chat a complication opened stays listed, so the watch can open it.
@@ -237,23 +238,23 @@ final class WatchRelay: NSObject, WCSessionDelegate {
             chat: WatchChat(kind: kind, id: entry.id, name: entry.name, spaceId: spaceId),
             preview: String(entry.preview?.prefix(100) ?? ""), updatedAt: entry.updatedAt, space: space)
           if let color = entry.color {
-            row.color = watchColor(color)
-            // Once the budget is spent, no further picture would fit, so skip decoding them.
-            if avatarBudget >= 1_500, let avatar = cachedAvatar(entry.id, color),
-              avatar.count <= avatarBudget
-            {
+            let picture = cachedAvatar(entry.id, color)
+            // A picture that does not fit shows as its main color.
+            row.color = watchColor(color) ?? picture?.color
+            if let avatar = picture?.data, avatar.count <= avatarBudget {
               avatarBudget -= avatar.count
               row.avatar = avatar
             }
           }
           return row
         }
-      avatars = avatars.filter { id, _ in rows.contains { $0.id == id } }
-      let bots = sorted.filter { $0.0 == .bot }.prefix(100).map {
+      let bots = sorted.filter { $0.0 == .bot }.prefix(100).map { _, entry, _, space in
         WatchBot(
-          id: $0.1.id, name: String($0.1.name.prefix(60)), color: $0.1.color.flatMap(watchColor),
-          space: $0.3.map { String($0.prefix(40)) })
+          id: entry.id, name: String(entry.name.prefix(60)),
+          color: entry.color.flatMap { watchColor($0) ?? cachedAvatar(entry.id, $0)?.color },
+          space: space.map { String($0.prefix(40)) })
       }
+      avatars = avatars.filter { id, _ in rows.contains { $0.id == id } || bots.contains { $0.id == id } }
       // A watch message carries about 64 KB: drop pictures, then the oldest chats, to fit.
       let encoder = JSONEncoder()
       while let data = try? encoder.encode(WatchReply(scope: scope, chats: rows, bots: bots)),
@@ -436,17 +437,18 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return "#" + (digits.count == 3 ? digits.map { "\($0)\($0)" }.joined() : String(digits))
   }
 
-  private func cachedAvatar(_ id: String, _ value: String) -> Data? {
+  private func cachedAvatar(_ id: String, _ value: String) -> WatchPicture? {
     // Hashing is seeded per process, which is fine for an in-memory cache.
     let source = value.hashValue
-    if let cached = avatars[id], cached.source == source { return cached.data }
-    let data = watchAvatar(value)
-    avatars[id] = (source, data)
-    return data
+    if let cached = avatars[id], cached.source == source { return cached.picture }
+    let picture = watchAvatar(value)
+    avatars[id] = (source, picture)
+    return picture
   }
 
-  /// A small copy of a picture avatar; drawn avatars show as their color on the watch.
-  private func watchAvatar(_ value: String) -> Data? {
+  /// A small copy of a picture avatar and its average color; drawn avatars show as their color on
+  /// the watch.
+  private func watchAvatar(_ value: String) -> WatchPicture? {
     guard value.hasPrefix("data:image/"), let comma = value.firstIndex(of: ","),
       let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
       let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -457,7 +459,26 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         kCGImageSourceThumbnailMaxPixelSize: 64,
       ] as CFDictionary)
     else { return nil }
-    return UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7)
+    return WatchPicture(
+      data: UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7), color: averageColor(thumbnail))
+  }
+
+  /// The picture drawn into one pixel, as #RRGGBB.
+  private func averageColor(_ image: CGImage) -> String? {
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+      guard let context = CGContext(
+        data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.interpolationQuality = .medium
+      context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+      return true
+    }
+    // Premultiplied: undo the alpha so a picture with a transparent border keeps its color.
+    guard drawn, pixel[3] > 0 else { return nil }
+    let channels = pixel[0..<3].map { min(255, Int($0) * 255 / Int(pixel[3])) }
+    return String(format: "#%02X%02X%02X", channels[0], channels[1], channels[2])
   }
 
   private func canAnswer(_ prompt: WatchPrompt, _ answer: String) -> Bool {
@@ -486,6 +507,11 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 }
 
 private struct WatchAcknowledgement: Decodable {}
+
+private struct WatchPicture {
+  let data: Data?
+  let color: String?
+}
 
 private struct WatchVoiceStatus: Decodable { let transcribe: Bool }
 
