@@ -31,7 +31,7 @@ const encryptionKey = "test-desktop-forwarding-encryption-key";
 
 type ForwardingApi = { handles: AppHandles; server: Server; url: string; dataDir: string };
 
-async function startForwardingApi(): Promise<ForwardingApi> {
+async function startForwardingApi(forwardHost?: string): Promise<ForwardingApi> {
   const dataDir = await mkdtemp(join(tmpdir(), "rakazo-desktop-forward-"));
   let handles: AppHandles | undefined;
   const server = serve({
@@ -46,6 +46,7 @@ async function startForwardingApi(): Promise<ForwardingApi> {
     handles = await createApp({
       apiHost: "127.0.0.1",
       port,
+      userDeviceForwardOrigin: forwardHost && `http://${forwardHost}:${port}`,
       databaseUrl: databaseUrl!,
       encryptionKey,
       dataDir,
@@ -268,7 +269,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
 
   it("routes to the new socket owner after a paired Desktop reconnects and the old API stops", async () => {
     if (!first) throw new Error("Expected the first API");
-    const next = await startForwardingApi();
+    const next = await startForwardingApi("localhost");
     second = next;
     const { token, userId, deviceId } = await pairDesktop(first.url);
     const connect = (api: ForwardingApi, tree: string, authorize: () => Promise<boolean>) =>
@@ -301,7 +302,9 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     ]);
 
     reconnected = connect(next, "second owner", authorizeSecond);
-    await vi.waitFor(async () => expect((await connection())?.address).toBe(next.url));
+    await vi.waitFor(async () =>
+      expect((await connection())?.address).toBe(next.url.replace("127.0.0.1", "localhost")),
+    );
     const replacement = await connection();
     expect(replacement?.connectionId).not.toBe(original?.connectionId);
     expect(await observeFromWorker(userId, deviceId)).toEqual([

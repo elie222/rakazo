@@ -238,6 +238,10 @@ them restarts Postgres.
 
 The API listens on `API_HOST` (default `127.0.0.1`) and `API_PORT` (default `3100`). Keep loopback
 unless a container or a trusted reverse proxy must reach it; the Compose files set this for you.
+When another API instance or worker reaches the socket-owning API through a separate private
+listener, set `USER_DEVICE_FORWARD_ORIGIN` on that API to the listener's HTTP(S) origin.
+It must route only to that instance, since that is where the desktop's WebSocket lives.
+
 The published-images stack publishes the web app on `127.0.0.1:5173` and the API on
 `127.0.0.1:3100`; set `RAKAZO_WEB_PORT` or `RAKAZO_API_PORT` to use other host ports.
 For LAN access, set `RAKAZO_WEB_BIND` as described in
