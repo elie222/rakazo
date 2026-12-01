@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExecComputer } from "../../../computers/sandbox/exec-computer.js";
 import {
@@ -301,10 +302,7 @@ write();
       cli,
       computerImage: "computer:test",
     });
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = deferred();
     let bytes = 0;
     let exit = -1;
     const consuming = (async () => {
@@ -316,7 +314,7 @@ write();
         expect(event.data.charCodeAt(0)).toBe(97);
         if (!stalled) {
           stalled = true;
-          await gate;
+          await gate.promise;
         }
       }
     })();
@@ -329,7 +327,7 @@ write();
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(count()).toBeLessThan(16);
     } finally {
-      release();
+      gate.resolve();
       await consuming;
       rmSync(dir, { recursive: true, force: true });
     }

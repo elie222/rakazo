@@ -5,7 +5,7 @@ import type { PeerCertificate } from "node:tls";
 import { rootCertificates } from "node:tls";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   MachineRecords,
@@ -521,10 +521,7 @@ describe("IncusSandboxProvider", () => {
   it("pauses the stdout socket while the reader is behind", async () => {
     const fake = new FakeIncus(() => "hang");
     fake.instances.set("box", running());
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = deferred();
     const chunk = Buffer.alloc(1024 * 1024, 3);
     let bytes = 0;
     const consuming = (async () => {
@@ -534,12 +531,12 @@ describe("IncusSandboxProvider", () => {
         bytes += event.data.length;
         if (!stalled) {
           stalled = true;
-          await gate;
+          await gate.promise;
         }
       }
     })();
     await vi.waitFor(() => expect(fake.execs[0]?.handlers.size).toBe(4));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flush();
     const exec = fake.execs[0];
     if (!exec) throw new Error("missing exec");
     for (let index = 0; index < 10; index += 1) exec.handlers.get("1")?.message(chunk, true);
@@ -550,7 +547,7 @@ describe("IncusSandboxProvider", () => {
     exec.handlers.get("1")?.close();
     exec.handlers.get("2")?.close();
     exec.finish(0);
-    release();
+    gate.resolve();
     await consuming;
     expect(bytes).toBe(10 * 1024 * 1024);
     expect(exec.paused.has("1")).toBe(false);

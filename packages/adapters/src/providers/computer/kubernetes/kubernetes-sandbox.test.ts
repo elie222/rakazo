@@ -1368,10 +1368,7 @@ describe("kubernetes raw exec backpressure", () => {
     let stdout: PassThrough | undefined;
     let written = 0;
     const socket = execSocket();
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = deferred();
     const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
       const out = args[4];
       const err = args[5];
@@ -1404,7 +1401,7 @@ describe("kubernetes raw exec backpressure", () => {
           offset = takeMarks(event.data, offset, marks);
           if (!stalled) {
             stalled = true;
-            await gate;
+            await gate.promise;
           }
         }
       }
@@ -1428,7 +1425,7 @@ describe("kubernetes raw exec backpressure", () => {
       expect(offset).toBeLessThanOrEqual(STDOUT_BOUND_BYTES);
       expect(socket.resume).not.toHaveBeenCalled();
     } finally {
-      release();
+      gate.resolve();
     }
     await consuming;
     expect(offset).toBe(64 * STDOUT_CHUNK_BYTES);
@@ -1504,10 +1501,7 @@ describe("kubernetes raw exec backpressure", () => {
 
   it("accepts stderr and the exit code while stdout is paused", async () => {
     let stdout: PassThrough | undefined;
-    let sendStatus = () => {};
-    const statusGate = new Promise<void>((resolve) => {
-      sendStatus = resolve;
-    });
+    const statusGate = deferred();
     const socket = execSocket();
     const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
       const out = args[4];
@@ -1517,7 +1511,7 @@ describe("kubernetes raw exec backpressure", () => {
       stdout = out;
       const chunk = Buffer.alloc(STDOUT_CHUNK_BYTES, 2);
       for (let index = 0; index < 9; index += 1) out.write(chunk);
-      void statusGate.then(() => {
+      void statusGate.promise.then(() => {
         err?.write(Buffer.from("warn"));
         status?.({
           status: "Failure",
@@ -1526,10 +1520,7 @@ describe("kubernetes raw exec backpressure", () => {
       });
       return asExecSocket(socket);
     });
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = deferred();
     const events: ProcessEvent[] = [];
     const consuming = (async () => {
       let stalled = false;
@@ -1541,15 +1532,15 @@ describe("kubernetes raw exec backpressure", () => {
         events.push(event);
         if (event.type === "stdout" && !stalled) {
           stalled = true;
-          await gate;
+          await gate.promise;
         }
       }
     })();
     try {
       await vi.waitFor(() => expect(stdout?.isPaused()).toBe(true));
-      sendStatus();
+      statusGate.resolve();
     } finally {
-      release();
+      gate.resolve();
     }
     await consuming;
     const stdoutBytes = events
@@ -1585,10 +1576,7 @@ describe("kubernetes raw exec backpressure", () => {
         },
       );
       let bytes = 0;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const gate = deferred();
       const consuming = (async () => {
         let stalled = false;
         for await (const event of provider.run(
@@ -1603,7 +1591,7 @@ describe("kubernetes raw exec backpressure", () => {
           bytes += event.data.byteLength;
           if (!stalled) {
             stalled = true;
-            await gate;
+            await gate.promise;
           }
         }
       })();
@@ -1615,7 +1603,7 @@ describe("kubernetes raw exec backpressure", () => {
         expect(stdin.write(Buffer.from("hello"))).toBe(true);
         stdin.end();
       } finally {
-        release();
+        gate.resolve();
       }
       await consuming;
       expect(Buffer.concat(received).toString()).toBe("hello");
@@ -1642,10 +1630,7 @@ describe("kubernetes raw exec backpressure", () => {
       const marks: number[] = [];
       let offset = 0;
       const events: ProcessEvent[] = [];
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const gate = deferred();
       const consuming = (async () => {
         let stalled = false;
         for await (const event of providerFor({}, exec).execute(
@@ -1658,7 +1643,7 @@ describe("kubernetes raw exec backpressure", () => {
           offset = takeMarks(event.data, offset, marks);
           if (!stalled) {
             stalled = true;
-            await gate;
+            await gate.promise;
           }
         }
       })();
@@ -1684,7 +1669,7 @@ describe("kubernetes raw exec backpressure", () => {
         expect(offset).toBeLessThan(chunks * STDOUT_CHUNK_BYTES);
         expect(socket.resume).not.toHaveBeenCalled();
       } finally {
-        release();
+        gate.resolve();
       }
       await consuming;
       expect(offset).toBe(chunks * STDOUT_CHUNK_BYTES);
@@ -1758,10 +1743,7 @@ describe("kubernetes raw exec backpressure", () => {
       if (out instanceof PassThrough) stdout = out;
       return original(...args);
     });
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = deferred();
     let bytes = 0;
     let exit = -1;
     const consuming = (async () => {
@@ -1776,7 +1758,7 @@ describe("kubernetes raw exec backpressure", () => {
         bytes += event.data.length;
         if (!stalled) {
           stalled = true;
-          await gate;
+          await gate.promise;
         }
       }
     })();
@@ -1785,7 +1767,7 @@ describe("kubernetes raw exec backpressure", () => {
       expect(bytes).toBeGreaterThan(0);
       expect(bytes).toBeLessThanOrEqual(STDOUT_BOUND_BYTES);
     } finally {
-      release();
+      gate.resolve();
       await consuming;
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
