@@ -944,7 +944,9 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   discoveryState(): OAuthDiscoveryState | undefined {
     const discovery = this.material.oauth?.discoveryState;
     if (!discovery) return undefined;
-    validateDiscoveryIssuer(discovery, this.options.serverEndpoint);
+    validateDiscoveryIssuer(discovery, this.options.serverEndpoint, {
+      allowLegacyStdioRootSlash: this.material.oauth?.issParameterSupported === undefined,
+    });
     // An older cached OIDC record may have had `authorization_response_iss_parameter_supported`
     // stripped by SDK 1.32.2; drop cached AS metadata so `auth()` rediscovers through `wrapFetch`.
     if (
@@ -1324,7 +1326,9 @@ async function requestRefresh(
   serverEndpoint: string | null,
 ): Promise<OAuthTokens> {
   const discovery = material.oauth?.discoveryState;
-  validateDiscoveryIssuer(discovery, serverEndpoint);
+  validateDiscoveryIssuer(discovery, serverEndpoint, {
+    allowLegacyStdioRootSlash: material.oauth?.issParameterSupported === undefined,
+  });
   const clientInformation = material.oauthClient
     ? boundClient(material.oauthClient, discovery?.authorizationServerUrl)
     : material.oauth?.clientInformation;

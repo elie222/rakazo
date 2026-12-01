@@ -67,12 +67,17 @@ export function mcpOAuthCallbackFrom(
   if (!hasNonEmptyText(stateParam.value)) return undefined;
   const state = stateParam.value;
   const iss = issResult.iss !== undefined ? { iss: issResult.iss } : {};
-  const code = hasNonEmptyText(codeParam.value) ? codeParam.value : undefined;
-  const hasError = hasNonEmptyText(errorParam.value);
-  if (code !== undefined && hasError) return undefined;
-  if (code !== undefined) return { code, state, ...iss };
+  const hasCodeParam = target.searchParams.has("code");
+  const hasErrorParam = target.searchParams.has("error");
+  const hasErrorDescriptionParam = target.searchParams.has("error_description");
+  if (hasCodeParam && (hasErrorParam || hasErrorDescriptionParam)) return undefined;
+  if (hasCodeParam) {
+    return hasNonEmptyText(codeParam.value) ? { code: codeParam.value, state, ...iss } : undefined;
+  }
   // A refusal (the user declined, or the provider did) ends the sign-in too.
-  return hasError ? { code: null, state, ...iss } : undefined;
+  return hasErrorParam && hasNonEmptyText(errorParam.value)
+    ? { code: null, state, ...iss }
+    : undefined;
 }
 
 /**
@@ -138,7 +143,13 @@ export function oauthCallbackFrom(
   ) {
     return undefined;
   }
-  if (!hasNonEmptyText(codeParam.value) || hasNonEmptyText(errorParam.value)) return undefined;
+  if (
+    target.searchParams.has("error") ||
+    target.searchParams.has("error_description") ||
+    !hasNonEmptyText(codeParam.value)
+  ) {
+    return undefined;
+  }
   const state = stateParam.value;
   return {
     code: codeParam.value,
@@ -182,6 +193,7 @@ type StoredExpectation = { expectation: RakazoDesktopMcpSignInExpectation; expir
 /** Per-window registry of active MCP sign-in expectations checked before popup teardown. */
 export function createMcpOAuthExpectationStore(now: () => number = Date.now) {
   const byOwner = new WeakMap<object, Map<string, StoredExpectation>>();
+  const activePopups = new WeakMap<object, Map<string, object>>();
 
   const prune = (entries: Map<string, StoredExpectation>, currentTime: number) => {
     for (const [key, entry] of entries) {
@@ -228,6 +240,22 @@ export function createMcpOAuthExpectationStore(now: () => number = Date.now) {
     },
     clearAll(owner: object) {
       byOwner.delete(owner);
+      activePopups.delete(owner);
+    },
+    setActivePopup(owner: object, serverId: string, popup: object) {
+      let popups = activePopups.get(owner);
+      if (!popups) {
+        popups = new Map();
+        activePopups.set(owner, popups);
+      }
+      popups.set(serverId, popup);
+    },
+    isActivePopup(owner: object, serverId: string, popup: object): boolean {
+      return activePopups.get(owner)?.get(serverId) === popup;
+    },
+    clearActivePopup(owner: object, serverId: string, popup: object) {
+      const popups = activePopups.get(owner);
+      if (popups?.get(serverId) === popup) popups.delete(serverId);
     },
   };
 }
@@ -272,10 +300,9 @@ function isMalformedLoopbackOAuthResponse(target: URL, expectedState: string): b
     params.getAll("error").length > 1 ||
     params.getAll("error_description").length > 1 ||
     !readOAuthCallbackIss(params).ok;
-  const hasBothCodeAndError =
-    hasNonEmptyText(params.get("code") ?? undefined) &&
-    hasNonEmptyText(params.get("error") ?? undefined);
-  return mentionsExpectedState || hasDuplicateParam || hasBothCodeAndError;
+  const hasMixedCodeAndError =
+    params.has("code") && (params.has("error") || params.has("error_description"));
+  return mentionsExpectedState || hasDuplicateParam || hasMixedCodeAndError;
 }
 
 /**
@@ -383,7 +410,10 @@ type PopupWindowLike = {
     on: {
       (event: "will-redirect", listener: (details: PopupNavigationDetails) => void): void;
       (event: "will-navigate", listener: (details: PopupNavigationDetails) => void): void;
-      (event: "did-start-navigation", listener: (details: { isMainFrame: boolean }) => void): void;
+      (
+        event: "did-start-navigation",
+        listener: (details: { isMainFrame: boolean; url: string }) => void,
+      ): void;
     };
   };
 };
@@ -397,8 +427,9 @@ type OwnerWindowLike = {
 
 /**
  * Wires OAuth callback capture and expectation cleanup onto a sign-in popup window.
- * Closing the popup clears only the expectation state this popup opened or navigated for,
- * so a closed older popup cannot wipe a newly registered attempt's expectation.
+ * Each popup stays bound to its own attempt: an older popup navigating or closing can never
+ * steal or erase a newer popup's expectation, while a genuinely reused active popup re-binds
+ * only when it navigates to an authorization request carrying the new attempt's exact `state`.
  */
 export function attachPopupOAuthCapture(input: {
   owner: OwnerWindowLike;
@@ -412,12 +443,21 @@ export function attachPopupOAuthCapture(input: {
   let boundState =
     mcpServerId !== null ? expectations.get(owner.webContents, mcpServerId)?.state : undefined;
   if (mcpServerId !== null) {
+    expectations.setActivePopup(owner.webContents, mcpServerId, popup);
     popup.webContents.on("did-start-navigation", (details) => {
       if (!details.isMainFrame) return;
+      if (!expectations.isActivePopup(owner.webContents, mcpServerId, popup)) return;
       const current = expectations.get(owner.webContents, mcpServerId);
-      if (current) boundState = current.state;
+      if (!current || current.state === boundState) return;
+      const target = parsedUrl(details.url);
+      if (!target) return;
+      const states = target.searchParams.getAll("state");
+      if (states.length === 1 && states[0] === current.state) {
+        boundState = current.state;
+      }
     });
     popup.once("closed", () => {
+      expectations.clearActivePopup(owner.webContents, mcpServerId, popup);
       if (boundState !== undefined) {
         expectations.clear(owner.webContents, mcpServerId, boundState);
       }

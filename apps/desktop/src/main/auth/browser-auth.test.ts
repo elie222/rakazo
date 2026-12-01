@@ -64,6 +64,10 @@ describe("system browser authentication", () => {
       `${callback}?error=denied&error=server_error&state=test-state`,
       `${callback}?error=denied&error_description=a&error_description=b&state=test-state`,
       `${callback}?error=denied&code=x&state=test-state`,
+      `${callback}?code=x&error=&state=test-state`,
+      `${callback}?code=x&error=%20&state=test-state`,
+      `${callback}?code=x&error_description=desc&state=test-state`,
+      `${callback}?error=denied&code=%20&state=test-state`,
     ])
       expect((await fetch(url)).status).toBe(400);
     expect((await fetch(`${callback}?code=x&state=test-state`, { method: "POST" })).status).toBe(

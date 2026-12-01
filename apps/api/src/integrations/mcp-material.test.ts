@@ -652,10 +652,22 @@ describe("buildMcpUpdateMaterial", () => {
           },
         });
         expect(
-          buildMcpUpdateMaterial(bound, {
-            ...stdio,
-            oauthClient: { ...sameClient, authorizationServer: "https://accounts.example.test/" },
-          }),
+          buildMcpUpdateMaterial(
+            {
+              ...bound,
+              oauthClient: {
+                ...bound.oauthClient,
+                authorization_server: "https://accounts.example.test/tenant",
+              },
+            },
+            {
+              ...stdio,
+              oauthClient: {
+                ...sameClient,
+                authorizationServer: "https://accounts.example.test/tenant/",
+              },
+            },
+          ),
         ).toEqual({
           action: "store",
           material: {
@@ -663,7 +675,69 @@ describe("buildMcpUpdateMaterial", () => {
             oauthClient: {
               client_id: "client-a",
               scope: "mail.read",
-              authorization_server: "https://accounts.example.test/",
+              authorization_server: "https://accounts.example.test/tenant/",
+            },
+          },
+        });
+      });
+
+      it("preserves client secret and grant when migrating a legacy root-slash stdio row", () => {
+        const legacyBound = {
+          oauthClient: {
+            ...bound.oauthClient,
+            authorization_server: "https://accounts.example.test/",
+          },
+          oauth: { tokens: { access_token: "t" } },
+        };
+        expect(buildMcpUpdateMaterial(legacyBound, { ...stdio, oauthClient: sameClient })).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              client_secret: "secret-a",
+              scope: "mail.read",
+              authorization_server: "https://accounts.example.test",
+            },
+            oauth: { tokens: { access_token: "t" } },
+          },
+        });
+        // Changing scope alongside the legacy migration still keeps the secret and clears the grant.
+        expect(
+          buildMcpUpdateMaterial(legacyBound, {
+            ...stdio,
+            oauthClient: { ...sameClient, scope: "mail.write" },
+          }),
+        ).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              client_secret: "secret-a",
+              scope: "mail.write",
+              authorization_server: "https://accounts.example.test",
+            },
+          },
+        });
+        // On a post-Stage-0 row, toggling the trailing slash keeps the secret but clears the grant.
+        expect(
+          buildMcpUpdateMaterial(
+            {
+              ...legacyBound,
+              oauth: { issParameterSupported: true, tokens: { access_token: "t" } },
+            },
+            { ...stdio, oauthClient: sameClient },
+          ),
+        ).toEqual({
+          action: "store",
+          material: {
+            env: stdio.env,
+            oauthClient: {
+              client_id: "client-a",
+              client_secret: "secret-a",
+              scope: "mail.read",
+              authorization_server: "https://accounts.example.test",
             },
           },
         });

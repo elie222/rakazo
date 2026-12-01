@@ -56,15 +56,15 @@ export function buildMcpUpdateMaterial(
   // to the new endpoint's server, which never issued it.
   const moved = Boolean(options.endpointChanged && existing.oauthClient);
   const client = !moved
-    ? nextOAuthClient(existing.oauthClient, input)
+    ? nextOAuthClient(existing.oauthClient, input, existing.oauth)
     : input
-      ? { next: nextOAuthClient(undefined, input).next, changed: true }
+      ? { next: nextOAuthClient(undefined, input).next, changed: true, clearOAuth: true }
       : input === null || !existing.oauthClient?.authorization_server
-        ? { changed: true }
-        : { next: existing.oauthClient, changed: false };
+        ? { changed: true, clearOAuth: true }
+        : { next: existing.oauthClient, changed: false, clearOAuth: false };
   // Tokens are issued to one client, so a different client must authorize again.
-  const clearOAuth = options.clearOAuth === true || client.changed;
-  const material = clearOAuth ? { ...existing } : existing;
+  const clearOAuth = options.clearOAuth === true || client.clearOAuth;
+  const material = clearOAuth || client.changed ? { ...existing } : existing;
   const clearedOAuth = clearOAuth && (material.oauth !== undefined || client.changed);
   if (clearOAuth) delete material.oauth;
   if (client.changed) {
@@ -175,6 +175,29 @@ function validateAuthorizationServer(value: string): string {
   return trimmed;
 }
 
+/**
+ * Pre-Stage-0 stdio saves normalized bare-origin issuers with `new URL(value).href`, turning
+ * `https://issuer.example.test` into `https://issuer.example.test/`. Treat that root-only
+ * trailing slash as the same server for client-secret inheritance while storing the verbatim
+ * configured value. Path-bearing issuers (`/a` vs `/a/`) stay strictly distinct.
+ */
+function sameOriginRootAuthorizationServer(existing: string | undefined, next: string): boolean {
+  if (!existing) return false;
+  if (existing === next) return true;
+  if (!URL.canParse(existing) || !URL.canParse(next)) return false;
+  const left = new URL(existing);
+  const right = new URL(next);
+  return (
+    left.href === right.href &&
+    left.pathname === "/" &&
+    right.pathname === "/" &&
+    left.search === "" &&
+    right.search === "" &&
+    left.hash === "" &&
+    right.hash === ""
+  );
+}
+
 /** Resolve the client an update asks for. A resent client ID at the same authorization server
  * keeps the stored secret, scope and authorization parameters it leaves out, since clients never
  * read them back; an empty scope or parameters clears them, and a different client ID or
@@ -193,18 +216,23 @@ function nextOAuthClient(
       }
     | null
     | undefined,
-): { next?: McpOAuthClient; changed: boolean } {
-  if (input === undefined) return { next: existing, changed: false };
-  if (input === null) return { changed: existing !== undefined };
+  existingOAuth?: Record<string, unknown>,
+): { next?: McpOAuthClient; changed: boolean; clearOAuth: boolean } {
+  if (input === undefined) return { next: existing, changed: false, clearOAuth: false };
+  if (input === null) {
+    const changed = existing !== undefined;
+    return { changed, clearOAuth: changed };
+  }
   const sameClient = existing?.client_id === input.clientId;
   const authorizationServer = input.authorizationServer
     ? validateAuthorizationServer(input.authorizationServer)
     : undefined;
+  const sameServer =
+    authorizationServer === undefined ||
+    sameOriginRootAuthorizationServer(existing?.authorization_server, authorizationServer);
   // Client IDs belong to their authorization server, so one moved to another starts afresh, and
   // one that inherits stays bound to the server it was bound to.
-  const inherits =
-    sameClient &&
-    (authorizationServer === undefined || authorizationServer === existing?.authorization_server);
+  const inherits = sameClient && sameServer;
   const boundTo = authorizationServer ?? (inherits ? existing?.authorization_server : undefined);
   const secret = input.clientSecret ?? (inherits ? existing?.client_secret : undefined);
   const scope =
@@ -215,14 +243,24 @@ function nextOAuthClient(
         ? existing?.authorization_params
         : undefined
       : input.authorizationParams || undefined;
-  const unchanged =
+  const sameCoreFields =
     existing !== undefined &&
     sameClient &&
     secret === existing.client_secret &&
     scope === existing.scope &&
-    authorizationParams === existing.authorization_params &&
+    authorizationParams === existing.authorization_params;
+  const unchanged =
+    sameCoreFields &&
     (authorizationServer === undefined || authorizationServer === existing.authorization_server);
-  if (unchanged) return { next: existing, changed: false };
+  if (unchanged) return { next: existing, changed: false, clearOAuth: false };
+  const legacyRootSlashMigrated =
+    sameCoreFields &&
+    existing.authorization_server !== undefined &&
+    authorizationServer !== undefined &&
+    sameOriginRootAuthorizationServer(existing.authorization_server, authorizationServer) &&
+    existing.authorization_server.endsWith("/") &&
+    !authorizationServer.endsWith("/") &&
+    existingOAuth?.issParameterSupported === undefined;
   return {
     next: {
       client_id: input.clientId,
@@ -232,5 +270,6 @@ function nextOAuthClient(
       ...(boundTo ? { authorization_server: boundTo } : {}),
     },
     changed: true,
+    clearOAuth: !legacyRootSlashMigrated,
   };
 }

@@ -37,18 +37,23 @@ export function McpOAuthCallbackPage() {
     const state = states.length === 1 && states[0] ? states[0] : null;
     if (state && handledState.current === state) return;
     const codes = params.getAll("code");
-    const code = codes.length === 1 && codes[0] ? codes[0] : null;
     const errors = params.getAll("error");
     const errorDescriptions = params.getAll("error_description");
-    const errorCode = errors.length === 1 ? errors[0] : undefined;
-    const hasError = Boolean(errorCode?.trim());
+    const hasCodeParam = codes.length > 0;
+    const hasErrorParam = errors.length > 0;
+    const hasErrorDescriptionParam = errorDescriptions.length > 0;
+    const code = codes.length === 1 && codes[0]?.trim() ? codes[0] : null;
+    const errorCode = errors.length === 1 && errors[0]?.trim() ? errors[0] : null;
     const paramsWellFormed =
       states.length === 1 &&
       Boolean(state?.trim()) &&
       codes.length <= 1 &&
       errors.length <= 1 &&
       errorDescriptions.length <= 1 &&
-      !(code && hasError);
+      !(hasCodeParam && (hasErrorParam || hasErrorDescriptionParam)) &&
+      (!hasCodeParam || code !== null) &&
+      (!hasErrorParam || errorCode !== null) &&
+      (hasErrorParam || !hasErrorDescriptionParam);
     const issResult = readOAuthCallbackIss(params);
     const storedSession =
       paramsWellFormed && state ? readStoredMcpOAuthSession(POPUP_NAME, state) : null;

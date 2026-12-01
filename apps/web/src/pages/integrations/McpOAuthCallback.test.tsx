@@ -113,6 +113,22 @@ it.each([
     "simultaneous code and error",
     "/mcp/oauth/callback?code=code-1&error=access_denied&state=session-1&iss=https%3A%2F%2Fauth.example.test",
   ],
+  [
+    "code with empty error parameter",
+    "/mcp/oauth/callback?code=code-1&error=&state=session-1&iss=https%3A%2F%2Fauth.example.test",
+  ],
+  [
+    "code with whitespace error parameter",
+    "/mcp/oauth/callback?code=code-1&error=%20&state=session-1&iss=https%3A%2F%2Fauth.example.test",
+  ],
+  [
+    "error with whitespace code parameter",
+    "/mcp/oauth/callback?code=%20&error=access_denied&state=session-1&iss=https%3A%2F%2Fauth.example.test",
+  ],
+  [
+    "code with error_description parameter",
+    "/mcp/oauth/callback?code=code-1&error_description=Spoofed&state=session-1&iss=https%3A%2F%2Fauth.example.test",
+  ],
 ])("rejects %s without calling complete or aborting the stored session", async (_label, url) => {
   const stored = storeSession("session-1");
   const broadcasts: unknown[] = [];
@@ -196,6 +212,10 @@ it.each([
   [
     "duplicate error_description",
     "/mcp/oauth/callback?error=server_error&error_description=Spoofed+error&error_description=Second&state=session-1&iss=https%3A%2F%2Fauth.example.test",
+  ],
+  [
+    "whitespace error with error_description",
+    "/mcp/oauth/callback?error=%20&error_description=Spoofed+error&state=session-1&iss=https%3A%2F%2Fauth.example.test",
   ],
 ])(
   "does not display spoofed error_description or abort session on error callback with %s",

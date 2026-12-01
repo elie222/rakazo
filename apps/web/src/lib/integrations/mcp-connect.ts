@@ -34,8 +34,8 @@ export function mcpOAuthRedirectUri(): string {
  */
 function capturesLoopback(): true | undefined {
   const desktop = desktopBridge();
-  // An older desktop app has no loopback capture to report the code with.
-  return desktop?.mcpBrowser && desktop.oauth ? true : undefined;
+  // Older desktop apps either lack loopback capture or strip RFC 9207 `iss` before forwarding.
+  return desktop?.mcpBrowser?.expectOAuth && desktop.oauth ? true : undefined;
 }
 
 /** Run the browser OAuth popup flow for an MCP server: request an
@@ -91,35 +91,52 @@ async function signInInPopup(
   client: RpcClient = rpc,
   spaceId: string | null = selectedSpaceId(),
 ): Promise<McpOauthResult> {
-  // The callback page finishes the sign-in in this Space and verifies `state` + `iss`
-  // before showing any provider error description, in a popup or after this tab leaves.
-  writeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId, {
-    spaceId,
-    expectedIssuer: started.expectedIssuer,
-    issRequired: started.issRequired,
-  });
-  const browser = desktopBridge()?.mcpBrowser;
-  if (browser?.expectOAuth) {
-    try {
-      await browser.expectOAuth({
-        serverId,
-        state: started.sessionId,
-        expectedIssuer: started.expectedIssuer,
-        issRequired: started.issRequired,
-      });
-    } catch (error) {
-      removeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId);
-      throw error;
-    }
+  const desktopBrowser = desktopBridge()?.mcpBrowser;
+  const expectOAuth = desktopBrowser?.expectOAuth;
+  // Older desktop shells intercept `rakazo-mcp-signin:` without preserving RFC 9207 `iss`
+  // or validating expectations before closing the popup. Fall back to the web callback
+  // popup (`rakazo-mcp-oauth:<state>`), which old shells open in the app session intact.
+  const browser = expectOAuth ? desktopBrowser : undefined;
+  const writeLocalExpectation = () =>
+    writeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId, {
+      spaceId,
+      serverId,
+      expectedIssuer: started.expectedIssuer,
+      issRequired: started.issRequired,
+    });
+  if (expectOAuth) {
+    await expectOAuth({
+      serverId,
+      state: started.sessionId,
+      expectedIssuer: started.expectedIssuer,
+      issRequired: started.issRequired,
+    });
+  } else {
+    // The callback page finishes the sign-in in this Space and verifies `state` + `iss`
+    // before completing or showing any provider error, in a popup or after this tab leaves.
+    writeLocalExpectation();
   }
-  const popup = window.open(
-    started.authorizationUrl,
-    // The desktop shell gives a per-server window its own browser session.
-    browser
-      ? `${MCP_SIGNIN_WINDOW_PREFIX}${serverId}`
-      : `${MCP_OAUTH_CHANNEL}:${started.sessionId}`,
-    "popup,width=560,height=720",
-  );
+  let popup: Window | null;
+  try {
+    popup = window.open(
+      started.authorizationUrl,
+      // The desktop shell gives a per-server window its own browser session.
+      browser
+        ? `${MCP_SIGNIN_WINDOW_PREFIX}${serverId}`
+        : `${MCP_OAUTH_CHANNEL}:${started.sessionId}`,
+      "popup,width=560,height=720",
+    );
+  } catch (error) {
+    if (browser?.cancelOAuth) {
+      void bestEffort(
+        "clear MCP OAuth expectation",
+        browser.cancelOAuth(serverId, started.sessionId),
+      );
+    } else {
+      removeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId);
+    }
+    throw error;
+  }
   if (!popup) {
     if (browser?.cancelOAuth) {
       void bestEffort(
@@ -127,6 +144,7 @@ async function signInInPopup(
         browser.cancelOAuth(serverId, started.sessionId),
       );
     }
+    if (browser) writeLocalExpectation();
     // Popup blocked: navigate this tab instead; the callback page returns to /app.
     window.location.assign(started.authorizationUrl);
     return "cancelled";
@@ -142,12 +160,12 @@ async function signInInPopup(
     const finish = (result: McpOauthResult | Error) => {
       if (settled) return;
       settled = true;
-      removeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId);
-      if (browser?.cancelOAuth) {
-        void bestEffort(
-          "clear MCP OAuth expectation",
-          browser.cancelOAuth(serverId, started.sessionId),
-        );
+      // Keep the browser expectation on cancel/refocus: COOP providers make Chromium report
+      // `popup.closed === true` while the popup is still live, so deleting it here would reject
+      // a valid callback when that popup returns. On desktop, Electron main clears its
+      // expectation on the real BrowserWindow `closed` event (not fooled by COOP).
+      if (result !== "cancelled") {
+        removeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId);
       }
       window.clearInterval(pollTimer);
       window.clearTimeout(graceTimer);

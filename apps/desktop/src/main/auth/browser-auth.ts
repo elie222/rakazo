@@ -136,7 +136,8 @@ export async function openBrowserAuth(
             !ours ||
             target.searchParams.getAll("code").length !== 1 ||
             !code?.trim() ||
-            target.searchParams.has("error")
+            target.searchParams.has("error") ||
+            target.searchParams.has("error_description")
           ) {
             response.writeHead(400).end(t("Sign-in callback rejected. Return to Rakazo to retry."));
             return;

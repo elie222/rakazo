@@ -132,7 +132,16 @@ describe("MCP sign-in callbacks", () => {
     ).toBeUndefined();
     expect(
       mcpOAuthCallbackFrom(`${appOrigin}/mcp/oauth/callback?code=c&error=&state=s`, appOrigin),
-    ).toEqual({ code: "c", state: "s" });
+    ).toBeUndefined();
+    expect(
+      mcpOAuthCallbackFrom(`${appOrigin}/mcp/oauth/callback?code=c&error=%20&state=s`, appOrigin),
+    ).toBeUndefined();
+    expect(
+      mcpOAuthCallbackFrom(
+        `${appOrigin}/mcp/oauth/callback?code=%20&error=access_denied&state=s`,
+        appOrigin,
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -219,6 +228,10 @@ describe("RFC 9207 iss handling and popup expectation validation", () => {
       `${appOrigin}/mcp/oauth/callback?code=c&state=session-1&state=other&iss=${encodedIssuer}`,
       `${appOrigin}/mcp/oauth/callback?code=c1&code=c2&state=session-1&iss=${encodedIssuer}`,
       `${appOrigin}/mcp/oauth/callback?code=c&error=access_denied&state=session-1&iss=${encodedIssuer}`,
+      `${appOrigin}/mcp/oauth/callback?code=c&error=&state=session-1&iss=${encodedIssuer}`,
+      `${appOrigin}/mcp/oauth/callback?code=c&error=%20&state=session-1&iss=${encodedIssuer}`,
+      `${appOrigin}/mcp/oauth/callback?code=%20&error=access_denied&state=session-1&iss=${encodedIssuer}`,
+      `${appOrigin}/mcp/oauth/callback?code=c&error_description=desc&state=session-1&iss=${encodedIssuer}`,
       // Loopback refusals and codes with mismatched, missing, padded state, or duplicate params.
       `http://127.0.0.1:53682/callback?error=access_denied&state=session-1&iss=https://evil.test`,
       `http://127.0.0.1:53682/callback?error=access_denied&state=session-1`,
@@ -231,6 +244,10 @@ describe("RFC 9207 iss handling and popup expectation validation", () => {
       `http://127.0.0.1:53682/callback?code=c&state=session-1&state=other&iss=${encodedIssuer}`,
       `http://127.0.0.1:53682/callback?code=c1&code=c2&state=session-1&iss=${encodedIssuer}`,
       `http://127.0.0.1:53682/callback?code=c&error=access_denied&state=session-1&iss=${encodedIssuer}`,
+      `http://127.0.0.1:53682/callback?code=c&error=&state=session-1&iss=${encodedIssuer}`,
+      `http://127.0.0.1:53682/callback?code=c&error=%20&state=session-1&iss=${encodedIssuer}`,
+      `http://127.0.0.1:53682/callback?code=%20&error=access_denied&state=session-1&iss=${encodedIssuer}`,
+      `http://127.0.0.1:53682/callback?code=c&error_description=desc&state=session-1&iss=${encodedIssuer}`,
       `http://127.0.0.1:53682/callback?code=c&state=session-1&iss=${encodedIssuer}&iss=https://evil.test`,
     ]) {
       expect(
@@ -367,7 +384,8 @@ describe("RFC 9207 iss handling and popup expectation validation", () => {
     popup1.emitClosed();
     expect(store.get(owner.webContents, "clx123")).toBeUndefined();
 
-    // Closing an older popup after a replacement expectation is registered leaves the newer one intact.
+    // Closing an older popup after a replacement expectation is registered leaves the newer one intact,
+    // even if the older popup navigates before closing (with or without a second popup open).
     store.set(owner.webContents, expectation);
     const popup2 = makePopup();
     attachPopupOAuthCapture({
@@ -379,10 +397,31 @@ describe("RFC 9207 iss handling and popup expectation validation", () => {
     });
     const newer = { ...expectation, state: "session-2" };
     store.set(owner.webContents, newer);
+    // Unrelated navigation on popup2 before popup2New opens must not steal session-2.
+    popup2.webContents.emit("did-start-navigation", {
+      isMainFrame: true,
+      url: "https://auth.example.test/login?step=2",
+    });
+    const popup2New = makePopup();
+    attachPopupOAuthCapture({
+      owner,
+      popup: popup2New as never,
+      appOrigin,
+      frameName: "rakazo-mcp-signin:clx123",
+      expectations: store,
+    });
+    // Even if the older popup navigates to a URL containing session-2 and closes, popup2New owns session-2.
+    popup2.webContents.emit("did-start-navigation", {
+      isMainFrame: true,
+      url: "https://auth.example.test/authorize?state=session-2",
+    });
     popup2.emitClosed();
     expect(store.get(owner.webContents, "clx123")).toEqual(newer);
+    popup2New.emitClosed();
+    expect(store.get(owner.webContents, "clx123")).toBeUndefined();
 
-    // Reusing an open popup for a newer attempt binds its close cleanup to the newer state.
+    // Reusing an open active popup for a retry binds its close cleanup only when it navigates with the new state.
+    store.set(owner.webContents, newer);
     const popup3 = makePopup();
     attachPopupOAuthCapture({
       owner,
@@ -393,7 +432,10 @@ describe("RFC 9207 iss handling and popup expectation validation", () => {
     });
     const retried = { ...expectation, state: "session-3" };
     store.set(owner.webContents, retried);
-    popup3.webContents.emit("did-start-navigation", { isMainFrame: true });
+    popup3.webContents.emit("did-start-navigation", {
+      isMainFrame: true,
+      url: "https://auth.example.test/authorize?state=session-3",
+    });
     popup3.emitClosed();
     expect(store.get(owner.webContents, "clx123")).toBeUndefined();
   });

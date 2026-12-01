@@ -35,6 +35,11 @@ export async function finishMcpSignIn(
   const codes = params.getAll("code");
   const errors = params.getAll("error");
   const errorDescriptions = params.getAll("error_description");
+  const hasCodeParam = codes.length > 0;
+  const hasErrorParam = errors.length > 0;
+  const hasErrorDescriptionParam = errorDescriptions.length > 0;
+  const code = codes.length === 1 && codes[0]?.trim() ? codes[0] : undefined;
+  const error = errors.length === 1 && errors[0]?.trim() ? errors[0] : undefined;
   const issResult = readOAuthCallbackIss(params);
   const issValid =
     issResult.ok &&
@@ -48,13 +53,14 @@ export async function finishMcpSignIn(
     !issValid ||
     codes.length > 1 ||
     errors.length > 1 ||
-    errorDescriptions.length > 1
+    errorDescriptions.length > 1 ||
+    (hasCodeParam && (hasErrorParam || hasErrorDescriptionParam)) ||
+    (hasCodeParam && code === undefined) ||
+    (hasErrorParam && error === undefined) ||
+    (!hasErrorParam && hasErrorDescriptionParam)
   ) {
     throw new Error(t`Could not sign in`);
   }
-  const code = codes[0]?.trim() ? codes[0] : undefined;
-  const error = errors[0]?.trim() ? errors[0] : undefined;
-  if (code && error) throw new Error(t`Could not sign in`);
   if (!code) {
     if (!error || error === "access_denied") return "cancelled";
     throw new Error(errorDescriptions[0] ?? t`Could not sign in`);

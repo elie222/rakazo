@@ -5106,6 +5106,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
         {
           oauthClient: stdioClient,
           oauth: {
+            issParameterSupported: true,
             discoveryState: {
               authorizationServerUrl: configuredIssuer,
               authorizationServerMetadata: {
@@ -5144,6 +5145,112 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
           .createBroker()
           .begin({ serverId: "server-1", ...CONTEXT, redirectUri: CALLBACK }),
       ).rejects.toBeInstanceOf(McpOAuthIssuerMismatchError);
+    }
+  });
+
+  it("keeps refreshing pre-upgrade stdio rows with a legacy synthesized root slash while rejecting path or origin mismatches", async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = logicalHref(input, init);
+        requested.push(`${request.method} ${url}`);
+        if (url === "https://issuer.example.test/token" && request.method === "POST") {
+          return Response.json({
+            access_token: "legacy-refreshed-access",
+            refresh_token: "legacy-refreshed-rt",
+            token_type: "Bearer",
+            expires_in: 3600,
+          });
+        }
+        throw new Error(`Unexpected request: ${request.method} ${url}`);
+      }),
+    );
+
+    const legacyMaterial: OAuthMaterial = {
+      oauthClient: {
+        client_id: "stdio-client",
+        client_secret: "stdio-secret",
+        authorization_server: "https://issuer.example.test/",
+      },
+      oauth: {
+        discoveryState: {
+          authorizationServerUrl: "https://issuer.example.test/",
+          authorizationServerMetadata: {
+            issuer: "https://issuer.example.test",
+            authorization_endpoint: "https://issuer.example.test/authorize",
+            token_endpoint: "https://issuer.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+        obtainedAt: Date.now() - 7200_000,
+        tokens: {
+          access_token: "expired",
+          refresh_token: "legacy-rt",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+      },
+    };
+    const legacyStore = makeStore(legacyMaterial, null);
+    const legacyProvider = await legacyStore
+      .createBroker()
+      .providerFor(
+        { id: "server-1", endpoint: null, secretId: legacyStore.serverRow.secretId },
+        CONTEXT,
+      );
+    expect(legacyProvider?.discoveryState()?.authorizationServerMetadata?.issuer).toBe(
+      "https://issuer.example.test",
+    );
+    await expect(legacyProvider?.tokens({ allowStale: false })).resolves.toMatchObject({
+      access_token: "legacy-refreshed-access",
+    });
+
+    // Path-bearing trailing-slash mismatches and origin mismatches are still rejected even on legacy rows.
+    for (const [authorizationServerUrl, metadataIssuer] of [
+      ["https://issuer.example.test/tenant/", "https://issuer.example.test/tenant"],
+      ["https://issuer.example.test/", "https://evil.example.test"],
+    ] as const) {
+      requested.length = 0;
+      const badStore = makeStore(
+        {
+          oauthClient: {
+            client_id: "stdio-client",
+            client_secret: "stdio-secret",
+            authorization_server: authorizationServerUrl,
+          },
+          oauth: {
+            discoveryState: {
+              authorizationServerUrl,
+              authorizationServerMetadata: {
+                issuer: metadataIssuer,
+                authorization_endpoint: "https://issuer.example.test/authorize",
+                token_endpoint: "https://issuer.example.test/token",
+                response_types_supported: ["code"],
+              },
+            },
+            obtainedAt: Date.now() - 7200_000,
+            tokens: {
+              access_token: "expired",
+              refresh_token: "legacy-rt",
+              token_type: "Bearer",
+              expires_in: 3600,
+            },
+          },
+        },
+        null,
+      );
+      const badProvider = await badStore
+        .createBroker()
+        .providerFor(
+          { id: "server-1", endpoint: null, secretId: badStore.serverRow.secretId },
+          CONTEXT,
+        );
+      await expect(badProvider?.tokens({ allowStale: false })).rejects.toBeInstanceOf(
+        McpOAuthIssuerMismatchError,
+      );
+      expect(requested).toEqual([]);
     }
   });
 });

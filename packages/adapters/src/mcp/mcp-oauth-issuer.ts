@@ -48,12 +48,30 @@ export function expectedDiscoveryIssuer(
 export function validateDiscoveryIssuer(
   discovery: OAuthDiscoveryState | undefined,
   serverEndpoint?: string | null,
+  options?: { allowLegacyStdioRootSlash?: boolean },
 ): string | undefined {
   if (!discovery?.authorizationServerUrl) return undefined;
   const expectedIssuer = expectedDiscoveryIssuer(discovery, serverEndpoint);
   const metadata = discovery.authorizationServerMetadata;
-  if (metadata && (typeof metadata.issuer !== "string" || metadata.issuer !== expectedIssuer)) {
-    throw new McpOAuthIssuerMismatchError();
+  if (metadata) {
+    if (typeof metadata.issuer !== "string") {
+      throw new McpOAuthIssuerMismatchError();
+    }
+    if (metadata.issuer !== expectedIssuer) {
+      // Pre-Stage-0 stdio rows normalized bare-origin issuers with `new URL(...).href`,
+      // storing `https://host/` beside cached metadata whose issuer is `https://host`.
+      if (
+        options?.allowLegacyStdioRootSlash &&
+        serverEndpoint === null &&
+        URL.canParse(expectedIssuer)
+      ) {
+        const origin = new URL(expectedIssuer).origin;
+        if (expectedIssuer === `${origin}/` && metadata.issuer === origin) {
+          return origin;
+        }
+      }
+      throw new McpOAuthIssuerMismatchError();
+    }
   }
   return expectedIssuer;
 }

@@ -51,6 +51,7 @@ it("gives the desktop shell a per-server sign-in window and completes its captur
     platform: "darwin",
     mcpBrowser: {
       clear: vi.fn(),
+      expectOAuth: vi.fn(async () => undefined),
       onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
         captured = listener;
         return unsubscribe;
@@ -114,6 +115,7 @@ it("treats a refusal of this attempt as a cancel and ignores a stale one", async
     platform: "linux",
     mcpBrowser: {
       clear: vi.fn(),
+      expectOAuth: vi.fn(async () => undefined),
       onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
         captured = listener;
         return () => undefined;
@@ -141,6 +143,7 @@ it("opens a catalog server's desktop sign-in window once the server exists", asy
     platform: "darwin",
     mcpBrowser: {
       clear: vi.fn(),
+      expectOAuth: vi.fn(async () => undefined),
       onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
         captured = listener;
         return () => undefined;
@@ -194,7 +197,11 @@ it("lets the desktop shell finish a sign-in the provider sent to a loopback addr
   const releaseCallback = vi.fn();
   window.rakazoDesktop = {
     platform: "win32",
-    mcpBrowser: { clear: vi.fn(), onOAuthCallback: () => releaseCallback },
+    mcpBrowser: {
+      clear: vi.fn(),
+      expectOAuth: vi.fn(async () => undefined),
+      onOAuthCallback: () => releaseCallback,
+    },
     oauth: {
       onCallback: (listener: (callback: RakazoDesktopOAuthCallback) => void) => {
         loopback = listener;
@@ -340,6 +347,7 @@ it("forwards iss from desktop mcpBrowser.onOAuthCallback to mcp.oauth.complete",
     platform: "linux",
     mcpBrowser: {
       clear: vi.fn(),
+      expectOAuth: vi.fn(async () => undefined),
       onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
         captured = listener;
         return () => undefined;
@@ -364,7 +372,7 @@ it("forwards iss from desktop mcpBrowser.onOAuthCallback to mcp.oauth.complete",
   }
 });
 
-it("clears the stored browser expectation when the popup closes before returning", async () => {
+it("keeps the stored browser expectation when opener focus returns under COOP, and supersedes it on retry", async () => {
   vi.useFakeTimers();
   try {
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
@@ -373,21 +381,88 @@ it("clears the stored browser expectation when the popup closes before returning
     await vi.advanceTimersByTimeAsync(0);
     const stored = JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`) ?? "null");
     expect(stored).toMatchObject({
+      serverId: "clx123",
       expectedIssuer,
       issRequired: false,
       expiresAt: expect.any(Number),
     });
 
+    // Under COOP, Chromium reports popup.closed = true when the opener regains focus while the
+    // provider window is still open. Keeping the expectation lets the callback page finish.
     popup.closed = true;
     await vi.advanceTimersByTimeAsync(500);
     await expect(connecting).resolves.toBe("cancelled");
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).not.toBeNull();
+
+    // Starting a new sign-in for the same server supersedes the older pending expectation.
+    rpcMock.mcp.oauth.begin.mockResolvedValueOnce({
+      status: "authorization_required",
+      sessionId: "session-2",
+      authorizationUrl,
+      expectedIssuer,
+      issRequired: true,
+    });
+    const retry = connectMcpOauth("clx123");
+    await vi.advanceTimersByTimeAsync(0);
     expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBeNull();
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-2`)).not.toBeNull();
+    const callbackPage = new BroadcastChannel(MCP_OAUTH_CHANNEL);
+    callbackPage.postMessage({ type: "mcp-oauth-complete", sessionId: "session-2" });
+    callbackPage.close();
+    await expect(retry).resolves.toBe("connected");
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-2`)).toBeNull();
   } finally {
     vi.useRealTimers();
   }
 });
 
-it("clears desktop main expectation and localStorage when the popup closes or is blocked", async () => {
+it("falls back to the web callback popup on a previous desktop shell without iss-aware capture", async () => {
+  rpcMock.mcp.oauth.begin.mockResolvedValue({
+    status: "authorization_required",
+    sessionId: "session-legacy",
+    authorizationUrl,
+    expectedIssuer,
+    issRequired: true,
+  });
+  // Previous desktop shell exposes mcpBrowser.onOAuthCallback and oauth.onCallback,
+  // but lacks expectOAuth (and strips RFC 9207 `iss` in main).
+  window.rakazoDesktop = {
+    platform: "darwin",
+    mcpBrowser: {
+      clear: vi.fn(),
+      onOAuthCallback: () => () => undefined,
+    },
+    oauth: {
+      onCallback: () => () => undefined,
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  openPopup();
+
+  try {
+    const connecting = connectMcpOauth("clx123");
+    await vi.waitFor(() =>
+      expect(window.open).toHaveBeenCalledWith(
+        authorizationUrl,
+        `${MCP_OAUTH_CHANNEL}:session-legacy`,
+        "popup,width=560,height=720",
+      ),
+    );
+    expect(rpcMock.mcp.oauth.begin.mock.calls[0]?.[0].capturesLoopback).toBeUndefined();
+    expect(
+      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-legacy`) ?? "null"),
+    ).toMatchObject({ expectedIssuer, issRequired: true });
+
+    const callbackPage = new BroadcastChannel(MCP_OAUTH_CHANNEL);
+    callbackPage.postMessage({ type: "mcp-oauth-complete", sessionId: "session-legacy" });
+    callbackPage.close();
+    await expect(connecting).resolves.toBe("connected");
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-legacy`)).toBeNull();
+  } finally {
+    delete window.rakazoDesktop;
+  }
+});
+
+it("clears desktop main expectation on blocked popup without cancelling live COOP popups", async () => {
   vi.useFakeTimers();
   const expectOAuth = vi.fn(async () => undefined);
   const cancelOAuth = vi.fn(async () => undefined);
@@ -406,15 +481,15 @@ it("clears desktop main expectation and localStorage when the popup closes or is
     const connecting = connectMcpOauth("clx123");
     await vi.advanceTimersByTimeAsync(0);
     expect(expectOAuth).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBeNull();
 
+    // Renderer-side popup.closed may be a COOP false positive; main clears on BrowserWindow closed.
     popup.closed = true;
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(connecting).resolves.toBe("cancelled");
-    expect(cancelOAuth).toHaveBeenCalledWith("clx123", "session-1");
-    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBeNull();
+    expect(cancelOAuth).not.toHaveBeenCalled();
 
-    // Blocked popup clears desktop expectation without leaving an orphaned entry.
-    cancelOAuth.mockClear();
+    // Blocked popup never opens a BrowserWindow, so renderer clears main's expectation directly.
     vi.spyOn(window, "open").mockReturnValue(null);
     const assign = vi.fn();
     vi.spyOn(window, "location", "get").mockReturnValue({
