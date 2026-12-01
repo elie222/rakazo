@@ -174,6 +174,34 @@ function selectedNeedsOwnComputer() {
   );
 }
 
+/**
+ * A source bot's audience for a copy: its access, its creator and its chosen people, read under
+ * a share lock so a sharing change cannot land between this snapshot and the copy's creation.
+ */
+async function inheritedBotSharing(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+  botId: string,
+): Promise<{ access: "space" | "selected"; memberUserIds: string[] }> {
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId} FOR SHARE`;
+  if (!locked.length) throw new IsolationError();
+  const parent = await tx.bot.findUniqueOrThrow({
+    where: { id: botId },
+    select: {
+      access: true,
+      userId: true,
+      members: { select: { userId: true } },
+    },
+  });
+  if (parent.access !== "selected") return { access: "space", memberUserIds: [] };
+  // The source's creator sees it even without a member row, so the copy lists them too.
+  return {
+    access: "selected",
+    memberUserIds: [...new Set([parent.userId, ...parent.members.map((member) => member.userId)])],
+  };
+}
+
 export function createRepos(
   prisma: PrismaClient,
   capabilities: { phoneCallsEnabled?: boolean; phoneCallRingSeconds?: number } = {},
@@ -482,6 +510,11 @@ export function createRepos(
         /** Created private from the first row; used by copies of a selected bot. */
         access?: "space" | "selected";
         memberUserIds?: string[];
+        /**
+         * Copy this bot's sharing as it stands at creation, under a lock on it. Used by copies so
+         * the source's audience cannot change between reading it and creating the copy.
+         */
+        inheritSharingFrom?: string;
         spawnKey?: string;
         modelProvider?: string | null;
         modelId?: string | null;
@@ -520,7 +553,7 @@ export function createRepos(
           disabledBuiltinTools = parent.disabledBuiltinTools;
         }
       }
-      const computerMode = input.computerMode ?? resolveDefaultComputerMode();
+      const defaultComputerMode = input.computerMode ?? resolveDefaultComputerMode();
       const settings = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
       const kind = newComputerKind(
         process.env.SANDBOX_PROVIDER ?? "docker",
@@ -536,6 +569,13 @@ export function createRepos(
             spaceId: actor.spaceId,
             userId: actor.userId,
           });
+          const inherited = input.inheritSharingFrom
+            ? await inheritedBotSharing(tx, actor.spaceId, input.inheritSharingFrom)
+            : undefined;
+          const access = inherited?.access ?? input.access ?? "space";
+          const memberUserIds = inherited?.memberUserIds ?? input.memberUserIds;
+          // A selected bot's files go to nobody else, so a copy of one needs its own computer.
+          const computerMode = access === "selected" ? "dedicated" : defaultComputerMode;
           const positions = await tx.bot.aggregate({
             where: { spaceId: actor.spaceId },
             _max: { position: true },
@@ -593,7 +633,7 @@ export function createRepos(
               avatarSetPinned: input.avatarSetPinned ?? avatarSet !== defaultSet,
               position: (positions._max.position ?? -1) + 1,
               parentBotId: input.parentBotId ?? null,
-              access: input.access ?? "space",
+              access,
               computerId: computer.id,
               spawnKey,
               modelProvider,
@@ -602,12 +642,15 @@ export function createRepos(
               disabledBuiltinTools,
             },
           });
-          if (input.access === "selected" && input.memberUserIds?.length) {
+          if (access === "selected" && memberUserIds?.length) {
             const members = await tx.spaceMember.findMany({
-              where: { spaceId: actor.spaceId, userId: { in: input.memberUserIds } },
+              where: { spaceId: actor.spaceId, userId: { in: memberUserIds } },
               select: { userId: true },
             });
-            if (members.length !== new Set(input.memberUserIds).size) throw new IsolationError();
+            // A copied audience drops anyone who has left the Space, but a caller naming its own
+            // people is held to them exactly.
+            if (!inherited && members.length !== new Set(memberUserIds).size)
+              throw new IsolationError();
             await tx.botMember.createMany({
               data: members.map((member) => ({
                 botId: created.id,
@@ -741,7 +784,7 @@ export function createRepos(
         prisma.$transaction(async (tx) => {
           if (mode !== "dedicated") {
             // Sharing locks this row too, so a bot can't become selected while it moves here.
-            await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
+            await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR NO KEY UPDATE`;
             const locked = await tx.bot.findFirst({
               where: { id: botId },
               select: { access: true },

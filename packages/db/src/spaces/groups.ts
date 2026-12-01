@@ -132,7 +132,7 @@ async function assertSpaceBots(
     );
   }
   await prisma.$queryRaw(
-    Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join([...unique].sort())}) ORDER BY id FOR UPDATE`,
+    Prisma.sql`SELECT id FROM "bots" WHERE id IN (${Prisma.join([...unique].sort())}) ORDER BY id FOR NO KEY UPDATE`,
   );
   const bots = await prisma.bot.findMany({
     where: {
@@ -736,7 +736,7 @@ export function createGroupRepos(prisma: PrismaClient) {
  * Whether someone would see the group after removing bots who can't see one of them now. Its chat
  * stays the same, so taking out a bot shared with chosen people must not open that chat to others.
  */
-async function membersWidenGroup(
+export async function membersWidenGroup(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   spaceId: string,
   nextBotIds: string[],

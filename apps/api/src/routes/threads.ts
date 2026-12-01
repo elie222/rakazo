@@ -22,6 +22,8 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  canSeeBot,
+  canSeeGroup,
   createExternalConversationRepos,
   createThreadMessageInTransaction,
   IsolationError,
@@ -141,15 +143,21 @@ export function threadsRoutes(ctx: RouterContext) {
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const classifyRun = createThreadRunClassifier(deps.prisma);
-        // A stream can outlive the audience it opened for. Every frame re-checks the person's
-        // access, so a sharing change cannot leave a private event in flight.
+        // A stream can outlive the audience it opened for. Access is rechecked at an interval
+        // rather than on every frame, so a sharing change cannot leave a private event in flight
+        // for long without costing a lookup per streamed token. A lookup that fails is a server
+        // error, not a lost share, so it is left to propagate and reported.
+        const AUDIENCE_RECHECK_MS = 5_000;
+        let checkedAt = 0;
         const stillInAudience = async () => {
-          try {
-            await resolveThreadTarget(deps.prisma, context.actor, input);
-            return true;
-          } catch {
-            return false;
-          }
+          const now = Date.now();
+          if (checkedAt && now - checkedAt < AUDIENCE_RECHECK_MS) return true;
+          const visible =
+            target.kind === "bot"
+              ? await canSeeBot(deps.prisma, context.actor, target.botId)
+              : await canSeeGroup(deps.prisma, context.actor, target.groupId);
+          checkedAt = now;
+          return visible;
         };
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
@@ -157,7 +165,7 @@ export function threadsRoutes(ctx: RouterContext) {
           context,
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
           async (event) => {
-            if (!(await stillInAudience())) throw new ORPCError("NOT_FOUND");
+            if (!(await stillInAudience())) throw new IsolationError();
             switch (await classifyRun(event.runId)) {
               case "peer":
                 return shouldForwardPeerThreadEvent(event);

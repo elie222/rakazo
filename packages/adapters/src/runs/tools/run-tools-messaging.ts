@@ -8,6 +8,7 @@ import {
   resolveBotAddress,
 } from "@rakazo/core";
 import { botVisibleWhere, sameAudience } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -102,6 +103,33 @@ async function prepareSentFiles(
   return { files: copies, sharedPaths: [], recipientId: target.id };
 }
 
+/**
+ * A rejected delivery must not leave its copied files behind: they are filed under the recipient
+ * bot or group, and that path shows them to whoever can see that chat.
+ */
+async function discardSavedFiles(ctx: RunContext, files: readonly AttachmentBlock[]) {
+  const { deps, run, bot } = ctx;
+  if (!files.length || !deps.artifacts) return;
+  const rows = await deps.prisma.artifact.findMany({
+    where: { spaceId: run.spaceId, id: { in: files.map((file) => file.artifactId) } },
+    select: { id: true, storageKey: true },
+  });
+  if (!rows.length) return;
+  await deps.prisma.artifact.deleteMany({
+    where: { spaceId: run.spaceId, id: { in: rows.map((row) => row.id) } },
+  });
+  const context = {
+    operationId: "discard-sent-files",
+    traceId: "discard-sent-files",
+    spaceId: run.spaceId,
+    userId: run.userId,
+    botId: bot.id,
+    signal: new AbortController().signal,
+  };
+  for (const row of rows)
+    await bestEffort("remove a rejected file copy", deps.artifacts.remove(row.storageKey, context));
+}
+
 /** The `files` argument as distinct paths, or why it can't be used. */
 function filePaths(call: ToolCall): { error: string } | string[] {
   const raw = call.args.files;
@@ -138,6 +166,7 @@ async function savedCopies(
     try {
       files.push((await saveWorkspaceFile(ctx, call, file.path, file.bytes, owner)).block);
     } catch (error) {
+      await discardSavedFiles(ctx, files);
       const reason = error instanceof Error ? error.message : "could not save the file";
       return { error: `${file.path}: ${reason}. Nothing was sent.` };
     }
@@ -354,25 +383,37 @@ export const messagingTools: ToolHandlers = {
     });
     if ("error" in stored) return call.finish({ error: stored.error });
     const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
-    if ("error" in delivered) return call.finish({ error: delivered.error });
-    const sent = await messageBot(
-      deps,
-      { ...run, sourceMessageId: run.sourceMessageId },
-      { id: bot.id, name: bot.name },
-      {
-        bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
-        confirm_name: stored.recipientId
-          ? undefined
-          : args.confirm_name
-            ? String(args.confirm_name)
-            : undefined,
-        message: delivered.message,
-        intent: args.intent as "request" | "result" | "question" | "status" | "fyi" | undefined,
-        deliveryKey: effectKey,
-        files: stored.files,
-      },
-    );
-    if (!sent.ok) return call.finish({ error: sent.error });
+    if ("error" in delivered) {
+      await discardSavedFiles(ctx, stored.files);
+      return call.finish({ error: delivered.error });
+    }
+    let sent: Awaited<ReturnType<typeof messageBot>>;
+    try {
+      sent = await messageBot(
+        deps,
+        { ...run, sourceMessageId: run.sourceMessageId },
+        { id: bot.id, name: bot.name },
+        {
+          bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
+          confirm_name: stored.recipientId
+            ? undefined
+            : args.confirm_name
+              ? String(args.confirm_name)
+              : undefined,
+          message: delivered.message,
+          intent: args.intent as "request" | "result" | "question" | "status" | "fyi" | undefined,
+          deliveryKey: effectKey,
+          files: stored.files,
+        },
+      );
+    } catch (error) {
+      await discardSavedFiles(ctx, stored.files);
+      throw error;
+    }
+    if (!sent.ok) {
+      await discardSavedFiles(ctx, stored.files);
+      return call.finish({ error: sent.error });
+    }
     return call.finish({
       ok: true,
       botId: sent.botId,
@@ -438,18 +479,28 @@ export const messagingTools: ToolHandlers = {
     });
     if ("error" in stored) return call.finish({ error: stored.error });
     const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
-    if ("error" in delivered) return call.finish({ error: delivered.error });
-    const result = await handoffToGroupBot(deps, run, groupId, {
-      bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
-      confirm_name: stored.recipientId
-        ? undefined
-        : args.confirm_name
-          ? String(args.confirm_name)
-          : undefined,
-      message: delivered.message,
-      deliveryKey: effectKey,
-      files: stored.files,
-    });
+    if ("error" in delivered) {
+      await discardSavedFiles(ctx, stored.files);
+      return call.finish({ error: delivered.error });
+    }
+    let result: Awaited<ReturnType<typeof handoffToGroupBot>>;
+    try {
+      result = await handoffToGroupBot(deps, run, groupId, {
+        bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
+        confirm_name: stored.recipientId
+          ? undefined
+          : args.confirm_name
+            ? String(args.confirm_name)
+            : undefined,
+        message: delivered.message,
+        deliveryKey: effectKey,
+        files: stored.files,
+      });
+    } catch (error) {
+      await discardSavedFiles(ctx, stored.files);
+      throw error;
+    }
+    if ("error" in result) await discardSavedFiles(ctx, stored.files);
     if ("ok" in result && result.ok && thread.groupId) ctx.state.handedOff = true;
     return call.finish(result);
   },
@@ -474,12 +525,21 @@ export const messagingTools: ToolHandlers = {
       ? await savedCopies(ctx, call, paths, { botId: ctx.bot.id, groupId: group.id })
       : [];
     if ("error" in files) return call.finish({ error: files.error });
-    const result = await postToGroup(deps, run, group, {
-      message: redactSecrets(String(args.message ?? ""), ctx.secrets),
-      deliveryKey: effectKey,
-      files,
-    });
-    if ("error" in result) return call.finish({ error: `${result.error}. Nothing was posted.` });
+    let result: Awaited<ReturnType<typeof postToGroup>>;
+    try {
+      result = await postToGroup(deps, run, group, {
+        message: redactSecrets(String(args.message ?? ""), ctx.secrets),
+        deliveryKey: effectKey,
+        files,
+      });
+    } catch (error) {
+      await discardSavedFiles(ctx, files);
+      throw error;
+    }
+    if ("error" in result) {
+      await discardSavedFiles(ctx, files);
+      return call.finish({ error: `${result.error}. Nothing was posted.` });
+    }
     return call.finish(result);
   },
 };

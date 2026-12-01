@@ -184,6 +184,18 @@ describe("notifications in a shared Space", () => {
     expect(recipients(send)).toEqual(["user-1"]);
   });
 
+  it("drops a notice to its own person once they lose access to the bot", async () => {
+    const { value, publish, send } = deps({
+      access: "selected",
+      botUserId: "user-2",
+      granted: [],
+      members: shared,
+    });
+    await notifyRun(value, { ...run, trigger: "bot_message" }, message);
+    expect(send).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it("holds a reply for whoever snoozed the chat, but still asks its owner to answer", async () => {
     snoozing.add("user-1");
     try {

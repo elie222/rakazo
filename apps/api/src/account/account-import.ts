@@ -895,6 +895,17 @@ class AccountImporter implements ArchiveSink {
   private async importBot(record: RecordOf<"bot">) {
     const space = this.current!;
     if (space.ids.has(record.id)) throw unreadable();
+    // Chosen people are restored only where they belong to the destination Space; anyone the
+    // archive names who is not in it would be a stranger on the bot, so they are left out.
+    const memberUserIds =
+      record.access === "selected" && record.memberUserIds?.length
+        ? (
+            await this.deps.prisma.spaceMember.findMany({
+              where: { spaceId: space.spaceId, userId: { in: record.memberUserIds } },
+              select: { userId: true },
+            })
+          ).map((member) => member.userId)
+        : [];
     const bot = await this.repos.createBot(space.actor, {
       name: record.name,
       description: record.description,
@@ -908,6 +919,7 @@ class AccountImporter implements ArchiveSink {
       // A selected bot needs its own computer; a backup cannot prove it had one.
       ...(record.access === "selected" ? { computerMode: "dedicated" as const } : {}),
       access: record.access ?? "space",
+      ...(memberUserIds.length ? { memberUserIds } : {}),
       ...carriedBotModelPin(record),
       disabledBuiltinTools: record.disabledBuiltinTools,
       seed: async (tx, botId) => {

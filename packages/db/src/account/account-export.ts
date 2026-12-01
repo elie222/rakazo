@@ -1,6 +1,11 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
-import { visibleArtifactWhere } from "../bots/bot-visibility.js";
+import {
+  groupVisibleWhere,
+  visibleArtifactWhere,
+  visibleBotsWhere,
+  visiblePageWhere,
+} from "../bots/bot-visibility.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsTenant } from "../database/row-security.js";
 
@@ -136,12 +141,24 @@ async function* spaceRecords(
     };
 
   const bots = await prisma.bot.findMany({
-    where: tenant,
+    where: { ...visibleBotsWhere(tenant) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const botIds = new Set(bots.map((bot) => bot.id));
   written.botIds.push(...botIds);
   const ownBot = (id: string | null) => (id && botIds.has(id) ? id : null);
+  // A selected bot's chosen people travel with it, so a restore can rebuild the same audience.
+  const botMembers = await prisma.botMember.findMany({
+    where: { spaceId, botId: { in: [...botIds] } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { botId: true, userId: true },
+  });
+  const chosenByBot = new Map<string, string[]>();
+  for (const member of botMembers) {
+    const chosen = chosenByBot.get(member.botId) ?? [];
+    chosen.push(member.userId);
+    chosenByBot.set(member.botId, chosen);
+  }
   for (const bot of bots)
     yield {
       type: "bot",
@@ -157,6 +174,7 @@ async function* spaceRecords(
       sectionId: bot.sectionId,
       archivedAt: isoOrNull(bot.archivedAt),
       access: bot.access === "selected" ? "selected" : "space",
+      ...(bot.access === "selected" ? { memberUserIds: chosenByBot.get(bot.id) ?? [] } : {}),
       parentBotId: ownBot(bot.parentBotId),
       memoryScope: bot.memoryScope,
       voiceId: bot.voiceId,
@@ -175,7 +193,7 @@ async function* spaceRecords(
     };
 
   const groups = await prisma.chatGroup.findMany({
-    where: tenant,
+    where: { ...tenant, ...groupVisibleWhere(userId) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: { members: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
   });
@@ -195,7 +213,7 @@ async function* spaceRecords(
 
   for (let cursor = ""; ; ) {
     const pages = await prisma.page.findMany({
-      where: { ...tenant, id: { gt: cursor } },
+      where: { ...tenant, id: { gt: cursor }, ...visiblePageWhere(tenant) },
       orderBy: { id: "asc" },
       take: PAGE,
     });

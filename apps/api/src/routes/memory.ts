@@ -196,6 +196,7 @@ export function memoryRoutes(ctx: RouterContext) {
           where: {
             id: input.itemId,
             spaceId: context.actor.spaceId,
+            bot: { is: visibleBotsWhere(context.actor) },
           },
         });
         if (!existing) throw new IsolationError();
@@ -217,6 +218,7 @@ export function memoryRoutes(ctx: RouterContext) {
           where: {
             id: input.itemId,
             spaceId: context.actor.spaceId,
+            bot: { is: visibleBotsWhere(context.actor) },
           },
         });
         if (!existing) throw new IsolationError();

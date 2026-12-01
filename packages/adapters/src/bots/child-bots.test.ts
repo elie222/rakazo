@@ -922,7 +922,7 @@ describe("destroyBot", () => {
     },
   );
 
-  const cases = ["unchanged", "changed", "preview-failed", "empty"];
+  const cases = ["unchanged", "changed", "preview-failed", "empty", "widening"];
   it.each(cases)("returns committed group IDs (%s)", async (scenario) => {
     // group-1 has one other active member, group-2 keeps two, group-3's other member is archived.
     const groups = [
@@ -956,6 +956,7 @@ describe("destroyBot", () => {
         ],
       },
     ];
+    const widening = scenario === "widening";
     const deleteGroups = vi.fn().mockResolvedValue({ count: 2 });
     const findGroups = vi.fn().mockResolvedValue(groups);
     const committedGroups =
@@ -983,13 +984,15 @@ describe("destroyBot", () => {
       findGroups.mockRejectedValueOnce(new Error("preview unavailable"));
     const prisma = {
       chatGroup: { findMany: findGroups },
+      // Whether a surviving group would open to people who couldn't see the deleted bot.
+      $queryRaw: vi.fn().mockResolvedValue([{ widens: widening }]),
       computer: { findUnique: vi.fn().mockResolvedValue(null) },
       spaceMember: { findFirst: vi.fn().mockResolvedValue(null) },
       run: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn() },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
-          $queryRaw: vi.fn().mockResolvedValue([{ id: "bot-1" }]),
+          $queryRaw: vi.fn().mockResolvedValue(widening ? [{ widens: true }] : [{ id: "bot-1" }]),
           artifact: {
             findMany: vi.fn().mockResolvedValue([]),
             deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -1039,17 +1042,25 @@ describe("destroyBot", () => {
       { deleteMemories: true },
     );
 
+    // A group that survives the bot must not become visible to people who couldn't see it.
+    const removedIds = widening ? ["group-1", "group-2", "group-3"] : expectedIds;
     expect(preview).toEqual(
       scenario === "preview-failed"
         ? null
-        : [
-            { id: "group-1", name: "Alpha" },
-            { id: "group-3", name: "Gamma" },
-          ],
+        : widening
+          ? groups.map((group) => ({ id: group.id, name: group.name }))
+          : [
+              { id: "group-1", name: "Alpha" },
+              { id: "group-3", name: "Gamma" },
+            ],
     );
-    expect(removed).toEqual({ removedGroupIds: expectedIds });
-    if (expectedIds.length)
-      expect(deleteGroups).toHaveBeenCalledWith({ where: { id: { in: expectedIds } } });
+    const removedGroupIds = (removed as { removedGroupIds: string[] }).removedGroupIds;
+    expect([...removedGroupIds].sort()).toEqual([...removedIds].sort());
+    const deletedGroupIds = (
+      deleteGroups.mock.calls[0]?.[0] as { where?: { id?: { in?: string[] } } } | undefined
+    )?.where?.id?.in;
+    if (removedIds.length)
+      expect([...(deletedGroupIds ?? [])].sort()).toEqual([...removedIds].sort());
     else expect(deleteGroups).not.toHaveBeenCalled();
     const previewWhere = findGroups.mock.calls[0]?.[0].where;
     const deleteWhere = findGroupsDuringDelete.mock.calls[0]?.[0].where;

@@ -38,6 +38,42 @@ export function visibleArtifactWhere(
   };
 }
 
+/** Pages a person may open: the Space's own pages, and pages of bots and groups they can see. */
+export function visiblePageWhere(actor: Pick<Actor, "userId" | "spaceId">): Prisma.PageWhereInput {
+  return {
+    AND: [
+      { OR: [{ botId: null }, { bot: { is: visibleBotsWhere(actor) } }] },
+      { OR: [{ groupId: null }, { group: { is: groupVisibleWhere(actor.userId) } }] },
+    ],
+  };
+}
+
+/** Whether a person can still see a bot, as a cheap existence check for a long-lived stream. */
+export async function canSeeBot(
+  prisma: Pick<PrismaClient, "bot">,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  botId: string,
+): Promise<boolean> {
+  const bot = await prisma.bot.findFirst({
+    where: { id: botId, ...visibleBotsWhere(actor) },
+    select: { id: true },
+  });
+  return Boolean(bot);
+}
+
+/** Whether a person can still see a group: every bot in it, checked without loading members. */
+export async function canSeeGroup(
+  prisma: Pick<PrismaClient, "chatGroup">,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  groupId: string,
+): Promise<boolean> {
+  const group = await prisma.chatGroup.findFirst({
+    where: { id: groupId, spaceId: actor.spaceId, ...groupVisibleWhere(actor.userId) },
+    select: { id: true },
+  });
+  return Boolean(group);
+}
+
 /** Groups a person can see: they must be able to see every bot in the group. */
 export function groupVisibleWhere(userId: string): Prisma.ChatGroupWhereInput {
   return { members: { every: { bot: botVisibleWhere(userId) } } };

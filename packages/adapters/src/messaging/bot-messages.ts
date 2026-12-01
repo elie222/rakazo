@@ -18,6 +18,7 @@ import {
   botVisibleWhere,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  lockSpaceGroup,
   Prisma,
   sameAudience,
   sameAudienceSql,
@@ -244,11 +245,20 @@ export async function messageBot(
       deps.prisma.$transaction(async (tx) => {
         if (!(await spaceTakesWork(tx, run.spaceId)))
           return { ok: false as const, error: "this Space is being deleted" };
-        for (const botId of [...new Set([...speakers, target.id])].sort()) {
-          await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR UPDATE`;
+        // The chat's people may have changed while the target was being resolved: hold its group
+        // and read its speakers again, so a new member or a sharing change cannot slip in between
+        // this check and the delivery.
+        const source = await tx.thread.findUnique({
+          where: { id: run.threadId },
+          select: { groupId: true },
+        });
+        if (source?.groupId) await lockSpaceGroup(tx, run, source.groupId);
+        const lockedSpeakers = await chatSpeakers(tx, sender.id, run.threadId);
+        for (const botId of [...new Set([...lockedSpeakers, target.id])].sort()) {
+          await tx.$queryRaw`SELECT id FROM "bots" WHERE id = ${botId} FOR NO KEY UPDATE`;
         }
         // Sharing changes lock the bot row, so this answer holds until the delivery commits.
-        if (!(await sameAudience(tx, speakers, target.id)))
+        if (!(await sameAudience(tx, lockedSpeakers, target.id)))
           return { ok: false as const, error: AUDIENCE_REFUSAL };
         for (const threadId of [run.threadId, targetThreadId].sort()) {
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;

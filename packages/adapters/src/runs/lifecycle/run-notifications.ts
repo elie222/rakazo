@@ -104,16 +104,14 @@ export async function notifyRun(
           return [run.userId];
         })
       : [run.userId];
-  // The person whose run it is already sees its chat; only a wider list needs checking.
-  const audience =
-    recipients.length === 1 && recipients[0] === run.userId
-      ? recipients
-      : await allowedRecipients(
-          deps.prisma,
-          run.spaceId,
-          { groupId: notice.groupId, botId: run.botId },
-          recipients,
-        );
+  // The person whose run it is may have lost access since it started, so every recipient is
+  // checked against the chat's current audience, including a notice to the owner alone.
+  const audience = await allowedRecipients(
+    deps.prisma,
+    run.spaceId,
+    { groupId: notice.groupId, botId: run.botId },
+    recipients,
+  );
   if (!audience.length) return;
   await deliverChatNotice(deps, {
     spaceId: run.spaceId,

@@ -33,6 +33,8 @@ function deps(
     uniqueConflictOnCommit?: boolean;
     transactionConflictOnce?: boolean;
     deletingSpace?: boolean;
+    /** The run speaks in this group, whose members fill the chat's audience. */
+    senderGroupId?: string;
   } = {},
 ) {
   const enqueue = vi.fn().mockResolvedValue(undefined);
@@ -71,7 +73,11 @@ function deps(
       update: vi.fn().mockResolvedValue({}),
     },
     event: { create: vi.fn().mockResolvedValue({ seq: 7 }) },
-    thread: { update: vi.fn().mockResolvedValue({}) },
+    chatGroupMember: { findMany: vi.fn().mockResolvedValue([{ botId: "bot-peer" }]) },
+    thread: {
+      findUnique: vi.fn().mockResolvedValue({ groupId: options.senderGroupId ?? null }),
+      update: vi.fn().mockResolvedValue({}),
+    },
   };
   /** Each time a chat was marked unread for its Space's members. */
   const unreadMarks = () =>
@@ -80,8 +86,11 @@ function deps(
     );
   let transactionAttempts = 0;
   const prisma = {
-    // The sending run's own chat, not a group's.
-    thread: { findUnique: vi.fn().mockResolvedValue({ groupId: null }) },
+    // The sending run's own chat, a group's when asked for.
+    thread: {
+      findUnique: vi.fn().mockResolvedValue({ groupId: options.senderGroupId ?? null }),
+    },
+    chatGroupMember: { findMany: vi.fn().mockResolvedValue([{ botId: "bot-peer" }]) },
     // Which bots the sender can reach, then whether they're shared with the same people.
     $queryRaw: vi
       .fn()
@@ -136,6 +145,30 @@ describe("messaging another bot", () => {
     expect(sent).toMatchObject({ ok: false });
     expect(harness.tx.run.create).not.toHaveBeenCalled();
     expect(harness.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("holds the group and its current speakers while delivering", async () => {
+    const harness = deps({ senderGroupId: "group-1" });
+    const sent = await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "chart the q3 numbers",
+    });
+
+    expect(sent).toMatchObject({ ok: true });
+    expect(harness.tx.thread.findUnique).toHaveBeenCalledWith({
+      where: { id: "thread-sender" },
+      select: { groupId: true },
+    });
+    expect(harness.tx.chatGroupMember.findMany).toHaveBeenCalledWith({
+      where: { groupId: "group-1" },
+      select: { botId: true },
+    });
+    const locks = harness.tx.$queryRaw.mock.calls.map(([sql]) =>
+      Array.isArray(sql) ? sql.join("?") : String((sql as { sql?: string }).sql ?? ""),
+    );
+    expect(locks.some((sql) => sql.includes("bots") && sql.includes("FOR NO KEY UPDATE"))).toBe(
+      true,
+    );
   });
 
   it("does not deliver when multiple bots have the same exact name", async () => {

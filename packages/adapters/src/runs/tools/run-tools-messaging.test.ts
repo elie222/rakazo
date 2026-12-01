@@ -105,6 +105,21 @@ function context(servoComputerId: string) {
   return { ctx, listFiles, findMany };
 }
 
+function withArtifacts(ctx: RunContext) {
+  const remove = vi.fn(async () => undefined);
+  const artifact = {
+    findMany: vi.fn(async () => [{ id: "artifact-zip", storageKey: "stored-zip" }]),
+    deleteMany: vi.fn(async () => ({ count: 1 })),
+  };
+  const deps = ctx.deps as unknown as {
+    artifacts?: { remove: typeof remove };
+    prisma: { artifact?: typeof artifact };
+  };
+  deps.artifacts = { remove };
+  deps.prisma.artifact = artifact;
+  return { remove, artifact };
+}
+
 describe("sending files to another bot", () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -118,6 +133,37 @@ describe("sending files to another bot", () => {
     ).resolves.toEqual({ error: "send at most 4 files; zip the rest into one file" });
     expect(listFiles).not.toHaveBeenCalled();
     expect(mocks.messageBot).not.toHaveBeenCalled();
+  });
+
+  it("removes saved copies when the recipient refuses the message", async () => {
+    const { ctx } = context("computer-dedicated");
+    const { remove, artifact } = withArtifacts(ctx);
+    mocks.messageBot.mockResolvedValueOnce({
+      ok: false,
+      error: "that bot isn't shared with the same people as this chat",
+    } as never);
+    await expect(
+      messagingTools.message_bot!(ctx, callWith("message_bot", { files: ["site.zip"] })),
+    ).resolves.toMatchObject({ error: expect.stringContaining("isn't shared") });
+    expect(artifact.deleteMany).toHaveBeenCalledWith({
+      where: { spaceId: "space-1", id: { in: ["artifact-zip"] } },
+    });
+    expect(remove).toHaveBeenCalledWith("stored-zip", expect.anything());
+  });
+
+  it("removes saved copies when a group handoff is refused", async () => {
+    const { ctx } = context("computer-dedicated");
+    const { remove, artifact } = withArtifacts(ctx);
+    mocks.handoffToGroupBot.mockResolvedValueOnce({
+      error: "group is no longer available",
+    } as never);
+    await expect(
+      messagingTools.handoff_to_bot!(ctx, callWith("handoff_to_bot", { files: ["site.zip"] })),
+    ).resolves.toMatchObject({ error: "group is no longer available" });
+    expect(artifact.deleteMany).toHaveBeenCalledWith({
+      where: { spaceId: "space-1", id: { in: ["artifact-zip"] } },
+    });
+    expect(remove).toHaveBeenCalledWith("stored-zip", expect.anything());
   });
 
   it("refuses a files value that is not a list of paths", async () => {

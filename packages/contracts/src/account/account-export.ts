@@ -75,6 +75,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     archivedAt: IsoDate.nullable(),
     /** Older exports predate per-bot sharing and restore as shared with the Space. */
     access: z.enum(["space", "selected"]).optional(),
+    /** The people a selected bot is shared with; older exports carry none. */
+    memberUserIds: z.array(Id).optional(),
     parentBotId: Id.nullable(),
     memoryScope: z.string().nullable(),
     voiceId: z.string().nullable(),

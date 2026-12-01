@@ -73,6 +73,46 @@ export async function getBotSharing(
   return sharingOf(prisma, bot, await canManageSharing(prisma, actor, bot));
 }
 
+async function assertMembersInSpace(
+  prisma: Pick<PrismaClient, "spaceMember">,
+  spaceId: string,
+  memberIds: string[],
+) {
+  if (!memberIds.length) return;
+  const members = await prisma.spaceMember.findMany({
+    where: { spaceId, userId: { in: memberIds } },
+    select: { userId: true },
+  });
+  const found = new Set(members.map((member) => member.userId));
+  if (memberIds.some((userId) => !found.has(userId))) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      "Some of the people chosen are not in this Space. Reload the member list and try again.",
+    );
+  }
+}
+
+/**
+ * Refuses a sharing request before anything else moves for it, such as a bot's computer.
+ * `setBotSharing` checks the same things again under the bot's lock.
+ */
+export async function assertBotSharingChange(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: SetBotSharingInput,
+): Promise<void> {
+  const bot = await loadSharingBot(prisma, actor, input.botId);
+  if (!(await canManageSharing(prisma, actor, bot))) {
+    throw new ClientError(
+      "FORBIDDEN",
+      "Only the bot's creator or a Space owner can change who it is shared with.",
+    );
+  }
+  if (input.mode === SELECTED) {
+    await assertMembersInSpace(prisma, actor.spaceId, [...new Set(input.memberIds)]);
+  }
+}
+
 export async function setBotSharing(
   prisma: PrismaClient,
   actor: Actor,
@@ -89,8 +129,8 @@ export async function setBotSharing(
 
   await prisma.$transaction(async (tx) => {
     // Serialise with bot-to-bot delivery and ticket handoffs, which hold this row while they check
-    // that the audience still fits.
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM "bots" WHERE id = ${bot.id} FOR UPDATE`);
+    // that the audience still fits. FOR NO KEY UPDATE still lets a new row's foreign key check.
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "bots" WHERE id = ${bot.id} FOR NO KEY UPDATE`);
 
     if (input.mode === SELECTED) {
       const computer = await tx.bot.findFirst({
@@ -103,19 +143,7 @@ export async function setBotSharing(
           `Give ${bot.name} its own computer before sharing it with only some people. A Team Computer's files are shared by everyone in the Space.`,
         );
       }
-      if (memberIds.length > 0) {
-        const members = await tx.spaceMember.findMany({
-          where: { spaceId: actor.spaceId, userId: { in: memberIds } },
-          select: { userId: true },
-        });
-        const found = new Set(members.map((member) => member.userId));
-        if (memberIds.some((userId) => !found.has(userId))) {
-          throw new ClientError(
-            "BAD_REQUEST",
-            "Some of the people chosen are not in this Space. Reload the member list and try again.",
-          );
-        }
-      }
+      await assertMembersInSpace(tx, actor.spaceId, memberIds);
     }
 
     const owners = await tx.spaceMember.findMany({

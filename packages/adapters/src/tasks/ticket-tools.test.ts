@@ -504,6 +504,16 @@ describe("ticket mutations", () => {
       }),
     );
   });
+  it("lets a selected bot create a ticket assigned to itself", async () => {
+    const s = mutationDeps();
+    s.prisma.bot.findFirst.mockResolvedValue({ id: "bot-1" } as never);
+    s.tx.bot.findFirst.mockResolvedValue({ access: "selected" } as never);
+    await expect(
+      createTicket(s.deps, { spaceId: "ws", userId: "user-1", botId: "bot-1", title: "Ship" }),
+    ).resolves.toHaveProperty("ticket.assigneeBotId", "bot-1");
+    expect(s.tx.ticket.create).toHaveBeenCalledOnce();
+  });
+
   it("does not wake a bot creating or assigning a ticket to itself", async () => {
     const s = mutationDeps();
     await createTicket(s.deps, { spaceId: "ws", userId: "user-1", botId: "bot-1", title: "Ship" });

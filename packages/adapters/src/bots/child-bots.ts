@@ -27,6 +27,7 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
+  membersWidenGroup,
   pageImageStorageKeys,
   recordComputerRunEnd,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -93,11 +94,6 @@ export async function spawnBot(
     email: "",
     isDeploymentOwner: false,
   };
-  const parent = await deps.prisma.bot.findFirst({
-    where: { id: input.spawnedBy.id, spaceId: input.spawnedBy.spaceId },
-    select: { access: true, members: { select: { userId: true } } },
-  });
-  const parentIsSelected = parent?.access === "selected";
   let duplicate = false;
   let created: Pick<Bot, "id" | "name" | "threadId">;
   try {
@@ -109,13 +105,9 @@ export async function spawnBot(
       // Creation provenance only; bots remain peers in the roster.
       parentBotId: input.spawnedBy.id,
       spawnKey: input.spawnKey,
-      computerMode: parentIsSelected ? "dedicated" : input.computerMode,
-      ...(parentIsSelected
-        ? {
-            access: "selected" as const,
-            memberUserIds: parent?.members.map((member) => member.userId),
-          }
-        : {}),
+      computerMode: input.computerMode,
+      // The child takes the parent's audience, creator included, under the parent's lock.
+      inheritSharingFrom: input.spawnedBy.id,
       initialMessage: {
         role: "system",
         blocks: [{ kind: "meta", text: `Created by ${input.spawnedBy.name}` }],
@@ -671,13 +663,23 @@ export async function groupsRemovedByDeletingBot(prisma: PrismaClient, botId: st
     select: {
       id: true,
       name: true,
+      spaceId: true,
       members: { select: { botId: true, bot: { select: { archivedAt: true } } } },
     },
   });
-  return groupsDissolvedByRemovingBot(groups, botId).map((group) => ({
-    id: group.id,
-    name: group.name,
-  }));
+  const dissolved = new Set(groupsDissolvedByRemovingBot(groups, botId).map((group) => group.id));
+  // A group kept after the bot leaves must not become visible to more people than its chat
+  // already was, so one whose remaining bots have a wider audience goes too.
+  for (const group of groups) {
+    if (dissolved.has(group.id)) continue;
+    const remaining = group.members.map((member) => member.botId).filter((id) => id !== botId);
+    if (remaining.length && (await membersWidenGroup(prisma, group.spaceId, remaining, [botId]))) {
+      dissolved.add(group.id);
+    }
+  }
+  return groups
+    .filter((group) => dissolved.has(group.id))
+    .map((group) => ({ id: group.id, name: group.name }));
 }
 
 async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) {
@@ -698,12 +700,19 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
       thread: { select: { id: true, historyCompactionGeneration: true } },
     },
   });
-  const dissolvedGroupIds = groupsDissolvedByRemovingBot(affectedGroups, botId).map(
-    (group) => group.id,
-  );
-  const dissolvedGroupIdSet = new Set(dissolvedGroupIds);
+  const dissolved = new Set(groupsDissolvedByRemovingBot(affectedGroups, botId).map((g) => g.id));
+  // The chat included the deleted bot, so a surviving group must not open to people who could
+  // not see it: dissolve a group whose remaining bots are seen by a wider audience.
+  for (const group of affectedGroups) {
+    if (dissolved.has(group.id)) continue;
+    const remaining = group.members.map((member) => member.botId).filter((id) => id !== botId);
+    if (remaining.length && (await membersWidenGroup(tx, group.spaceId, remaining, [botId]))) {
+      dissolved.add(group.id);
+    }
+  }
+  const dissolvedGroupIds = [...dissolved];
   const dissolvedThreadIds = affectedGroups
-    .filter((group) => dissolvedGroupIdSet.has(group.id))
+    .filter((group) => dissolved.has(group.id))
     .flatMap((group) => (group.thread ? [group.thread.id] : []));
   // Capture all learners before the group cascades away, including bots no longer in it.
   const learners = dissolvedThreadIds.length
@@ -714,7 +723,7 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
       })
     : [];
   const memory = affectedGroups
-    .filter((group) => dissolvedGroupIdSet.has(group.id))
+    .filter((group) => dissolved.has(group.id))
     .flatMap((group) =>
       group.thread
         ? [

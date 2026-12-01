@@ -787,7 +787,11 @@ function retryHarness(scenario: RetryScenario = {}) {
       findUnique: vi.fn(async () => (scenario.missingTask ? null : { prompt: "Sweep the inbox" })),
     },
     $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
-    bot: { findUniqueOrThrow: vi.fn(async () => ({ name: "Assistant" })) },
+    // None of these bots is shared with chosen people, so notices reach who they always did.
+    bot: {
+      findUniqueOrThrow: vi.fn(async () => ({ name: "Assistant" })),
+      findMany: vi.fn(async () => []),
+    },
   };
   const enqueue = vi.fn(async () => {
     if (scenario.enqueueFails) throw new Error("queue down");

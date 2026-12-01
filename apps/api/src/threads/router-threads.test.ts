@@ -6,7 +6,7 @@ import { BLOCKED_ITEM_ANSWER, UNCHOSEN_ITEM_ANSWER } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { AnswerTooLongError } from "@rakazo/db";
+import { AnswerTooLongError, IsolationError } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -19,14 +19,13 @@ describe("thread answer delivery", () => {
     const enqueue = vi.fn().mockRejectedValue(new Error("job broker unavailable"));
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    const botFindFirst = vi.fn().mockResolvedValue({
+      id: "bot-1",
+      thread: { id: "thread-1" },
+      computer: null,
+    });
     const prisma = {
-      bot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "bot-1",
-          thread: { id: "thread-1" },
-          computer: null,
-        }),
-      },
+      bot: { findFirst: botFindFirst },
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -111,14 +110,13 @@ describe("answers the server can't save", () => {
   ])("says why one is %s, without echoing it", async (_, error, message, status) => {
     const answerRunInput = vi.fn().mockRejectedValue(error);
     const enqueue = vi.fn();
+    const botFindFirst = vi.fn().mockResolvedValue({
+      id: "bot-1",
+      thread: { id: "thread-1" },
+      computer: null,
+    });
     const prisma = {
-      bot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "bot-1",
-          thread: { id: "thread-1" },
-          computer: null,
-        }),
-      },
+      bot: { findFirst: botFindFirst },
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -164,14 +162,13 @@ describe("secret request dismissal", () => {
   function setup(answered: boolean) {
     const answerRunInput = vi.fn().mockResolvedValue(answered);
     const enqueue = vi.fn().mockResolvedValue(undefined);
+    const botFindFirst = vi.fn().mockResolvedValue({
+      id: "bot-1",
+      thread: { id: "thread-1" },
+      computer: null,
+    });
     const prisma = {
-      bot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "bot-1",
-          thread: { id: "thread-1" },
-          computer: null,
-        }),
-      },
+      bot: { findFirst: botFindFirst },
     } as unknown as PrismaClient;
     const deps = {
       prisma,
@@ -359,14 +356,13 @@ describe("thread stream authorization", () => {
         queued.push(event);
       }
     };
+    const botFindFirst = vi.fn().mockResolvedValue({
+      id: "bot-1",
+      thread: { id: "thread-1" },
+      computer: null,
+    });
     const prisma = {
-      bot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "bot-1",
-          thread: { id: "thread-1" },
-          computer: null,
-        }),
-      },
+      bot: { findFirst: botFindFirst },
       run: {
         findUnique: vi.fn().mockResolvedValue({ trigger }),
       },
@@ -387,7 +383,7 @@ describe("thread stream authorization", () => {
     const client = createRouterClient(createRouter(deps), {
       context: { actor, stillAuthorized },
     });
-    return { client, emit, follow, stillAuthorized };
+    return { client, emit, follow, stillAuthorized, botFindFirst };
   }
 
   it("stops delivering a busy thread once the session is revoked", async () => {
@@ -418,6 +414,24 @@ describe("thread stream authorization", () => {
     const ended = expect(stream.next()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
     await ended;
+    expect(follow.return).toHaveBeenCalled();
+  });
+
+  it("re-checks a bot's audience at an interval, not on every frame", async () => {
+    const { client, emit, follow, botFindFirst } = threadStream();
+    const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
+
+    emit(1, "before");
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 1 } });
+    const checks = botFindFirst.mock.calls.length;
+    emit(2, "same moment");
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 2 } });
+    expect(botFindFirst).toHaveBeenCalledTimes(checks);
+
+    botFindFirst.mockResolvedValue(null);
+    vi.setSystemTime(Date.now() + 5_001);
+    emit(3, "after a sharing change");
+    await expect(stream.next()).rejects.toBeInstanceOf(IsolationError);
     expect(follow.return).toHaveBeenCalled();
   });
 
