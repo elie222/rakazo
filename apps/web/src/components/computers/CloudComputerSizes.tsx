@@ -99,8 +99,7 @@ function CloudComputerRow({
       control={
         canManage ? (
           <OptionSelect
-            className="w-auto min-w-32 shrink-0"
-            size="sm"
+            className="w-56"
             aria-label={t`Size of ${name}`}
             data-testid={`computer-size-${computer.id}`}
             value={shown}
