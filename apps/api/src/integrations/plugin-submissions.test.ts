@@ -206,6 +206,24 @@ describe("public plugin submissions", () => {
     expect(rows).toHaveLength(0);
   });
 
+  it("caps previews across addresses so installs keep anonymous GitHub quota", async () => {
+    preview.mockResolvedValue({ name: "acme-tickets", description: "", homepage: null });
+    let nextIp = 1;
+    const { submit } = routes(
+      fakePrisma().prisma,
+      new EmailEmulator(),
+      () => `198.51.100.${nextIp++}`,
+    );
+    const statuses = [];
+    for (let index = 0; index < 16; index++) {
+      statuses.push(
+        (await submit({ source: valid.source }, PLUGIN_SUBMISSION_PREVIEW_PATH)).status,
+      );
+    }
+    expect(statuses.slice(0, 15).every((status) => status === 200)).toBe(true);
+    expect(statuses[15]).toBe(429);
+  });
+
   it("does not fetch non-GitHub repositories for a public preview", async () => {
     const { prisma } = fakePrisma();
     const response = await routes(prisma).submit(

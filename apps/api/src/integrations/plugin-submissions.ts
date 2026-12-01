@@ -54,6 +54,9 @@ const CONFIRMATIONS_PER_EMAIL_PER_DAY = 3;
 // mail is skipped, which keeps a flood from burying the operator's inbox.
 const ADMIN_NOTICES_PER_EMAIL_PER_DAY = 20;
 const CLAIM_LINK_MS = 24 * HOUR_MS;
+// Previews spend the server's anonymous GitHub quota (60 calls an hour, a few per preview), so
+// they share a cap that leaves room for installs on deployments without a GitHub token.
+const PREVIEWS_PER_HOUR = 15;
 
 /** These endpoints accept public requests and read no cookies. */
 export function isPublicPluginSubmissionPath(path: string): boolean {
@@ -296,7 +299,10 @@ export function pluginSubmissionRoutes(
   };
 
   app.post(PLUGIN_SUBMISSION_PREVIEW_PATH, async (c) => {
-    if (previews(throttleKey(deps.clientIp(c))) > SUBMISSIONS_PER_IP_PER_HOUR) {
+    if (
+      previews(throttleKey(deps.clientIp(c))) > SUBMISSIONS_PER_IP_PER_HOUR ||
+      previews("all") > PREVIEWS_PER_HOUR
+    ) {
       return c.json({ error: "Too many previews. Try again later." }, 429, {
         "retry-after": String(HOUR_MS / 1000),
       });
