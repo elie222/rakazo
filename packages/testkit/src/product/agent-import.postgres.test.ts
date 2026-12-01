@@ -1119,7 +1119,7 @@ describeIntegration("agent import", () => {
     const refused = await exportZip([juniper.id, otter.id]);
     expect([refused.status, await refused.json()]).toEqual([
       422,
-      { error: "Not exported", tooLarge: ["Juniper"], failed: [] },
+      { error: "Not exported", tooLarge: ["Juniper"] },
     ]);
   });
 

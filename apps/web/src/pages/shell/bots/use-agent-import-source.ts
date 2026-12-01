@@ -431,7 +431,9 @@ export function useAgentImportSource() {
       return [exportedBot(id, file.name, readRakazoBotExport(text))];
     } catch (err) {
       // One file that cannot come over is listed with why; the others still import.
-      const tooLarge = err instanceof GrokBotExportError && err.code === "too_large";
+      const tooLarge =
+        (err instanceof GrokBotExportError && err.code === "too_large") ||
+        (err instanceof AgentImportArchiveError && err.reason === "too_large");
       if (alone && !tooLarge) throw err;
       return [{ id, name: file.name, content: "", refusal: refused(err) }];
     }

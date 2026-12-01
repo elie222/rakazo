@@ -8,6 +8,82 @@ import {
   shouldForwardPeerThreadEvent,
 } from "./thread-message-pages.js";
 
+type StoredRow = {
+  id: string;
+  threadId: string;
+  seq: number;
+  blocks: unknown;
+  replyToMessageId: string | null;
+  replyQuote: string | null;
+  replyTo: { threadId: string; blocks: unknown } | null;
+};
+
+/** What the size query reads for these rows, newest first, as the database counts it. */
+function storedSizes(rows: StoredRow[]) {
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  return [...rows]
+    .sort((a, b) => b.seq - a.seq)
+    .map((row) => ({
+      id: row.id,
+      seq: row.seq,
+      parentId: row.replyToMessageId,
+      blocks: bytes(row.blocks),
+      fields: row.replyQuote === null ? 0 : bytes(row.replyQuote),
+      preview: row.replyTo?.threadId === row.threadId,
+      parentBytes: row.replyTo ? bytes(row.replyTo.blocks) : 0,
+    }));
+}
+
+/** Pages of `rows` as the database reads them, newest first. */
+function pagedDb(rows: StoredRow[]) {
+  const findMany = vi.fn(
+    async ({ where, take }: { where: { seq?: { lt: number } }; take: number }) =>
+      [...rows]
+        .sort((a, b) => b.seq - a.seq)
+        .filter((row) => row.seq < (where.seq?.lt ?? Infinity))
+        .slice(0, take),
+  );
+  const prisma = {
+    $queryRaw: vi.fn(async () => storedSizes(rows)),
+    message: { findMany },
+    user: { findMany: vi.fn(async () => []) },
+  } as unknown as PrismaClient;
+  return { prisma, findMany };
+}
+
+/** A budget of `bytes` that charges each page as the export writes it. */
+function byteBudget(bytes: number) {
+  let used = 0;
+  return {
+    room: () => bytes - used,
+    take: (messages: unknown[]) => {
+      used += Buffer.byteLength(JSON.stringify(messages));
+      if (used > bytes) throw new Error("too large");
+    },
+    refuse: (): never => {
+      throw new Error("too large");
+    },
+  };
+}
+
+function storedMessage(id: string, seq: number, text: string, more: Partial<StoredRow> = {}) {
+  return {
+    id,
+    threadId: "thread-1",
+    seq,
+    role: "user",
+    blocks: [{ kind: "text", text }],
+    botId: null,
+    authorUserId: null,
+    replyToMessageId: null,
+    replyQuote: null,
+    replyTo: null,
+    runId: null,
+    createdAt: new Date("2026-10-22T00:00:00.000Z"),
+    ...more,
+  };
+}
+
 describe("thread message pages", () => {
   it("names each message's author with one lookup and omits deleted accounts", async () => {
     const row = (id: string, seq: number, authorUserId: string | null, replyTo?: unknown) => ({
@@ -55,66 +131,62 @@ describe("thread message pages", () => {
 
   it("reads a history only as far as its byte budget, never a whole page past it", async () => {
     const text = "Bed 3 gets afternoon shade. ".repeat(40);
-    const rows = [3, 2, 1].map((seq) => ({
-      id: `message-${seq}`,
-      threadId: "thread-1",
-      seq,
-      role: "user",
-      blocks: [{ kind: "text", text }],
-      botId: null,
-      authorUserId: null,
-      replyToMessageId: null,
-      replyQuote: null,
-      replyTo: null,
-      runId: null,
-      createdAt: new Date("2026-10-22T00:00:00.000Z"),
-    }));
-    const findMany = vi.fn(
-      async ({ where, take }: { where: { seq?: { lt: number } }; take: number }) =>
-        rows.filter((row) => row.seq < (where.seq?.lt ?? Infinity)).slice(0, take),
+    const { prisma, findMany } = pagedDb(
+      [3, 2, 1].map((seq) => storedMessage(`message-${seq}`, seq, text)),
     );
-    const prisma = {
-      $queryRaw: vi.fn(async () => rows.map((row) => ({ seq: row.seq, bytes: text.length + 20 }))),
-      message: { findMany },
-      user: { findMany: vi.fn(async () => []) },
-    } as unknown as PrismaClient;
-    let used = 0;
-    const budget = {
-      room: () => 3_000 - used,
-      take: (messages: unknown[]) => {
-        used += JSON.stringify(messages).length;
-        if (used > 3_000) throw new Error("too large");
-      },
-      refuse: (): never => {
-        throw new Error("too large");
-      },
-    };
 
-    await expect(loadAllMessages(prisma, "thread-1", 500, budget)).rejects.toThrow("too large");
+    await expect(loadAllMessages(prisma, "thread-1", 500, byteBudget(5_000))).rejects.toThrow(
+      "too large",
+    );
     expect(findMany.mock.calls.map(([args]) => args.take)).toEqual([2]);
   });
 
-  it("counts the message each reply loads, refusing before a page of short replies to a long one", async () => {
-    const findMany = vi.fn(async () => []);
-    // Ten short replies to one long message: each row loads the long one's blocks too.
-    const sizes = [
-      ...Array.from({ length: 10 }, (_, index) => ({ seq: 11 - index, bytes: 40 + 5_000 })),
-      { seq: 1, bytes: 5_000 },
-    ];
-    const prisma = {
-      $queryRaw: vi.fn(async () => sizes),
-      message: { findMany },
-      user: { findMany: vi.fn(async () => []) },
-    } as unknown as PrismaClient;
-    const budget = {
-      room: () => 8_000,
-      take: () => undefined,
-      refuse: (): never => {
-        throw new Error("too large");
-      },
-    };
+  it("counts the message replies load toward a read, refusing one that could not fit", async () => {
+    const parent = storedMessage("long", 1, "Soil test results. ".repeat(500));
+    const { prisma, findMany } = pagedDb([
+      parent,
+      ...Array.from({ length: 10 }, (_, index) =>
+        storedMessage(`reply-${index}`, index + 2, "Noted.", {
+          replyToMessageId: parent.id,
+          replyTo: parent,
+        }),
+      ),
+    ]);
 
-    await expect(loadAllMessages(prisma, "thread-1", 500, budget)).rejects.toThrow("too large");
+    await expect(loadAllMessages(prisma, "thread-1", 500, byteBudget(9_000))).rejects.toThrow(
+      "too large",
+    );
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("exports many short replies to one long message once they fit", async () => {
+    const parent = storedMessage("long", 1, "Soil test results. ".repeat(2_000));
+    const replies = Array.from({ length: 10 }, (_, index) =>
+      storedMessage(`reply-${index}`, index + 2, "Noted.", {
+        replyToMessageId: parent.id,
+        replyTo: parent,
+      }),
+    );
+    const { prisma } = pagedDb([parent, ...replies]);
+
+    const history = await loadAllMessages(prisma, "thread-1", 500, byteBudget(60_000));
+
+    expect(history.map((message) => message.id)).toEqual([
+      "long",
+      ...replies.map((reply) => reply.id),
+    ]);
+    expect(history[1]?.replyPreview?.text.length).toBeLessThanOrEqual(280);
+  });
+
+  it("refuses a page whose blocks fit but whose messages as exported do not", async () => {
+    const quote = "Keep the north bed shaded until noon. ".repeat(50);
+    const { prisma, findMany } = pagedDb(
+      [3, 2, 1].map((seq) => storedMessage(`message-${seq}`, seq, "Yes.", { replyQuote: quote })),
+    );
+
+    await expect(loadAllMessages(prisma, "thread-1", 500, byteBudget(3_000))).rejects.toThrow(
+      "too large",
+    );
     expect(findMany).not.toHaveBeenCalled();
   });
 

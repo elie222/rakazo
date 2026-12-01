@@ -128,10 +128,75 @@ export async function loadAllMessages(
   return pages.reverse().flat();
 }
 
+/** A message's fields besides its blocks, quote, call and author names: keys, ids, seq and date. */
+const MESSAGE_FIELDS_BYTES = 1024;
 /**
- * Pages cut by what each row loads as stored, its blocks and those of the message it replies to,
- * which is never less than they read as. A page of `count` reads one row more, to know whether
- * older ones remain, so that row is counted too, and no page read holds more than the room left.
+ * What a reply's preview of its parent adds besides the parent's author: 280 characters of text
+ * or an attachment's name, then the attachment's name and type (255 characters each, as an
+ * artifact keeps them), ids and keys, at 6 bytes a character escaped as JSON. A preview past it
+ * is still charged in full once its page is read.
+ */
+const REPLY_PREVIEW_BYTES = 6 * 1024;
+
+type StoredMessageSize = {
+  id: string;
+  seq: number;
+  /** Its blocks as stored, which never read as more. */
+  blocks: number;
+  /** As JSON: its quote, call nonce and author's name, and its parent's author's when previewed. */
+  fields: number;
+  /** It replies to a message of the same thread, so it carries a preview of that one. */
+  preview: boolean;
+  parentId: string | null;
+  /** The blocks of the message it replies to, which a page read loads to make the preview. */
+  parentBytes: number;
+};
+
+/** The most a stored message comes to as the history holds it. */
+function exportedBytes(row: StoredMessageSize): number {
+  return MESSAGE_FIELDS_BYTES + row.blocks + row.fields + (row.preview ? REPLY_PREVIEW_BYTES : 0);
+}
+
+/**
+ * What one page read loads: each row at most as exported, and once each, the message a row
+ * replies to unless the read holds that one itself.
+ */
+class PageRead {
+  bytes = 0;
+  private readonly rows = new Set<string>();
+  private readonly parents = new Map<string, number>();
+  constructor(private readonly sizes: readonly StoredMessageSize[]) {}
+
+  /** What the row at `index` would add. */
+  cost(index: number): number {
+    const row = this.sizes[index];
+    if (!row) return 0;
+    const parent = this.newParent(row) ? row.parentBytes : 0;
+    return exportedBytes(row) - (this.parents.get(row.id) ?? 0) + parent;
+  }
+
+  add(index: number) {
+    const row = this.sizes[index];
+    if (!row) return;
+    this.bytes += this.cost(index);
+    const parent = this.newParent(row);
+    this.rows.add(row.id);
+    this.parents.delete(row.id);
+    if (parent) this.parents.set(row.parentId!, row.parentBytes);
+  }
+
+  private newParent(row: StoredMessageSize): boolean {
+    return !!row.parentId && !this.rows.has(row.parentId) && !this.parents.has(row.parentId);
+  }
+}
+
+/**
+ * Pages cut so that no page read loads more than the room left, by what each row comes to at most
+ * as exported and the messages they reply to. A reply's parent is loaded to make its preview, so
+ * it counts toward the read that loads it, but only the messages read are charged to `budget`:
+ * many replies to one long message never each spend its length. A page of `count` reads one row
+ * more, to know whether older ones remain, so that row is counted too. The most a message comes
+ * to is above what most do, so a history within a few kilobytes of the room may be refused.
  */
 async function loadMessagesWithin(
   prisma: PrismaClient,
@@ -139,23 +204,34 @@ async function loadMessagesWithin(
   pageSize: number,
   budget: MessageReadBudget,
 ): Promise<ThreadMessage[]> {
-  const sizes = await prisma.$queryRaw<{ seq: number; bytes: number }[]>`
-    SELECT m.seq,
-      (octet_length(m.blocks::text) + coalesce(octet_length(r.blocks::text), 0))::int AS bytes
-    FROM messages m LEFT JOIN messages r ON r.id = m."replyToMessageId"
+  const sizes = await prisma.$queryRaw<StoredMessageSize[]>`
+    SELECT m.id, m.seq, m."replyToMessageId" AS "parentId",
+      octet_length(m.blocks::text)::int AS blocks,
+      (coalesce(octet_length(to_json(m."replyQuote")::text), 0)
+        + coalesce(octet_length(to_json(m."clientNonce")::text), 0)
+        + coalesce(octet_length(to_json(a.name)::text), 0)
+        + CASE WHEN r."threadId" = m."threadId"
+            THEN coalesce(octet_length(to_json(ra.name)::text), 0) ELSE 0 END)::int AS fields,
+      coalesce(r."threadId" = m."threadId", false) AS preview,
+      coalesce(octet_length(r.blocks::text), 0)::int AS "parentBytes"
+    FROM messages m
+    LEFT JOIN messages r ON r.id = m."replyToMessageId"
+    LEFT JOIN "user" a ON a.id = m."authorUserId"
+    LEFT JOIN "user" ra ON ra.id = r."authorUserId"
     WHERE m."threadId" = ${threadId} ORDER BY m.seq DESC`;
-  const size = (index: number) => sizes[index]?.bytes ?? 0;
   const pages: ThreadMessage[][] = [];
   let before: number | undefined;
   let at = 0;
   do {
     while (at < sizes.length && before !== undefined && sizes[at]!.seq >= before) at += 1;
+    const read = new PageRead(sizes);
+    read.add(at);
+    read.add(at + 1);
+    if (read.bytes > budget.room()) budget.refuse();
     let count = 1;
-    let bytes = size(at) + size(at + 1);
-    if (bytes > budget.room()) budget.refuse();
     while (count < pageSize && at + count + 1 < sizes.length) {
-      if (bytes + size(at + count + 1) > budget.room()) break;
-      bytes += size(at + count + 1);
+      if (read.bytes + read.cost(at + count + 1) > budget.room()) break;
+      read.add(at + count + 1);
       count += 1;
     }
     const page = await loadMessagePage(prisma, threadId, before, count, undefined, true);

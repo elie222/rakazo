@@ -21,7 +21,6 @@ import {
   runAsTenant,
   runGeneratorAsTenant,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import * as z from "zod";
 import { zipStream } from "../account/account-export.js";
@@ -38,8 +37,8 @@ type ExportedBot = Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>
 export class BotExportTooLargeError extends Error {}
 
 /**
- * Stops a bot's export once what it has read could no longer fit in one export file: a text's
- * length is never more than its UTF-8 size, nor than its size in the file.
+ * Stops a bot's export once what it has read could no longer fit in one export file. A text is
+ * charged its UTF-8 size, which is never more than its size in the file.
  */
 export class ExportBudget {
   private used = 0;
@@ -55,7 +54,7 @@ export class ExportBudget {
 
   take(text: string) {
     this.signal.throwIfAborted();
-    this.used += text.length;
+    this.used += Buffer.byteLength(text, "utf8");
     if (this.used > this.bytes) throw new BotExportTooLargeError();
   }
 
@@ -116,7 +115,7 @@ export async function exportBotManifest(
         for (const document of documents) budget?.take(document.content);
         return documents;
       }),
-    deps.prisma.routine.findMany({ where: { botId: bot.id, spaceId: actor.spaceId } }),
+    exportRoutines(deps.prisma, actor, bot, budget),
     (async () => {
       const exported: ExportManifest["files"] = [];
       const directory = resolveBotWorkspacePath(computerMode, bot.id, "");
@@ -164,15 +163,41 @@ export async function exportBotManifest(
       avatarSet: resolveBotAvatarSet(bot.avatarSet),
     },
     memory: memory.map((m) => ({ path: m.path, content: m.content })),
-    routines: routines.map((r) => ({
-      name: r.name,
-      prompt: r.prompt,
-      crons: r.crons,
-      timezone: r.timezone,
-    })),
+    routines,
     files,
     history,
   };
+}
+
+/**
+ * A bot's routines as its export holds them. With a `budget`, what they hold as stored is checked
+ * first, so routines that could not fit are refused before any is read.
+ */
+async function exportRoutines(
+  prisma: PrismaClient,
+  actor: Actor,
+  bot: ExportedBot,
+  budget?: ExportBudget,
+): Promise<ExportManifest["routines"]> {
+  const where = { botId: bot.id, spaceId: actor.spaceId };
+  if (budget) {
+    // Each field's JSON text, as the export writes it.
+    const [stored] = await prisma.$queryRaw<{ bytes: number }[]>`
+      SELECT coalesce(sum(octet_length(to_json(name)::text) + octet_length(to_json(prompt)::text)
+        + octet_length(to_json(crons)::text) + octet_length(to_json(timezone)::text)), 0)::float8
+        AS bytes
+      FROM routines WHERE "botId" = ${where.botId} AND "spaceId" = ${where.spaceId}`;
+    if ((stored?.bytes ?? 0) > budget.room()) budget.refuse();
+  }
+  const rows = await prisma.routine.findMany({
+    where,
+    select: { name: true, prompt: true, crons: true, timezone: true },
+  });
+  return rows.map(({ name, prompt, crons, timezone }) => {
+    const routine = { name, prompt, crons, timezone };
+    budget?.take(JSON.stringify(routine));
+    return routine;
+  });
 }
 
 /** Valid UTF-8 stays readable text; anything else is base64 so the bytes survive the JSON. */
@@ -233,13 +258,16 @@ async function spaceBots(
   return bots;
 }
 
-/** A bot's export entries, one at a time, each named and within what the import can still take. */
+/**
+ * A bot's export entries, one at a time, each named and within what the import can still take.
+ * A bot too large to export is an entry with the refusal; any other failure ends the export.
+ */
 async function* botExports(
   deps: ExportDeps,
   actor: Actor,
   bots: readonly ExportedBot[],
   signal: AbortSignal,
-): AsyncGenerator<{ bot: ExportedBot; path: string; data: Uint8Array | Error }> {
+): AsyncGenerator<{ bot: ExportedBot; path: string; data: Uint8Array | BotExportTooLargeError }> {
   const paths = rakazoBotExportPaths(bots.map((bot) => bot.name));
   let room = AGENT_IMPORT_ARCHIVE_LIMITS.archiveBytes;
   for (const [index, bot] of bots.entries()) {
@@ -253,7 +281,7 @@ async function* botExports(
       if (data.length + overhead > room || !importable(data)) throw new BotExportTooLargeError();
     } catch (error) {
       signal.throwIfAborted();
-      if (!(error instanceof Error)) throw error;
+      if (!(error instanceof BotExportTooLargeError)) throw error;
       yield { bot, path, data: error };
       continue;
     }
@@ -270,16 +298,53 @@ async function refusedBots(
   signal: AbortSignal,
 ) {
   const tooLarge: string[] = [];
-  const failed: string[] = [];
   for await (const { bot, data } of botExports(deps, actor, bots, signal)) {
     if (data instanceof BotExportTooLargeError) tooLarge.push(bot.name);
-    else if (data instanceof Error) {
-      // One bot that cannot be read is named, so the person can leave it out.
-      getLogger().error("bots.export.failed", data, { "bot.id": bot.id });
-      failed.push(bot.name);
-    }
   }
-  return { tooLarge, failed };
+  return { tooLarge };
+}
+
+/** How long one member's export may hold their slot, so one that never ends cannot block them. */
+const EXPORT_SLOT_MS = 10 * 60_000;
+
+/** One export at a time for each member on this server, each held until released or too long. */
+function exportSlots() {
+  const held = new Map<string, symbol>();
+  return (userId: string): (() => void) | null => {
+    if (held.has(userId)) return null;
+    const slot = Symbol(userId);
+    held.set(userId, slot);
+    const release = () => {
+      clearTimeout(timer);
+      // A slot taken again after this one expired is the next export's.
+      if (held.get(userId) === slot) held.delete(userId);
+    };
+    const timer = setTimeout(release, EXPORT_SLOT_MS);
+    timer.unref?.();
+    return release;
+  };
+}
+
+/** `body`, calling `release` once it ends, fails or is cancelled. */
+function releasing(body: ReadableStream<Uint8Array>, release: () => void) {
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) return controller.enqueue(value);
+        release();
+        controller.close();
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
+    async cancel(reason) {
+      release();
+      await reader.cancel(reason);
+    },
+  });
 }
 
 /**
@@ -297,6 +362,8 @@ export function mountBotsExportRoute(
 ): void {
   const headers = { "cache-control": "no-store" };
   const bodyLimit = requestBodyLimit(RAKAZO_BOTS_EXPORT_MAX * (BOT_ID_MAX_LENGTH + 3) + 64);
+  // A check pass or download builds every chosen bot, so each member runs one at a time.
+  const takeSlot = exportSlots();
   app.post("/api/bots/export", bodyLimit, async (c) => {
     const actor = await deps.sessionActor(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401, headers);
@@ -312,17 +379,23 @@ export function mountBotsExportRoute(
     const input = ExportBotsInput.safeParse(sent);
     if (!input.success) return c.json({ error: "Invalid request" }, 400, headers);
     const tenant = { spaceId: actor.spaceId, userId: actor.userId };
-    const refused = await runAsTenant(tenant, async () => {
-      const bots = await spaceBots(deps.prisma, actor, input.data.botIds);
-      return bots && refusedBots(deps, actor, bots, c.req.raw.signal);
-    });
-    if (!refused) return c.json({ error: "Not found" }, 404, headers);
-    if (refused.tooLarge.length || refused.failed.length)
-      return c.json({ error: "Not exported", ...refused }, 422, headers);
-    const token = await deps.auth.issueBotsExportToken(
-      JSON.stringify({ ...tenant, botIds: input.data.botIds }),
-    );
-    return c.json({ token }, 200, headers);
+    const release = takeSlot(actor.userId);
+    if (!release) return c.json({ error: "Export in progress" }, 429, headers);
+    try {
+      const refused = await runAsTenant(tenant, async () => {
+        const bots = await spaceBots(deps.prisma, actor, input.data.botIds);
+        return bots && refusedBots(deps, actor, bots, c.req.raw.signal);
+      });
+      if (!refused) return c.json({ error: "Not found" }, 404, headers);
+      if (refused.tooLarge.length)
+        return c.json({ error: "Not exported", ...refused }, 422, headers);
+      const token = await deps.auth.issueBotsExportToken(
+        JSON.stringify({ ...tenant, botIds: input.data.botIds }),
+      );
+      return c.json({ token }, 200, headers);
+    } finally {
+      release();
+    }
   });
   app.get("/api/bots/export", async (c) => {
     const expired = () => c.text("Export link expired", 410, headers);
@@ -338,7 +411,10 @@ export function mountBotsExportRoute(
     const tenant = { spaceId, userId };
     const bots = await runAsTenant(tenant, () => spaceBots(deps.prisma, actor, botIds));
     if (!bots) return expired();
+    const release = takeSlot(userId);
+    if (!release) return c.text("Export in progress", 429, headers);
     const signal = c.req.raw.signal;
+    signal.addEventListener("abort", release, { once: true });
     async function* files() {
       // A bot that grew past its limit since the check ends the download, as the account
       // export does at its own limit.
@@ -348,12 +424,13 @@ export function mountBotsExportRoute(
         yield { path, data: [data], store: data.length > 1024 * 1024 };
       }
     }
-    const body = zipStream(runGeneratorAsTenant(tenant, files()), {
+    const zip = zipStream(runGeneratorAsTenant(tenant, files()), {
       signal,
       maxBytes: AGENT_IMPORT_ARCHIVE_LIMITS.archiveBytes,
       event: "bots.export",
     });
-    return new Response(body, {
+    // A download never read, nor ended by its client, still frees the slot when it expires.
+    return new Response(releasing(zip, release), {
       headers: {
         ...headers,
         "content-type": "application/zip",

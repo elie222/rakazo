@@ -57,18 +57,10 @@ export function ExportBotsDialog({
       if (!response.ok) {
         recheckSessionOnUnauthorized(response.status);
         if (response.status !== 422) throw new Error();
-        // A refusal names every bot that was left out, and why.
-        const refused = (await response.json()) as { tooLarge: string[]; failed: string[] };
+        // A refusal names every bot that was left out.
+        const refused = (await response.json()) as { tooLarge: string[] };
         const tooLarge = refused.tooLarge.join(", ");
-        const failed = refused.failed.join(", ");
-        throw new Error(
-          [
-            tooLarge ? t`Too large to export: ${tooLarge}.` : "",
-            failed ? t`Could not export ${failed}.` : "",
-          ]
-            .filter(Boolean)
-            .join(" "),
-        );
+        throw new Error(t`Too large to export: ${tooLarge}.`);
       }
       const { token } = (await response.json()) as { token: string };
       if (signal?.aborted) return;
@@ -132,7 +124,9 @@ export function ExportBotsDialog({
       onConfirm={() => exporting.run(ticked)}
     >
       {tooMany ? (
-        <p className="text-body-sm text-muted-foreground">{t`Choose at most ${max} bots at a time.`}</p>
+        <p className="text-body-sm text-muted-foreground">
+          {t`Choose at most ${max} bots at a time.`}
+        </p>
       ) : null}
       <div data-testid="export-bots" className="max-h-80 space-y-3 overflow-y-auto">
         {groups.length > 0 ? (
