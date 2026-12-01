@@ -87,7 +87,8 @@ function groupRun() {
     deps: {
       prisma: {
         routine: { count, findMany, findFirst, deleteMany, updateMany },
-        bot: { findMany: findBots },
+        // The calling bot is shared with the whole Space.
+        bot: { findMany: findBots, findUnique: vi.fn(async () => ({ access: "space" })) },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
         agentSkill: { findMany: vi.fn(async () => []) },

@@ -1285,7 +1285,11 @@ describe("memory documents", () => {
     const memoryDocument = { findFirst: vi.fn(async () => doc) };
     const memory = { remove: vi.fn(async () => ({ removed: true })) };
     const deps = {
-      prisma: { memoryDocument },
+      // The document's bot is shared with the whole Space.
+      prisma: {
+        memoryDocument,
+        bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
+      },
       memory,
       env: { webOrigin: "https://example.test" },
     } as unknown as RouterDeps;

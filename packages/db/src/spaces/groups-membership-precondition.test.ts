@@ -29,7 +29,8 @@ function fixture(activeIds: string[]) {
   const remove = vi.fn().mockResolvedValue({ count: 2 });
   const create = vi.fn().mockResolvedValue({ count: 3 });
   const read = vi.fn(async () => {
-    expect(lock).toHaveBeenCalledOnce();
+    // The group's lock comes first; the bots it names are then held while they're checked.
+    expect(lock).toHaveBeenCalled();
     return {
       thread: record.thread,
       members: activeIds.map((botId) => ({ botId, bot: { archivedAt: null } })),
@@ -44,6 +45,7 @@ function fixture(activeIds: string[]) {
     },
     chatGroupMember: { deleteMany: remove, createMany: create },
     message: { findMany: vi.fn(async () => []) },
+    bot: { findMany: vi.fn().mockResolvedValue(owned) },
   };
   const prisma = {
     bot: { findMany: vi.fn().mockResolvedValue(owned) },

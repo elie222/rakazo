@@ -23,6 +23,8 @@ function reviewRun() {
         bot: {
           findMany: async ({ where }: { where: { id?: string } }) =>
             where.id === "child" ? [{ id: "child", name: "Child", thread: null }] : [],
+          // The calling bot is shared with the whole Space.
+          findUnique: async () => ({ access: "space" }),
         },
       },
     },

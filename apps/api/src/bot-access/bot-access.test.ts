@@ -82,9 +82,12 @@ function setup(
       ),
     },
     task: {
-      findFirst: vi.fn(async ({ where }: { where: Record<string, string> }) => {
+      findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+        // Every bot here is shared with the whole Space, so the bot visibility filter passes.
         const task = tasks.find((row) =>
-          Object.entries(where).every(([key, value]) => row[key as keyof typeof row] === value),
+          Object.entries(where).every(
+            ([key, value]) => key === "bot" || row[key as keyof typeof row] === value,
+          ),
         );
         return task && { ...task, createdAt: at, updatedAt: at, runs: [] };
       }),
