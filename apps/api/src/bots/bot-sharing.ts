@@ -168,9 +168,16 @@ async function assertWideningKeepsBotContent(
     where: { id: { in: sourceIds }, spaceId: bot.spaceId },
     select: { id: true, name: true, access: true },
   });
+  const byId = new Map(sources.map((source) => [source.id, source]));
   const audience = [...new Set([bot.userId, ...memberIds, ...owners])];
   const unsafe: string[] = [];
-  for (const source of sources) {
+  for (const sourceId of sourceIds) {
+    const source = byId.get(sourceId);
+    // A deleted bot's work can no longer be checked, so it cannot be opened to more people.
+    if (!source) {
+      unsafe.push("a deleted bot");
+      continue;
+    }
     if (source.access === "space") continue;
     if (mode === "space") {
       unsafe.push(source.name);
