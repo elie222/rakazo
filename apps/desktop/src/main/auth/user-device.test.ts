@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostComputerRequest } from "@rakazo/adapters/user-device-client";
@@ -519,6 +519,112 @@ describe("remote computer access", () => {
       expect(await clients[0]!.authorize(request)).toBe(true);
     },
   );
+
+  it("keeps a first withdrawal retryable when its legacy action is still pending", async () => {
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/pair"))
+        return Response.json({ deviceId: "device", userId: "owner", token: "credential" });
+      if (init.method === "DELETE") return new Response(null, { status: 409 });
+      return Response.json({ allowed: false, configured: false });
+    });
+    const { access, clients } = setup({ fetch });
+    await access.select(origin);
+    await access.pair();
+    await access.setAllowed(origin, true);
+    const frame: HostComputerRequest = {
+      method: "execute",
+      botId: "bot",
+      command: { argv: ["fixture"] },
+    };
+    await expect(access.actionGrant("execute", origin, false, () => true)).rejects.toThrow();
+    expect(await clients[0]!.authorize(frame)).toBe(true);
+  });
+
+  it("keeps an unresolved withdrawal closed if its follow-up read conflicts, then accepts an authoritative unconfigured read", async () => {
+    let status = 409;
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/pair"))
+        return Response.json({ deviceId: "device", userId: "owner", token: "credential" });
+      if (init.method === "DELETE" || status !== 200)
+        return new Response(null, { status: init.method === "DELETE" ? 409 : status });
+      return Response.json({ allowed: false, configured: false });
+    });
+    const { access, clients } = setup({ fetch });
+    await access.select(origin);
+    await access.pair();
+    await access.setAllowed(origin, true);
+    const frame: HostComputerRequest = {
+      method: "execute",
+      botId: "bot",
+      command: { argv: ["fixture"] },
+    };
+    await expect(access.actionGrant("execute", origin, false, () => true)).rejects.toThrow();
+    expect(await clients[0]!.authorize(frame)).toBe(false);
+    status = 404;
+    expect(await clients[0]!.authorize(frame)).toBe(false);
+    status = 200;
+    expect(await clients[0]!.authorize(frame)).toBe(true);
+  });
+
+  it("withdraws an enrolled shell immediately without interrupting independently approved app control", async () => {
+    const verifying = deferred<void>(),
+      receiving = deferred<Response>(),
+      withdrawing = deferred<void>(),
+      deleting = deferred<Response>();
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/pair"))
+        return Response.json({ deviceId: "device", userId: "owner", token: "credential" });
+      if (init.method === "DELETE") {
+        withdrawing.resolve();
+        return deleting.promise;
+      }
+      if (url.endsWith("/invocations/shell")) {
+        verifying.resolve();
+        return receiving.promise;
+      }
+      if (url.endsWith("/invocations/screen-act")) return new Response(null, { status: 204 });
+      return Response.json({ allowed: true, configured: true });
+    });
+    const { access, clients } = setup({ fetch });
+    await access.select(origin);
+    await access.pair();
+    await access.setAllowed(origin, true);
+    expect(await access.actionGrant("execute", origin, undefined, () => true)).toBe(true);
+    const shell: HostComputerRequest = {
+      method: "execute",
+      botId: "bot",
+      runId: "run",
+      invocationId: "8db3ded0-d5a5-44da-a523-ff86ad489263",
+      approvedShell: { command: "echo fixture", timeoutMs: 1000 },
+      command: { argv: ["fixture"] },
+    };
+    const inFlight = clients[0]!.authorize(shell);
+    await verifying.promise;
+    const revoke = access.actionGrant("execute", origin, false, () => true);
+    await withdrawing.promise;
+    expect(await clients[0]!.authorize(shell)).toBe(false);
+    expect(
+      await clients[0]!.authorize({
+        method: "screenAct",
+        botId: "bot",
+        runId: "run",
+        invocationId: "c67bd66a-3ec1-42fd-80b6-4e2101b5d4c7",
+        app: "Editor",
+        actions: [{ kind: "wait", ms: 0 }],
+      }),
+    ).toBe(true);
+    deleting.resolve(Response.json({ allowed: false, configured: true }));
+    expect(await revoke).toBe(false);
+    receiving.resolve(new Response(null, { status: 204 }));
+    expect(await inFlight).toBe(false);
+    expect(
+      await clients[0]!.authorize({
+        method: "execute",
+        botId: "bot",
+        command: { argv: ["fixture"] },
+      }),
+    ).toBe(false);
+  });
 
   it("recovers a lost successful opt-in as permanently enrolled after restart", async () => {
     let committed = false;
@@ -1093,6 +1199,107 @@ describe("remote computer access", () => {
     expect(access.state(origin)).toEqual({ deviceId: "device-1", allowed: true });
     expect(clients.at(-1)).toMatchObject({ token: "device-token", closed: false });
   });
+  it.each(["credential", "grant marker"])(
+    "finishes revoked %s cleanup before re-pairing, including after relaunch",
+    async (blocked) => {
+      await savePairedDevice(
+        userData,
+        origin,
+        { token: "old-device-token", deviceId: "old-device", userId: "fixture-owner" },
+        cipher,
+      );
+      await saveDeviceConsent(userData, origin, { consent: "allowed", userId: "fixture-owner" });
+      const fetch = vi.fn(async (url: string) => {
+        if (url.endsWith("/self/session")) return new Response(null, { status: 204 });
+        if (url.endsWith("/grants/screen-act"))
+          return Response.json({ configured: true, allowed: true });
+        expect(url).toBe(`${origin}/api/devices/pair`);
+        return Response.json({
+          token: "new-device-token",
+          deviceId: "new-device",
+          userId: "fixture-owner",
+        });
+      });
+      const first = setup({ fetch });
+      await first.access.select(origin);
+      expect(await first.access.actionGrant("screenAct", origin, undefined, () => true)).toBe(true);
+      const dir = path.join(userData, "devices");
+      const files = await readdir(dir);
+      const name = files.find((name) =>
+        blocked === "credential"
+          ? /^[a-f0-9]{32}\.json$/.test(name)
+          : name.endsWith(".writes-v1.json"),
+      );
+      expect(name).toBeDefined();
+      const obstacle = path.join(dir, name!);
+      await rm(obstacle);
+      await mkdir(obstacle);
+      await writeFile(path.join(obstacle, "hold"), "fixture");
+      first.clients[0]!.revoke("session-ended");
+      await first.access.pair();
+      expect(first.access.state(origin)?.deviceId).toBeNull();
+      expect(fetch.mock.calls.some(([url]) => url.endsWith("/pair"))).toBe(false);
+      const journal = (await readdir(dir)).find((name) => name.endsWith(".removing.json"));
+      expect(await readFile(path.join(dir, journal!), "utf8")).toMatch(/^[a-f0-9]{64}$/);
+      first.access.close();
+      const next = setup({ fetch });
+      await next.access.select(origin);
+      expect(next.clients).toHaveLength(0);
+      await next.access.pair();
+      expect(fetch.mock.calls.some(([url]) => url.endsWith("/pair"))).toBe(false);
+      await rm(path.join(obstacle, "hold"));
+      await rmdir(obstacle);
+      await next.access.pair();
+      expect(next.clients).toMatchObject([{ token: "new-device-token" }]);
+      expect(await readPairedDevice(userData, origin, cipher)).toMatchObject({
+        deviceId: "new-device",
+      });
+      const remaining = await readdir(dir);
+      expect(remaining).not.toContain(journal);
+      expect(remaining.some((name) => name.includes(".writes-v1."))).toBe(false);
+    },
+  );
+
+  it("cannot recreate a revoked pairing's grant marker from a late grant response", async () => {
+    const delayed = deferred<Response>();
+    const writing = deferred<void>();
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/pair"))
+        return Response.json({
+          token: "fixture-token",
+          userId: "owner",
+          deviceId: "fixture-device",
+        });
+      if (init.method === "PUT") {
+        writing.resolve();
+        return delayed.promise;
+      }
+      return Response.json(
+        { allowed: false, configured: false },
+        { headers: { etag: '"initial"' } },
+      );
+    });
+    const { access, clients } = setup({ fetch, confirmShell: async () => true });
+    await access.select(origin);
+    await access.pair();
+    await access.setAllowed(origin, true);
+    const grant = access.actionGrant("execute", origin, true, () => true);
+    await writing.promise;
+    clients[0]!.revoke();
+    await vi.waitFor(async () =>
+      expect(await readPairedDevice(userData, origin, cipher)).toBeNull(),
+    );
+    delayed.resolve(new Response(null, { status: 204 }));
+    await expect(grant).rejects.toThrow("Pairing no longer active");
+    await vi.waitFor(async () => {
+      expect(
+        (await readdir(path.join(userData, "devices"))).filter(
+          (name) => name.includes("writes-v1") || name.includes(".removing"),
+        ),
+      ).toEqual([]);
+    });
+  });
+
   /** A server that pairs whoever the window is signed in as. */
   function accountServer() {
     const server = { account: null as string | null, paired: 0 };

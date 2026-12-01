@@ -68,8 +68,8 @@ export function withHostComputerScreen(
         return devices.desktopGrantRevision(userId, deviceId, action);
       return Promise.resolve(null);
     },
-    hasOtherVerifiedWriter(userId, deviceId) {
-      return devices?.hasOtherVerifiedWriter?.(userId, deviceId) ?? Promise.resolve(false);
+    hasVerifiedWriter(userId) {
+      return devices?.hasVerifiedWriter?.(userId) ?? Promise.resolve(false);
     },
     async connected(userId, deviceId) {
       if (deviceId === HOST_COMPUTER_DEVICE_ID) return hostDevice();

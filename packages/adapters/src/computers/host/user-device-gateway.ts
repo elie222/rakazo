@@ -437,11 +437,11 @@ export class UserDevices implements UserDeviceGateway {
     return desktopEnrollment(this.deps.prisma, { userId, deviceId }, action);
   }
 
-  hasOtherVerifiedWriter(userId: string, deviceId: string) {
-    return runAsSystem("check the owner's other paired desktop write modes", async () =>
+  hasVerifiedWriter(userId: string) {
+    return runAsSystem("check the owner's paired desktop write modes", async () =>
       Boolean(
         await this.deps.prisma.desktopActionV1Grant.findFirst({
-          where: { deviceId: { not: deviceId }, device: { userId, revokedAt: null } },
+          where: { device: { userId, revokedAt: null } },
           select: { deviceId: true },
         }),
       ),

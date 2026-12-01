@@ -89,7 +89,8 @@ test("a paired desktop can manage app control independently of viewing", async (
   await page.reload();
   const settings = await openUserSettings(page, "computer");
   const control = settings.getByRole("switch", { name: "Allow app control approved in chat" });
-  await control.check();
+  await expect(control).not.toBeChecked();
+  await control.click();
   await expect(control).toBeChecked();
   await expect(
     settings.getByRole("switch", { name: "Allow viewing apps on this computer" }),

@@ -53,6 +53,19 @@ const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => {
   const { prisma, pool } = createDb(url ?? "");
   const admin = createPool(ownerUrl ?? "");
+  async function waitForDeadline(deadline: Date) {
+    await vi.waitFor(
+      async () => {
+        const { rows } = await admin.query<{ due: boolean }>(
+          "SELECT clock_timestamp() >= $1::timestamptz AS due",
+          [deadline],
+        );
+        expect(rows[0]?.due).toBe(true);
+      },
+      { timeout: 5_000, interval: 25 },
+    );
+  }
+
   const system = asSystem(prisma);
   const jobs = new GraphileJobPublisher(pool, prisma);
   const handlers = createBackgroundJobHandlers({ prisma, jobs } as unknown as Parameters<
@@ -329,8 +342,6 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
       tenant(() => prisma.externalEffect.update({ where: { id }, data: { status: "executing" } }));
     const grant = () =>
       manageDesktopGrant(prisma, target, proof, { method: "PUT", expected: '"initial"' }, action);
-    const pending = await legacy(target.deviceId);
-    const pendingDefault = await legacy();
     const shell = "user_computer_shell";
     const inFlight = await legacy(target.deviceId, shell);
     const oldWorker = await admin.connect();
@@ -359,6 +370,56 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
         data: { status: "completed", result: { completed: 1 } },
       }),
     );
+    // A pending legacy card must remain answerable and its approval usable after a refused switch.
+    const pending = await legacy(target.deviceId, shell);
+    const card = await desktopApprovalCard(pending.id, proof.sessionId);
+    await expect(grant()).rejects.toBeInstanceOf(DesktopActionInFlightError);
+    // An older API may insert its grant directly. The database enforces the same boundary.
+    await expect(
+      system.desktopActionV1Grant.create({
+        data: {
+          ...proof,
+          deviceId: target.deviceId,
+          action,
+          revision: randomUUID(),
+          allowed: true,
+        },
+      }),
+    ).rejects.toThrow(/Finish the pending desktop action/);
+    await expect(
+      manageDesktopGrant(prisma, target, proof, { method: "DELETE" }, action),
+    ).rejects.toBeInstanceOf(DesktopActionInFlightError);
+    expect(await desktopEnrollment(prisma, target, action)).toBeNull();
+    expect(await card.answer()).toBe(true);
+    await expect(grant()).rejects.toBeInstanceOf(DesktopActionInFlightError);
+    await card.resume();
+    await claim(pending.id);
+    await tenant(() =>
+      prisma.externalEffect.update({ where: { id: pending.id }, data: { status: "completed" } }),
+    );
+    // A pending default can reach this device. The old card's denial releases the route.
+    const pendingDefault = await legacy();
+    const defaultCard = await desktopApprovalCard(pendingDefault.id, proof.sessionId);
+    await expect(grant()).rejects.toBeInstanceOf(DesktopActionInFlightError);
+    expect(await defaultCard.answer(proof.sessionId, "deny")).toBe(true);
+    await defaultCard.resume();
+    // An abandoned card on a terminal run can no longer be answered.
+    const { threadId, botId, taskId } = await system.run.findUniqueOrThrow({
+      where: { id: runId },
+    });
+    const stopped = await system.run.create({
+      data: { threadId, botId, taskId, spaceId, userId, trigger: "user", status: "cancelled" },
+    });
+    await system.externalEffect.create({
+      data: {
+        runId: stopped.id,
+        spaceId,
+        kind: action,
+        status: "intended",
+        request: { computerId: target.deviceId },
+        idempotencyKey: randomUUID(),
+      },
+    });
     // A write on a different, explicitly selected device does not block enrollment.
     await claim((await legacy(other.target.deviceId)).id);
     expect(await grant()).toMatchObject({ allowed: true });
@@ -750,89 +811,129 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
     );
   });
 
-  it.each(["observe", "act", "shell"] as const)(
-    "recovers a late %s without delivering it again",
-    async (method) => {
-      const setup = async () => {
-        const { scope, target, proof } = await desktop();
-        if (method === "observe") return scope;
-        const action = method === "act" ? "user_computer_act" : "user_computer_shell";
-        const saved = await manageDesktopGrant(
-          prisma,
-          target,
-          proof,
-          { method: "PUT", expected: '"initial"' },
-          action,
-        );
-        if (!saved || saved === "stale") throw new Error("Missing act grant");
-        const request =
-          method === "shell"
-            ? { computerId: target.deviceId, command: "pwd", timeoutMs: 1000 }
-            : {
-                computerId: target.deviceId,
-                app: "Test App",
-                actions: [{ kind: "wait" as const, ms: 0 }],
-              };
-        const effect = await tenant(() =>
-          prisma.externalEffect.create({
-            data: {
-              runId,
-              spaceId,
-              kind: action,
-              desktopActionGrantRevision: JSON.parse(saved.etag),
-              request,
-              status: "intended",
-              idempotencyKey: randomUUID(),
-            },
-          }),
-        );
-        const card = await desktopApprovalCard(effect.id, proof.sessionId);
-        expect(await card.answer()).toBe(true);
-        await card.resume();
-        return { ...scope, request, effectId: effect.id };
-      };
-      const claimed = await setup();
-      const queued = await setup();
-      const jobName =
-        method === "observe"
-          ? "device.invocation-expire.v2"
-          : method === "act"
-            ? "device.invocation-expire.v3"
-            : "device.invocation-expire.v4";
-      const deadline = new Date(Date.now() + 2_000);
-      const stage = (scope: typeof claimed) =>
-        stageDesktopInvocation(prisma, scope, "approved", deadline);
-      const [claimedId, queuedId] = await Promise.all([stage(claimed), stage(queued)]);
-      expect(await claimDesktopInvocation(prisma, claimed, claimedId!)).toBe(true);
-      await handlers[jobName]({ invocationId: queuedId! });
-      expect((await job(queuedId!))?.run_at).toEqual(deadline);
-      await admin.query(
-        "SELECT pg_sleep(GREATEST(EXTRACT(epoch FROM $1::timestamptz - clock_timestamp()),0) + 0.02)",
-        [deadline],
+  it.each([
+    ["observe", "sent"],
+    ["act", "sent"],
+    ["act", "received"],
+    ["shell", "sent"],
+    ["shell", "received"],
+    ["shell", "already uncertain"],
+  ] as const)("recovers a late %s (%s) without delivering it again", async (method, delivery) => {
+    const received = delivery === "received";
+    const setup = async () => {
+      const { scope, target, proof, botId, receive } = await desktop();
+      if (method === "observe") return { scope, receive };
+      const action = method === "act" ? "user_computer_act" : "user_computer_shell";
+      const saved = await manageDesktopGrant(
+        prisma,
+        target,
+        proof,
+        { method: "PUT", expected: '"initial"' },
+        action,
       );
-      expect(
-        await completeDesktopInvocation(prisma, claimed, claimedId!, {
-          app: "Test App",
+      if (!saved || saved === "stale") throw new Error("Missing desktop write grant");
+      const request =
+        method === "shell"
+          ? { computerId: target.deviceId, command: "pwd", timeoutMs: 1000 }
+          : {
+              computerId: target.deviceId,
+              app: "Test App",
+              actions: [{ kind: "wait" as const, ms: 0 }],
+            };
+      const effect = await tenant(() =>
+        prisma.externalEffect.create({
+          data: {
+            runId,
+            spaceId,
+            kind: action,
+            desktopActionGrantRevision: JSON.parse(saved.etag),
+            request,
+            status: "intended",
+            idempotencyKey: randomUUID(),
+          },
         }),
-      ).toBe(false);
-      for (const id of [claimedId, queuedId]) {
-        await handlers[jobName]({ invocationId: id! });
-      }
-      expect(
-        await system.externalEffect.findUnique({ where: { id: queued.effectId } }),
-      ).toMatchObject({
-        status: "completed",
-        result: { outcome: "not_started" },
-      });
-      expect(
-        await system.externalEffect.findUnique({ where: { id: claimed.effectId } }),
-      ).toMatchObject({
-        status: "uncertain",
-        result: { uncertain: true },
-      });
-      expect(await claimDesktopInvocation(prisma, claimed, claimedId!)).toBe(false);
-    },
-  );
+      );
+      const card = await desktopApprovalCard(effect.id, proof.sessionId);
+      expect(await card.answer()).toBe(true);
+      await card.resume();
+      return {
+        scope: { ...scope, request, effectId: effect.id },
+        receive: (invocationId: string) =>
+          runAsSystem("record native desktop write receipt", () =>
+            prisma.$transaction((tx) => {
+              const grant = () => getDesktopGrant(tx, target, proof, action);
+              const delivery = { invocationId, runId, botId };
+              return request.actions
+                ? consumeDesktopActDelivery(tx, target, grant, {
+                    ...delivery,
+                    app: request.app,
+                    actions: request.actions,
+                  })
+                : consumeDesktopShellDelivery(tx, target, grant, {
+                    ...delivery,
+                    approvedShell: { command: request.command, timeoutMs: request.timeoutMs },
+                  });
+            }),
+          ),
+      };
+    };
+    const claimed = await setup();
+    const queued = await setup();
+    const jobName =
+      method === "observe"
+        ? "device.invocation-expire.v2"
+        : method === "act"
+          ? "device.invocation-expire.v3"
+          : "device.invocation-expire.v4";
+    const deadline = new Date(Date.now() + 2_000);
+    const stage = ({ scope }: typeof claimed) =>
+      stageDesktopInvocation(prisma, scope, "approved", deadline);
+    const [claimedId, queuedId] = await Promise.all([stage(claimed), stage(queued)]);
+    expect(await claimDesktopInvocation(prisma, claimed.scope, claimedId!)).toBe(true);
+    if (received) expect(await claimed.receive(claimedId!)).toBe(true);
+    await expect(
+      system.deviceInvocation.update({ where: { id: claimedId! }, data: { phase: "expired" } }),
+    ).rejects.toThrow(/Invalid device invocation transition/);
+    if (delivery === "already uncertain") {
+      await tenant(() =>
+        settleUncertainEffect(prisma, claimed.scope.effectId, "user_computer_shell"),
+      );
+    }
+    await handlers[jobName]({ invocationId: queuedId! });
+    expect((await job(queuedId!))?.run_at).toEqual(deadline);
+    await waitForDeadline(deadline);
+    expect(await claimed.receive(claimedId!)).toBe(false);
+    expect(
+      await completeDesktopInvocation(prisma, claimed.scope, claimedId!, {
+        app: "Test App",
+      }),
+    ).toBe(false);
+    for (const id of [claimedId, queuedId]) {
+      await handlers[jobName]({ invocationId: id! });
+    }
+    expect(
+      await system.externalEffect.findUnique({ where: { id: queued.scope.effectId } }),
+    ).toMatchObject({
+      status: "completed",
+      result: { outcome: "not_started" },
+    });
+    const uncertain = method === "observe" || received || delivery === "already uncertain";
+    expect(
+      await system.externalEffect.findUnique({ where: { id: claimed.scope.effectId } }),
+    ).toMatchObject(
+      uncertain
+        ? { status: "uncertain", result: { uncertain: true } }
+        : { status: "completed", result: { outcome: "not_started" } },
+    );
+    expect(
+      await system.deviceInvocation.findUniqueOrThrow({ where: { id: claimedId! } }),
+    ).toMatchObject({
+      phase: uncertain ? "uncertain" : "expired",
+      desktopReceivedAt: received ? expect.any(Date) : null,
+    });
+    expect(await claimed.receive(claimedId!)).toBe(false);
+    expect(await claimDesktopInvocation(prisma, claimed.scope, claimedId!)).toBe(false);
+  });
 
   it("requires the exact approval, atomic claim and one queue entry, and rolls all three back together", async () => {
     const effect = await approval();
@@ -1087,10 +1188,7 @@ describe.skipIf(!url || !ownerUrl)("device invocation deadline recovery", () => 
         },
         { timeout: 2_000, interval: 20 },
       );
-      await holder.query(
-        "SELECT pg_sleep(GREATEST(EXTRACT(epoch FROM $1::timestamptz - clock_timestamp()),0) + 0.02)",
-        [data.deadline],
-      );
+      await waitForDeadline(data.deadline);
       await holder.query("COMMIT");
       await pending;
       const { effect, invocation } = await read(data);

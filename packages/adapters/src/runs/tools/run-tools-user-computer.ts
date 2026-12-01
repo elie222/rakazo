@@ -443,7 +443,11 @@ export async function enrolledDesktopAction(
     if (reason) throw new DesktopActionRefusal(reason);
   }
   const computerId = target.computerId ?? connected?.device.deviceId;
-  if (!computerId) return;
+  if (!computerId) {
+    if (action !== USER_COMPUTER_OBSERVE_TOOL && (await gateway.hasVerifiedWriter?.(owner)))
+      throw new DesktopActionRefusal(USER_COMPUTER_UNAVAILABLE);
+    return;
+  }
   const revision = await gateway.desktopGrantRevision(owner, computerId, action);
   if (!revision) {
     // Once the owner has a verified writer, an unaddressed legacy effect no longer identifies
@@ -451,7 +455,7 @@ export async function enrolledDesktopAction(
     if (
       !target.computerId &&
       action !== USER_COMPUTER_OBSERVE_TOOL &&
-      (await gateway.hasOtherVerifiedWriter?.(owner, computerId))
+      (await gateway.hasVerifiedWriter?.(owner))
     )
       return { request: { ...args, computerId } };
     return;

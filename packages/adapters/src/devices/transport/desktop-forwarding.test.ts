@@ -129,7 +129,8 @@ describe("the existing desktop forwarding wire format", () => {
         runId: "run",
         invocationId: "347a805e-e736-45b3-a695-c36cf3f59a00",
       };
-      const first = client.frames(address, route, action, new AbortController().signal).next();
+      const frames = client.frames(address, route, action, new AbortController().signal);
+      const first = frames[Symbol.asyncIterator]().next();
       await expect(first).rejects.toBeInstanceOf(
         status === 503 ? UserDeviceOfflineError : DesktopDispatchRefusal,
       );

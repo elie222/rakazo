@@ -32,6 +32,16 @@ export interface DeviceTokenCipher {
 
 const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
+
+function grantConfigured(state: unknown) {
+  return state &&
+    typeof state === "object" &&
+    "configured" in state &&
+    typeof state.configured === "boolean"
+    ? state.configured
+    : undefined;
+}
+
 type SharedMethod = keyof typeof desktopActionPaths;
 /** Selecting the verified write path is sticky for this pairing, including after withdrawal. */
 const markerNames = {
@@ -175,7 +185,12 @@ export function createUserDeviceAccess(deps: {
   let current: string | null = null;
   let generation = 0;
   let client: { origin: string; close(): void; cancelAll(): void } | undefined;
-  const paired = new Map<string, Omit<PairedDevice, "token">>();
+  const paired = new Map<
+    string,
+    Omit<PairedDevice, "token"> & {
+      withdrawals?: Partial<Record<SharedMethod, { pending: boolean }>>;
+    }
+  >();
   const consent = new Map<string, SavedConsent | null>();
   /** Bumped on every consent change, so a prompt answered after one is ignored. */
   const changes = new Map<string, number>();
@@ -188,9 +203,24 @@ export function createUserDeviceAccess(deps: {
   /** Saved tokens not yet tied to a sign-in this launch; pairings from before that was recorded. */
   const untied = new Map<string, string>();
   const tying = new Map<string, { again: boolean }>();
-  /** A revoked token's file deletion, which a new pairing's save must follow. */
-  const removals = new Map<string, Promise<void>>();
-  const changingWriteMode = new Set<string>();
+  /** Complete a revoked pairing's cleanup before reusing its origin. */
+  const revokedDigests = new Map<string, string>();
+  const removals = new Map<string, Promise<boolean>>();
+  const markerWrites = new Set<Promise<void>>();
+  const changingWriteMode = new Map<string, Promise<void>>();
+  function beginWriteModeChange(marker: string) {
+    let finish!: () => void;
+    changingWriteMode.set(
+      marker,
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    return () => {
+      changingWriteMode.delete(marker);
+      finish();
+    };
+  }
   let writeModeGeneration = 0;
 
   function disconnect() {
@@ -198,19 +228,61 @@ export function createUserDeviceAccess(deps: {
     client = undefined;
   }
 
-  function grantMarker(origin: string, token: string, marker: string) {
-    return deviceFile(
-      deps.userDataDir,
-      origin,
-      `.${createHash("sha256").update(token).digest("hex")}.${marker}`,
-    );
+  function credentialDigest(token: string) {
+    return createHash("sha256").update(token).digest("hex");
   }
 
-  async function markGrant(file: string) {
+  function grantMarker(origin: string, digest: string, marker: string) {
+    return deviceFile(deps.userDataDir, origin, `.${digest}.${marker}`);
+  }
+
+  async function cleanRevokedPairing(origin: string) {
+    const pendingFile = deviceFile(deps.userDataDir, origin, ".removing");
+    const stored = await readPrivateFile(pendingFile, 64);
+    const digest = revokedDigests.get(origin) ?? stored;
+    if (digest === null && !(await hasGrantMarker(pendingFile))) return true;
+    if (!digest || !/^[0-9a-f]{64}$/.test(digest))
+      throw new Error("Cannot read pending paired computer cleanup");
+    revokedDigests.set(origin, digest);
+    // The digest identifies only this credential's markers. Keep it until every deletion
+    // succeeds so a restart can finish without reconnecting the revoked credential.
+    if (digest !== stored) await writePrivateFile(pendingFile, digest);
+    // Revocation already removed the pairing in memory. Drain writes that passed their
+    // pairing check earlier so none can recreate a marker after its deletion.
+    await Promise.allSettled(markerWrites);
+    await deletePairedDevice(deps.userDataDir, origin);
+    for (const name of new Set(Object.values(markerNames))) {
+      const marker = grantMarker(origin, digest, name);
+      await rm(marker, { force: true });
+      await rm(`${marker}.pending`, { force: true });
+    }
+    await rm(pendingFile, { force: true });
+    revokedDigests.delete(origin);
+    return true;
+  }
+
+  function finishRevocation(origin: string): Promise<boolean> {
+    const running = removals.get(origin);
+    if (running) return running;
+    const attempt = bestEffort("clean up revoked paired computer", cleanRevokedPairing(origin))
+      .then((success) => success === true)
+      .finally(() => removals.delete(origin));
+    removals.set(origin, attempt);
+    return attempt;
+  }
+
+  async function markGrant(file: string, stillPaired: boolean) {
+    if (!stillPaired) throw new Error("Pairing no longer active");
+    const writing = writeFile(file, "1", { mode: 0o600, flag: "wx" }).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      },
+    );
+    markerWrites.add(writing);
     try {
-      await writeFile(file, "1", { mode: 0o600, flag: "wx" });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      await writing;
+    } finally {
+      markerWrites.delete(writing);
     }
   }
 
@@ -252,24 +324,32 @@ export function createUserDeviceAccess(deps: {
     token: string,
     request: Extract<HostComputerRequest, { method: SharedMethod }>,
   ) {
-    const file = grantMarker(origin, token, markerNames[request.method]);
+    const file = grantMarker(origin, credentialDigest(token), markerNames[request.method]);
+    const device = paired.get(origin);
+    if (!device) return false;
     const paths = desktopActionPaths[request.method];
     if (request.invocationId) {
-      if (!request.runId || (request.method === "execute" && !request.approvedShell)) return false;
+      const withdrawal = device.withdrawals?.[request.method];
+      if (
+        withdrawal?.pending ||
+        !request.runId ||
+        (request.method === "execute" && !request.approvedShell)
+      )
+        return false;
       const response = await deviceRequest(origin, token, paths.delivery, "POST", {
         body: JSON.stringify(request),
       });
       await response.body?.cancel();
       if (response.status !== 204) return false;
-      await markGrant(file);
-      return true;
+      await markGrant(file, paired.get(origin) === device);
+      return device.withdrawals?.[request.method] === withdrawal;
     }
     const selectedMode = writeModeGeneration;
     if ((await hasGrantMarker(file)) || changingWriteMode.has(file)) return false;
     const pending = `${file}.pending`;
     const recovering = request.method !== "screenObserve" && (await hasGrantMarker(pending));
     if (changingWriteMode.has(file)) return false;
-    if (recovering) changingWriteMode.add(file);
+    const finishRecovery = recovering ? beginWriteModeChange(file) : undefined;
     try {
       let response = await deviceRequest(origin, token, paths.grant, "GET");
       let currentEndpoint = true;
@@ -280,12 +360,12 @@ export function createUserDeviceAccess(deps: {
         response = await deviceRequest(origin, token, desktopActionPaths.screenAct.grant, "GET");
       }
       if (response.ok) {
-        const grant = await response.json();
-        if (grant?.configured === true) {
-          await markGrant(file);
+        const configured = grantConfigured(await response.json());
+        if (configured === true) {
+          await markGrant(file, paired.get(origin) === device);
           return false;
         }
-        if (grant?.configured !== false || (recovering && !currentEndpoint)) return false;
+        if (configured !== false || (recovering && !currentEndpoint)) return false;
         if (recovering) await rm(pending, { force: true });
       } else {
         await response.body?.cancel();
@@ -298,7 +378,7 @@ export function createUserDeviceAccess(deps: {
         (recovering || !changingWriteMode.has(file))
       );
     } finally {
-      if (recovering) changingWriteMode.delete(file);
+      finishRecovery?.();
     }
   }
 
@@ -315,26 +395,17 @@ export function createUserDeviceAccess(deps: {
         [DESKTOP_INVOCATIONS_HEADER]: "screen-observe,screen-act,execute",
       }),
       onRevoked: (reason) => {
-        if (client === active) client = undefined;
+        if (client !== active) return;
+        client = undefined;
         paired.delete(origin);
         untied.delete(origin);
-        removals.set(
-          origin,
-          Promise.all([
-            deletePairedDevice(deps.userDataDir, origin),
-            ...Array.from(new Set(Object.values(markerNames))).flatMap((name) => {
-              const file = grantMarker(origin, token, name);
-              return [rm(file, { force: true }), rm(`${file}.pending`, { force: true })];
-            }),
-          ])
-            .then(() => undefined)
-            .catch(() => undefined),
-        );
+        revokedDigests.set(origin, credentialDigest(token));
+        void finishRevocation(origin);
         // Signing out ends the pairing but keeps the answer for that account's next sign-in;
         // a prompt still open belongs to the ended sign-in. Removed or rejected otherwise:
         // stay unpaired until turned back on.
         if (reason !== "session-ended") {
-          void decide(origin, "declined").catch(() => undefined);
+          void bestEffort("save revoked paired computer consent", decide(origin, "declined"));
           return;
         }
         changes.set(origin, (changes.get(origin) ?? 0) + 1);
@@ -425,7 +496,11 @@ export function createUserDeviceAccess(deps: {
     const origin = current;
     if (origin === null) return Promise.resolve();
     void tieToSignIn(origin);
-    if (consent.get(origin)?.consent === "declined") return Promise.resolve();
+    if (consent.get(origin)?.consent === "declined") {
+      return revokedDigests.has(origin)
+        ? finishRevocation(origin).then(() => undefined)
+        : Promise.resolve();
+    }
     return pairOnce(origin);
   }
 
@@ -485,6 +560,7 @@ export function createUserDeviceAccess(deps: {
   }
 
   async function pairWith(origin: string) {
+    if (!(await finishRevocation(origin))) return;
     if (!(await deps.cipher.available())) {
       unavailable.add(origin);
       return;
@@ -540,7 +616,6 @@ export function createUserDeviceAccess(deps: {
     }
     pairingRetryAfter.delete(origin);
     try {
-      await removals.get(origin);
       await savePairedDevice(deps.userDataDir, origin, device, deps.cipher);
     } catch {
       // A token that cannot be kept must not stay valid on the server.
@@ -578,12 +653,15 @@ export function createUserDeviceAccess(deps: {
       disconnect();
       current = origin;
       if (origin === null) return;
-      const [device, choice] = await Promise.all([
-        readPairedDevice(deps.userDataDir, origin, deps.cipher),
+      const [clean, choice] = await Promise.all([
+        finishRevocation(origin),
         readDeviceConsent(deps.userDataDir, origin),
       ]);
       if (selection !== generation) return;
       if (consent.get(origin)?.consent !== "declined") consent.set(origin, choice);
+      if (!clean) return;
+      const device = await readPairedDevice(deps.userDataDir, origin, deps.cipher);
+      if (selection !== generation) return;
       if (device) {
         paired.set(origin, { deviceId: device.deviceId, userId: device.userId });
         untied.set(origin, device.token);
@@ -628,8 +706,56 @@ export function createUserDeviceAccess(deps: {
       const request = (verb: string, etag?: string) =>
         deviceRequest(origin, saved.token, desktopActionPaths[method].grant, verb, { etag });
       // Old servers do not advertise this control. The bearer and the precondition remain in main.
-      const marker = grantMarker(origin, saved.token, markerNames[method]);
-      if (allowed === false) await markGrant(marker);
+      const mark = (file: string) => markGrant(file, paired.get(origin) === device);
+      const marker = grantMarker(origin, credentialDigest(saved.token), markerNames[method]);
+      const changeWriteGrant = async (value: boolean, etag?: string) => {
+        const withdrawal = { pending: true };
+        if (!value) {
+          device.withdrawals ??= {};
+          device.withdrawals[method] = withdrawal;
+        }
+        try {
+          // Withdrawals wait for an earlier transition instead of dropping the revocation.
+          while (changingWriteMode.has(marker)) {
+            if (value) return false;
+            await changingWriteMode.get(marker);
+          }
+          if (!valid()) return false;
+          const finish = beginWriteModeChange(marker);
+          writeModeGeneration++;
+          const pending = `${marker}.pending`;
+          try {
+            // Persist uncertainty before sending. A lost grant response must not allow a downgrade.
+            await mark(pending);
+            if (!valid()) return false;
+            const changed = await request(value ? "PUT" : "DELETE", etag);
+            await changed.body?.cancel();
+            if (changed.ok) {
+              await mark(marker);
+              await rm(pending, { force: true });
+            } else if (changed.status === 409 || changed.status === 412) {
+              // A stale precondition can mean someone withdrew the grant. Confirm the persisted
+              // mode before clearing uncertainty; a permanent marker is never removed here.
+              const check = await request("GET");
+              if (check.ok) {
+                const configured = grantConfigured(await check.json());
+                if (configured === true) await mark(marker);
+                if (typeof configured === "boolean") await rm(pending, { force: true });
+              } else {
+                await check.body?.cancel();
+              }
+            }
+            if (!changed.ok) throw new Error("Could not change device access");
+            return valid() ? value : null;
+          } finally {
+            finish();
+          }
+        } finally {
+          withdrawal.pending = false;
+        }
+      };
+      if (allowed === false && method !== "screenObserve") return changeWriteGrant(false);
+      if (allowed === false) await mark(marker);
       const response = await request(allowed === false ? "DELETE" : "GET");
       if (!response.ok) {
         await response.body?.cancel();
@@ -647,7 +773,7 @@ export function createUserDeviceAccess(deps: {
         return null;
       if (allowed === undefined && "configured" in state && state.configured === false)
         return "unconfigured";
-      if ("configured" in state && state.configured === true) await markGrant(marker);
+      if ("configured" in state && state.configured === true) await mark(marker);
       if (allowed !== true || state.allowed) return state.allowed;
       const etag = response.headers.get("etag");
       const confirm = {
@@ -657,43 +783,14 @@ export function createUserDeviceAccess(deps: {
       }[method];
       if (!etag || !(await confirm?.(new URL(origin).host)) || !valid()) return false;
       if (method === "screenObserve") {
-        await markGrant(marker);
+        await mark(marker);
         if (!valid()) return false;
         const changed = await request("PUT", etag);
         await changed.body?.cancel();
         if (!changed.ok) throw new Error("Could not change device access");
         return valid() ? true : null;
       }
-      if (changingWriteMode.has(marker)) return false;
-      changingWriteMode.add(marker);
-      writeModeGeneration++;
-      const pending = `${marker}.pending`;
-      try {
-        // Persist uncertainty before sending. A lost PUT response must not allow a downgrade.
-        await markGrant(pending);
-        if (!valid()) return false;
-        const changed = await request("PUT", etag);
-        await changed.body?.cancel();
-        if (changed.ok) {
-          await markGrant(marker);
-          await rm(pending, { force: true });
-        } else if (changed.status === 409 || changed.status === 412) {
-          // A stale precondition can mean someone withdrew the grant. Confirm the persisted
-          // mode before clearing uncertainty; a permanent marker is never removed here.
-          const check = await request("GET");
-          if (check.ok) {
-            const current = await check.json();
-            if (current?.configured === true) await markGrant(marker);
-            if (typeof current?.configured === "boolean") await rm(pending, { force: true });
-          } else {
-            await check.body?.cancel();
-          }
-        }
-        if (!changed.ok) throw new Error("Could not change device access");
-        return valid() ? true : null;
-      } finally {
-        changingWriteMode.delete(marker);
-      }
+      return changeWriteGrant(true, etag);
     },
     /**
      * Turning it on asks with the native prompt and keeps the answer only once this computer is

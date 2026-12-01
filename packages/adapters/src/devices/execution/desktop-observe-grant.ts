@@ -90,7 +90,11 @@ export async function desktopEnrollment(
   return rows[0]?.revision ?? null;
 }
 
-export class DesktopActionInFlightError extends Error {}
+export class DesktopActionInFlightError extends Error {
+  constructor() {
+    super("Finish the pending desktop action before changing this permission");
+  }
+}
 
 type Decision = { method: "GET" | "DELETE" } | { method: "PUT"; expected: string | undefined };
 
@@ -104,15 +108,12 @@ async function writeDecision(
   const { userId, deviceId } = target;
   const revision = randomUUID();
   if (action !== USER_COMPUTER_OBSERVE_TOOL) {
-    // An old holder may still select its socket after claiming the effect. Serialize
-    // enrollment with those claims and let any already-started legacy call settle.
+    // Old cards and their socket holder must finish on the route that admitted them.
     await tx.$executeRaw`SELECT lock_desktop_action_route(${userId}, ${action})`;
-    if (allowed) {
-      const [active] = await tx.$queryRaw<{ active: number }[]>`
-        SELECT 1 AS active WHERE desktop_write_in_flight(${userId}, ${deviceId})
-      `;
-      if (active) throw new DesktopActionInFlightError();
-    }
+    const [active] = await tx.$queryRaw<{ active: number }[]>`
+      SELECT 1 AS active WHERE desktop_write_blocks_enrollment(${userId}, ${deviceId}, ${allowed})
+    `;
+    if (active) throw new DesktopActionInFlightError();
   }
   // Older app versions own the observe row on this device throughout a rolling deployment.
   const update = { ...pairing, revision, allowed };

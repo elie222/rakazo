@@ -26,6 +26,7 @@ import {
   DESKTOP_INVOCATIONS_HEADER,
   desktopActionPaths,
   USER_DEVICE_PAIR_PATH,
+  USER_DEVICE_PATH,
 } from "@rakazo/contracts/user-devices";
 import { withAbort } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
@@ -183,6 +184,7 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
     ["act", "revoked"],
     ["act", "declined"],
     ["act", "legacy client"],
+    ["act", "pending enrollment"],
     ["act", "enrolled routine"],
     ["act", "unenrolled routine"],
     ["shell", "active"],
@@ -212,12 +214,13 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
       const deliveryUrl = new URL(paths.delivery, url);
       const state = await fetch(grantUrl, { headers });
       expect(state.status).toBe(200);
-      if (grantStatus !== "unenrolled routine") {
-        const grant = await fetch(grantUrl, {
+      const enableGrant = () =>
+        fetch(grantUrl, {
           method: "PUT",
           headers: { ...headers, "if-match": state.headers.get("etag")! },
         });
-        expect(grant.status).toBe(200);
+      if (grantStatus !== "unenrolled routine" && grantStatus !== "pending enrollment") {
+        expect((await enableGrant()).status).toBe(200);
       }
       const calls: string[] = [];
       const observation = {
@@ -404,11 +407,11 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
           }),
         );
       await vi.waitFor(
-        async () =>
-          expect((await effect())?.request).toEqual({
-            ...expectedRequest,
-            computerId: deviceId,
-          }),
+        async () => {
+          const request = (await effect())?.request;
+          if (grantStatus === "pending enrollment") expect(request).toMatchObject(expectedRequest);
+          else expect(request).toEqual({ ...expectedRequest, computerId: deviceId });
+        },
         { timeout: 20_000 },
       );
       const card = () =>
@@ -419,6 +422,13 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         );
       await vi.waitFor(async () => expect(await card()).toBeTruthy(), { timeout: 10_000 });
       expect(calls).toEqual([]);
+      if (grantStatus === "pending enrollment") {
+        expect((await enableGrant()).status).toBe(409);
+        const revokeUrl = new URL(`${USER_DEVICE_PATH}/${deviceId}/grants/screen-act`, url);
+        expect(
+          (await fetch(revokeUrl, { method: "DELETE", headers: { cookie, origin: url } })).status,
+        ).toBe(409);
+      }
       if (grantStatus === "revoked") {
         const otherPair = await fetch(new URL(USER_DEVICE_PAIR_PATH, url), {
           method: "POST",
@@ -455,6 +465,22 @@ describe.skipIf(!databaseUrl)("the socket-owning API's private desktop transport
         messageId: (await card())!.id,
         answer: grantStatus === "declined" ? "deny" : "allow",
       });
+      if (grantStatus === "pending enrollment") {
+        await vi.waitFor(
+          async () =>
+            expect(await effect()).toMatchObject({
+              status: "completed",
+              result: expectedResult,
+              deviceInvocation: null,
+            }),
+          { timeout: 20_000 },
+        );
+        expect(calls).toEqual([expectedCall]);
+        expect(unmarked).toHaveBeenCalledOnce();
+        expect(deliveries).toEqual([]);
+        expect((await enableGrant()).status).toBe(200);
+        return;
+      }
       if (grantStatus === "legacy client") {
         await vi.waitFor(
           async () =>

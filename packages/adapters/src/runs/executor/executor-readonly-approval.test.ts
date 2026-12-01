@@ -4599,6 +4599,50 @@ describe("user_computer_shell", () => {
   const offlineLine =
     'The user\'s computer is not connected. If the task needs it, ask them to open the Rakazo desktop app and turn on "Let bots use this computer" in its settings.';
 
+  it.each([
+    call("echo fixture"),
+    {
+      name: "user_computer_act",
+      args: { app: "Fixture", actions: [{ kind: "wait", ms: 1 }] },
+      executionId: "call-1",
+    },
+  ])("returns the offline result before recording an unbound $name", async (write) => {
+    const { gateway, requests } = devices(false, true);
+    const f = fixture({
+      ...ownRun,
+      name: write.name,
+      userDevices: {
+        ...gateway,
+        desktopGrantRevision: async () => null,
+        hasVerifiedWriter: async () => true,
+      },
+    });
+    f.setCalls([write]);
+    await f.run();
+    expect(f.results).toEqual([{ error: offlineLine }]);
+    expect(f.effects).toHaveLength(0);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+
+  it("returns a refusal if enrollment wins the race to record a legacy command", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({
+      ...ownRun,
+      userDevices: { ...gateway, desktopGrantRevision: async () => null },
+    });
+    f.prisma.externalEffect.create.mockRejectedValueOnce(
+      new Error("Enrolled desktop action requires an explicitly bound invocation"),
+    );
+    f.setCalls([call("echo fixture")]);
+    await f.run();
+    expect(f.results).toEqual([
+      { error: "This computer only accepts actions approved in a direct chat." },
+    ]);
+    expect(f.effects).toHaveLength(0);
+    expect(requests).toEqual([]);
+  });
+
   it.each([true, false])(
     "pins the default legacy target only in a mixed-device account (mixed=%s)",
     async (mixed) => {
@@ -4616,8 +4660,8 @@ describe("user_computer_shell", () => {
           id === device.deviceId ? device : id === other.deviceId ? other : selected,
         desktopGrantRevision: async (_owner, id) =>
           mixed && id === other.deviceId ? "2c46322e-af31-430e-baaa-2c289226e04d" : null,
-        hasOtherVerifiedWriter: async (_owner, id) => mixed && id === device.deviceId,
-        request<T>(owner, request, _signal, id) {
+        hasVerifiedWriter: async () => mixed,
+        request<T>(owner: string, request: HostComputerRequest, _signal: AbortSignal, id?: string) {
           sentTo.push(id);
           return gateway.request<T>(owner, request);
         },

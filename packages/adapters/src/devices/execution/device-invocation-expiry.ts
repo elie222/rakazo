@@ -6,6 +6,7 @@ import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@
 import { z } from "zod";
 import { completeExternalEffect, settleUncertainEffect } from "../../approvals/approval-effect.js";
 import {
+  USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
   USER_COMPUTER_SHELL_TOOL,
 } from "../../computers/host/user-computer-tools.js";
@@ -19,6 +20,7 @@ type LockedInvocation = {
   actionVersion: number;
   packageName: string | null;
   hasDesktopDigest: boolean;
+  desktopReceived: boolean;
   desktopRequestMatches: boolean;
   deadline: Date;
   phase: "queued" | "claimed";
@@ -70,6 +72,7 @@ export async function expireDeviceInvocation(
       SELECT i."effectId", i."deviceId", i.action, i."actionVersion", i."packageName",
              i.deadline, i.phase, e.status AS "effectStatus", e.request,
              i."desktopRequestDigest" IS NOT NULL AS "hasDesktopDigest",
+             i."desktopReceivedAt" IS NOT NULL AS "desktopReceived",
              device_invocation_matches(i, e) AS "desktopRequestMatches"
       FROM device_invocations i
       JOIN external_effects e ON e.id = i."effectId" AND e."runId" = i."runId"
@@ -83,10 +86,19 @@ export async function expireDeviceInvocation(
     if (!matchesStoredRequest(row)) return;
 
     const effectAlreadyUncertain = row.effectStatus === "uncertain";
+    // A v1 desktop write must record native receipt before starting. The same row locks
+    // serialize that write with this deadline check and the terminal phase transition.
+    const needsNativeReceipt =
+      row.actionVersion === 1 &&
+      row.hasDesktopDigest &&
+      (row.action === USER_COMPUTER_ACT_TOOL || row.action === USER_COMPUTER_SHELL_TOOL);
+    const mayHaveStarted = row.phase === "claimed" && (!needsNativeReceipt || row.desktopReceived);
     if (!effectAlreadyUncertain) {
       // A waiter can cross the deadline while acquiring either lock.
-      const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
-      if (clock!.now < row.deadline) {
+      const [clock] = await tx.$queryRaw<{ beforeDeadline: boolean }[]>`
+        SELECT clock_timestamp() < ${row.deadline}::timestamptz AS "beforeDeadline"
+      `;
+      if (clock!.beforeDeadline) {
         const jobName =
           row.action === USER_COMPUTER_OBSERVE_TOOL
             ? "device.invocation-expire.v2"
@@ -101,7 +113,7 @@ export async function expireDeviceInvocation(
         );
         return;
       }
-      if (row.phase === "claimed") {
+      if (mayHaveStarted) {
         // The effect is locked and was observed executing above, so this CAS must win.
         await settleUncertainEffect(tx, row.effectId, row.action);
       } else if (
@@ -114,7 +126,7 @@ export async function expireDeviceInvocation(
     // with "not_started" or rewrite the effect's evidence.
     const settled = await tx.deviceInvocation.updateMany({
       where: { id: invocationId, effectId: row.effectId, phase: row.phase },
-      data: { phase: effectAlreadyUncertain || row.phase === "claimed" ? "uncertain" : "expired" },
+      data: { phase: effectAlreadyUncertain || mayHaveStarted ? "uncertain" : "expired" },
     });
     if (settled.count !== 1) throw new Error("Device invocation lost its active phase");
   });

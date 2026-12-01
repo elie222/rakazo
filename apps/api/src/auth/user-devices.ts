@@ -129,6 +129,11 @@ export async function revokeUserDevices(store: DeviceStore, userId: string) {
   if (failures.length) throw new AggregateError(failures, "Could not disconnect every computer");
 }
 
+function desktopGrantConflict(error: unknown): DesktopActionInFlightError {
+  if (error instanceof DesktopActionInFlightError) return error;
+  throw error;
+}
+
 /** The device socket itself is upgraded by the hub before Hono sees it. */
 export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
   const { prisma } = deps;
@@ -246,11 +251,9 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
           ? { method: verb, expected: c.req.header("if-match") }
           : { method: verb === "DELETE" ? "DELETE" : "GET" },
         action,
-      ).catch((error: unknown) => {
-        if (error instanceof DesktopActionInFlightError) return "busy" as const;
-        throw error;
-      });
-      if (result === "busy") return c.json({ error: "A desktop action is still running" }, 409);
+      ).catch(desktopGrantConflict);
+      if (result instanceof DesktopActionInFlightError)
+        return c.json({ error: result.message }, 409);
       if (!result) return c.json({ error: "Forbidden" }, 403);
       if (result === "stale") return c.json({ error: "Grant changed" }, 412);
       c.header("etag", result.etag);
@@ -296,7 +299,9 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         { userId: session.userId, deviceId: c.req.param("deviceId") },
         session.sessionId,
         action,
-      );
+      ).catch(desktopGrantConflict);
+      if (revoked instanceof DesktopActionInFlightError)
+        return c.json({ error: revoked.message }, 409);
       return revoked ? c.body(null, 204) : c.json({ error: "Not found" }, 404);
     });
   }

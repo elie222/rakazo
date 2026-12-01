@@ -1,5 +1,6 @@
-BEGIN;
-
+-- Prisma sends each statement separately. One block rolls all DDL back on a lock conflict.
+DO $migration$
+BEGIN
 ALTER TABLE desktop_action_v1_grants DROP CONSTRAINT desktop_action_v1_grants_action_check,
   ADD CONSTRAINT desktop_action_v1_grants_action_check CHECK (action IN ('user_computer_act','user_computer_shell')),
   ADD CONSTRAINT desktop_action_real_revision CHECK (revision <> '00000000-0000-0000-0000-000000000000'::uuid) NOT VALID;
@@ -139,5 +140,5 @@ BEGIN
   RETURN NULL;
 END;
 $$;
-
-COMMIT;
+END;
+$migration$;

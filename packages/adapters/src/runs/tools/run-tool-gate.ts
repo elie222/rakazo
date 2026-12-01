@@ -538,6 +538,18 @@ export async function gateToolCall(
             : undefined,
         ).catch((error: unknown) => {
           if (error instanceof DesktopActionRefusal) return error;
+          // Enrollment can win the database route lock after the gateway selected a legacy target.
+          if (
+            (desktopAction === USER_COMPUTER_ACT_TOOL ||
+              desktopAction === USER_COMPUTER_SHELL_TOOL) &&
+            error instanceof Error &&
+            error.message.includes(
+              "Enrolled desktop action requires an explicitly bound invocation",
+            )
+          )
+            return new DesktopActionRefusal(
+              "This computer only accepts actions approved in a direct chat.",
+            );
           throw error;
         });
   if (applied instanceof DesktopActionRefusal) {
