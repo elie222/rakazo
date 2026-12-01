@@ -113,7 +113,11 @@ async function saveCloudComputerSize(
       where: { id: computer.userId },
       select: { computerSize: true },
     });
-    const follows = computer.space.computerSize ?? owner?.computerSize ?? "standard";
+    const follows = chosenComputerSize({
+      size,
+      spaceSize: computer.space.computerSize,
+      ownerSize: owner?.computerSize,
+    });
     if (follows !== "standard")
       throw new ClientError("CONFLICT", "Choose this size in Settings › Computers");
   }
