@@ -231,6 +231,25 @@ describePostgres("account export (PostgreSQL)", () => {
           content: "Their memory",
         },
       });
+      // Another member's section holds only a group this Space can see, so it must travel too.
+      const theirSection = await prisma.botSection.create({
+        data: {
+          id: `their-section-${suffix}`,
+          spaceId: sharedSpace,
+          userId: other,
+          name: "Their section",
+        },
+      });
+      await prisma.chatGroup.create({
+        data: {
+          id: `their-group-${suffix}`,
+          spaceId: sharedSpace,
+          userId: other,
+          name: "Their group",
+          sectionId: theirSection.id,
+          members: { create: [{ botId: `theirs-${suffix}` }] },
+        },
+      });
       const document = await prisma.memoryDocument.create({
         data: {
           spaceId: ownedSpace,
@@ -457,6 +476,20 @@ describePostgres("account export (PostgreSQL)", () => {
         type: "artifact",
         name: "theirs.txt",
         botId: `theirs-${suffix}`,
+      }),
+    );
+    expect(shared).toContainEqual(
+      expect.objectContaining({
+        type: "bot_section",
+        id: `their-section-${suffix}`,
+        name: "Their section",
+      }),
+    );
+    expect(shared).toContainEqual(
+      expect.objectContaining({
+        type: "chat_group",
+        id: `their-group-${suffix}`,
+        sectionId: `their-section-${suffix}`,
       }),
     );
     expect(

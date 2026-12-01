@@ -570,6 +570,40 @@ describe("ticket mutations", () => {
     });
     expect(s.changes).toHaveBeenCalledWith(expect.objectContaining({ wakeAssignee: false }));
   });
+
+  it("locks and re-reads a ticket before commenting on it", async () => {
+    const s = mutationDeps();
+    s.tx.ticket.findFirst.mockResolvedValueOnce(ticket({ assigneeBotId: "bot-2" }));
+
+    await expect(
+      commentTicket(s.deps, { spaceId: "ws", botId: "bot-1", id: "t1", body: "Ready" }),
+    ).resolves.toHaveProperty("comment.body", "Ready");
+
+    const locks = (s.tx.$queryRaw.mock.calls as unknown[][])
+      .map(([sql]) => (Array.isArray(sql) ? sql.join("?") : ""))
+      .filter((sql) => sql.includes("FOR UPDATE"));
+    expect(locks).toHaveLength(1);
+    expect(s.tx.ticket.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "t1", spaceId: "ws", boardId: "board-1" }),
+      }),
+    );
+    expect(s.changes).toHaveBeenCalledWith(
+      expect.objectContaining({ ticketId: "t1", assigneeBotId: "bot-2" }),
+    );
+  });
+
+  it("does not comment once a ticket is no longer readable", async () => {
+    const s = mutationDeps();
+    s.tx.ticket.findFirst.mockResolvedValueOnce(null as never);
+
+    await expect(
+      commentTicket(s.deps, { spaceId: "ws", botId: "bot-1", id: "t1", body: "Ready" }),
+    ).resolves.toEqual({ error: "Ticket not found." });
+
+    expect(s.tx.ticketComment.create).not.toHaveBeenCalled();
+    expect(s.changes).not.toHaveBeenCalled();
+  });
   it("reads tickets with their comments", async () => {
     const s = mutationDeps();
     await expect(

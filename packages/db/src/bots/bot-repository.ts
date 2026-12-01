@@ -41,7 +41,7 @@ import {
 import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
-import { botVisibleWhere, visibleBotsWhere } from "./bot-visibility.js";
+import { botVisibleWhere, groupVisibleWhere, visibleBotsWhere } from "./bot-visibility.js";
 
 function isBotCreateConflict(error: unknown, clientId?: string): boolean {
   if (!isUniqueViolation(error)) return false;
@@ -368,6 +368,7 @@ export function createRepos(
               where: {
                 id: input.groupId,
                 spaceId: actor.spaceId,
+                ...groupVisibleWhere(actor.userId),
                 archivedAt: null,
               },
               select: { id: true },

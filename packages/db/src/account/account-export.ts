@@ -136,7 +136,11 @@ async function* spaceRecords(
   const sections = await prisma.botSection.findMany({
     where: {
       spaceId,
-      OR: [{ userId }, { bots: { some: { ...visibleBotsWhere(tenant) } } }],
+      OR: [
+        { userId },
+        { bots: { some: { ...visibleBotsWhere(tenant) } } },
+        { groups: { some: groupVisibleWhere(userId) } },
+      ],
     },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });

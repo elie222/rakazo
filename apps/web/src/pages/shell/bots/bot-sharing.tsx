@@ -54,7 +54,7 @@ export function BotSharingSection({ bot }: { bot: Bot }) {
     <PanelSection label={<Trans>Sharing</Trans>}>
       <div data-testid="bot-sharing">
         <SettingsCard>
-          <div className="flex min-h-12 items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-body text-foreground">
                 <Trans>Who can use it</Trans>
@@ -223,7 +223,7 @@ function SharingDialog({
                   shown.map((member) => (
                     <Label
                       key={member.userId}
-                      className="min-h-11 cursor-pointer gap-3 font-normal text-body text-foreground"
+                      className="cursor-pointer gap-3 font-normal text-body text-foreground"
                     >
                       <Checkbox
                         checked={always.has(member.userId) || picked.has(member.userId)}

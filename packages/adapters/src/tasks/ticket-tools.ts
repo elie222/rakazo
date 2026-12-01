@@ -407,37 +407,42 @@ export async function commentTicket(
   const parsed = CommentTicketInput.safeParse({ ticketId: input.id, body: input.body });
   if (!parsed.success) return { error: ticketInputError(parsed.error) };
   const board = await ensureBoard(deps.prisma, input.spaceId);
-  const ticket = await findTicket(
-    deps.prisma,
-    input.spaceId,
-    board,
-    { id: input.id },
-    readableBy(input),
-  );
-  if (!ticket) return { error: "Ticket not found." };
-  const row = await deps.prisma.$transaction(async (tx) => {
-    const refusal = await ticketWriteRefusal(tx, input, ticket.assigneeBotId, undefined);
+  const result = await deps.prisma.$transaction(async (tx) => {
+    // Re-read under the ticket lock: a concurrent reassignment must not put this comment on a
+    // ticket whose new audience did not see the chat it came from.
+    await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${parsed.data.ticketId} AND "spaceId" = ${input.spaceId} FOR UPDATE`;
+    const current = await tx.ticket.findFirst({
+      where: {
+        id: parsed.data.ticketId,
+        spaceId: input.spaceId,
+        boardId: board.id,
+        ...readableBy(input),
+      },
+    });
+    if (!current) return null;
+    const refusal = await ticketWriteRefusal(tx, input, current.assigneeBotId, undefined);
     if (refusal) return { refusal };
     const comment = await tx.ticketComment.create({
       include: { authorBot: { select: { name: true } }, authorUser: { select: { name: true } } },
       data: {
-        ticketId: ticket.id,
+        ticketId: current.id,
         spaceId: input.spaceId,
         authorBotId: input.botId ?? null,
         authorUserId: input.userId ?? null,
         body: parsed.data.body,
       },
     });
-    await tx.ticket.update({ where: { id: ticket.id }, data: { updatedAt: new Date() } });
-    return comment;
+    await tx.ticket.update({ where: { id: current.id }, data: { updatedAt: new Date() } });
+    return { comment, assigneeBotId: current.assigneeBotId };
   });
-  if ("refusal" in row) return { error: row.refusal };
+  if (!result) return { error: "Ticket not found." };
+  if ("refusal" in result) return { error: result.refusal };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,
-    ticketId: ticket.id,
-    assigneeBotId: ticket.assigneeBotId,
+    ticketId: parsed.data.ticketId,
+    assigneeBotId: result.assigneeBotId,
     wakeAssignee: false,
   });
-  return { comment: toTicketCommentDto(row) };
+  return { comment: toTicketCommentDto(result.comment) };
 }
