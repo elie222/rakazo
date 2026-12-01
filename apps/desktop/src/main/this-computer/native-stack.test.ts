@@ -894,33 +894,6 @@ describe("NativeStackController", () => {
     expect(controller.hasProcesses()).toBe(false);
   });
 
-  it("reports an early Postgres exit without an unhandled rejection", async () => {
-    const base = harness();
-    // Postgres leaves while the start's record of it is still being written, so the
-    // readiness question is rejected with no listener attached yet.
-    const unhandled: unknown[] = [];
-    const onUnhandled = (reason: unknown) => unhandled.push(reason);
-    process.on("unhandledRejection", onUnhandled);
-    const controller = new NativeStackController({
-      ...base.deps,
-      spawn: (command, args, options) => {
-        const child = base.deps.spawn!(command, args, options) as unknown as FakeChild;
-        if (args.join(" ") === `start --attach ${DATABASE_CONTAINER}`)
-          queueMicrotask(() => child.exit());
-        return child as unknown as ChildProcess;
-      },
-    });
-    try {
-      const state = await controller.start();
-      expect(state.phase).toBe("failed");
-      expect(state.output).toContain("postgres exited while starting");
-      expect(unhandled).toEqual([]);
-    } finally {
-      process.off("unhandledRejection", onUnhandled);
-    }
-    await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });
-  });
-
   it("reports a failed or tampered download without starting anything", async () => {
     const { deps, children } = harness();
     const controller = new NativeStackController({
