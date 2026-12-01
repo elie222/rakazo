@@ -343,7 +343,7 @@ export function VaultSettings({
 
   return (
     <section data-testid="vault" className="space-y-3">
-      <div className="flex items-center justify-between gap-3 px-3.5">
+      <div className="flex items-center justify-between gap-3">
         <SectionHeading variant="heading">
           <Trans>Items</Trans>
         </SectionHeading>

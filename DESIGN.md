@@ -151,15 +151,16 @@ Tailwind's default 4px scale, with no custom spacing tokens. Common rhythm:
 Forms lay out with `FieldGroup`, `Field` and `FieldLabel` so every form has the same rhythm.
 Never hand-space labels.
 
-### One text edge
+### One page edge
 
-Text on a page starts on one vertical line, and trailing controls end on one line.
+Text outside a group starts on the page's edge, in line with the page title, and trailing
+controls end on one line.
 
+- Headings, section titles and labels above a group or control start at its outer edge, never
+  inset to the text inside it. `SettingsGroup` titles do this; a hand-built header row adds no
+  padding.
 - Inside a bordered group or muted card, rows are padded (`px-4`, or `px-3.5` in the Vault
-  list) and their text sets the edge.
-- Headings above a group are inset to that edge: `SettingsGroup` titles do this, and a hand-built
-  header row uses the same inset (`mx-px px-4` over a bordered group, `px-4` or `px-3.5` over a
-  borderless card).
+  list).
 - A `FieldLabel` above its control starts at the control's edge, never inset to its text.
 - `Input`, `Textarea` and select triggers share one text inset, so stacked controls line up.
 - A header's action button ends on the same line as the controls in the rows below.
@@ -319,7 +320,7 @@ control, wrapping when narrow) from `apps/web/src/components/settings/SettingsRo
   key, server fields, sign-in) goes inside its row's children, under the label.
 - Selects in a row get a fixed width (`w-56`) so rows line up. Switches sit at the end of the row.
 - A list with an add action gets a section header: `SectionHeading` (`heading` variant) on the
-  left, a `secondary` button with a `Plus` icon on the right, inset to the text edge. The list
+  left, a `secondary` button with a `Plus` icon on the right, on the page edge. The list
   sits below, in a `SettingsGroup` or a muted card (`rounded-xl bg-muted/50`). Approvals (Rules),
   Vault (Items) and Memory (Memory provider) follow this. When a heading would only repeat the
   page title, pass the button as the group's `action` with no `title`, as Spaces does.
