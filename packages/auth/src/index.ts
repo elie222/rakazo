@@ -43,6 +43,7 @@ import {
   BOTS_EXPORT_TOKEN_PREFIX,
   consumeAccountExportToken,
   issueAccountExportToken,
+  readAccountExportToken,
 } from "./account-export-token.js";
 import {
   accountSecurity,
@@ -1036,6 +1037,13 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       issueAccountExportToken(
         (await auth.$context).internalAdapter,
         grant,
+        BOTS_EXPORT_TOKEN_PREFIX,
+      ),
+    /** What a bots download token holds, leaving it unspent for the download that spends it. */
+    readBotsExportToken: async (token: string) =>
+      readAccountExportToken(
+        (await auth.$context).internalAdapter,
+        token,
         BOTS_EXPORT_TOKEN_PREFIX,
       ),
     consumeBotsExportToken: async (token: string) =>

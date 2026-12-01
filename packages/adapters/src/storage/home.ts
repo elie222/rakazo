@@ -590,8 +590,9 @@ async function traversalTarget(root: string, candidate: string) {
 async function readTraversalFile(
   root: string,
   full: string,
-  { skipHidden, maxFileBytes }: HomeExportOptions,
+  { skipHidden, maxFileBytes: limit }: HomeExportOptions,
 ) {
+  const maxFileBytes = typeof limit === "function" ? limit() : limit;
   const handle = await open(
     full,
     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),

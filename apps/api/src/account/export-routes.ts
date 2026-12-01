@@ -14,7 +14,10 @@ export function mountExportRoutes(
     prisma: PrismaClient;
     auth: Pick<
       Auth,
-      "consumeAccountExportToken" | "issueBotsExportToken" | "consumeBotsExportToken"
+      | "consumeAccountExportToken"
+      | "issueBotsExportToken"
+      | "readBotsExportToken"
+      | "consumeBotsExportToken"
     >;
     sessionActor: (request: Request) => Promise<Actor | null>;
   },

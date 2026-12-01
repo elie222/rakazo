@@ -522,8 +522,11 @@ export interface JobWorkerHost {
 export interface HomeExportOptions {
   directory?: string;
   skipHidden?: boolean;
-  /** Omit files larger than this many bytes, including files that grow while being read. */
-  maxFileBytes?: number;
+  /**
+   * Omit files larger than this many bytes, including files that grow while being read. As a
+   * function it is asked again before each file, for a limit that shrinks as files are read.
+   */
+  maxFileBytes?: number | (() => number);
   onOversizedFile?: (sizeAtLeast: number) => void;
   /** Stops a restore of a stored copy not cached here, leaving nothing half restored. */
   signal?: AbortSignal;

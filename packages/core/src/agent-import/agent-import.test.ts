@@ -24,6 +24,7 @@ import {
   parseAgentImport,
   parseDotEnv,
   RAKAZO_BOT_EXPORT_MAX_BYTES,
+  RAKAZO_BOTS_EXPORT_MAX,
   rakazoBotExportPaths,
   rakazoRoutineName,
   readAgentImportConfig,
@@ -1282,6 +1283,19 @@ describe("a Rakazo bot's export", () => {
   it("refuses a .zip that holds no export", async () => {
     const files = { "garden-notes.json": strToU8('{"title":"Garden notes"}') };
     await expect(readRakazoBotArchive(zipSync(files), budget())).rejects.toThrow("not_export");
+  });
+
+  it("refuses a .zip with more JSON than one export holds, before reading any", async () => {
+    const json = strToU8(JSON.stringify(exported));
+    const files = Object.fromEntries(
+      Array.from({ length: RAKAZO_BOTS_EXPORT_MAX + 1 }, (_, i) => [`bot-${i}-export.json`, json]),
+    );
+    const shared = budget();
+    await expect(readRakazoBotArchive(zipSync(files), shared)).rejects.toMatchObject({
+      name: "AgentImportArchiveError",
+      reason: "too_large",
+    });
+    expect(shared).toEqual(budget());
   });
 
   it("shares one read budget between a .zip and a file chosen with it, in either order", async () => {
