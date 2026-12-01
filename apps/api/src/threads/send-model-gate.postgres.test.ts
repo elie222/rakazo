@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { RPCHandler } from "@orpc/server/fetch";
 import { pilotRuntimeForBot } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
+import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -72,7 +72,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ json: input }),
         }),
-        { prefix: "/rpc", context: { actor } },
+        { prefix: "/rpc", context: { actor, sessionId: "fixture-app-session" } },
       );
       return response!;
     };
@@ -422,6 +422,70 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     );
     expect(enqueue).not.toHaveBeenCalled();
     expect(await userMessages(thread.id)).toBe(1);
+  });
+
+  it.each([
+    ["Project Pilot", "stop"],
+    ["产品 经理", "停下"],
+  ])("stops only %s through the signed-in composer RPC without a model", async (name, command) => {
+    const pilot = await system.bot.create({
+      data: { spaceId: actor.spaceId, userId: actor.userId, name, color: "primary" },
+    });
+    vi.stubEnv("PRIMARY_RUNTIME_PILOT_BOT_IDS", pilot.id);
+    vi.stubEnv("PRIMARY_RUNTIME_PILOT_GROUP_BOT_IDS", pilot.id);
+    const runtime = pilotRuntimeForBot(pilot.id);
+    if (!runtime) throw new Error("Expected a fixture pilot runtime");
+    const group = await system.chatGroup.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        name: "Fixture group",
+        members: { create: [{ botId }, { botId: pilot.id }] },
+        thread: { create: { spaceId: actor.spaceId, userId: actor.userId } },
+      },
+      include: { thread: true },
+    });
+    const threadId = group.thread!.id;
+    const running = async (memberId: string, primaryRuntime?: string) => {
+      const work = { spaceId: actor.spaceId, userId: actor.userId, botId: memberId, threadId };
+      const task = await system.task.create({
+        data: { ...work, prompt: "fixture", status: "running" },
+      });
+      return system.run.create({
+        data: { ...work, taskId: task.id, status: "running", trigger: "user", primaryRuntime },
+      });
+    };
+    const other = await running(botId);
+    const wanted = await running(pilot.id, runtime);
+    const request = (words: string) => {
+      const plan = resolveComposerSendPlan({
+        text: `@${name} ${words}`,
+        mentions: [{ id: pilot.id, kind: "bot", name }],
+        hasAttachments: false,
+      });
+      return { groupId: group.id, text: plan.trimmed, mentions: plan.mentionPayload };
+    };
+    const stop = { ...request(command), clientNonce: randomUUID() };
+    expect(stop.text).toBe(`@${name} ${command}`);
+    expect(stop.mentions).toEqual([{ kind: "bot", id: pilot.id }]);
+    await expectRefused(
+      await send({ ...stop, text: `@Unknown ${command}`, clientNonce: randomUUID() }),
+    );
+    await expectRefused(await send(request("review the release")));
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await send(stop);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ json: { runId: wanted.id } });
+    }
+    expect(await system.run.findUniqueOrThrow({ where: { id: wanted.id } })).toMatchObject({
+      status: "cancelled",
+    });
+    expect(await system.run.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({
+      status: "running",
+    });
+    expect(await system.run.count({ where: { threadId } })).toBe(2);
+    expect(await userMessages(threadId)).toBe(1);
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("lets a group send through only when every bot it wakes runs its own model", async () => {

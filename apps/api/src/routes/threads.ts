@@ -60,7 +60,7 @@ import {
 } from "../threads/thread-read-state.js";
 import { retryThreadRun } from "../threads/thread-retry.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
-import { isStopMessage, stopThreadRuns } from "../threads/thread-stop.js";
+import { addressedGroupStopBotId, isStopMessage, stopThreadRuns } from "../threads/thread-stop.js";
 import type { ThreadTarget } from "../threads/thread-target.js";
 import {
   replyParentBotId,
@@ -153,7 +153,14 @@ export function threadsRoutes(ctx: RouterContext) {
     const noModel =
       setup.needsModel &&
       !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied)));
-    if (noModel && !isStopMessage(input)) {
+    // The locked send transaction still checks the member, scope, active run and ownership.
+    const mayStopAddressedBot =
+      noModel &&
+      signedInApp &&
+      !startRoutines &&
+      target.kind === "group" &&
+      addressedGroupStopBotId(input, target.members) !== undefined;
+    if (noModel && !isStopMessage(input) && !mayStopAddressedBot) {
       throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
     }
     if (target.kind === "bot") {

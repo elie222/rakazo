@@ -67,7 +67,12 @@ import {
 } from "../content/artifacts.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
-import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
+import {
+  addressedGroupStopBotId,
+  cancelThreadRuns,
+  finishThreadStop,
+  isStopMessage,
+} from "./thread-stop.js";
 
 type GroupRuntimeMember = {
   botId: string;
@@ -1030,7 +1035,12 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
-      const addressedStop = !startRoutines && isStopMessage(input) && explicitPilotIds.size > 0;
+      const prefixedStopBotId = addressedGroupStopBotId(input, members);
+      const addressedStop =
+        !startRoutines &&
+        explicitPilotIds.size > 0 &&
+        (isStopMessage(input) ||
+          (prefixedStopBotId !== undefined && explicitPilotIds.has(prefixedStopBotId)));
       let addressedRun: (typeof activeRuns)[number] | undefined;
       if (addressedStop) {
         if (explicitPilotIds.size !== 1 || targetBotIds.length !== 1)

@@ -9,6 +9,7 @@ import type { Actor, MessageBlock } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
+  mentionSpans,
   parseMessagingCommand,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -27,6 +28,30 @@ import type { ThreadTarget } from "./thread-target.js";
 /** A bare "stop" or "stop now" with nothing attached: the owner's Stop, sent as text. */
 export function isStopMessage(input: { text?: string; artifactIds?: string[] }) {
   return !input.artifactIds?.length && parseMessagingCommand(input.text ?? "") === "stop";
+}
+
+/** A composer keeps the visible @ label. Match it to the structured bot ID, not to free text. */
+export function addressedGroupStopBotId(
+  input: {
+    text?: string;
+    artifactIds?: string[];
+    mentions?: readonly (string | { kind: string; id: string })[];
+  },
+  members: readonly { botId: string; name: string }[],
+) {
+  if (input.mentions?.length !== 1 || input.artifactIds?.length) return;
+  const [mention] = input.mentions;
+  if (typeof mention !== "object" || mention.kind !== "bot") return;
+  const member = members.find(({ botId }) => botId === mention.id);
+  if (!member) return;
+  const text = input.text?.trimStart() ?? "";
+  if (!text.startsWith("@")) return;
+  const [prefix] = mentionSpans(
+    text,
+    members.map(({ name }) => name),
+  );
+  if (prefix?.start !== 0 || prefix.name.toLowerCase() !== member.name.trim().toLowerCase()) return;
+  if (isStopMessage({ text: text.slice(prefix.end) })) return member.botId;
 }
 
 export const STOPPED_BY_MESSAGE_NOTE = "Stopped. Anything already done stays done.";
