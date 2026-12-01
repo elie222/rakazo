@@ -8,7 +8,6 @@ import {
   defaultRoutineEndDay,
   draftFromRoutine,
   emptyRoutineDraft,
-  errorCode,
   formatRoutineEnd,
   isOneShotRoutineCrons,
   routineCanEnd,
@@ -55,6 +54,7 @@ import {
   saveBotRoutine,
   setRoutineActive,
   useBotRoutines,
+  WebhookKeyForbiddenError,
 } from "../lib/routines/routine-store";
 
 export default function RoutineDetail() {
@@ -429,7 +429,7 @@ function RoutineEditor({
       onSaved(await saveBotRoutine(botId, request, { addsWebhook }));
     } catch (cause) {
       setSaveError(
-        addsWebhook && errorCode(cause) === "FORBIDDEN"
+        cause instanceof WebhookKeyForbiddenError
           ? t`Only the bot's creator can set its webhook key.`
           : errorText(cause, t`Could not save routine`),
       );

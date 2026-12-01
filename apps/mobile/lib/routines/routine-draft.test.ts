@@ -162,6 +162,29 @@ describe("routineSaveRequest", () => {
     expect(routineCopy({ ...routine, crons: ["@once"] }, "Once (copy)")).toBeNull();
   });
 
+  it("strips creator-only triggers when copying another member's scheduled routine", () => {
+    const shared: Routine = {
+      ...routine,
+      editable: false,
+      crons: ["0 9 * * *"],
+      webhookEnabled: true,
+      githubEnabled: true,
+      emailSenders: "owner",
+    };
+    const copy = routineCopy(shared, "Inbox (copy)")!;
+    expect(routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy)).toEqual({
+      create: expect.objectContaining({
+        name: "Inbox (copy)",
+        crons: ["0 9 * * *"],
+        webhookEnabled: false,
+        githubEnabled: false,
+      }),
+    });
+    expect(
+      routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy),
+    ).not.toHaveProperty("create.emailSenders");
+  });
+
   it("creates a copy in the zone of the routine it copies, not the device's", () => {
     const copy = routineCopy({ ...routine, timezone: "America/New_York" }, "Inbox (copy)")!;
     expect(
