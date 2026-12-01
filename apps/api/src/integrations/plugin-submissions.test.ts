@@ -527,7 +527,7 @@ describe("integration page claims", () => {
     )![0];
 
   it("links a plugin submission to its separately verified claim", async () => {
-    const { rows, prisma } = fakePrisma();
+    const { prisma } = fakePrisma();
     const { submit, open, email } = routes(prisma);
     const both = { ...valid, email: claim.email, website: claim.website, claimPage: claim.claim };
     const submitted = await submit(both);
@@ -550,10 +550,27 @@ describe("integration page claims", () => {
     expect(await listPluginSubmissions(prisma, "pending")).toContainEqual(
       expect.objectContaining({ claim: claim.claim, relatedPlugins: [valid.source] }),
     );
-    const retry = await submit(both);
-    expect(retry.status).toBe(200);
-    expect(await retry.json()).toMatchObject({ claimStatus: "pending" });
-    expect(rows).toHaveLength(2);
+  });
+
+  it("never links a combined submission to a claim someone else confirmed", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { submit, open, email } = routes(prisma);
+    await submit(claim);
+    await vi.waitFor(() => expect(email.sent).toHaveLength(1));
+    await open(confirmLink(email.sent[0]!));
+    const confirmed = rows[0]!;
+    expect(confirmed.status).toBe("pending");
+
+    const submitted = await submit({
+      ...valid,
+      email: claim.email,
+      website: claim.website,
+      claimPage: claim.claim,
+    });
+    expect(await submitted.json()).toMatchObject({ claimStatus: "unconfirmed" });
+    expect(confirmed.status).toBe("pending");
+    const plugin = rows.find((row) => row.source)!;
+    expect(plugin.pageSubmissionId).not.toBe(confirmed.id);
   });
 
   it("links a standalone claim to the same owner's earlier plugin after confirmation", async () => {

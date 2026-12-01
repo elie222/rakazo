@@ -231,20 +231,8 @@ async function saveSubmission(
 async function saveClaim(
   db: SubmissionDb,
   input: { claim: string; email: string; name: string; website: string | null },
-  reuseConfirmed: boolean,
+  waiting: string[],
 ) {
-  if (reuseConfirmed) {
-    const confirmed = await db.pluginSubmission.findFirst({
-      where: {
-        claim: input.claim,
-        email: input.email,
-        website: input.website,
-        status: { in: ["pending", "approved"] },
-      },
-      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
-    });
-    if (confirmed) return { row: confirmed, updated: true, token: null };
-  }
   const token = randomBytes(32).toString("base64url");
   const saved = await saveSubmission(
     db,
@@ -259,7 +247,7 @@ async function saveClaim(
       confirmToken: hashToken(token),
       confirmExpiresAt: new Date(Date.now() + CLAIM_LINK_MS),
     },
-    ["unconfirmed", "pending"],
+    waiting,
   );
   return { ...saved, token };
 }
@@ -381,10 +369,16 @@ export function pluginSubmissionRoutes(
         ["pending"],
       );
     const result = data.claim
-      ? { claim: await saveClaim(deps.prisma, { ...data, claim: data.claim }, false) }
+      ? {
+          claim: await saveClaim(deps.prisma, { ...data, claim: data.claim }, [
+            "unconfirmed",
+            "pending",
+          ]),
+        }
       : requestedClaim
         ? await deps.prisma.$transaction(async (tx) => {
-            const claim = await saveClaim(tx, { ...requestedClaim, email }, true);
+            // A plugin links only to a claim its own submitter confirms, never to an earlier one.
+            const claim = await saveClaim(tx, { ...requestedClaim, email }, ["unconfirmed"]);
             return { claim, plugin: await plugin(tx, claim.row.id) };
           })
         : { plugin: await plugin(deps.prisma) };
