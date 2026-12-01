@@ -3,6 +3,7 @@ import {
   MOBILE_MCP_OAUTH_STATE_PREFIX,
   matchesOAuthCallbackIss,
   mobileMcpOAuthReturnUrl,
+  parseOAuthCallbackParams,
   readOAuthCallbackIss,
 } from "./mcp-oauth-return.js";
 
@@ -69,5 +70,59 @@ describe("RFC 9207 callback iss helpers", () => {
     expect(matchesOAuthCallbackIss("https://auth.example.test", optional)).toBe(true);
     expect(matchesOAuthCallbackIss("https://evil.example.test", optional)).toBe(false);
     expect(matchesOAuthCallbackIss("", optional)).toBe(false);
+  });
+
+  it("parses single-valued OAuth callback params and rejects malformed combinations", () => {
+    expect(
+      parseOAuthCallbackParams(
+        new URLSearchParams("code=%20c1%20&state=%20s1%20&iss=https%3A%2F%2Fauth.example.test"),
+      ),
+    ).toEqual({
+      kind: "code",
+      code: " c1 ",
+      state: " s1 ",
+      iss: "https://auth.example.test",
+    });
+    expect(
+      parseOAuthCallbackParams(
+        new URLSearchParams("error=access_denied&error_description=User+denied&state=s1"),
+      ),
+    ).toEqual({
+      kind: "error",
+      error: "access_denied",
+      errorDescription: "User denied",
+      state: "s1",
+      iss: undefined,
+    });
+    expect(parseOAuthCallbackParams(new URLSearchParams("state=s1"))).toEqual({
+      kind: "empty",
+      state: "s1",
+      iss: undefined,
+    });
+    expect(parseOAuthCallbackParams(new URLSearchParams("code=c1"))).toEqual({
+      kind: "code",
+      code: "c1",
+      state: undefined,
+      iss: undefined,
+    });
+
+    for (const bad of [
+      "code=c1&code=c2&state=s1",
+      "code=c1&state=s1&state=s2",
+      "error=a&error=b&state=s1",
+      "error=a&error_description=x&error_description=y&state=s1",
+      "code=c1&state=s1&iss=https://a.test&iss=https://b.test",
+      "code=%20&state=s1",
+      "code=c1&state=%20",
+      "error=%20&state=s1",
+      "code=c1&error=access_denied&state=s1",
+      "code=c1&error=&state=s1",
+      "code=c1&error=%20&state=s1",
+      "code=%20&error=access_denied&state=s1",
+      "code=c1&error_description=Spoofed&state=s1",
+      "error_description=Spoofed&state=s1",
+    ]) {
+      expect(parseOAuthCallbackParams(new URLSearchParams(bad)), bad).toBeUndefined();
+    }
   });
 });

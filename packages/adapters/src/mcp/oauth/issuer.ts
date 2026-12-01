@@ -14,6 +14,38 @@ export class McpOAuthIssuerMismatchError extends ClientError {
   }
 }
 
+export type StdioIssuerValidationOptions = {
+  allowLegacyStdioRootSlash?: boolean;
+  configuredStdioIssuer?: string;
+};
+
+type StdioClientIssuerFields = {
+  authorization_server?: string;
+  authorization_server_issuer?: string;
+};
+
+/** Effective configured issuer for a stdio OAuth client (verbatim when stored, else legacy href). */
+export function configuredStdioIssuer(
+  client: StdioClientIssuerFields | undefined,
+): string | undefined {
+  return client?.authorization_server_issuer ?? client?.authorization_server;
+}
+
+/**
+ * Stdio issuer validation options: strict against `authorization_server_issuer` when stored,
+ * or allowing an earlier normalized bare-origin trailing `/` when absent.
+ */
+export function stdioIssuerOptions(
+  client: StdioClientIssuerFields | undefined,
+  serverEndpoint: string | null | undefined,
+): StdioIssuerValidationOptions {
+  if (serverEndpoint !== null) return {};
+  const configured = client?.authorization_server_issuer;
+  return configured !== undefined
+    ? { configuredStdioIssuer: configured }
+    : { allowLegacyStdioRootSlash: true };
+}
+
 /**
  * Expected RFC 8414 §3.3 issuer identifier for a discovery state.
  *
@@ -48,7 +80,7 @@ export function expectedDiscoveryIssuer(
 export function validateDiscoveryIssuer(
   discovery: OAuthDiscoveryState | undefined,
   serverEndpoint?: string | null,
-  options?: { allowLegacyStdioRootSlash?: boolean; configuredStdioIssuer?: string },
+  options?: StdioIssuerValidationOptions,
 ): string | undefined {
   if (!discovery?.authorizationServerUrl) return undefined;
   let expectedIssuer = expectedDiscoveryIssuer(discovery, serverEndpoint);
@@ -151,6 +183,29 @@ export async function readBoundedDiscoveryResponse(
   };
 }
 
+/** Captures RFC 9207 capability from a raw GET discovery response using a single bounded read. */
+export async function inspectDiscoveryResponse(
+  input: string | URL | Request,
+  init: RequestInit | undefined,
+  response: Response,
+): Promise<{
+  response: Response;
+  observed?: { issuer: string; issParameterSupported: boolean };
+}> {
+  if (!response.ok) return { response };
+  const request = input instanceof Request ? input : undefined;
+  const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+  if (method !== "GET") return { response };
+  const href = request ? request.url : String(input);
+  const isDiscovery =
+    (URL.canParse(href) && isAuthorizationServerDiscoveryUrl(new URL(href))) ||
+    (response.url !== "" &&
+      URL.canParse(response.url) &&
+      isAuthorizationServerDiscoveryUrl(new URL(response.url)));
+  if (!isDiscovery) return { response };
+  return await readBoundedDiscoveryResponse(response, init?.signal ?? request?.signal ?? undefined);
+}
+
 /** Reads `authorization_response_iss_parameter_supported` when preserved on parsed metadata. */
 export function metadataIssParameterSupported(
   metadata: OAuthDiscoveryState["authorizationServerMetadata"],
@@ -159,4 +214,60 @@ export function metadataIssParameterSupported(
   const value = (metadata as Record<string, unknown>)
     .authorization_response_iss_parameter_supported;
   return typeof value === "boolean" ? value : undefined;
+}
+
+/** Resolves whether RFC 9207 `iss` is advertised on cached OAuth state. */
+export function resolvedIssParameterSupported(
+  oauth: { issParameterSupported?: boolean; discoveryState?: OAuthDiscoveryState } | undefined,
+): boolean | undefined {
+  if (typeof oauth?.issParameterSupported === "boolean") return oauth.issParameterSupported;
+  return metadataIssParameterSupported(oauth?.discoveryState?.authorizationServerMetadata);
+}
+
+/**
+ * Validates cached discovery state before the SDK consumes it.
+ *
+ * Non-interactive paths (`rediscover` unset/false) reject mismatched cached issuers strictly.
+ * Interactive reconnect (`rediscover: true`) drops stale/mismatched cached metadata (or the
+ * whole discovery record if `authorizationServerUrl` itself fails validation) so `auth()`
+ * rediscovers live metadata and `saveDiscoveryState()` validates it strictly.
+ */
+export function resolveCachedDiscoveryState(input: {
+  oauth: { issParameterSupported?: boolean; discoveryState?: OAuthDiscoveryState } | undefined;
+  oauthClient: StdioClientIssuerFields | undefined;
+  serverEndpoint?: string | null;
+  rediscover?: boolean;
+}): OAuthDiscoveryState | undefined {
+  const discovery = input.oauth?.discoveryState;
+  if (!discovery) return undefined;
+  const issuerOptions = stdioIssuerOptions(input.oauthClient, input.serverEndpoint);
+  try {
+    validateDiscoveryIssuer(discovery, input.serverEndpoint, issuerOptions);
+  } catch (error) {
+    if (!input.rediscover || !(error instanceof McpOAuthIssuerMismatchError)) {
+      throw error;
+    }
+    if (discovery.authorizationServerMetadata) {
+      const { authorizationServerMetadata: _stale, ...withoutMetadata } = discovery;
+      try {
+        validateDiscoveryIssuer(withoutMetadata, input.serverEndpoint, issuerOptions);
+        return withoutMetadata;
+      } catch (urlError) {
+        if (urlError instanceof McpOAuthIssuerMismatchError) return undefined;
+        throw urlError;
+      }
+    }
+    return undefined;
+  }
+  // An older cached OIDC record may have had `authorization_response_iss_parameter_supported`
+  // stripped by SDK 1.32.2; drop cached AS metadata so `auth()` rediscovers through `wrapFetch`.
+  if (
+    input.rediscover &&
+    discovery.authorizationServerMetadata &&
+    resolvedIssParameterSupported(input.oauth) === undefined
+  ) {
+    const { authorizationServerMetadata: _stale, ...withoutMetadata } = discovery;
+    return withoutMetadata;
+  }
+  return discovery;
 }

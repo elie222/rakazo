@@ -417,9 +417,10 @@ export function createWindow(url: string, partition: string | null) {
   // The popup has no address bar, so a loopback redirect would otherwise strand
   // the user on a blank window holding the authorization code in a URL they
   // cannot read. Capture it here and hand it to the app instead.
-  win.webContents.on("did-navigate", () => mcpOAuthExpectations.clearAll(win.webContents));
-  win.webContents.once("destroyed", () => mcpOAuthExpectations.clearAll(win.webContents));
-  win.webContents.on("did-create-window", (popup, { frameName }) => {
+  const contents = win.webContents;
+  contents.on("did-navigate", () => mcpOAuthExpectations.clearAll(contents));
+  contents.once("destroyed", () => mcpOAuthExpectations.clearAll(contents));
+  contents.on("did-create-window", (popup, { frameName }) => {
     attachPopupOAuthCapture({ owner: win, popup, appOrigin, frameName });
   });
   win.on("close", (event) => {

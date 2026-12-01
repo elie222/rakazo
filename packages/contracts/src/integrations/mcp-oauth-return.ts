@@ -53,6 +53,78 @@ export function matchesOAuthCallbackIss(
   return expectation.issRequired !== true;
 }
 
+/** Parsed, single-valued OAuth authorization response parameters (RFC 6749 + RFC 9207). */
+export type ParsedOAuthCallbackParams =
+  | {
+      kind: "code";
+      code: string;
+      state: string | undefined;
+      iss: string | undefined;
+    }
+  | {
+      kind: "error";
+      error: string;
+      errorDescription: string | undefined;
+      state: string | undefined;
+      iss: string | undefined;
+    }
+  | {
+      kind: "empty";
+      state: string | undefined;
+      iss: string | undefined;
+    };
+
+/**
+ * Parses OAuth authorization response query parameters with strict RFC 6749 / RFC 9207 checks:
+ * - `state`, `code`, `error`, `error_description`, and `iss` each appear at most once.
+ * - `state`, `code`, and `error`, when present, contain non-whitespace characters (not trimmed).
+ * - `code` is mutually exclusive with `error` and `error_description` (by raw presence).
+ * - `error_description` is rejected without `error`.
+ */
+export function parseOAuthCallbackParams(
+  params: URLSearchParams,
+): ParsedOAuthCallbackParams | undefined {
+  const states = params.getAll("state");
+  const codes = params.getAll("code");
+  const errors = params.getAll("error");
+  const errorDescriptions = params.getAll("error_description");
+  const issResult = readOAuthCallbackIss(params);
+  if (
+    states.length > 1 ||
+    codes.length > 1 ||
+    errors.length > 1 ||
+    errorDescriptions.length > 1 ||
+    !issResult.ok
+  ) {
+    return undefined;
+  }
+  const hasState = states.length === 1;
+  const hasCode = codes.length === 1;
+  const hasError = errors.length === 1;
+  const hasErrorDescription = errorDescriptions.length === 1;
+  const state = states[0];
+  if (hasState && !state?.trim()) return undefined;
+  if (hasCode && (hasError || hasErrorDescription)) return undefined;
+  if (!hasError && hasErrorDescription) return undefined;
+  if (hasCode) {
+    const code = codes[0];
+    if (!code?.trim()) return undefined;
+    return { kind: "code", code, state, iss: issResult.iss };
+  }
+  if (hasError) {
+    const error = errors[0];
+    if (!error?.trim()) return undefined;
+    return {
+      kind: "error",
+      error,
+      errorDescription: errorDescriptions[0],
+      state,
+      iss: issResult.iss,
+    };
+  }
+  return { kind: "empty", state, iss: issResult.iss };
+}
+
 /** Where the web callback sends a sign-in the mobile app started, or null when the browser finishes it. */
 export function mobileMcpOAuthReturnUrl(params: URLSearchParams): string | null {
   if (!params.get("state")?.startsWith(MOBILE_MCP_OAUTH_STATE_PREFIX)) return null;

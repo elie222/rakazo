@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import {
   matchesOAuthCallbackIss,
   mobileMcpOAuthReturnUrl,
-  readOAuthCallbackIss,
+  parseOAuthCallbackParams,
 } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
@@ -33,36 +33,15 @@ export function McpOAuthCallbackPage() {
       window.location.replace(appReturn);
       return;
     }
-    const states = params.getAll("state");
-    const state = states.length === 1 && states[0] ? states[0] : null;
+    const parsed = parseOAuthCallbackParams(params);
+    const state = parsed?.state ?? null;
     if (state && handledState.current === state) return;
-    const codes = params.getAll("code");
-    const errors = params.getAll("error");
-    const errorDescriptions = params.getAll("error_description");
-    const hasCodeParam = codes.length > 0;
-    const hasErrorParam = errors.length > 0;
-    const hasErrorDescriptionParam = errorDescriptions.length > 0;
-    const code = codes.length === 1 && codes[0]?.trim() ? codes[0] : null;
-    const errorCode = errors.length === 1 && errors[0]?.trim() ? errors[0] : null;
-    const paramsWellFormed =
-      states.length === 1 &&
-      Boolean(state?.trim()) &&
-      codes.length <= 1 &&
-      errors.length <= 1 &&
-      errorDescriptions.length <= 1 &&
-      !(hasCodeParam && (hasErrorParam || hasErrorDescriptionParam)) &&
-      (!hasCodeParam || code !== null) &&
-      (!hasErrorParam || errorCode !== null) &&
-      (hasErrorParam || !hasErrorDescriptionParam);
-    const issResult = readOAuthCallbackIss(params);
-    const storedSession =
-      paramsWellFormed && state ? readStoredMcpOAuthSession(POPUP_NAME, state) : null;
+    const storedSession = state ? readStoredMcpOAuthSession(POPUP_NAME, state) : null;
     const verified = Boolean(
-      paramsWellFormed &&
+      parsed &&
         state &&
-        issResult.ok &&
         storedSession &&
-        (storedSession.legacy || matchesOAuthCallbackIss(issResult.iss, storedSession)),
+        (storedSession.legacy || matchesOAuthCallbackIss(parsed.iss, storedSession)),
     );
     const fail = (message: string, sessionId: string) => {
       setError(message);
@@ -76,14 +55,18 @@ export function McpOAuthCallbackPage() {
     // Require a verified local expectation (`state` + `iss`, or a pre-deploy plain Space ID
     // whose server-side session still checks `state`, PKCE, and any provided `iss`) before
     // calling `mcp.oauth.complete`, showing `error_description`, or broadcasting failure.
-    if (!verified || !state || !storedSession || !issResult.ok) {
+    if (!verified || !parsed || !state || !storedSession) {
       setError(t`OAuth authorization could not be verified.`);
       return;
     }
-    if (!code) {
+    if (parsed.kind !== "code") {
       handledState.current = state;
       forget();
-      fail(errorDescriptions[0] ?? t`OAuth authorization was cancelled.`, state);
+      fail(
+        (parsed.kind === "error" ? parsed.errorDescription : undefined) ??
+          t`OAuth authorization was cancelled.`,
+        state,
+      );
       return;
     }
     handledState.current = state;
@@ -93,9 +76,9 @@ export function McpOAuthCallbackPage() {
     void client.mcp.oauth
       .complete({
         sessionId: state,
-        code,
+        code: parsed.code,
         state,
-        ...(issResult.iss !== undefined ? { iss: issResult.iss } : {}),
+        ...(parsed.iss !== undefined ? { iss: parsed.iss } : {}),
       })
       .then(() => {
         forget();

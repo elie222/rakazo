@@ -485,5 +485,28 @@ describe("RFC 9207 iss handling and popup expectation validation", () => {
     });
     popup3.emitClosed();
     expect(store.get(owner.webContents, "clx123")).toBeUndefined();
+
+    // Closing a popup after its owner BrowserWindow is destroyed must not access `owner.webContents`.
+    const destroyedContents = { send: vi.fn() };
+    let ownerDestroyed = false;
+    const destroyingOwner = {
+      isDestroyed: () => ownerDestroyed,
+      get webContents() {
+        if (ownerDestroyed) throw new TypeError("Object has been destroyed");
+        return destroyedContents;
+      },
+    };
+    store.set(destroyedContents, expectation);
+    const popup4 = makePopup();
+    attachPopupOAuthCapture({
+      owner: destroyingOwner,
+      popup: popup4 as never,
+      appOrigin,
+      frameName: "rakazo-mcp-signin:clx123",
+      expectations: store,
+    });
+    ownerDestroyed = true;
+    expect(() => popup4.emitClosed()).not.toThrow();
+    expect(store.get(destroyedContents, "clx123")).toBeUndefined();
   });
 });

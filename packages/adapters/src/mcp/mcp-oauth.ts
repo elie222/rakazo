@@ -45,13 +45,6 @@ import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup
 import { attemptSecretCleanup, cleanUpUnsavedSecret } from "../secrets/secret-cleanup.js";
 import { persistPreparedSecret } from "../secrets/secret-persistence.js";
 import { holdSecretNotifications } from "../secrets/secret-store-factory.js";
-import {
-  isAuthorizationServerDiscoveryUrl,
-  McpOAuthIssuerMismatchError,
-  metadataIssParameterSupported,
-  readBoundedDiscoveryResponse,
-  validateDiscoveryIssuer,
-} from "./mcp-oauth-issuer.js";
 import type { FailedOAuthRequest } from "./mcp-server-health.js";
 import {
   MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
@@ -64,9 +57,19 @@ import {
   validateUrl,
   withEndpointOriginFallback,
 } from "./mcp-transport.js";
+import {
+  configuredStdioIssuer,
+  inspectDiscoveryResponse,
+  McpOAuthIssuerMismatchError,
+  metadataIssParameterSupported,
+  resolveCachedDiscoveryState,
+  resolvedIssParameterSupported,
+  stdioIssuerOptions,
+  validateDiscoveryIssuer,
+} from "./oauth/issuer.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 
-export { McpOAuthIssuerMismatchError } from "./mcp-oauth-issuer.js";
+export { McpOAuthIssuerMismatchError } from "./oauth/issuer.js";
 
 type OAuthState = {
   tokens?: OAuthTokens;
@@ -406,25 +409,6 @@ type PreRegisteredClient = OAuthClientInformation & {
   authorization_params?: string;
 };
 
-function configuredStdioIssuer(material: OAuthMaterial): string | undefined {
-  return (
-    material.oauthClient?.authorization_server_issuer ?? material.oauthClient?.authorization_server
-  );
-}
-
-/** Stdio issuer validation options: strict against `authorization_server_issuer` when stored,
- * or allowing an earlier normalized bare-origin trailing `/` when absent. */
-function stdioIssuerOptions(
-  material: OAuthMaterial,
-  serverEndpoint: string | null | undefined,
-): { allowLegacyStdioRootSlash?: boolean; configuredStdioIssuer?: string } {
-  if (serverEndpoint !== null) return {};
-  const configured = material.oauthClient?.authorization_server_issuer;
-  return configured !== undefined
-    ? { configuredStdioIssuer: configured }
-    : { allowLegacyStdioRootSlash: true };
-}
-
 function boundClient(
   client: PreRegisteredClient,
   authorizationServerUrl: string | undefined,
@@ -546,14 +530,9 @@ type ProviderOptions = {
   /** The MCP server endpoint (`null` for stdio), used to distinguish SDK v1 origin fallback. */
   serverEndpoint?: string | null;
   /** Force fresh AS metadata discovery before starting interactive authorization when RFC 9207
-   * capability is unknown on a cached pre-Stage-0 discovery record. */
+   * capability is unknown or cached discovery metadata is stale/mismatched. */
   rediscoverUnknownIss?: boolean;
 };
-
-function resolvedIssParameterSupported(oauth: OAuthState | undefined): boolean | undefined {
-  if (typeof oauth?.issParameterSupported === "boolean") return oauth.issParameterSupported;
-  return metadataIssParameterSupported(oauth?.discoveryState?.authorizationServerMetadata);
-}
 
 /** Refresh before expiry to cover clock skew and request time. */
 export const TOKEN_REFRESH_SKEW_MS = 60_000;
@@ -818,39 +797,21 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
           : Response.json({ error: "invalid_grant" }, { status: 400 });
       }
       const response = await fetch(input, init);
-      return await this.captureDiscoveryCapability(input, init, response);
-    };
-  }
-
-  private async captureDiscoveryCapability(
-    input: string | URL | Request,
-    init: RequestInit | undefined,
-    response: Response,
-  ): Promise<Response> {
-    if (!response.ok) return response;
-    const request = input instanceof Request ? input : undefined;
-    const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
-    if (method !== "GET") return response;
-    const href = request ? request.url : String(input);
-    const isDiscovery =
-      (URL.canParse(href) && isAuthorizationServerDiscoveryUrl(new URL(href))) ||
-      (response.url !== "" &&
-        URL.canParse(response.url) &&
-        isAuthorizationServerDiscoveryUrl(new URL(response.url)));
-    if (!isDiscovery) return response;
-    try {
-      const { response: bounded, observed } = await readBoundedDiscoveryResponse(
-        response,
-        init?.signal ?? request?.signal ?? undefined,
-      );
-      if (observed) this.observedIssSupport.set(observed.issuer, observed.issParameterSupported);
-      return bounded;
-    } catch (error) {
-      if (error instanceof ResponseTooLargeError) {
-        throw new McpOAuthRefusedError(error.message, { cause: error });
+      try {
+        const { response: bounded, observed } = await inspectDiscoveryResponse(
+          input,
+          init,
+          response,
+        );
+        if (observed) this.observedIssSupport.set(observed.issuer, observed.issParameterSupported);
+        return bounded;
+      } catch (error) {
+        if (error instanceof ResponseTooLargeError) {
+          throw new McpOAuthRefusedError(error.message, { cause: error });
+        }
+        throw error;
       }
-      throw error;
-    }
+    };
   }
 
   /**
@@ -951,7 +912,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     validateDiscoveryIssuer(
       value,
       this.options.serverEndpoint,
-      stdioIssuerOptions(this.material, this.options.serverEndpoint),
+      stdioIssuerOptions(this.material.oauthClient, this.options.serverEndpoint),
     );
     const oauth = this.oauth();
     oauth.discoveryState = value;
@@ -968,30 +929,18 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return accessTokenExpiresAt(this.material.oauth);
   }
   discoveryState(): OAuthDiscoveryState | undefined {
-    const discovery = this.material.oauth?.discoveryState;
-    if (!discovery) return undefined;
-    validateDiscoveryIssuer(
-      discovery,
-      this.options.serverEndpoint,
-      stdioIssuerOptions(this.material, this.options.serverEndpoint),
-    );
-    // An older cached OIDC record may have had `authorization_response_iss_parameter_supported`
-    // stripped by SDK 1.32.2; drop cached AS metadata so `auth()` rediscovers through `wrapFetch`.
-    if (
-      this.options.rediscoverUnknownIss &&
-      discovery.authorizationServerMetadata &&
-      resolvedIssParameterSupported(this.material.oauth) === undefined
-    ) {
-      const { authorizationServerMetadata: _stale, ...withoutMetadata } = discovery;
-      return withoutMetadata;
-    }
-    return discovery;
+    return resolveCachedDiscoveryState({
+      oauth: this.material.oauth,
+      oauthClient: this.material.oauthClient,
+      serverEndpoint: this.options.serverEndpoint,
+      rediscover: this.options.rediscoverUnknownIss,
+    });
   }
   expectedIssuer(): string | undefined {
     return validateDiscoveryIssuer(
       this.material.oauth?.discoveryState,
       this.options.serverEndpoint,
-      stdioIssuerOptions(this.material, this.options.serverEndpoint),
+      stdioIssuerOptions(this.material.oauthClient, this.options.serverEndpoint),
     );
   }
   issRequired(): boolean {
@@ -1355,7 +1304,11 @@ async function requestRefresh(
   serverEndpoint: string | null,
 ): Promise<OAuthTokens> {
   const discovery = material.oauth?.discoveryState;
-  validateDiscoveryIssuer(discovery, serverEndpoint, stdioIssuerOptions(material, serverEndpoint));
+  validateDiscoveryIssuer(
+    discovery,
+    serverEndpoint,
+    stdioIssuerOptions(material.oauthClient, serverEndpoint),
+  );
   const clientInformation = material.oauthClient
     ? boundClient(material.oauthClient, discovery?.authorizationServerUrl)
     : material.oauth?.clientInformation;
@@ -1512,7 +1465,7 @@ export class McpOAuthBroker {
     const context = { spaceId: input.spaceId, userId: input.userId };
     const loaded = await this.loadMaterial(server, context);
     // A stdio server has no MCP endpoint; OAuth runs against its authorization server.
-    const target = server.endpoint ?? configuredStdioIssuer(loaded.material);
+    const target = server.endpoint ?? configuredStdioIssuer(loaded.material.oauthClient);
     if (!target) throw new McpOAuthRefusedError("MCP server endpoint is required for OAuth");
     await this.sweepExpiredPending();
     let actorPending = 0;
@@ -1705,7 +1658,7 @@ export class McpOAuthBroker {
       const discoveredIssuer = validateDiscoveryIssuer(
         sessionMaterial.oauth?.discoveryState,
         server.endpoint === null ? null : session.endpoint,
-        stdioIssuerOptions(sessionMaterial, server.endpoint),
+        stdioIssuerOptions(sessionMaterial.oauthClient, server.endpoint),
       );
       const sessionExpectedIssuer = sessionMaterial.oauth?.expectedIssuer ?? discoveredIssuer;
       const sessionIssRequired = sessionMaterial.oauth?.issRequired === true;
@@ -1724,7 +1677,7 @@ export class McpOAuthBroker {
       // A stdio sign-in began at its authorization server; one that began anywhere else began
       // at a remote URL the server has since left for stdio.
       const issuer =
-        configuredStdioIssuer(loaded.material) ??
+        configuredStdioIssuer(loaded.material.oauthClient) ??
         loaded.material.oauth?.discoveryState?.authorizationServerUrl;
       const startedAtIssuer = Boolean(
         issuer &&
@@ -1931,7 +1884,7 @@ export class McpOAuthBroker {
   ): StoredMcpOAuthProvider {
     const endpoint = server.endpoint;
     // A stdio server has no endpoint; its refresh goes to the client's authorization server.
-    const target = endpoint ?? configuredStdioIssuer(loaded.material);
+    const target = endpoint ?? configuredStdioIssuer(loaded.material.oauthClient);
     return new StoredMcpOAuthProvider(
       server.id,
       loaded.material,

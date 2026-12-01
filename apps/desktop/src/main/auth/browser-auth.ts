@@ -1,10 +1,10 @@
 import type { Server } from "node:http";
 import { createServer } from "node:http";
 import type { RakazoDesktopOAuthCallback, RakazoDesktopOAuthExpectation } from "@rakazo/contracts";
-import { matchesOAuthCallbackIss, readOAuthCallbackIss } from "@rakazo/contracts";
+import { matchesOAuthCallbackIss, parseOAuthCallbackParams } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import type { IpcHandler } from "../ipc/ipc.js";
-import { LOOPBACK_HOSTS, mcpLoopbackRefusalFrom } from "./oauth-callback.js";
+import { LOOPBACK_HOSTS } from "./oauth-callback.js";
 
 const MAX_ISSUER_LENGTH = 2048;
 
@@ -105,49 +105,40 @@ export async function openBrowserAuth(
             return;
           }
           const target = new URL(request.url ?? "/", callback.origin);
-          const code = target.searchParams.get("code");
-          const issResult = readOAuthCallbackIss(target.searchParams);
+          const parsed = parseOAuthCallbackParams(target.searchParams);
           const checksIss =
             options.expectation !== undefined &&
             (options.expectation.expectedIssuer !== undefined ||
               options.expectation.issRequired === true);
           const issMatches =
-            issResult.ok &&
-            (!checksIss || matchesOAuthCallbackIss(issResult.iss, options.expectation!));
+            parsed !== undefined &&
+            (!checksIss || matchesOAuthCallbackIss(parsed.iss, options.expectation!));
           const ours =
             !consumed &&
             request.method === "GET" &&
             request.headers.host === callback.host &&
             target.origin === callback.origin &&
             target.pathname === callback.pathname &&
-            target.searchParams.getAll("state").length === 1 &&
-            target.searchParams.get("state") === state &&
-            target.searchParams.getAll("error").length <= 1 &&
-            target.searchParams.getAll("error_description").length <= 1 &&
+            parsed !== undefined &&
+            parsed.state === state &&
             issMatches;
           // The user declined at the provider: nothing will ever arrive, so stop listening.
           // Only verified `state` + `iss` refusals consume the listener.
-          if (ours && mcpLoopbackRefusalFrom(target.href)) {
+          if (ours && parsed.kind === "error") {
             consumed = true;
             response.end(t("You can close this tab and return to Rakazo."), close);
             return;
           }
-          if (
-            !ours ||
-            target.searchParams.getAll("code").length !== 1 ||
-            !code?.trim() ||
-            target.searchParams.has("error") ||
-            target.searchParams.has("error_description")
-          ) {
+          if (!ours || parsed.kind !== "code") {
             response.writeHead(400).end(t("Sign-in callback rejected. Return to Rakazo to retry."));
             return;
           }
           consumed = true;
           response.end(t("You can close this tab and return to Rakazo."), close);
           options.onCallback({
-            code,
+            code: parsed.code,
             state,
-            ...(issResult.iss !== undefined ? { iss: issResult.iss } : {}),
+            ...(parsed.iss !== undefined ? { iss: parsed.iss } : {}),
           });
         });
         server.requestTimeout = 10_000;

@@ -3,7 +3,11 @@ import type {
   RakazoDesktopMcpSignInExpectation,
   RakazoDesktopOAuthCallback,
 } from "@rakazo/contracts";
-import { matchesOAuthCallbackIss, readOAuthCallbackIss } from "@rakazo/contracts";
+import {
+  matchesOAuthCallbackIss,
+  parseOAuthCallbackParams,
+  readOAuthCallbackIss,
+} from "@rakazo/contracts";
 import { isMcpOAuthServerId, mcpOAuthPopupServerId } from "../windows/window-open.js";
 
 export type OAuthCallbackFromOptions = {
@@ -22,18 +26,6 @@ const MCP_EXPECTATION_TTL_MS = 10 * 60_000;
 const MAX_MCP_EXPECTATIONS_PER_OWNER = 64;
 const MAX_OAUTH_PARAM_LENGTH = 2048;
 
-type SingleParamResult = { ok: true; value: string | undefined } | { ok: false };
-
-function singleParam(params: URLSearchParams, name: string): SingleParamResult {
-  const values = params.getAll(name);
-  if (values.length > 1) return { ok: false };
-  return { ok: true, value: values[0] };
-}
-
-function hasNonEmptyText(value: string | undefined): value is string {
-  return value !== undefined && value.trim().length > 0;
-}
-
 /**
  * An MCP sign-in popup has its own cookies, so the app's callback page would
  * arrive without a session. The main process takes the code from the redirect
@@ -50,34 +42,13 @@ export function mcpOAuthCallbackFrom(
     return undefined;
   }
   if (target.origin !== appOrigin || target.pathname !== MCP_OAUTH_CALLBACK_PATH) return undefined;
-  const stateParam = singleParam(target.searchParams, "state");
-  const codeParam = singleParam(target.searchParams, "code");
-  const errorParam = singleParam(target.searchParams, "error");
-  const errorDescriptionParam = singleParam(target.searchParams, "error_description");
-  const issResult = readOAuthCallbackIss(target.searchParams);
-  if (
-    !stateParam.ok ||
-    !codeParam.ok ||
-    !errorParam.ok ||
-    !errorDescriptionParam.ok ||
-    !issResult.ok
-  ) {
-    return undefined;
-  }
-  if (!hasNonEmptyText(stateParam.value)) return undefined;
-  const state = stateParam.value;
-  const iss = issResult.iss !== undefined ? { iss: issResult.iss } : {};
-  const hasCodeParam = target.searchParams.has("code");
-  const hasErrorParam = target.searchParams.has("error");
-  const hasErrorDescriptionParam = target.searchParams.has("error_description");
-  if (hasCodeParam && (hasErrorParam || hasErrorDescriptionParam)) return undefined;
-  if (hasCodeParam) {
-    return hasNonEmptyText(codeParam.value) ? { code: codeParam.value, state, ...iss } : undefined;
-  }
+  const parsed = parseOAuthCallbackParams(target.searchParams);
+  if (!parsed || parsed.kind === "empty" || !parsed.state) return undefined;
+  const iss = parsed.iss !== undefined ? { iss: parsed.iss } : {};
   // A refusal (the user declined, or the provider did) ends the sign-in too.
-  return hasErrorParam && hasNonEmptyText(errorParam.value)
-    ? { code: null, state, ...iss }
-    : undefined;
+  return parsed.kind === "code"
+    ? { code: parsed.code, state: parsed.state, ...iss }
+    : { code: null, state: parsed.state, ...iss };
 }
 
 /**
@@ -95,19 +66,11 @@ export function mcpLoopbackRefusalFrom(
     return undefined;
   }
   if (target.protocol !== "http:" || !LOOPBACK_HOSTS.has(target.hostname)) return undefined;
-  if (target.searchParams.has("code")) return undefined;
-  const stateParam = singleParam(target.searchParams, "state");
-  const errorParam = singleParam(target.searchParams, "error");
-  const errorDescriptionParam = singleParam(target.searchParams, "error_description");
-  const issResult = readOAuthCallbackIss(target.searchParams);
-  if (!stateParam.ok || !errorParam.ok || !errorDescriptionParam.ok || !issResult.ok) {
-    return undefined;
-  }
-  if (!hasNonEmptyText(stateParam.value) || !hasNonEmptyText(errorParam.value)) return undefined;
-  const state = stateParam.value;
-  return issResult.iss !== undefined
-    ? { code: null, state, iss: issResult.iss }
-    : { code: null, state };
+  const parsed = parseOAuthCallbackParams(target.searchParams);
+  if (parsed?.kind !== "error" || !parsed.state) return undefined;
+  return parsed.iss !== undefined
+    ? { code: null, state: parsed.state, iss: parsed.iss }
+    : { code: null, state: parsed.state };
 }
 
 /**
@@ -129,32 +92,12 @@ export function oauthCallbackFrom(
   if (target.protocol !== "http:" && target.protocol !== "https:") return undefined;
   if (!LOOPBACK_HOSTS.has(target.hostname)) return undefined;
   if (options.excludeOrigins?.includes(target.origin)) return undefined;
-  const codeParam = singleParam(target.searchParams, "code");
-  const stateParam = singleParam(target.searchParams, "state");
-  const errorParam = singleParam(target.searchParams, "error");
-  const errorDescriptionParam = singleParam(target.searchParams, "error_description");
-  const issResult = readOAuthCallbackIss(target.searchParams);
-  if (
-    !codeParam.ok ||
-    !stateParam.ok ||
-    !errorParam.ok ||
-    !errorDescriptionParam.ok ||
-    !issResult.ok
-  ) {
-    return undefined;
-  }
-  if (
-    target.searchParams.has("error") ||
-    target.searchParams.has("error_description") ||
-    !hasNonEmptyText(codeParam.value)
-  ) {
-    return undefined;
-  }
-  const state = stateParam.value;
+  const parsed = parseOAuthCallbackParams(target.searchParams);
+  if (parsed?.kind !== "code") return undefined;
   return {
-    code: codeParam.value,
-    ...(state ? { state } : {}),
-    ...(issResult.iss !== undefined ? { iss: issResult.iss } : {}),
+    code: parsed.code,
+    ...(parsed.state ? { state: parsed.state } : {}),
+    ...(parsed.iss !== undefined ? { iss: parsed.iss } : {}),
   };
 }
 
@@ -455,15 +398,16 @@ export function attachPopupOAuthCapture(input: {
   expectations?: ReturnType<typeof createMcpOAuthExpectationStore>;
 }) {
   const { owner, popup, appOrigin, frameName, expectations = mcpOAuthExpectations } = input;
+  const ownerContents = owner.webContents;
   const mcpServerId = mcpOAuthPopupServerId(frameName);
   let boundState =
-    mcpServerId !== null ? expectations.get(owner.webContents, mcpServerId)?.state : undefined;
+    mcpServerId !== null ? expectations.get(ownerContents, mcpServerId)?.state : undefined;
   if (mcpServerId !== null) {
-    expectations.setActivePopup(owner.webContents, mcpServerId, popup);
+    expectations.setActivePopup(ownerContents, mcpServerId, popup);
     popup.webContents.on("did-start-navigation", (details) => {
       if (!details.isMainFrame) return;
-      if (!expectations.isActivePopup(owner.webContents, mcpServerId, popup)) return;
-      const current = expectations.get(owner.webContents, mcpServerId);
+      if (!expectations.isActivePopup(ownerContents, mcpServerId, popup)) return;
+      const current = expectations.get(ownerContents, mcpServerId);
       if (!current || current.state === boundState) return;
       const target = parsedUrl(details.url);
       if (!target) return;
@@ -473,9 +417,9 @@ export function attachPopupOAuthCapture(input: {
       }
     });
     popup.once("closed", () => {
-      expectations.clearActivePopup(owner.webContents, mcpServerId, popup);
+      expectations.clearActivePopup(ownerContents, mcpServerId, popup);
       if (boundState !== undefined) {
-        expectations.clear(owner.webContents, mcpServerId, boundState);
+        expectations.clear(ownerContents, mcpServerId, boundState);
       }
     });
   }
@@ -483,7 +427,7 @@ export function attachPopupOAuthCapture(input: {
     // will-redirect can fire for iframes; only the top-level callback counts.
     if (details.isMainFrame === false) return;
     const expectation =
-      mcpServerId !== null ? expectations.get(owner.webContents, mcpServerId) : undefined;
+      mcpServerId !== null ? expectations.get(ownerContents, mcpServerId) : undefined;
     const decision = capturePopupOAuthCallback({
       url: details.url,
       appOrigin,
@@ -495,9 +439,9 @@ export function attachPopupOAuthCapture(input: {
     if (decision.preventDefault) details.preventDefault();
     if (decision.action === "ignore") return;
     if (mcpServerId !== null && expectation) {
-      expectations.clear(owner.webContents, mcpServerId, expectation.state);
+      expectations.clear(ownerContents, mcpServerId, expectation.state);
     }
-    if (!owner.isDestroyed()) owner.webContents.send(decision.channel, decision.payload);
+    if (!owner.isDestroyed()) ownerContents.send(decision.channel, decision.payload);
     if (!popup.isDestroyed()) popup.close();
   };
   popup.webContents.on("will-redirect", capture);

@@ -1,11 +1,10 @@
 export const MCP_OAUTH_CHANNEL = "rakazo-mcp-oauth";
-export const MCP_OAUTH_STORAGE_TTL_MS = 10 * 60_000;
+export const PENDING_CALLBACK_TTL_MS = 10 * 60_000;
 const MAX_LEGACY_SPACE_ID_LENGTH = 256;
 
 export type StructuredMcpOAuthSession = {
   legacy?: false;
   spaceId: string | null;
-  serverId?: string;
   expectedIssuer: string;
   issRequired: boolean;
   expiresAt: number;
@@ -58,24 +57,20 @@ export function parseStoredMcpOAuthSession(
   }
   return {
     spaceId: typeof record.spaceId === "string" ? record.spaceId : null,
-    ...(typeof record.serverId === "string" && record.serverId.length > 0
-      ? { serverId: record.serverId }
-      : {}),
     expectedIssuer: record.expectedIssuer,
     issRequired: record.issRequired,
     expiresAt: record.expiresAt,
   };
 }
 
-function pruneStoredMcpOAuthSessions(channel: string, serverId?: string, now = Date.now()): void {
+function pruneStoredMcpOAuthSessions(channel: string, now = Date.now()): void {
   try {
     const prefix = `${channel}:`;
     const toRemove: string[] = [];
     for (let index = 0; index < localStorage.length; index += 1) {
       const key = localStorage.key(index);
       if (!key?.startsWith(prefix)) continue;
-      const parsed = parseStoredMcpOAuthSession(localStorage.getItem(key), now);
-      if (!parsed || (serverId !== undefined && !parsed.legacy && parsed.serverId === serverId)) {
+      if (!parseStoredMcpOAuthSession(localStorage.getItem(key), now)) {
         toRemove.push(key);
       }
     }
@@ -91,15 +86,14 @@ export function writeStoredMcpOAuthSession(
   session: Omit<StructuredMcpOAuthSession, "expiresAt" | "legacy"> & { expiresAt?: number },
 ): void {
   try {
-    pruneStoredMcpOAuthSessions(channel, session.serverId);
+    pruneStoredMcpOAuthSessions(channel);
     localStorage.setItem(
       `${channel}:${state}`,
       JSON.stringify({
         spaceId: session.spaceId ?? "",
-        ...(session.serverId ? { serverId: session.serverId } : {}),
         expectedIssuer: session.expectedIssuer,
         issRequired: session.issRequired,
-        expiresAt: session.expiresAt ?? Date.now() + MCP_OAUTH_STORAGE_TTL_MS,
+        expiresAt: session.expiresAt ?? Date.now() + PENDING_CALLBACK_TTL_MS,
       }),
     );
   } catch {

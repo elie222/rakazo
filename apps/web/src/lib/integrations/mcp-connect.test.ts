@@ -375,16 +375,25 @@ it("forwards iss from desktop mcpBrowser.onOAuthCallback to mcp.oauth.complete",
   }
 });
 
-it("keeps the stored browser expectation when opener focus returns under COOP, and supersedes it on retry", async () => {
+it("keeps stored browser expectations across COOP refocus and concurrent same-server sign-ins while pruning expired entries", async () => {
   vi.useFakeTimers();
   try {
+    localStorage.setItem(
+      `${MCP_OAUTH_CHANNEL}:expired-session`,
+      JSON.stringify({
+        spaceId: "",
+        expectedIssuer,
+        issRequired: false,
+        expiresAt: Date.now() - 1,
+      }),
+    );
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     const popup = openPopup();
     const connecting = connectMcpOauth("clx123");
     await vi.advanceTimersByTimeAsync(0);
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expired-session`)).toBeNull();
     const stored = JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`) ?? "null");
     expect(stored).toMatchObject({
-      serverId: "clx123",
       expectedIssuer,
       issRequired: false,
       expiresAt: expect.any(Number),
@@ -397,7 +406,8 @@ it("keeps the stored browser expectation when opener focus returns under COOP, a
     await expect(connecting).resolves.toBe("cancelled");
     expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).not.toBeNull();
 
-    // Starting a new sign-in for the same server supersedes the older pending expectation.
+    // Starting a second sign-in for the same server (e.g. another tab) keeps both expectations
+    // independently verifiable by `state`.
     rpcMock.mcp.oauth.begin.mockResolvedValueOnce({
       status: "authorization_required",
       sessionId: "session-2",
@@ -405,15 +415,20 @@ it("keeps the stored browser expectation when opener focus returns under COOP, a
       expectedIssuer,
       issRequired: true,
     });
-    const retry = connectMcpOauth("clx123");
+    const second = connectMcpOauth("clx123");
     await vi.advanceTimersByTimeAsync(0);
-    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBeNull();
-    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-2`)).not.toBeNull();
+    expect(
+      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`) ?? "null"),
+    ).toMatchObject({ expectedIssuer, issRequired: false });
+    expect(
+      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-2`) ?? "null"),
+    ).toMatchObject({ expectedIssuer, issRequired: true });
     const callbackPage = new BroadcastChannel(MCP_OAUTH_CHANNEL);
     callbackPage.postMessage({ type: "mcp-oauth-complete", sessionId: "session-2" });
     callbackPage.close();
-    await expect(retry).resolves.toBe("connected");
+    await expect(second).resolves.toBe("connected");
     expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-2`)).toBeNull();
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).not.toBeNull();
   } finally {
     vi.useRealTimers();
   }

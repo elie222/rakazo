@@ -4530,8 +4530,9 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
     },
   );
 
-  it("rejects cached stale discoveryState with a mismatched issuer before DCR and before token refresh", async () => {
+  it("rejects mismatched cached discovery on refresh while letting interactive reconnect rediscover", async () => {
     const requested: string[] = [];
+    let liveIssuer = "https://evil.example.test";
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -4540,6 +4541,29 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
         requested.push(`${request.method} ${url}`);
         if (url === "https://mcp.example.test/mcp") {
           return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+        }
+        if (url.includes("/.well-known/oauth-protected-resource")) {
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://auth.example.test"],
+          });
+        }
+        if (url === "https://auth.example.test/.well-known/oauth-authorization-server") {
+          return Response.json({
+            issuer: liveIssuer,
+            authorization_endpoint: "https://auth.example.test/authorize",
+            token_endpoint: "https://auth.example.test/token",
+            registration_endpoint: "https://auth.example.test/register",
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            authorization_response_iss_parameter_supported: true,
+          });
+        }
+        if (url === "https://auth.example.test/register" && request.method === "POST") {
+          return Response.json(
+            { client_id: "fresh-client", redirect_uris: [CALLBACK] },
+            { status: 201 },
+          );
         }
         throw new Error(`Unexpected request: ${request.method} ${url}`);
       }),
@@ -4575,7 +4599,7 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
     const store = makeStore(poisoned);
     const broker = store.createBroker();
 
-    // Token refresh rejects before hitting token_endpoint.
+    // 1. Non-interactive refresh strictly rejects mismatched cached metadata before hitting /token.
     const provider = await broker.providerFor(store.serverRow, CONTEXT);
     expect(provider).toBeDefined();
     await expect(provider!.tokens({ allowStale: false })).rejects.toBeInstanceOf(
@@ -4583,12 +4607,57 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
     );
     expect(requested.some((entry) => entry.includes("/token"))).toBe(false);
 
-    // Interactive begin rejects on cached discoveryState read before hitting DCR or redirect.
+    // 2. Interactive begin rediscovers live metadata and still rejects if live metadata is wrong.
     await expect(
       broker.begin({ serverId: "server-1", ...CONTEXT, redirectUri: CALLBACK }),
     ).rejects.toBeInstanceOf(McpOAuthIssuerMismatchError);
     expect(requested.some((entry) => entry.includes("/register"))).toBe(false);
     expect(requested.some((entry) => entry.includes("/token"))).toBe(false);
+
+    // 3. Once live metadata is valid, interactive begin recovers without needing full disconnect.
+    liveIssuer = "https://auth.example.test";
+    const recovered = await broker.begin({
+      serverId: "server-1",
+      ...CONTEXT,
+      redirectUri: CALLBACK,
+      supportsIssuerCallback: true,
+    });
+    expect(recovered).toMatchObject({
+      status: "authorization_required",
+      expectedIssuer: "https://auth.example.test",
+      issRequired: true,
+    });
+
+    // 4. Stale cached authorizationServerUrl disagreeing with PRM also rediscovers from scratch.
+    const staleUrlStore = makeStore({
+      oauth: {
+        ...poisoned.oauth!,
+        discoveryState: {
+          authorizationServerUrl: "https://stale-auth.example.test",
+          resourceMetadata: {
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://auth.example.test"],
+          },
+          authorizationServerMetadata: {
+            issuer: "https://stale-auth.example.test",
+            authorization_endpoint: "https://stale-auth.example.test/authorize",
+            token_endpoint: "https://stale-auth.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+      },
+    });
+    const recoveredFromStaleUrl = await staleUrlStore.createBroker().begin({
+      serverId: "server-1",
+      ...CONTEXT,
+      redirectUri: CALLBACK,
+      supportsIssuerCallback: true,
+    });
+    expect(recoveredFromStaleUrl).toMatchObject({
+      status: "authorization_required",
+      expectedIssuer: "https://auth.example.test",
+      issRequired: true,
+    });
   });
 
   it("accepts legacy origin fallback (canonical origin without trailing slash) and rejects mismatched issuer", async () => {

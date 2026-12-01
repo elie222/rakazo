@@ -117,7 +117,6 @@ async function signInInPopup(
     if (hasIssuerExpectation) {
       writeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId, {
         spaceId,
-        serverId,
         expectedIssuer,
         issRequired,
       });
