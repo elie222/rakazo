@@ -194,6 +194,16 @@ export function routinesRoutes(ctx: RouterContext) {
       create: authed.routines.create.handler(async ({ context, input }) => {
         assertRoutineSchedule(input);
         const bot = await repos.getBot(context.actor, input.botId);
+        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        if (
+          (input.webhookEnabled || input.githubEnabled || input.emailSenders) &&
+          context.actor.userId !== bot.userId
+        ) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+          );
+        }
         if (input.watch) await validateWatch(input.watch, context.actor, bot);
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
@@ -249,6 +259,18 @@ export function routinesRoutes(ctx: RouterContext) {
           input.messageProvider === undefined ? existing.messageProvider : input.messageProvider;
         const emailSenders =
           input.emailSenders === undefined ? existing.emailSenders : input.emailSenders;
+        // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
+        if (
+          ((input.webhookEnabled && !existing.webhookEnabled) ||
+            (input.githubEnabled && !existing.githubEnabled) ||
+            (input.emailSenders && input.emailSenders !== existing.emailSenders)) &&
+          existing.userId !== bot.userId
+        ) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
+          );
+        }
         if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
