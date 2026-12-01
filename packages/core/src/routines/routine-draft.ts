@@ -22,6 +22,10 @@ export type RoutineDraft = {
   endsOn: string;
 };
 
+/** What a routine saved with a blank name or instruction is given. */
+export const ROUTINE_DEFAULT_NAME = "Routine";
+export const ROUTINE_DEFAULT_PROMPT = "Check in.";
+
 export function emptyRoutineDraft(): RoutineDraft {
   return {
     name: "",
@@ -121,6 +125,20 @@ export function routineCopy<
   if (isOneShotRoutineCrons(routine.crons)) return null;
   const ended = routine.endsAt != null && Date.parse(routine.endsAt) <= now;
   return { ...routine, name, active: false, ...(ended ? { endsAt: null } : {}) };
+}
+
+/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
+export function routineEventTriggered(
+  triggers: Partial<
+    Pick<Routine, "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders">
+  >,
+): boolean {
+  return Boolean(
+    triggers.webhookEnabled ||
+      triggers.githubEnabled ||
+      triggers.messageProvider ||
+      triggers.emailSenders,
+  );
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   TICKET_TITLE_MAX_LENGTH,
 } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import {
   commentTicket,
   createTicket,
@@ -158,6 +159,143 @@ describe("ticket tools", () => {
       cursor: "not-a-cursor",
     });
     expect(invalid).toEqual({ error: "cursor is invalid." });
+  });
+
+  it("returns compact rows for scanning and omits board, space, and creator detail fields", async () => {
+    const findMany = vi.fn(async () => [
+      ticket({
+        id: "t1",
+        number: 1,
+        title: "Ship release",
+        description: "Short note",
+        priority: "high",
+        createdByBotId: "bot-creator",
+        createdByUserId: "user-1",
+        completedAt: NOW,
+      }),
+    ]);
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+
+    const result = await listBoardTickets({ prisma } as never, { spaceId: "ws" });
+
+    expect(result).toEqual({
+      tickets: [
+        {
+          id: "t1",
+          ref: "RAK-1",
+          title: "Ship release",
+          description: "Short note",
+          status: "todo",
+          priority: "high",
+          assigneeBotId: "bot-1",
+          updatedAt: NOW.toISOString(),
+        },
+      ],
+    });
+  });
+
+  it("keeps every page within the tool result limit and walks all tickets via nextCursor", async () => {
+    const allRows = Array.from({ length: 60 }, (_, index) =>
+      ticket({
+        id: `cma_ticket_${String(index).padStart(14, "0")}`,
+        boardId: "cma_board_000000000000001",
+        spaceId: "cma_space_000000000000001",
+        number: index + 1,
+        title: `Ticket ${index + 1}: ${'"'.repeat(40)}`,
+        description: `${'"'.repeat(180)} detail ${index + 1}`,
+        assigneeBotId: "cma_bot_00000000000000001",
+        createdByBotId: "cma_bot_00000000000000002",
+        createdByUserId: "cma_user_0000000000000001",
+        createdAt: new Date(NOW.getTime() - index * 1000),
+        updatedAt: new Date(NOW.getTime() - index * 1000),
+      }),
+    );
+    const findMany = vi.fn(
+      async (query: {
+        where: { OR?: [{ createdAt: { lt: Date } }, { createdAt: Date; id: { lt: string } }] };
+        take: number;
+      }) => {
+        const filtered = query.where.OR
+          ? allRows.filter((row) => {
+              const cursorTime = query.where.OR![0].createdAt.lt.getTime();
+              const cursorId = query.where.OR![1].id.lt;
+              return (
+                row.createdAt.getTime() < cursorTime ||
+                (row.createdAt.getTime() === cursorTime && row.id < cursorId)
+              );
+            })
+          : allRows;
+        return filtered.slice(0, query.take);
+      },
+    );
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+
+    const seenIds: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = (await listBoardTickets({ prisma } as never, {
+        spaceId: "ws",
+        cursor,
+      })) as { tickets: { id: string }[]; nextCursor?: string };
+      expect(JSON.stringify(page).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+      expect(page.tickets.length).toBeGreaterThan(0);
+      seenIds.push(...page.tickets.map((item) => item.id));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor && pages <= 20);
+
+    expect(cursor).toBeUndefined();
+    expect(pages).toBeGreaterThan(2);
+    expect(seenIds).toEqual(allRows.map((row) => row.id));
+  });
+
+  it("shortens oversized legacy titles without splitting emojis so pages stay within budget", async () => {
+    const oversizedTitle = `${"x".repeat(TICKET_TITLE_MAX_LENGTH - 2)}😀tail`;
+    const findMany = vi.fn(async () => [
+      ticket({ id: "t1", number: 1, title: oversizedTitle }),
+      ticket({ id: "t2", number: 2, title: "Next", createdAt: new Date(NOW.getTime() - 1000) }),
+    ]);
+    const prisma = { ...boardSpace(), ticket: { findMany } };
+
+    const result = (await listBoardTickets({ prisma } as never, { spaceId: "ws" })) as {
+      tickets: { title: string }[];
+    };
+
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+    expect(result.tickets[0]?.title).toBe(`${"x".repeat(TICKET_TITLE_MAX_LENGTH - 2)}…`);
+    expect(result.tickets).toHaveLength(2);
+  });
+
+  it("falls back to ticket id as ref when an imported board prefix exceeds the tool result limit", async () => {
+    const oversizedBoard = board({ ticketPrefix: "A".repeat(TOOL_RESULT_TEXT_LIMIT) });
+    const rows = Array.from({ length: 52 }, (_, index) =>
+      ticket({
+        id: `t${String(index).padStart(2, "0")}`,
+        number: index + 1,
+        title: `Ticket ${index + 1}`,
+        createdAt: new Date(NOW.getTime() - index * 1000),
+      }),
+    );
+    const prisma = {
+      ...boardSpace(),
+      board: {
+        ...boardSpace().board,
+        findUnique: vi.fn(async () => oversizedBoard),
+      },
+      ticket: { findMany: vi.fn(async () => rows.slice(0, 51)) },
+    };
+
+    const result = (await listBoardTickets({ prisma } as never, { spaceId: "ws" })) as {
+      tickets: { id: string; ref: string }[];
+      nextCursor?: string;
+    };
+
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(TOOL_RESULT_TEXT_LIMIT);
+    expect(result.tickets).toHaveLength(50);
+    expect(result.tickets[0]).toMatchObject({ id: "t00", ref: "t00" });
+    expect(result.tickets[49]).toMatchObject({ id: "t49", ref: "t49" });
+    expect(result.nextCursor).toEqual(expect.any(String));
   });
 });
 

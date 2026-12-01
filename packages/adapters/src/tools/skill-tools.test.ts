@@ -261,6 +261,26 @@ describe("skill tools", () => {
     });
   });
 
+  it("treats inherited properties as missing skill reference files", async () => {
+    const prisma = makePrisma([
+      {
+        id: "skill-proto",
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        name: "billing",
+        description: "Invoice checklist",
+        content: "# Billing",
+        source: "user",
+        files: { "references/rates.md": "Rates table" },
+      },
+    ]);
+    const file = "toString";
+    expect(await skillReadFromTool(prisma as never, owner, { name: "billing", file })).toEqual({
+      error: `No file "${file}" in this skill.`,
+      files: ["references/rates.md"],
+    });
+  });
+
   it("preserves extra frontmatter keys on update", async () => {
     const content = buildSkillMd({
       name: "Review PR",

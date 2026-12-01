@@ -58,6 +58,13 @@ describe("createSandboxProvider", () => {
     ).toBe("instabox");
   });
 
+  it("runs an account's signed-in connection on its token instead of a key", async () => {
+    const accessToken = async () => "fake-token";
+    expect((await createSandboxProvider("boat", { accessToken })).describe().id).toBe("boat");
+    // Only a provider that signs in takes a token in place of its key.
+    expect((await createSandboxProvider("e2b", { accessToken })).describe().id).toBe("none");
+  });
+
   it("refuses the desktop provider in a production server process", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
@@ -149,7 +156,7 @@ describe("createSandboxProvider", () => {
 
   it("throws on unknown provider", async () => {
     await expect(createSandboxProvider("bogus", {})).rejects.toThrow(
-      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | wuying | e2b | novita | daytona | createos | boat | boxd | instabox | railway | kubernetes | incus | local-vm | desktop | fake.',
+      'Unknown SANDBOX_PROVIDER "bogus". Use none | docker | wuying | e2b | novita | daytona | createos | boat | boxd | instabox | railway | digitalocean | kubernetes | incus | local-vm | desktop | fake.',
     );
   });
 

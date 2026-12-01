@@ -1,8 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
-  isBackgroundRun,
-  isPeerRun,
+  createThreadRunClassifier,
   loadAllMessages,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
@@ -85,16 +84,6 @@ describe("thread message pages", () => {
       ["broken", []],
       ["fine", [{ kind: "text", text: "hello" }]],
     ]);
-  });
-
-  it("caches peer-run classification for live events", async () => {
-    const findUnique = vi.fn(async () => ({ trigger: "bot_message" }));
-    const prisma = { run: { findUnique } } as unknown as PrismaClient;
-    const cache = new Map<string, Promise<boolean>>();
-
-    await expect(isPeerRun(prisma, "run-peer", cache)).resolves.toBe(true);
-    await expect(isPeerRun(prisma, "run-peer", cache)).resolves.toBe(true);
-    expect(findUnique).toHaveBeenCalledTimes(1);
   });
 
   it("forwards peer waiting, ask, and text events on an open thread", () => {
@@ -259,13 +248,20 @@ describe("thread message pages", () => {
     ]);
   });
 
-  it("caches background-run classification for live events", async () => {
-    const findUnique = vi.fn(async () => ({ trigger: "tickets" }));
+  it.each([
+    ["bot_message", "peer"],
+    ["tickets", "background"],
+    ["user", "ordinary"],
+    [null, "ordinary"],
+  ])("classifies a run with trigger %s once for live events", async (trigger, kind) => {
+    const findUnique = vi.fn(async () => (trigger === null ? null : { trigger }));
     const prisma = { run: { findUnique } } as unknown as PrismaClient;
-    const cache = new Map<string, Promise<boolean>>();
+    const classifyRun = createThreadRunClassifier(prisma);
 
-    await expect(isBackgroundRun(prisma, "run-ticket", cache)).resolves.toBe(true);
-    await expect(isBackgroundRun(prisma, "run-ticket", cache)).resolves.toBe(true);
+    await expect(Promise.all([classifyRun("run"), classifyRun("run")])).resolves.toEqual([
+      kind,
+      kind,
+    ]);
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
 
