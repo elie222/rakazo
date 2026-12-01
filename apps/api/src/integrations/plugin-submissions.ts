@@ -353,10 +353,13 @@ export function pluginSubmissionRoutes(
     }
     const email = submission.data.email.toLowerCase();
     const data = { ...submission.data, email };
-    const requestedClaim = submission.requestedClaim;
-    const sent = data.claim || requestedClaim ? confirmations : receipts;
-    const canSendEmail = sent(email) <= CONFIRMATIONS_PER_EMAIL_PER_DAY;
-    if ((data.claim || requestedClaim) && !canSendEmail) {
+    const requestedClaim = submission.requestedClaim && { ...submission.requestedClaim, email };
+    const kept =
+      requestedClaim && (await confirmedLinkedClaim(deps.prisma, submission.match, requestedClaim));
+    const confirming = Boolean(data.claim || (requestedClaim && !kept));
+    const canSendEmail =
+      (confirming ? confirmations : receipts)(email) <= CONFIRMATIONS_PER_EMAIL_PER_DAY;
+    if (confirming && !canSendEmail) {
       return c.json({ error: "Too many confirmation emails. Try again later." }, 429, {
         "retry-after": String(EMAIL_WINDOW_MS / 1000),
       });
@@ -377,12 +380,10 @@ export function pluginSubmissionRoutes(
         }
       : requestedClaim
         ? await deps.prisma.$transaction(async (tx) => {
-            const input = { ...requestedClaim, email };
-            const kept = await confirmedLinkedClaim(tx, submission.match, input);
             // A plugin links only to a claim its own submitter confirms, never to an earlier one.
             const claim = kept
               ? { row: kept, updated: true, token: null }
-              : await saveClaim(tx, input, ["unconfirmed"]);
+              : await saveClaim(tx, requestedClaim, ["unconfirmed"]);
             return { claim, plugin: await plugin(tx, claim.row.id) };
           })
         : { plugin: await plugin(deps.prisma) };

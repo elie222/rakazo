@@ -564,8 +564,10 @@ describe("integration page claims", () => {
     await submit(both);
     await vi.waitFor(() => expect(email.sent).toHaveLength(2));
     await open(confirmLink(email.sent.find((message) => message.to === claim.email)!));
-    const retry = await submit({ ...both, description: "Search Acme tickets faster." });
-    expect(await retry.json()).toMatchObject({ claimStatus: "pending" });
+    for (let edit = 0; edit < 4; edit++) {
+      const retry = await submit({ ...both, description: `Search Acme tickets, edit ${edit}.` });
+      expect(await retry.json()).toMatchObject({ claimStatus: "pending" });
+    }
     expect(rows).toHaveLength(2);
   });
 
