@@ -108,6 +108,25 @@ describePostgres("single outbound model dispatch (PostgreSQL)", () => {
       reserveRunModelDispatch(db.prisma, pin),
     );
 
+  async function expectDispatchBlockedBy(blocker: number) {
+    // Observe a PostgreSQL lock wait rather than relying on a client-side delay.
+    await expect
+      .poll(
+        async () => {
+          const [result] = await system.$queryRaw<Array<{ waiting: boolean }>>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+              AND ${blocker}::integer = ANY(pg_blocking_pids(pid))
+          ) AS waiting
+        `;
+          return result?.waiting;
+        },
+        { timeout: 4_000 },
+      )
+      .toBe(true);
+  }
+
   it("lets a replacement reserve only when the old worker never spent the slot", async () => {
     const first = await run();
     const replacement = await replace(first);
@@ -153,6 +172,38 @@ describePostgres("single outbound model dispatch (PostgreSQL)", () => {
     await expect(reserve(await run({ credentialId: stale.credentialId, secretId }))).resolves.toBe(
       true,
     );
+  });
+
+  it("waits for concurrent key rotation and does not spend a slot on the replaced key", async () => {
+    const pin = await run();
+    const { id: newSecretId } = await addSecret(pin.userId);
+    const edited = deferred<number>();
+    const commit = deferred();
+    const rotation = system.$transaction(async (tx) => {
+      await tx.userModelCredential.update({
+        where: { id: pin.credentialId },
+        data: { secretId: newSecretId },
+      });
+      const [backend] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      edited.resolve(backend.pid);
+      await commit.promise;
+    });
+    void rotation.catch(edited.reject);
+    let pending: Promise<boolean> | undefined;
+    try {
+      const blocker = await edited.promise;
+      pending = reserve(pin);
+      await expectDispatchBlockedBy(blocker);
+      commit.resolve();
+      await rotation;
+      await expect(pending).resolves.toBe(false);
+      await expect(system.runModelDispatch.count({ where: { runId: pin.runId } })).resolves.toBe(0);
+      // The same worker and run may reserve after loading the correct current key reference.
+      await expect(reserve({ ...pin, secretId: newSecretId })).resolves.toBe(true);
+    } finally {
+      commit.resolve();
+      await Promise.allSettled([rotation, pending]);
+    }
   });
 
   it("does not mistake a label edit for a key replacement", async () => {
@@ -223,22 +274,7 @@ describePostgres("single outbound model dispatch (PostgreSQL)", () => {
     try {
       const blocker = await edited.promise;
       pending = reserve(pin);
-      // Observe a PostgreSQL lock wait rather than relying on a client-side delay.
-      await expect
-        .poll(
-          async () => {
-            const [result] = await system.$queryRaw<Array<{ waiting: boolean }>>`
-            SELECT EXISTS (
-              SELECT 1 FROM pg_stat_activity
-              WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
-                AND ${blocker}::integer = ANY(pg_blocking_pids(pid))
-            ) AS waiting
-          `;
-            return result?.waiting;
-          },
-          { timeout: 4_000 },
-        )
-        .toBe(true);
+      await expectDispatchBlockedBy(blocker);
       commit.resolve();
       await change;
       await expect(pending).resolves.toBe(false);
