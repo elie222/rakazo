@@ -68,6 +68,7 @@ function sizeSetting(
 }
 
 /** The Space's sized computers; a private one shows only while its bot does. */
+// compat-shim(after v0.16.0): see cloudComputers.list.
 async function readCloudComputers(
   prisma: PrismaClient,
   organizationId: string,
@@ -123,6 +124,7 @@ async function readCloudComputers(
   };
 }
 
+// compat-shim(after v0.16.0): see cloudComputers.setSize.
 async function saveCloudComputerSize(
   prisma: PrismaClient,
   organizationId: string,
@@ -304,6 +306,7 @@ export function createComputerSizes(deps: {
   const { prisma, realtime, sizable, organization, managedOrganization } = deps;
   const unavailable = () => new ClientError("NOT_FOUND", "Computer size settings are unavailable");
   return {
+    // compat-shim(after v0.16.0): with readCloudComputers, for apps that size each computer.
     /** Null where sizes cannot be chosen. */
     async cloudComputers(actor: Actor): Promise<CloudComputers | null> {
       if (!sizable()) return null;
@@ -311,6 +314,7 @@ export function createComputerSizes(deps: {
       return readCloudComputers(prisma, organizationId, actor.spaceId, isOwner);
     },
 
+    // compat-shim(after v0.16.0): with saveCloudComputerSize, for apps that size each computer.
     async setComputerSize(actor: Actor, computerId: string, size: ComputerSize): Promise<void> {
       const { organizationId } = await managedOrganization(actor);
       if (!sizable()) throw unavailable();
