@@ -945,7 +945,7 @@ export async function sendThreadMessage(
             ...pilotPin,
             ...(pilotPin ? { primaryRuntimeRevision: bot.primaryRuntimeRevision } : {}),
             ...(pilotPin && deps.signedInApp && !replyToMessageId && !replyQuote
-              ? { nativeDmResumeGrant: pilotDmResumeGrant(target.botId) }
+              ? { nativeDmResumeGrant: pilotDmResumeGrant(target.botId, actor.userId) }
               : {}),
           },
         });

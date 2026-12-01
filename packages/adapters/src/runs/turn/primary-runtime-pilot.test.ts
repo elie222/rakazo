@@ -4,6 +4,8 @@ import {
   groupPilotRuntimeForBot,
   loadPilotRuntime,
   pilotConversation,
+  pilotDmResumeGrant,
+  pilotDmResumePolicy,
   pilotGroupRequest,
   pilotRunModel,
   pilotRuntimeForBot,
@@ -35,6 +37,43 @@ afterEach(() => vi.unstubAllEnvs());
 it("keeps an unlisted bot on its unchanged path and refuses an unpinned pilot bot", () => {
   expect(pilotRuntimeForBot("other-bot", { PRIMARY_RUNTIME_PILOT_BOT_IDS: "bot" })).toBeUndefined();
   expect(pilotRunModel(id, { ...bot, modelCredentialId: null })).toBeUndefined();
+});
+
+it("does not transfer a continuity grant with a bot's ownership", () => {
+  const original = { PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS: "bot=owner=fixture-grant-one" };
+  const admitted = pilotDmResumeGrant("bot", "owner", original);
+  expect(admitted).toHaveLength(64);
+  expect(pilotDmResumeGrant("bot", "new-owner", original)).toBeUndefined();
+  expect(
+    pilotDmResumeGrant("bot", "new-owner", {
+      PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS: "bot=new-owner=fixture-grant-one",
+    }),
+  ).not.toBe(admitted);
+  expect(
+    pilotDmResumeGrant("bot", "owner", {
+      PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS: "bot=fixture-grant-one",
+    }),
+  ).toBeUndefined();
+});
+
+it("keeps a queued continuity turn history-free when its grant changes", () => {
+  const original = { PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS: "bot=owner=fixture-grant-one" };
+  const nativeDmResumeGrant = pilotDmResumeGrant("bot", "owner", original)!;
+  const turn = { botId: "bot", userId: "owner", nativeDmResumeGrant };
+  expect(pilotDmResumePolicy(turn, original)).toEqual({
+    grant: nativeDmResumeGrant,
+    replayAppHistory: false,
+  });
+  expect(pilotDmResumePolicy(turn, {})).toEqual({ grant: undefined, replayAppHistory: false });
+  expect(
+    pilotDmResumePolicy(turn, {
+      PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS: "bot=owner=fixture-grant-two",
+    }),
+  ).toEqual({ grant: undefined, replayAppHistory: false });
+  expect(pilotDmResumePolicy({ ...turn, nativeDmResumeGrant: null }, original)).toEqual({
+    grant: undefined,
+    replayAppHistory: true,
+  });
 });
 
 it("rejects an old DM pin after switching away and back to the same native runtime", () => {

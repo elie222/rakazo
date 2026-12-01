@@ -9,6 +9,7 @@ import {
   createDb,
   createThreadEvents,
   createThreadMessage,
+  leaveSpace,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
@@ -211,6 +212,84 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
         modelPinned: true,
         modelCredentialId: credential.id,
       });
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "requires the new owner's own grant after a departing member's bot is transferred",
+    async () => {
+      const formerOwner = `resume-former-${randomUUID()}`;
+      const { organizationId } = await system.space.findUniqueOrThrow({
+        where: { id: actor.spaceId },
+        select: { organizationId: true },
+      });
+      await system.user.create({
+        data: { id: formerOwner, name: "Former owner", email: `${formerOwner}@example.test` },
+      });
+      try {
+        const membership = {
+          organizationId,
+          userId: formerOwner,
+          role: "guest",
+          createdAt: new Date(),
+        };
+        await system.member.create({ data: { ...membership, id: randomUUID() } });
+        await system.spaceMember.upsert({
+          where: { spaceId_userId: { spaceId: actor.spaceId, userId: formerOwner } },
+          create: { ...membership, spaceId: actor.spaceId, id: randomUUID() },
+          update: { role: "guest" },
+        });
+        const thread = await system.thread.findFirstOrThrow({ where: { botId } });
+        await system.bot.update({ where: { id: botId }, data: { userId: formerOwner } });
+        await system.thread.update({ where: { id: thread.id }, data: { userId: formerOwner } });
+        vi.stubEnv("PRIMARY_RUNTIME_PILOT_BOT_IDS", botId);
+        vi.stubEnv("PRIMARY_RUNTIME_PILOT_LAUNCHER", process.execPath);
+        vi.stubEnv(
+          "PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS",
+          `${botId}=${formerOwner}=fixture-former-grant`,
+        );
+        await leaveSpace(prisma, { spaceId: actor.spaceId, userId: formerOwner });
+        expect(await system.bot.findUniqueOrThrow({ where: { id: botId } })).toMatchObject({
+          userId: actor.userId,
+        });
+        const connection = await system.userModelCredential.create({
+          data: {
+            userId: actor.userId,
+            provider: "anthropic",
+            label: "New owner fixture",
+            secretId: "unused-fixture",
+          },
+        });
+        await system.bot.update({
+          where: { id: botId },
+          data: {
+            modelProvider: "anthropic",
+            modelId: "claude-sonnet-4-6",
+            modelCredentialId: connection.id,
+          },
+        });
+        const native = pilotRuntimeForBot(botId)!;
+        await expect(changeRuntime(native, 0)).resolves.toMatchObject({ status: "changed" });
+        const prior = await directSend(await dmTarget(), true);
+        const priorRun = await system.run.findUniqueOrThrow({ where: { id: prior.runId! } });
+        expect(priorRun).toMatchObject({
+          primaryRuntime: native,
+          userId: actor.userId,
+          modelCredentialId: connection.id,
+          nativeDmResumeGrant: null,
+        });
+        await system.run.update({ where: { id: priorRun.id }, data: { status: "completed" } });
+
+        vi.stubEnv(
+          "PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS",
+          `${botId}=${actor.userId}=fixture-new-grant`,
+        );
+        const fresh = await directSend(await dmTarget(), true);
+        const freshRun = await system.run.findUniqueOrThrow({ where: { id: fresh.runId! } });
+        expect(freshRun.nativeDmResumeGrant).toMatch(/^[0-9a-f]{64}$/);
+      } finally {
+        await system.user.delete({ where: { id: formerOwner } });
+      }
     },
   );
 

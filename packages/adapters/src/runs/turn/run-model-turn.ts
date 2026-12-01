@@ -41,6 +41,7 @@ import {
   loadPilotRuntime,
   pilotConversation,
   pilotDmResumeGrant,
+  pilotDmResumePolicy,
   pilotGroupRequest,
 } from "./primary-runtime-pilot.js";
 import { consumeRunEvents } from "./run-turn.js";
@@ -138,8 +139,8 @@ export async function runModelTurn(
         groupRequest ? "group" : "dm",
       );
     }
-    const configuredGrant = dmRequest ? pilotDmResumeGrant(run.botId) : undefined;
-    const grant = configuredGrant === run.nativeDmResumeGrant ? configuredGrant : undefined;
+    const continuity = dmRequest ? pilotDmResumePolicy(run) : undefined;
+    const grant = continuity?.grant;
     const profileRevision = grant ? nativeDmProfileRevision(turn.records.bot) : "";
     const persistence =
       grant && dmRequest
@@ -173,8 +174,7 @@ export async function runModelTurn(
       if (previous && previous.scope === nativeTextSessionScope(sessionTurn, dmRequest))
         sessionTurn = { ...sessionTurn, mode: "resume", previous };
     }
-    // An enrolled turn with unavailable storage starts fresh, never replays chat history.
-    if (grant && dmRequest) dmRequest.history = [];
+    if (dmRequest && !continuity?.replayAppHistory) dmRequest.history = [];
     const runtimeEvents = run.primaryRuntime
       ? (
           await loadPilotRuntime(
@@ -213,7 +213,7 @@ export async function runModelTurn(
     }
     await completeRun(
       ctx,
-      grant && pilotDmResumeGrant(run.botId) === grant ? sessionCommit : undefined,
+      grant && pilotDmResumeGrant(run.botId, run.userId) === grant ? sessionCommit : undefined,
     );
   } catch (turnError) {
     if (await interruptedByShutdown()) return;

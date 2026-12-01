@@ -56,16 +56,30 @@ export function assertPrimaryChatRuntimePin(
 }
 
 /** Set only for a bot whose owner explicitly agreed to private native continuity. */
-export function pilotDmResumeGrant(botId: string, environment = process.env) {
+export function pilotDmResumeGrant(botId: string, ownerId: string, environment = process.env) {
   const entries = (environment.PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS ?? "")
     .split(",")
     .map((entry) => entry.trim().split("="))
     .filter(([id]) => id === botId);
-  const [entry] = entries;
-  const grant = entry?.[1];
-  return entries.length === 1 && entry?.length === 2 && /^[A-Za-z0-9_-]{16,64}$/.test(grant ?? "")
-    ? createHash("sha256").update(grant!).digest("hex")
-    : undefined;
+  if (entries.length !== 1) return;
+  const [id, owner, grant, extra] = entries[0]!;
+  if (!id || !owner || owner !== ownerId || !grant || extra !== undefined) return;
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(grant)) return;
+  return createHash("sha256")
+    .update(JSON.stringify([id, owner, grant]))
+    .digest("hex");
+}
+
+export function pilotDmResumePolicy(
+  run: { botId: string; userId: string; nativeDmResumeGrant: string | null },
+  environment = process.env,
+) {
+  const configured = pilotDmResumeGrant(run.botId, run.userId, environment);
+  return {
+    grant: configured === run.nativeDmResumeGrant ? configured : undefined,
+    // Continuity turns must stay history-free, even when their admitted grant becomes invalid.
+    replayAppHistory: run.nativeDmResumeGrant === null,
+  };
 }
 
 /** Group enrolment is separate from the existing direct-chat rollout. */

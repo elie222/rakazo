@@ -108,15 +108,18 @@ boundary. Keep the feature off where that environment cannot be verified.
 
 Direct-chat persistence is off unless the operator records the bot owner's explicit opt-in
 and configures the same `PRIMARY_RUNTIME_PILOT_DM_RESUME_GRANTS` on API and workers. The
-comma-separated entries are `<bot-id>=<unique-random-grant-id>`. Choose a new 16–64-character
-identifier (ASCII letters, digits, underscore or hyphen) for each new opt-in; do not reuse one.
+comma-separated entries are `<bot-id>=<owner-user-id>=<unique-random-grant-id>`. Choose a new
+16–64-character identifier (ASCII letters, digits, underscore or hyphen) for each new opt-in.
+A grant does not transfer to a new bot owner. Record the new owner's explicit opt-in and replace the
+entry before that owner can use continuity. Older entries without an owner are ignored.
 The owner must already have a named personal API-key connection on the bot and the bot must
 already be enabled for the text pilot. Only plain-text direct messages sent through a
 verified signed-in app session qualify. Group, routine, forwarded, quoted and key-authenticated
 API turns do not enroll.
 
 Only the latest complete native turn is available for resumption. A gap, changed profile or
-named credential, or a different grant starts a new session, without app history replay.
+named credential, or a removed or different grant starts a new session, without app history replay
+for a turn admitted with continuity.
 If content encryption is disabled or the storage key is unavailable the turn starts fresh and
 does not write a snapshot. The encrypted snapshot is eligible for 24 hours; an hourly worker
 sweep removes expired rows. Clearing the chat or deleting either of the anchored messages
