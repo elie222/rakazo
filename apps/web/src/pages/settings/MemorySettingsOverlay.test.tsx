@@ -86,25 +86,27 @@ async function settle() {
   }
 }
 
+/** A save that answers `config`, which the connection then reads as. */
+function savesAs(save: (typeof memory)[keyof typeof memory], config: SpaceMemoryConfig | null) {
+  save.mockImplementation(async () => {
+    memory.providerConfig.mockResolvedValue(config);
+    return config;
+  });
+}
+
 async function render(config: SpaceMemoryConfig | null) {
-  const onConfigChange = vi.fn();
+  memory.providerConfig.mockResolvedValue(config);
   const onBusyChange = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MemorySettingsOverlay
-          embedded
-          onClose={() => {}}
-          config={config}
-          onConfigChange={onConfigChange}
-          onBusyChange={onBusyChange}
-        />
+        <MemorySettingsOverlay embedded onClose={() => {}} onBusyChange={onBusyChange} />
       </QueryClientProvider>,
     ),
   );
   await settle();
-  return { onConfigChange, onBusyChange, client };
+  return { onBusyChange, client };
 }
 
 function button(name: string) {
@@ -140,8 +142,8 @@ async function type(name: string, value: string) {
 
 it("connects the provider picked from the ones the server describes", async () => {
   const saved = { ...connected, defaultMemoryScope: "shared" as const };
-  memory.connectProvider.mockResolvedValue(saved);
-  const { onConfigChange, onBusyChange } = await render(null);
+  savesAs(memory.connectProvider, saved);
+  const { onBusyChange } = await render(null);
   await click(button("Connect"));
   const select = host.querySelector<HTMLElement>('[role="combobox"]')!;
   expect(select.textContent).toBe("Notes");
@@ -163,7 +165,7 @@ it("connects the provider picked from the ones the server describes", async () =
     credentials: { token: "token_12345678" },
     defaultMemoryScope: "shared",
   });
-  expect(onConfigChange).toHaveBeenCalledWith(saved);
+  expect(button("Disconnect")).toBeDefined();
   expect(onBusyChange.mock.calls.map(([busy]) => busy)).toContain(true);
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
 });
@@ -171,7 +173,7 @@ it("connects the provider picked from the ones the server describes", async () =
 it("shows why a connection failed, and keeps the form", async () => {
   memory.connectProvider.mockRejectedValueOnce(new Error("The key was rejected"));
   memory.connectProvider.mockRejectedValueOnce(new Error(""));
-  const { onConfigChange } = await render(null);
+  await render(null);
   await click(button("Connect"));
   await type("API key", "key_12345678");
   await click(button("Connect"));
@@ -179,7 +181,6 @@ it("shows why a connection failed, and keeps the form", async () => {
   await click(button("Connect"));
   expect(host.textContent).not.toContain("The key was rejected");
   expect(host.textContent).toContain("Could not connect Notes");
-  expect(onConfigChange).not.toHaveBeenCalled();
   expect(input("API key").value).toBe("key_12345678");
   expect(button("Connect").disabled).toBe(false);
 });
@@ -187,8 +188,8 @@ it("shows why a connection failed, and keeps the form", async () => {
 it("names a connected provider and saves an edit without its stored secret", async () => {
   const config = { ...connected, provider: "notes", settings: { team: "ops" } };
   const saved = { ...config, updatedAt: "2026-11-02T00:00:00.000Z" };
-  memory.updateProvider.mockResolvedValue(saved);
-  const { onConfigChange } = await render(config);
+  savesAs(memory.updateProvider, saved);
+  await render(config);
   expect(host.textContent).toContain("Notes");
   expect(host.textContent).toContain("Journal Cloud");
   expect(host.textContent).toContain("Connected");
@@ -201,7 +202,6 @@ it("names a connected provider and saves an edit without its stored secret", asy
     settings: { team: "ops" },
     credentials: {},
   });
-  expect(onConfigChange).toHaveBeenCalledWith(saved);
   // Saved, so the form closes.
   expect(() => button("Save")).toThrow();
   expect(button("Edit")).toBeDefined();
@@ -220,28 +220,26 @@ it("reports a failed edit until it is cancelled", async () => {
 
 it("changes the default scope and disconnects", async () => {
   const shared = { ...connected, defaultMemoryScope: "shared" as const };
-  memory.setDefaultScope.mockResolvedValue(shared);
-  memory.disconnectProvider.mockResolvedValue({ ok: true });
-  const { onConfigChange } = await render(connected);
+  savesAs(memory.setDefaultScope, shared);
+  savesAs(memory.disconnectProvider, null);
+  await render(connected);
   await click(button("Isolated"));
   expect(memory.setDefaultScope).not.toHaveBeenCalled();
   await click(button("Shared"));
   expect(memory.setDefaultScope.mock.calls[0]?.[0]).toEqual({ defaultMemoryScope: "shared" });
-  expect(onConfigChange).toHaveBeenLastCalledWith(shared);
 
   await click(button("Disconnect"));
   expect(memory.disconnectProvider).toHaveBeenCalledOnce();
-  expect(onConfigChange).toHaveBeenLastCalledWith(null);
+  expect(() => button("Disconnect")).toThrow();
 });
 
 it("announces a failed disconnect and keeps the connection", async () => {
   memory.disconnectProvider.mockRejectedValueOnce(new Error(""));
-  const { onConfigChange } = await render(connected);
+  await render(connected);
   await click(button("Disconnect"));
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
     "Could not disconnect memory provider",
   );
-  expect(onConfigChange).not.toHaveBeenCalled();
   expect(button("Disconnect")).toBeDefined();
 });
 

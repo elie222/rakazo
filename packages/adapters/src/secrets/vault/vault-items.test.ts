@@ -798,6 +798,42 @@ describe("an item bots may not use", () => {
     expect(db.limits()).toEqual([]);
   });
 
+  it("chooses an account item's bots across every Space that uses the account vault", async () => {
+    const { db, store } = await vault();
+    const everywhere = { ...scope, vault: "account" as const, everySpace: true };
+    const names = async (botId: string, spaceId = "space-1") =>
+      (await listBotSecrets(db.prisma, secretStore, { ...scope, spaceId, botId })).map(
+        (item) => item.name,
+      );
+    const bots = (where: BotSecretScope, choice: VaultItemBots) =>
+      relabelVaultItem(db.prisma, where, "new-key", { bots: choice });
+    const listed = async (where: BotSecretScope) =>
+      (await listVaultItems(db.prisma, secretStore, where, "new-key"))[0];
+    await store("new-key", "https://api.example.test", api, "fake-key-2");
+    await bots(everywhere, { allBots: false, botIds: ["bot-other-space"] });
+    // Each Space limits it to the chosen bots it holds; one holding none gives it to none.
+    expect(await names("bot-other-space", "space-2")).toContain("new-key");
+    expect(await names("bot-1")).not.toContain("new-key");
+    expect(await listed(everywhere)).toMatchObject({ allBots: false, botIds: ["bot-other-space"] });
+    // A Space that later lets every bot use it shows every one of its bots as chosen.
+    await bots(scope, { allBots: true });
+    expect(await listed(everywhere)).toMatchObject({
+      allBots: false,
+      botIds: ["bot-1", "bot-2", "bot-of-another-member", "bot-other-space"],
+    });
+    await expect(bots(everywhere, { botIds: ["missing-bot"] })).rejects.toThrow(
+      "Choose from your bots in this Space",
+    );
+    // A Space with its own vault never uses account items, so none of its bots is offered.
+    db.useOwnVault("space-2");
+    await expect(bots(everywhere, { botIds: ["bot-other-space"] })).rejects.toThrow(
+      "Choose from your bots in this Space",
+    );
+    await bots(everywhere, { allBots: true });
+    expect(await listed(everywhere)).toMatchObject({ allBots: true, botIds: [] });
+    expect(await names("bot-1")).toContain("new-key");
+  });
+
   // An item's bots in a Space are one of two states: every bot (no limit row and no chosen-bot
   // rows) or limited to a set of chosen bots. A save moves between them as the table says; a
   // chosen-bot row left behind on an unlimited item, as an earlier release's save could leave, is

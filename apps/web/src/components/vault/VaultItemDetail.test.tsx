@@ -55,7 +55,6 @@ async function renderItem(
     root.render(
       <VaultItemDetail
         scope="account"
-        ownVault={false}
         item={row}
         contactTitles={new Map()}
         busy={false}

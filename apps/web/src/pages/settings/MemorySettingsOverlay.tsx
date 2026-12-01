@@ -66,14 +66,10 @@ function ScopePicker({
 
 export function MemorySettingsOverlay({
   onClose,
-  config,
-  onConfigChange,
   embedded = false,
   onBusyChange,
 }: {
   onClose: () => void;
-  config: SpaceMemoryConfig | null | undefined;
-  onConfigChange: (config: SpaceMemoryConfig | null) => void;
   /** Render panel body only for the shared Settings shell. */
   embedded?: boolean;
   onBusyChange?: (busy: boolean) => void;
@@ -81,6 +77,10 @@ export function MemorySettingsOverlay({
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const providerSelectId = useId();
+  const configQuery = useQuery(queries.memory.providerConfig.queryOptions());
+  // Undefined while it first loads; null when there is none or it could not be read.
+  const config: SpaceMemoryConfig | null | undefined =
+    configQuery.data !== undefined ? configQuery.data : configQuery.isError ? null : undefined;
   const providersQuery = useQuery(queries.memory.providers.queryOptions());
   // A server from before this call has no providers to describe: nothing can be connected or
   // edited. Any other failure is a load to retry, not an empty list.
@@ -114,10 +114,9 @@ export function MemorySettingsOverlay({
       queries.memory.list.key(),
       queries.memory.budget.key(),
     ],
-    onSaved: (next, input) => {
+    onSaved: (_next, input) => {
       if (input.kind === "disconnect") setAddingProvider(false);
       if (input.kind === "disconnect" || input.kind === "update") setEditingProvider(false);
-      onConfigChange(next);
     },
   });
   const busy = change.pending;
