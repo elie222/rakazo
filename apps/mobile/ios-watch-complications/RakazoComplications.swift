@@ -73,10 +73,10 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
 
   /// The watch face editor offers one complication per bot; picking one makes it the main bot.
   func recommendations() -> [AppIntentRecommendation<ChatComplicationIntent>] {
-    WatchShelf.load().map {
+    WatchShelf.load().map { chat in
       AppIntentRecommendation(
-        intent: ChatComplicationIntent(bot: ChatEntity(chat: $0)),
-        description: $0.space.map { space in "\($0.name) · \(space)" } ?? $0.name)
+        intent: ChatComplicationIntent(bot: ChatEntity(chat: chat)),
+        description: chat.space.map { "\(chat.name) · \($0)" } ?? chat.name)
     }
   }
 
