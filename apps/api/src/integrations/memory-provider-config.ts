@@ -64,6 +64,12 @@ async function memoryConfigCopy(
 
 type MemoryScope = "isolated" | "shared";
 
+class MemoryProviderNotConnectedError extends ClientError {
+  constructor() {
+    super("NOT_FOUND", "No memory provider is connected.");
+  }
+}
+
 /** The saved connection of one copy, read the same way whichever table holds it. */
 interface SavedConnection {
   provider: string;
@@ -154,7 +160,7 @@ export async function updateMemoryProviderConfig(
 ) {
   const scope = await memoryConfigCopy(deps, actor, input.scope, true);
   const existing = await findSaved(deps, actor, scope);
-  if (!existing) throw new ORPCError("NOT_FOUND");
+  if (!existing) throw new MemoryProviderNotConnectedError();
   let movesCredentials: boolean;
   try {
     movesCredentials =
@@ -402,7 +408,7 @@ export async function updateMemoryProviderDefaultScope(
   const scope = await memoryConfigCopy(deps, actor, input.scope, true);
   if (scope === "account") {
     const account = await loadAccountMemoryProvider(deps.prisma, deps.secrets, actor.userId);
-    if (!account) throw new ORPCError("NOT_FOUND");
+    if (!account) throw new MemoryProviderNotConnectedError();
     const { provider, settings, credentials } = account;
     return saveAccountConnection(
       deps,

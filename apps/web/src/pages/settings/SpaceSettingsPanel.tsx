@@ -114,7 +114,12 @@ export function SpaceSettingsPanel({
         onBusyChange={setOverridesBusy}
       />
       {space.canDelete ? (
-        <Button variant="destructive-secondary" onClick={() => setConfirmingDelete(true)}>
+        // A setting still saving would race the deletion.
+        <Button
+          variant="destructive-secondary"
+          disabled={busy}
+          onClick={() => setConfirmingDelete(true)}
+        >
           <Trash2 data-icon="inline-start" />
           <Trans>Delete space</Trans>
         </Button>
