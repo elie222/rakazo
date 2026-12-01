@@ -665,7 +665,7 @@ describe("the account's connection", () => {
         scope: "account",
         defaultMemoryScope: "isolated",
       }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(secretCreate).not.toHaveBeenCalled();
     expect(deps.secrets.delete).toHaveBeenLastCalledWith("cipher", "secret-new");
   });

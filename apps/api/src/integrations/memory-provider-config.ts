@@ -18,6 +18,7 @@ import {
   toStringRecord,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { findSpaceMemoryConfig, Prisma, requireSpaceOwner, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -447,7 +448,10 @@ async function saveAccountConnection(
             select: { id: true, ciphertext: true },
           });
           if (replacesSecretId !== undefined && replaced[0]?.id !== replacesSecretId) {
-            throw new ORPCError("NOT_FOUND");
+            throw new ClientError(
+              "CONFLICT",
+              "The memory provider was changed somewhere else. Reopen Memory to see it.",
+            );
           }
           const secret = await tx.secret.create({
             data: {

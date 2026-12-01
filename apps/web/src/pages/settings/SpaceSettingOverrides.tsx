@@ -206,7 +206,6 @@ function MemoryProviderOverride({
   const [customizing, setCustomizing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
   const reset = useSave({
     save: (_, rpc) => rpc.memory.disconnectProvider({ scope: "space" }),
     stale: [
@@ -220,6 +219,8 @@ function MemoryProviderOverride({
     },
     onFailed: () => setConfirming(false),
   });
+  // A disconnect still going holds settings open too, so its outcome is shown.
+  useEffect(() => onBusyChange(busy || reset.pending), [busy, reset.pending, onBusyChange]);
   const custom = customized || customizing;
   const label = t`Memory provider`;
   return (
