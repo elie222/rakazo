@@ -22,6 +22,10 @@ vi.mock("@rakazo/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
 }));
 
+import {
+  readStoredMcpOAuthSession,
+  writeStoredMcpOAuthSession,
+} from "../../lib/integrations/mcp-oauth-channel";
 import { McpOAuthCallbackPage } from "./McpOAuthCallback";
 
 beforeEach(() => {
@@ -51,26 +55,39 @@ function storeSession(
     expiresAt: number;
   }> = {},
 ) {
-  const value = JSON.stringify({
-    spaceId: "space_a",
-    expectedIssuer: "https://auth.example.test",
-    issRequired: true,
-    expiresAt: Date.now() + 60_000,
-    ...overrides,
+  const spaceId = overrides.spaceId ?? "space_a";
+  const expectedIssuer = overrides.expectedIssuer ?? "https://auth.example.test";
+  const issRequired = overrides.issRequired ?? true;
+  const expiresAt = overrides.expiresAt ?? Date.now() + 60_000;
+  writeStoredMcpOAuthSession("mcp-oauth", state, {
+    spaceId,
+    expectedIssuer,
+    issRequired,
+    expiresAt,
   });
-  localStorage.setItem(`mcp-oauth:${state}`, value);
-  return value;
+  return {
+    space: localStorage.getItem(`mcp-oauth:${state}`),
+    expectation: localStorage.getItem(`mcp-oauth:expect:${state}`),
+  };
 }
 
 it("finishes a sign-in in the Space that began it, whichever Space another tab selected", async () => {
   complete.mockResolvedValue({ ok: true });
   storeSession("session-1", { issRequired: false });
+  // Raw Space ID stays under `mcp-oauth:<state>` for rollback compatibility with previous builds.
+  expect(localStorage.getItem("mcp-oauth:session-1")).toBe("space_a");
+  expect(readStoredMcpOAuthSession("mcp-oauth", "session-1")).toMatchObject({
+    spaceId: "space_a",
+    expectedIssuer: "https://auth.example.test",
+    issRequired: false,
+  });
   await renderCallback("/mcp/oauth/callback?code=code-1&state=session-1");
   expect(complete).toHaveBeenCalledWith(
     { sessionId: "session-1", code: "code-1", state: "session-1" },
     "space_a",
   );
   expect(localStorage.getItem("mcp-oauth:session-1")).toBeNull();
+  expect(localStorage.getItem("mcp-oauth:expect:session-1")).toBeNull();
 });
 
 it("forwards matching decoded iss to mcp.oauth.complete", async () => {
@@ -89,6 +106,7 @@ it("forwards matching decoded iss to mcp.oauth.complete", async () => {
     "space_a",
   );
   expect(localStorage.getItem("mcp-oauth:session-1")).toBeNull();
+  expect(localStorage.getItem("mcp-oauth:expect:session-1")).toBeNull();
 });
 
 it.each([
@@ -137,7 +155,8 @@ it.each([
   try {
     const container = await renderCallback(url);
     expect(complete).not.toHaveBeenCalled();
-    expect(localStorage.getItem("mcp-oauth:session-1")).toBe(stored);
+    expect(localStorage.getItem("mcp-oauth:session-1")).toBe(stored.space);
+    expect(localStorage.getItem("mcp-oauth:expect:session-1")).toBe(stored.expectation);
     expect(broadcasts).toEqual([]);
     expect(container.textContent).toContain("OAuth authorization could not be verified.");
   } finally {
@@ -173,6 +192,7 @@ it("rejects and prunes an expired local expectation on both code and error callb
     expect(complete).not.toHaveBeenCalled();
     expect(broadcasts).toEqual([]);
     expect(localStorage.getItem("mcp-oauth:session-expired")).toBeNull();
+    expect(localStorage.getItem("mcp-oauth:expect:session-expired")).toBeNull();
     expect(container.textContent).toContain("OAuth authorization could not be verified.");
 
     storeSession("session-expired-err", { expiresAt: Date.now() - 1 });
@@ -182,6 +202,7 @@ it("rejects and prunes an expired local expectation on both code and error callb
     expect(errContainer.textContent).not.toContain("Spoofed error");
     expect(errContainer.textContent).toContain("OAuth authorization could not be verified.");
     expect(localStorage.getItem("mcp-oauth:session-expired-err")).toBeNull();
+    expect(localStorage.getItem("mcp-oauth:expect:session-expired-err")).toBeNull();
     expect(broadcasts).toEqual([]);
   } finally {
     listener.close();
@@ -228,7 +249,8 @@ it.each([
       const container = await renderCallback(url);
       expect(container.textContent).not.toContain("Spoofed error");
       expect(container.textContent).toContain("OAuth authorization could not be verified.");
-      expect(localStorage.getItem("mcp-oauth:session-1")).toBe(stored);
+      expect(localStorage.getItem("mcp-oauth:session-1")).toBe(stored.space);
+      expect(localStorage.getItem("mcp-oauth:expect:session-1")).toBe(stored.expectation);
       expect(broadcasts).toEqual([]);
     } finally {
       listener.close();
@@ -247,6 +269,7 @@ it("displays error_description and broadcasts failure once state and iss are ver
     );
     expect(container.textContent).toContain("Provider refused");
     expect(localStorage.getItem("mcp-oauth:session-1")).toBeNull();
+    expect(localStorage.getItem("mcp-oauth:expect:session-1")).toBeNull();
     await vi.waitFor(() =>
       expect(broadcasts).toEqual([
         { type: "mcp-oauth-failed", sessionId: "session-1", message: "Provider refused" },
@@ -334,13 +357,20 @@ it("handles a pre-deploy plain Space ID error callback and still rejects malform
 });
 
 it.each([
-  ["corrupt JSON", "{bad-json"],
-  ["incomplete JSON session", JSON.stringify({ spaceId: "space_a" })],
-  ["whitespace value", "space a"],
-])("rejects and prunes %s stored under the callback state key", async (_label, raw) => {
-  localStorage.setItem("mcp-oauth:bad-stored", raw);
+  ["corrupt JSON in space key", "mcp-oauth:bad-stored", "{bad-json"],
+  ["whitespace value in space key", "mcp-oauth:bad-stored", "space a"],
+  ["corrupt JSON in expectation key", "mcp-oauth:expect:bad-stored", "{bad-json"],
+  [
+    "incomplete JSON in expectation key",
+    "mcp-oauth:expect:bad-stored",
+    JSON.stringify({ expectedIssuer: "https://auth.example.test" }),
+  ],
+])("rejects and prunes %s", async (_label, key, raw) => {
+  localStorage.setItem("mcp-oauth:bad-stored", "space_a");
+  localStorage.setItem(key, raw);
   const container = await renderCallback("/mcp/oauth/callback?code=code-1&state=bad-stored");
   expect(complete).not.toHaveBeenCalled();
   expect(localStorage.getItem("mcp-oauth:bad-stored")).toBeNull();
+  expect(localStorage.getItem("mcp-oauth:expect:bad-stored")).toBeNull();
   expect(container.textContent).toContain("OAuth authorization could not be verified.");
 });

@@ -375,13 +375,13 @@ it("forwards iss from desktop mcpBrowser.onOAuthCallback to mcp.oauth.complete",
   }
 });
 
-it("keeps stored browser expectations across COOP refocus and concurrent same-server sign-ins while pruning expired entries", async () => {
+it("keeps raw Space ID at the legacy key across COOP refocus and concurrent same-server sign-ins while pruning expired entries", async () => {
   vi.useFakeTimers();
   try {
+    localStorage.setItem(`${MCP_OAUTH_CHANNEL}:expired-session`, "space_old");
     localStorage.setItem(
-      `${MCP_OAUTH_CHANNEL}:expired-session`,
+      `${MCP_OAUTH_CHANNEL}:expect:expired-session`,
       JSON.stringify({
-        spaceId: "",
         expectedIssuer,
         issRequired: false,
         expiresAt: Date.now() - 1,
@@ -389,11 +389,15 @@ it("keeps stored browser expectations across COOP refocus and concurrent same-se
     );
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     const popup = openPopup();
-    const connecting = connectMcpOauth("clx123");
+    const connecting = connectMcpOauth("clx123", "space_1");
     await vi.advanceTimersByTimeAsync(0);
     expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expired-session`)).toBeNull();
-    const stored = JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`) ?? "null");
-    expect(stored).toMatchObject({
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expect:expired-session`)).toBeNull();
+    // Raw Space ID stays at `${channel}:${state}` for rollback compatibility with previous web builds.
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBe("space_1");
+    expect(
+      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expect:session-1`) ?? "null"),
+    ).toMatchObject({
       expectedIssuer,
       issRequired: false,
       expiresAt: expect.any(Number),
@@ -404,7 +408,8 @@ it("keeps stored browser expectations across COOP refocus and concurrent same-se
     popup.closed = true;
     await vi.advanceTimersByTimeAsync(500);
     await expect(connecting).resolves.toBe("cancelled");
-    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).not.toBeNull();
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBe("space_1");
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expect:session-1`)).not.toBeNull();
 
     // Starting a second sign-in for the same server (e.g. another tab) keeps both expectations
     // independently verifiable by `state`.
@@ -415,20 +420,24 @@ it("keeps stored browser expectations across COOP refocus and concurrent same-se
       expectedIssuer,
       issRequired: true,
     });
-    const second = connectMcpOauth("clx123");
+    const second = connectMcpOauth("clx123", "space_2");
     await vi.advanceTimersByTimeAsync(0);
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBe("space_1");
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-2`)).toBe("space_2");
     expect(
-      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`) ?? "null"),
+      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expect:session-1`) ?? "null"),
     ).toMatchObject({ expectedIssuer, issRequired: false });
     expect(
-      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-2`) ?? "null"),
+      JSON.parse(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expect:session-2`) ?? "null"),
     ).toMatchObject({ expectedIssuer, issRequired: true });
     const callbackPage = new BroadcastChannel(MCP_OAUTH_CHANNEL);
     callbackPage.postMessage({ type: "mcp-oauth-complete", sessionId: "session-2" });
     callbackPage.close();
     await expect(second).resolves.toBe("connected");
     expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-2`)).toBeNull();
-    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).not.toBeNull();
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expect:session-2`)).toBeNull();
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBe("space_1");
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:expect:session-1`)).not.toBeNull();
   } finally {
     vi.useRealTimers();
   }

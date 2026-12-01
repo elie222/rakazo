@@ -4660,6 +4660,256 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
     });
   });
 
+  it("refuses reconnect fallback endpoints when live metadata returns 404 after discarding a mismatched cache", async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = logicalHref(input, init);
+        requested.push(`${request.method} ${url}`);
+        if (url === "https://mcp.example.test/mcp") {
+          return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+        }
+        if (url.includes("/.well-known/oauth-protected-resource")) {
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://auth.example.test"],
+          });
+        }
+        if (
+          url.includes("/.well-known/oauth-authorization-server") ||
+          url.includes("/.well-known/openid-configuration")
+        ) {
+          return new Response(null, { status: 404 });
+        }
+        throw new Error(`Unexpected request: ${request.method} ${url}`);
+      }),
+    );
+
+    const poisonedMetadataStore = makeStore({
+      oauth: {
+        discoveryState: {
+          authorizationServerUrl: "https://auth.example.test",
+          resourceMetadata: {
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://auth.example.test"],
+          },
+          authorizationServerMetadata: {
+            issuer: "https://evil.example.test",
+            authorization_endpoint: "https://evil.example.test/authorize",
+            token_endpoint: "https://evil.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+      },
+    });
+    await expect(
+      poisonedMetadataStore.createBroker().begin({
+        serverId: "server-1",
+        ...CONTEXT,
+        redirectUri: CALLBACK,
+        supportsIssuerCallback: true,
+      }),
+    ).rejects.toBeInstanceOf(McpOAuthIssuerMismatchError);
+    expect(requested.some((entry) => entry.includes("/register"))).toBe(false);
+    expect(requested.some((entry) => entry.includes("/token"))).toBe(false);
+
+    requested.length = 0;
+    const poisonedUrlStore = makeStore({
+      oauth: {
+        discoveryState: {
+          authorizationServerUrl: "https://stale-auth.example.test",
+          resourceMetadata: {
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://auth.example.test"],
+          },
+          authorizationServerMetadata: {
+            issuer: "https://stale-auth.example.test",
+            authorization_endpoint: "https://stale-auth.example.test/authorize",
+            token_endpoint: "https://stale-auth.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+      },
+    });
+    await expect(
+      poisonedUrlStore.createBroker().begin({
+        serverId: "server-1",
+        ...CONTEXT,
+        redirectUri: CALLBACK,
+        supportsIssuerCallback: true,
+      }),
+    ).rejects.toBeInstanceOf(McpOAuthIssuerMismatchError);
+    expect(requested.some((entry) => entry.includes("/register"))).toBe(false);
+    expect(requested.some((entry) => entry.includes("/token"))).toBe(false);
+  });
+
+  it("keeps an existing issuer grant and discovery intact during reconnect to a new issuer and rejects mismatched grantIssuer on refresh", async () => {
+    const requested: Array<{ method: string; url: string; body?: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = logicalHref(input, init);
+        const body = init?.body instanceof URLSearchParams ? init.body.toString() : undefined;
+        requested.push({ method: request.method, url, body });
+        if (url === "https://mcp.example.test/mcp") {
+          return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+        }
+        if (url.includes("/.well-known/oauth-protected-resource")) {
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://issuer-b.example.test"],
+          });
+        }
+        if (url === "https://issuer-b.example.test/.well-known/oauth-authorization-server") {
+          return Response.json({
+            issuer: "https://issuer-b.example.test",
+            authorization_endpoint: "https://issuer-b.example.test/authorize",
+            token_endpoint: "https://issuer-b.example.test/token",
+            registration_endpoint: "https://issuer-b.example.test/register",
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            authorization_response_iss_parameter_supported: true,
+          });
+        }
+        if (url === "https://issuer-b.example.test/register" && request.method === "POST") {
+          return Response.json(
+            { client_id: "client-b", redirect_uris: [CALLBACK] },
+            { status: 201 },
+          );
+        }
+        if (url === "https://issuer-a.example.test/token" && request.method === "POST") {
+          return Response.json({
+            access_token: "issuer-a-refreshed",
+            refresh_token: "issuer-a-rt-2",
+            token_type: "Bearer",
+            expires_in: 3600,
+          });
+        }
+        if (url === "https://issuer-b.example.test/token" && request.method === "POST") {
+          return Response.json({
+            access_token: "issuer-b-access",
+            refresh_token: "issuer-b-rt",
+            token_type: "Bearer",
+            expires_in: 3600,
+          });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+
+    const issuerAMaterial: OAuthMaterial = {
+      oauth: {
+        tokens: {
+          access_token: "issuer-a-access",
+          refresh_token: "issuer-a-rt",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now() - 10_000,
+        grantIssuer: "https://issuer-a.example.test",
+        clientInformation: { client_id: "client-a" },
+        issParameterSupported: true,
+        discoveryState: {
+          authorizationServerUrl: "https://issuer-a.example.test",
+          resourceMetadata: {
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://issuer-b.example.test"],
+          },
+          authorizationServerMetadata: {
+            issuer: "https://issuer-a.example.test",
+            authorization_endpoint: "https://issuer-a.example.test/authorize",
+            token_endpoint: "https://issuer-a.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+      },
+    };
+    const store = makeStore(issuerAMaterial);
+    const broker = store.createBroker();
+
+    // Reconnect discovers Issuer B and registers `client-b`, without mutating the live secret.
+    const started = await broker.begin({
+      serverId: "server-1",
+      ...CONTEXT,
+      redirectUri: CALLBACK,
+      supportsIssuerCallback: true,
+    });
+    expect(started).toMatchObject({
+      status: "authorization_required",
+      expectedIssuer: "https://issuer-b.example.test",
+      issRequired: true,
+    });
+    if (started.status !== "authorization_required") throw new Error("Expected redirect");
+    expect(new URL(started.authorizationUrl).searchParams.get("client_id")).toBe("client-b");
+
+    // Live persisted secret still holds Issuer A's untouched discovery, client, and tokens.
+    expect(store.storedMaterial()?.oauth).toMatchObject({
+      grantIssuer: "https://issuer-a.example.test",
+      clientInformation: { client_id: "client-a" },
+      tokens: { refresh_token: "issuer-a-rt" },
+      discoveryState: { authorizationServerUrl: "https://issuer-a.example.test" },
+    });
+    expect(requested.some((entry) => entry.url === "https://issuer-b.example.test/token")).toBe(
+      false,
+    );
+
+    // Completing sign-in atomically replaces the live secret with Issuer B's grant and metadata.
+    await expect(
+      broker.complete({
+        sessionId: started.sessionId,
+        code: "code-b",
+        state: started.sessionId,
+        iss: "https://issuer-b.example.test",
+        ...CONTEXT,
+      }),
+    ).resolves.toMatchObject({ serverId: "server-1" });
+    expect(store.storedMaterial()?.oauth).toMatchObject({
+      grantIssuer: "https://issuer-b.example.test",
+      clientInformation: { client_id: "client-b" },
+      tokens: { access_token: "issuer-b-access", refresh_token: "issuer-b-rt" },
+      discoveryState: { authorizationServerUrl: "https://issuer-b.example.test" },
+    });
+
+    // Directly mixing a grant from Issuer A with discovery from Issuer B is rejected before `/token`.
+    requested.length = 0;
+    const mixedStore = makeStore({
+      oauth: {
+        tokens: {
+          access_token: "expired",
+          refresh_token: "issuer-a-rt",
+          token_type: "Bearer",
+          expires_in: 60,
+        },
+        obtainedAt: Date.now() - 120_000,
+        grantIssuer: "https://issuer-a.example.test",
+        clientInformation: { client_id: "client-b" },
+        discoveryState: {
+          authorizationServerUrl: "https://issuer-b.example.test",
+          resourceMetadata: {
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://issuer-b.example.test"],
+          },
+          authorizationServerMetadata: {
+            issuer: "https://issuer-b.example.test",
+            authorization_endpoint: "https://issuer-b.example.test/authorize",
+            token_endpoint: "https://issuer-b.example.test/token",
+            response_types_supported: ["code"],
+          },
+        },
+      },
+    });
+    const mixedProvider = await mixedStore
+      .createBroker()
+      .providerFor(mixedStore.serverRow, CONTEXT);
+    await expect(mixedProvider?.tokens({ allowStale: false })).rejects.toBeInstanceOf(
+      McpOAuthIssuerMismatchError,
+    );
+    expect(requested).toEqual([]);
+  });
+
   it("accepts legacy origin fallback (canonical origin without trailing slash) and rejects mismatched issuer", async () => {
     const stubLegacyServer = (metadataIssuer: string) => {
       const requested: string[] = [];

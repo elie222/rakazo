@@ -224,6 +224,26 @@ export function resolvedIssParameterSupported(
   return metadataIssParameterSupported(oauth?.discoveryState?.authorizationServerMetadata);
 }
 
+/** Resolves the issuer string previously associated with a cached discovery record. */
+export function previousDiscoveryIssuer(
+  discovery: OAuthDiscoveryState | undefined,
+  serverEndpoint?: string | null,
+  options?: StdioIssuerValidationOptions,
+): string | undefined {
+  if (!discovery?.authorizationServerUrl) return undefined;
+  try {
+    return validateDiscoveryIssuer(discovery, serverEndpoint, options);
+  } catch {
+    return discovery.authorizationServerUrl;
+  }
+}
+
+export type CachedDiscoveryResolution = {
+  discovery: OAuthDiscoveryState | undefined;
+  discardedMismatch: boolean;
+  discardedServerUrl: boolean;
+};
+
 /**
  * Validates cached discovery state before the SDK consumes it.
  *
@@ -237,9 +257,11 @@ export function resolveCachedDiscoveryState(input: {
   oauthClient: StdioClientIssuerFields | undefined;
   serverEndpoint?: string | null;
   rediscover?: boolean;
-}): OAuthDiscoveryState | undefined {
+}): CachedDiscoveryResolution {
   const discovery = input.oauth?.discoveryState;
-  if (!discovery) return undefined;
+  if (!discovery) {
+    return { discovery: undefined, discardedMismatch: false, discardedServerUrl: false };
+  }
   const issuerOptions = stdioIssuerOptions(input.oauthClient, input.serverEndpoint);
   try {
     validateDiscoveryIssuer(discovery, input.serverEndpoint, issuerOptions);
@@ -251,13 +273,19 @@ export function resolveCachedDiscoveryState(input: {
       const { authorizationServerMetadata: _stale, ...withoutMetadata } = discovery;
       try {
         validateDiscoveryIssuer(withoutMetadata, input.serverEndpoint, issuerOptions);
-        return withoutMetadata;
+        return {
+          discovery: withoutMetadata,
+          discardedMismatch: true,
+          discardedServerUrl: false,
+        };
       } catch (urlError) {
-        if (urlError instanceof McpOAuthIssuerMismatchError) return undefined;
+        if (urlError instanceof McpOAuthIssuerMismatchError) {
+          return { discovery: undefined, discardedMismatch: true, discardedServerUrl: true };
+        }
         throw urlError;
       }
     }
-    return undefined;
+    return { discovery: undefined, discardedMismatch: true, discardedServerUrl: true };
   }
   // An older cached OIDC record may have had `authorization_response_iss_parameter_supported`
   // stripped by SDK 1.32.2; drop cached AS metadata so `auth()` rediscovers through `wrapFetch`.
@@ -267,7 +295,7 @@ export function resolveCachedDiscoveryState(input: {
     resolvedIssParameterSupported(input.oauth) === undefined
   ) {
     const { authorizationServerMetadata: _stale, ...withoutMetadata } = discovery;
-    return withoutMetadata;
+    return { discovery: withoutMetadata, discardedMismatch: false, discardedServerUrl: false };
   }
-  return discovery;
+  return { discovery, discardedMismatch: false, discardedServerUrl: false };
 }

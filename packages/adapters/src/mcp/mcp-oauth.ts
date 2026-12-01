@@ -62,6 +62,7 @@ import {
   inspectDiscoveryResponse,
   McpOAuthIssuerMismatchError,
   metadataIssParameterSupported,
+  previousDiscoveryIssuer,
   resolveCachedDiscoveryState,
   resolvedIssParameterSupported,
   stdioIssuerOptions,
@@ -74,6 +75,8 @@ export { McpOAuthIssuerMismatchError } from "./oauth/issuer.js";
 type OAuthState = {
   tokens?: OAuthTokens;
   obtainedAt?: number;
+  /** Validated RFC 8414 §3.3 issuer that issued `tokens`; checked before refreshing. */
+  grantIssuer?: string;
   clientInformation?: OAuthClientInformationMixed;
   discoveryState?: OAuthDiscoveryState;
   /** Whether the authorization server metadata advertised RFC 9207 `iss` support.
@@ -497,8 +500,8 @@ export class McpReauthorizationRequiredError extends Error {
   }
 }
 
-/** The grant a provider holds: tokens and when they were issued. */
-type TokenGrant = Pick<OAuthState, "tokens" | "obtainedAt">;
+/** The grant a provider holds: tokens, when they were issued, and their validated issuer. */
+type TokenGrant = Pick<OAuthState, "tokens" | "obtainedAt" | "grantIssuer">;
 
 /** Identifies a grant by its refresh and access token, so servers that never rotate the refresh token still tell grants apart. */
 function grantKey(tokens: OAuthTokens | undefined): string | null {
@@ -532,6 +535,9 @@ type ProviderOptions = {
   /** Force fresh AS metadata discovery before starting interactive authorization when RFC 9207
    * capability is unknown or cached discovery metadata is stale/mismatched. */
   rediscoverUnknownIss?: boolean;
+  /** Stage non-token writes in memory only during interactive reconnect of a server with an
+   * existing grant so live discovery, client, and tokens stay intact until `saveTokens` commits. */
+  deferPersistenceUntilTokens?: boolean;
 };
 
 /** Refresh before expiry to cover clock skew and request time. */
@@ -641,6 +647,8 @@ function applyGrant(oauth: OAuthState, grant: TokenGrant): void {
   else delete oauth.tokens;
   if (grant.obtainedAt) oauth.obtainedAt = grant.obtainedAt;
   else delete oauth.obtainedAt;
+  if (grant.grantIssuer) oauth.grantIssuer = grant.grantIssuer;
+  else delete oauth.grantIssuer;
 }
 
 /** One SDK OAuth provider backed by the same encrypted material used at runtime. */
@@ -655,6 +663,8 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   private storedGrantKey: string | null;
   /** Raw RFC 9207 `authorization_response_iss_parameter_supported` observed per discovery issuer. */
   private readonly observedIssSupport = new Map<string, boolean>();
+  /** True after discarding cached discovery for an issuer mismatch until live metadata validates. */
+  private requireLiveMetadata = false;
 
   constructor(
     readonly serverId: string,
@@ -715,6 +725,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return this.options.state ?? this.runtimeState;
   }
   clientInformation(): OAuthClientInformationMixed | undefined {
+    if (this.requireLiveMetadata) throw new McpOAuthIssuerMismatchError();
     const client = this.material.oauthClient;
     if (!client) return this.material.oauth?.clientInformation;
     // The SDK saves discovery before asking for the client, so this is the server
@@ -859,11 +870,15 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     // The locked refresh behind `wrapFetch` already stored this grant.
     if (this.served && oauth.tokens === this.served && isDeepStrictEqual(value, this.served))
       return;
+    const issuer = this.expectedIssuer();
     oauth.tokens = value;
     oauth.obtainedAt = Date.now();
+    if (issuer) oauth.grantIssuer = issuer;
+    else delete oauth.grantIssuer;
     await this.persist(true);
   }
   async redirectToAuthorization(url: URL): Promise<void> {
+    if (this.requireLiveMetadata) throw new McpOAuthIssuerMismatchError();
     if (!this.options.onAuthorization) {
       // Runtime re-auth needs the user, who starts a fresh sign-in that checks its own URL;
       // drop the dead tokens so status reads "reconnect".
@@ -909,12 +924,58 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return canonicalResource(resource, this.options.allowPrivateEndpoint);
   }
   async saveDiscoveryState(value: OAuthDiscoveryState): Promise<void> {
-    validateDiscoveryIssuer(
-      value,
+    const issuerOptions = stdioIssuerOptions(
+      this.material.oauthClient,
       this.options.serverEndpoint,
-      stdioIssuerOptions(this.material.oauthClient, this.options.serverEndpoint),
     );
+    await this.applyDiscoveryState(value, issuerOptions, false);
+  }
+  /** Seeds discovery before SDK `auth()` fetches live AS metadata (advertised PRM or stdio issuer). */
+  async seedDiscoveryState(value: OAuthDiscoveryState): Promise<void> {
+    const issuerOptions = stdioIssuerOptions(
+      this.material.oauthClient,
+      this.options.serverEndpoint,
+    );
+    const previousDiscovery = this.material.oauth?.discoveryState;
+    if (this.options.rediscoverUnknownIss && previousDiscovery) {
+      try {
+        validateDiscoveryIssuer(previousDiscovery, this.options.serverEndpoint, issuerOptions);
+      } catch (error) {
+        if (error instanceof McpOAuthIssuerMismatchError) this.requireLiveMetadata = true;
+        else throw error;
+      }
+    }
+    await this.applyDiscoveryState(value, issuerOptions, true);
+  }
+  private async applyDiscoveryState(
+    value: OAuthDiscoveryState,
+    issuerOptions: ReturnType<typeof stdioIssuerOptions>,
+    seeding: boolean,
+  ): Promise<void> {
+    const nextIssuer = validateDiscoveryIssuer(value, this.options.serverEndpoint, issuerOptions);
+    if (!seeding && this.requireLiveMetadata && !value.authorizationServerMetadata) {
+      throw new McpOAuthIssuerMismatchError();
+    }
+    if (value.authorizationServerMetadata) {
+      this.requireLiveMetadata = false;
+    }
     const oauth = this.oauth();
+    const previousIssuer = previousDiscoveryIssuer(
+      oauth.discoveryState,
+      this.options.serverEndpoint,
+      issuerOptions,
+    );
+    const issuerChanged = Boolean(
+      nextIssuer &&
+        ((previousIssuer && previousIssuer !== nextIssuer) ||
+          (oauth.grantIssuer && oauth.grantIssuer !== nextIssuer)),
+    );
+    if (issuerChanged) {
+      delete oauth.clientInformation;
+      if (this.options.deferPersistenceUntilTokens) {
+        applyGrant(oauth, {});
+      }
+    }
     oauth.discoveryState = value;
     const metadata = value.authorizationServerMetadata;
     const issSupported = metadata
@@ -929,14 +990,23 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return accessTokenExpiresAt(this.material.oauth);
   }
   discoveryState(): OAuthDiscoveryState | undefined {
-    return resolveCachedDiscoveryState({
+    const resolved = resolveCachedDiscoveryState({
       oauth: this.material.oauth,
       oauthClient: this.material.oauthClient,
       serverEndpoint: this.options.serverEndpoint,
       rediscover: this.options.rediscoverUnknownIss,
     });
+    if (resolved.discardedMismatch) this.requireLiveMetadata = true;
+    if (resolved.discardedServerUrl && this.material.oauth) {
+      delete this.material.oauth.clientInformation;
+      if (this.options.deferPersistenceUntilTokens) {
+        applyGrant(this.material.oauth, {});
+      }
+    }
+    return resolved.discovery;
   }
   expectedIssuer(): string | undefined {
+    if (this.requireLiveMetadata) throw new McpOAuthIssuerMismatchError();
     return validateDiscoveryIssuer(
       this.material.oauth?.discoveryState,
       this.options.serverEndpoint,
@@ -957,6 +1027,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
       if (scope === "tokens") {
         delete this.material.oauth.tokens;
         delete this.material.oauth.obtainedAt;
+        delete this.material.oauth.grantIssuer;
       }
       if (scope === "verifier") delete this.material.oauth.codeVerifier;
       if (scope === "discovery") {
@@ -976,6 +1047,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
 
   /** `issued` marks a write carrying tokens the server just issued, which replace any stored grant. */
   private async persist(issued = false): Promise<void> {
+    if (!issued && this.options.deferPersistenceUntilTokens) return;
     const snapshot = structuredClone(this.material);
     const held = this.material.oauth?.tokens;
     const storedGrantKey = issued ? undefined : this.storedGrantKey;
@@ -1157,7 +1229,7 @@ async function startAdvertisedAuthorization(
   if (!advertised) return;
   // Hand the SDK the discovery just verified. Left to rediscover, a failed second
   // read would fall back to the MCP server's own origin and bind the client there.
-  await provider.saveDiscoveryState({ authorizationServerUrl: advertised, resourceMetadata });
+  await provider.seedDiscoveryState({ authorizationServerUrl: advertised, resourceMetadata });
   await auth(provider, withScope({ serverUrl, fetchFn }, provider));
 }
 
@@ -1178,7 +1250,7 @@ async function authorizeAtIssuer(
   authorizationCode?: string,
 ): Promise<void> {
   if (authorizationCode === undefined)
-    await provider.saveDiscoveryState({ authorizationServerUrl: authorizationServer });
+    await provider.seedDiscoveryState({ authorizationServerUrl: authorizationServer });
   await auth(
     provider,
     withScope(
@@ -1302,19 +1374,24 @@ async function requestRefresh(
   fetchFn: typeof fetch,
   allowPrivateEndpoint: boolean,
   serverEndpoint: string | null,
-): Promise<OAuthTokens> {
+): Promise<{ tokens: OAuthTokens; issuer: string | undefined }> {
   const discovery = material.oauth?.discoveryState;
-  validateDiscoveryIssuer(
+  const validatedIssuer = validateDiscoveryIssuer(
     discovery,
     serverEndpoint,
     stdioIssuerOptions(material.oauthClient, serverEndpoint),
   );
+  if (material.oauth?.grantIssuer !== undefined && material.oauth.grantIssuer !== validatedIssuer) {
+    throw new McpOAuthIssuerMismatchError(
+      "MCP OAuth grant issuer does not match the discovered authorization server",
+    );
+  }
   const clientInformation = material.oauthClient
     ? boundClient(material.oauthClient, discovery?.authorizationServerUrl)
     : material.oauth?.clientInformation;
   if (!discovery?.authorizationServerUrl || !clientInformation)
     throw new Error("MCP OAuth state cannot refresh");
-  return refreshAuthorization(discovery.authorizationServerUrl, {
+  const tokens = await refreshAuthorization(discovery.authorizationServerUrl, {
     metadata: discovery.authorizationServerMetadata,
     clientInformation,
     refreshToken,
@@ -1322,6 +1399,7 @@ async function requestRefresh(
     fetchFn: (input, init) =>
       fetchFn(input, { ...init, signal: AbortSignal.timeout(REFRESH_REQUEST_TIMEOUT_MS) }),
   });
+  return { tokens, issuer: validatedIssuer };
 }
 
 /** A first-use binding may be missing on one side; two different bindings are not the same client. */
@@ -1489,6 +1567,7 @@ export class McpOAuthBroker {
       redirectUri: input.redirectUri,
       state: sessionId,
       rediscoverUnknownIss: true,
+      deferPersistenceUntilTokens: Boolean(loaded.material.oauth?.tokens),
       onAuthorization: (url) => {
         authorizationUrl = url;
       },
@@ -1699,7 +1778,11 @@ export class McpOAuthBroker {
           server.endpoint === null ? server : { ...server, endpoint: session.endpoint },
           context,
           loaded,
-          { redirectUri: session.redirectUri, state: session.id },
+          {
+            redirectUri: session.redirectUri,
+            state: session.id,
+            deferPersistenceUntilTokens: true,
+          },
         ),
         expectedIssuer: sessionExpectedIssuer,
         issRequired: sessionIssRequired,
@@ -1955,19 +2038,27 @@ export class McpOAuthBroker {
               const oauth = material.oauth;
               const current = oauth?.tokens?.refresh_token;
               if (!oauth || !current || (current !== held && !accessTokenExpired(oauth)))
-                return { grant: { tokens: oauth?.tokens, obtainedAt: oauth?.obtainedAt } };
+                return {
+                  grant: {
+                    tokens: oauth?.tokens,
+                    obtainedAt: oauth?.obtainedAt,
+                    grantIssuer: oauth?.grantIssuer,
+                  },
+                };
               let grant: TokenGrant;
               try {
+                const refreshed = await requestRefresh(
+                  material,
+                  current,
+                  network.fetch,
+                  this.allowPrivateEndpoint,
+                  endpoint,
+                );
                 grant = {
-                  tokens: await requestRefresh(
-                    material,
-                    current,
-                    network.fetch,
-                    this.allowPrivateEndpoint,
-                    endpoint,
-                  ),
+                  tokens: refreshed.tokens,
+                  obtainedAt: Date.now(),
+                  ...(refreshed.issuer ? { grantIssuer: refreshed.issuer } : {}),
                 };
-                grant.obtainedAt = Date.now();
               } catch (error) {
                 // Under the lock `current` is the stored token, so a rejection
                 // means the grant is revoked, not rotated by another process.
@@ -2091,7 +2182,11 @@ export class McpOAuthBroker {
         ) {
           // Another process rotated or replaced the grant; never overwrite it with an older one.
           // A disconnect removed the state altogether, and this write must not bring it back.
-          kept = { tokens: storedOAuth?.tokens, obtainedAt: storedOAuth?.obtainedAt };
+          kept = {
+            tokens: storedOAuth?.tokens,
+            obtainedAt: storedOAuth?.obtainedAt,
+            grantIssuer: storedOAuth?.grantIssuer,
+          };
           options.onKept?.(kept);
           if (superseded && storedOAuth) {
             // The stored state belongs to a newer authorization, so keep it whole: its client
