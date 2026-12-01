@@ -193,7 +193,12 @@ describe("spawned bot archival", () => {
 
   it("refuses an out-of-scope bot before stopping work", async () => {
     const findMany = vi.fn().mockResolvedValue([]);
-    const prisma = { bot: { findMany } } as unknown as PrismaClient;
+    const prisma = {
+      bot: {
+        findMany,
+        findUnique: vi.fn().mockResolvedValue({ spaceId: "space-1", access: "space" }),
+      },
+    } as unknown as PrismaClient;
     expect(
       await archiveSpawnedBot(
         {
@@ -221,6 +226,54 @@ describe("spawned bot archival", () => {
     );
   });
 
+  it("only finds bots shared with the caller's own people", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const prisma = {
+      bot: {
+        findMany,
+        findUnique: vi.fn().mockResolvedValue({
+          spaceId: "space-1",
+          access: "selected",
+          userId: "user-1",
+          members: [{ userId: "user-2" }],
+        }),
+      },
+      spaceMember: { findMany: vi.fn().mockResolvedValue([]) },
+    } as unknown as PrismaClient;
+
+    await archiveSpawnedBot(
+      {
+        prisma,
+        sandbox: {} as SandboxProvider,
+        home: {} as AgentHomeStore,
+        jobs: {} as JobPublisher,
+      },
+      {
+        spawnedByBotId: "caller",
+        runId: "run-1",
+        userId: "user-1",
+        spaceId: "space-1",
+        confirmName: "Private",
+      },
+      context,
+    );
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          spaceId: "space-1",
+          AND: [
+            expect.objectContaining({
+              access: "selected",
+              userId: { in: ["user-1", "user-2"] },
+              members: { every: { userId: { in: ["user-1", "user-2"] } } },
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
   it("refuses when confirm_name does not match exactly", () => {
     expect(confirmSpawnedBotName("scout", "Scout")).toMatchObject({ ok: false });
     expect(confirmSpawnedBotName("Scout ", "Scout")).toMatchObject({ ok: false });
@@ -234,6 +287,7 @@ describe("spawned bot archival", () => {
     const archivedAt = new Date("2026-08-16T12:00:00.000Z");
     const prisma = {
       bot: {
+        findUnique: vi.fn().mockResolvedValue({ spaceId: "workspace-1", access: "space" }),
         findMany: vi.fn().mockResolvedValue([
           {
             id: "child-1",
@@ -304,6 +358,7 @@ describe("spawned bot archival", () => {
     const cancel = vi.fn().mockResolvedValue(undefined);
     const prisma = {
       bot: {
+        findUnique: vi.fn().mockResolvedValue({ spaceId: "workspace-1", access: "space" }),
         findMany: vi.fn().mockResolvedValue([
           {
             id: "self-1",

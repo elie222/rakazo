@@ -80,8 +80,10 @@ const WIDENING_REFUSAL =
 async function botMatchesTicket(
   tx: Prisma.TransactionClient,
   botId: string,
-  assignee: string | null,
+  assignee: string | null | undefined,
 ): Promise<boolean> {
+  // `undefined` means a new ticket has no current assignee, so there is no audience to match.
+  if (assignee === undefined) return true;
   if (assignee) return sameAudience(tx, [botId], assignee);
   const bot = await tx.bot.findFirst({ where: { id: botId }, select: { access: true } });
   return bot?.access !== "selected";
@@ -104,8 +106,7 @@ async function ticketWriteRefusal(
   for (const id of held) await tx.$queryRaw`SELECT id FROM bots WHERE id = ${id} FOR SHARE`;
   if (input.botId) {
     for (const assignee of [current, next]) {
-      if (assignee !== undefined && !(await botMatchesTicket(tx, input.botId, assignee)))
-        return BOT_TICKET_REFUSAL;
+      if (!(await botMatchesTicket(tx, input.botId, assignee))) return BOT_TICKET_REFUSAL;
     }
     return null;
   }

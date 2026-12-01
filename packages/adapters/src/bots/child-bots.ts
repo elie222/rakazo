@@ -30,6 +30,7 @@ import {
   membersWidenGroup,
   pageImageStorageKeys,
   recordComputerRunEnd,
+  sameAudienceWhere,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
@@ -286,6 +287,9 @@ export async function archiveSpawnedBot(
   const matches = await deps.prisma.bot.findMany({
     where: {
       ...managedBotsWhere(input),
+      // Archiving stops the bot's work and names it in this chat, so the target must be shared
+      // with exactly the people who can read the chat, not merely visible to its owner.
+      AND: [await sameAudienceWhere(deps.prisma, input.spawnedByBotId)],
       ...(input.botId ? { id: input.botId } : { name: confirmName }),
     },
     take: 2,
