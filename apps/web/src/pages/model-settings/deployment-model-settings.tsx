@@ -76,7 +76,7 @@ export function DeploymentModelSettings() {
   return (
     <section className="mb-8" data-testid="deployment-model-settings">
       <SectionHeading className="mb-2.5">
-        <Trans>Default for everyone</Trans>
+        <Trans>Default model</Trans>
       </SectionHeading>
       <form
         className="grid gap-3"

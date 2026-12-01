@@ -12,6 +12,10 @@ test("server admins can open the admin tools from one page", async ({ page }, te
   const pluginSubmissions = page.getByRole("link", { name: "Plugin submissions" });
   await expect(freeAccess).toHaveAttribute("href", "/admin/access");
   await expect(pluginSubmissions).toHaveAttribute("href", "/admin/plugins");
+  await expect(page.getByRole("link", { name: "Server defaults" })).toHaveAttribute(
+    "href",
+    "/admin/defaults",
+  );
 
   for (const theme of ["dark", "light"]) {
     await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
