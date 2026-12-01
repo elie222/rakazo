@@ -20,8 +20,7 @@ async function scrollPanel(inside: Locator, to: "top" | "bottom") {
 
 /**
  * Scrolls a panel to the bottom, then walks focus back up with Shift+Tab: no focused control may
- * end up under the panel header. A textarea is left out because the browser reveals its caret line,
- * not its box, so its border can sit a few pixels under the row.
+ * end up under the panel header.
  */
 async function expectFocusBelowHeader(page: Page, close: Locator) {
   const count = await close.evaluate((button) => {
@@ -31,7 +30,7 @@ async function expectFocusBelowHeader(page: Page, close: Locator) {
     scroller.scrollTo(0, scroller.scrollHeight);
     const focusable = [
       ...scroller.querySelectorAll<HTMLElement>(
-        'a[href],button,input,select,[tabindex]:not([tabindex="-1"])',
+        'a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])',
       ),
     ].filter((element) => !header.contains(element) && element.offsetParent !== null);
     focusable.at(-1)?.focus();
@@ -44,7 +43,6 @@ async function expectFocusBelowHeader(page: Page, close: Locator) {
       const header = button.closest(".sticky")!;
       const focused = document.activeElement as HTMLElement;
       if (!button.closest(".rk-scroll")?.contains(focused) || header.contains(focused)) return 0;
-      if (focused.tagName === "TEXTAREA") return 0;
       return focused.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
     });
     expect(gap).toBeGreaterThanOrEqual(0);

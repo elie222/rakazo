@@ -218,6 +218,9 @@ export function RoutineEditor({
             value={draft.prompt}
             placeholder={t`What should this routine do each time it runs?`}
             onChange={(e) => onChange({ ...draft, prompt: e.target.value })}
+            // Focus reveals a textarea's caret line, not its box, which would leave the top border
+            // under the panel header.
+            onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
             rows={4}
             className="mt-2"
           />
