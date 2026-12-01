@@ -8,7 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { DeleteItemDialog } from "../shell/create-delete-dialogs";
-import { PanelHeader } from "../shell/panel-header";
+import { PanelHeader, panelBodyFill } from "../shell/panel-header";
 
 function validSelection(name: string, selected: readonly string[]) {
   return (
@@ -191,7 +191,7 @@ export function CreateGroupForm({
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
       </PanelHeader>
-      <div className="flex h-[calc(100%-3.875rem)] min-h-0 flex-col">
+      <div className={`flex ${panelBodyFill} min-h-0 flex-col`}>
         {error ? (
           <p role="alert" className="mb-3 text-body text-destructive">
             {error}
@@ -330,7 +330,7 @@ export function GroupSettings({
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
       </PanelHeader>
-      <div className="flex h-[calc(100%-3.875rem)] min-h-0 flex-col">
+      <div className={`flex ${panelBodyFill} min-h-0 flex-col`}>
         {error ? (
           <p role="alert" className="mb-3 text-body text-destructive">
             {error}

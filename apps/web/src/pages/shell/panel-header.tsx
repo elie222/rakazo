@@ -6,6 +6,9 @@ import type { ReactNode } from "react";
  * sidebar and chat header's centre line (8px plus 18px). The row is 62px tall at every width; the
  * scroll container's `scroll-pt-15.5` matches it, so focus never scrolls under the row.
  */
+/** Fills what is left of the panel under the 62px row, for a body that scrolls inside itself. */
+export const panelBodyFill = "h-[calc(100%-3.875rem)]";
+
 export function PanelHeader({
   align = "between",
   children,
