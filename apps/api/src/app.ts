@@ -166,7 +166,7 @@ import type { SpaceDeletionDeps } from "./spaces/space-deletion.js";
 import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
-import { toolCallRecordRetentionSweep } from "./threads/tool-call-records-retention.js";
+import { startToolCallRecordRetention } from "./threads/tool-call-records-retention.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
@@ -643,11 +643,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           onRetentionError,
         )
       : undefined;
-
-  const stopToolCallRecordRetention = startHourlySweep(
-    toolCallRecordRetentionSweep({ prisma }),
-    (error) => getLogger().error("tool call record retention failed", error),
-  );
+  const stopToolCallRecordRetention = startToolCallRecordRetention(prisma);
 
   const stopOrganizationDeletions = startHourlySweep(
     finishStalledOrganizationDeletions({

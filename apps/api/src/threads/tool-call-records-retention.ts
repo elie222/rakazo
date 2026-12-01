@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { chatHistoryRetentionDays, deleteExpiredToolCallRecords, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { startHourlySweep } from "../http/hourly-sweep.js";
 
 /**
  * Deletes tool call traces past their retention, or past the deployment's chat history retention
@@ -18,4 +19,10 @@ export function toolCallRecordRetentionSweep(deps: { prisma: PrismaClient }) {
     );
     if (deleted > 0) getLogger().info("tool call records expired", { "records.deleted": deleted });
   };
+}
+
+export function startToolCallRecordRetention(prisma: PrismaClient) {
+  return startHourlySweep(toolCallRecordRetentionSweep({ prisma }), (error) =>
+    getLogger().error("tool call record retention failed", error),
+  );
 }
