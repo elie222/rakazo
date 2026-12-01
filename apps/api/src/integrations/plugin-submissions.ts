@@ -4,6 +4,7 @@ import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import {
   fetchAnonymousGitHubRepo,
   parsePluginSource,
+  pluginDisplayName,
   previewPluginInstall,
 } from "@rakazo/adapters";
 import {
@@ -81,7 +82,7 @@ function browseUrl(source: string): string {
 function parseSubmissionSource(source: string): SourceRef {
   const ref = parsePluginSource(source);
   if (new URL(ref.gitUrl).hostname !== "github.com") {
-    throw new Error("Use a public GitHub repository");
+    throw new ClientError("BAD_REQUEST", "Use a public GitHub repository");
   }
   return ref;
 }
@@ -301,7 +302,7 @@ export function pluginSubmissionRoutes(
       const website = PluginSubmissionPreviewSchema.shape.website.safeParse(plugin.homepage);
       return c.json(
         PluginSubmissionPreviewSchema.parse({
-          name: plugin.name,
+          name: pluginDisplayName(plugin.name),
           description: plugin.description.trim().slice(0, 2000) || null,
           website: website.success ? website.data : null,
         }),

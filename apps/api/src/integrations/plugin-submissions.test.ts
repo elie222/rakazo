@@ -212,7 +212,7 @@ describe("public plugin submissions", () => {
     const response = await submit({ source: valid.source }, PLUGIN_SUBMISSION_PREVIEW_PATH);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      name: "acme-tickets",
+      name: "Acme Tickets",
       description: "Search Acme tickets.",
       website: "https://acme.test",
     });
