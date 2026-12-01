@@ -175,7 +175,7 @@ msgstr "残り{0}（{1}中）"
 #. placeholder {0}: entry.label
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "{0} options"
-msgstr ""
+msgstr "{0} のオプション"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4175,7 +4175,7 @@ msgstr "モデル設定を読み込めませんでした"
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Could not load organization models"
-msgstr ""
+msgstr "組織モデルを読み込めませんでした"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not load pages."
@@ -4279,7 +4279,7 @@ msgstr "ウォレットを読み込めませんでした"
 
 #: apps/mobile/app/(settings)/skills.tsx
 msgid "Could not load your skills"
-msgstr ""
+msgstr "スキルを読み込めませんでした"
 
 #: apps/web/src/lib/auth/sign-out.ts
 msgid "Could not log out. Try again."
@@ -6063,7 +6063,7 @@ msgstr "このボットのスペースにいる全員が、{app} から届くチ
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
-msgstr ""
+msgstr "全員のコンピューターの実行先"
 
 #: apps/mobile/app/new-group.tsx
 msgid "Ex: Project Falcon"
@@ -7850,7 +7850,7 @@ msgstr "メッセージ、ファイル、ボットの指示、メモリ、接続
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it."
-msgstr ""
+msgstr "補助モデルまたは予備のモデルがこのプロバイダーを使うと、メッセージ、ファイル、ボットの指示、メモリ、接続アプリのコンテンツが送信されます。「今はしない」を選ぶと、このスペースのボットはこのプロバイダーを使用しません。"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8078,7 +8078,7 @@ msgstr "ミュート中"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "My computers run on"
-msgstr ""
+msgstr "自分のコンピューターの実行先"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/organization/index.tsx
@@ -9090,7 +9090,7 @@ msgstr "組織のAPIキー"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Organization not found"
-msgstr ""
+msgstr "組織が見つかりません"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Organization options"
@@ -10074,7 +10074,7 @@ msgstr "{label}を削除"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Remove {label} for everyone in the organization?"
-msgstr ""
+msgstr "組織の全員から{label}を削除しますか？"
 
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Remove {memberName}?"
@@ -12563,7 +12563,7 @@ msgstr "この下書きは利用できません"
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
-msgstr ""
+msgstr "このメールアドレスにはすでにアカウントがあります。以前と同じ方法でログインしてから、設定でこのログイン方法をリンクしてください。"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."

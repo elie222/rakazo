@@ -175,7 +175,7 @@ msgstr "Noch {0} von {1}"
 #. placeholder {0}: entry.label
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "{0} options"
-msgstr ""
+msgstr "{0} Optionen"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4175,7 +4175,7 @@ msgstr "Modelleinstellungen konnten nicht geladen werden"
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Could not load organization models"
-msgstr ""
+msgstr "Organisationsmodelle konnten nicht geladen werden"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not load pages."
@@ -4279,7 +4279,7 @@ msgstr "Wallet konnte nicht geladen werden"
 
 #: apps/mobile/app/(settings)/skills.tsx
 msgid "Could not load your skills"
-msgstr ""
+msgstr "Deine Skills konnten nicht geladen werden"
 
 #: apps/web/src/lib/auth/sign-out.ts
 msgid "Could not log out. Try again."
@@ -6063,7 +6063,7 @@ msgstr "Alle im Bereich dieses Bots können die Chats lesen, die er über {app} 
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
-msgstr ""
+msgstr "Alle Computer laufen auf"
 
 #: apps/mobile/app/new-group.tsx
 msgid "Ex: Project Falcon"
@@ -7850,7 +7850,7 @@ msgstr "Nachrichten, Dateien, Bot-Anweisungen, Erinnerungen und Inhalte verbunde
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it."
-msgstr ""
+msgstr "Nachrichten, Dateien, Bot-Anweisungen, Erinnerungen und Inhalte verbundener Apps werden gesendet, wenn ein Hilfs- oder Ersatzmodell ihn nutzt. Jetzt nicht: Bots in diesem Space nutzen ihn nicht."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8078,7 +8078,7 @@ msgstr "Stummgeschaltet"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "My computers run on"
-msgstr ""
+msgstr "Meine Computer laufen auf"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/organization/index.tsx
@@ -9090,7 +9090,7 @@ msgstr "Organisations-API-Schlüssel"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Organization not found"
-msgstr ""
+msgstr "Organisation nicht gefunden"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Organization options"
@@ -10074,7 +10074,7 @@ msgstr "{label} entfernen"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Remove {label} for everyone in the organization?"
-msgstr ""
+msgstr "{label} für alle in der Organisation entfernen?"
 
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Remove {memberName}?"
@@ -12563,7 +12563,7 @@ msgstr "Dieser Entwurf ist nicht verfügbar"
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
-msgstr ""
+msgstr "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich so an wie zuvor und verknüpfe dann diese Anmeldemethode in den Einstellungen."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."

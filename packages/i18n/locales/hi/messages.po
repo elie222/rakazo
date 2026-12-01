@@ -175,7 +175,7 @@ msgstr "{1} में से {0} शेष"
 #. placeholder {0}: entry.label
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "{0} options"
-msgstr ""
+msgstr "{0} विकल्प"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4175,7 +4175,7 @@ msgstr "मॉडल सेटिंग्स लोड नहीं हो स�
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Could not load organization models"
-msgstr ""
+msgstr "संगठन मॉडल लोड नहीं हो सके"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not load pages."
@@ -4279,7 +4279,7 @@ msgstr "वॉलेट लोड नहीं हो सका"
 
 #: apps/mobile/app/(settings)/skills.tsx
 msgid "Could not load your skills"
-msgstr ""
+msgstr "आपकी स्किल लोड नहीं हो सकीं"
 
 #: apps/web/src/lib/auth/sign-out.ts
 msgid "Could not log out. Try again."
@@ -6063,7 +6063,7 @@ msgstr "इस बॉट के स्पेस में हर कोई {app}
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
-msgstr ""
+msgstr "सभी के कंप्यूटर चलाने वाला प्रोवाइडर"
 
 #: apps/mobile/app/new-group.tsx
 msgid "Ex: Project Falcon"
@@ -7850,7 +7850,7 @@ msgstr "आपके बॉट चलाने के लिए संदेश,
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it."
-msgstr ""
+msgstr "जब कोई सहायक या बैकअप मॉडल इस प्रोवाइडर का उपयोग करता है, तो संदेश, फ़ाइलें, बॉट निर्देश, मेमोरी और कनेक्टेड ऐप की सामग्री भेजी जाती है। अभी नहीं: इस स्पेस के बॉट इसका उपयोग नहीं करेंगे।"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8078,7 +8078,7 @@ msgstr "माइक बंद है"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "My computers run on"
-msgstr ""
+msgstr "मेरे कंप्यूटर चलाने वाला प्रोवाइडर"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/organization/index.tsx
@@ -9090,7 +9090,7 @@ msgstr "संगठन API कुंजी"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Organization not found"
-msgstr ""
+msgstr "संगठन नहीं मिला"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Organization options"
@@ -10074,7 +10074,7 @@ msgstr "{label} हटाएँ"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Remove {label} for everyone in the organization?"
-msgstr ""
+msgstr "संगठन में सभी के लिए {label} हटाएं?"
 
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Remove {memberName}?"
@@ -12563,7 +12563,7 @@ msgstr "यह ड्राफ़्ट उपलब्ध नहीं है"
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
-msgstr ""
+msgstr "इस ईमेल का पहले से एक खाता है। पहले की तरह साइन इन करें, फिर सेटिंग्स में इस साइन-इन तरीके को लिंक करें।"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."

@@ -175,7 +175,7 @@ msgstr "{0} restant sur {1}"
 #. placeholder {0}: entry.label
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "{0} options"
-msgstr ""
+msgstr "Options de {0}"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4175,7 +4175,7 @@ msgstr "Impossible de charger les paramètres du modèle"
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Could not load organization models"
-msgstr ""
+msgstr "Impossible de charger les modèles d'organisation"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not load pages."
@@ -4279,7 +4279,7 @@ msgstr "Impossible de charger le portefeuille"
 
 #: apps/mobile/app/(settings)/skills.tsx
 msgid "Could not load your skills"
-msgstr ""
+msgstr "Impossible de charger vos compétences"
 
 #: apps/web/src/lib/auth/sign-out.ts
 msgid "Could not log out. Try again."
@@ -6063,7 +6063,7 @@ msgstr "Tous les membres de l'espace de ce bot peuvent lire les discussions qu'i
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
-msgstr ""
+msgstr "Tous les ordinateurs s'exécutent sur"
 
 #: apps/mobile/app/new-group.tsx
 msgid "Ex: Project Falcon"
@@ -7850,7 +7850,7 @@ msgstr "Les messages, les fichiers, les instructions des bots, les souvenirs et 
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it."
-msgstr ""
+msgstr "Les messages, les fichiers, les instructions des bots, les souvenirs et le contenu des applications connectées sont envoyés lorsqu'un modèle auxiliaire ou de secours l'utilise. Pas maintenant : les bots de cet Espace ne l'utiliseront pas."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8078,7 +8078,7 @@ msgstr "Micro coupé"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "My computers run on"
-msgstr ""
+msgstr "Mes ordinateurs s'exécutent sur"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/organization/index.tsx
@@ -9090,7 +9090,7 @@ msgstr "Clé API de l'organisation"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Organization not found"
-msgstr ""
+msgstr "Organisation introuvable"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Organization options"
@@ -10074,7 +10074,7 @@ msgstr "Retirer {label}"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Remove {label} for everyone in the organization?"
-msgstr ""
+msgstr "Retirer {label} pour tous les membres de l'organisation ?"
 
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Remove {memberName}?"
@@ -12563,7 +12563,7 @@ msgstr "Ce brouillon n’est pas disponible"
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
-msgstr ""
+msgstr "Cette adresse e-mail a déjà un compte. Connectez-vous comme la dernière fois, puis liez cette méthode de connexion dans les Paramètres."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."

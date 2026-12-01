@@ -169,7 +169,7 @@ msgstr "เหลือ {0} จาก {1}"
 #. placeholder {0}: entry.label
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "{0} options"
-msgstr ""
+msgstr "ตัวเลือกของ {0}"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4169,7 +4169,7 @@ msgstr "โหลดการตั้งค่าโมเดลไม่สำ
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Could not load organization models"
-msgstr ""
+msgstr "โหลดโมเดลขององค์กรไม่สำเร็จ"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not load pages."
@@ -4273,7 +4273,7 @@ msgstr "โหลดวอลเล็ตไม่สำเร็จ"
 
 #: apps/mobile/app/(settings)/skills.tsx
 msgid "Could not load your skills"
-msgstr ""
+msgstr "โหลดสกิลของคุณไม่สำเร็จ"
 
 #: apps/web/src/lib/auth/sign-out.ts
 msgid "Could not log out. Try again."
@@ -6057,7 +6057,7 @@ msgstr "ทุกคนในสเปซของบอทนี้อ่าน
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
-msgstr ""
+msgstr "คอมพิวเตอร์ของทุกคนรันบน"
 
 #: apps/mobile/app/new-group.tsx
 msgid "Ex: Project Falcon"
@@ -7844,7 +7844,7 @@ msgstr "ข้อความ ไฟล์ คำสั่งของบอท 
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it."
-msgstr ""
+msgstr "ข้อความ ไฟล์ คำสั่งของบอท ความจำ และเนื้อหาจากแอปที่เชื่อมต่อ จะถูกส่งเมื่อโมเดลผู้ช่วยหรือโมเดลสำรองใช้งาน ไม่ใช่ตอนนี้: บอทในสเปซนี้จะไม่ใช้งาน"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8072,7 +8072,7 @@ msgstr "ปิดเสียงแล้ว"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "My computers run on"
-msgstr ""
+msgstr "คอมพิวเตอร์ของฉันรันบน"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/organization/index.tsx
@@ -9084,7 +9084,7 @@ msgstr "API key ขององค์กร"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Organization not found"
-msgstr ""
+msgstr "ไม่พบองค์กร"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Organization options"
@@ -10068,7 +10068,7 @@ msgstr "นำ {label} ออก"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Remove {label} for everyone in the organization?"
-msgstr ""
+msgstr "นำ {label} ออกสำหรับทุกคนในองค์กรไหม?"
 
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Remove {memberName}?"
@@ -12557,7 +12557,7 @@ msgstr "ฉบับร่างนี้ไม่พร้อมใช้งา
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
-msgstr ""
+msgstr "อีเมลนี้มีบัญชีอยู่แล้ว เข้าสู่ระบบด้วยวิธีเดิมที่เคยใช้ แล้วเชื่อมโยงวิธีเข้าสู่ระบบนี้ในการตั้งค่า"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."

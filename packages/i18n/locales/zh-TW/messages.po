@@ -176,7 +176,7 @@ msgstr "剩餘 {0}（共 {1}）"
 #. placeholder {0}: entry.label
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "{0} options"
-msgstr ""
+msgstr "{0} 選項"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -4176,7 +4176,7 @@ msgstr "無法載入模型設定"
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Could not load organization models"
-msgstr ""
+msgstr "無法載入組織模型"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not load pages."
@@ -4280,7 +4280,7 @@ msgstr "無法載入錢包"
 
 #: apps/mobile/app/(settings)/skills.tsx
 msgid "Could not load your skills"
-msgstr ""
+msgstr "無法載入你的技能"
 
 #: apps/web/src/lib/auth/sign-out.ts
 msgid "Could not log out. Try again."
@@ -6064,7 +6064,7 @@ msgstr "此機器人空間中的每個人都能閱讀它從 {app} 收到的聊�
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
-msgstr ""
+msgstr "所有人的電腦執行於"
 
 #: apps/mobile/app/new-group.tsx
 msgid "Ex: Project Falcon"
@@ -7851,7 +7851,7 @@ msgstr "為了執行你的機器人，會傳送訊息、檔案、機器人指令
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, files, bot instructions, memories and connected-app content are sent when a helper or backup model uses it. Not now: bots in this Space won't use it."
-msgstr ""
+msgstr "輔助模型或備援模型使用它時，會傳送訊息、檔案、機器人指令、記憶，以及已連接應用程式的內容。選擇「暫不」：此空間中的機器人將不會使用它。"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8079,7 +8079,7 @@ msgstr "已靜音"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "My computers run on"
-msgstr ""
+msgstr "我的電腦執行於"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/organization/index.tsx
@@ -9091,7 +9091,7 @@ msgstr "組織 API 金鑰"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Organization not found"
-msgstr ""
+msgstr "找不到組織"
 
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Organization options"
@@ -10075,7 +10075,7 @@ msgstr "移除 {label}"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Remove {label} for everyone in the organization?"
-msgstr ""
+msgstr "要為組織中的所有人移除 {label} 嗎？"
 
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Remove {memberName}?"
@@ -12564,7 +12564,7 @@ msgstr "無法使用此草稿"
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
-msgstr ""
+msgstr "此電子郵件已有帳號。請以先前的方式登入，然後在設定中連結此登入方式。"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
