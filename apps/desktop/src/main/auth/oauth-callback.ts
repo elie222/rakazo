@@ -172,6 +172,15 @@ export function parseMcpOAuthExpectation(
   ) {
     return undefined;
   }
+  if (typeof record.issRequired !== "boolean") return undefined;
+  if (record.expectedIssuer === undefined) {
+    if (record.issRequired) return undefined;
+    return {
+      serverId: record.serverId,
+      state: record.state,
+      issRequired: false,
+    };
+  }
   if (
     typeof record.expectedIssuer !== "string" ||
     record.expectedIssuer.length === 0 ||
@@ -179,7 +188,6 @@ export function parseMcpOAuthExpectation(
   ) {
     return undefined;
   }
-  if (typeof record.issRequired !== "boolean") return undefined;
   return {
     serverId: record.serverId,
     state: record.state,
@@ -305,6 +313,14 @@ function isMalformedLoopbackOAuthResponse(target: URL, expectedState: string): b
   return mentionsExpectedState || hasDuplicateParam || hasMixedCodeAndError;
 }
 
+function matchesPopupExpectationIss(
+  iss: string | undefined,
+  expectation: RakazoDesktopMcpSignInExpectation,
+): boolean {
+  if (expectation.expectedIssuer === undefined && !expectation.issRequired) return true;
+  return matchesOAuthCallbackIss(iss, expectation);
+}
+
 /**
  * Decides whether a popup navigation/redirect should be captured, ignored without tearing
  * down the active sign-in, or allowed to continue normally.
@@ -335,7 +351,7 @@ export function capturePopupOAuthCallback(input: {
       if (
         expectation &&
         (mcpCallback.state !== expectation.state ||
-          !matchesOAuthCallbackIss(mcpCallback.iss, expectation))
+          !matchesPopupExpectationIss(mcpCallback.iss, expectation))
       ) {
         return {
           action: "ignore",
@@ -380,7 +396,7 @@ export function capturePopupOAuthCallback(input: {
   if (
     mcpServerId !== null &&
     expectation &&
-    (callback.state !== expectation.state || !matchesOAuthCallbackIss(callback.iss, expectation))
+    (callback.state !== expectation.state || !matchesPopupExpectationIss(callback.iss, expectation))
   ) {
     return {
       action: "ignore",

@@ -44,9 +44,13 @@ export async function finishMcpSignIn(
   const code = codes.length === 1 && codes[0]?.trim() ? codes[0] : undefined;
   const error = errors.length === 1 && errors[0]?.trim() ? errors[0] : undefined;
   const issResult = readOAuthCallbackIss(params);
+  const hasIssuerExpectation =
+    typeof started.expectedIssuer === "string" &&
+    started.expectedIssuer.length > 0 &&
+    typeof started.issRequired === "boolean";
   const issValid =
     issResult.ok &&
-    (started.expectedIssuer !== undefined
+    (hasIssuerExpectation
       ? matchesOAuthCallbackIss(issResult.iss, started)
       : started.issRequired !== true);
   // Validate `state`, single-valued OAuth params, and RFC 9207 `iss` before trusting

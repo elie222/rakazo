@@ -7,6 +7,7 @@ import { createSpaceRpc, rpc, selectedSpaceId } from "../query/rpc";
 import {
   MCP_OAUTH_CHANNEL,
   removeStoredMcpOAuthSession,
+  writeLegacyMcpOAuthSession,
   writeStoredMcpOAuthSession,
 } from "./mcp-oauth-channel";
 
@@ -97,28 +98,50 @@ async function signInInPopup(
   started: {
     sessionId: string;
     authorizationUrl: string;
-    expectedIssuer: string;
-    issRequired: boolean;
+    expectedIssuer?: string;
+    issRequired?: boolean;
   },
   client: RpcClient = rpc,
   spaceId: string | null = selectedSpaceId(),
 ): Promise<McpOauthResult> {
   const browser = desktopBridge()?.mcpBrowser;
   const expectOAuth = browser?.expectOAuth;
-  const writeLocalExpectation = () =>
-    writeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId, {
-      spaceId,
-      serverId,
-      expectedIssuer: started.expectedIssuer,
-      issRequired: started.issRequired,
-    });
+  const expectedIssuer =
+    typeof started.expectedIssuer === "string" && started.expectedIssuer.length > 0
+      ? started.expectedIssuer
+      : undefined;
+  const issRequired = started.issRequired === true;
+  const hasIssuerExpectation =
+    expectedIssuer !== undefined && typeof started.issRequired === "boolean";
+  const writeLocalExpectation = () => {
+    if (hasIssuerExpectation) {
+      writeStoredMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId, {
+        spaceId,
+        serverId,
+        expectedIssuer,
+        issRequired,
+      });
+    } else {
+      // Earlier API releases omit issuer fields; keep the plain Space ID format so
+      // `/mcp/oauth/callback` completes cleanly during rolling deploys and rollbacks.
+      writeLegacyMcpOAuthSession(MCP_OAUTH_CHANNEL, started.sessionId, spaceId);
+    }
+  };
   if (expectOAuth) {
-    await expectOAuth({
-      serverId,
-      state: started.sessionId,
-      expectedIssuer: started.expectedIssuer,
-      issRequired: started.issRequired,
-    });
+    await expectOAuth(
+      hasIssuerExpectation
+        ? {
+            serverId,
+            state: started.sessionId,
+            expectedIssuer,
+            issRequired,
+          }
+        : {
+            serverId,
+            state: started.sessionId,
+            issRequired: false,
+          },
+    );
   } else if (!browser) {
     // The callback page finishes the sign-in in this Space and verifies `state` + `iss`
     // before completing or showing any provider error, in a popup or after this tab leaves.
@@ -214,13 +237,10 @@ async function signInInPopup(
       if (type !== "mcp-oauth-complete") return;
       finish("connected");
     };
-    const expected = {
-      expectedIssuer: started.expectedIssuer,
-      issRequired: started.issRequired,
-    };
+    const expected = hasIssuerExpectation ? { expectedIssuer, issRequired } : undefined;
     const complete = (code: string | null, iss?: string) => {
       // Validate RFC 9207 `iss` before consuming the attempt or treating a refusal as cancel.
-      if (!matchesOAuthCallbackIss(iss, expected)) return;
+      if (expected && !matchesOAuthCallbackIss(iss, expected)) return;
       // A sign-in session completes only once; ignore a repeated report.
       if (captured) return;
       captured = true;

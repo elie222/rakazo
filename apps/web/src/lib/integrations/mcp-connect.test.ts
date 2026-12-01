@@ -8,6 +8,7 @@ const rpcMock = vi.hoisted(() => ({
 }));
 vi.mock("../query/rpc", () => ({
   rpc: rpcMock,
+  createSpaceRpc: () => rpcMock,
   rpcForSpace: () => rpcMock,
   selectedSpaceId: () => null,
 }));
@@ -519,6 +520,66 @@ it("clears desktop main expectation on blocked popup without cancelling live COO
     expect(cancelOAuth).toHaveBeenCalledWith("clx123", "session-1");
   } finally {
     vi.useRealTimers();
+    delete window.rakazoDesktop;
+  }
+});
+
+it("completes browser and desktop sign-ins when an earlier API omits expectedIssuer and issRequired", async () => {
+  rpcMock.mcp.oauth.begin.mockResolvedValue({
+    status: "authorization_required",
+    sessionId: "session-old-api",
+    authorizationUrl,
+  });
+
+  // 1. Browser popup stores the legacy plain Space ID entry so `/mcp/oauth/callback` accepts it.
+  openPopup();
+  const browserSignIn = connectMcpOauth("clx123", "space_a");
+  await vi.waitFor(() =>
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-old-api`)).toBe("space_a"),
+  );
+  const channel = new BroadcastChannel(MCP_OAUTH_CHANNEL);
+  channel.postMessage({ type: "mcp-oauth-complete", sessionId: "session-old-api" });
+  channel.close();
+  await expect(browserSignIn).resolves.toBe("connected");
+  expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-old-api`)).toBeNull();
+
+  // 2. Updated Electron shell registers a state-only expectation and completes with or without `iss`.
+  const expectOAuth = vi.fn(async () => undefined);
+  let captured: ((callback: RakazoDesktopMcpOAuthCallback) => void) | undefined;
+  window.rakazoDesktop = {
+    platform: "darwin",
+    mcpBrowser: {
+      clear: vi.fn(),
+      expectOAuth,
+      onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
+        captured = listener;
+        return () => undefined;
+      },
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  openPopup();
+  try {
+    const desktopSignIn = connectMcpOauth("clx123");
+    await vi.waitFor(() => expect(captured).toBeTypeOf("function"));
+    expect(expectOAuth).toHaveBeenCalledWith({
+      serverId: "clx123",
+      state: "session-old-api",
+      issRequired: false,
+    });
+    captured?.({
+      serverId: "clx123",
+      code: "code-old-api",
+      state: "session-old-api",
+      iss: expectedIssuer,
+    });
+    await expect(desktopSignIn).resolves.toBe("connected");
+    expect(rpcMock.mcp.oauth.complete).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "session-old-api",
+      code: "code-old-api",
+      state: "session-old-api",
+      iss: expectedIssuer,
+    });
+  } finally {
     delete window.rakazoDesktop;
   }
 });

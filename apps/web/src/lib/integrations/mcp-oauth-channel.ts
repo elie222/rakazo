@@ -107,6 +107,20 @@ export function writeStoredMcpOAuthSession(
   }
 }
 
+/** Stores a plain Space ID entry when talking to an earlier API release that omits issuer fields. */
+export function writeLegacyMcpOAuthSession(
+  channel: string,
+  state: string,
+  spaceId: string | null,
+): void {
+  try {
+    pruneStoredMcpOAuthSessions(channel);
+    localStorage.setItem(`${channel}:${state}`, spaceId ?? "");
+  } catch {
+    // Storage may be unavailable in restricted browser contexts.
+  }
+}
+
 export function readStoredMcpOAuthSession(
   channel: string,
   state: string,

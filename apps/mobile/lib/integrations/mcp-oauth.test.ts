@@ -168,3 +168,38 @@ it("refuses unverified error callbacks before showing error_description or retur
   });
   await expect(signIn()).rejects.toThrow("Provider is down");
 });
+
+it("completes when an earlier API omits expectedIssuer and issRequired while still validating state and params", async () => {
+  send.mockImplementation(async (path: string) =>
+    path === "mcp/oauth/begin"
+      ? {
+          status: "authorization_required",
+          sessionId: SESSION,
+          authorizationUrl: "https://auth.example.test/authorize",
+        }
+      : { ok: true },
+  );
+
+  returnWith({ code: "code-1", state: SESSION });
+  await expect(signIn()).resolves.toBe("connected");
+  expect(send).toHaveBeenCalledWith("mcp/oauth/complete", {
+    sessionId: SESSION,
+    state: SESSION,
+    code: "code-1",
+  });
+
+  send.mockClear();
+  returnWith({ code: "code-2", state: SESSION, iss: ISSUER });
+  await expect(signIn()).resolves.toBe("connected");
+  expect(send).toHaveBeenCalledWith("mcp/oauth/complete", {
+    sessionId: SESSION,
+    state: SESSION,
+    code: "code-2",
+    iss: ISSUER,
+  });
+
+  send.mockClear();
+  returnWith(`code=code-3&error=access_denied&state=${SESSION}`);
+  await expect(signIn()).rejects.toThrow("Could not sign in");
+  expect(send).not.toHaveBeenCalledWith("mcp/oauth/complete", expect.anything());
+});

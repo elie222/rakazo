@@ -53,11 +53,13 @@ export interface RakazoDesktopOAuthExpectation {
  */
 export const MCP_SIGNIN_WINDOW_PREFIX = "rakazo-mcp-signin:";
 
-/** Expected `state` and RFC 9207 issuer for an in-app MCP sign-in popup. */
+/** Expected `state` and RFC 9207 issuer for an in-app MCP sign-in popup.
+ * `expectedIssuer` may be omitted only with `issRequired: false` when talking to an
+ * earlier API release that did not return issuer expectations. */
 export interface RakazoDesktopMcpSignInExpectation {
   serverId: string;
   state: string;
-  expectedIssuer: string;
+  expectedIssuer?: string;
   issRequired: boolean;
 }
 

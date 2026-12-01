@@ -5073,8 +5073,8 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       const stdioClient = {
         client_id: "stdio-client",
         client_secret: "stdio-secret",
-        authorization_server: configuredIssuer,
-        authorization_server_exact: true,
+        authorization_server: new URL(configuredIssuer).href,
+        authorization_server_issuer: configuredIssuer,
       };
 
       // 1. Fresh discovery succeeds when metadata.issuer matches configuredIssuer verbatim.
@@ -5267,58 +5267,67 @@ describe("RFC 8414 §3.3 issuer validation and RFC 9207 iss callback verificatio
       access_token: "legacy-refreshed-access",
     });
 
-    // After resaving the legacy stdio client with the slashless issuer, `authorization_server_exact`
-    // is true and `discoveryState.authorizationServerUrl` is aligned so refresh keeps working,
-    // while an unaligned exact row is rejected strictly before hitting the token endpoint.
-    const migratedStore = makeStore(
-      {
-        oauthClient: {
-          ...legacyMaterial.oauthClient!,
-          authorization_server: "https://issuer.example.test",
-          authorization_server_exact: true,
-        },
-        oauth: {
-          ...legacyMaterial.oauth!,
-          discoveryState: {
-            ...legacyMaterial.oauth!.discoveryState!,
-            authorizationServerUrl: "https://issuer.example.test",
+    // After resaving the legacy stdio client with the slashless issuer, `authorization_server`
+    // stays normalized (`https://issuer.example.test/`) for previous-release workers while
+    // `authorization_server_issuer` stores `"https://issuer.example.test"` verbatim. Both an
+    // aligned `discoveryState.authorizationServerUrl` and one written with a trailing `/` by an
+    // earlier worker refresh cleanly when `metadata.issuer` matches the configured issuer,
+    // while mismatched `metadata.issuer` is strictly rejected before contacting `/token`.
+    for (const discoveryUrl of [
+      "https://issuer.example.test",
+      "https://issuer.example.test/",
+    ] as const) {
+      const migratedStore = makeStore(
+        {
+          oauthClient: {
+            ...legacyMaterial.oauthClient!,
+            authorization_server: "https://issuer.example.test/",
+            authorization_server_issuer: "https://issuer.example.test",
+          },
+          oauth: {
+            ...legacyMaterial.oauth!,
+            discoveryState: {
+              ...legacyMaterial.oauth!.discoveryState!,
+              authorizationServerUrl: discoveryUrl,
+            },
           },
         },
-      },
-      null,
-    );
-    const migratedProvider = await migratedStore
-      .createBroker()
-      .providerFor(
-        { id: "server-1", endpoint: null, secretId: migratedStore.serverRow.secretId },
-        CONTEXT,
+        null,
       );
-    expect(migratedProvider?.discoveryState()?.authorizationServerUrl).toBe(
-      "https://issuer.example.test",
-    );
-    await expect(migratedProvider?.tokens({ allowStale: false })).resolves.toMatchObject({
-      access_token: "legacy-refreshed-access",
-    });
+      expect(migratedStore.storedMaterial()?.oauthClient?.authorization_server).toBe(
+        new URL(discoveryUrl).href,
+      );
+      const migratedProvider = await migratedStore
+        .createBroker()
+        .providerFor(
+          { id: "server-1", endpoint: null, secretId: migratedStore.serverRow.secretId },
+          CONTEXT,
+        );
+      expect(migratedProvider?.expectedIssuer()).toBe("https://issuer.example.test");
+      await expect(migratedProvider?.tokens({ allowStale: false })).resolves.toMatchObject({
+        access_token: "legacy-refreshed-access",
+      });
+    }
 
     requested.length = 0;
-    const unalignedExactStore = makeStore(
+    const mismatchedExactStore = makeStore(
       {
         ...legacyMaterial,
         oauthClient: {
           ...legacyMaterial.oauthClient!,
-          authorization_server: "https://issuer.example.test",
-          authorization_server_exact: true,
+          authorization_server: "https://issuer.example.test/",
+          authorization_server_issuer: "https://issuer.example.test/",
         },
       },
       null,
     );
-    const unalignedExactProvider = await unalignedExactStore
+    const mismatchedExactProvider = await mismatchedExactStore
       .createBroker()
       .providerFor(
-        { id: "server-1", endpoint: null, secretId: unalignedExactStore.serverRow.secretId },
+        { id: "server-1", endpoint: null, secretId: mismatchedExactStore.serverRow.secretId },
         CONTEXT,
       );
-    await expect(unalignedExactProvider?.tokens({ allowStale: false })).rejects.toBeInstanceOf(
+    await expect(mismatchedExactProvider?.tokens({ allowStale: false })).rejects.toBeInstanceOf(
       McpOAuthIssuerMismatchError,
     );
     expect(requested).toEqual([]);

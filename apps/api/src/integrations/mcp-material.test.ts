@@ -580,8 +580,8 @@ describe("buildMcpUpdateMaterial", () => {
         oauthClient: {
           client_id: "client-a",
           client_secret: "secret-a",
-          authorization_server: "https://accounts.example.test",
-          authorization_server_exact: true,
+          authorization_server: "https://accounts.example.test/",
+          authorization_server_issuer: "https://accounts.example.test",
           scope: "mail.read",
         },
         oauth: { tokens: { access_token: "t" } },
@@ -592,7 +592,7 @@ describe("buildMcpUpdateMaterial", () => {
         authorizationServer: "https://accounts.example.test",
       };
 
-      it("stores the configured authorization server verbatim without altering a trailing slash", () => {
+      it("stores the normalized authorization server for compatibility alongside the verbatim issuer", () => {
         expect(buildMcpUpdateMaterial({}, { ...stdio, oauthClient: sameClient })).toEqual({
           action: "store",
           material: {
@@ -600,8 +600,8 @@ describe("buildMcpUpdateMaterial", () => {
             oauthClient: {
               client_id: "client-a",
               scope: "mail.read",
-              authorization_server: "https://accounts.example.test",
-              authorization_server_exact: true,
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_issuer: "https://accounts.example.test",
             },
           },
         });
@@ -624,7 +624,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               scope: "mail.read",
               authorization_server: "https://oidc.example.test:8443/",
-              authorization_server_exact: true,
+              authorization_server_issuer: "https://oidc.example.test:8443/",
             },
           },
         });
@@ -650,8 +650,8 @@ describe("buildMcpUpdateMaterial", () => {
             oauthClient: {
               client_id: "client-a",
               scope: "mail.read",
-              authorization_server: "https://login.example.test",
-              authorization_server_exact: true,
+              authorization_server: "https://login.example.test/",
+              authorization_server_issuer: "https://login.example.test",
             },
           },
         });
@@ -662,6 +662,7 @@ describe("buildMcpUpdateMaterial", () => {
               oauthClient: {
                 ...bound.oauthClient,
                 authorization_server: "https://accounts.example.test/tenant",
+                authorization_server_issuer: "https://accounts.example.test/tenant",
               },
             },
             {
@@ -680,7 +681,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               scope: "mail.read",
               authorization_server: "https://accounts.example.test/tenant/",
-              authorization_server_exact: true,
+              authorization_server_issuer: "https://accounts.example.test/tenant/",
             },
           },
         });
@@ -704,8 +705,8 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               client_secret: "secret-a",
               scope: "mail.read",
-              authorization_server: "https://accounts.example.test",
-              authorization_server_exact: true,
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_issuer: "https://accounts.example.test",
             },
             oauth: { tokens: { access_token: "t" } },
           },
@@ -724,18 +725,21 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               client_secret: "secret-a",
               scope: "mail.write",
-              authorization_server: "https://accounts.example.test",
-              authorization_server_exact: true,
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_issuer: "https://accounts.example.test",
             },
           },
         });
-        // On a post-Stage-0 row (`authorization_server_exact: true`), toggling the trailing slash
-        // keeps the secret but clears the grant.
+        // Once `authorization_server_issuer` is stored, toggling the trailing slash keeps the
+        // secret (same bare origin) but clears the grant.
         expect(
           buildMcpUpdateMaterial(
             {
               ...legacyBound,
-              oauthClient: { ...legacyBound.oauthClient, authorization_server_exact: true },
+              oauthClient: {
+                ...legacyBound.oauthClient,
+                authorization_server_issuer: "https://accounts.example.test/",
+              },
             },
             { ...stdio, oauthClient: sameClient },
           ),
@@ -747,14 +751,14 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               client_secret: "secret-a",
               scope: "mail.read",
-              authorization_server: "https://accounts.example.test",
-              authorization_server_exact: true,
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_issuer: "https://accounts.example.test",
             },
           },
         });
       });
 
-      it("aligns cached discoveryState on legacy root-slash migration and clears mismatched metadata", () => {
+      it("aligns cached discoveryState on legacy root-slash migration while staying compatible with previous workers", () => {
         const legacyWithDiscovery = {
           oauthClient: {
             client_id: "client-a",
@@ -786,8 +790,8 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               client_secret: "secret-a",
               scope: "mail.read",
-              authorization_server: "https://accounts.example.test",
-              authorization_server_exact: true,
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_issuer: "https://accounts.example.test",
             },
             oauth: {
               tokens: { access_token: "t", refresh_token: "rt" },
@@ -802,6 +806,15 @@ describe("buildMcpUpdateMaterial", () => {
             },
           },
         });
+        // Previous-release workers check `authorization_server === new URL(authorizationServerUrl).href`.
+        if (migrated.action !== "store") throw new Error("Expected store");
+        const migratedDiscovery = migrated.material.oauth?.discoveryState as
+          | { authorizationServerUrl: string }
+          | undefined;
+        if (!migratedDiscovery) throw new Error("Expected discoveryState");
+        expect(migrated.material.oauthClient?.authorization_server).toBe(
+          new URL(migratedDiscovery.authorizationServerUrl).href,
+        );
         // Input object must remain unmutated.
         expect(legacyWithDiscovery.oauth.discoveryState.authorizationServerUrl).toBe(
           "https://accounts.example.test/",
@@ -825,7 +838,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_secret: "secret-a",
               scope: "mail.read",
               authorization_server: "https://accounts.example.test/",
-              authorization_server_exact: true,
+              authorization_server_issuer: "https://accounts.example.test/",
             },
           },
         });
@@ -855,8 +868,8 @@ describe("buildMcpUpdateMaterial", () => {
               client_id: "client-a",
               client_secret: "secret-a",
               scope: "mail.read",
-              authorization_server: "https://accounts.example.test",
-              authorization_server_exact: true,
+              authorization_server: "https://accounts.example.test/",
+              authorization_server_issuer: "https://accounts.example.test",
             },
           },
         });
@@ -877,7 +890,7 @@ describe("buildMcpUpdateMaterial", () => {
               client_secret: "secret-a",
               scope: "mail.read",
               authorization_server: "https://accounts.example.test/",
-              authorization_server_exact: true,
+              authorization_server_issuer: "https://accounts.example.test/",
             },
             oauth: trailingSlashMetadata.oauth,
           },

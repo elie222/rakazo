@@ -322,9 +322,56 @@ describe("RFC 9207 iss handling and popup expectation validation", () => {
 
   it("validates untrusted expectation payloads and expires stored expectations", () => {
     expect(parseMcpOAuthExpectation(expectation)).toEqual(expectation);
+    expect(
+      parseMcpOAuthExpectation({ serverId: "clx123", state: "session-1", issRequired: false }),
+    ).toEqual({ serverId: "clx123", state: "session-1", issRequired: false });
+    expect(
+      parseMcpOAuthExpectation({ serverId: "clx123", state: "session-1", issRequired: true }),
+    ).toBeUndefined();
     expect(parseMcpOAuthExpectation({ ...expectation, serverId: "../bad" })).toBeUndefined();
     expect(parseMcpOAuthExpectation({ ...expectation, expectedIssuer: "" })).toBeUndefined();
     expect(parseMcpOAuthExpectation({ ...expectation, issRequired: "true" })).toBeUndefined();
+
+    // A state-only expectation (from an earlier API omitting issuer fields) still rejects
+    // wrong-state redirects while capturing matching callbacks with or without `iss`.
+    const stateOnly = { serverId: "clx123", state: "session-1", issRequired: false };
+    expect(
+      capturePopupOAuthCallback({
+        url: "https://app.rakazo.ai/mcp/oauth/callback?code=c1&state=wrong-state",
+        appOrigin: "https://app.rakazo.ai",
+        frameName: "rakazo-mcp-signin:clx123",
+        mcpServerId: "clx123",
+        expectation: stateOnly,
+      }),
+    ).toEqual({ action: "ignore", preventDefault: true });
+    expect(
+      capturePopupOAuthCallback({
+        url: `https://app.rakazo.ai/mcp/oauth/callback?code=c1&state=session-1&iss=${encodedIssuer}`,
+        appOrigin: "https://app.rakazo.ai",
+        frameName: "rakazo-mcp-signin:clx123",
+        mcpServerId: "clx123",
+        expectation: stateOnly,
+      }),
+    ).toEqual({
+      action: "capture",
+      preventDefault: true,
+      channel: "desktop.mcpBrowser.callback",
+      payload: { serverId: "clx123", code: "c1", state: "session-1", iss: issuer },
+    });
+    expect(
+      capturePopupOAuthCallback({
+        url: "http://127.0.0.1:53682/callback?code=lb1&state=session-1",
+        appOrigin: "https://app.rakazo.ai",
+        frameName: "rakazo-mcp-signin:clx123",
+        mcpServerId: "clx123",
+        expectation: stateOnly,
+      }),
+    ).toEqual({
+      action: "capture",
+      preventDefault: true,
+      channel: "desktop.oauth.callback",
+      payload: { code: "lb1", state: "session-1" },
+    });
 
     let now = 1_000;
     const store = createMcpOAuthExpectationStore(() => now);

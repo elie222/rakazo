@@ -48,17 +48,31 @@ export function expectedDiscoveryIssuer(
 export function validateDiscoveryIssuer(
   discovery: OAuthDiscoveryState | undefined,
   serverEndpoint?: string | null,
-  options?: { allowLegacyStdioRootSlash?: boolean },
+  options?: { allowLegacyStdioRootSlash?: boolean; configuredStdioIssuer?: string },
 ): string | undefined {
   if (!discovery?.authorizationServerUrl) return undefined;
-  const expectedIssuer = expectedDiscoveryIssuer(discovery, serverEndpoint);
+  let expectedIssuer = expectedDiscoveryIssuer(discovery, serverEndpoint);
+  if (serverEndpoint === null && options?.configuredStdioIssuer !== undefined) {
+    const configured = options.configuredStdioIssuer;
+    // An earlier worker/API release records `new URL(configured).href` (appending `/`) in
+    // `discoveryState.authorizationServerUrl` for bare-origin stdio issuers; accept that
+    // discovery URL while still comparing `metadata.issuer` strictly against `configured`.
+    const isNormalizedOriginRoot =
+      URL.canParse(configured) &&
+      configured === new URL(configured).origin &&
+      expectedIssuer === `${configured}/`;
+    if (expectedIssuer !== configured && !isNormalizedOriginRoot) {
+      throw new McpOAuthIssuerMismatchError();
+    }
+    expectedIssuer = configured;
+  }
   const metadata = discovery.authorizationServerMetadata;
   if (metadata) {
     if (typeof metadata.issuer !== "string") {
       throw new McpOAuthIssuerMismatchError();
     }
     if (metadata.issuer !== expectedIssuer) {
-      // Pre-Stage-0 stdio rows normalized bare-origin issuers with `new URL(...).href`,
+      // Earlier stdio rows normalized bare-origin issuers with `new URL(...).href`,
       // storing `https://host/` beside cached metadata whose issuer is `https://host`.
       if (
         options?.allowLegacyStdioRootSlash &&

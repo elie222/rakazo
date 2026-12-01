@@ -7,11 +7,11 @@ type McpOAuthClient = {
   scope?: string;
   /** Extra authorization request parameters, query-string form. */
   authorization_params?: string;
-  /** Set on first use by McpOAuthBroker for a remote server, or by the user for
-   * stdio; kept while the client is unchanged. */
+  /** Normalized `new URL(...).href` binding kept for rolling-deploy compatibility; set on first
+   * use by McpOAuthBroker for a remote server, or from the configured issuer for stdio. */
   authorization_server?: string;
-  /** True once `authorization_server` was saved verbatim instead of `new URL(...).href`. */
-  authorization_server_exact?: boolean;
+  /** Exact verbatim issuer configured by the user for stdio servers (RFC 8414 §3.3). */
+  authorization_server_issuer?: string;
 };
 
 /** Shape of the encrypted MCP credential blob. `oauth` holds SDK OAuth state
@@ -73,7 +73,7 @@ export function buildMcpUpdateMaterial(
     material.oauth = alignLegacyOAuthDiscovery(
       material.oauth,
       existing.oauthClient?.authorization_server,
-      client.next?.authorization_server,
+      client.next?.authorization_server_issuer,
     );
   }
   if (client.changed) {
@@ -286,22 +286,22 @@ function nextOAuthClient(
     return { changed, clearOAuth: changed };
   }
   const sameClient = existing?.client_id === input.clientId;
-  const authorizationServer = input.authorizationServer
+  const authorizationServerIssuer = input.authorizationServer
     ? validateAuthorizationServer(input.authorizationServer)
     : undefined;
+  const authorizationServer = authorizationServerIssuer
+    ? new URL(authorizationServerIssuer).href
+    : undefined;
+  const existingIssuer = existing?.authorization_server_issuer ?? existing?.authorization_server;
   const sameServer =
-    authorizationServer === undefined ||
-    sameOriginRootAuthorizationServer(existing?.authorization_server, authorizationServer);
+    authorizationServerIssuer === undefined ||
+    sameOriginRootAuthorizationServer(existingIssuer, authorizationServerIssuer);
   // Client IDs belong to their authorization server, so one moved to another starts afresh, and
   // one that inherits stays bound to the server it was bound to.
   const inherits = sameClient && sameServer;
   const boundTo = authorizationServer ?? (inherits ? existing?.authorization_server : undefined);
-  const exact =
-    authorizationServer !== undefined
-      ? true
-      : inherits
-        ? existing?.authorization_server_exact
-        : undefined;
+  const boundIssuer =
+    authorizationServerIssuer ?? (inherits ? existing?.authorization_server_issuer : undefined);
   const secret = input.clientSecret ?? (inherits ? existing?.client_secret : undefined);
   const scope =
     input.scope === undefined ? (inherits ? existing?.scope : undefined) : input.scope || undefined;
@@ -319,19 +319,22 @@ function nextOAuthClient(
     authorizationParams === existing.authorization_params;
   const unchanged =
     sameCoreFields &&
-    (authorizationServer === undefined ||
+    (authorizationServerIssuer === undefined ||
       (authorizationServer === existing.authorization_server &&
-        existing.authorization_server_exact === true));
+        authorizationServerIssuer === existing.authorization_server_issuer));
   if (unchanged) return { next: existing, changed: false, clearOAuth: false };
   const legacyRootSlashMigrated =
     sameCoreFields &&
     existing.authorization_server !== undefined &&
-    authorizationServer !== undefined &&
-    existing.authorization_server_exact !== true &&
-    matchesCachedDiscoveryIssuer(existingOAuth, authorizationServer) &&
-    (authorizationServer === existing.authorization_server ||
-      (sameOriginRootAuthorizationServer(existing.authorization_server, authorizationServer) &&
-        existing.authorization_server === `${authorizationServer}/`));
+    authorizationServerIssuer !== undefined &&
+    existing.authorization_server_issuer === undefined &&
+    matchesCachedDiscoveryIssuer(existingOAuth, authorizationServerIssuer) &&
+    (authorizationServerIssuer === existing.authorization_server ||
+      (sameOriginRootAuthorizationServer(
+        existing.authorization_server,
+        authorizationServerIssuer,
+      ) &&
+        existing.authorization_server === `${authorizationServerIssuer}/`));
   return {
     next: {
       client_id: input.clientId,
@@ -339,7 +342,7 @@ function nextOAuthClient(
       ...(scope ? { scope } : {}),
       ...(authorizationParams ? { authorization_params: authorizationParams } : {}),
       ...(boundTo ? { authorization_server: boundTo } : {}),
-      ...(exact ? { authorization_server_exact: true } : {}),
+      ...(boundIssuer ? { authorization_server_issuer: boundIssuer } : {}),
     },
     changed: true,
     clearOAuth: !legacyRootSlashMigrated,
