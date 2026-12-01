@@ -214,6 +214,9 @@ describe("public plugin submissions", () => {
       new EmailEmulator(),
       () => `198.51.100.${nextIp++}`,
     );
+    for (let index = 0; index < 20; index++) {
+      await submit({ source: "https://example.test/acme/plugin" }, PLUGIN_SUBMISSION_PREVIEW_PATH);
+    }
     const statuses = [];
     for (let index = 0; index < 16; index++) {
       statuses.push(
@@ -231,6 +234,7 @@ describe("public plugin submissions", () => {
       PLUGIN_SUBMISSION_PREVIEW_PATH,
     );
     expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Use a public GitHub repository" });
     expect(preview).not.toHaveBeenCalled();
   });
 

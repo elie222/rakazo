@@ -299,14 +299,11 @@ export function pluginSubmissionRoutes(
   };
 
   app.post(PLUGIN_SUBMISSION_PREVIEW_PATH, async (c) => {
-    if (
-      previews(throttleKey(deps.clientIp(c))) > SUBMISSIONS_PER_IP_PER_HOUR ||
-      previews("all") > PREVIEWS_PER_HOUR
-    ) {
-      return c.json({ error: "Too many previews. Try again later." }, 429, {
+    const tooMany = () =>
+      c.json({ error: "Too many previews. Try again later." }, 429, {
         "retry-after": String(HOUR_MS / 1000),
       });
-    }
+    if (previews(throttleKey(deps.clientIp(c))) > SUBMISSIONS_PER_IP_PER_HOUR) return tooMany();
     const text = await readBoundedBody(c.req.raw, 4 * 1024);
     if (text === null) return c.json({ error: "Request is too large" }, 413);
     let body: unknown;
@@ -317,9 +314,14 @@ export function pluginSubmissionRoutes(
     }
     const input = PluginSubmissionPreviewInputSchema.safeParse(body);
     if (!input.success) return c.json({ error: "Enter a public GitHub repository URL" }, 400);
-    const signal = c.req.raw.signal;
     try {
       parseSubmissionSource(input.data.source);
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 400);
+    }
+    if (previews("all") > PREVIEWS_PER_HOUR) return tooMany();
+    const signal = c.req.raw.signal;
+    try {
       const plugin = await previewPluginInstall({
         source: input.data.source,
         signal: deadlineSignal(8_000, signal),
