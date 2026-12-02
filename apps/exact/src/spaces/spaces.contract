@@ -49,8 +49,10 @@ component SpacePane
     nameChanged: action
     // The Space was left or deleted, with the Space this device moved to ("" when it stayed).
     moved: action
+    // Counts the server's signals that the Space's members may have changed.
+    revision: number
   resource page = exactPage() as shape Page
-  resource space = spaceDetail(spaceId) as shape SpaceDetail else empty()
+  resource space = spaceDetail(spaceId) with revision as shape SpaceDetail else empty()
   mutation renamed as shape Reply refreshes space then afterRename
   mutation changed as shape Reply refreshes space then afterChange
   mutation invited as shape InviteSent refreshes space then afterInvite

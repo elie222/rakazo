@@ -28,7 +28,7 @@ component NewOrganization
       position="absolute" inset=0 width=(sized ? 420 : "100%") height=(sized ? 280 : "100%")
       background-color="background" testId="new-organization-screen"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
-        button id="back" press=back testId="new-organization-cancel"
+        button id="back" press=back disabled=pending(made) testId="new-organization-cancel"
           text "Cancel"
         // Where the header is drawn as written, the title stays centred beside Cancel.
         text "Create organization" role="heading" flex=1 text-align="center" margin-right=66

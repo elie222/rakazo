@@ -16,8 +16,9 @@ shape OrgInvitation
   email: string
   url: string
 
-// The organization the current Space belongs to. `id` is "" until it is read.
+// The organization the current Space belongs to, once `read`. `id` stays "" when it has none.
 shape Organization
+  read: bool
   id: string
   name: string
   canRename: bool

@@ -41,6 +41,8 @@ component SettingsScreen
     moved: action
     // A Space was renamed.
     renamed: action
+    // Counts the server's signals that Spaces or organizations may have changed.
+    revision: number
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   derive shown = pane == "" ? "account" : pane
@@ -59,7 +61,8 @@ component SettingsScreen
             text title font="-exact-title3" font-weight=600 role="heading" aria-level=2
               testId="settings-title"
           PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
-            scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed)
+            scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
+            revision=revision)
     else if wide
       column navigationKey=`${entry.id}` navigationPresentation="modal" position="absolute" inset=0
         width="min(880px, 100vw - 64px)" height="min(600px, 100vh - 120px)" background-color="background"
@@ -73,7 +76,8 @@ component SettingsScreen
           SectionList(shown=sectionOf(shown), top=12)
           column flex=1 min-width=0 min-height=0
             PaneBody(pane=shown, inset=32, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
-              scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed)
+              scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
+              revision=revision)
     else if pane == ""
       column navigationKey=`${entry.id}` navigationPresentation="modal" navigationScroll="settings-list"
         position="absolute" inset=0 width=sheetWidth height=sheetHeight
@@ -103,7 +107,8 @@ component SettingsScreen
         header display="flex" align-items="center" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
         PaneBody(pane=pane, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
-          scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed)
+          scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
+          revision=revision)
 
 // The Settings window would open at the app window's size, so it is given its own, centred on the
 // display it opened on. The host drops a placement made while it is still placing the window.
@@ -151,6 +156,7 @@ component PaneBody
     signOut: action
     moved: action
     renamed: action
+    revision: number
   view
     if pane == "appearance"
       AppearancePane(inset=inset, scheme=scheme, chooseScheme=chooseScheme)
@@ -160,9 +166,9 @@ component PaneBody
       SpacesPane(inset=inset, spaces=spaces)
     else if pane == "space"
       SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), shownSpaceId=spaceId, lone=(spaces.length == 1), nameChanged=renamed,
-        moved=moved)
+        moved=moved, revision=revision)
     else if pane == "organization"
-      OrganizationPane(inset=inset, spaceId=spaceId, moved=moved)
+      OrganizationPane(inset=inset, spaceId=spaceId, moved=moved, revision=revision)
     else if pane == "server"
       ServerPane(inset=inset)
     else

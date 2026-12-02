@@ -2345,6 +2345,20 @@ test "a new space is named from the create menu, given what it can use, and open
   expect tree missing "new-space-screen"
   expect text "space-name" == "Support"
 
+test "a Space outside any listed organization shows no organization" on web
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o9", "organizations": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/organization"
+  clock data
+  clock settle
+  expect tree missing "organization-name"
+  expect tree has "new-organization"
+  expect tree missing "organization-loading"
+
 test "the organization is renamed, invites people, changes a role and cancels an invitation" on web, macos
   answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"activeOrganizationId": "o1", "organizations": [{"id": "o1", "name": "Acme", "defaultSpaceId": "s1", "spaceIds": ["s1", "s2"], "canManage": true, "role": "owner", "memberCount": 2}]}}
   answer fetch "https://rakazo.test/rpc/organizations/members/list" with 200 {"json": {"canManage": true, "members": [{"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "image": null, "role": "owner", "manageable": false, "roleChangeable": false}, {"userId": "u2", "name": "Grace", "email": "grace@rakazo.test", "image": null, "role": "member", "manageable": true, "roleChangeable": true}], "invitations": [{"id": "i1", "email": "lin@example.test", "url": "https://rakazo.test/invitation/i1", "expiresAt": "2026-02-01T00:00:00.000Z"}]}}

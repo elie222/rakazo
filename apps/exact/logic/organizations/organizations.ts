@@ -11,6 +11,7 @@ import { gone } from "../spaces/spaces.ts";
 type Organization = Result<"organization">;
 
 const NONE: Organization = {
+  read: true,
   id: "",
   name: "",
   canRename: false,
@@ -40,6 +41,7 @@ export const organizationSources: Pick<
       organizationId: organization.id,
     });
     return {
+      read: true,
       id: organization.id,
       name: organization.name,
       canRename: organization.canManage,

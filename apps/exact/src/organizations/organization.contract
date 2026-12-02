@@ -20,7 +20,9 @@ component OrganizationPane
     spaceId: string
     // The organization was deleted, with the Space this device moved to.
     moved: action
-  resource organization = organization(spaceId) as shape Organization else empty()
+    // Counts the server's signals that the organization may have changed.
+    revision: number
+  resource organization = organization(spaceId) with revision as shape Organization else empty()
   mutation renamed as shape Reply refreshes organization then afterRename
   mutation changed as shape Reply refreshes organization then afterChange
   mutation invited as shape InviteSent refreshes organization then afterInvite
@@ -33,7 +35,7 @@ component OrganizationPane
   state problem = ""
   state aimed = ""
   state aimedInvitation = ""
-  derive loaded = organization.id != ""
+  derive loaded = organization.read
   derive name = editing ? draft : organization.name
   derive changedName = editing and draft.trim() != "" and draft.trim() != organization.name
   derive busy = pending(changed) or pending(invited) or pending(deleted)
@@ -110,8 +112,8 @@ component OrganizationPane
     SettingsPage(inset=inset, testId="organization-pane")
       if not loaded and not failed(organization)
         row justify-content="center" padding="48px 0"
-          progress aria-label="Loading"
-      else if loaded
+          progress aria-label="Loading" testId="organization-loading"
+      else if organization.id != ""
         SettingsSection(title="")
           SettingsRow(label="Name", first=true)
             if organization.canRename
