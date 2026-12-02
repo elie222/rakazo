@@ -20,7 +20,10 @@ export type SettingsLinkPage = keyof typeof SETTINGS_LINKS;
 export type SettingsControl = (typeof SETTINGS_LINKS)[SettingsLinkPage][number];
 export type SettingsLinkTarget = { page: SettingsLinkPage; control?: SettingsControl };
 
-const SETTINGS_LINK = /^settings:([a-z-]{1,32})(?:\/([a-z-]{1,32}))?$/;
+/** A settings link's address, as a pattern source, so every reader agrees on what one is. */
+export const SETTINGS_LINK_HREF = "settings:([a-z-]{1,32})(?:/([a-z-]{1,32}))?";
+
+const SETTINGS_LINK = new RegExp(`^${SETTINGS_LINK_HREF}$`);
 
 /**
  * Where a `settings:` link goes. An unknown page opens General, and a control the page no longer

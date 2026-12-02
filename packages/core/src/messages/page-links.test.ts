@@ -37,6 +37,8 @@ describe("pageLinksAsTitles", () => {
         (page) => `<${page.id}>`,
       ),
     ).toBe("Turn on Let bots use this computer in Settings.");
+    // Only addresses the app opens; anything else stays as written.
+    expect(pageLinksAsTitles("[x](settings:a/b/c)")).toBe("[x](settings:a/b/c)");
   });
 
   it("leaves tilde fences as written and keeps a backslash that escapes nothing", () => {

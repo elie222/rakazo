@@ -1,7 +1,8 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { SETTINGS_LINK_HREF } from "@rakazo/contracts";
 
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
-const SETTINGS_HREF = /^\(settings:[a-z-]{1,32}(?:\/[a-z-]{1,32})?\)/;
+const SETTINGS_HREF = new RegExp(`^\\(${SETTINGS_LINK_HREF}\\)`);
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 

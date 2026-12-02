@@ -1,5 +1,5 @@
 import type { SettingsLinkTarget } from "@rakazo/contracts";
-import { linkLabel, settingsLinkTarget } from "@rakazo/contracts";
+import { linkLabel, SETTINGS_LINK_HREF, settingsLinkTarget } from "@rakazo/contracts";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
@@ -36,10 +36,10 @@ const BLOCK_GAP = 8;
 const WEBSITE_LINK = "^[Hh][Tt][Tt][Pp][Ss]?://";
 const MENTION_LINK = "^rakazo-mention:";
 const PAGE_LINK = "^page:";
-const SETTINGS_LINK = "^settings:";
+const SETTINGS_LINK = `^${SETTINGS_LINK_HREF}$`;
 // Addresses the app will not open (any scheme but these) read as plain text, as they do on web.
 const UNOPENABLE_LINK =
-  "^(?![Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|rakazo-mention:|page:|settings:)";
+  "^(?![Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|rakazo-mention:|page:)";
 
 /** How a mention link draws and opens: its bot's color, or nothing for a bot that is gone. */
 export type MentionLink = { color: string; open: () => void };
@@ -69,6 +69,8 @@ function nativeMarkdownStyle(
     linkVariants[`^${escapeRegExp(href)}$`] = { color, underline: false };
   }
   Object.assign(linkVariants, {
+    // Before the unopenable rule, which a malformed settings address falls through to.
+    [SETTINGS_LINK]: { color: palette.foreground, underline: settingsOpen },
     [UNOPENABLE_LINK]: { color: palette.foreground, underline: false },
     [WEBSITE_LINK]: {
       color: palette.foreground,
@@ -82,7 +84,6 @@ function nativeMarkdownStyle(
     },
     [MENTION_LINK]: { color: palette.foreground, underline: false },
     [PAGE_LINK]: { color: palette.foreground, underline: pagesOpen },
-    [SETTINGS_LINK]: { color: palette.foreground, underline: settingsOpen },
   });
   return {
     paragraph: { ...text, lineHeight: typeScale.body.lineHeight },
