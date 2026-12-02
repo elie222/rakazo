@@ -8,6 +8,7 @@ import type { SpaceChangeKind } from "@rakazo/contracts";
 const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "artifacts.create": ["artifacts"],
   "artifacts.remove": ["artifacts"],
+  "artifacts.pin": ["artifacts"],
   "routines.create": ["routines"],
   "routines.update": ["routines"],
   "routines.remove": ["routines"],

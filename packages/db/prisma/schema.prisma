@@ -136,6 +136,7 @@ model User {
   workActivityTokens          WorkActivityToken[]
   workActivityStartTokens     WorkActivityStartToken[]
   trustedLinkSites            TrustedLinkSite[]
+  artifactPins                ArtifactPin[]
   feedbackReports             FeedbackReport[]
   emailSends                  EmailSend[]
   botEmailSends               BotEmailSend[]
@@ -2377,6 +2378,7 @@ model Artifact {
   meetingSessionId String? @unique
   meetingSession MeetingSession? @relation(fields: [meetingSessionId], references: [id], onDelete: Cascade)
   clientNonce    String?
+  pins           ArtifactPin[]
 
   @@unique([spaceId, userId, clientNonce])
   @@index([spaceId, botId])
@@ -2384,6 +2386,21 @@ model Artifact {
   @@index([rootArtifactId])
   // artifacts_family_version_key is raw SQL: Prisma cannot express COALESCE indexes.
   @@map("artifacts")
+}
+
+/// One person's pin on an artifact family, so pins in a shared Space stay personal.
+model ArtifactPin {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId    String
+  // The family's root row, whose id stays the same across versions.
+  artifactId String
+  artifact   Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([userId, artifactId])
+  @@index([artifactId])
+  @@map("artifact_pins")
 }
 
 model Page {

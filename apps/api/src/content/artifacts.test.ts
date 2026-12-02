@@ -43,6 +43,7 @@ function listRow(id: string, familyId: string, createdAt = "2026-09-01T00:00:00.
     version: 1,
     createdAt: new Date(createdAt),
     versionCount: 1,
+    pinned: false,
   };
 }
 
@@ -53,6 +54,7 @@ function cursor(input: { createdAt: string; id: string; botId: string | null; as
       id: input.id,
       botId: input.botId,
       madeByBots: false,
+      pinned: false,
       asOf: input.asOf ?? "2026-09-20T00:00:00.000Z",
     }),
     "utf8",

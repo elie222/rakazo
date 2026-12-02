@@ -20,6 +20,10 @@ export function removeArtifact(artifactId: string) {
   return rpc("artifacts/remove", { artifactId });
 }
 
+export function pinArtifact(artifactId: string, pinned: boolean) {
+  return rpc("artifacts/pin", { artifactId, pinned });
+}
+
 /** Group scope wins: a bot-scoped read drops rows that also have a group id. */
 export function artifactThreadTarget(
   artifact: Pick<Artifact, "botId" | "groupId">,

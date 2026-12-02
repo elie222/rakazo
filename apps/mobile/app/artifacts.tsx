@@ -25,6 +25,7 @@ import {
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
+import { LongPressMenu } from "../components/ui/long-press-menu";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
@@ -34,17 +35,24 @@ import type { MobileArtifactSummary } from "../lib/artifacts/artifacts";
 import {
   listSpaceArtifacts,
   matchesArtifactQuery,
+  pinArtifact,
   removeArtifact,
 } from "../lib/artifacts/artifacts";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
 import { useSideInsets } from "../lib/layout/side-insets";
-import { native, useThemedStyles } from "../lib/native/native";
+import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
 import { rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { useBackToSettings } from "../lib/settings/back-to-settings";
 
 const PAGE_SIZE = 30;
+
+type ShowFilter = "all" | "bots" | "pinned";
+
+function showInput(show: ShowFilter) {
+  return { madeByBots: show === "bots", pinned: show === "pinned" };
+}
 
 export default function ArtifactsScreen() {
   useBackToSettings();
@@ -59,7 +67,7 @@ export default function ArtifactsScreen() {
   const bots = useScreenQuery(rpcQuery("bots/list")).data;
   const { botId } = useLocalSearchParams<{ botId?: string }>();
   const [activeBotId, setActiveBotId] = useState<string | null>(botId || null);
-  const [madeByBots, setMadeByBots] = useState(false);
+  const [show, setShow] = useState<ShowFilter>("all");
   const chipsScrollRef = useRef<ScrollViewInstance>(null);
   const initialChipLayout = useRef({
     viewportWidth: 0,
@@ -84,10 +92,9 @@ export default function ArtifactsScreen() {
   const [next, setNext] = useState<{
     cursor: string;
     botId: string | null;
-    madeByBots: boolean;
+    show: ShowFilter;
   } | null>(null);
-  const nextCursor =
-    next?.botId === activeBotId && next.madeByBots === madeByBots ? next.cursor : null;
+  const nextCursor = next?.botId === activeBotId && next.show === show ? next.cursor : null;
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -102,10 +109,10 @@ export default function ArtifactsScreen() {
   const [loadingPage, setLoadingPage] = useState(false);
   const autoFetchedCursorRef = useRef<string | null>(null);
   const activeBotIdRef = useRef(activeBotId);
-  const madeByBotsRef = useRef(madeByBots);
+  const showRef = useRef(show);
   const didFocusRef = useRef(false);
   activeBotIdRef.current = activeBotId;
-  madeByBotsRef.current = madeByBots;
+  showRef.current = show;
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -122,7 +129,7 @@ export default function ArtifactsScreen() {
   }, [navigation, t]);
 
   const load = useCallback(
-    async (botId: string | null, madeByBots: boolean, mode: "replace" | "refresh" | "live") => {
+    async (botId: string | null, show: ShowFilter, mode: "replace" | "refresh" | "live") => {
       // A read that starts during a pull-to-refresh supersedes it, so it reports its failure.
       const forPull = pullingRef.current;
       const pageCount = mode === "live" ? loadedPagesRef.current : 1;
@@ -143,7 +150,7 @@ export default function ArtifactsScreen() {
       try {
         const input = {
           botId: botId ?? undefined,
-          madeByBots,
+          ...showInput(show),
           limit: PAGE_SIZE,
         };
         let page = await listSpaceArtifacts(input);
@@ -157,7 +164,7 @@ export default function ArtifactsScreen() {
         if (generation !== generationRef.current) return;
         loadedPagesRef.current = loaded;
         setItems(nextItems);
-        setNext(page.nextCursor ? { cursor: page.nextCursor, botId, madeByBots } : null);
+        setNext(page.nextCursor ? { cursor: page.nextCursor, botId, show } : null);
         setRefreshError(null);
       } catch (error) {
         if (generation !== generationRef.current) return;
@@ -180,12 +187,12 @@ export default function ArtifactsScreen() {
         didFocusRef.current = true;
         return;
       }
-      void load(activeBotIdRef.current, madeByBotsRef.current, "refresh");
+      void load(activeBotIdRef.current, showRef.current, "refresh");
     }, [load]),
   );
   useSpaceChanges(
     "artifacts",
-    () => load(activeBotIdRef.current, madeByBotsRef.current, "live"),
+    () => load(activeBotIdRef.current, showRef.current, "live"),
     focused,
   );
 
@@ -197,14 +204,14 @@ export default function ArtifactsScreen() {
     try {
       const page = await listSpaceArtifacts({
         botId: activeBotId ?? undefined,
-        madeByBots,
+        ...showInput(show),
         cursor: nextCursor,
         limit: PAGE_SIZE,
       });
       if (generation !== generationRef.current) return;
       loadedPagesRef.current++;
       setItems((current) => (current ?? []).concat(page.items));
-      setNext(page.nextCursor ? { cursor: page.nextCursor, botId: activeBotId, madeByBots } : null);
+      setNext(page.nextCursor ? { cursor: page.nextCursor, botId: activeBotId, show } : null);
       setSearchPageFailed(false);
     } catch {
       if (generation === generationRef.current) setSearchPageFailed(true);
@@ -214,18 +221,30 @@ export default function ArtifactsScreen() {
         setLoadingMore(false);
       }
     }
-  }, [activeBotId, madeByBots, nextCursor]);
+  }, [activeBotId, show, nextCursor]);
 
   async function refresh() {
     if (pullingRef.current) return;
     setRefreshing(true);
     pullingRef.current = true;
     try {
-      await load(activeBotId, madeByBots, "refresh");
+      await load(activeBotId, show, "refresh");
     } finally {
       pullingRef.current = false;
       setRefreshing(false);
     }
+  }
+
+  function togglePin(item: MobileArtifactSummary) {
+    void pinArtifact(item.id, !item.pinned)
+      .catch((error: unknown) =>
+        Alert.alert(
+          item.pinned ? t`Could not unpin this artifact` : t`Could not pin this artifact`,
+          errorText(error, t`Try again.`),
+        ),
+      )
+      // A failed change may still have been made with only its answer lost.
+      .finally(() => void load(activeBotIdRef.current, showRef.current, "live"));
   }
 
   function confirmDelete(item: MobileArtifactSummary) {
@@ -243,7 +262,7 @@ export default function ArtifactsScreen() {
             void removeArtifact(item.id)
               .then(() => {
                 setItems((current) => current?.filter((row) => row.id !== item.id) ?? current);
-                void load(activeBotIdRef.current, madeByBotsRef.current, "refresh");
+                void load(activeBotIdRef.current, showRef.current, "refresh");
               })
               .catch((error: unknown) =>
                 Alert.alert(t`Could not delete this artifact`, errorText(error, t`Try again.`)),
@@ -269,7 +288,7 @@ export default function ArtifactsScreen() {
   useEffect(() => {
     autoFetchedCursorRef.current = null;
     setSearchPageFailed(false);
-  }, [query, activeBotId, madeByBots]);
+  }, [query, activeBotId, show]);
 
   useEffect(() => {
     if (
@@ -297,8 +316,8 @@ export default function ArtifactsScreen() {
   ]);
 
   useEffect(() => {
-    void load(activeBotId, madeByBots, "replace");
-  }, [activeBotId, madeByBots, load]);
+    void load(activeBotId, show, "replace");
+  }, [activeBotId, show, load]);
 
   return (
     <View style={[styles.screen, { paddingBottom: contentBottomInset }]}>
@@ -307,12 +326,13 @@ export default function ArtifactsScreen() {
           <View>
             <View style={styles.sourceControl}>
               <NativeSegmentedControl
-                accessibilityLabel={t`Filter by who made it`}
-                value={madeByBots ? "bots" : "all"}
-                onChange={(value) => setMadeByBots(value === "bots")}
+                accessibilityLabel={t`Filter artifacts`}
+                value={show}
+                onChange={setShow}
                 options={[
                   { value: "all" as const, label: t`All files` },
                   { value: "bots" as const, label: t`Made by bots` },
+                  { value: "pinned" as const, label: t`Pinned` },
                 ]}
               />
             </View>
@@ -414,7 +434,7 @@ export default function ArtifactsScreen() {
             </View>
           ) : (
             <Text style={styles.empty}>
-              {queryActive || madeByBots ? t`No matching artifacts` : t`No artifacts yet`}
+              {queryActive || show !== "all" ? t`No matching artifacts` : t`No artifacts yet`}
             </Text>
           )
         }
@@ -440,7 +460,8 @@ export default function ArtifactsScreen() {
                 },
               })
             }
-            onLongPress={() => confirmDelete(item)}
+            onTogglePin={() => togglePin(item)}
+            onDelete={() => confirmDelete(item)}
           />
         )}
       />
@@ -482,58 +503,88 @@ function ArtifactRow({
   item,
   bot,
   onPress,
-  onLongPress,
+  onTogglePin,
+  onDelete,
 }: {
   item: MobileArtifactSummary;
   bot?: MobileBot;
   onPress: () => void;
-  onLongPress: () => void;
+  onTogglePin: () => void;
+  onDelete: () => void;
 }) {
   const styles = useThemedStyles(createStyles);
+  const colorScheme = useResolvedAppearance();
   const { t } = useLingui();
   const isCode = item.mimeType === "text/html";
+  const label = [item.name, bot?.name, item.pinned ? t`Pinned` : null].filter(Boolean).join(", ");
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={bot ? `${item.name}, ${bot.name}` : item.name}
-      accessibilityHint={t`Long press to delete`}
-      onPress={onPress}
-      onLongPress={onLongPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    <LongPressMenu
+      colorScheme={colorScheme}
+      title={item.name}
+      actions={[
+        { id: "pin", title: item.pinned ? t`Unpin` : t`Pin` },
+        { id: "delete", title: t`Delete`, attributes: { destructive: true } },
+      ]}
+      onPressAction={(event) => (event.nativeEvent.event === "pin" ? onTogglePin() : onDelete())}
     >
-      <View style={styles.rowIcon}>
-        <NativeSymbol
-          ios={isCode ? "chevron.left.forwardslash.chevron.right" : "doc.text"}
-          android={isCode ? "code-slash-outline" : "document-text-outline"}
-          size={16}
-        />
-      </View>
-      <View style={styles.rowBody}>
-        <View style={styles.rowTop}>
-          <Text style={styles.rowName} numberOfLines={1}>
-            {item.name}
-          </Text>
-          {item.versionCount > 1 ? <Text style={styles.badge}>{`v${item.version}`}</Text> : null}
-          <Text style={styles.badge}>{artifactTypeLabel(item.mimeType)}</Text>
-        </View>
-        {item.description ? (
-          <Text style={styles.rowDescription} numberOfLines={1}>
-            {item.description}
-          </Text>
-        ) : null}
-        <View style={styles.rowFooter}>
-          {bot ? (
-            <>
-              <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={14} />
-              <Text style={styles.rowBotName} numberOfLines={1}>
-                {bot.name}
+      {(onLongPress) => (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          onPress={onPress}
+          onLongPress={onLongPress}
+          style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+        >
+          <View style={styles.rowIcon}>
+            <NativeSymbol
+              ios={isCode ? "chevron.left.forwardslash.chevron.right" : "doc.text"}
+              android={isCode ? "code-slash-outline" : "document-text-outline"}
+              size={16}
+            />
+          </View>
+          <View style={styles.rowBody}>
+            <View style={styles.rowTop}>
+              <Text style={styles.rowName} numberOfLines={1}>
+                {item.name}
               </Text>
-            </>
-          ) : null}
-          <Text style={styles.rowMeta}>{formatActivityRelativeTime(item.createdAt)}</Text>
-        </View>
-      </View>
-    </Pressable>
+              {item.pinned ? (
+                <NativeSymbol
+                  ios="pin.fill"
+                  android="pin"
+                  size={12}
+                  color={native.secondaryLabel}
+                />
+              ) : null}
+              {item.versionCount > 1 ? (
+                <Text style={styles.badge}>{`v${item.version}`}</Text>
+              ) : null}
+              <Text style={styles.badge}>{artifactTypeLabel(item.mimeType)}</Text>
+            </View>
+            {item.description ? (
+              <Text style={styles.rowDescription} numberOfLines={1}>
+                {item.description}
+              </Text>
+            ) : null}
+            <View style={styles.rowFooter}>
+              {bot ? (
+                <>
+                  <BotAvatar
+                    color={bot.color}
+                    avatarSet={bot.avatarSet}
+                    identity={bot.id}
+                    size={14}
+                  />
+                  <Text style={styles.rowBotName} numberOfLines={1}>
+                    {bot.name}
+                  </Text>
+                </>
+              ) : null}
+              <Text style={styles.rowMeta}>{formatActivityRelativeTime(item.createdAt)}</Text>
+            </View>
+          </View>
+        </Pressable>
+      )}
+    </LongPressMenu>
   );
 }
 

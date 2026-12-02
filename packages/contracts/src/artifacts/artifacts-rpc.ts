@@ -69,13 +69,17 @@ export const artifactsRpc = {
           botId: Id.optional(),
           /** Only files bots attached, leaving out uploads. */
           madeByBots: z.boolean().optional(),
+          /** Only files the caller pinned. */
+          pinned: z.boolean().optional(),
           cursor: z.string().optional(),
           limit: z.number().int().min(1).max(60).optional(),
         }),
       )
       .output(
         z.object({
-          items: z.array(ArtifactSchema.extend({ versionCount: z.number().int() })),
+          items: z.array(
+            ArtifactSchema.extend({ versionCount: z.number().int(), pinned: z.boolean() }),
+          ),
           nextCursor: z.string().nullable(),
         }),
       ),
@@ -101,6 +105,10 @@ export const artifactsRpc = {
     get: oc.input(threadTarget.and(z.object({ artifactId: Id }))).output(ArtifactWithContentSchema),
     getById: oc.input(z.object({ artifactId: Id })).output(ArtifactWithContentSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
+    /** Pins are the caller's own, even in a shared Space. */
+    pin: oc
+      .input(z.object({ artifactId: Id, pinned: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
   },
   /** Review pages the caller owns or has been granted access to. */
   pageReviews: {

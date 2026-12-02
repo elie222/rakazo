@@ -4,7 +4,7 @@ import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, IsolationError, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createOwnedArtifact, listSpaceArtifacts } from "./artifacts.js";
+import { createOwnedArtifact, listSpaceArtifacts, pinArtifact } from "./artifacts.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -136,6 +136,47 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
       }),
     );
     expect(sameName.version).toBe(1);
+  });
+
+  it("keeps a pin to the person who set it, across versions", async () => {
+    const other: Actor = {
+      ...actor,
+      userId: `${userId}-other`,
+      email: `${userId}-other@rakazo.test`,
+    };
+    await system.user.create({
+      data: { id: other.userId, name: other.userId, email: other.email, emailVerified: false },
+    });
+    try {
+      const save = (text: string) =>
+        runAsTenant(actor, () =>
+          createOwnedArtifact({ prisma, artifacts }, actor, {
+            botId,
+            name: "pinned.txt",
+            mimeType: "text/plain",
+            contentBase64: Buffer.from(text).toString("base64"),
+          }),
+        );
+      const first = await save("first");
+      await runAsTenant(actor, () =>
+        pinArtifact({ prisma }, actor, { artifactId: first.id, pinned: true }),
+      );
+      await save("second");
+      const pinned = (who: Actor) =>
+        runAsTenant(who, () => listSpaceArtifacts({ prisma }, who, { pinned: true }));
+
+      const mine = await pinned(actor);
+      expect(mine.items.map((item) => [item.id, item.pinned])).toEqual([[first.id, true]]);
+      expect(mine.items[0]?.versionCount).toBeGreaterThan(1);
+      expect((await pinned(other)).items).toEqual([]);
+
+      await runAsTenant(actor, () =>
+        pinArtifact({ prisma }, actor, { artifactId: first.id, pinned: false }),
+      );
+      expect((await pinned(actor)).items).toEqual([]);
+    } finally {
+      await system.user.deleteMany({ where: { id: other.userId } });
+    }
   });
 
   it("refuses a nonce reused for another chat", async () => {

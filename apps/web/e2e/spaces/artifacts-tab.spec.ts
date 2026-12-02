@@ -80,7 +80,7 @@ test("opens Artifacts from the account menu and lists created files", async ({
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByText("notes/artifacts-tab.md")).toBeVisible();
 
-  const source = page.getByRole("combobox", { name: "Filter by who made it" });
+  const source = page.getByRole("combobox", { name: "Filter artifacts" });
   await source.click();
   await page.getByRole("option", { name: "Made by bots" }).click();
   await expect(page.getByText("notes/artifacts-tab.md")).toBeHidden();
@@ -89,6 +89,18 @@ test("opens Artifacts from the account menu and lists created files", async ({
   await source.click();
   await page.getByRole("option", { name: "All files" }).click();
   await expect(page.getByText("notes/artifacts-tab.md")).toBeVisible();
+
+  await page.getByRole("button", { name: "Actions for notes/artifacts-tab.md" }).click();
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
+  await expect(page.getByLabel("Pinned")).toBeVisible();
+  await source.click();
+  await page.getByRole("option", { name: "Pinned" }).click();
+  await expect(page.getByText("notes/artifacts-tab.md")).toBeVisible();
+  await expect(page.getByRole("link", { name: /weekly\.md/ })).toBeHidden();
+  await captureScreenshot(page, testInfo, "artifacts-pinned");
+  await source.click();
+  await page.getByRole("option", { name: "All files" }).click();
+  await expect(page.getByRole("link", { name: /weekly\.md/ })).toBeVisible();
 
   await page.setViewportSize({ width: 360, height: 700 });
   const narrowHeading = page.getByRole("heading", { name: "Artifacts", exact: true });

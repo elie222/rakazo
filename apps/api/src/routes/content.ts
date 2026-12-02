@@ -13,6 +13,7 @@ import {
   getSpaceArtifactById,
   listArtifactVersions,
   listSpaceArtifacts,
+  pinArtifact,
 } from "../content/artifacts.js";
 import { querySpaceSearch } from "../content/search.js";
 import { listSpaceRuns } from "../threads/runs.js";
@@ -100,6 +101,9 @@ export function contentRoutes(ctx: RouterContext) {
       }),
       remove: authed.artifacts.remove.handler(async ({ context, input }) => {
         return deleteArtifactFamily(deps, context.actor, { familyId: input.artifactId });
+      }),
+      pin: authed.artifacts.pin.handler(async ({ context, input }) => {
+        return pinArtifact(deps, context.actor, input);
       }),
     },
     usage: {

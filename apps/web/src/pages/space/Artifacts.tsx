@@ -10,6 +10,10 @@ import {
   Button,
   buttonVariants,
   CopyTextFallback,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -26,6 +30,7 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
+  toast,
 } from "@rakazo/ui-web";
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -41,9 +46,10 @@ import {
   Lock,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
+  Pin,
   Search,
   SearchX,
-  Trash2,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -74,6 +80,7 @@ function artifactSearchKey(value: string): string {
 
 type ViewMode = "grid" | "list";
 type DateFilter = "all" | "today" | "week" | "month";
+type ShowFilter = "all" | "bots" | "pinned";
 const viewModePreference = createStoredPreference<ViewMode>({
   key: "rakazo:artifacts-view-mode",
   parse: (raw) => (raw === "list" ? "list" : "grid"),
@@ -81,7 +88,7 @@ const viewModePreference = createStoredPreference<ViewMode>({
 });
 const LIST_PAGE_SIZE = 60;
 
-type ArtifactSummary = Artifact & { versionCount: number };
+type ArtifactSummary = Artifact & { versionCount: number; pinned: boolean };
 
 const NO_BOTS: Bot[] = [];
 
@@ -130,7 +137,7 @@ export function ArtifactsPage() {
   const viewMode = viewModePreference.use();
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
-  const [madeByBots, setMadeByBots] = useState(false);
+  const [show, setShow] = useState<ShowFilter>("all");
   const [maximized, setMaximized] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ArtifactSummary | null>(null);
 
@@ -146,7 +153,8 @@ export function ArtifactsPage() {
   const listingOptions = queries.artifacts.listSpace.infiniteOptions({
     input: (cursor: string | undefined) => ({
       botId: activeBotId ?? undefined,
-      madeByBots,
+      madeByBots: show === "bots",
+      pinned: show === "pinned",
       ...(cursor ? { cursor } : {}),
       limit: LIST_PAGE_SIZE,
     }),
@@ -202,7 +210,7 @@ export function ArtifactsPage() {
 
   useEffect(() => {
     autoFetchedCursorRef.current = null;
-  }, [searchQuery, dateFilter, activeBotId, madeByBots]);
+  }, [searchQuery, dateFilter, activeBotId, show]);
 
   // Search and date filters only see loaded pages, so keep paging until something matches.
   useEffect(() => {
@@ -233,7 +241,22 @@ export function ArtifactsPage() {
     },
   });
 
-  const serverFilterActive = activeBotId !== null || madeByBots;
+  const pin = useSave({
+    save: (artifact: ArtifactSummary, rpc) =>
+      rpc.artifacts.pin({ artifactId: artifact.id, pinned: !artifact.pinned }),
+    stale: [queries.artifacts.listSpace.key()],
+    onFailed: (_error, artifact) =>
+      toast.error(
+        artifact.pinned ? t`Could not unpin this artifact.` : t`Could not pin this artifact.`,
+      ),
+  });
+  const actions: ArtifactActions = {
+    onTogglePin: pin.run,
+    pinPending: pin.pending,
+    onRequestDelete: setPendingDelete,
+  };
+
+  const serverFilterActive = activeBotId !== null || show !== "all";
   const filtersActive = serverFilterActive || clientFilterActive;
   // Nothing to narrow down yet, so the page stays a clean empty state.
   const showFilters = serverFilterActive || (items !== null && (items.length > 0 || !!nextCursor));
@@ -242,7 +265,7 @@ export function ArtifactsPage() {
     setSearchQuery("");
     setDateFilter("all");
     setActiveBotId(null);
-    setMadeByBots(false);
+    setShow("all");
   }
 
   const emptyState = (
@@ -296,13 +319,14 @@ export function ArtifactsPage() {
               ]}
             />
             <OptionSelect
-              aria-label={t`Filter by who made it`}
+              aria-label={t`Filter artifacts`}
               className="w-fit"
-              value={madeByBots ? "bots" : "all"}
-              onValueChange={(value) => setMadeByBots(value === "bots")}
+              value={show}
+              onValueChange={setShow}
               options={[
                 { value: "all", label: t`All files` },
                 { value: "bots", label: t`Made by bots` },
+                { value: "pinned", label: t`Pinned` },
               ]}
             />
             {!artifactId ? (
@@ -352,7 +376,7 @@ export function ArtifactsPage() {
                 loadError={loadError}
                 botsById={botsById}
                 selectedId={artifactId}
-                onRequestDelete={setPendingDelete}
+                actions={actions}
                 nextCursor={nextCursor}
                 loadingMore={loadingMore}
                 onLoadMore={loadMore}
@@ -372,7 +396,7 @@ export function ArtifactsPage() {
             loadError={loadError}
             viewMode={viewMode}
             botsById={botsById}
-            onRequestDelete={setPendingDelete}
+            actions={actions}
             nextCursor={nextCursor}
             loadingMore={loadingMore}
             onLoadMore={loadMore}
@@ -413,7 +437,7 @@ function BrowsingPane({
   loadError,
   viewMode,
   botsById,
-  onRequestDelete,
+  actions,
   nextCursor,
   loadingMore,
   onLoadMore,
@@ -423,7 +447,7 @@ function BrowsingPane({
   loadError: string | null;
   viewMode: ViewMode;
   botsById: Map<string, Bot>;
-  onRequestDelete: (artifact: ArtifactSummary) => void;
+  actions: ArtifactActions;
   nextCursor: string | null;
   loadingMore: boolean;
   onLoadMore: () => void;
@@ -446,7 +470,7 @@ function BrowsingPane({
               key={item.id}
               artifact={item}
               bot={item.botId ? botsById.get(item.botId) : undefined}
-              onRequestDelete={onRequestDelete}
+              actions={actions}
             />
           ))}
         </div>
@@ -457,7 +481,7 @@ function BrowsingPane({
               key={item.id}
               artifact={item}
               bot={item.botId ? botsById.get(item.botId) : undefined}
-              onRequestDelete={onRequestDelete}
+              actions={actions}
             />
           ))}
         </div>
@@ -688,7 +712,7 @@ function IndexPane({
   loadError,
   botsById,
   selectedId,
-  onRequestDelete,
+  actions,
   nextCursor,
   loadingMore,
   onLoadMore,
@@ -698,7 +722,7 @@ function IndexPane({
   loadError: string | null;
   botsById: Map<string, Bot>;
   selectedId: string;
-  onRequestDelete: (artifact: ArtifactSummary) => void;
+  actions: ArtifactActions;
   nextCursor: string | null;
   loadingMore: boolean;
   onLoadMore: () => void;
@@ -720,7 +744,7 @@ function IndexPane({
               artifact={item}
               bot={item.botId ? botsById.get(item.botId) : undefined}
               active={item.id === selectedId}
-              onRequestDelete={onRequestDelete}
+              actions={actions}
             />
           ))}
           {nextCursor ? (
@@ -737,13 +761,12 @@ function IndexPane({
 function ArtifactCard({
   artifact,
   bot,
-  onRequestDelete,
+  actions,
 }: {
   artifact: ArtifactSummary;
   bot: Bot | undefined;
-  onRequestDelete: (artifact: ArtifactSummary) => void;
+  actions: ArtifactActions;
 }) {
-  const { t } = useLingui();
   return (
     <div className="group relative">
       <Link
@@ -755,6 +778,7 @@ function ArtifactCard({
             <ArtifactMimeIcon mimeType={artifact.mimeType} />
           </span>
           <div className="flex items-center gap-1.5">
+            {artifact.pinned ? <PinnedMark /> : null}
             {artifact.versionCount > 1 ? (
               <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
                 {`v${artifact.version}`}
@@ -791,21 +815,11 @@ function ArtifactCard({
           <span className="shrink-0">{formatRelativeTime(artifact.createdAt)}</span>
         </div>
       </Link>
-      <IconTooltip label={t`Delete ${artifact.name}`}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Delete ${artifact.name}`}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRequestDelete(artifact);
-          }}
-          className="absolute bottom-3 end-3 bg-card text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
-        >
-          <Trash2 strokeWidth={1.9} />
-        </Button>
-      </IconTooltip>
+      <ArtifactMenu
+        artifact={artifact}
+        actions={actions}
+        className="absolute bottom-3 end-3 bg-card"
+      />
     </div>
   );
 }
@@ -814,14 +828,13 @@ function ArtifactRow({
   artifact,
   bot,
   active,
-  onRequestDelete,
+  actions,
 }: {
   artifact: ArtifactSummary;
   bot: Bot | undefined;
   active?: boolean;
-  onRequestDelete: (artifact: ArtifactSummary) => void;
+  actions: ArtifactActions;
 }) {
-  const { t } = useLingui();
   return (
     <div className={`group relative ${active ? "bg-accent/60" : "hover:bg-accent/40"}`}>
       <Link to={`/app/artifacts/${artifact.id}`} className="flex flex-col gap-1 px-4 py-3 pe-10">
@@ -830,6 +843,7 @@ function ArtifactRow({
             <ArtifactMimeIcon mimeType={artifact.mimeType} small />
           </span>
           <span className="min-w-0 flex-1 truncate text-body font-medium">{artifact.name}</span>
+          {artifact.pinned ? <PinnedMark /> : null}
           {artifact.versionCount > 1 ? (
             <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-caption font-semibold text-muted-foreground">
               {`v${artifact.version}`}
@@ -857,22 +871,64 @@ function ArtifactRow({
           <span>{formatRelativeTime(artifact.createdAt)}</span>
         </div>
       </Link>
-      <IconTooltip label={t`Delete ${artifact.name}`}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Delete ${artifact.name}`}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRequestDelete(artifact);
-          }}
-          className="absolute inset-y-0 end-2 my-auto text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
-        >
-          <Trash2 strokeWidth={1.9} />
-        </Button>
-      </IconTooltip>
+      <ArtifactMenu
+        artifact={artifact}
+        actions={actions}
+        className="absolute inset-y-0 end-2 my-auto"
+      />
     </div>
+  );
+}
+
+type ArtifactActions = {
+  onTogglePin: (artifact: ArtifactSummary) => void;
+  pinPending: boolean;
+  onRequestDelete: (artifact: ArtifactSummary) => void;
+};
+
+function PinnedMark() {
+  const { t } = useLingui();
+  return (
+    <Pin role="img" aria-label={t`Pinned`} className="size-3.5 shrink-0 text-muted-foreground" />
+  );
+}
+
+function ArtifactMenu({
+  artifact,
+  actions,
+  className,
+}: {
+  artifact: ArtifactSummary;
+  actions: ArtifactActions;
+  className: string;
+}) {
+  const { t } = useLingui();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={t`Actions for ${artifact.name}`}
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            className={`${className} text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-popup-open:opacity-100`}
+          />
+        }
+      >
+        <MoreHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-36">
+        <DropdownMenuItem
+          disabled={actions.pinPending}
+          onClick={() => actions.onTogglePin(artifact)}
+        >
+          {artifact.pinned ? <Trans>Unpin</Trans> : <Trans>Pin</Trans>}
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onClick={() => actions.onRequestDelete(artifact)}>
+          <Trans>Delete</Trans>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
