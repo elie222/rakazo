@@ -89,7 +89,7 @@ export interface RouterDeps {
   meetingAnswers?: ReturnType<typeof createMeetingAnswers>;
   pushTokens: PushTokenStore;
   /** Absent when the deployment cannot update a phone's live status card. */
-  workActivities?: Pick<WorkActivities, "register" | "registerStarts">;
+  workActivities?: Pick<WorkActivities, "register" | "registerStarts" | "endSession">;
   /** Stops a call's ring on the owner's other devices once it is settled. */
   notifications?: NotificationProvider;
   analytics?: ProductAnalytics;

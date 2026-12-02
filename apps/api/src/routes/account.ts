@@ -630,7 +630,10 @@ export function accountRoutes(ctx: RouterContext) {
         if (context.sessionId) {
           // Only the calling session's registration: another device of this account,
           // which registered from its own session, keeps its notifications.
-          await deps.pushTokens.endSession(context.actor.userId, context.sessionId);
+          await Promise.all([
+            deps.pushTokens.endSession(context.actor.userId, context.sessionId),
+            deps.workActivities?.endSession(context.actor.userId, context.sessionId),
+          ]);
           return { ok: true as const };
         }
         await deps.pushTokens.remove(context.actor.userId);
