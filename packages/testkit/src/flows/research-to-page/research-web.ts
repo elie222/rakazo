@@ -184,3 +184,17 @@ export function researchWebFiles(): Record<string, string> {
     ]),
   );
 }
+
+/** Each page's words as a reader sees them, keyed by path. */
+export function researchWebText(): Record<string, string> {
+  return Object.fromEntries(
+    PAGES.map(([path, , title, body]) => [
+      path,
+      `${title}\n${body
+        .replace(/<\/(td|th)>/g, " | ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()}`,
+    ]),
+  );
+}

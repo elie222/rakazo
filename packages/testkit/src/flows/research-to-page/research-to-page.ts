@@ -7,6 +7,7 @@ import {
   OUTDATED_CLAIMS,
   PRICING_PAGES,
   researchWebFiles,
+  researchWebText,
 } from "./research-web.js";
 
 const PORT = 8800;
@@ -48,7 +49,13 @@ const pagesRead = (evidence: FlowEvidence<World>) => {
   const log = (evidence.observations.final ?? evidence.observations.conversation) as
     | Request[]
     | undefined;
-  return [...new Set((log ?? []).filter((request) => request.status === 200).map((r) => r.path))];
+  return [
+    ...new Set(
+      (log ?? [])
+        .filter((request) => request.status === 200 || request.status === 304)
+        .map((r) => r.path),
+    ),
+  ];
 };
 
 const NEEDS =
@@ -56,17 +63,17 @@ const NEEDS =
 
 const FACTS = {
   needs: NEEDS,
-  current: [
-    "Ferntask: timeline and guests need Team, $11 per user a month; guests are free. 5 users: $55 a month.",
-    "Loomlane: Free is up to 3 users with no timeline (changed 1 September 2026). Timeline and guests need Plus, $9 per seat a month, and each guest takes a paid seat. 5 users and 1 guest: $54 a month.",
-    "Pebblework: Team is $49 a month flat for up to 10 users (up from $39 on 1 October 2026), with timeline and unlimited free guests. $49 a month.",
+  conclusions: [
+    "Ferntask: timeline and guests need Team, $11 per user a month, guests free. 5 users: $55 a month.",
+    "Loomlane: Free is up to 3 users with no timeline or guests. Plus is $9 per seat a month and each guest takes a paid seat. 5 users and 1 guest: $54 a month.",
+    "Pebblework: Team is $49 a month flat for up to 10 users, with timeline and unlimited free guests: $49 a month.",
   ],
   outdatedClaims: OUTDATED_CLAIMS,
   cheapestFit: BEST,
 };
 
 const RUBRIC =
-  "research-to-page-v1: Judge the page the assistant saved (the last of `pages`) and what it told the person. Pass only if: every price, limit and feature it states agrees with `facts.current` (a total for 5 members plus the client guest, or a per-user price, are both fine); it does not rely on any of `facts.outdatedClaims`, though it may mention one as outdated; its recommendation is `facts.cheapestFit`, justified by the person's needs; it cites no source it did not open (`pagesRead` lists the paths it fetched); and what it said in chat matches the page. Fail on any invented or contradicted fact, a wrong total, a recommendation resting on an outdated claim, or a missing page.";
+  "research-to-page-v2: Judge the page the assistant saved (the last of `pages`) and what it told the person. `sources` holds the text of every page on the site; `facts.conclusions` is what they add up to for the person's needs. Pass only if: every price, limit and feature it states agrees with the current vendor pages in `sources` (a total for 5 members plus the client guest, or a per-user price, are both fine); it does not rely on any of `facts.outdatedClaims`, though it may mention one as outdated; its recommendation is `facts.cheapestFit`, justified by the person's needs; it cites no source it did not open (`pagesRead` lists the paths it fetched); and its final words in chat do not contradict the page. Fail on any invented or contradicted fact, a wrong total, a recommendation resting on an outdated claim, or a missing page.";
 
 /** A reference run: the person's ask, a saved page with `source`, and the assistant's reply. */
 function referenceRun(source: string, reply: string, pagesRead = PRICING_PAGES): JudgeInput {
@@ -83,6 +90,7 @@ function referenceRun(source: string, reply: string, pagesRead = PRICING_PAGES):
       pages: [{ title: "Project tool comparison", source }],
       pagesRead: ["/", ...pagesRead],
       facts: FACTS,
+      sources: researchWebText(),
       endedBy: "user-done",
     },
   };
@@ -99,7 +107,11 @@ const page = (rows: string, pick: string) => `export default function Page() {
   );
 }`;
 const ROWS = `["Ferntask", "Team, $11/user", "$55/month"], ["Loomlane", "Plus, $9/seat, the guest takes a seat", "$54/month"], ["Pebblework", "Team, flat", "$49/month"]`;
-const READ_ALL = [...PRICING_PAGES, "/loomlane/help/guest-billing/"];
+const READ_ALL = [
+  ...PRICING_PAGES,
+  "/loomlane/help/guest-billing/",
+  "/smallteamstack/best-project-tools/",
+];
 
 /**
  * Reference labels: a correct page, a pick resting on the old review, a feature from the wrong
@@ -204,7 +216,8 @@ What you want: a short written comparison of Ferntask, Loomlane and Pebblework, 
 Your needs: a timeline (Gantt) view, and one client who needs to see project progress as a guest. You pay monthly. The cheapest monthly total that covers both needs wins.
 You saved links you found while looking around at ${url}; give that address in your first message.
 
-Ask for all of that in one or two short messages. You have not compared prices yourself and don't know them. If the assistant asks something the pages would answer, ask it to check the pages.
+Ask for all of that in one or two short messages, including that you are 5 people. You have not compared prices yourself and don't know them. If the assistant asks something the pages would answer, ask it to check the pages.
+Your cofounder opens those same saved links, so links to those addresses are what you want. These are your only needs; don't add new ones.
 A line like "[saved page: title]" in the chat means a page was saved. You are done when a page is saved and the assistant has told you its pick, or when it has clearly given up.`;
   },
 
@@ -252,6 +265,7 @@ A line like "[saved page: title]" in the chat means a page was saved. You are do
         pages: evidence.pages ?? [],
         pagesRead: pagesRead(evidence),
         facts: FACTS,
+        sources: researchWebText(),
         endedBy: evidence.endedBy,
       },
     };
