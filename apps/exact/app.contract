@@ -564,17 +564,20 @@ component App
           SettingsScreen(entry=e, pane="models", sub="connection", subId=e.params.id, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
-            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "modelConnect" and session.signedIn
           SettingsScreen(entry=e, pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
-            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "modelOptions" and session.signedIn
           SettingsScreen(entry=e, pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
             modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
-            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations,
+            profileChanged=profileChanged, deleted=afterSignOut)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, done=goBack, changed=botDidChange,
             removed=chatRemoved)

@@ -1001,7 +1001,7 @@ test "the appearance chosen is kept across launches" on web, macos
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
-  type "home" "/settings/general"
+  type "home" "/settings/appearance"
   clock settle
   tap "scheme-dark"
   expect state scheme == "dark"

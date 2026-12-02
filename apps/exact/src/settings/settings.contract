@@ -69,7 +69,8 @@ component SettingsScreen
   resource prefs = preferences(time.timeZone) as shape Preferences else empty()
   // Labs is listed once the server offers a feature in it.
   derive listed = panes().filter(p => p.id != "labs" or prefs.labs.length > 0)
-  derive shown = pane == "" ? "account" : pane
+  // Settings links from before General replaced Appearance still open it.
+  derive shown = pane == "" ? "account" : pane == "appearance" ? "general" : pane
   derive title = shown == "space" ? spaceNamed(spaces, subject) : paneTitle(shown)
   derive sheetWidth = sheetSide(page.platform, viewport.width, 480)
   derive sheetHeight = sheetSide(page.platform, viewport.width, 560)
@@ -140,7 +141,7 @@ component SettingsScreen
         testId="settings-pane"
         header display="flex" align-items="center" padding="8px 16px"
           text title role="heading" aria-level=2 testId="settings-title"
-        PaneBody(pane=pane, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
+        PaneBody(pane=shown, inset=16, session=session, spaceId=spaceId, spaces=spaces, subject=subject,
           scheme=scheme, chooseScheme=chooseScheme, signOut=signOut, moved=moved, renamed=renamed,
           revision=revision, sub="", subId="", subKey="", modelsRevision=modelsRevision,
           modelsChanged=modelsChanged, go=go, native=(page.platform == "ios"),

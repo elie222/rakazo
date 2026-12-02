@@ -69,7 +69,7 @@ component GeneralPane
             select value=zone change=pickZone disabled=busy aria-label="Timezone" min-width=0 testId="timezone"
               for z in prefs.zones key=z.key
                 option z.label value=z.key
-          if prefs.timezone != "" and prefs.timezone != time.timeZone
+          if prefs.deviceZoneDiffers
             row padding="0 16px 12px" justify-content="flex-end"
               button press=useDeviceZone disabled=busy appearance="none" padding="0" background-color="transparent"
                 color="foreground" testId="timezone-use-device"
@@ -195,7 +195,7 @@ component AiSharingPane
         if problem != ""
           SettingsError(message=problem, testId="ai-sharing-change-error")
         SettingsSection(title="Privacy policies")
-          for l, i in sharing.links key=l.url
+          for l, i in sharing.links key=`${l.name}\n${l.url}`
             column
               if i > 0
                 box height=1 background-color="border"

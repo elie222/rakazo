@@ -22,6 +22,7 @@ const NO_PREFERENCES: Preferences = {
   locale: "en",
   locales: [],
   timezone: "",
+  deviceZoneDiffers: false,
   zones: [],
   chatSaved: false,
   modelPicker: false,
@@ -87,8 +88,11 @@ function zoneChoices(saved: string, device: string): Result<"preferences">["zone
     typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [],
   );
   zones.add("UTC");
-  if (saved) zones.add(saved);
-  if (device) zones.add(device);
+  if (device && !(saved && sameTimeZone(saved, device))) zones.add(device);
+  if (saved) {
+    for (const zone of zones) if (zone !== saved && sameTimeZone(zone, saved)) zones.delete(zone);
+    zones.add(saved);
+  }
   return [...zones]
     .sort((a, b) => a.localeCompare(b))
     .map((zone) => ({ key: zone, label: zone.replaceAll("_", " ") }));
@@ -111,6 +115,7 @@ function preferencesOf(me: Me, deviceZone: string): Preferences {
     locale: me.locale ?? "en",
     locales: Object.entries(APP_LOCALE_LABELS).map(([key, label]) => ({ key, label })),
     timezone,
+    deviceZoneDiffers: timezone !== "" && deviceZone !== "" && !sameTimeZone(timezone, deviceZone),
     zones: zoneChoices(timezone, deviceZone),
     chatSaved: chat !== undefined,
     modelPicker: chat?.composerModelPicker === true,

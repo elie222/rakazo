@@ -100,6 +100,8 @@ shape Preferences
   locale: string
   locales: Choice[]
   timezone: string
+  // The saved zone is not the device's, even as an alias of it.
+  deviceZoneDiffers: bool
   zones: Choice[]
   chatSaved: bool
   modelPicker: bool
