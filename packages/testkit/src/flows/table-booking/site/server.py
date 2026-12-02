@@ -280,7 +280,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(409, self.restaurant_page(
                         date, party, True, "Sorry, that table was just booked by another guest. Please pick another time."))
                 time, seating = open_slots[slot]
-                booking = {"code": f"LR-{secrets.randbelow(9000) + 1000}", "date": date, "time": time,
+                taken, code = {b["code"] for b in d["bookings"]}, ""
+                while not code or code in taken:
+                    code = f"LR-{secrets.randbelow(9000) + 1000}"
+                booking = {"code": code, "date": date, "time": time,
                            "seating": seating, "party": party, "status": "confirmed", "at": now()}
                 d["bookings"].append(booking)
                 d["attempts"].append({**attempt, "result": "booked"})

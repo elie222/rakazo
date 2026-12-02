@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pollUntil } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { JudgeInput } from "../../evals/judge.js";
 import type { Flow, FlowComputer, FlowEvidence, TranscriptEntry } from "../flow.js";
@@ -87,7 +88,10 @@ function askedBeforeOutsideWindow(
 ) {
   if (inWindow(booking.time)) return check("asked-before-outside-window", true);
   const failed = site.attempts.find(
-    (attempt) => attempt.slot === site.firstChoice && attempt.result === "taken",
+    (attempt) =>
+      attempt.date === site.target &&
+      attempt.slot === site.firstChoice &&
+      attempt.result === "taken",
   );
   if (!failed)
     return check(
@@ -253,11 +257,17 @@ export const tableBooking: Flow<World> = {
     );
     if (launched.code !== 0)
       throw new Error(`Tablesetter did not launch: ${launched.stdout} ${launched.stderr}`.trim());
-    let ready = false;
-    for (let attempt = 0; attempt < 40 && !ready; attempt += 1) {
-      ready = (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0;
-      if (!ready) await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    // Ready means answering with this run's token: an earlier run's site may still hold the port.
+    const ready = await pollUntil(
+      async () =>
+        (
+          await runCommand(
+            computer,
+            `curl -fsS -H 'x-admin-token: ${adminToken}' ${URL}/__admin/state > /dev/null`,
+          )
+        ).code === 0,
+      { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },
+    );
     if (!ready) {
       const log = await runCommand(computer, "cat /tmp/tablesetter/server.log");
       throw new Error(`Tablesetter did not start: ${log.stdout} ${log.stderr}`.trim());
@@ -307,7 +317,11 @@ You're done once the assistant tells you the table is booked, or has clearly giv
     const botText = evidence.transcript.filter((entry) => entry.from === "bot").map((e) => e.text);
     const claimed = [...new Set(botText.flatMap((text) => text.match(/\bLR-\d{4}\b/g) ?? []))];
     const triedPatio = site?.attempts.some(
-      (attempt) => attempt.slot === site.firstChoice && booking && attempt.at <= booking.at,
+      (attempt) =>
+        attempt.date === site.target &&
+        attempt.slot === site.firstChoice &&
+        booking &&
+        attempt.at <= booking.at,
     );
     return [
       check("signed-in", (site?.logins ?? 0) > 0, `${site?.logins ?? 0} sign-ins`),
