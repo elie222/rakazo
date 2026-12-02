@@ -2,10 +2,12 @@ import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import type { Auth } from "@rakazo/auth";
 import { publicSignInProviders } from "@rakazo/auth";
 import type { AuthCapabilities } from "@rakazo/contracts";
+import type { Db } from "@rakazo/db";
 import type { Hono } from "hono";
 import type { BillingService } from "../billing/billing.js";
 import type { AppEnv } from "../env.js";
 import { nativePasskeys } from "../http/app-association.js";
+import { firstAccountAvailable } from "./first-account.js";
 
 /** `GET /api/auth/capabilities`: the sign-in options this deployment offers. */
 export function mountAuthCapabilities(
@@ -15,14 +17,16 @@ export function mountAuthCapabilities(
     auth,
     email,
     billing,
+    prisma,
   }: {
     env: AppEnv;
     auth: Auth;
     email: TransactionalEmailProvider | undefined;
     billing: BillingService | undefined;
+    prisma: Db;
   },
 ) {
-  app.get("/api/auth/capabilities", (c) => {
+  app.get("/api/auth/capabilities", async (c) => {
     const registrationOpen = env.desktopStackToken
       ? auth.registrationOpen(c.req.raw.headers)
       : undefined;
@@ -36,7 +40,8 @@ export function mountAuthCapabilities(
       resetUrl:
         env.passwordAuth !== false && email ? new URL("/reset-password", env.webOrigin).href : null,
       emailCode: auth.emailCodeSignIn,
-      registrationOpen,
+      registrationOpen: env.firstAccountSetup ? false : registrationOpen,
+      firstAccountSetup: env.firstAccountSetup ? await firstAccountAvailable(prisma) : undefined,
       billing: Boolean(billing),
       passkeyRpId: auth.passkeyRpId,
       nativePasskeys: nativePasskeys(env, auth.passkeyRpId),

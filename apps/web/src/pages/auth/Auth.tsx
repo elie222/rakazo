@@ -9,6 +9,9 @@ import {
 } from "@rakazo/core";
 import {
   Button,
+  Field,
+  FieldGroup,
+  FieldLabel,
   Input,
   InputOTP,
   InputOTPGroup,
@@ -62,6 +65,9 @@ export function AuthPage({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const fragmentSetupToken = new URLSearchParams(location.hash.slice(1)).get("setup");
+  const [capturedSetupToken, setCapturedSetupToken] = useState<string | null>(null);
+  const setupToken = fragmentSetupToken ?? capturedSetupToken;
   const [emailBlurred, setEmailBlurred] = useState(false);
   const [warnedEmail, setWarnedEmail] = useState<string | null>(null);
   const emailSuggestion = mode === "up" ? suggestEmailCorrection(email) : null;
@@ -77,12 +83,23 @@ export function AuthPage({
   // Signup triggers a session refresh that remounts the anonymous auth page.
   const sent = resetSent || searchParams.get("verify") === "email";
   const [reset, setReset] = useState<AuthCapabilities | null>(null);
+  const firstAccountSetup = reset?.firstAccountSetup === true && mode !== "forgot" && !at;
+  useEffect(() => {
+    if (firstAccountSetup && fragmentSetupToken) {
+      setCapturedSetupToken(fragmentSetupToken);
+      navigate(
+        { pathname: location.pathname, search: location.search, hash: "" },
+        { replace: true },
+      );
+    }
+  }, [firstAccountSetup, fragmentSetupToken, location.pathname, location.search, navigate]);
   const showAccountSwitch = mode !== "in" || reset?.registrationOpen !== false;
   const [capabilityError, setCapabilityError] = useState(false);
   const [capabilityAttempt, setCapabilityAttempt] = useState(0);
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState("");
-  const useCode = Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot";
+  const useCode =
+    Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot" && !firstAccountSetup;
   // A blank password asks for an emailed code, so code-only accounts need no toggle.
   const codeMode = useCode && !password;
   const codeStep = useCode && codeSent;
@@ -172,6 +189,31 @@ export function AuthPage({
     setPending(true);
     setError(null);
     try {
+      if (firstAccountSetup) {
+        if (!setupToken) return;
+        const response = await fetch("/api/auth/first-account", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password, token: setupToken }),
+        });
+        if (!response.ok) {
+          setError(
+            response.status === 403
+              ? t`This setup link is invalid or expired. Get a new one from your server.`
+              : response.status === 409
+                ? t`Setup is complete. Open the sign-in page to continue.`
+                : t`Could not create your account`,
+          );
+          return;
+        }
+        const result = await authClient.signIn.email({ email: email.trim(), password });
+        if (result.error) {
+          navigate("/sign-in", { replace: true });
+          return;
+        }
+        enterApp();
+        return;
+      }
       if (mode === "forgot") {
         if (!reset?.passwordReset || !reset.resetUrl) {
           setError(t`Password recovery is not configured for this server`);
@@ -307,6 +349,67 @@ export function AuthPage({
   if (!sent && !reset && !capabilityError) {
     return <div className="h-full bg-background" />;
   }
+  if (firstAccountSetup) {
+    return (
+      <AuthFrame title={<Trans>Set up Rakazo</Trans>} onSubmit={submit}>
+        {setupToken ? (
+          <>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="setup-email">
+                  <Trans>Email</Trans>
+                </FieldLabel>
+                <Input
+                  id="setup-email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="setup-password">
+                  <Trans>Password</Trans>
+                </FieldLabel>
+                <Input
+                  id="setup-password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={16}
+                  maxLength={MAX_PASSWORD_LENGTH}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </Field>
+            </FieldGroup>
+            {error ? (
+              <p role="alert" className="mt-3 text-body-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            <Button className={submitClass} type="submit" disabled={pending}>
+              <Trans>Create account</Trans>
+            </Button>
+          </>
+        ) : (
+          <p className="text-center text-body text-muted-foreground">
+            <Trans>
+              Open the setup link from your server.{" "}
+              <a
+                className="underline"
+                href="https://github.com/elie222/rakazo/blob/main/docs/self-host-accounts.md#first-account-setup-link"
+              >
+                Get a setup link
+              </a>
+            </Trans>
+          </p>
+        )}
+      </AuthFrame>
+    );
+  }
+
   if (!sent && mode === "up" && reset?.registrationOpen === false) {
     return <Navigate to={`/sign-in${nextQuery}`} replace />;
   }

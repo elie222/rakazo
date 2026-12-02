@@ -73,6 +73,36 @@ also removes its SSO links, passkeys and paired devices.
 Allowlisted signup requires mailbox verification and email delivery, including the first account.
 Without email delivery, use the server-side account bootstrap described below; public signup never marks an address verified or assigns server permissions.
 
+## First-account setup link
+
+For a fresh browser-accessible installation, configure its HTTPS address (or a local loopback
+address) and set these values before starting the stack:
+
+```dotenv
+SIGNUPS_ENABLED=false
+RAKAZO_FIRST_ACCOUNT_SETUP=true
+```
+
+Open the application's address to see the setup screen. On the server, run this command privately
+from the directory where you installed the published images:
+
+```sh
+bash install-images.sh --setup-link
+```
+
+Use the host console, such as the browser terminal in your hosting panel, to run the command.
+If you imported the standalone Docker Compose file, run this from the Compose project directory:
+
+```sh
+docker compose exec -T api sh /run/rakazo-secrets/start node dist/cli/first-account-link.js
+```
+
+Open the link in your browser and set your email and password. The link grants permission to create
+the first account. Keep it private and out of shared logs. It expires after 15 minutes, and you can
+run the command again to get a fresh link. Setup closes permanently after the account is created.
+Public signups remain closed. The first account has its own workspace and no server privileges.
+Open setup in a browser, then use the same account to sign in on desktop or mobile.
+
 ## Installations without email
 
 For an installation without email, first set `SIGNUPS_ENABLED=false` in `.env` and start the stack.
