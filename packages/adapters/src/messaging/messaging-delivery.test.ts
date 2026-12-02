@@ -347,7 +347,13 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         return { ...message };
       }),
     },
+    space: {
+      findUnique: vi.fn(async (): Promise<{ pausedAt: Date | null }> => ({ pausedAt: null })),
+    },
     thread: {
+      findUnique: vi.fn(async ({ where }: { where: Where }) =>
+        copy(world.threads.find((thread) => matches(thread, where))),
+      ),
       findFirst: vi.fn(async ({ where }: { where: Where }) =>
         copy(world.threads.find((thread) => matches(thread, where))),
       ),
@@ -790,6 +796,20 @@ const sendJobs = (t: Setup) =>
   [...t.jobs.scheduled.values()].filter((job) => job.name === "messaging.send");
 
 describe("deliverRun to a 1:1 chat", () => {
+  it("keeps a paused Space's reply recorded with its backup job instead of sending it", async () => {
+    const t = setup();
+    t.prisma.space.findUnique.mockResolvedValue({ pausedAt: new Date() });
+    addRun(t.world, { replies: [text("m-1", "Hello from your bot")] });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(requests(t)).toEqual([]);
+    expect(t.world.outbound).toEqual([
+      expect.objectContaining({ idempotencyKey: "msg:m-1", status: "pending" }),
+    ]);
+    expect(t.jobs.cancelIn).not.toHaveBeenCalled();
+  });
+
   it("sends a chat run's reply to its owner's conversation and settles its jobs", async () => {
     const t = setup();
     addRun(t.world, { replies: [text("m-1", "Hello from your bot")] });

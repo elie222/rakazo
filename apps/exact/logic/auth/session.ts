@@ -72,6 +72,7 @@ async function forgetSession(store: Store, storage: Storage): Promise<void> {
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
+  store.forget(KEPT.chats);
   forgetInbox();
   forgetThreads();
   await forgetPictures(storage);

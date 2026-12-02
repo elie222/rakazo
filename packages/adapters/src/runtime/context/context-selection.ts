@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import type { AgentContextStrategy, CacheCapabilities } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy } from "@rakazo/adapter-kit";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   shortenedTextLength,
@@ -9,6 +8,7 @@ import {
 } from "@rakazo/core";
 import type { VerbatimMcpServers } from "../../mcp/verbatim-mcp-result.js";
 import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
+import { providerContextPrefix } from "./context-cache-tracker.js";
 import {
   OMITTED_AFTER_USE,
   OMITTED_BEFORE_USE,
@@ -805,110 +805,5 @@ export function selectContext<T extends ContextMessage>(
   };
 }
 
-export interface CacheRequest {
-  /** Opaque server-side scope including provider account/routing identity. Never sent in prompts. */
-  accountScope: string;
-  connectionId: string;
-  modelId: string;
-  prefix: unknown;
-  prefixTokens: number;
-  capabilities?: CacheCapabilities;
-  /** Tracker-clock request start, kept outside the provider payload and prefix identity. */
-  startedAt?: number;
-}
-export function providerContextPrefix<T extends ContextMessage>(
-  systemPrompt: string,
-  tools: unknown,
-  messages: readonly T[],
-) {
-  return {
-    systemPrompt,
-    tools,
-    messages: messages.map((message) => ({
-      role: message.role,
-      content: message.content,
-      ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
-      ...(message.toolName ? { toolName: message.toolName } : {}),
-      ...(message.sections ? { sections: message.sections } : {}),
-      ...(message.toolsAdded ? { toolsAdded: message.toolsAdded } : {}),
-      ...(message.toolsRemoved ? { toolsRemoved: message.toolsRemoved } : {}),
-    })),
-  };
-}
-interface CacheEntry {
-  at: number;
-}
-/** Bounded in-memory metadata only. Store hashes, never instruction text or credentials. */
-export class ContextCacheTracker {
-  private readonly entries = new Map<string, CacheEntry>();
-  constructor(
-    private readonly now: () => number = Date.now,
-    private readonly maxEntries = 256,
-  ) {
-    if (!Number.isInteger(maxEntries) || maxEntries < 1)
-      throw new Error("Invalid cache metadata limit");
-  }
-  private key(request: CacheRequest, prefix = request.prefix): string {
-    return createHash("sha256")
-      .update(
-        JSON.stringify([
-          request.accountScope,
-          request.connectionId,
-          request.modelId,
-          request.capabilities?.retentionMode,
-          prefix,
-        ]),
-      )
-      .digest("hex");
-  }
-  private matchingEntry(request: CacheRequest): CacheEntry | undefined {
-    const direct = this.entries.get(this.key(request));
-    if (direct) return direct;
-    const prefix = request.prefix;
-    if (
-      !prefix ||
-      typeof prefix !== "object" ||
-      !("messages" in prefix) ||
-      !Array.isArray(prefix.messages)
-    )
-      return;
-    // Exact previously requested prefix may be followed by new exchanges. Hash only;
-    // ignore transient Pi timestamps through providerContextPrefix at the caller.
-    for (
-      let count = prefix.messages.length - 1;
-      count >= Math.max(0, prefix.messages.length - 256);
-      count--
-    ) {
-      const candidate = { ...prefix, messages: prefix.messages.slice(0, count) };
-      const entry = this.entries.get(this.key(request, candidate));
-      if (entry) return entry;
-    }
-    return;
-  }
-  predict(request: CacheRequest): "likely-warm" | "likely-cold" | "unknown" {
-    if (request.capabilities?.retentionMode === "none") return "likely-cold";
-    const retention = request.capabilities?.retentionMs;
-    if (!retention || retention <= 0 || !Number.isFinite(retention)) return "unknown";
-    if (request.prefixTokens < (request.capabilities?.minimumTokens ?? 0)) return "likely-cold";
-    const entry = this.matchingEntry(request);
-    if (!entry) return "likely-cold";
-    return this.now() - entry.at < retention ? "likely-warm" : "likely-cold";
-  }
-  stamp(request: CacheRequest): CacheRequest {
-    return { ...request, startedAt: this.now() };
-  }
-  /** Record actual matching requests, including background calls. Cache reads confirm, zero disproves reuse. */
-  record(request: CacheRequest, observedCacheReadTokens?: number | null) {
-    const key = this.key(request);
-    const startedAt = request.startedAt;
-    const at = typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : this.now();
-    const previousAt = this.entries.get(key)?.at;
-    this.entries.delete(key);
-    this.entries.set(key, {
-      at: previousAt === undefined ? at : Math.max(previousAt, at),
-    });
-    while (this.entries.size > this.maxEntries)
-      this.entries.delete(this.entries.keys().next().value!);
-    return { observedReuse: observedCacheReadTokens == null ? null : observedCacheReadTokens > 0 };
-  }
-}
+export type { CacheRequest, ContextPrefixMessage } from "./context-cache-tracker.js";
+export { ContextCacheTracker, providerContextPrefix } from "./context-cache-tracker.js";

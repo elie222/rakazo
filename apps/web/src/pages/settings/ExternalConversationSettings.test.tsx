@@ -3,11 +3,16 @@
 import type { Bot, ExternalConversation } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
+vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
+  toast: { success: vi.fn() },
+}));
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
   return {
@@ -170,7 +175,7 @@ it("does not claim Saved for a draft edited while the save is in flight", async 
   finishSave.resolve();
   await act(async () => {});
 
-  expect(host.textContent).not.toContain("Saved");
+  expect(toast.success).not.toHaveBeenCalled();
 
   onSave.mockResolvedValue(undefined);
   await act(async () => button("Save").click());
@@ -179,7 +184,7 @@ it("does not claim Saved for a draft edited while the save is in flight", async 
     expect.objectContaining({ teamChatRules: "Second take." }),
     client,
   );
-  expect(host.textContent).toContain("Saved");
+  expect(toast.success).toHaveBeenCalledWith("Saved");
 });
 
 it("lets the rollup hours be cleared and retyped, and reverts an empty field on blur", async () => {

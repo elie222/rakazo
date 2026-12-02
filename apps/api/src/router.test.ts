@@ -1344,3 +1344,37 @@ describe("memory documents", () => {
     expect(foreign.memory.remove).not.toHaveBeenCalled();
   });
 });
+
+describe("a paused Space", () => {
+  it("refuses its member's message with the paused error and writes nothing", async () => {
+    const actor = {
+      spaceId: "space-paused",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: false,
+    } satisfies Actor;
+    const write = vi.fn();
+    const deps = {
+      prisma: {
+        space: { findUnique: vi.fn().mockResolvedValue({ pausedAt: new Date() }) },
+        $transaction: write,
+        run: { create: write },
+        message: { create: write },
+      },
+    } as unknown as RouterDeps;
+    const response = await handle(
+      appHandler(deps),
+      new Request("http://127.0.0.1/rpc/threads/send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { botId: "bot-1", text: "hello", clientNonce: "n-1" } }),
+      }),
+      { prefix: "/rpc", context: { actor } as never },
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      json: { code: "SPACE_PAUSED", message: "This space is paused" },
+    });
+    expect(write).not.toHaveBeenCalled();
+  });
+});

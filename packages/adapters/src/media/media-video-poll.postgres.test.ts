@@ -333,7 +333,11 @@ describePostgres("background video delivery (PostgreSQL)", () => {
 
   it("reports a video failed once the connection that made it is gone", async () => {
     const h = await setup();
-    const jobId = await h.submit("completed", { kind: "connection", connectionId: randomUUID() });
+    const jobId = await h.submit("completed", {
+      kind: "connection",
+      connectionId: randomUUID(),
+      model: "m",
+    });
     h.media.remote = "completed";
     await h.poll(jobId);
     expect(h.media.polls).toBe(0);

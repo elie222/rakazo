@@ -371,11 +371,17 @@ jobs:
           pnpm exec tsx apps/desktop/scripts/verify-update-publisher.ts $config $env:SIGNING_PUBLISHER
           if ($LASTEXITCODE -ne 0) { throw "Windows update config is not bound to the signing publisher." }
 
-      - name: Package x64 Linux AppImage
+      - name: Prepare the snap build container
+        if: runner.os == 'Linux'
+        uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
+      - name: Install snapcraft
+        if: runner.os == 'Linux'
+        run: sudo snap install snapcraft --classic
+      - name: Package x64 Linux AppImage and snap
         if: runner.os == 'Linux'
         run: >-
           pnpm --filter @rakazo/desktop exec electron-builder
-          --linux --x64 --publish never
+          --linux AppImage snap --x64 --publish never
       - name: Verify Linux update feed is pinned to the official GitHub channel
         if: runner.os == 'Linux'
         shell: bash
@@ -419,6 +425,17 @@ jobs:
           fi
           # Signs each AppImage and checks the result against the public key the app embeds.
           pnpm exec tsx apps/desktop/scripts/sign-linux-update.ts "$key" "$RELEASE_VERSION" "${images[@]}"
+
+      - name: Retain the snap for the Snap Store
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          # Outside the desktop-* pattern: the store gets the snap, the GitHub release does not.
+          name: snap-${{ needs.validate.outputs.sha }}
+          path: apps/desktop/out/*.snap
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
       - name: Retain installers and updater metadata
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -561,3 +578,62 @@ jobs:
           if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq .draft 2>/dev/null)" == "true" ]]; then
             gh release delete "$RELEASE_TAG" --yes
           fi
+
+  winget:
+    name: Submit the Windows installer to winget
+    needs: [validate, publish]
+    if: contains(needs.validate.outputs.platforms, '"windows"')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Open a winget pull request for this version
+        env:
+          # A token for an account with a fork of microsoft/winget-pkgs; komac pushes there.
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GITHUB_TOKEN" ]]; then
+            echo "::notice::WINGET_TOKEN is not set; this release is not submitted to winget."
+            exit 0
+          fi
+          archive="$RUNNER_TEMP/komac.tar.gz"
+          curl -fsSL -o "$archive" \
+            https://github.com/russellbanks/Komac/releases/download/v2.17.2/komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz
+          echo "b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" komac
+          release="https://github.com/${GITHUB_REPOSITORY}/releases"
+          "$RUNNER_TEMP/komac" update Rakazo.Rakazo --version "$RELEASE_VERSION" \
+            --urls "$release/download/$RELEASE_TAG/Rakazo-Setup-$RELEASE_VERSION.exe" \
+            --release-notes-url "$release/tag/$RELEASE_TAG" --submit
+
+  snap:
+    name: Release the snap to the Snap Store
+    needs: [validate, publish]
+    if: contains(needs.validate.outputs.platforms, '"linux"')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: snap-${{ needs.validate.outputs.sha }}
+          path: snap
+      - name: Upload and release to the stable channel
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]]; then
+            echo "::notice::SNAPCRAFT_STORE_CREDENTIALS is not set; this release is not sent to the Snap Store."
+            exit 0
+          fi
+          sudo snap install snapcraft --classic
+          for file in snap/*.snap; do
+            snapcraft upload --release=stable "$file"
+          done

@@ -54,6 +54,8 @@ export const OrganizationListSchema = z.object({
       role: OrganizationRoleSchema,
       /** Everyone in it but guests, the user included. */
       memberCount: z.number().int().positive(),
+      /** A chat in it is unread for the user and not snoozed. Missing from an older server. */
+      hasUnread: z.boolean().optional(),
     }),
   ),
 });

@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import {
@@ -342,7 +342,7 @@ export const integrationsRpc = {
       .input(z.object({ url: z.string().min(1).max(8192) }))
       .output(z.object({ site: z.string() })),
     remove: oc
-      .input(z.object({ site: z.string().min(1).max(253) }))
+      .input(z.object({ site: z.string().min(1).max(253).refine(hasNoNulByte, NO_NUL_MESSAGE) }))
       .output(z.object({ ok: z.literal(true) })),
   },
   autoReview: {

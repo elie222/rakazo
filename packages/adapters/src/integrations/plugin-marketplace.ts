@@ -103,7 +103,7 @@ export function parsePluginMarketplace(
       entries.push({
         id: `${registry.name}:${installSource}`,
         name: entry.name,
-        displayName: displayName(entry.name),
+        displayName: pluginDisplayName(entry.name),
         description: entry.description ?? "",
         keywords: entry.keywords ?? [],
         category: entry.category?.toLowerCase() ?? null,
@@ -169,7 +169,7 @@ function parseManifest(text: string): z.infer<typeof manifestSchema> | undefined
   }
 }
 
-function displayName(name: string): string {
+export function pluginDisplayName(name: string): string {
   return name
     .split(/[-_\s]+/)
     .filter(Boolean)

@@ -328,7 +328,8 @@ export function createWindow(url: string, partition: string | null) {
           y: saved.y,
           width: saved.width,
           height: saved.height,
-          fullscreen: saved.fullScreen,
+          // On macOS, passing fullscreen: false also disables the native full-screen control.
+          ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
     webPreferences: {
