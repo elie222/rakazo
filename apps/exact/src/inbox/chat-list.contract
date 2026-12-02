@@ -1,7 +1,7 @@
 // The chats of one Space, newest activity first. A row opens its chat.
 use EmptyState from "exact:content"
 use Chat, Time, Page, BotAvatar from "../shapes.contract"
-use Inbox from "./shapes.contract"
+use Inbox, Removal from "./shapes.contract"
 use ChatAvatar from "../ui/avatar.contract"
 use IconButton from "../ui/buttons.contract"
 use SearchBox from "../ui/fields.contract"
@@ -32,6 +32,16 @@ component ChatList
     snooze: action
     move: action
     archive: action
+    archived: Chat[]
+    collapsed: string[]
+    toggleSection: action
+    createSection: action
+    renameSection: action
+    deleteSection: action
+    duplicate: action
+    clear: action
+    remove: action
+    restore: action
   // The Mac opens settings in a window of their own; elsewhere the link navigates in place.
   resource page = exactPage() as shape Page
   view
@@ -54,7 +64,9 @@ component ChatList
         SearchField(query=query, search=search)
       ChatRows(inbox=inbox, selected="", loading=loading, failed=failed, query=query, time=time, routed=true,
         pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze, move=move,
-        archive=archive)
+        archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
+          createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
+          duplicate=duplicate, clear=clear, remove=remove, restore=restore)
       AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
       CreateMenu(openNew=openNew, openNewGroup=openNewGroup)
@@ -85,6 +97,16 @@ component Sidebar
     snooze: action
     move: action
     archive: action
+    archived: Chat[]
+    collapsed: string[]
+    toggleSection: action
+    createSection: action
+    renameSection: action
+    deleteSection: action
+    duplicate: action
+    clear: action
+    remove: action
+    restore: action
   resource page = exactPage() as shape Page
   view
     column width="20rem" flex-shrink=0 min-height=0 background-color="sidebar" border-right="1px solid sidebar-border"
@@ -106,7 +128,9 @@ component Sidebar
       column flex=1 min-height=0 position="relative"
         ChatRows(inbox=inbox, selected=selected, loading=loading, failed=failed, query=query, time=time,
           routed=false, pick=pick, reload=reload, openNew=openNew, pin=pin, markUnread=markUnread, snooze=snooze,
-          move=move, archive=archive)
+          move=move, archive=archive, archived=archived, collapsed=collapsed, toggleSection=toggleSection,
+            createSection=createSection, renameSection=renameSection, deleteSection=deleteSection,
+            duplicate=duplicate, clear=clear, remove=remove, restore=restore)
         // The account and the apps float over the list's end, which fades out beneath them.
         row position="absolute" left=0 right=0 bottom=0 align-items="center" padding="28px 0 12px 12px"
           pointer-events="none"
@@ -159,7 +183,8 @@ component SpaceMenu
 
 // The rows, or what stands in their place. `routed` rows are links to the chat's route; the
 // others select the chat for the pane beside them, and mark the one `selected`. Without a search
-// the rows sit under the web's headings: pinned chats as tiles, each section, and Snoozed, folded.
+// the rows sit under the web's headings: pinned chats as tiles, each section, Snoozed and
+// Archived, folded. A section's heading folds it.
 component ChatRows
   props
     inbox: Inbox
@@ -177,67 +202,232 @@ component ChatRows
     snooze: action
     move: action
     archive: action
+    archived: Chat[]
+    collapsed: string[]
+    toggleSection: action
+    createSection: action
+    renameSection: action
+    deleteSection: action
+    duplicate: action
+    clear: action
+    remove: action
+    restore: action
+  resource page = exactPage() as shape Page
   derive needle = query.trim().toLowerCase()
   derive shown = inbox.chats.filter(c => needle == "" or c.name.toLowerCase().includes(needle))
+  derive swipes = routed and page.platform == "ios"
   // The row under the pointer, in a window.
   state pointed = ""
   state snoozedOpen = false
-  // The chat whose menu is open.
+  state archivedOpen = false
+  // The chat whose menu is open, and the archived one.
   state aimed = ""
+  state aimedArchived = ""
+  // The section whose menu is open.
+  state aimedSection = ""
+  state aimedSectionName = ""
+  // The chat a Delete alert asks about, which may be archived.
+  state doomedKind = ""
+  state doomedId = ""
+  state doomedName = ""
+  // The name typed into a section's alert.
+  state draft = ""
+  derive aimedChat = chatNamed(inbox.chats, aimed)
+  resource removal = removal(doomedKind == "bot" ? doomedId : "") as shape Removal else empty()
   action point(id: string, over: bool)
     pointed = over ? id : pointed == id ? "" : pointed
   action aim(id: string)
     aimed = id
+  action aimArchive(id: string)
+    aimedArchived = id
+  action aimSection(id: string, name: string)
+    aimedSection = id
+    aimedSectionName = name
   action toggleSnoozed
     snoozedOpen = not snoozedOpen
+  action toggleArchived
+    archivedOpen = not archivedOpen
+  action editDraft(v: string)
+    draft = v
+  action askNewSection
+    draft = ""
+    showModal("list-new-section")
+  action askRenameSection(id: string, name: string)
+    aimedSection = id
+    aimedSectionName = name
+    draft = name
+    showModal("list-rename-section")
+  action askDeleteSection
+    showModal("list-delete-section")
+  action askClear
+    showModal("list-clear-chat")
+  action askDelete(kind: string, id: string, name: string)
+    doomedKind = kind
+    doomedId = id
+    doomedName = name
+    showModal(kind == "group" ? "list-delete-group" : "list-delete-bot")
+  action newSection
+    createSection(aimedChat.kind, aimedChat.id, draft)
+  action saveSectionName
+    renameSection(aimedSection, draft)
+  action dropSection
+    deleteSection(aimedSection)
+  action clearAimed
+    clear(aimedChat.kind, aimedChat.id)
+  action removeDoomed(deleteMemories: bool)
+    remove(doomedKind, doomedId, deleteMemories)
   view
     column flex=1 min-height=0
       if failed and inbox.chats.length == 0
         EmptyState(symbol="symbol:alert", title="Can’t load chats", message="Check your connection.")
           button press=reload testId="retry"
             text "Try again"
-      else if inbox.chats.length == 0 and not loading
+      else if inbox.chats.length == 0 and archived.length == 0 and not loading
         EmptyState(symbol="symbol:sparkles", title="No bots yet", message="Create a bot to start a chat.")
           button press=openNew testId="empty-new-bot"
             text "New bot"
-      else if shown.length == 0 and not loading
+      else if needle != "" and shown.length == 0 and not loading
         EmptyState(symbol="symbol:search", title=`No results for “${query.trim()}”`, message="Try another name.")
       else
         list id="chats" appearance="none" flex=1 min-height=0 padding=(routed ? "4px 8px" : "2px 10px 64px") testId="chats"
           if needle == ""
             for g in inbox.groups key=g.key
               if g.key == "snoozed"
-                button press=toggleSnoozed appearance="none" display="flex" align-items="center" gap=4 width="100%"
-                  box-sizing="border-box" padding="14px 10px 6px" border-radius="radius.row" background-color="transparent"
-                  color="muted-foreground"
-                  aria-expanded=snoozedOpen testId="snoozed"
-                  text g.title flex=1 text-align="start" font="-exact-footnote" font-weight=600
-                  text `${g.chats.length}` font="-exact-footnote" font-variant-numeric="tabular-nums"
+                FoldHeading(title=g.title, count=g.chats.length, open=snoozedOpen, press=toggleSnoozed, testId="snoozed")
+              else if g.title != "" and g.sectionId != ""
+                button press=toggleSection(foldKey(inbox.spaceId, g.key)) appearance="none" display="flex"
+                  width="100%" box-sizing="border-box" padding=0 background-color="transparent"
+                  contextmenu=aimSection(g.sectionId, g.title) contextPopover="section-menu"
+                  aria-expanded=(not collapsed.includes(foldKey(inbox.spaceId, g.key))) testId=`fold-${g.key}`
+                  SectionHeading(title=g.title, key=g.key, count=g.chats.length,
+                    open=(not collapsed.includes(foldKey(inbox.spaceId, g.key))))
               else if g.title != ""
-                text g.title role="heading" aria-level=3 font="-exact-footnote" font-weight=600 color="muted-foreground"
-                  margin="14px 10px 6px" testId=`group-${g.key}`
+                button press=toggleSection(foldKey(inbox.spaceId, g.key)) appearance="none" display="flex"
+                  width="100%" box-sizing="border-box" padding=0 background-color="transparent"
+                  aria-expanded=(not collapsed.includes(foldKey(inbox.spaceId, g.key))) testId=`fold-${g.key}`
+                  SectionHeading(title=g.title, key=g.key, count=g.chats.length,
+                    open=(not collapsed.includes(foldKey(inbox.spaceId, g.key))))
               if g.tiles
                 row flex-wrap="wrap" padding="4px 0 8px" testId="pinned"
                   for c in g.chats key=c.id
                     ChatTile(chat=c, selected=selected, routed=routed, width=(routed ? "25%" : "33.33%"), pick=pick,
                       aim=aim)
-              else if g.key != "snoozed" or snoozedOpen
+              else if (g.key != "snoozed" or snoozedOpen) and not collapsed.includes(foldKey(inbox.spaceId, g.key))
                 for c in g.chats key=c.id
                   ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed,
-                    snoozed=(g.key == "snoozed"), pick=pick, point=point, aim=aim)
+                    snoozed=(g.key == "snoozed"), swipes=swipes, pick=pick, point=point, aim=aim, pin=pin,
+                    markUnread=markUnread, archive=archive)
+            if archived.length > 0
+              FoldHeading(title="Archived", count=archived.length, open=archivedOpen, press=toggleArchived,
+                testId="archived")
+              if archivedOpen
+                for c in archived key=c.id
+                  ArchivedEntry(chat=c, aim=aimArchive, restore=restore)
           else
             for c in shown key=c.id
               ChatEntry(chat=c, time=time, selected=selected, pointed=pointed, routed=routed, snoozed=false,
-                pick=pick, point=point, aim=aim)
-      ChatMenu(inbox=inbox, chat=chatNamed(inbox.chats, aimed), pin=pin, markUnread=markUnread, snooze=snooze,
-        archive=archive)
-      MoveMenu(inbox=inbox, chat=chatNamed(inbox.chats, aimed), move=move)
-      SnoozeMenu(chat=chatNamed(inbox.chats, aimed), snooze=snooze)
+                swipes=swipes, pick=pick, point=point, aim=aim, pin=pin, markUnread=markUnread, archive=archive)
+      ChatMenu(inbox=inbox, chat=aimedChat, pin=pin, markUnread=markUnread, snooze=snooze,
+        duplicate=duplicate, askClear=askClear, archive=archive, askDelete=askDelete)
+      MoveMenu(inbox=inbox, chat=aimedChat, move=move, askNew=askNewSection, askRename=askRenameSection)
+      SnoozeMenu(chat=aimedChat, snooze=snooze)
+      column id="section-menu" popover="auto" role="menu" aria-label=aimedSectionName
+        button press=askRenameSection(aimedSection, aimedSectionName) popovertarget="section-menu"
+          popovertargetaction="hide" testId="section-rename"
+          text "Rename section"
+        button press=askDeleteSection destructive=true popovertarget="section-menu" popovertargetaction="hide"
+          testId="section-delete"
+          text "Delete section"
+      column id="archived-menu" popover="auto" role="menu" aria-label=chatNamed(archived, aimedArchived).name
+        button press=restore(chatNamed(archived, aimedArchived).kind, aimedArchived) popovertarget="archived-menu"
+          popovertargetaction="hide" testId="archived-restore"
+          text "Restore"
+        button press=askDelete(chatNamed(archived, aimedArchived).kind, aimedArchived,
+          chatNamed(archived, aimedArchived).name) destructive=true popovertarget="archived-menu"
+          popovertargetaction="hide" testId="archived-delete"
+          text "Delete"
+      dialog id="list-new-section" role="alertdialog" aria-label="New section"
+        text `Create a section and move ${aimedChat.name} into it.`
+        input value=draft input=editDraft placeholder="Name" aria-label="Name" maxlength=60 testId="section-name"
+        button press=newSection disabled=(draft.trim() == "") commandfor="list-new-section" command="close"
+          testId="section-create"
+          text "Create"
+        button commandfor="list-new-section" command="close"
+          text "Cancel"
+      dialog id="list-rename-section" role="alertdialog" aria-label="Rename section"
+        text aimedSectionName
+        input value=draft input=editDraft placeholder="Name" aria-label="Name" maxlength=60 testId="section-new-name"
+        button press=saveSectionName disabled=(draft.trim() == "" or draft.trim() == aimedSectionName)
+          commandfor="list-rename-section" command="close" testId="section-save"
+          text "Save"
+        button commandfor="list-rename-section" command="close"
+          text "Cancel"
+      dialog id="list-delete-section" role="alertdialog" aria-label=`Delete ${aimedSectionName}?`
+        text "Its bots and groups are kept and leave the section."
+        button press=dropSection destructive=true commandfor="list-delete-section" command="close"
+          testId="section-delete-confirm"
+          text "Delete"
+        button commandfor="list-delete-section" command="close"
+          text "Cancel"
+      dialog id="list-clear-chat" role="alertdialog" aria-label=`Clear ${aimedChat.name}’s conversation?`
+        text "This permanently removes every message and stops current work. The chat remains available."
+        button press=clearAimed destructive=true commandfor="list-clear-chat" command="close" testId="clear-confirm"
+          text "Clear"
+        button commandfor="list-clear-chat" command="close"
+          text "Cancel"
+      dialog id="list-delete-bot" role="alertdialog" aria-label=`Delete ${doomedName}?`
+        text `Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list.${removal.warning == "" ? "" : ` ${removal.warning}`} What about its memories?`
+          testId="delete-bot-message"
+        button press=removeDoomed(false) destructive=true disabled=(not removal.ready) commandfor="list-delete-bot"
+          command="close" testId="delete-keep-memories"
+          text "Keep memories"
+        button press=removeDoomed(true) destructive=true disabled=(not removal.ready) commandfor="list-delete-bot"
+          command="close" testId="delete-memories-too"
+          text "Delete memories too"
+        button commandfor="list-delete-bot" command="close"
+          text "Cancel"
+      dialog id="list-delete-group" role="alertdialog" aria-label=`Delete ${doomedName}?`
+        text "This cannot be undone."
+        button press=removeDoomed(false) destructive=true commandfor="list-delete-group" command="close"
+          testId="delete-group-confirm"
+          text "Delete"
+        button commandfor="list-delete-group" command="close"
+          text "Cancel"
+
+fn foldKey(space: string, key: string): string = `${space}:${key}`
 
 fn chatNamed(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
 
-// A chat's long-press or right-click menu: the web's Pin, Move to, Mark as Read, Snooze and
-// Archive, acting on the chat it was opened on.
+// A heading that folds what follows it: its name, and how many chats it holds.
+component FoldHeading
+  props
+    title: string
+    count: number
+    open: bool
+    press: action
+    testId: string
+  view
+    button press=press appearance="none" display="flex" align-items="center" gap=4 width="100%"
+      box-sizing="border-box" padding="14px 10px 6px" border-radius="radius.row" background-color="transparent"
+      color="muted-foreground" aria-expanded=open testId=testId
+      text title flex=1 text-align="start" font="-exact-footnote" font-weight=600
+      text `${count}` font="-exact-footnote" font-variant-numeric="tabular-nums"
+
+// A section's name, with its count while it is folded.
+component SectionHeading
+  props
+    title: string
+    key: string
+    count: number
+    open: bool
+  view
+    row flex=1 align-items="center" gap=4 margin="14px 10px 6px" color="muted-foreground"
+      text title role="heading" aria-level=3 flex=1 text-align="start" font="-exact-footnote" font-weight=600
+        testId=`group-${key}`
+      if not open
+        text `${count}` font="-exact-footnote" font-variant-numeric="tabular-nums"
+
+// A chat's long-press or right-click menu, as the web's: acting on the chat it was opened on.
 component ChatMenu
   props
     inbox: Inbox
@@ -245,18 +435,20 @@ component ChatMenu
     pin: action
     markUnread: action
     snooze: action
+    duplicate: action
+    askClear: action
     archive: action
+    askDelete: action
   derive asleep = chat.wake > 0 and not chat.woke
   view
     column id="chat-menu" popover="auto" role="menu" aria-label=chat.name
       button press=pin(chat.kind, chat.id, not chat.pinned) popovertarget="chat-menu" popovertargetaction="hide"
         testId="organize-pin"
         text (chat.pinned ? "Unpin" : "Pin")
-      if inbox.sections.length > 0
-        button popovertarget="move-menu" testId="organize-move"
-          row justify-content="space-between" gap=16 padding="0 10px"
-            text "Move to"
-            text "›" aria-hidden=true
+      button popovertarget="move-menu" testId="organize-move"
+        row justify-content="space-between" gap=16 padding="0 10px"
+          text "Move to"
+          text "›" aria-hidden=true
       button press=markUnread(chat.kind, chat.id, not chat.unread) popovertarget="chat-menu"
         popovertargetaction="hide" testId="organize-read"
         text (chat.unread ? "Mark as Read" : "Mark as Unread")
@@ -270,15 +462,26 @@ component ChatMenu
             text "Snooze"
             text "›" aria-hidden=true
       hr
+      button press=duplicate(chat.kind, chat.id) popovertarget="chat-menu" popovertargetaction="hide"
+        testId="organize-duplicate"
+        text "Duplicate"
+      hr
+      button press=askClear popovertarget="chat-menu" popovertargetaction="hide" testId="organize-clear"
+        text "Clear conversation"
       button press=archive(chat.kind, chat.id) popovertarget="chat-menu" popovertargetaction="hide"
         testId="organize-archive"
         text "Archive"
+      button press=askDelete(chat.kind, chat.id, chat.name) destructive=true popovertarget="chat-menu"
+        popovertargetaction="hide" testId="organize-delete"
+        text "Delete"
 
 component MoveMenu
   props
     inbox: Inbox
     chat: Chat
     move: action
+    askNew: action
+    askRename: action
   view
     column id="move-menu" popover="auto" role="menu" position-area="right span-bottom"
       for s in inbox.sections key=s.id
@@ -288,6 +491,15 @@ component MoveMenu
       button press=move(chat.kind, chat.id, "") role="menuitemradio" aria-checked=(chat.sectionId == "")
         popovertarget="chat-menu" popovertargetaction="hide" testId="move-none"
         text "Unassigned"
+      hr
+      button press=askNew popovertarget="chat-menu" popovertargetaction="hide" testId="move-new-section"
+        text "New section"
+      if chat.sectionId != ""
+        button press=askRename(chat.sectionId, sectionName(inbox, chat.sectionId)) popovertarget="chat-menu"
+          popovertargetaction="hide" testId="move-rename-section"
+          text "Rename section"
+
+fn sectionName(inbox: Inbox, id: string): string = match first(inbox.sections.filter(s => s.id == id)) { case some(s) => s.name, case none => "" }
 
 component SnoozeMenu
   props
@@ -309,6 +521,8 @@ component SnoozeMenu
         text "Next week"
 
 // One row: a link to the chat's route, or a button that picks it for the pane beside the list.
+// On an iPhone the link swipes, as the Expo app's rows do: toward the end to read, toward the
+// start to archive or pin.
 component ChatEntry
   props
     chat: Chat
@@ -317,11 +531,33 @@ component ChatEntry
     pointed: string
     routed: bool
     snoozed: bool
+    swipes: bool
     pick: action
     point: action
     aim: action
+    pin: action
+    markUnread: action
+    archive: action
   view
-    if routed
+    if swipes
+      scroll swipeContent=`row-${chat.id}` swipeLeading=`read-${chat.id}`
+        swipeTrailing=`archive-${chat.id} pin-${chat.id}` display="flex" overflow-x="scroll" overflow-y="hidden"
+        scrollbar-width="none" scroll-snap-type="x mandatory"
+        link id=`row-${chat.id}` href=path("chat", chat.kind, chat.id) display="flex" width="100%" flex-shrink=0
+          box-sizing="border-box" scroll-snap-align="start" padding="9px 8px" border-radius="radius.card"
+          text-decoration="none" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
+          testId=`chat-${chat.id}`
+          ChatRow(chat=chat, time=time, size=48, snoozed=snoozed)
+        button id=`read-${chat.id}` press=markUnread(chat.kind, chat.id, not chat.unread) flex-shrink=0
+          scroll-snap-align="start" accent-color="-exact-system-blue" testId=`swipe-read-${chat.id}`
+          text (chat.unread ? "Read" : "Unread")
+        button id=`archive-${chat.id}` press=archive(chat.kind, chat.id) flex-shrink=0 scroll-snap-align="start"
+          accent-color="-exact-system-indigo" testId=`swipe-archive-${chat.id}`
+          text "Archive"
+        button id=`pin-${chat.id}` press=pin(chat.kind, chat.id, not chat.pinned) flex-shrink=0
+          scroll-snap-align="start" accent-color="-exact-system-orange" testId=`swipe-pin-${chat.id}`
+          text (chat.pinned ? "Unpin" : "Pin")
+    else if routed
       link href=path("chat", chat.kind, chat.id) display="flex" padding="9px 8px" border-radius="radius.card"
         text-decoration="none" color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu"
         testId=`chat-${chat.id}`
@@ -332,6 +568,20 @@ component ChatEntry
         color="foreground" contextmenu=aim(chat.id) contextPopover="chat-menu" testId=`chat-${chat.id}`
         background-color=(chat.id == selected ? "sidebar-accent" : chat.id == pointed ? "accent" : "transparent")
         ChatRow(chat=chat, time=time, size=40, snoozed=snoozed)
+
+// An archived chat: its face and name, and Restore. Its menu restores or deletes it.
+component ArchivedEntry
+  props
+    chat: Chat
+    aim: action
+    restore: action
+  view
+    row align-items="center" gap=10 padding="6px 10px" border-radius="radius.row" contextmenu=aim(chat.id)
+      contextPopover="archived-menu" testId=`archived-${chat.id}`
+      ChatAvatar(chat=chat, size=28)
+      text chat.name flex=1 min-width=0 line-clamp=1 color="muted-foreground"
+      button press=restore(chat.kind, chat.id) aria-label=`Restore ${chat.name}` testId=`restore-${chat.id}`
+        text "Restore"
 
 // A pinned chat: its avatar over its name, as the web's tiles.
 component ChatTile

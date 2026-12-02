@@ -1,7 +1,7 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
 use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
 use SignInOptions, SignInReply, SessionCheck from "./src/auth/shapes.contract"
-use Inbox, Signals from "./src/inbox/shapes.contract"
+use Inbox, Signals, ArchivedChats from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
@@ -150,6 +150,7 @@ component App
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
   resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
+  resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation created as shape Created refreshes inbox then afterCreate
   mutation groupCreated as shape Created refreshes inbox then afterGroupCreate
@@ -210,15 +211,36 @@ component App
   action refused
     notice = "Could not save"
     noticed = noticed + 1
-  // An archived chat stops being the one a window shows or reopens only once the server agrees.
-  mutation archived as shape Reply queue refreshes inbox then afterArchive
-  state archiving = ""
-  action afterArchive
-    if match archived { case some(r) => r.error, case none => "" } != ""
+  // An archived or deleted chat stops being the one a window shows or reopens only once the
+  // server agrees.
+  mutation gone as shape Reply queue refreshes inbox, archivedList then afterGone
+  state leaving = ""
+  action afterGone
+    if match gone { case some(r) => r.error, case none => "" } != ""
       refused()
-    else if picked == archiving
+    else if picked == leaving
       picked = ""
       send kept = keepChat(inbox.spaceId, "")
+  mutation restored as shape Reply queue refreshes inbox, archivedList then afterRestore
+  action afterRestore
+    if match restored { case some(r) => r.error, case none => "" } != ""
+      refused()
+  // A copy opens once it exists.
+  mutation duplicated as shape Created refreshes inbox then afterDuplicate
+  state duplicatingKind = "bot"
+  action afterDuplicate
+    let copy = match duplicated { case some(r) => r.id, case none => "" }
+    if copy == ""
+      refused()
+    else if nativeBar
+      nav = push(nav, path("chat", duplicatingKind, copy))
+    else
+      picked = copy
+      send kept = keepChat(inbox.spaceId, copy)
+  // Sections folded shut, as `<space>:<group key>`, kept across launches.
+  state collapsedSections = [] persist
+  action toggleSection(key: string)
+    collapsedSections = collapsedSections.includes(key) ? collapsedSections.filter(k => k != key) : collapsedSections.concat([key])
   task hideNotice when notice != "" key=noticed
     after(4000, clearNotice)
   action clearNotice
@@ -236,8 +258,25 @@ component App
   action moveChosen(kind: string, id: string, sectionId: string)
     send organized = moveChat(inbox.spaceId, kind, id, sectionId)
   action archiveChosen(kind: string, id: string)
-    archiving = id
-    send archived = archiveChat(inbox.spaceId, kind, id)
+    leaving = id
+    send gone = archiveChat(inbox.spaceId, kind, id)
+  action deleteChosen(kind: string, id: string, deleteMemories: bool)
+    leaving = id
+    send gone = deleteChat(inbox.spaceId, kind, id, deleteMemories)
+  action restoreChosen(kind: string, id: string)
+    send restored = restoreChat(inbox.spaceId, kind, id)
+  action duplicateChosen(kind: string, id: string)
+    if not pending(duplicated)
+      duplicatingKind = kind
+      send duplicated = duplicateChat(inbox.spaceId, kind, id)
+  action clearChosen(kind: string, id: string)
+    send organized = clearChat(inbox.spaceId, kind, id)
+  action sectionCreated(kind: string, id: string, name: string)
+    send organized = createSection(inbox.spaceId, kind, id, name)
+  action sectionRenamed(sectionId: string, name: string)
+    send organized = renameSection(inbox.spaceId, sectionId, name)
+  action sectionDeleted(sectionId: string)
+    send organized = deleteSection(inbox.spaceId, sectionId)
   // A snoozed chat returns to the list when its time comes.
   task wakeSnoozed when inbox.nextWake > 0 key=inbox.nextWake
     every(30000, checkWake)
@@ -324,7 +363,10 @@ component App
                 toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew, openNewGroup=openNewGroup,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
                 openApps=openApps, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
-                archive=archiveChosen)
+                archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
+                toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
+                deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
+                restore=restoreChosen)
             else if not page.presented
               // The window's first picture is only its panes' ground, so a launch from kept answers
               // shows the window as soon as one without them, and draws the panes just after.
@@ -340,7 +382,10 @@ component App
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
                   reload=reload, openNew=openNew, openNewGroup=openNewGroup, chooseSpace=chooseSpace, pick=pick,
                   appsRevision=signals.integrations + appsChanged, openApps=openApps, pin=pinChosen,
-                  markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen)
+                  markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
+                  toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
+                  deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
+                  restore=restoreChosen)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"

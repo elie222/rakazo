@@ -104,7 +104,7 @@ export const areas = [
         mobile: ["index"],
         exact: ["src/inbox/chat-list.contract"],
         status: "partial",
-        gap: "Cannot create, rename or delete a section, collapse one, or swipe a row on iOS.",
+        gap: "No dragging a chat to reorder it or into a section, and Edit Profile is reached from the chat's title rather than its menu.",
       },
       {
         id: "switch-space",
@@ -337,8 +337,8 @@ export const areas = [
         name: "Browse and restore archived bots",
         web: ["pages/shell/sidebar/archived-chats.tsx"],
         mobile: ["(settings)/archived-bots"],
-        exact: [],
-        status: "missing",
+        exact: ["src/inbox/chat-list.contract"],
+        status: "done",
       },
       {
         id: "bot-conversations",
