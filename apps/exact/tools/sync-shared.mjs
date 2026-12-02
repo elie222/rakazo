@@ -13,6 +13,8 @@
 //   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   organizations.js who may manage an organization, and who an address typed into a Space's invite is, from `@rakazo/core`
+//   action-approval.js the approval rule labels, choices and effects of `@rakazo/core`, with action-approval.d.ts
+//   spending.js      how `@rakazo/core` reads and shows a spending limit's amount, with spending.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
@@ -45,6 +47,8 @@ const CODE = {
   "chat-snooze": "core/src/threads/chat-snooze",
   "bot-sections": "core/src/bots/bot-sections",
   organizations: "core/src/account/organizations",
+  "action-approval": "core/src/runs/action-approval",
+  spending: "core/src/billing/spending",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 

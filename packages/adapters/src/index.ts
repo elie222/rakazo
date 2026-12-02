@@ -114,6 +114,7 @@ export * from "./meetings/calendar/calendar-notifications.js";
 export * from "./meetings/calendar/calendar-service.js";
 export * from "./meetings/meeting-provider.js";
 export * from "./meetings/meeting-service.js";
+export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript.js";
 export * from "./memory/account-memory-provider.js";
 export { purgeClearedConversationMemory } from "./memory/conversation-memory-cleanup.js";
 export { readAgentMemory } from "./memory/memory-context.js";
@@ -315,6 +316,7 @@ export { listVaultItemUses } from "./secrets/vault/vault-activity.js";
 export {
   migrateVaultValues,
   openSealedVaultValue,
+  openVaultValue,
   rotateVaultKeys,
   vaultItemsNotUnderKeys,
   vaultItemsUnderOlderKeys,
@@ -323,6 +325,7 @@ export * from "./secrets/wrapped-env.js";
 export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
 export * from "./storage/artifacts.js";
+export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";
 export * from "./storage/home-object-store.js";
 export { ObjectStorageUnavailableError } from "./storage/object-storage-common.js";

@@ -622,8 +622,9 @@ export const areas = [
         name: "Approval rules",
         web: ["settings:confirmations"],
         mobile: ["(settings)/approvals", "(settings)/approval-rule-add"],
-        exact: [],
-        status: "missing",
+        exact: ["pane:approvals"],
+        status: "partial",
+        gap: "Edits the account's approvals only, with no Space override. Auto stays off until a model is set elsewhere, and an app's own tool permissions are not here.",
       },
       {
         id: "vault",
@@ -676,8 +677,9 @@ export const areas = [
         name: "Wallet and spending limit",
         web: ["settings:wallet"],
         mobile: ["(settings)/wallet", "(settings)/spending-limit"],
-        exact: [],
-        status: "missing",
+        exact: ["pane:approvals"],
+        status: "partial",
+        gap: "The spending limit and recent payments are in Approvals. No wallet to connect or disconnect.",
       },
       {
         id: "organization",

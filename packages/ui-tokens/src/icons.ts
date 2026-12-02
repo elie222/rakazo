@@ -8,6 +8,7 @@ export const iconRoles = {
   add: { lucide: "plus", sf: "plus", exact: "add" },
   advanced: { lucide: "sliders-horizontal", sf: "slider.horizontal.3", exact: "adjust" },
   alert: { lucide: "circle-alert", sf: "exclamationmark.circle", exact: "alert" },
+  approvals: { lucide: "shield-check", sf: "checkmark.shield", exact: "lock" },
   appearance: { lucide: "moon", sf: "moon", exact: "moon" },
   attach: { lucide: "plus", sf: "plus", exact: "add" },
   back: { lucide: "chevron-left", sf: "chevron.left", exact: "back" },
@@ -32,6 +33,7 @@ export const iconRoles = {
   /** No SF Symbol draws this plug, so every client draws Lucide's. */
   plug: { lucide: "plug" },
   react: { lucide: "smile", sf: "face.smiling", exact: "emoji" },
+  remove: { lucide: "trash-2", sf: "trash", exact: "delete" },
   reply: { lucide: "reply", sf: "arrowshape.turn.up.left", exact: "reply" },
   rotate: { lucide: "refresh-cw", sf: "arrow.clockwise", exact: "refresh" },
   routine: { lucide: "clock", sf: "clock.arrow.circlepath", exact: "timer" },
