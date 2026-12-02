@@ -42,6 +42,12 @@ describe("readWorkbook", () => {
     expect(sheet.rows[1]?.[0]).toBe("Đà Nẵng");
   });
 
+  it("reads a CSV taller than the engine's argument limit", async () => {
+    const csv = new TextEncoder().encode("1\n".repeat(300_000));
+    const [sheet] = await readWorkbook(csv, "text/csv");
+    expect(sheet?.status === "ready" && sheet.rows.length).toBe(300_000);
+  });
+
   it("refuses a sheet past the cell limit without laying it out", () => {
     const sheet = new ExcelJS.Workbook().addWorksheet("Big");
     sheet.getCell(`A${MAX_SHEET_CELLS + 1}`).value = 1;

@@ -154,7 +154,9 @@ function formatDate(date: Date, numFmt = "General"): string {
 }
 
 function rowsModel(name: string, rows: string[][]): SheetModel {
-  const columnCount = Math.max(0, ...rows.map((row) => row.length));
+  // A loop, since spreading one argument per row overflows the call stack on a tall CSV.
+  let columnCount = 0;
+  for (const row of rows) columnCount = Math.max(columnCount, row.length);
   const cells = rows.length * columnCount;
   if (cells > MAX_SHEET_CELLS) return { name, status: "too-large", cells };
   return {
