@@ -19,6 +19,7 @@ import {
   organizationRole,
   recordInvitationEmail,
 } from "./organization-members.js";
+import { SpacePausedError } from "./space-pause.js";
 import {
   lockSpaceDeletion,
   MAX_SPACES_PER_MEMBER,
@@ -406,9 +407,10 @@ export async function acceptSpaceInvite(
         });
         const space = await tx.space.findUnique({
           where: { id: invite.spaceId },
-          select: { deletingAt: true },
+          select: { deletingAt: true, pausedAt: true },
         });
         if (claimed.count !== 1 || !space || space.deletingAt) throw new SpaceInviteNotFoundError();
+        if (space.pausedAt) throw new SpacePausedError();
 
         const organizationId = invite.space.organizationId;
         const existing = await tx.member.findUnique({
