@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
+import { readStoredString, writeStoredString } from "../../lib/preferences/stored-preference";
 import { useEventListener } from "../../lib/use-event-listener";
 import { isComposingKey } from "./shell-shortcuts";
 import { useBotsSidebarWidth } from "./sidebar/sidebar-layout";
@@ -24,22 +25,12 @@ function maximumWidth(reservedLeadingPx: number, viewportWidth = window.innerWid
 }
 
 function readPreferredWidth(key: string): number | null {
-  try {
-    const saved = Number(localStorage.getItem(key));
-    if (saved >= MIN_WIDTH) return Math.min(ABSOLUTE_MAX, saved);
-  } catch {
-    /* Storage may be disabled. */
-  }
-  return null;
+  const saved = Number(readStoredString(key));
+  return saved >= MIN_WIDTH ? Math.min(ABSOLUTE_MAX, saved) : null;
 }
 
 function savePreferredWidth(key: string, width: number | null) {
-  if (width === null) return;
-  try {
-    localStorage.setItem(key, String(width));
-  } catch {
-    /* Storage may be disabled. */
-  }
+  if (width !== null) writeStoredString(key, String(width));
 }
 
 export function ResizableSidePanel({

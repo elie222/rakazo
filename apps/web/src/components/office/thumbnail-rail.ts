@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readStoredString, writeStoredString } from "../../lib/preferences/stored-preference";
 
 /**
  * The column of page thumbnails beside a paged file: how wide it is, whether it shows, and what
@@ -33,31 +34,13 @@ export function railShown(kind: RailKind, viewerWidth: number, saved: boolean | 
 }
 
 export function readRailWidth(): number {
-  try {
-    const saved = Number(localStorage.getItem(WIDTH_KEY));
-    if (saved >= RAIL_MIN_WIDTH) return saved;
-  } catch {
-    /* Storage may be disabled. */
-  }
-  return RAIL_DEFAULT_WIDTH;
+  const saved = Number(readStoredString(WIDTH_KEY));
+  return saved >= RAIL_MIN_WIDTH ? saved : RAIL_DEFAULT_WIDTH;
 }
 
 export function readRailShown(kind: RailKind): boolean | null {
-  try {
-    const saved = localStorage.getItem(shownKey(kind));
-    if (saved === "true" || saved === "false") return saved === "true";
-  } catch {
-    /* Storage may be disabled. */
-  }
-  return null;
-}
-
-function save(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* Storage may be disabled. */
-  }
+  const saved = readStoredString(shownKey(kind));
+  return saved === "true" || saved === "false" ? saved === "true" : null;
 }
 
 /**
@@ -89,14 +72,14 @@ export function useThumbnailRail(kind: RailKind) {
     const next = !shown;
     setPicked(next);
     // A narrow viewer opens without the rail whatever was picked, so only a wide one remembers.
-    if (viewerWidth >= RAIL_WIDE_VIEWER) save(shownKey(kind), String(next));
+    if (viewerWidth >= RAIL_WIDE_VIEWER) writeStoredString(shownKey(kind), String(next));
   }, [shown, viewerWidth, kind]);
 
   const resize = useCallback(
     (next: number) => {
       const clamped = clampRailWidth(next, viewerWidth);
       setPreferredWidth(clamped);
-      save(WIDTH_KEY, String(clamped));
+      writeStoredString(WIDTH_KEY, String(clamped));
     },
     [viewerWidth],
   );
