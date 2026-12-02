@@ -40,6 +40,7 @@ shape Signals
   computerUpdates: number
   integrations: number
   routines: number
+  organizations: number
 
 // The Space's archived bots, then its archived groups.
 shape ArchivedChats

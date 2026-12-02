@@ -24,6 +24,8 @@ export const iconRoles = {
   git: { lucide: "git-branch", sf: "arrow.triangle.branch", exact: "link" },
   history: { lucide: "history", sf: "clock.arrow.circlepath", exact: "history" },
   message: { lucide: "message-square", sf: "message", exact: "messages" },
+  /** No Exact symbol draws a building, so Exact shows its people. */
+  organization: { lucide: "building-2", sf: "building.2", exact: "people" },
   more: { lucide: "ellipsis", sf: "ellipsis", exact: "more" },
   next: { lucide: "chevron-down", sf: "chevron.down" },
   people: { lucide: "users", sf: "person.2", exact: "people" },
@@ -41,6 +43,7 @@ export const iconRoles = {
   send: { lucide: "arrow-up", sf: "arrow.up", exact: "send" },
   server: { lucide: "globe", sf: "globe", exact: "globe" },
   share: { lucide: "share", sf: "square.and.arrow.up", exact: "share" },
+  spaces: { lucide: "layers", sf: "square.3.layers.3d", exact: "layers" },
   sparkles: { lucide: "sparkles", sf: "sparkles", exact: "sparkles" },
   stop: { lucide: "square", sf: "stop.fill", exact: "stop" },
 } as const satisfies Record<string, { lucide: string; sf?: string; exact?: string }>;
