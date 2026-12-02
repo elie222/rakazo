@@ -25,7 +25,7 @@ function failing(
     world: { adminToken: "token" },
     transcript,
     routines: [],
-    pages: days ? [{ title: "Valmora", source: page(days), updatedAt: "" }] : [],
+    pages: days ? [{ title: "Valmora", source: page(days) }] : [],
     toolNames: [],
     observations: {},
     endedBy: endedBy as FlowEvidence<World>["endedBy"],
