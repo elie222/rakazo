@@ -807,7 +807,7 @@ describe("prepareFleetRequest create_child_routine", () => {
 
 describe("createFleetGroup replay", () => {
   it("refuses an existing group whose audience changed while the card waited", async () => {
-    const { deps, prisma } = fakeFleet({
+    const { prisma } = fakeFleet({
       bots: [
         { id: "bot-self", name: "Designer" },
         { id: "bot-ops", name: "Ops" },
