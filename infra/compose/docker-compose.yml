@@ -295,6 +295,8 @@ x-app-environment: &app-environment # Runtime
   CURSOR_API_KEY: ${CURSOR_API_KEY:-}
   # Tools and integrations
   WEB_PROVIDER:
+  WEB_SEARCH_API_KEY:
+  WEB_SEARCH_URL:
   KEENABLE_API_KEY:
   PARALLEL_API_KEY:
   COMPOSIO_API_KEY:
