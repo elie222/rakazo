@@ -6,18 +6,19 @@ messaging, cloud coding agents and payments.
 ## Web search and page reading
 
 Builtin `web_search` and `web_fetch` use keyless HTTP search (DuckDuckGo HTML) and local
-Readability extraction by default. To choose [Parallel Search MCP](https://docs.parallel.ai/integrations/mcp/search-mcp),
-set `WEB_PROVIDER=parallel` in `.env` and restart both the API and worker. The same bot tools
-then return search excerpts and extracted page markdown through HTTPS MCP at
-`https://search.parallel.ai/mcp`. Search uses Fast mode without an account or API key.
+Readability extraction by default. To choose [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart),
+set `WEB_PROVIDER=parallel` in `.env` and restart both the API and worker. The bot tools then
+return Fast search excerpts and extracted page markdown through `https://mcp.parallel.ai/mcp`.
 
-This option sends search queries and requested page URLs to Parallel, which retrieves pages
-on its servers. Conversation accounting uses an HMAC of internal IDs keyed by
-`ENCRYPTION_KEY` (shared by the API and worker), so deployments with distinct secrets send
-distinct session IDs. Rotating that secret resets the session IDs; the existing development-only
-encryption-key fallback also applies here. Anonymous access has service limits; set `PARALLEL_API_KEY` on the API and worker to send a Bearer token and lift those limits. Rate-limit and provider errors are returned
-to the bot without switching providers. Per-bot disabled web tools remain disabled. Set
-`WEB_PROVIDER=keyless-http` (or remove the setting) to return to the default.
+Parallel receives search queries and the URLs it fetches. Anonymous calls have lower limits.
+Set `PARALLEL_API_KEY` on the API and worker to use your Parallel account's rate limits
+and billing. Provider errors are returned to the bot. Per-bot disabled web tools stay
+disabled. Set `WEB_PROVIDER=keyless-http` (or remove the setting) to restore the default.
+
+To try cited research and other tools exposed by [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart),
+add it in [Integrations](./integrations.md#add-your-own-tools) and choose which bots can
+use it. Parallel offers separate authenticated [Shopping](https://docs.parallel.ai/shopping-search/shopping-search-quickstart)
+and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) APIs.
 
 To choose [Keenable](https://docs.keenable.ai) instead, set `WEB_PROVIDER=keenable` and restart
 both the API and worker. The same bot tools then return search snippets and extracted page
