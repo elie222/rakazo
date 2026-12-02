@@ -5,15 +5,13 @@ import {
   parseExternalLoginReference,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login.prompt.js";
 
 /**
  * How saved-login code treats a login whose values live with an external credential provider.
  * Kept free of run-time imports, since bot-secrets.ts calls it; the fill itself is
  * `providerFillFor` in external-login-use.ts, handed in by the page tool.
  */
-
-export const PROVIDER_FILL_FAILED =
-  "This login could not be loaded from its provider. Ask the user to sign in with request_takeover.";
 
 export type ProviderFillAnswer = { fields: LoginField[] } | { error: string };
 
@@ -34,9 +32,6 @@ export type ProviderCodeAnswer = { code: string; validUntil: number } | { error:
 
 /** Fetches a provider login's authenticator code for one tool call, or says why nothing is typed. */
 export type ProviderCode = (input: ProviderLoginRequest) => Promise<ProviderCodeAnswer>;
-
-export const NO_AUTHENTICATOR_KEY =
-  "This login has no authenticator key. Use request_secret with oneTimeCode.";
 
 export function isExternalLoginValueText(plaintext: string): boolean {
   try {

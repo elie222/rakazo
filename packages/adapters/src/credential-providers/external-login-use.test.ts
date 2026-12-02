@@ -38,6 +38,7 @@ import {
 } from "../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import { createConnection, saveAttestation, saveConnection } from "./credential-provider-store.js";
+import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login.prompt.js";
 import {
   CODE_CAPABLE_TOOLS,
   findProviderLogin,
@@ -55,7 +56,6 @@ import {
   providerDatabase,
   sealVaultValues,
 } from "./external-login-use.test-support.js";
-import { NO_AUTHENTICATOR_KEY, PROVIDER_FILL_FAILED } from "./external-login-value.js";
 
 // The gate's own storage and pause are stubbed: the gate's decision is real.
 const PAUSED = { paused: "approval card shown" };

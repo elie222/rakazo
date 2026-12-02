@@ -32,17 +32,25 @@ import {
   callCredentialProvider,
   credentialProviderOriginsFor,
 } from "./external-credentials.js";
+import {
+  HELPER_CANNOT_FILL,
+  NO_AUTHENTICATOR_KEY,
+  NOT_IN_SHARED_SPACE,
+  ONE_LOGIN_PER_CALL,
+  OUTSIDE_CONTENT,
+  OWNER_STARTED_ONLY,
+  PROVIDER_FILL_FAILED,
+  SIGN_IN_AND_BUY,
+  SIGN_IN_AND_PAY_APART,
+  STRICT_REQUIRED,
+} from "./external-login.prompt.js";
 import type {
   ProviderCode,
   ProviderCodeAnswer,
   ProviderFill,
   ProviderFillAnswer,
 } from "./external-login-value.js";
-import {
-  isExternalLoginValueText,
-  NO_AUTHENTICATOR_KEY,
-  PROVIDER_FILL_FAILED,
-} from "./external-login-value.js";
+import { isExternalLoginValueText } from "./external-login-value.js";
 
 /**
  * When a saved login whose values live with an external credential provider may fill, and the
@@ -168,13 +176,6 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "respond_agent_connection",
   "message_agent",
 ]);
-
-const SIGN_IN_AND_BUY =
-  "This call signs in and would also complete a purchase, so nothing was done. Sign in first; buy in a separate browser_act call.";
-const STRICT_REQUIRED =
-  "This login fills only on a strict login bot, and this bot is not one now (its tools, computer or settings changed since it was made one, or it never was). Ask the user to sign in with request_takeover, or to make this bot a login bot again in its settings.";
-const OUTSIDE_CONTENT =
-  "Provider logins don't fill once outside content, such as a fetched page, an email or a connector result, has entered this run or the conversation it replays. Ask the user to sign in with request_takeover, or to clear this conversation and send the request again.";
 
 export function toolsHash(disabledBuiltinTools: readonly string[]): string {
   return createHash("sha256")
@@ -405,18 +406,10 @@ async function providerFillRefusal(
     !credentialProviderOriginsFor(run.userId).includes(connection.origin)
   )
     return refuse("not_connected");
-  if (isSubagentToolExecution(at.executionId))
-    return refuse("helper", "Helpers cannot fill provider logins. Fill it yourself.");
-  if (!ownerProvenance(ctx))
-    return refuse(
-      "not_owner_started",
-      "Provider logins fill only in runs the user started themselves. Ask the user to sign in with request_takeover.",
-    );
+  if (isSubagentToolExecution(at.executionId)) return refuse("helper", HELPER_CANNOT_FILL);
+  if (!ownerProvenance(ctx)) return refuse("not_owner_started", OWNER_STARTED_ONLY);
   if (await spaceIsShared(ctx.deps.prisma, run.spaceId))
-    return refuse(
-      "shared_space",
-      "Provider logins don't fill in a Space shared with other people. Ask the user to sign in with request_takeover.",
-    );
+    return refuse("shared_space", NOT_IN_SHARED_SPACE);
   // The run's own offer is fixed when it starts, before any later settings change.
   if (ctx.tools.builtins.some((tool) => CODE_CAPABLE.has(tool.name)))
     return refuse("not_strict", STRICT_REQUIRED);
@@ -508,12 +501,10 @@ export async function externalLoginUseRefusal(
     );
     return { error };
   };
-  if (found.length > 1)
-    return refuse("several_logins", "Fill one provider login per browser_act call.");
+  if (found.length > 1) return refuse("several_logins", ONE_LOGIN_PER_CALL);
   if (!reference) return refuse("invalid", PROVIDER_FILL_FAILED);
   if (code && !reference.code) return refuse("no_code", NO_AUTHENTICATOR_KEY);
-  if (request.cardUse)
-    return refuse("with_card", "Sign in and pay with a card in separate browser_act calls.");
+  if (request.cardUse) return refuse("with_card", SIGN_IN_AND_PAY_APART);
   if (
     args.purchaseApproval !== undefined ||
     (await detectPurchase(ctx, request.name, { ...args, purchaseApproval: undefined }))

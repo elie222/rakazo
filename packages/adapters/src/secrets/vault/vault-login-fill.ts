@@ -13,6 +13,7 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { runLoginKind } from "@rakazo/db";
 import { z } from "zod";
+import { PROVIDER_FILL_FAILED } from "../../credential-providers/external-login.prompt.js";
 import type {
   ProviderCode,
   ProviderFill,
@@ -21,7 +22,6 @@ import {
   codeFromCredentialProvider,
   fillFromCredentialProvider,
   isExternalLoginValueText,
-  PROVIDER_FILL_FAILED,
 } from "../../credential-providers/external-login-value.js";
 import {
   isCommandCredential,
