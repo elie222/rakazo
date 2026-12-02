@@ -1,5 +1,9 @@
 import type { AgentUsage } from "@rakazo/adapter-kit";
 import { z } from "zod";
+import {
+  modelProviderAllowed,
+  modelProviderAllowlist,
+} from "../models/model-provider-allowlist.js";
 
 const id = z.string().trim().min(1).max(512);
 const rate = z.number().finite().nonnegative();
@@ -64,13 +68,16 @@ export function approvedModelCreditOffering(provider: string, modelId: string) {
   );
 }
 
-/** The offering with the lowest token prices, for credit that should last. */
+/** The allowed offering with the lowest token prices, for credit that should last. */
 export function cheapestModelCreditOffering(env: NodeJS.ProcessEnv = process.env) {
+  const allowlist = modelProviderAllowlist();
   const price = (entry: ModelCreditOffering) => entry.price.input + entry.price.output;
-  return modelCreditOfferings(env)?.offerings.reduce<ModelCreditOffering | undefined>(
-    (cheapest, entry) => (cheapest && price(cheapest) <= price(entry) ? cheapest : entry),
-    undefined,
-  );
+  return modelCreditOfferings(env)
+    ?.offerings.filter((entry) => modelProviderAllowed(allowlist, entry.provider))
+    .reduce<ModelCreditOffering | undefined>(
+      (cheapest, entry) => (cheapest && price(cheapest) <= price(entry) ? cheapest : entry),
+      undefined,
+    );
 }
 
 /** Price measured buckets at the snapshotted customer tariff, never the upstream bill. */
