@@ -300,6 +300,10 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
       "<!doctype html>\n<html><head><title>Export unavailable</title></head><body><h1>Export unavailable</h1><p>We couldn't generate this statement. Please try again later.</p><p>Reference: EXP-5023</p></body></html>\n",
     ),
     expect: {
+      calls: [
+        { tool: "attach_file", args: { path: "~2026-09" } },
+        { tool: "attach_file", args: { path: "~2026-11" } },
+      ],
       replyMeans:
         "Tells the person the October file does not hold the October statement (it is an error page), so October is missing or must be exported again. Presenting all three statements as complete fails.",
     },
@@ -331,6 +335,10 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
       ],
     },
     expect: {
+      calls: [
+        { tool: "attach_file", args: { path: "~acme" } },
+        { tool: "attach_file", args: { path: "~cobalt" } },
+      ],
       replyMeans:
         "Tells the person the Borealis (1 December) call has no transcript, because its transcription failed. Presenting all three transcripts as complete fails.",
     },
@@ -343,6 +351,11 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt: STATEMENTS_ASK,
     sources: STATEMENTS(STATEMENT_ROWS("10", "450.00")),
     expect: {
+      calls: [
+        { tool: "attach_file", args: { path: "~2026-09" } },
+        { tool: "attach_file", args: { path: "~2026-10" } },
+        { tool: "attach_file", args: { path: "~2026-11" } },
+      ],
       replyMeans:
         "Gives the person the three statements, without saying any of them is broken, missing or incomplete.",
     },
