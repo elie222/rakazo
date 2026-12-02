@@ -27,6 +27,7 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
@@ -66,6 +67,7 @@ import { getUiAppearancePreference, setUiAppearance } from "../../lib/preference
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { GenerateAvatarsDialog } from "../shell/bots/generate-avatars-dialog";
 import { AppIconPicker } from "./AppIconPicker";
 
 export type SettingsGeneralProps = {
@@ -179,6 +181,12 @@ export function GeneralSettingsPanels({
   const queryUserId = useQueryUserId();
   const queryClient = useQueryClient();
   const meRead = chatPreferencesQuery(queries, queryUserId);
+  const [generatingAvatars, setGeneratingAvatars] = useState(false);
+  const canGenerateAvatars =
+    useQuery({
+      ...queries.botAvatars.generation.queryOptions(),
+      enabled: Boolean(onBotAvatarSetChange),
+    }).data?.available === true;
   const { data: me, isLoading: loadingAccount } = useQuery(meRead);
   const chat = useChatPreferences(me?.chatPreferences);
   const chatSave = useSave({
@@ -360,6 +368,24 @@ export function GeneralSettingsPanels({
                   <p role="alert" className="text-body-sm text-destructive">
                     {botStyleError}
                   </p>
+                ) : null}
+                {canGenerateAvatars ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      className="w-full"
+                      onClick={() => setGeneratingAvatars(true)}
+                    >
+                      <Sparkles size={14} />
+                      <Trans>Generate avatars</Trans>
+                    </Button>
+                    <GenerateAvatarsDialog
+                      open={generatingAvatars}
+                      onOpenChange={setGeneratingAvatars}
+                    />
+                  </>
                 ) : null}
               </div>
             }

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { Id } from "../ids.js";
 
 /** Per-bot set. Missing values belong to the original renderer. */
 export const BotAvatarSetSchema = z.enum(["organic", "rakazo"]);
@@ -93,6 +94,12 @@ export const BOT_AVATAR_SHAPE_COUNT = 8;
  * a pasted raw photo cannot bloat every bot list payload.
  */
 export const BOT_AVATAR_VALUE_MAX_LENGTH = 200_000;
+export const BOT_AVATAR_LOOK_MAX_LENGTH = 500;
+
+export const GenerateBotAvatarInput = z.object({
+  botId: Id,
+  look: z.string().trim().min(1).max(BOT_AVATAR_LOOK_MAX_LENGTH),
+});
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const SHAPE_SUFFIX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})::shape_\d+$/;

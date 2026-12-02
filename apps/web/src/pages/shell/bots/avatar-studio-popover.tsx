@@ -25,9 +25,14 @@ import {
   TabsTrigger,
 } from "@rakazo/ui-web";
 import { Button } from "@rakazo/ui-web/components/ui/button";
+import { useQuery } from "@tanstack/react-query";
 import { Check, Pencil, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
+import { useSpaceQueries } from "../../../lib/query/query";
+import { AvatarGenerateTab } from "./avatar-generate-tab";
+
+type StudioTab = "bot" | "upload" | "generate";
 
 /**
  * The shape grid and color row for a bot's look. With `organicIdentities`, the grid also offers
@@ -168,6 +173,8 @@ export interface AvatarStudioPopoverProps {
   size?: number;
   onChange: (value: string, avatarSet?: BotAvatarSet) => void;
   disabled?: boolean;
+  /** Offers generating a picture of this bot when the member has an image model. */
+  generateFor?: string;
 }
 
 export function AvatarStudioPopover({
@@ -178,9 +185,16 @@ export function AvatarStudioPopover({
   size = 72,
   onChange,
   disabled = false,
+  generateFor,
 }: AvatarStudioPopoverProps) {
   const [open, setOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
+  const [activeTab, setActiveTab] = useState<StudioTab>("bot");
+  const queries = useSpaceQueries();
+  const canGenerate =
+    useQuery({
+      ...queries.botAvatars.generation.queryOptions(),
+      enabled: open && Boolean(generateFor),
+    }).data?.available === true;
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -301,7 +315,7 @@ export function AvatarStudioPopover({
 
           <Tabs
             value={activeTab}
-            onValueChange={(next) => setActiveTab(next as "bot" | "upload")}
+            onValueChange={(next) => setActiveTab(next as StudioTab)}
             className="gap-4"
           >
             <div className="flex items-center justify-between border-b border-border pb-1">
@@ -312,6 +326,11 @@ export function AvatarStudioPopover({
                 <TabsTrigger value="upload" className="rounded-full px-3 text-label">
                   <Trans>Upload</Trans>
                 </TabsTrigger>
+                {canGenerate ? (
+                  <TabsTrigger value="generate" className="rounded-full px-3 text-label">
+                    <Trans>Generate</Trans>
+                  </TabsTrigger>
+                ) : null}
               </TabsList>
 
               <Button
@@ -373,6 +392,15 @@ export function AvatarStudioPopover({
                 </span>
               </button>
             </TabsContent>
+            {canGenerate && generateFor ? (
+              <TabsContent value="generate">
+                <AvatarGenerateTab
+                  botId={generateFor}
+                  value={value}
+                  onChange={(next) => onChange(next)}
+                />
+              </TabsContent>
+            ) : null}
           </Tabs>
 
           <DialogFooter className="border-border sm:justify-end">

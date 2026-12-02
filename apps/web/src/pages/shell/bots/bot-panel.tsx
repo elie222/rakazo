@@ -560,6 +560,7 @@ export function BotSettings({
             <AvatarStudioPopover
               value={color}
               identity={bot.id}
+              generateFor={bot.id}
               status={bot.status}
               size={76}
               avatarSet={avatarSet}

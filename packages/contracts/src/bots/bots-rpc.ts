@@ -29,6 +29,7 @@ import {
   ReorderBotsInput,
   UpdateBotInput,
 } from "./bot.js";
+import { GenerateBotAvatarInput } from "./bot-avatar.js";
 import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
 import { MemoryDocumentSchema, MemoryPromptBudgetSchema, MemoryScopeSchema } from "./bot-memory.js";
 import {
@@ -233,6 +234,12 @@ export const botsRpc = {
       .output(z.object({ ok: z.literal(true), removed: z.boolean() })),
   },
   credentialProviders: credentialProvidersContract,
+  botAvatars: {
+    /** Whether the member has an image model, their own or the deployment's. */
+    generation: oc.output(z.object({ available: z.boolean() })),
+    /** A picture of the bot from a description, as an avatar value; it is not saved. */
+    generate: oc.input(GenerateBotAvatarInput).output(z.object({ image: z.string() })),
+  },
   /** The vault this Space uses, for apps that predate it. The bot only checks access. */
   botSecrets: {
     list: oc.input(z.object({ botId: Id })).output(z.array(BotSecretMetadata)),
