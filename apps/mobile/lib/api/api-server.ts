@@ -29,6 +29,7 @@ import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
 import {
   loadSavedServers,
+  MAX_SAVED_SERVERS,
   recordSavedServer,
   removeSavedServer,
   savedServers,
@@ -408,11 +409,11 @@ async function parkSession(
   session: ServerSession,
 ): Promise<boolean> {
   const existing = await loadServerSession(apiBase);
-  if (!existing.ok) return false;
+  if (!existing.ok || !(await saveServerSession(apiBase, session))) return false;
   if (existing.value && existing.value.token !== session.token) {
-    if (!(await revokeSession(apiBase, headers, existing.value.token))) return false;
+    await revokeSession(apiBase, headers, existing.value.token);
   }
-  return saveServerSession(apiBase, session);
+  return true;
 }
 /** Records a session's revocation and starts delivering it; false when it could not be recorded. */
 async function revokeSession(
@@ -444,13 +445,15 @@ async function resumeServerSession(apiBase: string): Promise<void> {
   const kept = await loadServerSession(apiBase);
   if (!kept.ok || !kept.value) return;
   const restored = await restoreCredentials(kept.value.token, kept.value.spaceId);
-  await writeStoredValue(ORGANIZATION_SPACES_KEY, JSON.stringify(kept.value.organizationSpaces));
-  if (restored) await forgetServerSession(apiBase);
+  const organizations = JSON.stringify(kept.value.organizationSpaces);
+  if ((await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations)) && restored) {
+    await forgetServerSession(apiBase);
+  }
 }
 /**
- * Settles a session kept for the server this launch opens, which a switch that stopped part way
- * can leave behind: it becomes the session when there is none, and is revoked when another one
- * replaced it.
+ * Settles the session kept for the server the app opens on, at a switch or at launch after a
+ * switch that stopped part way: it becomes the session when there is none, and is revoked when
+ * another one replaced it.
  */
 async function adoptServerSession(apiBase: string): Promise<void> {
   const kept = await loadServerSession(apiBase);
@@ -558,16 +561,24 @@ async function enterServer(
   // That server stops notifying this device; switching back registers again. Not retried: an
   // unreachable server keeps notifying until the next switch back and away.
   if (cleared.parked) {
-    void bestEffort(
+    const ending = bestEffort(
       "end push on the server switched away from",
       sendAsSession(
         { apiBase: previous, token: cleared.previousToken, headers: previousHeaders },
         "/rpc/notifications/unregisterPush",
       ),
     );
+    endingPush.set(previous, ending);
+    void ending.finally(() => {
+      if (endingPush.get(previous) === ending) endingPush.delete(previous);
+    });
   }
-  await resumeServerSession(entered);
+  // A quick switch back waits for that, so it cannot undo the registration made on return.
+  await endingPush.get(entered);
+  await adoptServerSession(entered);
 }
+/** Push registrations still being ended, by server, from switches away. */
+const endingPush = new Map<string, Promise<unknown>>();
 export async function saveApiBase(
   input: string,
   headers: Record<string, string> = {},
@@ -649,14 +660,16 @@ async function rememberServers(
   entered?: string,
   enteredHeaders: Record<string, string> = {},
 ): Promise<void> {
-  const before = savedServers();
+  // A server pushed off the list can no longer be switched back to, so its kept session is revoked
+  // first: once the shorter list is saved, nothing would find that session again.
+  const top = new Set([entered, left]);
+  const staying = savedServers().filter((entry) => !top.has(entry.apiBase));
+  const room =
+    MAX_SAVED_SERVERS -
+    [entered, left].filter((apiBase) => apiBase && apiBase !== defaultApiBase()).length;
+  for (const dropped of staying.slice(Math.max(room, 0))) {
+    if (!(await revokeServerSession(dropped.apiBase, dropped.headers))) return;
+  }
   if (left) await recordSavedServer(left, leftHeaders, { keepHeaders: true });
   if (entered) await recordSavedServer(entered, enteredHeaders);
-  const listed = new Set(savedServers().map((entry) => entry.apiBase));
-  // A server pushed off the list can no longer be switched back to, so its kept session goes.
-  for (const dropped of before) {
-    if (!listed.has(dropped.apiBase) && dropped.apiBase !== currentApiBase()) {
-      await revokeServerSession(dropped.apiBase, dropped.headers);
-    }
-  }
 }

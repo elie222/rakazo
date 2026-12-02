@@ -154,4 +154,18 @@ describe("saved servers across a server switch", () => {
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer one-token");
     expect(new Headers(init.headers).get("CF-Access-Client-Id")).toBe("id.access");
   });
+
+  it("signs out of a kept session once its server falls off the list", async () => {
+    const fetchMock = vi.fn<typeof globalThis.fetch>(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await saveApiBase(ONE, ACCESS);
+    await restoreSessionToken("one-token");
+    for (const index of [2, 3, 4, 5, 6]) await saveApiBase(`https://s${index}.example.test`, {});
+    expect(listed()).not.toContain(ONE);
+
+    await expect(loadServerSession(ONE)).resolves.toEqual({ ok: true, value: null });
+    await vi.waitFor(() =>
+      expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`${ONE}/api/auth/sign-out`),
+    );
+  });
 });
