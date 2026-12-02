@@ -4,7 +4,7 @@ import {
   canManageOrganizationMembers,
 } from "@rakazo/core/organizations";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { Refusal, reply, rpc } from "../api/client.ts";
+import { invited, Refusal, reply, rpc } from "../api/client.ts";
 import { initial } from "../common/initial.ts";
 import { gone } from "../spaces/spaces.ts";
 
@@ -63,16 +63,14 @@ export const organizationSources: Pick<
       await rpc(store, "organizations/rename", { organizationId, name: name.trim() });
     }),
 
-  inviteToOrganization: async ([organizationId, email], store) => {
-    let sent = { url: "", emailed: false };
-    const { error } = await reply(async () => {
-      sent = await rpc(store, "organizations/invitations/create", {
+  inviteToOrganization: ([organizationId, email], store) =>
+    invited(async () => {
+      const link = await rpc(store, "organizations/invitations/create", {
         organizationId,
         email: email.trim(),
       });
-    });
-    return { error, ...sent };
-  },
+      return { url: link.url, emailed: link.emailed };
+    }),
 
   setOrganizationRole: ([organizationId, userId, role], store) =>
     reply(async () => {

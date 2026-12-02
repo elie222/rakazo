@@ -1,10 +1,9 @@
 import type { AccountItem, SpaceSetting } from "@rakazo/contracts";
 import { spaceInvitee } from "@rakazo/core/organizations";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
-import { KEPT, Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
+import { invited, KEPT, Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { initial } from "../common/initial.ts";
 
-type InviteSent = Result<"inviteToSpace">;
 type SpaceGone = Result<"leaveSpace">;
 
 const SETTING_LABELS: Record<SpaceSetting, string> = {
@@ -16,16 +15,6 @@ const SETTING_LABELS: Record<SpaceSetting, string> = {
 const SETTINGS = Object.keys(SETTING_LABELS) as SpaceSetting[];
 
 const itemKey = (item: Pick<AccountItem, "kind" | "id">) => `${item.kind}:${item.id}`;
-
-async function invited(
-  work: () => Promise<{ url: string; emailed: boolean }>,
-): Promise<InviteSent> {
-  let sent = { url: "", emailed: false };
-  const { error } = await reply(async () => {
-    sent = await work();
-  });
-  return { error, ...sent };
-}
 
 /**
  * The server moves this person to another Space. This device follows when it was showing the one
