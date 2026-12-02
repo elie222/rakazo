@@ -534,16 +534,15 @@ export async function runFlow<World>(
     const pages = await prisma.page.findMany({
       where: { botId },
       orderBy: { updatedAt: "asc" },
-      select: {
-        title: true,
-        currentVersion: true,
-        versions: { select: { version: true, source: true } },
-      },
+      select: { id: true, title: true, currentVersion: true },
+    });
+    const current = await prisma.pageVersion.findMany({
+      where: { OR: pages.map((page) => ({ pageId: page.id, version: page.currentVersion })) },
+      select: { pageId: true, source: true },
     });
     result.pages = pages.map((page) => ({
       title: page.title,
-      source:
-        page.versions.find((version) => version.version === page.currentVersion)?.source ?? "",
+      source: current.find((version) => version.pageId === page.id)?.source ?? "",
     }));
     const evidence: FlowEvidence<World> = {
       world,
