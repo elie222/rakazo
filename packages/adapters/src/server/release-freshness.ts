@@ -1,5 +1,5 @@
 import { deadlineSignal, OFFICIAL_REPO_URL, readBoundedJsonResponse } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 
 const API = `https://api.github.com/repos${new URL(OFFICIAL_REPO_URL).pathname}`;
 const STABLE_TAG = /^v\d+\.\d+\.\d+$/;
@@ -57,10 +57,9 @@ export function createReleaseFreshness(
   return () => {
     if (!revision || !COMMIT.test(revision)) return Promise.resolve(null);
     if (cached && cached.expiresAt > now()) return cached.value;
-    const value = lookup(revision).catch((error: unknown) => {
-      getLogger().info("release_freshness.lookup_failed", { error });
-      return null;
-    });
+    const value = bestEffort("check for a newer release", lookup(revision)).then(
+      (freshness) => freshness ?? null,
+    );
     cached = { value, expiresAt: now() + CACHE_MS };
     return value;
   };

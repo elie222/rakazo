@@ -29,6 +29,7 @@ test("server admins can open the admin tools from one page", async ({ page }, te
     await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
+    await expect(page.getByText("This server is 21 days behind v0.18.0.")).toBeVisible();
     await captureScreenshot(page, testInfo, `admin-home-${theme}`);
   }
 });
