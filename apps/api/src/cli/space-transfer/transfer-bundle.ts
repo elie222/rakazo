@@ -22,14 +22,16 @@ export type BundleHeader = {
   /** A value sealed with the destination's `ENCRYPTION_KEY`, which import opens first. */
   keyCheck: string;
   createdAt: string;
+  /** Exported while the Spaces kept working, to practice on: it carries no receipt. */
+  rehearsal?: true;
 };
 
 export type BundleEnd = {
   kind: "end";
   rows: Record<string, number>;
   objects: number;
-  /** The rows and files `delete-source` removes, as the source held them. */
-  receipt: string;
+  /** The rows and files `delete-source` removes, as the source held them; none in a rehearsal. */
+  receipt?: string;
   followUps: FollowUps;
 };
 

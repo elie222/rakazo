@@ -39,14 +39,18 @@ gets the owner login and exits when the command ends:
 
 ```sh
 #!/bin/sh
-# space-transfer: run from the directory that holds docker-compose.images.yml and .env
-set -a; . ./.env; set +a
-export DATABASE_MIGRATION_URL="postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rakazo}"
-exec docker compose -f docker-compose.images.yml run --rm -T --no-deps -w /app/apps/api \
-  -e DATABASE_MIGRATION_URL api node dist/cli/space-transfer.js "$@"
+# space-transfer: run from the directory that holds the Compose file and .env
+COMPOSE="${DOCKER:-docker} compose --env-file .env -f ${COMPOSE_FILE:-docker-compose.images.yml}"
+DATABASE_MIGRATION_URL="$($COMPOSE run --rm --no-deps -T --entrypoint printenv migrate DATABASE_MIGRATION_URL </dev/null)"
+[ -n "$DATABASE_MIGRATION_URL" ] || { echo "No owner login in the Compose file" >&2; exit 1; }
+export DATABASE_MIGRATION_URL
+exec $COMPOSE run --rm -T --no-deps -w /app/apps/api -e DATABASE_MIGRATION_URL \
+  api node dist/cli/space-transfer.js "$@"
 ```
 
-Pause the Spaces on the source (no run may be working), and take a backup of both databases.
+[Pause the Spaces](self-host.md#pausing-a-space) on the source and wait until `space status`
+says no run is active, then take a backup of both databases. The Spaces arrive paused: run
+`space resume` on the destination once `verify` passes.
 Then, from a machine that can reach both hosts:
 
 ```sh
@@ -68,6 +72,22 @@ comment by someone who has since left) are copied as an account without a sign-i
 
 ```sh
 ssh destination 'cd /path/to/rakazo && ./space-transfer verify <space-id> <space-id>'
+```
+
+## Practice run
+
+Before the real move, rehearse on real data without pausing anything: `export --rehearsal`
+skips the check for working runs and leaves the receipt out, so `delete-source` can never act
+on it, and `import` accepts such a bundle only with `--rehearsal`. Import it into a throwaway
+install with its own database, keys and bucket (or prefix), never the real destination. It needs
+no running API or worker, and should have no computer or integration credentials configured.
+The imported Spaces arrive paused and their computers detached, since they hold live
+connections and machines. Both commands log how long each table and step takes.
+
+```sh
+time (ssh practice 'cd /path/to/rakazo && ./space-transfer keys' \
+  | ssh source 'cd /path/to/rakazo && ./space-transfer export <space-id> <space-id> --rehearsal' \
+  | ssh practice 'cd /path/to/rakazo && ./space-transfer import --rehearsal')
 ```
 
 ## What moves and what changes
