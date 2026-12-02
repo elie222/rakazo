@@ -45,6 +45,12 @@ export { REVEAL_MS } from "./VaultItemDetail";
 
 /** Filters and search appear only once a vault holds enough to need them. */
 const SEARCH_FROM = 8;
+
+function vaultSearchKey(value: string): string {
+  // Lowercasing can create new composable sequences, so normalize again afterward.
+  return value.normalize("NFC").toLowerCase().normalize("NFC");
+}
+
 const REVEAL_CANCELLED = new Error("Reveal cancelled");
 
 type Editing = { kind: VaultKind; mode: "new" | "edit"; initial?: VaultEditorInitial };
@@ -260,13 +266,13 @@ export function VaultSettings({
   const kindsShown = VAULT_KINDS.filter((kind) => counts.has(kind));
   const activeFilter = filter !== "all" && counts.has(filter) ? filter : "all";
   const searching = (items?.length ?? 0) >= SEARCH_FROM;
-  const needle = searching ? search.trim().toLowerCase() : "";
+  const needle = searching ? vaultSearchKey(search.trim()) : "";
   const shown = (items ?? []).filter(
     (item) =>
       (activeFilter === "all" || (item.auth && vaultKind(item.auth.type) === activeFilter)) &&
       (!needle ||
         [item.title, subtitle(item), item.origin, item.name].some((text) =>
-          text.toLowerCase().includes(needle),
+          vaultSearchKey(text).includes(needle),
         )),
   );
   const openedItem = items?.find((item) => item.name === opened);

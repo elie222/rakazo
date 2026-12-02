@@ -1074,6 +1074,22 @@ describe("VaultSettings list", () => {
     ).toEqual(["key-3"]);
   });
 
+  it("finds an accented title typed in the other normalization form", async () => {
+    const many = Array.from({ length: 8 }, (_, index) =>
+      item({ name: `key-${index}`, title: `Key ${index}`, auth: { type: "command" } }),
+    );
+    many[0] = item({ name: "jose-key", title: "José key", auth: { type: "command" } });
+    vault.list.mockResolvedValue(many);
+    await render();
+    const search = document.querySelector<HTMLInputElement>('input[aria-label="Search Vault"]')!;
+    await type(search, "JOSÉ");
+    expect(
+      [...document.querySelectorAll('[data-testid="vault-credential-row"]')].map((row) =>
+        row.getAttribute("data-name"),
+      ),
+    ).toEqual(["jose-key"]);
+  });
+
   it("reads and writes the Space's own vault when scoped to the Space", async () => {
     await render("space");
     expect(vault.list.mock.calls[0]?.[0]).toEqual({ scope: "space" });
