@@ -302,17 +302,16 @@ export class PiOAuthLogins<T = unknown> {
             }
             if (prompt.type === "manual_code") {
               return new Promise<string>((resolve, reject) => {
-                const signals = [abort.signal, prompt.signal].filter(
-                  (signal): signal is AbortSignal => signal !== undefined,
-                );
+                const signals = [abort.signal];
+                if (prompt.signal && prompt.signal !== abort.signal) signals.push(prompt.signal);
                 const removeAbortListeners = () => {
                   for (const signal of signals) signal.removeEventListener("abort", onAbort);
                 };
-                const onAbort = (event: Event) => {
+                const onAbort = () => {
+                  const reason = signals.find((signal) => signal.aborted)?.reason;
                   removeAbortListeners();
                   session.submitCode = undefined;
-                  const signal = event.currentTarget as AbortSignal;
-                  reject(signal.reason ?? new Error("Sign-in cancelled."));
+                  reject(reason ?? new Error("Sign-in cancelled."));
                 };
                 session.submitCode = (code) => {
                   removeAbortListeners();
