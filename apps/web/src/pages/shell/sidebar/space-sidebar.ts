@@ -7,6 +7,8 @@ type SidebarChat = {
   pinned: boolean;
   sectionId: string | null;
   snoozedUntil?: string | null;
+  /** A hidden bot is left out of the list; search still finds it. */
+  hidden?: boolean;
 };
 
 type SidebarSpace<TBot extends SidebarChat, TGroup extends SidebarChat> = {
@@ -39,11 +41,12 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
 ) {
   const needle = query.toLowerCase();
   const showSpaceNames = spaces.length > 1;
-  // Search still finds a snoozed chat; the list itself leaves it out until it wakes.
+  // Search still finds a snoozed or hidden chat; the list itself leaves a snoozed one out until
+  // it wakes, and a hidden one out until it is shown again.
   const listed = (chat: SidebarChat) =>
     needle
       ? `${chat.name} ${chat.preview ?? ""}`.toLowerCase().includes(needle)
-      : !chatSnoozed(chat, now);
+      : !chatSnoozed(chat, now) && !chat.hidden;
   const groups = spaces.flatMap((space) => {
     const visibleBots = space.bots.filter(listed);
     const visibleGroups = space.groups.filter(listed);
