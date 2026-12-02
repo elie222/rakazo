@@ -78,6 +78,7 @@ export function BotSettings({
   computer,
   routines,
   onSave,
+  onRefresh,
   onExport,
   onClear,
   focusModel = 0,
@@ -107,6 +108,8 @@ export function BotSettings({
     thinkingLevel?: ThinkingLevel | null;
     disabledBuiltinTools?: string[];
   }) => Promise<void>;
+  /** Re-read the shell's bot list after a save outside onSave, such as sharing. */
+  onRefresh?: () => Promise<unknown> | undefined;
   onExport: () => Promise<void>;
   onClear: () => void;
 }) {
@@ -633,7 +636,7 @@ export function BotSettings({
             </PanelSection>
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />
-          <BotSharingSection bot={bot} />
+          <BotSharingSection bot={bot} onChanged={onRefresh} />
         </div>
         <ErrorBoundary fallback={<SectionLoadFailed />}>
           <Suspense fallback={null}>

@@ -27,7 +27,14 @@ const MEMBER_SEARCH_FROM = 8;
  * Who a bot is shared with. Everyone in a Space sees every bot by default; a bot can instead be
  * shared with only chosen people. The person who made it and the Space's owners always keep it.
  */
-export function BotSharingSection({ bot }: { bot: Bot }) {
+export function BotSharingSection({
+  bot,
+  onChanged,
+}: {
+  bot: Bot;
+  /** The bot's row may have moved to its own computer; refresh the shell's copy. */
+  onChanged?: () => Promise<unknown> | undefined;
+}) {
   const { t } = useLingui();
   const rpc = useSpaceRpc();
   const bound = useBoundSpaceId();
@@ -81,7 +88,10 @@ export function BotSharingSection({ bot }: { bot: Bot }) {
           bot={bot}
           initial={current}
           onClose={() => setOpen(false)}
-          onSaved={() => setOpen(false)}
+          onSaved={() => {
+            setOpen(false);
+            void Promise.resolve(onChanged?.()).catch(() => undefined);
+          }}
         />
       ) : null}
       {sharing.error ? (

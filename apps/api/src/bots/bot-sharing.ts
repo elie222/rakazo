@@ -141,6 +141,8 @@ const CONTENT_RECHECK_OVERLAP_MS = 5 * 60_000;
 const CROSS_CHAT_READ_TOOLS = new Set([
   "search_history",
   "read_history",
+  "list_fleet",
+  "schedule_list",
   "board_tickets",
   "ticket_get",
   "ticket_update",
@@ -185,6 +187,19 @@ function stepReadsOtherChat(step: unknown, botId: string, threadId: string): boo
     if (tool === "read_history") {
       if (typeof args.threadId === "string" && args.threadId.trim() && args.threadId !== threadId)
         return true;
+      continue;
+    }
+    if (tool === "list_fleet") {
+      // With bot_id it returns that bot's full instructions; the roster alone has none.
+      if (typeof args.bot_id === "string" && args.bot_id.trim() && args.bot_id.trim() !== botId)
+        return true;
+      continue;
+    }
+    if (tool === "schedule_list") {
+      // It lists another bot's routines and their prompts when given a bot id or name.
+      if (typeof args.bot_id === "string" && args.bot_id.trim())
+        return args.bot_id.trim() !== botId;
+      if (typeof args.bot_name === "string" && args.bot_name.trim()) return true;
       continue;
     }
     if (tool === "board_tickets") {

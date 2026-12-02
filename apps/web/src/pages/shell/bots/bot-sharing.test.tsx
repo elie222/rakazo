@@ -134,7 +134,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function render(shown: Bot = bot) {
+async function render(shown: Bot = bot, onChanged?: () => Promise<void>) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -143,7 +143,7 @@ async function render(shown: Bot = bot) {
     root!.render(
       <QueryClientProvider client={queryClient}>
         <QueryUserProvider value={owner.userId}>
-          <BotSharingSection bot={shown} />
+          <BotSharingSection bot={shown} onChanged={onChanged} />
         </QueryUserProvider>
       </QueryClientProvider>,
     );
@@ -182,6 +182,14 @@ it("saves a list of chosen people", async () => {
     memberIds: [owner.userId],
     ownComputer: false,
   });
+});
+
+it("refreshes the shell's bot after sharing", async () => {
+  const onChanged = vi.fn(async () => undefined);
+  await render(bot, onChanged);
+  await chooseOwnerAndSave();
+
+  expect(onChanged).toHaveBeenCalledOnce();
 });
 
 it("moves a bot on the Team Computer to its own computer when it is shared with chosen people", async () => {

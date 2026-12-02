@@ -549,6 +549,53 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT" });
   });
 
+  it.each([
+    ["list_fleet", { bot_id: "another-bot" }],
+    ["schedule_list", { bot_name: "Another bot" }],
+  ])("refuses to widen a bot that read another bot with %s", async (tool, args) => {
+    const reader = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: `Fleet reader ${tool}`,
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: reader.id,
+      mode: "selected",
+      memberIds: [chosen.userId],
+    });
+    await asSystem(prisma).message.create({
+      data: {
+        id: `bot-sharing-${tool}-${suffix}`,
+        threadId: reader.threadId,
+        seq: 1,
+        role: "bot",
+        blocks: [
+          {
+            kind: "steps",
+            steps: [{ label: "Read another bot", count: 1, outcomes: { succeeded: 1 } }],
+          },
+        ],
+        toolHistory: JSON.stringify({
+          steps: [{ tool, calls: [{ arguments: JSON.stringify(args) }] }],
+        }),
+        createdAt: new Date(),
+      },
+    });
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId: reader.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
   it("lets a bot widen after reading its own chat", async () => {
     const reader = await runAsTenant(creator, () =>
       createRepos(prisma).createBot(actorFor(creator), {
