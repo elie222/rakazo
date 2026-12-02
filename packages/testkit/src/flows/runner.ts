@@ -11,9 +11,11 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, StoredRoutineWatchState } from "@rakazo/contracts";
+import { StoredRoutineWatchStateSchema } from "@rakazo/contracts";
 import { WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
+import { readJsonColumn } from "@rakazo/db";
 import type { EvalJudge, JudgeInput, Judgment } from "../evals/judge.js";
 import { createEvalJudge } from "../evals/judge.js";
 import { sessionCookieHeader } from "../index.js";
@@ -500,22 +502,38 @@ export async function runFlow<World>(
         });
         const waitStart = Date.now();
         let ran = false;
+        let checked: StoredRoutineWatchState | undefined;
         for (;;) {
           ran = (await prisma.run.count({ where: { botId, routineId: routine.id } })) > runsBefore;
           if (ran) break;
           // A watch whose check saw no change moves its next check without starting a run.
           const current = await prisma.routine.findUnique({
             where: { id: routine.id },
-            select: { nextRunAt: true },
+            select: { nextRunAt: true, watchState: true },
           });
-          if (current?.nextRunAt?.getTime() !== scheduledFor.getTime()) break;
+          if (current?.nextRunAt?.getTime() !== scheduledFor.getTime()) {
+            checked = current?.watchState
+              ? readJsonColumn(
+                  StoredRoutineWatchStateSchema,
+                  current.watchState,
+                  { table: "routines", column: "watchState", id: routine.id },
+                  "reject",
+                )
+              : undefined;
+            break;
+          }
           if (Date.now() - waitStart > 60_000) throw new Error("Routine wake did not start a run");
           await new Promise((resolve) => setTimeout(resolve, 1_000));
         }
         if (ran) await converse(wake);
-        else options.log(`routine "${routine.name}" checked and saw no change`);
+        else
+          options.log(
+            `routine "${routine.name}" started no run (${checked ? `check ${checked.outcome}${checked.detail ? `: ${checked.detail}` : ""}` : "no check"})`,
+          );
         observations[`wake-${wake}`] = await flow.observe(computer, world);
-        wakesRan += 1;
+        // Only a check that worked and saw nothing new is a quiet wake; a failed one did not run.
+        if (ran || checked?.outcome === "unchanged" || checked?.outcome === "baseline")
+          wakesRan += 1;
       }
     } catch (error) {
       if (!(error instanceof FlowStop)) throw error;

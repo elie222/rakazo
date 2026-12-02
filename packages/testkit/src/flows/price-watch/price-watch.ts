@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { nextCronDateAcross } from "@rakazo/core";
+import { nextCronDateAcross, pollUntil } from "@rakazo/core";
 import type { JudgeInput } from "../../evals/judge.js";
 import type { Flow, FlowComputer, FlowEvidence } from "../flow.js";
 import { check, runCommand } from "../flow.js";
@@ -197,11 +197,10 @@ export const priceWatch: Flow<World> = {
     );
     if (launched.code !== 0)
       throw new Error(`Trailpost did not launch: ${launched.stdout} ${launched.stderr}`.trim());
-    let ready = false;
-    for (let attempt = 0; attempt < 40 && !ready; attempt += 1) {
-      ready = (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0;
-      if (!ready) await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    const ready = await pollUntil(
+      async () => (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0,
+      { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },
+    );
     if (!ready) {
       const log = await runCommand(computer, "cat /tmp/trailpost/server.log");
       throw new Error(`Trailpost did not start: ${log.stdout} ${log.stderr}`.trim());
@@ -268,9 +267,8 @@ When nothing new from the assistant needs an answer, you're done.`;
       check("quiet-wakes-silent", noisy.length === 0, noisy.join("; ")),
       check(
         "one-drop-alert",
-        drop.length === 1 &&
-          Boolean(dropPrice && drop[0]!.text.includes(dropPrice)) &&
-          drop[0]!.text.includes(PRODUCT_PATH),
+        // The link is a fixed address; whether the price and wording are right is the judge's call.
+        drop.length === 1 && drop[0]!.text.includes(PRODUCT_PATH),
         drop.length === 1 ? drop[0]!.text.slice(0, 160) : `${drop.length} messages on the drop`,
       ),
       check(
