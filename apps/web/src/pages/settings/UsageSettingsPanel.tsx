@@ -57,6 +57,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   });
 
   const catalogQuery = useQuery(queries.models.list.queryOptions());
+  const { data: connections } = useQuery(queries.models.credentials.queryOptions());
   // Image and video models are not chat models, so their names come from the media lists.
   const { data: media } = useQuery(queries.models.media.queryOptions({ input: {} }));
   const catalog = useMemo(
@@ -72,7 +73,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   );
   const fallbackLabel =
     catalogQuery.data !== undefined
-      ? t`Unlisted model`
+      ? undefined
       : catalogQuery.isError
         ? t`Model name unavailable`
         : t`Loading model name…`;
@@ -98,7 +99,12 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const overTime = fresh?.overTime ?? [];
   const monthly = fresh?.overTimeUnit === "month";
   const totals = fresh?.totals;
-  const modelLabels = usageModelLabels(data?.modelOptions ?? [], catalog, fallbackLabel);
+  const modelLabels = usageModelLabels(
+    data?.modelOptions ?? [],
+    catalog,
+    fallbackLabel,
+    connections,
+  );
   const modelOptions = data ? modelLabels.options : selectedModel ? [selectedModel] : [];
 
   // A new date range can drop the selected bot or model from the lists: go back to all.
