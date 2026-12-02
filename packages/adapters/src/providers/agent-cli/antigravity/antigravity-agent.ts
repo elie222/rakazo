@@ -1,6 +1,7 @@
-import { mkdir } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isPrivateDirectory } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 
@@ -8,9 +9,8 @@ const PROFILE_DIRECTORY = ".rakazo-antigravity";
 
 /**
  * The operator signs in through `agy acp --login` using the same profile as the bots. Every
- * session turns off all of the CLI's built-in tools,
- * loads Rakazo's tool server up front so its calls carry the server's name, and adds Rakazo's
- * instructions to the CLI's system prompt, which is as far as the CLI lets a client change it.
+ * session turns off the CLI's built-in tools, loads Rakazo's tool server up front so its calls
+ * carry the server's name, and appends Rakazo's instructions to the CLI's system prompt.
  */
 export const antigravityAgent: AcpAgentDescriptor = {
   id: ANTIGRAVITY_CLI_PROVIDER_ID,
@@ -22,7 +22,16 @@ export const antigravityAgent: AcpAgentDescriptor = {
   signIn: `Run \`agy acp --gemini-dir "$HOME/${PROFILE_DIRECTORY}" --login\` as the user that runs the Rakazo worker.`,
   async launch({ env }) {
     const profile = join(homedir(), PROFILE_DIRECTORY);
-    await mkdir(profile, { recursive: true, mode: 0o700 });
+    try {
+      await mkdir(profile, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    if (!isPrivateDirectory(await lstat(profile))) {
+      throw new Error(
+        `Make ${PROFILE_DIRECTORY} in the Rakazo worker's home a private directory before using Antigravity.`,
+      );
+    }
     // The CLI advertises HTTP MCP support only with a process per session.
     return { args: ["acp", "--gemini-dir", profile, "--process-per-session"], env };
   },

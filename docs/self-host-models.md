@@ -257,7 +257,9 @@ What it needs:
 - One account on the server, as with the other CLI routes.
 
 Sign in as the user that runs Rakazo. If you previously signed in to the default Antigravity
-profile for Rakazo, run this once for the new profile. On macOS or Linux, run:
+profile for Rakazo, run this once for the new profile. If `.rakazo-antigravity` already exists,
+check that it is a private directory owned by that user before signing in. Use mode `700` on
+macOS and Linux and replace any symlink with a directory. On macOS or Linux, run:
 
 ```sh
 mkdir -p -m 700 "$HOME/.rakazo-antigravity"

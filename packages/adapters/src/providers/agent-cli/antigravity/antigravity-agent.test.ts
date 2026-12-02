@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,12 @@ import { antigravityAgent } from "./antigravity-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 
 let operatorHome: string | undefined;
+
+function useTestHome(): string {
+  operatorHome = mkdtempSync(join(tmpdir(), "rakazo-antigravity-test-"));
+  vi.stubEnv(process.platform === "win32" ? "USERPROFILE" : "HOME", operatorHome);
+  return operatorHome;
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -32,8 +38,7 @@ describe("antigravityAgent", () => {
   });
 
   it("starts the CLI with a separate profile and HTTP MCP support", async () => {
-    operatorHome = mkdtempSync(join(tmpdir(), "rakazo-antigravity-test-"));
-    vi.stubEnv(process.platform === "win32" ? "USERPROFILE" : "HOME", operatorHome);
+    const operatorHome = useTestHome();
     const env = { PATH: "/usr/bin", HOME: operatorHome };
 
     const launch = await antigravityAgent.launch({
@@ -48,6 +53,31 @@ describe("antigravityAgent", () => {
       env,
     });
     expect(readdirSync(profile)).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a profile accessible to other users",
+    async () => {
+      const home = useTestHome();
+      const profile = join(home, ".rakazo-antigravity");
+      mkdirSync(profile);
+      chmodSync(profile, 0o755);
+
+      await expect(
+        antigravityAgent.launch({ files: home, instructions: "", toolServer: "", env: {} }),
+      ).rejects.toThrow("private directory before using Antigravity");
+    },
+  );
+
+  it("refuses a profile that redirects to another directory", async () => {
+    const home = useTestHome();
+    const target = join(home, "another-profile");
+    mkdirSync(target, { mode: 0o700 });
+    symlinkSync(target, join(home, ".rakazo-antigravity"), "junction");
+
+    await expect(
+      antigravityAgent.launch({ files: home, instructions: "", toolServer: "", env: {} }),
+    ).rejects.toThrow("private directory before using Antigravity");
   });
 
   it("is a deployment model the operator configures with the CLI's own sign-in", () => {

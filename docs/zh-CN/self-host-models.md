@@ -127,7 +127,7 @@ CLI 在私有工作目录中运行，环境变量采用允许列表：API 密钥
 - 该用户的 `PATH` 中有新版 `agy`。`agy acp --help` 必须列出 `--gemini-dir` 和 `--process-per-session`。
 - 服务器上只有一个账号，与其他 CLI 方式相同。
 
-请以运行 Rakazo 的用户身份登录。如果之前为 Rakazo 登录的是 Antigravity 的默认配置，请为新的配置目录登录一次。在 macOS 或 Linux 上运行：
+请以运行 Rakazo 的用户身份登录。如果之前为 Rakazo 登录的是 Antigravity 的默认配置，请为新的配置目录登录一次。如果 `.rakazo-antigravity` 已存在，请在登录前确认它是该用户拥有的私有目录。在 macOS 和 Linux 上使用 `700` 权限，并将任何符号链接替换为目录。在 macOS 或 Linux 上运行：
 
 ```sh
 mkdir -p -m 700 "$HOME/.rakazo-antigravity"
