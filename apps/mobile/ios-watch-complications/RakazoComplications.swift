@@ -24,7 +24,9 @@ struct ChatEntity: AppEntity {
   let chat: WatchShelfChat
 
   var id: String { chat.id }
-  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(chat.name)") }
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(chat.name)", subtitle: chat.space.map { "\($0)" })
+  }
 }
 
 struct ChatEntityQuery: EntityQuery {
@@ -71,8 +73,10 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
 
   /// The watch face editor offers one complication per bot; picking one makes it the main bot.
   func recommendations() -> [AppIntentRecommendation<ChatComplicationIntent>] {
-    WatchShelf.load().map {
-      AppIntentRecommendation(intent: ChatComplicationIntent(bot: ChatEntity(chat: $0)), description: $0.name)
+    WatchShelf.load().map { chat in
+      AppIntentRecommendation(
+        intent: ChatComplicationIntent(bot: ChatEntity(chat: chat)),
+        description: chat.space.map { "\(chat.name) · \($0)" } ?? chat.name)
     }
   }
 
@@ -119,9 +123,16 @@ private struct ChatComplicationAvatar: View {
   let chat: WatchShelfChat?
   @Environment(\.widgetRenderingMode) private var renderingMode
 
+  /// Tinted faces draw a picture by its opacity, so an opaque one shows as a solid disc of the tint.
+  /// Its brightness as opacity keeps the picture recognizable in the tint.
+  @ViewBuilder private func picture(_ image: Image) -> some View {
+    if renderingMode == .fullColor { image.scaledToFill() }
+    else { image.scaledToFill().luminanceToAlpha() }
+  }
+
   var body: some View {
     if let data = chat?.avatar, let image = UIImage(data: data) {
-      Image(uiImage: image).resizable().scaledToFill()
+      picture(Image(uiImage: image).resizable())
         .clipShape(Circle())
     } else {
       ZStack {

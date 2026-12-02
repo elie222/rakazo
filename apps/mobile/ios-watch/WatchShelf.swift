@@ -8,6 +8,8 @@ struct WatchShelfChat: Codable, Hashable, Identifiable {
   let name: String
   var color: String?
   var avatar: Data?
+  /// The bot's Space, named when the account has several.
+  var space: String?
 }
 
 /// The bots the watch app saves for its complications, in the App Group both can read.

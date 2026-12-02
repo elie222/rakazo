@@ -4,6 +4,8 @@ struct WatchChat: Codable, Identifiable, Hashable {
   let kind: Kind
   let id: String
   let name: String
+  /// The Space the chat lives in, where its requests go. Absent from a relay that lists one Space.
+  var spaceId: String?
 
   enum Kind: String, Codable {
     case bot, group
@@ -19,6 +21,8 @@ struct WatchChatRow: Codable, Identifiable {
   let updatedAt: String
   var color: String?
   var avatar: Data?
+  /// The name of the chat's Space, so the list can group chats by Space.
+  var space: String?
 
   var id: String { chat.id }
 }
@@ -27,6 +31,8 @@ struct WatchBot: Codable {
   let id: String
   let name: String
   var color: String?
+  /// The name of the bot's Space, so the face editor can tell bots of the same name apart.
+  var space: String?
 }
 
 struct WatchRequest: Codable {
