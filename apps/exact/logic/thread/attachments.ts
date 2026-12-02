@@ -178,24 +178,21 @@ export async function keepFile(
 }
 
 /**
- * Keeps text made on this device, such as an export, as a file to save or share, and answers
+ * Keeps text made for this session, such as an export, as a file to save or share, and answers
  * where it is, or "" when the session ended meanwhile.
  */
 export async function keepMadeFile(
   storage: Storage,
   key: string,
   name: string,
-  text: string,
+  make: () => Promise<string>,
 ): Promise<string> {
   const folder = `${FILES}/${key}`;
   const path = `${folder}/${fileName(name)}`;
-  return (await writeToCache(
-    storage,
-    folder,
-    path,
-    new TextEncoder().encode(text),
-    cacheGeneration,
-  ))
+  // Taken before the file is made, so one made for a session that ended meanwhile is not kept.
+  const generation = cacheGeneration;
+  const text = await make();
+  return (await writeToCache(storage, folder, path, new TextEncoder().encode(text), generation))
     ? path
     : "";
 }

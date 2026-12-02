@@ -167,12 +167,8 @@ export const botSettingsSources: Pick<
   exportBot: async ([botId, botName], store, storage) => {
     let path = "";
     const answer = await reply(async () => {
-      const manifest = await rpc(store, "export/bot", { botId });
-      path = await keepMadeFile(
-        storage,
-        `export-${botId}`,
-        exportName(botName),
-        JSON.stringify(manifest, null, 2),
+      path = await keepMadeFile(storage, `export-${botId}`, exportName(botName), async () =>
+        JSON.stringify(await rpc(store, "export/bot", { botId }), null, 2),
       );
     });
     return { ...answer, path, name: exportName(botName) };

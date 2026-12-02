@@ -13,6 +13,8 @@ export type OpenThread = {
   endStatus: number;
   /** A lifecycle event or a gap means the server's snapshot now says more than the events did. */
   stale: boolean;
+  /** Counts clears, so a read that started before one is dropped. */
+  cleared: number;
   terminalRuns: Set<string>;
 };
 
@@ -33,6 +35,7 @@ export function openThread(kind: string, id: string): OpenThread {
       opened: false,
       endStatus: 0,
       stale: false,
+      cleared: 0,
       terminalRuns: new Set(),
     };
     threads.set(key, thread);
@@ -56,6 +59,7 @@ export function forgetThread(kind: string, id: string): void {
   const thread = threads.get(`${kind}:${id}`);
   if (!thread) return;
   thread.snapshot = null;
+  thread.cleared += 1;
   thread.seq += 1;
 }
 

@@ -65,7 +65,8 @@ component BotSettings
   derive switchError = match switched { case some(r) => r.error, case none => "" } + match voicePicked { case some(r) => r.error, case none => "" }
   derive restoreError = match restored { case some(r) => r.error, case none => "" }
   derive emailError = match claimed { case some(r) => r.error, case none => "" }
-  derive menuError = match exported { case some(r) => r.error, case none => "" } + match cleared { case some(r) => r.error, case none => "" }
+  derive exportError = match exported { case some(r) => r.error, case none => "" }
+  derive clearError = match cleared { case some(r) => r.error, case none => "" }
   derive goneError = match archived { case some(r) => r.error, case none => "" } + match deleted { case some(r) => r.error, case none => "" }
   derive shares = page.platform == "ios"
   derive showEmail = email.domain != "" and (email.address != "" or claiming)
@@ -143,7 +144,7 @@ component BotSettings
   action clearIt
     send cleared = clearConversation(botId)
   action afterClear
-    if menuError == ""
+    if clearError == ""
       changed()
       done()
   action afterSave
@@ -274,8 +275,10 @@ component BotSettings
               first=(email.domain == "" or email.address != "" or claiming), press=exportIt, testId="bot-export")
             ActionRow(label="Clear conversation", destructive=true, busy=pending(cleared), first=false, press=askClear,
               testId="bot-clear")
-          if menuError != "" and not pending(exported) and not pending(cleared)
-            SettingsError(message=menuError, testId="bot-menu-error")
+          if exportError != "" and not pending(exported)
+            SettingsError(message=exportError, testId="bot-export-error")
+          if clearError != "" and not pending(cleared)
+            SettingsError(message=clearError, testId="bot-clear-error")
           if saveError != "" and not pending(saved)
             SettingsError(message=saveError, testId="bot-error")
           row gap=8 align-items="center"
