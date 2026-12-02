@@ -245,7 +245,7 @@ export async function handoffToGroupBot(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if ("error" in committed) return committed;
   const result = {
-    ok: true,
+    ok: true as const,
     botId: committed.botId,
     runId: committed.runId,
     groupId,

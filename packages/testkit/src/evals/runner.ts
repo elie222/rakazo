@@ -1595,7 +1595,7 @@ async function deliverPeerMessage(
         groupId,
         { bot_id: targetBotId, message: text },
       );
-      if (!sent.ok) throw new EvalFailure("harness", `Group handoff failed: ${sent.error}`);
+      if ("error" in sent) throw new EvalFailure("harness", `Group handoff failed: ${sent.error}`);
       return sent.runId;
     } finally {
       await prisma.run.update({
