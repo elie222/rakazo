@@ -110,3 +110,47 @@ it("shows a new key once, then lists and deletes it", async () => {
   await act(async () => root.unmount());
   container.remove();
 });
+
+it("clears the creation error when editing the key name or cancelling", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  rpcMock.apiKeys.list.mockResolvedValue([]);
+  rpcMock.apiKeys.create.mockRejectedValue(new Error("Key limit reached"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <QueryUserProvider value="user-1">
+          <ApiKeysSettings />
+        </QueryUserProvider>
+      </QueryClientProvider>,
+    );
+  });
+
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((el) => el.textContent === label);
+
+  await act(async () => button("Create key")?.click());
+  const input = () => container.querySelector("input") as HTMLInputElement;
+  await act(async () => typeInto(input(), "laptop"));
+  await act(async () => button("Create")?.click());
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Key limit reached"),
+  );
+
+  await act(async () => typeInto(input(), "desktop"));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  await act(async () => button("Create")?.click());
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Key limit reached"),
+  );
+
+  await act(async () => button("Cancel")?.click());
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  await act(async () => root.unmount());
+  container.remove();
+});

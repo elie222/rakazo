@@ -62,6 +62,7 @@ function ApiKeysList() {
               variant="secondary"
               size="sm"
               onClick={() => {
+                create.reset();
                 setCreated(null);
                 setNaming("");
               }}
@@ -89,14 +90,25 @@ function ApiKeysList() {
                   value={naming}
                   maxLength={API_KEY_NAME_LIMIT}
                   autoFocus
-                  onChange={(event) => setNaming(event.target.value)}
+                  onChange={(event) => {
+                    create.reset();
+                    setNaming(event.target.value);
+                  }}
                 />
               </Field>
               <Field orientation="horizontal">
                 <Button type="submit" size="sm" disabled={create.pending || !naming.trim()}>
                   <Trans>Create</Trans>
                 </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setNaming(null)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    create.reset();
+                    setNaming(null);
+                  }}
+                >
                   <Trans>Cancel</Trans>
                 </Button>
               </Field>
