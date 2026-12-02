@@ -7,7 +7,7 @@ import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
+import { listUserDevices, removeUserDevice, renameUserDevice } from "../../lib/auth/user-devices";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { rpc } from "../../lib/query/rpc";
 import { ComputerDeviceSettings } from "./ComputerDeviceSettings";
@@ -25,6 +25,9 @@ vi.mock("@rakazo/ui-web", () => ({
     size: _size,
     ...props
   }: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />,
+  Input: ({ size: _size, ...props }: Omit<ComponentProps<"input">, "size"> & { size?: string }) => (
+    <input {...props} />
+  ),
   Label: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
@@ -46,6 +49,7 @@ vi.mock("@rakazo/ui-web", () => ({
 vi.mock("../../lib/auth/user-devices", () => ({
   listUserDevices: vi.fn(),
   removeUserDevice: vi.fn(),
+  renameUserDevice: vi.fn(),
 }));
 vi.mock("../../lib/query/rpc", () => {
   const rpc = { me: vi.fn() };
@@ -169,6 +173,33 @@ it("turns this computer on and off through the desktop app only", async () => {
   expect(device.setAllowed).toHaveBeenCalledWith(true);
   expect(toggle.checked).toBe(true);
   expect(host.textContent).toContain("LaptopConnected");
+});
+
+it("renames a computer and closes the field once saved", async () => {
+  vi.mocked(listUserDevices)
+    .mockResolvedValueOnce([laptop, desk])
+    .mockResolvedValueOnce([laptop, { ...desk, name: "Studio Mac" }]);
+  vi.mocked(renameUserDevice).mockResolvedValue();
+  await renderSettings();
+
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Rename Desk PC"]')?.click(),
+  );
+  const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+  expect(field.value).toBe("Desk PC");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      field,
+      "  Studio Mac ",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => field.form?.requestSubmit());
+  await act(flush);
+
+  expect(renameUserDevice).toHaveBeenCalledWith("d2", "Studio Mac");
+  await vi.waitFor(() => expect(host.textContent).toContain("Studio MacOffline"));
+  expect(host.querySelector("input")).toBeNull();
 });
 
 it("reports a failed removal", async () => {

@@ -1,5 +1,7 @@
+import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { UserDeviceSummary } from "@rakazo/contracts";
+import { USER_DEVICE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -10,12 +12,17 @@ import {
   Text,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useTextEditDialog } from "../../components/bots/profile-edit-dialog";
 import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
-import { listUserDevices, removeUserDevice } from "../../lib/account/user-devices";
+import {
+  listUserDevices,
+  removeUserDevice,
+  renameUserDevice,
+} from "../../lib/account/user-devices";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { mobileTokens, resolveMobileAppearance } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { accountQuery, queryClient, useSave } from "../../lib/query/query";
@@ -44,29 +51,49 @@ export default function ComputersSettings() {
       );
     },
   });
+  const rename = useTextEditDialog(t`Rename`, USER_DEVICE_NAME_MAX_LENGTH);
+  const renaming = useSave({
+    target: ACCOUNT_SETTINGS,
+    stale: [devicesRead.queryKey],
+    save: ({ device, name }: { device: UserDeviceSummary; name: string }) =>
+      renameUserDevice(device.deviceId, name),
+  });
+  const busy = removal.pending || renaming.pending;
   // A removal in flight already reads as gone.
   const devices = devicesQuery.data?.filter(
     (device) => !(removal.pending && removal.input?.deviceId === device.deviceId),
   );
   const loadFailure = devicesQuery.error ?? cloudQuery.error;
   const loadError = loadFailure ? errorText(loadFailure, t`Could not load`) : null;
-  const error = removal.error ? errorText(removal.error, t`Could not remove`) : loadError;
+  const error = removal.error
+    ? errorText(removal.error, t`Could not remove`)
+    : renaming.error
+      ? errorText(renaming.error, t`Could not rename`)
+      : loadError;
 
   async function refresh() {
     setRefreshing(true);
     removal.reset();
+    renaming.reset();
     await Promise.all([devicesQuery.refetch(), cloudQuery.refetch()]);
     setRefreshing(false);
   }
 
   function confirmRemove(device: UserDeviceSummary) {
-    if (removal.pending) return;
+    if (busy) return;
     Alert.alert(
       t`Remove ${device.name}?`,
       t`This computer will stop running bots for your account`,
       [
         { text: t`Cancel`, style: "cancel" },
-        { text: t`Remove`, style: "destructive", onPress: () => removal.run(device) },
+        {
+          text: t`Remove`,
+          style: "destructive",
+          onPress: () => {
+            renaming.reset();
+            removal.run(device);
+          },
+        },
       ],
     );
   }
@@ -95,19 +122,43 @@ export default function ComputersSettings() {
             {devices.map((device) => {
               const status = device.connected ? t`Connected` : t`Offline`;
               return (
-                <SettingsRow
+                <MenuView
                   key={device.deviceId}
-                  accessibilityRole="button"
-                  accessibilityLabel={t`Remove ${device.name}, ${status}`}
-                  disabled={removal.pending}
-                  onPress={() => confirmRemove(device)}
                   title={device.name}
-                  value={status}
-                />
+                  colorScheme={resolveMobileAppearance()}
+                  actions={[
+                    { id: "rename", title: t`Rename`, image: "pencil" },
+                    {
+                      id: "remove",
+                      title: t`Remove`,
+                      image: "trash",
+                      attributes: { destructive: true },
+                    },
+                  ]}
+                  onPressAction={({ nativeEvent }) => {
+                    if (busy) return;
+                    if (nativeEvent.event === "remove") confirmRemove(device);
+                    else
+                      rename.ask(device.name, (name) => {
+                        if (!name || name === device.name) return;
+                        removal.reset();
+                        renaming.run({ device, name });
+                      });
+                  }}
+                >
+                  <SettingsRow
+                    accessibilityRole="button"
+                    accessibilityLabel={`${device.name}, ${status}`}
+                    disabled={busy}
+                    title={device.name}
+                    value={status}
+                  />
+                </MenuView>
               );
             })}
           </SettingsGroup>
         ) : null}
+        {rename.dialog}
         {error ? (
           <Text accessibilityRole="alert" style={styles.error}>
             {error}

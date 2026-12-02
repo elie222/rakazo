@@ -1,11 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RakazoDesktop, UserDeviceSummary } from "@rakazo/contracts";
+import { USER_DEVICE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import { Button, Label, Switch } from "@rakazo/ui-web";
+import { Button, Input, Label, Switch } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
-import { useId } from "react";
-import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
+import { Pencil, Trash2 } from "lucide-react";
+import { useId, useState } from "react";
+import { listUserDevices, removeUserDevice, renameUserDevice } from "../../lib/auth/user-devices";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
@@ -87,13 +88,23 @@ export function ComputerDeviceSettings() {
   const devices = devicesRead.data ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;
   const switchId = useId();
+  const [renaming, setRenaming] = useState<{ deviceId: string; name: string } | null>(null);
 
-  // Neither change goes through the API: one is the desktop app's, the other a device route.
+  // None of these changes goes through the API: one is the desktop app's, the others a device route.
   const change = useSave({
-    save: async ({ action }: { action: () => Promise<unknown>; failure: string }) => {
+    save: async ({
+      action,
+    }: {
+      action: () => Promise<unknown>;
+      failure: string;
+      renames?: boolean;
+    }) => {
       await action();
     },
     stale: [devicesQuery.queryKey, thisComputerKey],
+    onSaved: (_, { renames }) => {
+      if (renames) setRenaming(null);
+    },
     // A failed removal or pairing may still have changed something, so both are read again.
     onFailed: () =>
       Promise.all([
@@ -161,44 +172,97 @@ export function ComputerDeviceSettings() {
           <Trans>Sign in to the desktop app on a computer to let your bots use it.</Trans>
         </p>
       ) : null}
-      {devices.map((device) => (
-        <SettingsRow
-          key={device.deviceId}
-          label={
-            <p className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate">{device.name}</span>
-              <span className="shrink-0 text-body-sm text-muted-foreground">
-                {device.connected ? (
-                  device.bound ? (
-                    <Trans>Bound to bots</Trans>
-                  ) : (
-                    <Trans>Connected</Trans>
-                  )
-                ) : (
-                  <Trans>Offline</Trans>
-                )}
-              </span>
-            </p>
-          }
-          control={
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t`Remove ${device.name}`}
-              disabled={pending}
-              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:bg-destructive/20 dark:hover:bg-destructive/20 dark:active:bg-destructive/30"
-              onClick={() =>
-                change.run({
-                  action: () => removeUserDevice(device.deviceId),
-                  failure: t`Could not remove`,
-                })
+      {devices.map((device) =>
+        renaming?.deviceId === device.deviceId ? (
+          <form
+            key={device.deviceId}
+            className="flex items-center gap-2 px-4 py-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const name = renaming.name.trim();
+              if (!name) return;
+              change.run({
+                action: () => renameUserDevice(device.deviceId, name),
+                failure: t`Could not rename`,
+                renames: true,
+              });
+            }}
+          >
+            <Input
+              aria-label={t`Name`}
+              size="sm"
+              value={renaming.name}
+              maxLength={USER_DEVICE_NAME_MAX_LENGTH}
+              autoFocus
+              onChange={(event) =>
+                setRenaming({ deviceId: device.deviceId, name: event.target.value })
               }
-            >
-              <Trash2 />
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  setRenaming(null);
+                }
+              }}
+              className="flex-1"
+            />
+            <Button type="submit" size="sm" disabled={pending || !renaming.name.trim()}>
+              <Trans>Save</Trans>
             </Button>
-          }
-        />
-      ))}
+            <Button type="button" variant="ghost" size="sm" onClick={() => setRenaming(null)}>
+              <Trans>Cancel</Trans>
+            </Button>
+          </form>
+        ) : (
+          <SettingsRow
+            key={device.deviceId}
+            label={
+              <p className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate">{device.name}</span>
+                <span className="shrink-0 text-body-sm text-muted-foreground">
+                  {device.connected ? (
+                    device.bound ? (
+                      <Trans>Bound to bots</Trans>
+                    ) : (
+                      <Trans>Connected</Trans>
+                    )
+                  ) : (
+                    <Trans>Offline</Trans>
+                  )}
+                </span>
+              </p>
+            }
+            control={
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t`Rename ${device.name}`}
+                  disabled={pending}
+                  onClick={() => setRenaming({ deviceId: device.deviceId, name: device.name })}
+                >
+                  <Pencil />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t`Remove ${device.name}`}
+                  disabled={pending}
+                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:bg-destructive/20 dark:hover:bg-destructive/20 dark:active:bg-destructive/30"
+                  onClick={() =>
+                    change.run({
+                      action: () => removeUserDevice(device.deviceId),
+                      failure: t`Could not remove`,
+                    })
+                  }
+                >
+                  <Trash2 />
+                </Button>
+              </>
+            }
+          />
+        ),
+      )}
       {change.error ? (
         <p role="alert" className="px-4 py-3 text-body-sm text-destructive">
           {change.input?.failure}
