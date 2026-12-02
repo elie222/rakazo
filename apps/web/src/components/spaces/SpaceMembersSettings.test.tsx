@@ -424,6 +424,27 @@ it("shows the latest failure, not an older one", async () => {
   expect(host.textContent).not.toContain("link failed");
 });
 
+it("shows the latest failure when two overlapping actions fail", async () => {
+  await renderWith({ spaceName: "Home", members: [owner], canManage: true, openInvites: 1 });
+  const linking = deferred<typeof invitation>();
+  const emailing = deferred<typeof invitation>();
+  rpc.spaces.invites.create.mockImplementation((ask: { spaceId: string; email?: string }) =>
+    ask.email ? emailing.promise : linking.promise,
+  );
+
+  await act(async () => buttonNamed("Invite by email")?.click());
+  await type("dee@example.test");
+  await act(async () => buttonNamed("Invite")?.click());
+  await act(async () => buttonNamed("Copy invite link")?.click());
+
+  await act(async () => linking.reject(new Error("link failed")));
+  await vi.waitFor(() => expect(host.textContent).toContain("link failed"));
+
+  await act(async () => emailing.reject(new Error("mailer down")));
+  await vi.waitFor(() => expect(host.textContent).toContain("mailer down"));
+  expect(host.textContent).not.toContain("link failed");
+});
+
 it("shows an action's failure over a failed re-read of the list", async () => {
   const colleague = {
     userId: "user-colleague",

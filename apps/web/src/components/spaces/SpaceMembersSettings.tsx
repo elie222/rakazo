@@ -65,11 +65,13 @@ export function SpaceMembersSettings({
     save: (ask: { spaceId: string }, client) => client.spaces.invites.create(ask),
     stale,
     onSaved: (link) => copyLink(link.url),
+    onFailed: () => forgetOtherFailures("linking"),
   });
   const cancelling = useSave({
     save: (ask: { spaceId: string }, client) => client.spaces.invites.cancel(ask),
     stale,
     onSaved: dismissManualLink,
+    onFailed: () => forgetOtherFailures("cancelling"),
   });
   const confirming = useSave({
     save: async (ask: Confirm, client) => {
@@ -87,6 +89,7 @@ export function SpaceMembersSettings({
   const adding = useSave({
     save: (ask: { spaceId: string; userId: string }, client) => client.spaces.members.add(ask),
     stale,
+    onFailed: () => forgetOtherFailures("adding"),
   });
   const emailing = useSave({
     save: (ask: { spaceId: string; email: string }, client) => client.spaces.invites.create(ask),
@@ -97,10 +100,16 @@ export function SpaceMembersSettings({
       if (sent.emailed) toast(t`Invitation sent`);
       else await copyLink(sent.url);
     },
+    onFailed: () => forgetOtherFailures("emailing"),
   });
   /** The error line shows one failure: starting an action forgets the earlier ones. */
   function forgetFailures() {
     for (const save of [linking, cancelling, adding, emailing]) save.reset();
+  }
+  /** Of two overlapping actions that both fail, the one that failed last is the one shown. */
+  function forgetOtherFailures(failed: "linking" | "cancelling" | "adding" | "emailing"): void {
+    const saves = { linking, cancelling, adding, emailing };
+    for (const [name, save] of Object.entries(saves)) if (name !== failed) save.reset();
   }
   const loadError = query.error ? errorText(query.error, t`Could not load members`) : null;
   // A failure in another Space stays with that Space.
