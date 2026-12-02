@@ -1,4 +1,5 @@
-import { linkLabel } from "@rakazo/contracts";
+import type { SettingsLinkTarget } from "@rakazo/contracts";
+import { linkLabel, settingsLinkTarget } from "@rakazo/contracts";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
@@ -35,9 +36,10 @@ const BLOCK_GAP = 8;
 const WEBSITE_LINK = "^[Hh][Tt][Tt][Pp][Ss]?://";
 const MENTION_LINK = "^rakazo-mention:";
 const PAGE_LINK = "^page:";
+const SETTINGS_LINK = "^settings:";
 // Addresses the app will not open (any scheme but these) read as plain text, as they do on web.
 const UNOPENABLE_LINK =
-  "^(?![Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|rakazo-mention:|page:)";
+  "^(?![Hh][Tt][Tt][Pp][Ss]?:|[Mm][Aa][Ii][Ll][Tt][Oo]:|[Tt][Ee][Ll]:|rakazo-mention:|page:|settings:)";
 
 /** How a mention link draws and opens: its bot's color, or nothing for a bot that is gone. */
 export type MentionLink = { color: string; open: () => void };
@@ -50,6 +52,7 @@ function nativeMarkdownStyle(
   palette: ColorTokens,
   mentionColors: ReadonlyMap<string, string>,
   pagesOpen: boolean,
+  settingsOpen: boolean,
 ): MarkdownStyle {
   const block = { marginTop: 0, marginBottom: BLOCK_GAP };
   const text = { ...block, color: palette.foreground, fontSize: typeScale.body.fontSize };
@@ -79,6 +82,7 @@ function nativeMarkdownStyle(
     },
     [MENTION_LINK]: { color: palette.foreground, underline: false },
     [PAGE_LINK]: { color: palette.foreground, underline: pagesOpen },
+    [SETTINGS_LINK]: { color: palette.foreground, underline: settingsOpen },
   });
   return {
     paragraph: { ...text, lineHeight: typeScale.body.lineHeight },
@@ -152,6 +156,7 @@ export function NativeMarkdown({
   fenceStyles,
   mentionLink,
   onOpenPage,
+  onOpenSettings,
   onOpenLink,
 }: {
   markdown: string;
@@ -161,6 +166,7 @@ export function NativeMarkdown({
   fenceStyles: FenceStyles;
   mentionLink?: (id: string) => MentionLink | undefined;
   onOpenPage?: (pageId: string) => void;
+  onOpenSettings?: (target: SettingsLinkTarget) => void;
   onOpenLink: (url: string) => void;
 }) {
   const [links, setLinks] = useState<readonly MarkdownLinkOccurrence[]>([]);
@@ -183,8 +189,8 @@ export function NativeMarkdown({
     [mentionColorList],
   );
   const style = useMemo(
-    () => nativeMarkdownStyle(palette, mentionColors, Boolean(onOpenPage)),
-    [palette, mentionColors, onOpenPage],
+    () => nativeMarkdownStyle(palette, mentionColors, Boolean(onOpenPage), Boolean(onOpenSettings)),
+    [palette, mentionColors, onOpenPage, onOpenSettings],
   );
   const pillContent = useMemo(() => {
     const content: Record<string, LinkPillContent> = {};
@@ -270,9 +276,14 @@ export function NativeMarkdown({
         onOpenPage?.(pageId);
         return;
       }
+      const settings = settingsLinkTarget(url);
+      if (settings) {
+        onOpenSettings?.(settings);
+        return;
+      }
       if (sanitizeMarkdownUrl(url)) onOpenLink(url);
     },
-    [mentionLink, onOpenPage, onOpenLink],
+    [mentionLink, onOpenPage, onOpenSettings, onOpenLink],
   );
 
   return (

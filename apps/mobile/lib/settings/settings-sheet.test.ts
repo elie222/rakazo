@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   MOBILE_MCP_OAUTH_CALLBACK_URL,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
+  SETTINGS_LINKS,
 } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { redirectSystemPath } from "../../app/+native-intent";
@@ -92,6 +93,11 @@ describe("settings links", () => {
       .map((file) => file.replace(/\.tsx$/, ""));
 
     for (const page of pages) expect(isSettingsLink(`/${page}`), page).toBe(true);
+  });
+
+  it("has a screen for every page a bot's settings link names", () => {
+    for (const page of Object.keys(SETTINGS_LINKS))
+      expect(isSettingsLink(`/${page}`), page).toBe(true);
   });
 
   it("reads the page from any link form", () => {

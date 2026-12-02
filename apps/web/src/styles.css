@@ -120,6 +120,21 @@ body,
   -webkit-app-region: no-drag;
 }
 
+/* The row a settings link points at fades in and out once, so the eye finds it. */
+[data-setting][data-highlighted] {
+  animation: rk-setting-highlight 2s ease-in-out;
+}
+
+@keyframes rk-setting-highlight {
+  0%,
+  60% {
+    background-color: var(--accent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
 @keyframes rkPulse {
   0%,
   100% {

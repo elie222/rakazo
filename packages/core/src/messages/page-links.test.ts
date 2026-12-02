@@ -30,6 +30,15 @@ describe("pageLinksAsTitles", () => {
     expect(pageLinksAsTitles("```\n[open](page:p1)")).toBe("```\n[open](page:p1)");
   });
 
+  it("reads settings links as their names, even when pages get links", () => {
+    expect(
+      pageLinksAsTitles(
+        "Turn on [Let bots use this computer](settings:computers/this-computer) in [Settings](settings:general).",
+        (page) => `<${page.id}>`,
+      ),
+    ).toBe("Turn on Let bots use this computer in Settings.");
+  });
+
   it("leaves tilde fences as written and keeps a backslash that escapes nothing", () => {
     expect(pageLinksAsTitles("~~~md\n[d](page:p4)\n~~~\nand [e](page:p5)")).toBe(
       "~~~md\n[d](page:p4)\n~~~\nand e",

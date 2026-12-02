@@ -436,3 +436,18 @@ a.rk-chat-link:hover .rk-chat-link-label {
   outline-offset: 2px;
   border-radius: 2px;
 }
+
+/* A link into Settings reads like any link in the text. */
+.rk-chat-settings-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--link) 55%, transparent);
+  text-underline-offset: 0.15em;
+}

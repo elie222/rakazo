@@ -1,9 +1,10 @@
-import type { Space } from "@rakazo/contracts";
+import type { SettingsLinkTarget, Space } from "@rakazo/contracts";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { ImportSetupTarget } from "./bots/import-setup-card";
 import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
+import { settingsLinkOverlay } from "./shell-overlay-url";
 
 /** Opening settings, the space they edit, and routing an import's setup checklist to its fix. */
 export function useShellSettings({
@@ -60,6 +61,10 @@ export function useShellSettings({
     setOverlayRef.current = setOverlay;
   }, [setOverlay]);
   const openAgentImport = useCallback(() => setOverlayRef.current({ kind: "import" }), []);
+  const openSettingsLink = useCallback(
+    (target: SettingsLinkTarget) => setOverlayRef.current(settingsLinkOverlay(target)),
+    [],
+  );
   const openImportSetup = useCallback(
     (target: ImportSetupTarget) => {
       importSetupOpen.current = true;
@@ -85,5 +90,6 @@ export function useShellSettings({
     openSpaceSettings,
     openImportSetup,
     openAgentImport,
+    openSettingsLink,
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   readShellOverlay,
   searchString,
+  settingsLinkOverlay,
   shellOverlaySearch,
   withShellOverlay,
 } from "./shell-overlay-url";
@@ -40,6 +41,20 @@ describe("readShellOverlay", () => {
     expect(read("?mcp=srv_1")).toEqual({ kind: "mcp", serverId: "srv_1" });
   });
 
+  it("reads the control a settings link points at, ignoring ones it does not know", () => {
+    expect(read("?settings=general&setting=load-web-images")).toEqual({
+      kind: "settings",
+      section: "general",
+      spaceId: null,
+      control: "load-web-images",
+    });
+    expect(read("?settings=general&setting=retired")).toEqual({
+      kind: "settings",
+      section: "general",
+      spaceId: null,
+    });
+  });
+
   it("opens Messaging settings from the old messaging link", () => {
     expect(read("?messaging")).toEqual({ kind: "settings", section: "messaging", spaceId: null });
   });
@@ -70,6 +85,7 @@ describe("withShellOverlay", () => {
 
   it("closing removes only overlay params", () => {
     expect(write("?m=msg_1&settings=voice&space=sp_1", null)).toBe("?m=msg_1");
+    expect(write("?settings=computer&setting=this-computer", null)).toBe("");
     expect(write("?mcp", null)).toBe("");
   });
 
@@ -85,5 +101,21 @@ describe("shellOverlaySearch", () => {
       "?settings=voice",
     );
     expect(shellOverlaySearch(new URLSearchParams("?routine=r_1"))).toBe("");
+  });
+});
+
+describe("settingsLinkOverlay", () => {
+  it("opens the section a link names by its visible name", () => {
+    expect(settingsLinkOverlay({ page: "approvals" })).toEqual({
+      kind: "settings",
+      section: "confirmations",
+      spaceId: null,
+    });
+    expect(settingsLinkOverlay({ page: "computers", control: "this-computer" })).toEqual({
+      kind: "settings",
+      section: "computer",
+      spaceId: null,
+      control: "this-computer",
+    });
   });
 });

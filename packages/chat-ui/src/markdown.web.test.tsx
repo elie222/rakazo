@@ -968,6 +968,34 @@ describe("web markdown page links", () => {
   });
 });
 
+describe("web markdown settings links", () => {
+  it("opens Settings at the linked control, or reads as its name without a handler", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const openSettings = vi.fn();
+    const markdown = "Turn on [Load web images](settings:general/load-web-images).";
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<ChatMarkdown onOpenSettings={openSettings}>{markdown}</ChatMarkdown>);
+    });
+    const link = container.querySelector<HTMLButtonElement>("button.rk-chat-settings-link");
+    expect(link?.textContent).toBe("Load web images");
+    await act(async () => {
+      link!.click();
+    });
+    expect(openSettings).toHaveBeenCalledWith({ page: "general", control: "load-web-images" });
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+
+    const html = renderToStaticMarkup(<ChatMarkdown>{markdown}</ChatMarkdown>);
+    expect(html).toContain("<span>Load web images</span>");
+    expect(html).not.toContain("<button");
+  });
+});
+
 describe("web markdown parser failure", () => {
   it("shows a message the parser cannot handle as plain text", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

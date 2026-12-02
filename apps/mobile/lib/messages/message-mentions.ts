@@ -1,6 +1,6 @@
 import type { MentionLink } from "@rakazo/chat-ui/native";
 import { plainTextLinkParts } from "@rakazo/chat-ui/native";
-import type { BotAvatarSet } from "@rakazo/contracts";
+import type { BotAvatarSet, SettingsLinkTarget } from "@rakazo/contracts";
 import type { MentionTextPart } from "@rakazo/core";
 import { displayName, everyoneWords, groupMentionNames, splitMentionText } from "@rakazo/core";
 import { createContext } from "react";
@@ -85,3 +85,8 @@ export function mentionedBots(
 
 /** Opens a page a reply links as `[title](page:<pageId>)`. */
 export const OpenPageContext = createContext<((pageId: string) => void) | undefined>(undefined);
+
+/** Opens Settings where a reply's `[name](settings:<page>/<control>)` link points. */
+export const OpenSettingsContext = createContext<
+  ((target: SettingsLinkTarget) => void) | undefined
+>(undefined);

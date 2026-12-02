@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Children, Fragment, isValidElement } from "react";
 import type { PressableProps, TextInputProps } from "react-native";
 import {
+  Animated,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,6 +16,7 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import { androidRipple } from "../../lib/appearance/ripple";
 import { stacksAtTextScale } from "../../lib/appearance/text-scale";
 import { native, useThemedStyles } from "../../lib/native/native";
+import type { SettingTarget } from "../../lib/settings/setting-link";
 import { NativeSwitch } from "../native/native-switch";
 import { Chevron } from "../ui/row-accessories";
 
@@ -202,6 +204,7 @@ export function SettingsSwitch({
   detail,
   value,
   disabled,
+  target,
   onChange,
 }: {
   label: string;
@@ -209,6 +212,8 @@ export function SettingsSwitch({
   detail?: string;
   value: boolean;
   disabled?: boolean;
+  /** Set when a settings link points at this row. */
+  target?: SettingTarget;
   onChange: (value: boolean) => void;
 }) {
   const styles = useThemedStyles(createSettingsStyles);
@@ -225,7 +230,17 @@ export function SettingsSwitch({
     </View>
   );
   return (
-    <View style={[styles.row, stacked && styles.compactRow]}>
+    <View
+      ref={target?.row}
+      onLayout={target?.onLayout}
+      style={[styles.row, stacked && styles.compactRow]}
+    >
+      {target ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.highlight, { opacity: target.highlight }]}
+        />
+      ) : null}
       <View style={styles.titleColumn}>
         <Text style={styles.title}>{label}</Text>
         {detail ? <Text style={styles.detail}>{detail}</Text> : null}
@@ -271,6 +286,7 @@ function createSettingsStyles() {
       alignItems: "center",
       gap: 12,
     },
+    highlight: { backgroundColor: native.fillPressed },
     compactLabel: { paddingStart: 12 },
     labelRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingStart: 16 },
     labelBeside: { color: native.secondaryLabel, ...typeScale.caption },

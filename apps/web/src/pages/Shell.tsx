@@ -51,6 +51,7 @@ import { useComputerControls, useComputerState } from "./shell/computers/use-com
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { KeyboardShortcutsDialog } from "./shell/keyboard-shortcuts-dialog";
 import { rightPanelStorageKey } from "./shell/right-panel-state";
+import { OpenSettingsLinkProvider } from "./shell/settings-link";
 import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
 import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
 import { isApplePlatform } from "./shell/shell-shortcuts";
@@ -370,6 +371,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     openSpaceSettings,
     openImportSetup,
     openAgentImport,
+    openSettingsLink,
   } = useShellSettings({
     overlay,
     setOverlay,
@@ -981,7 +983,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     <SpaceRpcProvider spaceId={shellSpaceId}>
       {initialBotsLoaded || initialLoadFailed ? (
         <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
-          <PagesProvider value={pages}>{shell}</PagesProvider>
+          <PagesProvider value={pages}>
+            <OpenSettingsLinkProvider value={openSettingsLink}>{shell}</OpenSettingsLinkProvider>
+          </PagesProvider>
         </InboundOriginProvider>
       ) : (
         <PageLoading />

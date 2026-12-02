@@ -9,6 +9,7 @@ import {
   MermaidDiagramContext,
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
+import type { SettingsLinkTarget } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
 import {
   DarkTheme,
@@ -81,7 +82,7 @@ import {
   useSplitView,
 } from "../lib/layout/split-view";
 import { loadLinkFavicon } from "../lib/messages/link-favicons";
-import { OpenPageContext } from "../lib/messages/message-mentions";
+import { OpenPageContext, OpenSettingsContext } from "../lib/messages/message-mentions";
 import { loadHapticsPreference } from "../lib/native/haptics";
 import { native, useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { useNavigatorMounted } from "../lib/navigation/navigator-mounted";
@@ -108,6 +109,7 @@ import {
 import { loadResponseStreamingPreference } from "../lib/preferences/response-streaming";
 import { clearQueries, queryClient, resetRpcQueries } from "../lib/query/query";
 import { clearSavedReads, keepSavedReads } from "../lib/query/saved-reads";
+import { settingsLinkHref } from "../lib/settings/setting-link";
 import {
   loadTrustedLinkSites,
   trustLinkSite,
@@ -253,6 +255,10 @@ function ChatContentProviders({
     (pageId: string) => router.push({ pathname: "/page", params: { pageId } }),
     [router],
   );
+  const openSettings = useCallback(
+    (target: SettingsLinkTarget) => router.push(settingsLinkHref(target)),
+    [router],
+  );
   useEffect(() => {
     void loadTrustedLinkSites().catch(() => undefined);
   }, [endpoint, session]);
@@ -272,7 +278,11 @@ function ChatContentProviders({
         <LinkFaviconsContext.Provider value={linkFavicons}>
           <MermaidDiagramContext.Provider value={MermaidDiagram}>
             <CodeCopyButtonContext.Provider value={CodeCopyButton}>
-              <OpenPageContext.Provider value={openPage}>{children}</OpenPageContext.Provider>
+              <OpenPageContext.Provider value={openPage}>
+                <OpenSettingsContext.Provider value={openSettings}>
+                  {children}
+                </OpenSettingsContext.Provider>
+              </OpenPageContext.Provider>
             </CodeCopyButtonContext.Provider>
           </MermaidDiagramContext.Provider>
         </LinkFaviconsContext.Provider>
