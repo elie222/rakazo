@@ -1001,12 +1001,182 @@ test "the appearance chosen is kept across launches" on web, macos
   type "password" "correct-password"
   tap "sign-in-submit"
   clock data
-  type "home" "/settings/appearance"
+  type "home" "/settings/general"
   clock settle
   tap "scheme-dark"
   expect state scheme == "dark"
   reload
   expect state scheme == "dark"
+
+test "the Account section changes the password, removes a trusted site and deletes the account" on web, macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}
+  answer fetch "https://rakazo.test/rpc/trustedLinkSites/list" with 200 {"json": ["docs.example"]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "password-change"
+  type "password-current" "old-password"
+  type "password-new" "new-password"
+  type "password-confirm" "other-password"
+  tap "password-save"
+  clock data
+  expect text "password-error" == "Passwords do not match"
+  answer fetch "https://rakazo.test/api/auth/change-password" with 200 {"token": "fixture-token-2.signature"}
+  type "password-confirm" "new-password"
+  tap "password-save"
+  clock data
+  expect tree missing "password-current"
+  answer fetch "https://rakazo.test/rpc/trustedLinkSites/remove" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/trustedLinkSites/list" with 200 {"json": []}
+  tap "trusted-remove-docs.example"
+  clock data
+  expect tree missing "trusted-docs.example"
+  tap "delete-account"
+  expect disabled "delete-account-confirm"
+  answer fetch "https://rakazo.test/api/auth/delete-user" with 400 {"message": "Invalid password"}
+  type "delete-password" "wrong-password"
+  tap "delete-account-confirm"
+  clock data
+  expect text "delete-account-error" == "Invalid password"
+  answer fetch "https://rakazo.test/api/auth/delete-user" with 200 {"success": true}
+  tap "delete-account-confirm"
+  clock data
+  clock settle
+  expect tree has "sign-in"
+
+test "an account without a password is deleted with an emailed code" on web, macos
+  answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": false, "passwordChangeEnabled": false, "freshOidcAuth": false, "ssoLinked": true, "emailDeletion": true, "sso": {"name": "Okta"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree missing "password-change"
+  tap "delete-account"
+  expect tree missing "delete-account-confirm"
+  answer fetch "https://rakazo.test/api/auth/request-account-deletion" with 200 {"status": true}
+  tap "delete-send-code"
+  clock data
+  expect disabled "delete-account-confirm"
+  answer fetch "https://rakazo.test/api/auth/delete-user" with 200 {"success": true}
+  type "delete-code" "123456"
+  tap "delete-account-confirm"
+  clock data
+  clock settle
+  expect tree has "sign-in"
+
+test "the account's passkeys are renamed and deleted" on web, macos
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null, "passkeyRpId": "rakazo.test"}
+  answer fetch "https://rakazo.test/api/auth/passkey/list-user-passkeys" with 200 [{"id": "pk1", "name": "MacBook", "createdAt": "2026-01-05T09:00:00.000Z"}]
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  expect tree has "passkey-pk1"
+  tap "passkey-rename-pk1"
+  clock settle
+  answer fetch "https://rakazo.test/api/auth/passkey/update-passkey" with 200 {"status": true}
+  answer fetch "https://rakazo.test/api/auth/passkey/list-user-passkeys" with 200 [{"id": "pk1", "name": "Laptop", "createdAt": "2026-01-05T09:00:00.000Z"}]
+  type "passkey-name" "Laptop"
+  tap "passkey-rename-save"
+  clock data
+  expect tree has "passkey-pk1"
+  tap "passkey-delete-pk1"
+  clock settle
+  answer fetch "https://rakazo.test/api/auth/passkey/delete-passkey" with 200 {"status": true}
+  answer fetch "https://rakazo.test/api/auth/passkey/list-user-passkeys" with 200 []
+  tap "passkey-delete-confirm"
+  clock data
+  expect tree missing "passkey-pk1"
+
+test "the General section saves bot style, language, timezone and chat preferences" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "botAvatarSet": "organic", "locale": "en", "timezone": "Pacific/Auckland", "chatPreferences": {"composerModelPicker": false, "streamReplies": true}, "labs": [], "labsAvailable": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  expect tree has "bot-style"
+  expect tree missing "notification-sounds"
+  answer fetch "https://rakazo.test/rpc/preferences/update" with 400 {"json": {"message": "Couldn't update bot style"}}
+  tap "bot-style-rakazo"
+  clock data
+  expect text "general-error" == "Couldn't update bot style"
+  answer fetch "https://rakazo.test/rpc/preferences/update" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "botAvatarSet": "rakazo", "locale": "de", "timezone": "UTC", "chatPreferences": {"composerModelPicker": true, "streamReplies": true, "notificationSounds": true}, "labs": [], "labsAvailable": []}}
+  expect tree has "timezone-use-device"
+  tap "timezone-use-device"
+  clock data
+  expect tree missing "general-error"
+  expect tree missing "timezone-use-device"
+  expect tree has "notification-sounds"
+  type "locale" "fr"
+  clock data
+  tap "chat-model-picker"
+  clock data
+  expect tree missing "general-error"
+  expect tree missing "settings-labs"
+
+test "Labs is listed when the server offers a feature, and switches it" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "labs": [], "labsAvailable": ["board"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/labs"
+  clock data
+  clock settle
+  expect tree has "settings-labs"
+  answer fetch "https://rakazo.test/rpc/preferences/update" with 400 {"json": {"message": "Couldn't update Labs"}}
+  tap "lab-board"
+  clock data
+  expect text "labs-error" == "Couldn't update Labs"
+  answer fetch "https://rakazo.test/rpc/preferences/update" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
+  tap "lab-board"
+  clock data
+  expect tree missing "labs-error"
+
+test "AI data sharing allows a service after asking, and withdraws them all" on web, macos
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json": {"scope": "sc1", "version": "v1", "recipients": [{"key": "model:acme", "name": "Acme AI", "use": "model", "detail": "Runs your bots", "privacyUrl": "https://acme.example/privacy", "allowed": false}, {"key": "memory:recall", "name": "Recall", "use": "memory", "detail": "", "allowed": true}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/ai-data-sharing"
+  clock data
+  clock settle
+  expect tree has "ai-group-model"
+  expect tree has "ai-group-memory"
+  expect tree missing "ai-group-voice"
+  tap "ai-model:acme"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/aiConsent/allow" with 200 {"json": {"scope": "sc1", "version": "v1", "recipients": []}}
+  tap "ai-allow-confirm"
+  clock data
+  expect tree missing "ai-sharing-change-error"
+  answer fetch "https://rakazo.test/rpc/aiConsent/revoke" with 500 {"json": {"message": "Could not load permissions."}}
+  tap "ai-withdraw"
+  clock settle
+  tap "ai-withdraw-confirm"
+  clock data
+  expect text "ai-sharing-change-error" == "Could not load permissions."
 
 test "the Spaces section opens a Space, where its owner sees its members and renames it" on web, macos
   answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "canRename": true, "groups": [], "bots": []}]}}

@@ -50,7 +50,7 @@ function keptProfile(store: Store): Profile {
 }
 
 /** Who is signed in, and whether they show the model picker in chat, as kept for the next launch. */
-function profileOf(me: Me): Profile {
+export function profileOf(me: Me): Profile {
   return {
     name: me.name,
     email: me.email,
@@ -68,7 +68,7 @@ export async function readProfile(store: Store): Promise<Profile & { userId: str
   return { ...profile, userId: me.userId };
 }
 
-async function forgetSession(store: Store, storage: Storage): Promise<void> {
+export async function forgetSession(store: Store, storage: Storage): Promise<void> {
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
@@ -121,7 +121,7 @@ function signupSurface(platform: string): NonNullable<SignupAttribution["surface
   return "web";
 }
 
-async function capabilities(
+export async function capabilities(
   store: Store,
   server: string,
 ): Promise<{ base: string; body: AuthCapabilities }> {

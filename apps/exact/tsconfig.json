@@ -6,6 +6,7 @@
       "@rakazo/contracts/bot-memory": ["./shared/bot-memory"],
       "@rakazo/contracts/network-host": ["./shared/network-host"],
       "@rakazo/contracts/groups": ["./shared/groups"],
+      "@rakazo/contracts/labs": ["./shared/labs"],
       "@rakazo/core/action-approval": ["./shared/action-approval"],
       "@rakazo/contracts/model-backups": ["./shared/model-backups"],
       "@rakazo/contracts/model-connections": ["./shared/model-connections"],
@@ -22,6 +23,7 @@
       "@rakazo/core/page-viewer": ["./shared/artifact-sandbox"],
       "@rakazo/core/search": ["./shared/search"],
       "@rakazo/core/chat-snooze": ["./shared/chat-snooze"],
+      "@rakazo/core/device-timezone": ["./shared/device-timezone"],
       "@rakazo/core/live-thread": ["./shared/live-thread"],
       "@rakazo/core/model-connection-error": ["./shared/model-connection-error"],
       "@rakazo/core/model-connection-form": ["./shared/model-connection-form"],
@@ -31,10 +33,12 @@
       "@rakazo/core/model-settings-form": ["./shared/model-settings-form"],
       "@rakazo/core/organizations": ["./shared/organizations"],
       "@rakazo/core/model-providers": ["./shared/model-providers"],
+      "@rakazo/core/password-policy": ["./shared/password-policy"],
       "@rakazo/core/routine-presets": ["./shared/routine-presets"],
       "@rakazo/core/signup-policy": ["./shared/signup-policy"],
       "@rakazo/core/spending": ["./shared/spending"],
-      "@rakazo/core/thread-cards": ["./shared/thread-cards"]
+      "@rakazo/core/thread-cards": ["./shared/thread-cards"],
+      "@rakazo/core/ui-locale": ["./shared/ui-locale"]
     }
   }
 }

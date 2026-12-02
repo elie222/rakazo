@@ -25,6 +25,10 @@
 //   open-work-list.js which of a bot's open work its settings show, from `@rakazo/core`, with open-work-list.d.ts
 //   artifact-sandbox.js, review.js, page-links.js  how `@rakazo/core` builds a page's sandboxed document and
 //                    reads what it posts, a page review's comments, and which page card is the newest
+//   ui-locale.js     the app languages `@rakazo/core` names for language pickers, with ui-locale.d.ts
+//   device-timezone.js how `@rakazo/core` reads and compares the device's timezone, with device-timezone.d.ts
+//   password-policy.js the password length limits of `@rakazo/core`, with password-policy.d.ts
+//   labs.js          the Labs features an account opts into, from `@rakazo/contracts`
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
@@ -77,6 +81,10 @@ const CODE = {
   "artifact-sandbox": "core/src/computers/artifact-sandbox",
   review: "core/src/pages/review",
   "page-links": "core/src/messages/page-links",
+  "ui-locale": "core/src/locale/ui-locale",
+  "device-timezone": "core/src/locale/device-timezone",
+  "password-policy": "core/src/account/password-policy",
+  labs: "contracts/src/labs",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 
