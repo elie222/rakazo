@@ -96,7 +96,7 @@ const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
-  const releaseFreshness = createReleaseFreshness({ revision: deps.env.gitSha });
+  const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
