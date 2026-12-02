@@ -151,7 +151,9 @@ of those tools ran on it since, or its home is one saved before it was made a lo
 before the home was deleted). Make it a login bot again to continue.
 
 Turning a tool back on and off again without using it keeps the bot a login bot: the set of
-tools turned off is the same, and none of them ran. A run that used it while it was on ends it.
+tools turned off is the same, and none of them ran. A run that ran code or wrote files with it
+while it was on ends it, and so does a helper's, since a helper's runs are the bot's own. A look
+at the screen with `computer_observe` leaves nothing on the computer, so it does not.
 
 Stopping, sleeping and restarting the computer keep it a login bot, and so do Reset, Recover and
 an image update: each keeps or restores only the home saved since it was emptied, into which

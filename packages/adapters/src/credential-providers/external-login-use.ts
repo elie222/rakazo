@@ -245,7 +245,9 @@ export async function strictLoginBotAttested(
   )
     return false;
   // Bot runs update the bot row, so its own timestamp can't tell a settings change: the tools hash
-  // and this check stand in for it.
+  // and this check stand in for it. A call that changes nothing (`computer_observe`, or
+  // `run_subagent` itself) leaves no row: a look at the screen leaves nothing behind, and a helper's
+  // own calls are rows of this bot's runs.
   const used = await deps.prisma.externalEffect.count({
     where: {
       kind: { in: [...CODE_CAPABLE_TOOLS] },
