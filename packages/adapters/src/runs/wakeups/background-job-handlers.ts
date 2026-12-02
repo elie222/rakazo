@@ -22,7 +22,7 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { runAsSystem, runAsTenant, spacePaused } from "@rakazo/db";
+import { runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
 import { getLogger, warnExpectedFailure } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
@@ -198,18 +198,26 @@ export function createBackgroundJobHandlers(deps: {
   return {
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.
-      await runAsSystem("find the Spaces a page revision acts for", async () => {
-        const request = await deps.prisma.pageRevisionRequest.findUnique({
-          where: { id: requestId },
-          select: {
-            consentSpaceId: true,
-            comment: { select: { page: { select: { spaceId: true } } } },
-          },
+      const holdRevision = () =>
+        runAsSystem("find the Spaces a page revision acts for", async () => {
+          const request = await deps.prisma.pageRevisionRequest.findUnique({
+            where: { id: requestId },
+            select: {
+              consentSpaceId: true,
+              comment: { select: { page: { select: { spaceId: true } } } },
+            },
+          });
+          await holdWhilePaused(request?.consentSpaceId);
+          await holdWhilePaused(request?.comment.page.spaceId);
         });
-        await holdWhilePaused(request?.consentSpaceId);
-        await holdWhilePaused(request?.comment.page.spaceId);
-      });
-      await deps.pageRevisionWork?.(requestId, attempt);
+      await holdRevision();
+      try {
+        await deps.pageRevisionWork?.(requestId, attempt);
+      } catch (error) {
+        // A pause that landed mid-attempt holds the job like one that came first.
+        if (error instanceof SpacePausedError) await holdRevision();
+        throw error;
+      }
     },
     "page.app-unused": async ({ appId }) => {
       await runAsSystem("remove an unused page app", () =>

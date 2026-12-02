@@ -165,11 +165,11 @@ export async function queueSteeringAfterResume(
   return queued;
 }
 
-/** How far ahead a run worker renews its lease. */
-const RUN_LEASE_MS = 5 * 60_000;
+/** Wider than any gap between the app's clock, which stamps the pause, and the database's. */
+const CLOCK_SKEW_MS = 60 * 60_000;
 
 const stoppedRunPayload = z.object({
-  reason: z.string().optional(),
+  reason: z.unknown(),
   workerStopsBy: z.iso.datetime().optional(),
 });
 
@@ -186,9 +186,9 @@ export async function pausedSpaceWorkersStopBy(
     where: {
       spaceId,
       type: "run.cancelled",
-      createdAt: { gte: pausedAt },
+      createdAt: { gte: new Date(pausedAt.getTime() - CLOCK_SKEW_MS) },
     },
-    select: { id: true, payload: true, createdAt: true },
+    select: { id: true, payload: true },
   });
   const now = Date.now();
   let latest: Date | null = null;
@@ -197,13 +197,8 @@ export async function pausedSpaceWorkersStopBy(
       stoppedRunPayload,
       event.payload,
       { table: "events", column: "payload", id: event.id },
-      // Unreadable, it may still be a live worker's stop: assume the longest lease.
-      {
-        fallback: {
-          reason: "space_paused",
-          workerStopsBy: new Date(event.createdAt.getTime() + RUN_LEASE_MS).toISOString(),
-        },
-      },
+      // Unreadable, it could hide a live worker, so the operator must not be told it is safe.
+      "reject",
     );
     const at = reason === "space_paused" && workerStopsBy ? new Date(workerStopsBy) : null;
     if (at && at.getTime() > now && (!latest || at > latest)) latest = at;
