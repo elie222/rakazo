@@ -273,7 +273,7 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
   });
 
-  it("refuses to widen a bot after another private bot sent it work", async () => {
+  it("lets the same manager widen bots that exchanged private work", async () => {
     const source = await runAsTenant(creator, () =>
       createRepos(prisma).createBot(actorFor(creator), {
         name: "Private source",
@@ -299,9 +299,71 @@ describePostgres("bot sharing (PostgreSQL)", () => {
         memberIds: [chosen.userId],
       });
     }
+    for (const [threadId, from, suffixPart] of [
+      [receiver.threadId, source, "received"],
+      [source.threadId, receiver, "sent"],
+    ] as const) {
+      await asSystem(prisma).message.create({
+        data: {
+          id: `bot-sharing-${suffixPart}-${suffix}`,
+          threadId,
+          seq: 1,
+          role: "user",
+          blocks: [
+            {
+              kind: "bot_message_received",
+              fromBotId: from.id,
+              fromBotName: from.name,
+              text: "Only for chosen people",
+              hop: 1,
+            },
+          ],
+          createdAt: new Date(),
+        },
+      });
+    }
+    const widened = await runAsTenant(creator, () =>
+      setBotSharing(prisma, actorFor(creator), {
+        botId: receiver.id,
+        mode: "space",
+        memberIds: [],
+      }),
+    );
+    expect(widened.mode).toBe("space");
+  });
+
+  it("refuses to widen a bot carrying another creator's private work", async () => {
+    const source = await runAsTenant(other, () =>
+      createRepos(prisma).createBot(actorFor(other), {
+        name: "Other's source",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    const receiver = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Creator's receiver",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    for (const [person, id] of [
+      [other, source.id],
+      [creator, receiver.id],
+    ] as const) {
+      await setBotSharing(prisma, actorFor(person), {
+        botId: id,
+        mode: "selected",
+        memberIds: [chosen.userId],
+      });
+    }
     await asSystem(prisma).message.create({
       data: {
-        id: `bot-sharing-received-${suffix}`,
+        id: `bot-sharing-other-received-${suffix}`,
         threadId: receiver.threadId,
         seq: 1,
         role: "user",

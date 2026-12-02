@@ -1,7 +1,7 @@
 import type { Actor, BotShareMode, BotSharing, SetBotSharingInput } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { botVisibleWhere, IsolationError, Prisma, visibleBotsWhere } from "@rakazo/db";
+import { IsolationError, Prisma, visibleBotsWhere } from "@rakazo/db";
 
 const SELECTED: BotShareMode = "selected";
 
@@ -114,7 +114,7 @@ export async function assertBotSharingChange(
 }
 
 const SHARING_WIDEN_REFUSAL =
-  "Widening this bot would show work from a bot shared with fewer people. Keep the current people, or widen those bots first.";
+  "Widening this bot would show work from a bot its creator has not opened to these people. Ask that bot's creator or a Space owner to widen it too.";
 
 /** Bot-to-bot messages, files and tickets already filed on this bot. */
 async function contributingBotIds(tx: Prisma.TransactionClient, botId: string): Promise<string[]> {
@@ -149,16 +149,15 @@ async function contributingBotIds(tx: Prisma.TransactionClient, botId: string): 
 }
 
 /**
- * A bot may only open its chat to more people when every bot that put work there is seen by all of
- * them. Otherwise widening would reveal a private bot's message, file or ticket to someone its
+ * A bot may only open its chat to more people when whoever can manage every bot that put work there
+ * agrees. Otherwise widening would reveal a private bot's message, file or ticket to someone its
  * creator never chose. Source rows are locked in id order, like delivery.
  */
 async function assertWideningKeepsBotContent(
   tx: Prisma.TransactionClient,
   bot: SharingBot,
-  mode: BotShareMode,
-  memberIds: string[],
-  owners: string[],
+  actor: Actor,
+  actorIsOwner: boolean,
 ) {
   const sourceIds = (await contributingBotIds(tx, bot.id)).sort();
   for (const sourceId of sourceIds)
@@ -166,10 +165,9 @@ async function assertWideningKeepsBotContent(
   if (!sourceIds.length) return;
   const sources = await tx.bot.findMany({
     where: { id: { in: sourceIds }, spaceId: bot.spaceId },
-    select: { id: true, name: true, access: true },
+    select: { id: true, name: true, access: true, userId: true },
   });
   const byId = new Map(sources.map((source) => [source.id, source]));
-  const audience = [...new Set([bot.userId, ...memberIds, ...owners])];
   const unsafe: string[] = [];
   for (const sourceId of sourceIds) {
     const source = byId.get(sourceId);
@@ -179,19 +177,10 @@ async function assertWideningKeepsBotContent(
       continue;
     }
     if (source.access === "space") continue;
-    if (mode === "space") {
-      unsafe.push(source.name);
-      continue;
-    }
-    const seen = await tx.bot.findFirst({
-      where: {
-        id: source.id,
-        spaceId: bot.spaceId,
-        AND: audience.map((userId) => botVisibleWhere(userId)),
-      },
-      select: { id: true },
-    });
-    if (!seen) unsafe.push(source.name);
+    // Its creator or a Space owner must open it too. The same person may create both bots, so a
+    // pair that exchanged work can still be widened one after the other.
+    if (source.userId === actor.userId || actorIsOwner) continue;
+    unsafe.push(source.name);
   }
   if (unsafe.length) {
     throw new ClientError(
@@ -225,20 +214,19 @@ export async function setBotSharing(
       select: { id: true, spaceId: true, name: true, userId: true, access: true },
     });
     if (!current) throw new IsolationError();
-    if (current.userId !== actor.userId) {
-      // Hold the membership row while deciding: a departure cannot remove the owner's standing
-      // between this read and the sharing update.
-      const [membership] = await tx.$queryRaw<Array<{ role: string }>>`
-        SELECT role FROM "space_members"
-        WHERE "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
-        FOR SHARE
-      `;
-      if (!membership?.role.includes("owner")) {
-        throw new ClientError(
-          "FORBIDDEN",
-          "Only the bot's creator or a Space owner can change who it is shared with.",
-        );
-      }
+    // Hold the membership row while deciding: a departure cannot remove the owner's standing
+    // between this read and the sharing update.
+    const [membership] = await tx.$queryRaw<Array<{ role: string }>>`
+      SELECT role FROM "space_members"
+      WHERE "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
+      FOR SHARE
+    `;
+    const actorIsOwner = Boolean(membership?.role.includes("owner"));
+    if (current.userId !== actor.userId && !actorIsOwner) {
+      throw new ClientError(
+        "FORBIDDEN",
+        "Only the bot's creator or a Space owner can change who it is shared with.",
+      );
     }
 
     if (input.mode === SELECTED) {
@@ -269,7 +257,7 @@ export async function setBotSharing(
         ? current.access !== "space"
         : current.access === "selected" &&
           memberIds.some((userId) => !currentMembers.some((member) => member.userId === userId));
-    if (widening) await assertWideningKeepsBotContent(tx, current, input.mode, memberIds, ownerIds);
+    if (widening) await assertWideningKeepsBotContent(tx, current, actor, actorIsOwner);
 
     await tx.bot.update({
       where: { id: current.id },
