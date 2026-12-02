@@ -188,6 +188,15 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("notes.md", "application/pdf")).toBe("application/pdf");
   });
 
+  // Browsers report a .log file as an empty type, text/x-log or application/octet-stream, and it was refused.
+  it("accepts .log files as plain text", () => {
+    expect(inferAttachmentMimeType("debug.log", "")).toBe("text/plain");
+    expect(inferAttachmentMimeType("DEBUG.LOG", "text/x-log")).toBe("text/plain");
+    expect(inferAttachmentMimeType("debug.log", "application/octet-stream")).toBe("text/plain");
+    expect(inferAttachmentMimeType("debug.log", "text/plain")).toBe("text/plain");
+    expect(attachmentExtensionForMimeType("text/plain")).toBe(".txt");
+  });
+
   // A Word document written by a bot was refused as an unsupported attachment type.
   it("accepts Word and PowerPoint files, but not macro-enabled or legacy Office formats", () => {
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

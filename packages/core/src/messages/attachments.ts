@@ -352,6 +352,7 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".pdf": "application/pdf",
   ".epub": "application/epub+zip",
   ".txt": "text/plain",
+  ".log": "text/plain",
   ".md": "text/markdown",
   ".markdown": "text/markdown",
   ".csv": "text/csv",
