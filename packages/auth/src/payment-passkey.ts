@@ -28,11 +28,11 @@ type Deps = {
 };
 
 /**
- * The user's passkeys that count: all of them, or only those added by `trustedSince`, so a passkey
+ * The user's passkeys that count: all of them, or only those added before `trustedSince`, so a passkey
  * added from a signed-in session after the setting was turned on cannot answer for it.
  */
 const countedPasskeys = (userId: string, trustedSince: Date | null) =>
-  trustedSince ? { userId, createdAt: { lte: trustedSince } } : { userId };
+  trustedSince ? { userId, createdAt: { lt: trustedSince } } : { userId };
 
 /**
  * A request for one of the user's passkeys, good for one `purpose` (one payment approval, or one
@@ -125,9 +125,10 @@ export async function verifyPaymentPasskey(
     return false;
   }
   if (!verification.verified) return false;
-  await prisma.passkey.update({
-    where: { id: passkey.id },
+  // Only from the counter it was checked against: of two uses at once, one is refused, never rolled back.
+  const updated = await prisma.passkey.updateMany({
+    where: { id: passkey.id, counter: passkey.counter },
     data: { counter: verification.authenticationInfo.newCounter },
   });
-  return true;
+  return updated.count === 1;
 }

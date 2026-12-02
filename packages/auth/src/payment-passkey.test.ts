@@ -65,21 +65,32 @@ function setup() {
     { ...other.stored, userId: "user-2" },
   ];
   const rows = new Map<string, { value: string; expiresAt: Date }>();
-  type Where = { userId: string; credentialID?: string; createdAt?: { lte: Date } };
+  type Where = { userId: string; credentialID?: string; createdAt?: { lt: Date } };
   const matches = (passkey: (typeof passkeys)[number], where: Where) =>
     passkey.userId === where.userId &&
     (where.credentialID === undefined || passkey.credentialID === where.credentialID) &&
-    (where.createdAt === undefined || passkey.createdAt <= where.createdAt.lte);
+    (where.createdAt === undefined || passkey.createdAt < where.createdAt.lt);
   const prisma = {
     passkey: {
       findMany: async ({ where }: { where: Where }) =>
         passkeys.filter((passkey) => matches(passkey, where)),
-      findFirst: async ({ where }: { where: Where }) =>
-        passkeys.find((passkey) => matches(passkey, where)) ?? null,
-      update: async ({ where, data }: { where: { id: string }; data: { counter: number } }) => {
-        const passkey = passkeys.find((row) => row.id === where.id)!;
-        passkey.counter = data.counter;
-        return passkey;
+      // A copy, as a row read from the database is.
+      findFirst: async ({ where }: { where: Where }) => {
+        const found = passkeys.find((passkey) => matches(passkey, where));
+        return found ? { ...found } : null;
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: string; counter: number };
+        data: { counter: number };
+      }) => {
+        const passkey = passkeys.find(
+          (row) => row.id === where.id && row.counter === where.counter,
+        );
+        if (passkey) passkey.counter = data.counter;
+        return { count: passkey ? 1 : 0 };
       },
     },
   };
@@ -221,6 +232,36 @@ describe("payment passkeys", () => {
         owner.assert(again!.challenge),
       ),
     ).toBe(true);
+  });
+
+  it("refuses the second of two uses at once rather than roll the counter back", async () => {
+    const { deps, owner, passkeys } = setup();
+    const first = await paymentPasskeyOptions(deps, "user-1", "approval:effect-1", null);
+    const second = await paymentPasskeyOptions(deps, "user-1", "approval:effect-2", null);
+    const results = await Promise.all([
+      verifyPaymentPasskey(
+        deps,
+        "user-1",
+        "approval:effect-1",
+        null,
+        owner.assert(first!.challenge),
+      ),
+      verifyPaymentPasskey(
+        deps,
+        "user-1",
+        "approval:effect-2",
+        null,
+        owner.assert(second!.challenge),
+      ),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(passkeys[0]!.counter).toBe(1);
+  });
+
+  it("does not count a passkey added in the same instant the setting was turned on", async () => {
+    const { deps, passkeys } = setup();
+    const since = passkeys[0]!.createdAt;
+    expect(await paymentPasskeyOptions(deps, "user-1", "setting:off", since)).toBeNull();
   });
 
   it("has nothing to ask a user without a passkey", async () => {
