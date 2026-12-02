@@ -1,3 +1,4 @@
+export { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
 export {
@@ -124,7 +125,7 @@ export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript
 export * from "./memory/account-memory-provider.js";
 export { purgeClearedConversationMemory } from "./memory/conversation-memory-cleanup.js";
 export { readAgentMemory } from "./memory/memory-context.js";
-export { AGENT_MEMORY_MAX_BYTES, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
+export { agentMemoryMaxBytes, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
 export { latestEndedDate } from "./memory/memory-expiry.js";
 export * from "./memory/memory-provider-factory.js";
 export * from "./messaging/bot-messages.js";

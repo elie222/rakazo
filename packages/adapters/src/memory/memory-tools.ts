@@ -1,6 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_MEMORY_MAX_BYTES } from "@rakazo/contracts";
 import { byteLength, unescapePromptData } from "@rakazo/core";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
 import { withoutSavedDate } from "./memory-expiry.js";
@@ -55,7 +55,7 @@ type EntryRange = { start: number; end: number };
 export function editMemory(
   existing: string,
   operations: readonly MemoryOperation[],
-  maxBytes = BOT_MEMORY_MAX_BYTES,
+  maxBytes = botMemoryMaxBytes(),
 ): MemoryEdit {
   let content = existing;
   for (const [index, operation] of operations.entries()) {
