@@ -14,6 +14,10 @@ import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
+import { personalContactsTools } from "../../personal-contacts/personal-contacts.tool-definition.js";
+import { contactsTool } from "../../personal-contacts/run-contacts-tool.js";
+import { personalNotesTools } from "../../personal-notes/personal-notes.tool-definition.js";
+import { notesTool } from "../../personal-notes/run-notes-tool.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
@@ -90,6 +94,8 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(feedbackTools),
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
+  ...personalNotesTools.map(({ name }) => [name, notesTool] as const),
+  ...personalContactsTools.map(({ name }) => [name, contactsTool] as const),
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 

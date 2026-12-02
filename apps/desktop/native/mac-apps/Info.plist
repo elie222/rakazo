@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Linked into the helper binary: macOS refuses an app's data to a process without these. -->
+<plist version="1.0">
+  <dict>
+    <key>CFBundleIdentifier</key>
+    <string>dev.rakazo.desktop.mac-apps</string>
+    <key>CFBundleName</key>
+    <string>Rakazo</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Allow Rakazo to read and add events in calendars you choose for your bots.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Allow Rakazo to read and add events in calendars you choose for your bots.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>Allow Rakazo to look up people in your contacts for your bots.</string>
+  </dict>
+</plist>

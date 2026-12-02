@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CalendarOperation } from "@rakazo/contracts";
+import type { CalendarOperation, NativeDeviceApp, NotesOperation } from "@rakazo/contracts";
 import { NATIVE_CALENDAR_WINDOW_MS } from "@rakazo/contracts";
 import {
   asSystem,
@@ -78,7 +78,11 @@ describe.skipIf(!url)("phone calendar execution", () => {
     if (db) await db.pool.end();
   });
 
-  async function run(trigger = "user", nativeCalendarSessionId: string | null = sessionId) {
+  async function run(
+    trigger = "user",
+    nativeCalendarSessionId: string | null = sessionId,
+    nativeDeviceApps?: NativeDeviceApp[],
+  ) {
     const source = await createThreadMessage(system, {
       threadId: identity.threadId,
       role: "user",
@@ -86,6 +90,7 @@ describe.skipIf(!url)("phone calendar execution", () => {
       blocks: [{ kind: "text", text: "Calendar fixture" }],
       nativeCalendarSessionId: nativeCalendarSessionId ?? undefined,
       nativeCalendarDeviceDigest: nativeCalendarSessionId ? deviceDigest : undefined,
+      nativeDeviceApps,
     });
     const task = await system.task.create({
       data: { ...identity, prompt: "Calendar fixture", status: "running" },
@@ -191,6 +196,39 @@ describe.skipIf(!url)("phone calendar execution", () => {
       ).resolves.toEqual({ status: "unavailable" });
     }
   });
+
+  it("asks a device for another app only when its send listed that app", async () => {
+    const deps = { prisma: db.prisma, events };
+    const notes: NotesOperation = { action: "search_notes", input: { query: "Example" } };
+    const phone = await run();
+    await expect(
+      runAsTenant(identity, () =>
+        requestNativeCalendar(deps, phone, lease, notes, new AbortController().signal),
+      ),
+    ).resolves.toEqual({ status: "unsupported" });
+
+    const mac = await run("user", sessionId, ["notes"]);
+    const origin = { ...identity, sessionId, deviceDigest };
+    const signal = new AbortController();
+    const result = runAsTenant(identity, () =>
+      requestNativeCalendar(deps, mac, lease, notes, signal.signal),
+    );
+    const settled = Promise.allSettled([result]);
+    try {
+      await vi.waitFor(
+        async () => {
+          const rows = await runAsTenant(origin, () =>
+            pendingNativeCalendar(db.prisma, origin, identity.botId),
+          );
+          expect(rows.map((row) => row.operation)).toContainEqual(notes);
+        },
+        { timeout: 8_000 },
+      );
+    } finally {
+      signal.abort();
+      await settled;
+    }
+  }, 20_000);
 
   it("deletes a removed account's request even when its run is retained", async () => {
     const record = await run();
