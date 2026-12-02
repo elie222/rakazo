@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -113,10 +112,11 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
 
   it("honors the configured password breach check", async () => {
     const breachedPassword = "fake-breached-password-123";
-    const suffix = createHash("sha1").update(breachedPassword).digest("hex").toUpperCase().slice(5);
+    // The synthetic breach-service response for the test password above.
+    const range = "CA2E5BF2CFF8CED9EFE3626810AC716C377:42";
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(`${suffix}:42`)),
+      vi.fn(async () => new Response(range)),
     );
     const response = await claim(await issueToken(), { ...account, password: breachedPassword });
     expect(response.status).toBe(400);
