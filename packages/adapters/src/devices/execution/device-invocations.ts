@@ -234,7 +234,7 @@ export async function claimDeviceWork(
         ORDER BY i.deadline
         LIMIT ${MAX_CLAIMED}
         FOR UPDATE OF i SKIP LOCKED
-        FOR SHARE OF d`;
+        FOR SHARE OF d, g`;
       const work = rows.flatMap((row): DeviceWork[] => {
         const action = DeviceActionIds.safeParse(row.action);
         if (!action.success || DeviceActions[action.data].version !== row.actionVersion) return [];
@@ -292,7 +292,7 @@ export async function submitDeviceResult(
         WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id} AND i.deadline > now()
           AND ${livePhone(phone)}
         FOR UPDATE OF i
-        FOR SHARE OF d`;
+        FOR SHARE OF d, g`;
       if (row?.phase !== "claimed") return false;
       const action = DeviceActionIds.safeParse(row.action);
       if (!action.success || DeviceActions[action.data].version !== row.actionVersion) return false;

@@ -72,8 +72,22 @@ class RakazoAppUsageModule : Module() {
     // Read from before midnight so an app already open at midnight is known to be open then.
     val events = manager.queryEvents(midnight.minusDays(LOOKBACK_DAYS).toInstant().toEpochMilli(), end)
     val event = UsageEvents.Event()
+    val powerEvents = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
     while (events.hasNextEvent()) {
       events.getNextEvent(event)
+      // Nothing is in the foreground while the phone is off. Apps open at shutdown count until
+      // then; apps still open at startup missed their shutdown, so their end is unknown and dropped.
+      if (powerEvents && event.eventType == UsageEvents.Event.DEVICE_SHUTDOWN) {
+        for ((pkg, since) in openSince) add(totals, pkg, since, event.timeStamp, start)
+        openSince.clear()
+        resumed.clear()
+        continue
+      }
+      if (powerEvents && event.eventType == UsageEvents.Event.DEVICE_STARTUP) {
+        openSince.clear()
+        resumed.clear()
+        continue
+      }
       val pkg = event.packageName ?: continue
       val activity = event.className ?: pkg
       when (event.eventType) {

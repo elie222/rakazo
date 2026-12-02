@@ -136,7 +136,10 @@ vi.mock("../../components/computers/CloudComputerSizes", () => ({
 vi.mock("../../components/computers/ComputerDeviceSettings", () => ({
   ComputerDeviceSettings: () => <div data-testid="computer-devices" />,
   useThisComputer: () => ({ thisComputer: null, plainHttp: false }),
-  userDevicesQuery: () => ({ queryKey: ["user:", "userDevices"], queryFn: async () => [] }),
+  userDevicesQuery: () => ({
+    queryKey: ["user:", "userDevices"],
+    queryFn: async () => ({ devices: [], phones: [] }),
+  }),
 }));
 vi.mock("../../components/computers/ComputersUnavailableHint", () => ({
   computersAreUnavailable: () => false,

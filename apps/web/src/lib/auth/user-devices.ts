@@ -1,11 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { UserDeviceRequest } from "@rakazo/core";
-import {
-  listUserDevicesWith,
-  listUserPhonesWith,
-  readBoundedJsonResponse,
-  removeUserDeviceWith,
-} from "@rakazo/core";
+import { listPairedDevicesWith, readBoundedJsonResponse, removeUserDeviceWith } from "@rakazo/core";
 
 const request: UserDeviceRequest = async (path, method) => {
   const response = await fetch(path, {
@@ -21,11 +16,7 @@ const request: UserDeviceRequest = async (path, method) => {
 };
 
 export function listUserDevices() {
-  return listUserDevicesWith(request, t`Could not load`);
-}
-
-export function listUserPhones() {
-  return listUserPhonesWith(request, t`Could not load`);
+  return listPairedDevicesWith(request, t`Could not load`);
 }
 
 export function removeUserDevice(deviceId: string) {

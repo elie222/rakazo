@@ -1,4 +1,4 @@
-import type { UserDeviceList, UserDeviceSummary, UserPhoneSummary } from "@rakazo/contracts";
+import type { UserDeviceList, UserDeviceSummary } from "@rakazo/contracts";
 import { USER_DEVICE_PATH, userDeviceListSchema } from "@rakazo/contracts";
 
 export type UserDeviceRequest = (
@@ -10,7 +10,8 @@ export type UserDeviceRequest = (
   readBody: () => Promise<unknown>;
 }>;
 
-async function readUserDevicesWith(
+/** Computers and phones in one read, so the list never shows one kind before the other. */
+export async function listPairedDevicesWith(
   request: UserDeviceRequest,
   failureMessage: string,
 ): Promise<UserDeviceList> {
@@ -28,14 +29,7 @@ export async function listUserDevicesWith(
   request: UserDeviceRequest,
   failureMessage: string,
 ): Promise<UserDeviceSummary[]> {
-  return (await readUserDevicesWith(request, failureMessage)).devices;
-}
-
-export async function listUserPhonesWith(
-  request: UserDeviceRequest,
-  failureMessage: string,
-): Promise<UserPhoneSummary[]> {
-  return (await readUserDevicesWith(request, failureMessage)).phones;
+  return (await listPairedDevicesWith(request, failureMessage)).devices;
 }
 
 export async function removeUserDeviceWith(

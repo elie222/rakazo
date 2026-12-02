@@ -1,11 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RakazoDesktop, UserDeviceSummary, UserPhoneSummary } from "@rakazo/contracts";
+import type {
+  RakazoDesktop,
+  UserDeviceList,
+  UserDeviceSummary,
+  UserPhoneSummary,
+} from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { Button, Label, Switch } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useId } from "react";
-import { listUserDevices, listUserPhones, removeUserDevice } from "../../lib/auth/user-devices";
+import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
@@ -39,19 +44,11 @@ function plainHttpDesktop(desktop: RakazoDesktop | undefined): boolean {
   return secureHttpOrigin(window.location.origin) === null;
 }
 
-/** The computers paired to this account; devices belong to the user, not to a Space. */
+/** The computers and phones paired to this account; devices belong to the user, not to a Space. */
 export function userDevicesQuery(userId: string | null) {
   return queryOptions({
     queryKey: [`user:${userId ?? ""}`, "userDevices"],
-    queryFn: (): Promise<UserDeviceSummary[]> => listUserDevices(),
-  });
-}
-
-/** Phones paired from the mobile app, which bots reach for what each phone allows. */
-function userPhonesQuery(userId: string | null) {
-  return queryOptions({
-    queryKey: [`user:${userId ?? ""}`, "userPhones"],
-    queryFn: (): Promise<UserPhoneSummary[]> => listUserPhones(),
+    queryFn: (): Promise<UserDeviceList> => listUserDevices(),
   });
 }
 
@@ -93,9 +90,8 @@ export function ComputerDeviceSettings() {
   const userId = useQueryUserId();
   const devicesQuery = userDevicesQuery(userId);
   const devicesRead = useQuery(devicesQuery);
-  const devices = devicesRead.data ?? [];
-  const phonesQuery = userPhonesQuery(userId);
-  const phones = useQuery(phonesQuery).data ?? [];
+  const devices = devicesRead.data?.devices ?? [];
+  const phones = devicesRead.data?.phones ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;
   const switchId = useId();
 
@@ -104,12 +100,11 @@ export function ComputerDeviceSettings() {
     save: async ({ action }: { action: () => Promise<unknown>; failure: string }) => {
       await action();
     },
-    stale: [devicesQuery.queryKey, phonesQuery.queryKey, thisComputerKey],
+    stale: [devicesQuery.queryKey, thisComputerKey],
     // A failed removal or pairing may still have changed something, so both are read again.
     onFailed: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: devicesQuery.queryKey }),
-        queryClient.invalidateQueries({ queryKey: phonesQuery.queryKey }),
         queryClient.invalidateQueries({ queryKey: thisComputerKey }),
       ]),
   });
@@ -163,7 +158,7 @@ export function ComputerDeviceSettings() {
           }
         />
       ) : null}
-      {/* Only once both reads have answered, so loading never looks like having none. */}
+      {/* Only once the list has answered, so loading never looks like having none. */}
       {devicesRead.isSuccess &&
       devices.length === 0 &&
       phones.length === 0 &&
