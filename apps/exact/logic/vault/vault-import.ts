@@ -48,9 +48,10 @@ const NONE: Review = { error: "", counts: [], problems: [], rows: 0, done: false
 /** Read on this device: the export itself is never uploaded. */
 async function readCsv(storage: Storage, path: string): Promise<VaultCsv> {
   try {
+    if ((await storage.fs.stat(path)).size > VAULT_IMPORT_FILE_LIMIT) return { error: "too_large" };
     const bytes = new Uint8Array(await storage.fs.readFile(path));
-    if (bytes.length > VAULT_IMPORT_FILE_LIMIT) return { error: "too_large" };
-    return parseVaultCsv(new TextDecoder().decode(bytes));
+    // Text that is not UTF-8 would import mangled passwords, so it is refused instead.
+    return parseVaultCsv(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch (error) {
     rethrowBake(error);
     return { error: "unreadable" };

@@ -45,8 +45,13 @@ for (const [role, icon] of Object.entries(iconRoles)) {
   if (!__iconData) throw new Error(`Name Lucide's ${icon.lucide} by its current name`);
   const { node } = __iconData;
   const d = node
-    .map(([tag, shape]) => {
-      if (tag === "path") return shape.d;
+    .map(([tag, shape], index) => {
+      // A path's first move is absolute even when lowercase, and the points after it stay
+      // relative, so joined after another path it must say both.
+      if (tag === "path")
+        return index === 0
+          ? shape.d
+          : shape.d.replace(/^m\s*(-?[\d.]+)[\s,]*(-?[\d.]+)/, "M$1 $2m0 0");
       if (tag === "circle") {
         const [cx, cy, r] = [shape.cx, shape.cy, shape.r].map(Number);
         return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;

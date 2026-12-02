@@ -26,7 +26,7 @@ component HideIcon
     ink: string
   view
     svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
-      path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49 M14.084 14.158a3 3 0 0 1-4.242-4.242 M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143 m2 2 20 20" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
+      path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49 M14.084 14.158a3 3 0 0 1-4.242-4.242 M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143 M2 2m0 0 20 20" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
 
 // Lucide's "file-up" (ISC).
 component ImportIcon
@@ -35,7 +35,7 @@ component ImportIcon
     ink: string
   view
     svg width=size height=size viewBox="0 0 24 24" flex-shrink=0 aria-hidden="true"
-      path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z M14 2v5a1 1 0 0 0 1 1h5 M12 12v6 m15 15-3-3-3 3" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
+      path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z M14 2v5a1 1 0 0 0 1 1h5 M12 12v6 M15 15m0 0-3-3-3 3" fill="none" stroke=ink stroke-width=2 stroke-linecap="round" stroke-linejoin="round"
 
 // Lucide's "chevron-down" (ISC).
 component NextIcon

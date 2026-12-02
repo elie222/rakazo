@@ -164,13 +164,15 @@ export function itemFields(
         ? shown("number", "Number", full.number.replace(/(\d{4})(?=\d)/g, "$1 "))
         : masked("number", "Number", card ? `•••• ${card.last4}` : MASK),
     );
-    add("expires", "Expires", card ? cardExpiry(card) : undefined);
+    // A reveal holds every detail; the list's preview may have none.
+    const details = full ?? card;
+    add("expires", "Expires", details ? cardExpiry(details) : undefined);
     rows.push(
       full ? shown("cvc", "Security code", full.cvc ?? "") : masked("cvc", "Security code", "•••"),
     );
-    add("name", "Name on card", card?.name);
+    add("name", "Name on card", details?.name);
     // A billing contact removed since the card was saved shows as no billing address.
-    const billing = card?.billing ? listed.get(card.billing) : undefined;
+    const billing = details?.billing ? listed.get(details.billing) : undefined;
     if (billing) rows.push(field("billing", "Billing address", billing.title, { copy: false }));
   } else if (kind === "contact") {
     const contact: Partial<ContactFields> = preview?.contact ?? {};
