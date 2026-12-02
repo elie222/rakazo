@@ -138,7 +138,10 @@ export function parseStoredServers(raw: string): DesktopSetup[] {
   return servers.slice(0, MAX_SAVED_SERVERS);
 }
 
-/** The list after switching from `left` to `entered`: the server left goes first. */
+/**
+ * The list after switching from `left` to `entered`: the server left goes first. This computer
+ * runs one managed server, so entering it drops any address it was saved under before.
+ */
 export function serversAfterSwitch(
   left: DesktopSetup | null,
   servers: readonly DesktopSetup[],
@@ -148,6 +151,7 @@ export function serversAfterSwitch(
     .filter(
       (server, index, all) =>
         server.serverUrl !== entered.serverUrl &&
+        !(server.mode === "new" && entered.mode === "new") &&
         all.findIndex((other) => other.serverUrl === server.serverUrl) === index,
     )
     .slice(0, MAX_SAVED_SERVERS);

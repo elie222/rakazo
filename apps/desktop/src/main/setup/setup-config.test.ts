@@ -411,4 +411,9 @@ describe("saved servers", () => {
     expect(parseStoredSetup(raw)).toEqual(cloud);
     expect(parseStoredServers(raw)).toEqual([team, local]);
   });
+
+  it("lists this computer once, under the address it last opened on", () => {
+    const moved = { mode: "new" as const, serverUrl: "http://127.0.0.1:45174" };
+    expect(serversAfterSwitch(local, [team], moved)).toEqual([team]);
+  });
 });
