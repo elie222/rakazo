@@ -4,18 +4,22 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 
 /**
  * The organization made for the user at sign-up while they have done nothing in it: nobody else
- * joined or was invited, nothing was paid or connected, and its one Space holds no bots, groups or
- * messages.
+ * joined or was invited, nothing was paid, connected or installed, and its one Space holds no bots,
+ * groups or messages.
  */
 function untouchedPersonalOrganization(userId: string): Prisma.OrganizationWhereInput {
   return {
     ...LIVE_ORGANIZATION,
     slug: personalOrganizationSlug(userId),
     members: { every: { userId }, some: { userId } },
-    invitations: { none: { status: "pending" } },
+    invitations: { none: {} },
     OR: [{ billing: { is: null } }, { billing: { is: { subscriptionId: null, paidAt: null } } }],
     connections: { none: {} },
     modelConnections: { none: {} },
+    mcpServers: { none: {} },
+    secrets: { none: {} },
+    agentSkills: { none: {} },
+    capabilityInstalls: { none: {} },
     spaces: {
       every: {
         isDefault: true,
