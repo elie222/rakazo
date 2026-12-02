@@ -99,6 +99,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     c: randomUUID(),
     d: randomUUID(),
     e: randomUUID(),
+    f: randomUUID(),
   };
   const seeded = {} as {
     defaultSpace: string;
@@ -226,6 +227,16 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         organizationId,
         userId: ids.c,
         role: "guest",
+        createdAt: new Date(),
+      },
+    });
+    // F stays in the organization after leaving its last Space.
+    await old.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId,
+        userId: ids.f,
+        role: "member",
         createdAt: new Date(),
       },
     });
@@ -595,7 +606,10 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       (
         await runAsSystem("homes", () => giveMembersAHome(prisma, destinationPool, [seeded.team]))
       ).sort(),
-    ).toEqual([ids.b, ids.c].sort());
+    ).toEqual([ids.b, ids.c, ids.f].sort());
+    expect(
+      await prisma.member.count({ where: { organizationId: seeded.organization, userId: ids.f } }),
+    ).toBe(1);
 
     const report = await runAsSystem("verify", () =>
       verifyTransfer({
@@ -665,7 +679,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       ],
     });
     expect(await source.space.count({ where: { id: seeded.elsewhere } })).toBe(1);
-    expect(await source.user.count({ where: { id: { in: Object.values(ids) } } })).toBe(5);
+    expect(await source.user.count({ where: { id: { in: Object.values(ids) } } })).toBe(6);
     expect(await source.paymentWallet.count({ where: { userId: ids.a } })).toBe(1);
     expect(
       await source.spaceKey.count({

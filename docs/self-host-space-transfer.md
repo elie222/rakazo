@@ -9,7 +9,9 @@ the operators of both control. To move only your own account, use
 Both installs must run the same release, and each must use object storage if the Spaces have
 files (run [`shared-storage artifacts`](self-host-storage.md#shared-storage-migration) and
 [`home-storage migrate`](self-host-storage.md#moving-existing-homes) on the source first if they still live on disk).
-The two installs never share `ENCRYPTION_KEY`, `BETTER_AUTH_SECRET` or master keys.
+The source's `ENCRYPTION_KEY`, `BETTER_AUTH_SECRET` and master keys never leave it. The
+destination's keys reach the source's export process, in memory only, so run it only between
+installs you operate.
 
 ## How it works
 
@@ -30,16 +32,27 @@ a file.
 
 ## Run it
 
+Every command runs with the API's configuration and the database owner login, which the
+running API does not have. On a Compose install, put this script next to
+`docker-compose.images.yml` and `.env` on both hosts. It starts a one-off API container that
+gets the owner login and exits when the command ends:
+
+```sh
+#!/bin/sh
+# space-transfer: run from the directory that holds docker-compose.images.yml and .env
+set -a; . ./.env; set +a
+export DATABASE_MIGRATION_URL="postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rakazo}"
+exec docker compose -f docker-compose.images.yml run --rm -T --no-deps -w /app/apps/api \
+  -e DATABASE_MIGRATION_URL api node dist/cli/space-transfer.js "$@"
+```
+
 Pause the Spaces on the source (no run may be working), and take a backup of both databases.
 Then, from a machine that can reach both hosts:
 
 ```sh
-SRC="docker compose -f docker-compose.images.yml exec -T -w /app/apps/api api node dist/cli/space-transfer.js"
-DST="$SRC"
-
-ssh destination "$DST keys" \
-  | ssh source "$SRC export <space-id> <space-id>" \
-  | ssh destination "$DST import --dry-run"
+ssh destination 'cd /path/to/rakazo && ./space-transfer keys' \
+  | ssh source 'cd /path/to/rakazo && ./space-transfer export <space-id> <space-id>' \
+  | ssh destination 'cd /path/to/rakazo && ./space-transfer import --dry-run'
 ```
 
 The dry run reads the whole bundle, checks every value and file, and writes nothing. Run it
@@ -47,14 +60,14 @@ again without `--dry-run` to import. A source checkout uses
 `pnpm --filter @rakazo/api space-transfer <command>` instead.
 
 Every Space of an organization that should move must be named together with its default
-Space. Members of the moved Spaces come with their accounts; a member who owns no organization
+Space. Members of the moved Spaces and their organizations come with their accounts; a member who owns no organization
 among them gets a new personal one on the destination. People who only appear as authors (a
 comment by someone who has since left) are copied as an account without a sign-in.
 
 `import` prints row counts, the sample it opened, and a follow-up list. To check again later:
 
 ```sh
-ssh destination "$DST verify <space-id> <space-id>"
+ssh destination 'cd /path/to/rakazo && ./space-transfer verify <space-id> <space-id>'
 ```
 
 ## What moves and what changes
@@ -82,8 +95,8 @@ them. Export refuses when the source can see the destination's object storage, s
 the source's files would then delete the destination's.
 
 ```sh
-ssh source "$SRC delete-source <space-id> <space-id> --receipt <receipt>"           # preview
-ssh source "$SRC delete-source <space-id> <space-id> --receipt <receipt> --confirm"
+ssh source "cd /path/to/rakazo && ./space-transfer delete-source <space-id> <space-id> --receipt <receipt>"  # preview
+ssh source "cd /path/to/rakazo && ./space-transfer delete-source <space-id> <space-id> --receipt <receipt> --confirm"
 ```
 
 Members' accounts stay on the source, since they may belong to other Spaces there. An

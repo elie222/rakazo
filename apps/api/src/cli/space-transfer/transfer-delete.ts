@@ -134,7 +134,15 @@ export async function deleteSource(input: {
   }
   const objects = [...files, ...homes];
   if (objects.length && input.storage) {
-    await input.storage.delete(objects);
+    try {
+      await input.storage.delete(objects);
+    } catch (error) {
+      // The rows are gone, so no later run can find these keys again.
+      input.log(
+        `Rows deleted, but deleting stored files failed. Delete these keys by hand:\n${objects.join("\n")}`,
+      );
+      throw error;
+    }
     input.log(`stored files deleted: ${objects.length}`);
   }
   return { counts, files: objects.length, deleted: true };

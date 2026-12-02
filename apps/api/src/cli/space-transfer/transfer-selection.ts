@@ -152,9 +152,12 @@ export async function resolveScope(client: PoolClient, spaceIds: string[]): Prom
     throw new TransferError(
       `Add the organization's default Space ${defaults.map((space) => space.id).join(", ")}: an organization needs its default Space`,
     );
+  // An organization member in none of its Spaces still belongs to the organization that moves.
   const { rows: members } = await client.query<{ userId: string }>(
-    `SELECT DISTINCT "userId" FROM space_members WHERE "spaceId" = ANY($1) ORDER BY "userId"`,
-    [unique],
+    `SELECT "userId" FROM space_members WHERE "spaceId" = ANY($1)
+     UNION SELECT "userId" FROM member WHERE "organizationId" = ANY($2)
+     ORDER BY "userId"`,
+    [unique, organizationIds],
   );
   return { spaceIds: unique, userIds: members.map((row) => row.userId), organizationIds };
 }

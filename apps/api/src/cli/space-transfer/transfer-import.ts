@@ -136,7 +136,10 @@ export async function importBundle(input: {
  */
 export async function giveMembersAHome(prisma: PrismaClient, pool: Pool, spaceIds: string[]) {
   const { rows } = await pool.query<{ userId: string }>(
-    `SELECT DISTINCT "userId" FROM space_members WHERE "spaceId" = ANY($1) ORDER BY "userId"`,
+    `SELECT "userId" FROM space_members WHERE "spaceId" = ANY($1)
+     UNION SELECT m."userId" FROM member m JOIN spaces s ON s."organizationId" = m."organizationId"
+      WHERE s.id = ANY($1)
+     ORDER BY "userId"`,
     [spaceIds],
   );
   const housed: string[] = [];
