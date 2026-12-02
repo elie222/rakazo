@@ -252,12 +252,14 @@ node dist/cli/admin.js space resume <space-id>
 ```
 
 `space pause` freezes a Space, for example while its database is copied elsewhere. Its runs in
-progress are cancelled. No new run starts from any trigger, its routines and queued jobs do not
-run, and its members and API keys get a "This space is paused" error. Chat messages, emails and
+progress are cancelled. No new run starts from any trigger, its routines and queued jobs wait,
+and its members and API keys get a "This space is paused" error. Chat messages, emails and
 webhooks sent to it are accepted and dropped, so nothing replays when it resumes. Its computers
 are left as they are. `space status` reports whether runs are still active; run `space pause`
-again if any are. `space resume` restores it as it was, and routines that came due while it was
-paused run once. Both are recorded in the audit log.
+again if any are. A stopped run's worker can finish its current step for a few minutes, so when
+`status` names a time, wait until then before copying. `space resume` restores it as it was:
+waiting jobs run, and routines that came due while it was paused run once. Both are recorded in
+the audit log.
 
 ### Account deletion and billing
 

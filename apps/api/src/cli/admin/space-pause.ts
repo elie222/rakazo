@@ -2,6 +2,7 @@ import {
   activeSpaceRunCount,
   cancelPausedSpaceRuns,
   createThreadEvents,
+  pausedSpaceWorkersStopBy,
   queueSteeringAfterResume,
   setSpacePaused,
   tryRecordAuditEvent,
@@ -51,16 +52,24 @@ async function pauseSpace(context: AdminContext, spaceId: string): Promise<Admin
   const events = createThreadEvents(context.prisma, context.realtime);
   const stopped = await cancelPausedSpaceRuns(context.prisma, events, space.id);
   await events.publishSpaceChange?.(space.id, "runs");
-  const active = await activeSpaceRunCount(context.prisma, space.id);
+  const { activeRuns, workersStopBy } = await settling(context, space.id);
   const paused = changed ? "Paused" : "Already paused";
   return {
     text: [
       `${paused} ${space.name} (${space.id}). Stopped ${stopped} run${stopped === 1 ? "" : "s"}.`,
       STOPS_RUNS,
-      ...(active ? [`${active} runs are still active: run this again.`] : []),
+      ...(activeRuns ? [`${activeRuns} runs are still active: run this again.`] : []),
+      ...(workersStopBy ? [workersNote(workersStopBy)] : []),
       ...(audited ? [] : [AUDIT_FAILED]),
     ].join("\n"),
-    json: { spaceId: space.id, paused: true, changed, stoppedRuns: stopped, activeRuns: active },
+    json: {
+      spaceId: space.id,
+      paused: true,
+      changed,
+      stoppedRuns: stopped,
+      activeRuns,
+      workersStopBy: workersStopBy?.toISOString() ?? null,
+    },
   };
 }
 
@@ -81,20 +90,35 @@ async function resumeSpace(context: AdminContext, spaceId: string): Promise<Admi
 
 async function spaceStatus(context: AdminContext, spaceId: string): Promise<AdminResult> {
   const space = await findSpace(context, spaceId);
-  const active = await activeSpaceRunCount(context.prisma, space.id);
+  const { activeRuns, workersStopBy } = await settling(context, space.id, space.pausedAt);
   const state = space.pausedAt ? `paused since ${space.pausedAt.toISOString()}` : "not paused";
   return {
     text: [
       `${space.name} (${space.id}) is ${state}.`,
-      active ? `${active} runs are active.` : "No runs are active.",
+      activeRuns ? `${activeRuns} runs are active.` : "No runs are active.",
+      ...(workersStopBy ? [workersNote(workersStopBy)] : []),
     ].join("\n"),
     json: {
       spaceId: space.id,
       paused: Boolean(space.pausedAt),
       pausedAt: space.pausedAt?.toISOString() ?? null,
-      activeRuns: active,
+      activeRuns,
+      workersStopBy: workersStopBy?.toISOString() ?? null,
     },
   };
+}
+
+/** The Space's active runs, and when the workers of runs a pause stopped are done writing. */
+async function settling(context: AdminContext, spaceId: string, pausedAt?: Date | null) {
+  const since = pausedAt === undefined ? (await findSpace(context, spaceId)).pausedAt : pausedAt;
+  return {
+    activeRuns: await activeSpaceRunCount(context.prisma, spaceId),
+    workersStopBy: since ? await pausedSpaceWorkersStopBy(context.prisma, spaceId, since) : null,
+  };
+}
+
+function workersNote(at: Date) {
+  return `Stopped runs may still write until ${at.toISOString()}.`;
 }
 
 function record(action: string, space: { id: string; name: string }) {

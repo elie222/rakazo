@@ -142,6 +142,25 @@ describePostgres("the operator's space pause commands (PostgreSQL)", () => {
     expect(await system.run.count({ where: { spaceId: ids.spaceId, status: "queued" } })).toBe(1);
   });
 
+  it("says until when a stopped run's worker may still write", async () => {
+    const { ids, run } = await space();
+    const working = await run("running");
+    const leaseExpiresAt = new Date(Date.now() + 4 * 60_000);
+    await system.run.update({
+      where: { id: working.id },
+      data: { leaseOwner: "worker-1", leaseExpiresAt },
+    });
+
+    const pause = await admin("space", "pause", ids.spaceId);
+    expect(pause.json).toMatchObject({
+      activeRuns: 0,
+      workersStopBy: leaseExpiresAt.toISOString(),
+    });
+    expect((await admin("space", "status", ids.spaceId)).text).toContain(
+      `Stopped runs may still write until ${leaseExpiresAt.toISOString()}.`,
+    );
+  });
+
   it("refuses an unknown Space", async () => {
     await expect(admin("space", "pause", randomUUID())).rejects.toThrow("No Space has that id");
   });

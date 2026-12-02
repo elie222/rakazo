@@ -1,6 +1,8 @@
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { z } from "zod";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { readJsonColumn } from "../database/json-column.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import type { ThreadEvents } from "../threads/events.js";
@@ -112,13 +114,18 @@ async function cancelInThread(
   if (idle.length) await expireComputerExecutionLeases(tx, { runId: { in: idle } });
   let seq = 0;
   for (const run of cancelled) {
+    // A live worker notices at its next lease renewal, so it stops before its old lease ends.
+    const workerStopsBy = idle.includes(run.id) ? null : run.leaseExpiresAt;
     const event = await appendEventInTransaction(tx, {
       spaceId: run.spaceId,
       threadId,
       botId: run.botId,
       type: "run.cancelled",
       runId: run.id,
-      payload: { reason: "space_paused" },
+      payload: {
+        reason: "space_paused",
+        ...(workerStopsBy ? { workerStopsBy: workerStopsBy.toISOString() } : {}),
+      },
     });
     seq = event.seq;
   }
@@ -156,6 +163,43 @@ export async function queueSteeringAfterResume(
     if (runId) queued++;
   }
   return queued;
+}
+
+const stoppedRunPayload = z.object({
+  reason: z.string().optional(),
+  workerStopsBy: z.iso.datetime().optional(),
+});
+
+/**
+ * When the last worker of a run this pause stopped is done writing, or null when none still is.
+ * Until then the Space's database can still change.
+ */
+export async function pausedSpaceWorkersStopBy(
+  db: Pick<PrismaClient, "event">,
+  spaceId: string,
+  pausedAt: Date,
+): Promise<Date | null> {
+  const events = await db.event.findMany({
+    where: {
+      spaceId,
+      type: "run.cancelled",
+      createdAt: { gte: pausedAt },
+    },
+    select: { id: true, payload: true },
+  });
+  const now = Date.now();
+  let latest: Date | null = null;
+  for (const event of events) {
+    const { reason, workerStopsBy } = readJsonColumn(
+      stoppedRunPayload,
+      event.payload,
+      { table: "events", column: "payload", id: event.id },
+      { fallback: {} },
+    );
+    const at = reason === "space_paused" && workerStopsBy ? new Date(workerStopsBy) : null;
+    if (at && at.getTime() > now && (!latest || at > latest)) latest = at;
+  }
+  return latest;
 }
 
 /** Runs of the Space that have not ended. */
