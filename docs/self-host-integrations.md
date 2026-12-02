@@ -9,15 +9,15 @@ Builtin `web_search` and `web_fetch` use DuckDuckGo HTML search and local Readab
 extraction by default. To opt into another provider, configure the API and worker and
 restart both.
 
-| `WEB_PROVIDER` | Search configuration | Page reading |
-| --- | --- | --- |
-| `keyless-http` | Default. No key required. | Local Readability |
-| `parallel` | [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) in Fast mode. Set `PARALLEL_API_KEY` for account rate limits and billing. Anonymous requests have lower limits. | Parallel |
-| `keenable` | [Keenable MCP](https://docs.keenable.ai). Set `KEENABLE_API_KEY` for higher limits. | Keenable |
-| `brave` | [Brave LLM Context](https://api-dashboard.search.brave.com/documentation/services/llm-context). Set `WEB_SEARCH_API_KEY` to a Brave key. | Local Readability |
-| `exa` | [Exa Search](https://exa.ai/docs/reference/search). Set `WEB_SEARCH_API_KEY` to an Exa key. | Local Readability |
-| `octen` | [Octen Search](https://docs.octen.ai/introduction/getting-started/quickstart). Set `WEB_SEARCH_API_KEY` to an Octen key. | Local Readability |
-| `searxng` | [SearXNG](https://docs.searxng.org/dev/search_api.html). Set `WEB_SEARCH_URL` to the instance's exact `/search` URL and enable the JSON response format in SearXNG. | Local Readability |
+| `WEB_PROVIDER` | Search configuration                                                                                                                                                                 | Page reading      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `keyless-http` | Default. No key required.                                                                                                                                                            | Local Readability |
+| `parallel`     | [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) in Fast mode. Set `PARALLEL_API_KEY` for account rate limits and billing. Anonymous requests have lower limits. | Parallel          |
+| `keenable`     | [Keenable MCP](https://docs.keenable.ai). Set `KEENABLE_API_KEY` for higher limits.                                                                                                  | Keenable          |
+| `brave`        | [Brave LLM Context](https://api-dashboard.search.brave.com/documentation/services/llm-context). Set `WEB_SEARCH_API_KEY` to a Brave key.                                             | Local Readability |
+| `exa`          | [Exa Search](https://exa.ai/docs/reference/search). Set `WEB_SEARCH_API_KEY` to an Exa key.                                                                                          | Local Readability |
+| `octen`        | [Octen Search](https://docs.octen.ai/introduction/getting-started/quickstart). Set `WEB_SEARCH_API_KEY` to an Octen key.                                                             | Local Readability |
+| `searxng`      | [SearXNG](https://docs.searxng.org/dev/search_api.html). Set `WEB_SEARCH_URL` to the instance's exact `/search` URL and enable the JSON response format in SearXNG.                  | Local Readability |
 
 The selected service receives search queries. When Parallel or Keenable also reads pages,
 it receives the requested URLs. Provider errors are returned to the bot, and bots keep
