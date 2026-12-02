@@ -36,6 +36,9 @@ export type BundleEnd = {
 };
 
 const ROWS_PREFIX = '{"kind":"rows","table":';
+// JSON leaves these two inside strings as they are, but readline ends a line at each, which would
+// cut a row in two. Escaped, they read back the same.
+const LINE_SEPARATORS = /[\u2028\u2029]/g;
 const CHUNK_BYTES = 1024 * 1024;
 const BATCH_BYTES = 4 * 1024 * 1024;
 
@@ -47,7 +50,8 @@ export class BundleWriter {
   constructor(private readonly out: Writable) {}
 
   private async line(text: string) {
-    if (!this.out.write(`${text}\n`)) await once(this.out, "drain");
+    const safe = text.replace(LINE_SEPARATORS, (char) => `\\u${char.charCodeAt(0).toString(16)}`);
+    if (!this.out.write(`${safe}\n`)) await once(this.out, "drain");
   }
 
   header(header: Omit<BundleHeader, "kind" | "format">) {
