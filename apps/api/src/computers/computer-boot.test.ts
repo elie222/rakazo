@@ -41,7 +41,8 @@ type PublishSpaceChange = NonNullable<RouterDeps["events"]["publishSpaceChange"]
 
 function routerDeps(prisma: PrismaClient, publishSpaceChange: PublishSpaceChange = vi.fn()) {
   return {
-    prisma,
+    // The same client the test asserts on, reading its Space as not paused.
+    prisma: Object.assign(prisma, { space: { findUnique: vi.fn(async () => null) } }),
     jobs: { enqueue: vi.fn() },
     events: { publishSpaceChange },
     env: {

@@ -46,6 +46,7 @@ it("keeps instruction history out of the roster and returns it on the single-bot
   const deps = {
     env: {},
     prisma: {
+      space: { findUnique: async () => null },
       spaceMember: {
         findUnique: async () => ({ organizationId: "org-1", member: { role: "owner" } }),
         findMany: vi

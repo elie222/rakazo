@@ -11,6 +11,7 @@ import { containsSecret, deadlineSignal, withAbort } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertLeaseHeld,
+  assertSpaceNotPaused,
   canPageRequestRevision,
   lockPage,
   memberHasModelAccess,
@@ -20,6 +21,7 @@ import {
   runAsSystem,
   runAsTenant,
   signalPage,
+  spacePaused,
   verifiedPageAccount,
   withLease,
 } from "@rakazo/db";
@@ -143,6 +145,7 @@ export function createPageRevisions(deps: Dependencies) {
             });
           const row = await read();
           if (row?.status !== "pending") return;
+          await assertRevisionSpacesRunning(prisma, row);
           const { comment } = row;
           const { page } = comment;
           let draft: { draftSource: string; draftCode: string } | undefined;
@@ -173,7 +176,10 @@ export function createPageRevisions(deps: Dependencies) {
                         if (
                           fresh?.status !== "pending" ||
                           fresh.createdAt < pageRevisionPendingCutoff() ||
-                          !(await pageRevisionAuthorized(prisma, fresh))
+                          !(await pageRevisionAuthorized(prisma, fresh)) ||
+                          (await spacePaused(prisma, page.spaceId)) ||
+                          (fresh.consentSpaceId &&
+                            (await spacePaused(prisma, fresh.consentSpaceId)))
                         )
                           return false;
                         const recipient = pageRevisionRecipient(page.id, model);
@@ -204,6 +210,8 @@ export function createPageRevisions(deps: Dependencies) {
               select: requestSelect,
             });
             if (fresh?.status !== "pending") return;
+            // Paused, the request waits for the resume rather than ending.
+            await assertRevisionSpacesRunning(tx, fresh);
             const authorized = await pageRevisionAuthorized(tx, fresh);
             await tx.pageRevisionRequest.update({
               where: { id: requestId },
@@ -317,4 +325,12 @@ async function generateDraft(
   )
     return;
   return { draftSource, draftCode: checked.code };
+}
+
+async function assertRevisionSpacesRunning(
+  db: Pick<PrismaClient, "space">,
+  request: { consentSpaceId: string | null; comment: { page: { spaceId: string } } },
+) {
+  await assertSpaceNotPaused(db, request.comment.page.spaceId);
+  if (request.consentSpaceId) await assertSpaceNotPaused(db, request.consentSpaceId);
 }

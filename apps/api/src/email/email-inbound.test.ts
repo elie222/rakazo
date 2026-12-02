@@ -65,6 +65,7 @@ function setup(
           userId: "user-1",
           archivedAt: null,
           thread: { id: "thread-1" },
+          space: { pausedAt: null },
         }
       : options.bot;
   const routines = options.routines ?? [OWNER_ROUTINE];
@@ -111,6 +112,7 @@ function setup(
         async () => options.owner ?? { email: "Owner@Example.test", emailVerified: true },
       ),
     },
+    space: { findUnique: vi.fn(async () => bot?.space ?? null) },
   };
   prisma.$transaction = (run: (tx: unknown) => unknown) => run(prisma);
   const deps: EmailInboundDeps = {
@@ -465,6 +467,24 @@ describe("inbound email route", () => {
     expect(await (await post()).json()).toEqual({ ok: true, ignored: "owner deactivated" });
     expect(readEmail).not.toHaveBeenCalled();
     expect(storeAttachment).not.toHaveBeenCalled();
+    expect(saveEmail).not.toHaveBeenCalled();
+    expect(sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("drops mail for a bot in a paused Space without reading or saving it", async () => {
+    const { post, saveEmail, sendUserMessage, readEmail } = setup({
+      bot: {
+        id: "bot-1",
+        spaceId: "space-1",
+        userId: "user-1",
+        archivedAt: null,
+        thread: { id: "thread-1" },
+        space: { pausedAt: new Date() },
+      },
+    });
+
+    expect(await (await post()).json()).toEqual({ ok: true, ignored: "space paused" });
+    expect(readEmail).not.toHaveBeenCalled();
     expect(saveEmail).not.toHaveBeenCalled();
     expect(sendUserMessage).not.toHaveBeenCalled();
   });

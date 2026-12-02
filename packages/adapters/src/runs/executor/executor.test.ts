@@ -3082,6 +3082,7 @@ description: Prepare standup notes
     const updateMany = vi.fn(async () => ({ count: 0 }));
     const prisma = {
       user: { findUnique: findUser },
+      space: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
         findUnique: vi.fn(async () => ({

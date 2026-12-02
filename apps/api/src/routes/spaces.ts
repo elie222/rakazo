@@ -6,6 +6,7 @@ import {
   acceptSpaceInvite,
   accountPreferencesChangesScope,
   addSpaceMember,
+  assertSpaceNotPaused,
   cancelSpaceInvites,
   createExternalConversationRepos,
   createSpaceForMember,
@@ -55,6 +56,7 @@ async function asMemberOf<T>(
     select: { id: true },
   });
   if (!member) throw new SpaceNotFoundError();
+  await assertSpaceNotPaused(prisma, spaceId);
   return runAsTenant({ spaceId, userId: actor.userId }, fn);
 }
 
