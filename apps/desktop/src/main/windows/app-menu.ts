@@ -4,6 +4,7 @@ import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
   destroySetupWindow,
+  isSetupSaveInProgress,
   leftBehindStopSettled,
   showSetupWindow,
   switchToSavedServer,
@@ -141,7 +142,13 @@ function changeServerMenuItem(
   saved: readonly DesktopSetup[],
   rebuildMenu: () => void,
 ): Electron.MenuItemConstructorOptions {
-  const openSetup = { accelerator: "CmdOrCtrl+Shift+K", click: () => showSetupWindow() };
+  // A switch in flight closes setup when it ends, so setup waits for it instead of losing input.
+  const openSetup = {
+    accelerator: "CmdOrCtrl+Shift+K",
+    click: () => {
+      if (!isSetupSaveInProgress()) showSetupWindow();
+    },
+  };
   if (saved.length === 0) {
     return { id: "change-rakazo-server", label: t("Change Rakazo Server…"), ...openSetup };
   }

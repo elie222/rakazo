@@ -26,6 +26,7 @@ vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "
 vi.mock("../setup/setup-window.js", () => ({
   leftBehindStopSettled: mocks.leftBehindStopSettled,
   destroySetupWindow: vi.fn(),
+  isSetupSaveInProgress: () => false,
   showSetupWindow: vi.fn(),
   switchToSavedServer: mocks.switchToSavedServer,
 }));
