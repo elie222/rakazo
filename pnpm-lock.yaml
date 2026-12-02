@@ -207,6 +207,7 @@ packageExtensionsChecksum: sha256-QRbB427jafr2uug/EWFsqEu7c3tQtQOSJcLU8vaXoEA=
 pnpmfileChecksum: sha256-0/o1fsg1StqT7+17Jt0fA3zT5bYbGfbPhE0+m8odZu8=
 
 patchedDependencies:
+  '@exedev/sdk@0.7.0': fe02b6465717dc07e6b02e1efd19bce16eb6f54aa2a005012e4e12c90b901353
   '@expo/ui@58.0.29': fc26372aa5caa22e1c2d62c302cb62f39ad6093924396ae49d911b925f210541
   dockerode@5.0.1: 403e430f65af44de0d8ed7b581ae29cdd3430136633fc357769a9d8a0ce50810
   expo-sharing@58.0.23: 4d559596bca9b5e9e62d8144a26bdf6e6f2e2e17c341969313dcd419fdacda37
@@ -1045,7 +1046,7 @@ importers:
         version: 1.7.0
       '@exedev/sdk':
         specifier: 0.7.0
-        version: 0.7.0
+        version: 0.7.0(patch_hash=fe02b6465717dc07e6b02e1efd19bce16eb6f54aa2a005012e4e12c90b901353)
       '@insforge/instabox-sdk':
         specifier: 0.9.0
         version: 0.9.0
@@ -16057,7 +16058,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@exedev/sdk@0.7.0': {}
+  '@exedev/sdk@0.7.0(patch_hash=fe02b6465717dc07e6b02e1efd19bce16eb6f54aa2a005012e4e12c90b901353)': {}
 
   '@exodus/bytes@1.16.0(@noble/hashes@2.4.0)':
     optionalDependencies:

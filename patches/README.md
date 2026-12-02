@@ -7,6 +7,14 @@ copy this folder next to the lockfile, so a patch applies in production images
 too — removing one means editing `pnpm-workspace.yaml` and the lockfile
 (`pnpm patch-remove <pkg>`).
 
+## `@exedev__sdk@0.7.0.patch`
+
+Large command inputs can exhaust the JavaScript stack when the SDK tests an
+entire encoded upload as one shell word. Search for an unsafe character instead
+of matching the whole word, while keeping the same set of unquoted characters
+and the same escaping. Drop when the existing large-input upload test passes
+with an unpatched release on Linux.
+
 ## `dockerode@5.0.1.patch`
 
 Docker builds: a BuildKit session was closed only when a build ended cleanly, so
