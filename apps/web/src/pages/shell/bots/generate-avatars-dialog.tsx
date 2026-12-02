@@ -17,35 +17,62 @@ import { useQuery } from "@tanstack/react-query";
 import { RotateCw, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
+import { selectedSpaceId } from "../../../lib/query/rpc";
+import { SpaceRpcProvider } from "../../../lib/query/space-rpc";
 import { errorText } from "../../../lib/query/user-error";
 
+/** Opens a fresh set for the open Space's bots, shown only when the member has an image model. */
+export function GenerateAvatarsButton() {
+  return (
+    <SpaceRpcProvider spaceId={selectedSpaceId()}>
+      <GenerateAvatarsEntry />
+    </SpaceRpcProvider>
+  );
+}
+
+function GenerateAvatarsEntry() {
+  const queries = useSpaceQueries();
+  const [open, setOpen] = useState(false);
+  const available = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
+  if (!available) return null;
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        type="button"
+        className="w-full"
+        onClick={() => setOpen(true)}
+      >
+        <Sparkles size={14} />
+        <Trans>Generate avatars</Trans>
+      </Button>
+      {open ? <GenerateAvatarsDialog onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
 /** One look described once, drawn for every bot in the Space so they read as a set. */
-export function GenerateAvatarsDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+function GenerateAvatarsDialog({ onClose }: { onClose: () => void }) {
   const queries = useSpaceQueries();
   const listOptions = queries.bots.list.queryOptions();
-  const bots = (useQuery({ ...listOptions, enabled: open }).data ?? []).filter(
-    (bot) => !bot.parentBotId,
-  );
+  const bots = (useQuery(listOptions).data ?? []).filter((bot) => !bot.parentBotId);
   const [look, setLook] = useState("");
   const [request, setRequest] = useState<{ look: string; round: number } | null>(null);
   const [pictures, setPictures] = useState<Record<string, string>>({});
+  const [generating, setGenerating] = useState<Record<string, boolean>>({});
+  const busy = Object.values(generating).some(Boolean);
   const chosen = bots.filter((bot) => pictures[bot.id]);
   const apply = useSave({
     save: (looks: { botId: string; color: string }[], rpc) =>
       Promise.all(looks.map((look) => rpc.bots.update(look))),
     stale: [listOptions.queryKey],
-    onSaved: () => onOpenChange(false),
+    onSaved: onClose,
     closesScreen: true,
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="md" className="p-6" data-testid="generate-avatars">
         <DialogHeader>
           <DialogTitle>
@@ -74,7 +101,7 @@ export function GenerateAvatarsDialog({
               }
             }}
           />
-          <Button type="submit" variant="secondary" disabled={!look.trim()}>
+          <Button type="submit" variant="secondary" disabled={!look.trim() || busy}>
             <Sparkles size={14} />
             <Trans>Generate</Trans>
           </Button>
@@ -87,6 +114,7 @@ export function GenerateAvatarsDialog({
               request={request}
               picture={pictures[bot.id]}
               onPicture={(image) => setPictures((now) => ({ ...now, [bot.id]: image }))}
+              onPending={(pending) => setGenerating((now) => ({ ...now, [bot.id]: pending }))}
             />
           ))}
         </div>
@@ -96,12 +124,12 @@ export function GenerateAvatarsDialog({
           </p>
         ) : null}
         <DialogFooter className="mt-4">
-          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" type="button" onClick={onClose}>
             <Trans>Cancel</Trans>
           </Button>
           <Button
             type="button"
-            disabled={!chosen.length || apply.pending}
+            disabled={!chosen.length || busy || apply.pending}
             onClick={() =>
               apply.run(
                 chosen.map((bot) => ({ botId: bot.id, color: pictures[bot.id] ?? bot.color })),
@@ -121,11 +149,13 @@ function GeneratedBotPicture({
   request,
   picture,
   onPicture,
+  onPending,
 }: {
   bot: ListedBot;
   request: { look: string; round: number } | null;
   picture: string | undefined;
   onPicture: (image: string) => void;
+  onPending: (pending: boolean) => void;
 }) {
   const generate = useSave({
     save: (look: string, rpc) => rpc.botAvatars.generate({ botId: bot.id, look }),
@@ -135,6 +165,7 @@ function GeneratedBotPicture({
   useEffect(() => {
     if (request) run(request.look);
   }, [request]);
+  useEffect(() => onPending(generate.pending), [generate.pending]);
   const failed = generate.error && !generate.pending;
 
   return (

@@ -25,11 +25,9 @@ import {
   TabsTrigger,
 } from "@rakazo/ui-web";
 import { Button } from "@rakazo/ui-web/components/ui/button";
-import { useQuery } from "@tanstack/react-query";
 import { Check, Pencil, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
-import { useSpaceQueries } from "../../../lib/query/query";
 import { AvatarGenerateTab } from "./avatar-generate-tab";
 
 type StudioTab = "bot" | "upload" | "generate";
@@ -173,7 +171,7 @@ export interface AvatarStudioPopoverProps {
   size?: number;
   onChange: (value: string, avatarSet?: BotAvatarSet) => void;
   disabled?: boolean;
-  /** Offers generating a picture of this bot when the member has an image model. */
+  /** The bot to offer generating a picture of, when the member has an image model. */
   generateFor?: string;
 }
 
@@ -189,12 +187,6 @@ export function AvatarStudioPopover({
 }: AvatarStudioPopoverProps) {
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<StudioTab>("bot");
-  const queries = useSpaceQueries();
-  const canGenerate =
-    useQuery({
-      ...queries.botAvatars.generation.queryOptions(),
-      enabled: open && Boolean(generateFor),
-    }).data?.available === true;
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -314,7 +306,7 @@ export function AvatarStudioPopover({
           </div>
 
           <Tabs
-            value={activeTab}
+            value={activeTab === "generate" && !generateFor ? "bot" : activeTab}
             onValueChange={(next) => setActiveTab(next as StudioTab)}
             className="gap-4"
           >
@@ -326,7 +318,7 @@ export function AvatarStudioPopover({
                 <TabsTrigger value="upload" className="rounded-full px-3 text-label">
                   <Trans>Upload</Trans>
                 </TabsTrigger>
-                {canGenerate ? (
+                {generateFor ? (
                   <TabsTrigger value="generate" className="rounded-full px-3 text-label">
                     <Trans>Generate</Trans>
                   </TabsTrigger>
@@ -392,7 +384,7 @@ export function AvatarStudioPopover({
                 </span>
               </button>
             </TabsContent>
-            {canGenerate && generateFor ? (
+            {generateFor ? (
               <TabsContent value="generate">
                 <AvatarGenerateTab
                   botId={generateFor}

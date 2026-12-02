@@ -33,10 +33,30 @@ export async function botAvatarGenerationAvailable(
   deps: BotAvatarGenerationDeps,
   scope: { userId: string; spaceId: string },
 ) {
-  return Boolean(await imageSource(deps, scope));
+  return Boolean(await (await imageSource(deps, scope))?.());
 }
 
-const PROVIDER_REFUSALS: Partial<Record<MediaGenerationError["code"], () => ClientError>> = {
+const unavailable = () =>
+  new BotAvatarGenerationError(
+    "BAD_REQUEST",
+    "Image generation isn't set up.",
+    "media_unavailable",
+  );
+const failed = () =>
+  new BotAvatarGenerationError(
+    "SERVICE_UNAVAILABLE",
+    "The image model couldn't make that picture. Try a different description.",
+  );
+
+const PROVIDER_REFUSALS: Record<MediaGenerationError["code"], () => ClientError> = {
+  unsupported: unavailable,
+  invalid_input: () =>
+    new BotAvatarGenerationError(
+      "BAD_REQUEST",
+      "The image model couldn't make that picture. Try a different description.",
+    ),
+  output_limit: failed,
+  provider_failure: failed,
   rate_limit: () =>
     new BotAvatarGenerationError("TOO_MANY_REQUESTS", "The image model is busy. Try again soon."),
   authentication: () =>
@@ -44,11 +64,6 @@ const PROVIDER_REFUSALS: Partial<Record<MediaGenerationError["code"], () => Clie
       "BAD_REQUEST",
       "The image model refused its key. Check the connection in Models.",
       "media_authentication",
-    ),
-  provider_failure: () =>
-    new BotAvatarGenerationError(
-      "SERVICE_UNAVAILABLE",
-      "The image model couldn't make that picture. Try a different description.",
     ),
 };
 
@@ -65,12 +80,7 @@ export async function generateBotAvatar(
   signal: AbortSignal,
 ): Promise<string> {
   const source = await (await imageSource(deps, scope))?.();
-  if (!source)
-    throw new BotAvatarGenerationError(
-      "BAD_REQUEST",
-      "Image generation isn't set up.",
-      "media_unavailable",
-    );
+  if (!source) throw unavailable();
   const priced = await hostedMediaPrice(deps.prisma, source, scope.spaceId)?.("image");
   if (priced && "error" in priced)
     throw new BotAvatarGenerationError("FORBIDDEN", priced.error, "media_refused");
@@ -83,8 +93,7 @@ export async function generateBotAvatar(
     );
     validateGeneratedMedia(output, "image");
   } catch (error) {
-    const refusal = error instanceof MediaGenerationError && PROVIDER_REFUSALS[error.code];
-    if (refusal) throw refusal();
+    if (error instanceof MediaGenerationError) throw PROVIDER_REFUSALS[error.code]();
     throw error;
   }
   const image = await encodeBotAvatarImage(output.bytes);

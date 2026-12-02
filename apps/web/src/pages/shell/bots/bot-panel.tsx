@@ -495,6 +495,7 @@ export function BotSettings({
   }, [advancedSnapshot]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
   const routineCount = routines?.routines.length ?? 0;
   const headerButtons = (
     <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
@@ -560,7 +561,7 @@ export function BotSettings({
             <AvatarStudioPopover
               value={color}
               identity={bot.id}
-              generateFor={bot.id}
+              generateFor={canGenerateAvatar ? bot.id : undefined}
               status={bot.status}
               size={76}
               avatarSet={avatarSet}
