@@ -511,20 +511,27 @@ export async function runFlow<World>(
      * has not taken yet; a card the bot raises meanwhile goes to the person.
      */
     const settleDeliveries = async (tag: Phase) => {
-      const queuedSince = Date.now();
       for (;;) {
         const state = await settle(tag);
         if (state.kind !== "idle") {
           await converse(tag);
           continue;
         }
-        const queued = await prisma.steeringMessage.count({ where: { botId, claimedAt: null } });
-        if (!queued) return;
-        if (Date.now() - queuedSince > QUEUED_DELIVERY_WAIT_MS) {
-          options.log(`${queued} deliveries still queued with no run to take them`);
-          return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        // Only time with deliveries queued and no run working counts against the wait.
+        const next = await pollUntil(
+          async () => {
+            if (!(await prisma.steeringMessage.count({ where: { botId, claimedAt: null } })))
+              return "drained" as const;
+            const working = await prisma.run.count({
+              where: { botId, status: { in: [...WORKING_RUN_STATUSES] } },
+            });
+            return working ? ("working" as const) : undefined;
+          },
+          { intervalMs: 2_000, timeoutMs: QUEUED_DELIVERY_WAIT_MS, onTimeout: () => "stranded" },
+        );
+        if (next === "working") continue;
+        if (next === "stranded") options.log("deliveries still queued with no run to take them");
+        return;
       }
     };
 

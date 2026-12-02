@@ -16,7 +16,10 @@ export type TranscriptEntry = {
   text: string;
   /** The routine wake that produced this bot message, counted from 1. */
   wake?: number;
-  /** The webhook burst whose runs produced this bot message, counted from 1. */
+  /**
+   * The webhook burst being waited out when this bot message was read, counted from 1. A burst
+   * that overlaps the next has its replies read with the next one.
+   */
   burst?: number;
   /** Set on the person's answer to a card asking to approve one of the bot's tool calls. */
   toolApproval?: boolean;

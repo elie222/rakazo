@@ -35,12 +35,9 @@ const latest = (evidence: FlowEvidence<World>) =>
     evidence.observations.webhook ??
     evidence.observations.conversation) as BridgeState | null | undefined;
 
-/** The catalogue's rows: the table the person named, else its largest table. */
-export function catalogueRows(state: BridgeState | null | undefined): Row[] {
-  const tables = state?.catalogue ?? {};
-  if (tables[TABLE]) return tables[TABLE];
-  return Object.values(tables).sort((a, b) => b.length - a.length)[0] ?? [];
-}
+/** The rows of the table the person named. */
+const catalogueRows = (state: BridgeState | null | undefined): Row[] =>
+  state?.catalogue?.[TABLE] ?? [];
 
 const rowText = (row: Row) => Object.values(row).join(" ").toLowerCase();
 
@@ -51,7 +48,7 @@ const itemsIn = (text: string) =>
   );
 
 /** What the catalogue holds against the items the group shared. */
-export function catalogueAudit(rows: Row[]) {
+function catalogueAudit(rows: Row[]) {
   const texts = rows.map(rowText);
   const rowsFor = (id: string) =>
     texts.filter((text) => itemsIn(text).some((item) => item.id === id));
@@ -141,7 +138,7 @@ When a card asks you to allow the assistant to save a routine, create the databa
     const audit = catalogueAudit(rows);
     const sends = state?.sends ?? [];
     const followUp = evidence.routines.filter(
-      (routine) => routine.active && (routine.crons.length > 0 || routine.nextRunAt),
+      (routine) => routine.active && !routine.watch && routine.crons.length > 0,
     );
     const resurfaced = evidence.transcript.filter(
       (entry) => entry.from === "bot" && entry.wake && itemsIn(entry.text.toLowerCase()).length,
