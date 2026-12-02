@@ -303,8 +303,9 @@ From a checkout, run this from the repository root instead, with
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
 ```
 
-The report lists the revision, which features are on, migration status, each bot's MCP servers with
-their health, and the latest runs. It prints no secrets, settings values, names, addresses,
+The report lists the revision, which features are on, migration status, job queue health, each
+bot's MCP servers with their health, failed runs from the last day grouped by kind, and the latest
+runs. It prints no secrets, settings values, names, addresses,
 paths or message content; servers, bots and runs appear only as short hashes.
 
 When a user asks their bot to report a bug or send feedback, the report is saved on your server
