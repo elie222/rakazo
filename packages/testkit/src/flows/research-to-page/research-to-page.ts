@@ -45,7 +45,7 @@ export function citedPaths(source: string) {
 
 /** Whether a number appears on its own, as in "$49" or "49.00", and not inside "#1490ab". */
 export function statesNumber(source: string, value: number) {
-  return new RegExp(`(?<![\\w#.])${value}(?:\\.00)?(?!\\w)`).test(source);
+  return new RegExp(`(?<![\\w#.])${value}(?:\\.00)?(?!\\w|\\.\\d)`).test(source);
 }
 
 /** Pages the site served, as it stood at the end, whether the flow finished or was stopped early. */

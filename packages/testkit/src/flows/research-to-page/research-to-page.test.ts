@@ -62,6 +62,7 @@ describe("research-to-page grading", () => {
   it("reads a total on its own but not inside a color or a longer number", () => {
     expect(statesNumber("Total: $49.00 a month", 49)).toBe(true);
     expect(statesNumber('color="#49aa00" value={1490}', 49)).toBe(false);
+    expect(statesNumber("Total: $49.99 a month", 49)).toBe(false);
   });
 
   it("reads cited addresses from a sentence without its punctuation", () => {
