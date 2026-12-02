@@ -207,7 +207,9 @@ export function AuthPage({
               ? t`This setup link is invalid or expired. Get a new one from your server.`
               : response.status === 409
                 ? t`Setup is complete. Open the sign-in page to continue.`
-                : authErrorText(problem, t`Could not create your account`),
+                : response.status === 429
+                  ? t`Setup is busy. Try again shortly.`
+                  : authErrorText(problem, t`Could not create your account`),
           );
           return;
         }

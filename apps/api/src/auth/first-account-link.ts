@@ -1,24 +1,30 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import type { Db } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
 
+const verificationId = "rakazo:first-account";
 const linkLifetimeMs = 15 * 60 * 1000;
 
-function sign(secret: string, expires: string): string {
-  return createHmac("sha256", secret)
-    .update(`rakazo:first-account:v1:${expires}`)
-    .digest("base64url");
+function tokenDigest(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
 }
 
-export function firstAccountLink(origin: string, secret: string, now = Date.now()): URL {
-  const expires = String(now + linkLifetimeMs);
+export async function issueFirstAccountLink(prisma: Db, origin: string, now = Date.now()) {
+  const token = randomBytes(32).toString("base64url");
+  const value = tokenDigest(token);
+  const expiresAt = new Date(now + linkLifetimeMs);
+  await runAsSystem("issue a private first-account link", () =>
+    prisma.verification.upsert({
+      where: { id: verificationId },
+      create: { id: verificationId, identifier: verificationId, value, expiresAt },
+      update: { value, expiresAt },
+    }),
+  );
   const url = new URL("/sign-up", origin);
-  url.hash = `setup=${expires}.${sign(secret, expires)}`;
+  url.hash = `setup=${token}`;
   return url;
 }
 
-export function validFirstAccountToken(secret: string, token: string, now = Date.now()): boolean {
-  if (token.length !== 57 || !/^\d{13}\.[A-Za-z0-9_-]{43}$/.test(token)) return false;
-  const expires = token.slice(0, 13);
-  const signature = token.slice(14);
-  if (Number(expires) <= now || Number(expires) > now + linkLifetimeMs) return false;
-  return timingSafeEqual(Buffer.from(signature), Buffer.from(sign(secret, expires)));
+export function firstAccountTokenWhere(token: string) {
+  return { id: verificationId, value: tokenDigest(token), expiresAt: { gt: new Date() } };
 }

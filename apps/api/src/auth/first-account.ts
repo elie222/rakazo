@@ -2,28 +2,71 @@ import { randomUUID } from "node:crypto";
 import type { Auth } from "@rakazo/auth";
 import { checkBreachedPassword } from "@rakazo/auth";
 import { isMessagingEmail, MAX_PASSWORD_LENGTH } from "@rakazo/core";
-import type { Db } from "@rakazo/db";
-import { bootstrapUserSpace, recordSecurityEvent, runAsSystem } from "@rakazo/db";
+import type { Db, HeldLease } from "@rakazo/db";
+import {
+  assertLeaseHeld,
+  bootstrapUserSpace,
+  LeaseHeldError,
+  LeaseLostError,
+  recordSecurityEvent,
+  runAsSystem,
+  withLease,
+} from "@rakazo/db";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env.js";
-import { validFirstAccountToken } from "./first-account-link.js";
+import { firstAccountTokenWhere } from "./first-account-link.js";
 
 const firstAccountInput = z.object({
   email: z.string().trim().toLowerCase().max(254).email(),
   password: z.string().min(16).max(MAX_PASSWORD_LENGTH),
-  token: z.string().max(60),
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
 
-export async function firstAccountAvailable(prisma: Db): Promise<boolean> {
-  return runAsSystem("check whether first-account setup is available", async () => {
-    const settings = await prisma.deploymentSettings.findUniqueOrThrow({
-      where: { id: "default" },
-      select: { firstAccountCreatedAt: true },
+async function setupAvailable(db: Pick<Db, "deploymentSettings" | "user">): Promise<boolean> {
+  const settings = await db.deploymentSettings.findUniqueOrThrow({
+    where: { id: "default" },
+    select: { firstAccountCreatedAt: true },
+  });
+  return !settings.firstAccountCreatedAt && !(await db.user.findFirst({ select: { id: true } }));
+}
+
+export function firstAccountAvailable(prisma: Db): Promise<boolean> {
+  return runAsSystem("check whether first-account setup is available", () =>
+    setupAvailable(prisma),
+  );
+}
+
+async function claimFirstAccount(
+  prisma: Db,
+  lease: HeldLease,
+  { email, hash, token }: { email: string; hash: string; token: string },
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertLeaseHeld(tx, lease);
+    if (!(await setupAvailable(tx))) return { status: 409 } as const;
+    const consumed = await tx.verification.deleteMany({ where: firstAccountTokenWhere(token) });
+    if (!consumed.count) return { status: 403 } as const;
+
+    const id = randomUUID();
+    const user = await tx.user.create({
+      data: {
+        id,
+        name: "Account",
+        email,
+        emailVerified: true,
+        accounts: {
+          create: { id: randomUUID(), accountId: id, providerId: "credential", password: hash },
+        },
+      },
+      select: { id: true },
     });
-    return (
-      !settings.firstAccountCreatedAt && !(await prisma.user.findFirst({ select: { id: true } }))
-    );
+    await bootstrapUserSpace(tx, user);
+    await tx.deploymentSettings.update({
+      where: { id: "default" },
+      data: { firstAccountCreatedAt: new Date() },
+    });
+    return { status: 204, userId: user.id } as const;
   });
 }
 
@@ -46,54 +89,48 @@ export function mountFirstAccount(
     const parsed = firstAccountInput.safeParse(body);
     if (!parsed.success) return c.body(null, 400);
 
-    const { token, email, password } = parsed.data;
-    if (!validFirstAccountToken(env.authSecret, token)) return c.body(null, 403);
-    if (!(await firstAccountAvailable(prisma))) return c.body(null, 409);
-    if (isMessagingEmail(email)) return c.json({ code: "EMAIL_NOT_AVAILABLE" }, 400);
+    return runAsSystem("create the first self-hosted account", async () => {
+      const { token, email, password } = parsed.data;
+      if (!(await setupAvailable(prisma))) return c.body(null, 409);
+      const verification = await prisma.verification.findUnique({
+        where: firstAccountTokenWhere(token),
+        select: { id: true },
+      });
+      if (!verification) return c.body(null, 403);
+      if (isMessagingEmail(email)) return c.json({ code: "EMAIL_NOT_AVAILABLE" }, 400);
 
-    const context = await auth.$context;
-    if (env.breachedPasswordCheck && (await checkBreachedPassword(password, context.logger))) {
-      return c.json({ code: "PASSWORD_COMPROMISED" }, 400);
-    }
-    const hash = await context.password.hash(password);
-    const userId = await runAsSystem("create the first self-hosted account", () =>
-      prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('rakazo:first-account'))::text AS "lock"`;
-        const settings = await tx.deploymentSettings.findUniqueOrThrow({
-          where: { id: "default" },
-          select: { firstAccountCreatedAt: true },
-        });
-        if (settings.firstAccountCreatedAt || (await tx.user.findFirst({ select: { id: true } }))) {
-          return null;
-        }
-
-        const id = randomUUID();
-        const user = await tx.user.create({
-          data: {
-            id,
-            name: "Account",
-            email,
-            emailVerified: true,
-            accounts: {
-              create: { id: randomUUID(), accountId: id, providerId: "credential", password: hash },
-            },
+      try {
+        const claim = await withLease(
+          prisma,
+          "rakazo:first-account",
+          { ttlMs: 30_000 },
+          async (lease) => {
+            const context = await auth.$context;
+            if (
+              env.breachedPasswordCheck &&
+              (await checkBreachedPassword(password, context.logger))
+            ) {
+              return { status: 400, code: "PASSWORD_COMPROMISED" } as const;
+            }
+            const hash = await context.password.hash(password);
+            return claimFirstAccount(prisma, lease, { email, hash, token });
           },
-          select: { id: true },
-        });
-        await bootstrapUserSpace(tx, user);
-        await tx.deploymentSettings.update({
-          where: { id: "default" },
-          data: { firstAccountCreatedAt: new Date() },
-        });
-        return user.id;
-      }),
-    );
-    if (!userId) return c.body(null, 409);
-    await recordSecurityEvent({
-      type: "auth.sign_up",
-      userId,
-      metadata: { via: "/first-account" },
+        );
+        if (claim.status === 400) return c.json({ code: claim.code }, 400);
+        if (claim.status === 204) {
+          await recordSecurityEvent({
+            type: "auth.sign_up",
+            userId: claim.userId,
+            metadata: { via: "/first-account" },
+          });
+        }
+        return c.body(null, claim.status);
+      } catch (error) {
+        if (error instanceof LeaseHeldError || error instanceof LeaseLostError) {
+          return c.body(null, 429);
+        }
+        throw error;
+      }
     });
-    return c.body(null, 204);
   });
 }

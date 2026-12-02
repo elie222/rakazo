@@ -102,8 +102,8 @@ If your hosting panel has a terminal for the `api` container, run
 `sh /run/rakazo-secrets/start node dist/cli/first-account-link.js` there.
 
 Open the link in your browser and set your email and password. The link grants permission to create
-the first account. Keep it private and out of shared logs. It expires after 15 minutes, and you can
-run the command again to get a fresh link. Setup closes permanently after the account is created.
+the first account. Keep it private and out of shared logs. It expires after 15 minutes. Running the
+command again replaces the previous link. Setup closes permanently after the account is created.
 Public signups remain closed. The first account has its own workspace and no server privileges.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
 

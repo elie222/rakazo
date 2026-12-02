@@ -3,89 +3,166 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeSandboxProvider } from "@rakazo/adapters";
+import { deferred } from "@rakazo/core/test-async";
 import { runAsSystem } from "@rakazo/db";
-import { expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
-import { firstAccountLink } from "./first-account-link.js";
+import { issueFirstAccountLink } from "./first-account-link.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
+const webOrigin = "http://127.0.0.1:5173";
+const password = "fake-owner-password-123";
+const account = { email: "first@example.test", password };
+const otherEmail = "second@example.test";
 
-it.skipIf(!databaseUrl)("a signed first-account link admits exactly one claim", async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), "rakazo-first-account-"));
-  const webOrigin = "http://127.0.0.1:5173";
-  const authSecret = "first-account-test-secret-at-least-32-characters";
-  const handles = await createApp({
-    databaseUrl: databaseUrl!,
-    dataDir,
-    firstAccountSetup: true,
-    breachedPasswordCheck: true,
-    signupsEnabled: "false",
-    authSecret,
-    authUrl: webOrigin,
-    webOrigin,
-    sandbox: new FakeSandboxProvider(),
-    wakeupDriver: "memory",
+describe.skipIf(!databaseUrl)("first-account setup", () => {
+  let dataDir: string | undefined;
+  let handles: Awaited<ReturnType<typeof createApp>>;
+
+  beforeAll(async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "rakazo-first-account-"));
+    handles = await createApp({
+      databaseUrl: databaseUrl!,
+      dataDir,
+      firstAccountSetup: true,
+      breachedPasswordCheck: true,
+      signupsEnabled: "false",
+      authSecret: "first-account-test-secret-at-least-32-characters",
+      authUrl: webOrigin,
+      webOrigin,
+      sandbox: new FakeSandboxProvider(),
+      wakeupDriver: "memory",
+    });
   });
-  const post = (path: string, body: object) =>
-    handles.app.request(`/api/auth/${path}`, {
+
+  beforeEach(() =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("")),
+    ),
+  );
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await runAsSystem("reset first-account fixtures", async () => {
+      await handles.prisma.user.deleteMany({
+        where: { email: { in: [account.email, otherEmail] } },
+      });
+      await handles.prisma.deploymentSettings.update({
+        where: { id: "default" },
+        data: { firstAccountCreatedAt: null },
+      });
+    });
+  });
+
+  afterAll(async () => {
+    try {
+      await handles?.stop();
+    } finally {
+      if (dataDir) await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  function post(path: string, body: object) {
+    return handles.app.request(`/api/auth/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: webOrigin },
       body: JSON.stringify(body),
     });
-  const token = new URLSearchParams(firstAccountLink(webOrigin, authSecret).hash.slice(1)).get(
-    "setup",
-  );
-  const password = "fake-owner-password-123";
-  const breachedPassword = "fake-breached-password-123";
-  const breachedHash = createHash("sha1").update(breachedPassword).digest("hex").toUpperCase();
-  const accounts = ["first@example.test", "second@example.test"].map((email) => ({
-    email,
-    password,
-  }));
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(`${breachedHash.slice(5)}:42`)),
-  );
-  try {
+  }
+
+  async function issueToken(now?: number) {
+    const link = await issueFirstAccountLink(handles.prisma, webOrigin, now);
+    return new URLSearchParams(link.hash.slice(1)).get("setup")!;
+  }
+
+  function claim(token: string, credentials = account) {
+    return post("first-account", { ...credentials, token });
+  }
+
+  it("offers first-account setup with registration closed", async () => {
     expect(await (await handles.app.request("/api/auth/capabilities")).json()).toMatchObject({
       firstAccountSetup: true,
       registrationOpen: false,
     });
-    expect((await post("first-account", { ...accounts[0], token: "invalid" })).status).toBe(403);
-    const reserved = await post("first-account", {
-      email: "owner@messaging.invalid",
-      password,
-      token,
-    });
-    expect(reserved.status).toBe(400);
-    expect(await reserved.json()).toEqual({ code: "EMAIL_NOT_AVAILABLE" });
-    const breached = await post("first-account", {
-      ...accounts[0],
-      password: breachedPassword,
-      token,
-    });
-    expect(breached.status).toBe(400);
-    expect(await breached.json()).toEqual({ code: "PASSWORD_COMPROMISED" });
-    const claims = await Promise.all(
-      accounts.map((account) => post("first-account", { ...account, token })),
+  });
+
+  it("refuses an unissued setup token", async () => {
+    expect((await claim("A".repeat(43))).status).toBe(403);
+  });
+
+  it("expires setup links after fifteen minutes", async () => {
+    const token = await issueToken(Date.now() - 15 * 60 * 1000);
+    expect((await claim(token)).status).toBe(403);
+  });
+
+  it("replaces earlier setup links when issuing a new one", async () => {
+    const previous = await issueToken();
+    const current = await issueToken();
+    expect((await claim(previous)).status).toBe(403);
+    expect((await claim(current)).status).toBe(204);
+  });
+
+  it("rejects reserved email addresses without consuming the link", async () => {
+    const token = await issueToken();
+    const response = await claim(token, { email: "owner@messaging.invalid", password });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ code: "EMAIL_NOT_AVAILABLE" });
+    expect((await claim(token)).status).toBe(204);
+  });
+
+  it("honors the configured password breach check", async () => {
+    const breachedPassword = "fake-breached-password-123";
+    const suffix = createHash("sha1").update(breachedPassword).digest("hex").toUpperCase().slice(5);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(`${suffix}:42`)),
     );
-    expect(claims.map((claim) => claim.status).sort()).toEqual([204, 409]);
-    const winner = accounts[claims.findIndex((claim) => claim.status === 204)]!;
-    const signups = await runAsSystem("read the first-account signup event", () =>
-      handles.prisma.securityEvent.findMany({
-        where: { type: "auth.sign_up" },
-        select: { userId: true, metadata: true },
-      }),
-    );
-    expect(signups).toEqual([{ userId: expect.any(String), metadata: { via: "/first-account" } }]);
-    expect((await post("sign-in/email", winner)).status).toBe(200);
+    const response = await claim(await issueToken(), { ...account, password: breachedPassword });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ code: "PASSWORD_COMPROMISED" });
+  });
+
+  it("rejects concurrent claims before they can do password work", async () => {
+    const lookup = deferred<Response>();
+    const fetch = vi.fn(() => lookup.promise);
+    vi.stubGlobal("fetch", fetch);
+    const token = await issueToken();
+    const pending = claim(token);
+    try {
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+      expect((await claim(token, { email: otherEmail, password })).status).toBe(429);
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      lookup.resolve(new Response(""));
+      expect((await pending).status).toBe(204);
+    }
+  });
+
+  it("creates credentials the first account can sign in with", async () => {
+    expect((await claim(await issueToken())).status).toBe(204);
+    expect((await post("sign-in/email", account)).status).toBe(200);
+  });
+
+  it("records the new account's signup in the audit log", async () => {
+    expect((await claim(await issueToken())).status).toBe(204);
+    const signups = await runAsSystem("read the first-account signup event", async () => {
+      const { id } = await handles.prisma.user.findUniqueOrThrow({
+        where: { email: account.email },
+      });
+      return handles.prisma.securityEvent.findMany({
+        where: { type: "auth.sign_up", userId: id },
+        select: { metadata: true },
+      });
+    });
+    expect(signups).toEqual([{ metadata: { via: "/first-account" } }]);
+  });
+
+  it("keeps setup closed after deleting the first account", async () => {
+    expect((await claim(await issueToken())).status).toBe(204);
     await runAsSystem("delete the first-account fixture", () =>
-      handles.prisma.user.delete({ where: { email: winner.email } }),
+      handles.prisma.user.delete({ where: { email: account.email } }),
     );
-    expect((await post("first-account", { ...winner, token })).status).toBe(409);
-  } finally {
-    vi.unstubAllGlobals();
-    await handles.stop();
-    await rm(dataDir, { recursive: true, force: true });
-  }
+    expect((await claim(await issueToken())).status).toBe(409);
+  });
 });
