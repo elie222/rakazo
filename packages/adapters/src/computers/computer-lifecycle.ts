@@ -169,6 +169,26 @@ async function hasLiveForeignRunLease(
   return live !== null;
 }
 
+/**
+ * Unlike booting, a run merely waiting for a computer holds no execution lease; only a run
+ * actively executing on the computer should block reclaiming an abandoned suspending claim.
+ */
+async function hasLiveForeignExecutionLease(
+  prisma: PrismaClient,
+  computerId: string,
+  exceptRunId?: string,
+): Promise<boolean> {
+  const live = await prisma.computerExecutionLease.findFirst({
+    where: {
+      computerId,
+      expiresAt: { gt: new Date() },
+      ...(exceptRunId ? { runId: { not: exceptRunId } } : {}),
+    },
+    select: { id: true },
+  });
+  return live !== null;
+}
+
 export class ComputerBusyError extends ClientError {
   constructor(message = "Computer is busy") {
     super("CONFLICT", message);
@@ -385,11 +405,11 @@ export async function provisionComputer(
   }
   // A booting row whose holder is gone is reclaimable. A suspending row is too once
   // its claim was already older than an execution-lease TTL when first observed and
-  // no other run is still alive.
+  // no other run still holds an execution lease on the computer.
   const staleSuspending =
     existing.state === "suspending" &&
     suspendClaimIsStale &&
-    !(await hasLiveForeignRunLease(deps.prisma, computerId, context.runId));
+    !(await hasLiveForeignExecutionLease(deps.prisma, computerId, context.runId));
   if (
     !staleSuspending &&
     !["running", "stopped", "suspended", "error", "booting"].includes(existing.state)

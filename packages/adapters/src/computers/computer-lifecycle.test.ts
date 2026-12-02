@@ -332,6 +332,9 @@ describe("computer provisioning", () => {
         findUniqueOrThrow: vi.fn(async () => ({ ...row })),
         updateMany,
       },
+      computerExecutionLease: {
+        findFirst: vi.fn(async () => null),
+      },
       run: {
         findFirst: vi.fn(async () => null),
       },
@@ -444,6 +447,9 @@ describe("computer provisioning", () => {
         findUniqueOrThrow: vi.fn(async () => ({ ...row })),
         updateMany,
       },
+      computerExecutionLease: {
+        findFirst: vi.fn(async () => null),
+      },
       run: {
         findFirst: vi.fn(async () => null),
       },
@@ -471,6 +477,72 @@ describe("computer provisioning", () => {
       };
       expect(claim.where.state).toBe("suspending");
       expect(claim.where.updatedAt).toEqual(observed);
+      expect(row.state).toBe("running");
+    } finally {
+      vi.unstubAllGlobals();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reclaims a stale suspending computer even when another run is waiting with a live run lease", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-stale-suspend-waiting-"));
+    const observed = new Date("2024-01-01T00:00:00.000Z");
+    const row = {
+      id: "computer-1",
+      homeKey: "bot-1",
+      providerRef: null as string | null,
+      kind: "cloud",
+      scope: "team",
+      state: "suspending",
+      controlLeaseId: null,
+      updatedAt: observed,
+    };
+    const updateMany = vi.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        const matches = ["id", "state", "providerRef", "kind", "updatedAt"].every(
+          (key) => !(key in where) || where[key] === row[key as keyof typeof row],
+        );
+        if (!matches) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    );
+    const prisma = transactional({
+      computer: {
+        findUniqueOrThrow: vi.fn(async () => ({ ...row })),
+        updateMany,
+      },
+      computerExecutionLease: {
+        findFirst: vi.fn(async () => null),
+      },
+      run: {
+        findFirst: vi.fn(async () => ({ id: "other-waiting-run" })),
+      },
+    });
+    const sandbox = new FakeSandboxProvider();
+    const setTimeoutReal = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", ((fn: (...args: never[]) => void, _ms?: number, ...args: never[]) =>
+      setTimeoutReal(fn, 0, ...args)) as unknown as typeof setTimeout);
+
+    try {
+      await provisionComputer(
+        {
+          prisma,
+          sandbox,
+          home: new LocalAgentHomeStore(dataDir),
+          jobs: jobQueue(),
+          events: {} as ThreadEvents,
+          dataDir,
+        },
+        "computer-1",
+        { ...context, runId: "waiting-run-1" },
+      );
       expect(row.state).toBe("running");
     } finally {
       vi.unstubAllGlobals();
