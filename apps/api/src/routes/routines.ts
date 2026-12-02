@@ -557,14 +557,23 @@ export function routinesRoutes(ctx: RouterContext) {
         return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
       remove: authed.routines.remove.handler(async ({ context, input }) => {
-        // Any member can delete a routine, as they can turn it off.
-        const existing = await deps.prisma.routine.findFirst({
-          where: { id: input.routineId, spaceId: context.actor.spaceId },
+        // Any member can delete a routine, as they can turn it off. The bot lock keeps a sharing
+        // change from revoking the caller between the visibility check and the delete.
+        const existing = await deps.prisma.$transaction(async (tx) => {
+          const routine = await tx.routine.findFirst({
+            where: { id: input.routineId, spaceId: context.actor.spaceId },
+          });
+          if (!routine) throw new IsolationError();
+          await tx.$queryRaw`SELECT id FROM bots WHERE id = ${routine.botId} FOR NO KEY UPDATE`;
+          // The routine may belong to a bot this person cannot see; archiving does not hide it.
+          const bot = await tx.bot.findFirst({
+            where: { id: routine.botId, ...visibleBotsWhere(context.actor) },
+            select: { id: true },
+          });
+          if (!bot) throw new IsolationError();
+          await tx.routine.delete({ where: { id: routine.id } });
+          return routine;
         });
-        if (!existing) throw new IsolationError();
-        // The routine may belong to a bot this person cannot see; archiving does not hide it.
-        await repos.getBot(context.actor, existing.botId, { includeArchived: true });
-        await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {
           spaceId: context.actor.spaceId,

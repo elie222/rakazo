@@ -641,21 +641,27 @@ describe("routines.remove", () => {
     const routine = { id: "routine-1", botId: "bot-1", spaceId: "space-1", userId: "user-a" };
     const remove = vi.fn(async () => routine);
     const cancel = vi.fn(async () => undefined);
-    const router = createRouter({
-      prisma: {
-        routine: {
-          findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
-            Object.entries(where).every(
-              ([key, value]) => routine[key as keyof typeof routine] === value,
-            )
-              ? routine
-              : null,
-          ),
-          delete: remove,
-        },
-        // The routine's bot is shared with the whole Space.
-        bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
+    const prisma = {
+      routine: {
+        findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+          Object.entries(where).every(
+            ([key, value]) => routine[key as keyof typeof routine] === value,
+          )
+            ? routine
+            : null,
+        ),
+        delete: remove,
       },
+      // The routine's bot is shared with the whole Space.
+      bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
+      $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+      $transaction: vi.fn(),
+    };
+    prisma.$transaction.mockImplementation(async (run: (tx: typeof prisma) => unknown) =>
+      run(prisma),
+    );
+    const router = createRouter({
+      prisma,
       env: { sandboxProvider: "fake" },
       jobs: { cancel },
     } as unknown as RouterDeps);
