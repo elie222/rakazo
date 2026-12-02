@@ -363,3 +363,15 @@ export function threadView(
     lastId: rows.at(-1)?.id ?? "",
   };
 }
+
+/**
+ * The row a jump to `messageId` lands on: the bubble that carries its actions, else its own row (a
+ * note), else its first block's.
+ */
+export function messageRowId(thread: OpenThread, messageId: string, viewerId: string): string {
+  const rows = threadView(thread, 0, viewerId, "").rows;
+  const row =
+    rows.find((entry) => entry.messageId === messageId) ??
+    rows.find((entry) => entry.id === messageId || entry.id.startsWith(`${messageId}#`));
+  return row?.id ?? "";
+}

@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
+const unpausedSpace = { findUnique: async () => null };
+
 const actor: Actor = {
   spaceId: "space-1",
   userId: "user-1",
@@ -20,9 +22,13 @@ describe("ticket board off for the account", () => {
       });
       const findUnique = vi.fn(async () => ({ labs }));
       const follow = vi.fn();
+      // Only the paused-Space check and the labs read reach the database.
       const prisma = new Proxy(
-        { user: { findUnique } },
-        { get: (target, key) => (key === "user" ? target.user : query) },
+        { user: { findUnique }, space: unpausedSpace },
+        {
+          get: (target, key) =>
+            key === "user" ? target.user : key === "space" ? target.space : query,
+        },
       );
       const client = createRouterClient(
         createRouter({ prisma, env: {}, boardEvents: { follow } } as unknown as RouterDeps),
@@ -55,6 +61,7 @@ describe("ticket board off for the account", () => {
 it("rejects an out-of-range ticket reference before querying tickets", async () => {
   const findFirst = vi.fn(async () => null);
   const prisma = {
+    space: unpausedSpace,
     user: { findUnique: vi.fn(async () => ({ labs: ["board"] })) },
     board: { findUnique: vi.fn(async () => ({ id: "board-1", ticketPrefix: "RAK" })) },
     ticket: { findFirst },
@@ -86,6 +93,7 @@ it("refuses a signed-out caller before querying the board", async () => {
 it("serves the board to every account without reading labs when the deployment turns it on", async () => {
   const userLookup = vi.fn();
   const prisma = {
+    space: unpausedSpace,
     user: { findUnique: userLookup },
     board: {
       findUnique: vi.fn(async () => ({
@@ -114,6 +122,7 @@ function meDeps(labs: string[], deploymentLabs: string[] = []) {
     return {};
   });
   const prisma = {
+    space: unpausedSpace,
     user: {
       findUniqueOrThrow: vi.fn(async () => ({
         email: "user@rakazo.test",

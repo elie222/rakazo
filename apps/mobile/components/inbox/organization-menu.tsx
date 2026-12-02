@@ -10,6 +10,7 @@ import {
   organizationActions,
   organizationForAction,
   organizationSwitchActions,
+  otherOrganizationHasUnread,
   switchOrganization,
 } from "../../lib/spaces/organizations";
 import { InboxTitleMenu } from "./inbox-title-menu";
@@ -28,13 +29,18 @@ export function useOrganizationMenuAction(list: OrganizationList | undefined) {
 
 /** The inbox title once there is a second organization: the active one's name, opening a switcher. */
 export function OrganizationTitleMenu({ list }: { list: OrganizationList | undefined }) {
+  const { t } = useLingui();
   const onAction = useOrganizationMenuAction(list);
   const actions = organizationSwitchActions(list);
   const active = activeOrganization(list);
   if (actions.length === 0 || !active) return null;
+  const unread = otherOrganizationHasUnread(list);
+  const name = active.name;
   return (
     <InboxTitleMenu
-      title={active.name}
+      title={name}
+      label={unread ? t`${name}, unread chats in another organization` : name}
+      unread={unread}
       actions={actions}
       onAction={onAction}
       testID="organization-menu"

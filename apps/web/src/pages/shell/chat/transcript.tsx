@@ -341,8 +341,9 @@ export const Transcript = memo(function Transcript({
     ) {
       return false;
     }
-    onQuote(quoteDraft.message, quoteDraft.text);
+    // Clear the selection first: onQuote focuses the composer, and clearing afterwards drops its caret.
     selection.removeAllRanges();
+    onQuote(quoteDraft.message, quoteDraft.text);
     setQuoteDraft(null);
     return true;
   }, [onQuote, quoteDraft]);

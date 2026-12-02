@@ -551,6 +551,12 @@ it("ties the pinned tiles' avatars to the pinned row, so they freeze when it scr
   expect(container.querySelector('[data-row="pinned"] b[data-identity="bot-p"]')).not.toBeNull();
 });
 
+it("names an unread pinned tile as unread", () => {
+  const bot = { id: "bot-p", name: "Pinned", preview: "", pinned: true, unread: true } as MobileBot;
+  render(<List items={[{ type: "pinned", chats: [{ kind: "bot", bot }] }]} />);
+  expect(rowLabels()).toEqual(["Pinned, unread"]);
+});
+
 it("collapses a section from its heading and keeps the choice for the account", async () => {
   ui.loadCollapsedSections.mockReset().mockResolvedValue(null);
   ui.saveCollapsedSections.mockReset();

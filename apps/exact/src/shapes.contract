@@ -10,6 +10,7 @@ shape Time
 shape Page
   platform: string
   name: string
+  presented: bool
 
 shape Viewport
   width: number

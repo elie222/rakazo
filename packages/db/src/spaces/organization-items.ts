@@ -53,6 +53,32 @@ export function connectionIn(scope: Scope) {
   return { OR: [{ spaceId: scope.spaceId, userId: scope.userId }, organizationItemIn(scope)] };
 }
 
+/**
+ * The organization whose items `organizationItemIn` matches for this member in this Space.
+ * Filtering lists by its id instead lets Postgres read each side of the OR through an index.
+ */
+export async function sharingOrganizationId(
+  db: Pick<PrismaClient, "space">,
+  scope: Scope,
+): Promise<string | null> {
+  const space = await db.space.findFirst({
+    where: { id: scope.spaceId, ...organizationItemIn(scope) },
+    select: { organizationId: true },
+  });
+  return space?.organizationId ?? null;
+}
+
+/** `connectionIn` for lists: the same rows, read through indexes. */
+export async function connectionListIn(db: Pick<PrismaClient, "space">, scope: Scope) {
+  const organizationId = await sharingOrganizationId(db, scope);
+  return {
+    OR: [
+      { spaceId: scope.spaceId, userId: scope.userId },
+      ...(organizationId ? [{ organizationId }] : []),
+    ],
+  };
+}
+
 /** The MCP servers a member's agents can use in this Space: their own and the organization's. */
 export function personalOrOrganizationItemIn(scope: Scope) {
   return { OR: [availableInSpace(scope), organizationItemIn(scope)] };
@@ -83,6 +109,14 @@ export async function managedOrganizationId(
     select: { role: true },
   });
   return member && organizationRole(member.role) !== "member" ? space.organizationId : null;
+}
+
+/** `personalOrOrganizationItemIn` for lists: the same rows, read through indexes. */
+export async function personalOrOrganizationItemListIn(
+  db: Pick<PrismaClient, "space">,
+  scope: Scope,
+) {
+  return personalOrManagedOrganizationItemIn(scope, await sharingOrganizationId(db, scope));
 }
 
 /** Hold authorization through an organization item write. */

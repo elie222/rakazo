@@ -18,6 +18,8 @@ component Message
     // Whether the pointer or keyboard focus is on this message, which shows its actions beside it, and
     // whether this host has a pointer, whose bubbles leave room for them.
     hovered: bool
+    // A search or find landed here, so the row is marked for a moment.
+    marked: bool
     pointer: bool
     hoverMessage: action
     focusMessage: action
@@ -31,7 +33,8 @@ component Message
     filesBusy: bool
     fetchingFile: string
   view
-    column padding="2px 20px" align-items="center"
+    column padding="2px 20px" align-items="center" background-color=(marked ? "accent" : "transparent")
+      testId=(marked ? "marked-row" : "")
       // A wide window keeps the transcript a readable column, the composer's width.
       column width="100%" max-width="60rem"
         if row.reply != ""

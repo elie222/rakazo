@@ -1205,6 +1205,32 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
+  it("holds a job without using up an attempt", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
+    const outboundId = `contract-held-${Date.now()}`;
+    const key = messagingSendJobKey(outboundId);
+    const tried = vi.fn();
+    const target = handlers({
+      "messaging.send": async () => {
+        tried();
+        throw new RetryJobLaterError(10 * 60_000, { held: true });
+      },
+    });
+    try {
+      await host.start(target);
+      await publisher.enqueue(messagingSendJob(outboundId, new Date()));
+      await waitFor(async () => {
+        expect(tried).toHaveBeenCalled();
+        expect(await jobState(key)).toMatchObject({ attempts: 0, locked_at: null });
+      });
+    } finally {
+      await host.stop();
+      await publisher.cancel(key);
+      await publisher.close();
+    }
+  });
+
   it("logs a job that asks for a later try as a failed try, with what it waits for", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });

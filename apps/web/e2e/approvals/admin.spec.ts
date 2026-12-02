@@ -12,6 +12,10 @@ test("server admins can open the admin tools from one page", async ({ page }, te
   const pluginSubmissions = page.getByRole("link", { name: "Plugin submissions" });
   await expect(freeAccess).toHaveAttribute("href", "/admin/access");
   await expect(pluginSubmissions).toHaveAttribute("href", "/admin/plugins");
+  await expect(page.getByRole("link", { name: "Server defaults" })).toHaveAttribute(
+    "href",
+    "/admin/defaults",
+  );
 
   for (const theme of ["dark", "light"]) {
     await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
@@ -33,4 +37,19 @@ test("an admin can retry a failed access check", async ({ page }) => {
   online = true;
   await retry.click();
   await expect(page.getByRole("link", { name: "Free access" })).toBeVisible();
+});
+
+test("an admin can retry a failed access check on server defaults", async ({ page }) => {
+  await signup(page, `admin-defaults-retry-${Date.now()}@rakazo.test`, "password12", "Demo Admin");
+  await completeOnboarding(page);
+  let online = false;
+  await page.route("**/rpc/me", (route) => (online ? makeAdmin(route, "me") : route.abort()));
+  await page.goto("/admin/defaults");
+  const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
+  await expect(retry).toBeEnabled();
+  await expect(page).toHaveURL(/\/admin\/defaults$/);
+  online = true;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/defaults$/);
 });

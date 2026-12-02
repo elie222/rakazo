@@ -25,3 +25,57 @@ shape Pane
   id: string
   title: string
   symbol: string
+
+// A choice a control offers: what it saves and what it reads as.
+shape Choice
+  key: string
+  label: string
+
+// A saved approval rule, with the effects it can be switched to.
+shape ApprovalRule
+  id: string
+  label: string
+  effect: string
+  matchKind: string
+  matchValue: string
+  effects: Choice[]
+
+// The rules of one effect. `applies` is false when the mode ignores them.
+shape ApprovalGroup
+  effect: string
+  title: string
+  applies: bool
+  rules: ApprovalRule[]
+
+// A built-in tool a new rule can name. `search` is what a query matches, lowercased.
+shape RuleChoice
+  value: string
+  label: string
+  search: string
+
+shape Approvals
+  loaded: bool
+  mode: string
+  // Auto needs an approval model.
+  autoAvailable: bool
+  detail: string
+  groups: ApprovalGroup[]
+  choices: RuleChoice[]
+
+shape Payment
+  id: string
+  site: string
+  bot: string
+  when: string
+  amount: string
+
+// The account's spending limit; `shown` once the person can pay or set one.
+shape Spending
+  shown: bool
+  hasLimit: bool
+  summary: string
+  spent: string
+  amount: string
+  currency: string
+  period: string
+  payments: Payment[]
