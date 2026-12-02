@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
-import { artifactPreviewKind } from "@rakazo/contracts";
+import { artifactPreviewKind, isOfficePreviewKind } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { lazy, Suspense } from "react";
@@ -33,7 +33,8 @@ export function AttachmentFile({
   const size = formatFileSize(attachment.size, i18n.locale);
   const open = () => {
     if (!artifactId) return;
-    if (artifactPreviewKind(mimeType ?? "") !== "none") {
+    const kind = artifactPreviewKind(mimeType ?? "");
+    if (kind !== "none" && !isOfficePreviewKind(kind)) {
       onPreviewFile(artifactId);
       return;
     }

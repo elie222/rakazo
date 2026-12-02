@@ -2,7 +2,6 @@ import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Artifact, Bot } from "@rakazo/contracts";
-import { artifactPreviewKind } from "@rakazo/contracts";
 import { artifactTypeLabel } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
@@ -50,10 +49,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
-import { VideoPreview } from "../../components/messages/ArtifactFileCard";
-import { PdfViewer } from "../../components/messages/PdfViewer";
+import { VideoPreview, webPreviewKind } from "../../components/messages/ArtifactFileCard";
 import { SandboxedHtmlViewer } from "../../components/messages/SandboxedHtmlViewer";
 import { Notice } from "../../components/Notice";
+import { OfficePreview } from "../../components/office/office-preview";
 import { WindowChrome } from "../../components/WindowChrome";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
 import { useCopyText } from "../../lib/copy-text";
@@ -984,7 +983,7 @@ function PreviewPane({
         ) : null}
         {state.status === "ready" ? (
           <>
-            {["markdown", "text"].includes(artifactPreviewKind(state.artifact.mimeType)) ? (
+            {["markdown", "text"].includes(webPreviewKind(state.artifact.mimeType)) ? (
               <IconTooltip label={copied ? t`Copied` : t`Copy ${state.artifact.name}`}>
                 <Button
                   variant="outline"
@@ -1062,7 +1061,8 @@ function PreviewPane({
 }
 
 function ArtifactPreview({ artifact, bytes }: { artifact: Artifact; bytes: Uint8Array }) {
-  switch (artifactPreviewKind(artifact.mimeType)) {
+  const kind = webPreviewKind(artifact.mimeType);
+  switch (kind) {
     case "html":
       return (
         <SandboxedHtmlViewer html={new TextDecoder("utf-8").decode(bytes)} title={artifact.name} />
@@ -1094,7 +1094,17 @@ function ArtifactPreview({ artifact, bytes }: { artifact: Artifact; bytes: Uint8
         </div>
       );
     case "pdf":
-      return <PdfViewer bytes={bytes} title={artifact.name} />;
+    case "document":
+    case "presentation":
+    case "spreadsheet":
+      return (
+        <OfficePreview
+          kind={kind}
+          bytes={bytes}
+          name={artifact.name}
+          mimeType={artifact.mimeType}
+        />
+      );
     case "video":
       return <VideoPreview bytes={bytes} name={artifact.name} />;
     case "image":

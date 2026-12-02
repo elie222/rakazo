@@ -59,6 +59,15 @@ addEventListener("message", (event) => {
         .map(({ section, sectionOccurrence }) => ({ section: section.slice(0, 200), sectionOccurrence }))
         : undefined;
       parent.postMessage({ type: data.type, sections, anchors }, "*");
+    } else if (data && data.type === "rakazo-page:position" && Number.isInteger(data.index) && data.index >= 0 && data.index < 10000) {
+      // A paged document says which of its pages is in view, for the app's page picker.
+      parent.postMessage({ type: data.type, index: data.index }, "*");
+    } else if (data && data.type === "rakazo-page:rail-width" && Number.isInteger(data.width) && data.width >= 0 && data.width < 10000) {
+      // A paged document's thumbnail column was dragged to this width, for the app to remember.
+      parent.postMessage({ type: data.type, width: data.width }, "*");
+    } else if (data && data.type === "rakazo-page:ready") {
+      // A paged document is listening, so the app can tell it how to show its thumbnails.
+      parent.postMessage({ type: data.type }, "*");
     }
     return;
   }
@@ -78,6 +87,16 @@ addEventListener("message", (event) => {
   }
   if (event.data?.type === "rakazo-page:scroll-preview" && Number.isFinite(event.data.top) && event.data.top >= 0) {
     preview.contentWindow.postMessage({ type: event.data.type, top: event.data.top }, "*");
+    return;
+  }
+  // The app's page picker asks a paged document to show one of its pages, by number only.
+  if (event.data?.type === "rakazo-page:go-to" && Number.isInteger(event.data.index) && event.data.index >= 0 && event.data.index < 10000) {
+    preview.contentWindow.postMessage({ type: event.data.type, index: event.data.index }, "*");
+    return;
+  }
+  // The app says how wide a paged document's thumbnail column is, 0 to hide it, by number only.
+  if (event.data?.type === "rakazo-page:rail" && Number.isInteger(event.data.width) && event.data.width >= 0 && event.data.width < 10000) {
+    preview.contentWindow.postMessage({ type: event.data.type, width: event.data.width }, "*");
     return;
   }
   if (typeof event.data !== "string") return;

@@ -5,6 +5,8 @@ export type Panel =
   | "routine"
   | "create-group"
   | "group-settings"
+  /** A saved file opened from the chat; never restored, since the file belongs to that moment. */
+  | "file"
   | null;
 export type RightPanelState = { panel: Panel; routineId?: string };
 

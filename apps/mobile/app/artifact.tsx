@@ -73,6 +73,10 @@ async function computePreview(mimeType: string, file: File): Promise<PreviewCont
       return { kind: "image", uri: file.uri };
     case "video":
       return { kind: "video", uri: file.uri };
+    // The paged office viewer is web-only; mobile hands these to the system.
+    case "document":
+    case "presentation":
+    case "spreadsheet":
     case "none":
       return { kind: "unsupported" };
   }

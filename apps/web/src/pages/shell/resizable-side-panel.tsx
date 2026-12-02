@@ -6,6 +6,8 @@ import { isComposingKey } from "./shell-shortcuts";
 import { useBotsSidebarWidth } from "./sidebar/sidebar-layout";
 
 const STORAGE_KEY = "rakazo:right-panel-width";
+/** A file reads best wide, so its panel keeps its own width, half the chat until dragged. */
+const WIDE_STORAGE_KEY = "rakazo:right-panel-width:file";
 const MIN_WIDTH = 320;
 const DEFAULT_WIDTH = 384;
 const ABSOLUTE_MAX = 1000;
@@ -21,14 +23,23 @@ function maximumWidth(reservedLeadingPx: number, viewportWidth = window.innerWid
   );
 }
 
-function readPreferredWidth() {
+function readPreferredWidth(key: string): number | null {
   try {
-    const saved = Number(localStorage.getItem(STORAGE_KEY));
+    const saved = Number(localStorage.getItem(key));
     if (saved >= MIN_WIDTH) return Math.min(ABSOLUTE_MAX, saved);
   } catch {
     /* Storage may be disabled. */
   }
-  return DEFAULT_WIDTH;
+  return null;
+}
+
+function savePreferredWidth(key: string, width: number | null) {
+  if (width === null) return;
+  try {
+    localStorage.setItem(key, String(width));
+  } catch {
+    /* Storage may be disabled. */
+  }
 }
 
 export function ResizableSidePanel({
@@ -38,9 +49,12 @@ export function ResizableSidePanel({
   onCoversChat,
   onOverlays,
   onEscape,
+  wide = false,
 }: {
   open: boolean;
   panel: string;
+  /** A document panel: half the chat by default, and the full screen on a phone. */
+  wide?: boolean;
   /** Tells the shell when the open panel covers nearly all of the chat, so it can make the chat inert. */
   onCoversChat?: (covers: boolean) => void;
   /** Tells the shell when the open panel floats over the chat instead of sitting beside it. */
@@ -50,8 +64,15 @@ export function ResizableSidePanel({
   children: ReactNode;
 }) {
   const reservedLeadingPx = useBotsSidebarWidth();
-  const [preferredWidth, setPreferredWidth] = useState(readPreferredWidth);
+  const [narrowWidth, setNarrowWidth] = useState(
+    () => readPreferredWidth(STORAGE_KEY) ?? DEFAULT_WIDTH,
+  );
+  const [wideWidth, setWideWidth] = useState(() => readPreferredWidth(WIDE_STORAGE_KEY));
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const preferredWidth = wide
+    ? (wideWidth ?? Math.round((viewportWidth - reservedLeadingPx) / 2))
+    : narrowWidth;
+  const setPreferredWidth = wide ? setWideWidth : setNarrowWidth;
   const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth);
   const overlay = viewportWidth - reservedLeadingPx < MIN_CHAT_WIDTH + MIN_WIDTH;
   const [dragging, setDragging] = useState(false);
@@ -59,13 +80,8 @@ export function ResizableSidePanel({
   const drag = useRef<{ x: number; width: number; direction: number } | null>(null);
   const width = Math.max(MIN_WIDTH, Math.min(maxWidth, preferredWidth));
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, String(preferredWidth));
-    } catch {
-      /* Storage may be disabled. */
-    }
-  }, [preferredWidth]);
+  useEffect(() => savePreferredWidth(STORAGE_KEY, narrowWidth), [narrowWidth]);
+  useEffect(() => savePreferredWidth(WIDE_STORAGE_KEY, wideWidth), [wideWidth]);
 
   useEffect(() => {
     setViewportWidth(window.innerWidth);
@@ -73,7 +89,11 @@ export function ResizableSidePanel({
 
   const belowMd = viewportWidth < MD_BREAKPOINT;
   const chatWidth = belowMd ? viewportWidth : viewportWidth - reservedLeadingPx;
-  const panelWidth = belowMd ? Math.min(viewportWidth, MOBILE_PANEL_MAX_WIDTH) : width;
+  const panelWidth = belowMd
+    ? wide
+      ? viewportWidth
+      : Math.min(viewportWidth, MOBILE_PANEL_MAX_WIDTH)
+    : width;
   const opener = useRef<Element | null>(null);
   useEffect(() => {
     if (open) {
@@ -142,7 +162,7 @@ export function ResizableSidePanel({
       data-panel={panel}
       data-overlay={overlay || undefined}
       style={{ "--panel-width": `${width}px` } as CSSProperties}
-      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 shrink-0 flex-col overflow-hidden bg-background focus:outline-none ${overlay ? "md:absolute" : "md:relative"} ${dragging ? "" : "transition-[width] duration-150 ease-out motion-reduce:transition-none"} ${open ? "w-full max-w-[384px] border-s border-sidebar-border md:w-(--panel-width) md:max-w-none" : "pointer-events-none w-0"}`}
+      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 shrink-0 flex-col overflow-hidden bg-background focus:outline-none ${overlay ? "md:absolute" : "md:relative"} ${dragging ? "" : "transition-[width] duration-150 ease-out motion-reduce:transition-none"} ${open ? `w-full ${wide ? "max-w-none" : "max-w-[384px]"} border-s border-sidebar-border md:w-(--panel-width) md:max-w-none` : "pointer-events-none w-0"}`}
     >
       {open ? (
         <hr

@@ -281,9 +281,9 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const groupMarkdown = page.getByRole("button", { name: "Preview group-preview.md" });
   await expect(groupMarkdown).toBeVisible({ timeout: 30_000 });
   await groupMarkdown.click();
-  const markdownDialog = page.getByRole("dialog", { name: "group-preview.md" });
-  await expect(markdownDialog.getByRole("heading", { name: "Group artifact" })).toBeVisible();
-  await markdownDialog.getByRole("button", { name: "Close preview" }).click();
+  const markdownPanel = page.getByTestId("side-panel");
+  await expect(markdownPanel.getByRole("heading", { name: "Group artifact" })).toBeVisible();
+  await markdownPanel.getByRole("button", { name: "Close preview" }).click();
 
   await expect(page.getByTestId("chat-top-fade")).toBeVisible();
   await transcript.evaluate((element) => {

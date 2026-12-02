@@ -10,6 +10,7 @@ import {
   isAllowedAttachmentMimeType,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
+  isOfficePreviewKind,
   MessageBlock,
 } from "../index.js";
 
@@ -78,6 +79,18 @@ describe("attachment contracts", () => {
     expect(isAllowedAttachmentMimeType("application/x-tar")).toBe(false);
     expect(isAttachmentArchiveMimeType("application/x-tar")).toBe(false);
     expect(isAttachmentArchiveMimeType("application/pdf")).toBe(false);
+  });
+  it.each([
+    ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document"],
+    ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "presentation"],
+    ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "spreadsheet"],
+    [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; charset=binary",
+      "spreadsheet",
+    ],
+  ] as const)("previews %s as an office %s", (mimeType, kind) => {
+    expect(artifactPreviewKind(mimeType)).toBe(kind);
+    expect(isOfficePreviewKind(artifactPreviewKind(mimeType))).toBe(true);
   });
   it("previews text files as text on every client", () => {
     expect(artifactPreviewKind("text/plain")).toBe("text");

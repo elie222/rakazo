@@ -127,7 +127,9 @@ it("keeps the nested preview opaque and blocks remote images, media and fonts", 
 });
 
 it("renders only string messages from the embedding app", () => {
-  const script = shell.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = new DOMParser()
+    .parseFromString(shell, "text/html")
+    .querySelector("script")?.textContent;
   if (!script) throw new Error("shell script missing");
   const run = (embedded: boolean) => {
     const preview = { srcdoc: "", contentWindow: { postMessage: vi.fn() } };
@@ -174,7 +176,9 @@ it("renders only string messages from the embedding app", () => {
 });
 
 it("vouches for one click or key the guard saw, never a forged, stale or inactive one", () => {
-  const script = shell.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = new DOMParser()
+    .parseFromString(shell, "text/html")
+    .querySelector("script")?.textContent;
   if (!script) throw new Error("shell script missing");
   const preview = { srcdoc: "", contentWindow: {} };
   const posted: { type?: string; gesture?: unknown }[] = [];
@@ -297,3 +301,67 @@ function sourceAllows(source: string, url: URL): boolean {
   }
   return false;
 }
+
+it("asks a paged document for the page picked, and again when it is picked again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const show = (request: { index: number; request: number }) =>
+    act(async () => {
+      root.render(<SandboxedHtmlViewer title="Deck" html="<p>Slides</p>" pageRequest={request} />);
+    });
+  await show({ index: 0, request: 0 });
+  const frame = container.querySelector("iframe")!.contentWindow!;
+  const postMessage = vi.spyOn(frame, "postMessage").mockImplementation(() => {});
+
+  await show({ index: 4, request: 1 });
+  await show({ index: 4, request: 2 });
+
+  const goTo = { type: "rakazo-page:go-to", index: 4 };
+  expect(postMessage.mock.calls).toEqual([
+    [goTo, "*"],
+    [goTo, "*"],
+  ]);
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it("passes a page number up and a page request down, and nothing that is not a page number", () => {
+  const script = new DOMParser()
+    .parseFromString(shell, "text/html")
+    .querySelector("script")?.textContent;
+  if (!script) throw new Error("shell script missing");
+  const preview = { srcdoc: "", contentWindow: { postMessage: vi.fn() } };
+  const parent = { postMessage: vi.fn() };
+  let listener: ((event: { source: unknown; data: unknown }) => void) | undefined;
+  new Function("addEventListener", "parent", "window", "document", script)(
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+    parent,
+    {},
+    { getElementById: () => preview },
+  );
+  const send = (source: unknown, data: unknown) => listener?.({ source, data });
+
+  for (const index of [-1, 1.5, 10000, "3"]) {
+    send(preview.contentWindow, { type: "rakazo-page:position", index });
+    send(parent, { type: "rakazo-page:go-to", index });
+  }
+  send({}, { type: "rakazo-page:position", index: 2 });
+  send(preview.contentWindow, { type: "rakazo-page:go-to", index: 2 });
+  expect(parent.postMessage).not.toHaveBeenCalled();
+  expect(preview.contentWindow.postMessage).not.toHaveBeenCalled();
+
+  send(preview.contentWindow, { type: "rakazo-page:position", index: 2, extra: "dropped" });
+  send(parent, { type: "rakazo-page:go-to", index: 7, extra: "dropped" });
+  expect(parent.postMessage.mock.calls).toEqual([
+    [{ type: "rakazo-page:position", index: 2 }, "*"],
+  ]);
+  expect(preview.contentWindow.postMessage.mock.calls).toEqual([
+    [{ type: "rakazo-page:go-to", index: 7 }, "*"],
+  ]);
+});

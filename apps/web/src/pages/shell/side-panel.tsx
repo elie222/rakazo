@@ -3,12 +3,15 @@ import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
+import { useContext } from "react";
 import { PagesList } from "../../components/pages/PagesList";
+import { OpenedFileContext } from "../../lib/pages/file-preview-panel";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { RoutineEditor } from "../routines/RoutineEditor";
 import type { RoutineList } from "../routines/RoutineList";
 import { CreateGroupForm, GroupSettings } from "../space/GroupPanel";
 import { BotSettings } from "./bots/bot-panel";
+import { OpenedFilePreview } from "./opened-file-preview";
 import { ResizableSidePanel } from "./resizable-side-panel";
 import type { Panel } from "./right-panel-state";
 import { firstThreadRoute } from "./use-shell-navigation";
@@ -63,6 +66,7 @@ export function ShellSidePanel({
   onOverlays: (overlays: boolean) => void;
 }) {
   const { t } = useLingui();
+  const openedFile = useContext(OpenedFileContext);
   const open = Boolean(panel && (active || activeGroup));
   const botView = panel === "routines" || panel === "pages" || panel === "settings" ? panel : null;
 
@@ -82,9 +86,22 @@ export function ShellSidePanel({
       panel={panel ?? "closed"}
       onCoversChat={onCoversChat}
       onOverlays={onOverlays}
-      onEscape={panel === "settings" && !computerOpen ? () => setPanel(null) : undefined}
+      onEscape={
+        panel === "file" || (panel === "settings" && !computerOpen)
+          ? () => setPanel(null)
+          : undefined
+      }
+      wide={panel === "file"}
     >
-      {open ? (
+      {open && panel === "file" && openedFile ? (
+        <div className="flex h-full min-h-0 w-full flex-col">
+          <OpenedFilePreview
+            key={openedFile.artifactId}
+            file={openedFile}
+            onClose={() => setPanel(null)}
+          />
+        </div>
+      ) : open ? (
         <div className="rk-scroll h-full w-full overflow-y-auto px-5 pt-3.5 pb-[17px]">
           {!(botView && active) &&
           panel !== "routine" &&
