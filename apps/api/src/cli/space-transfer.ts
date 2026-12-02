@@ -221,6 +221,11 @@ async function run(
     process.stdout.write(`Receipt for delete-source, once verify passes: ${result.end.receipt}\n`);
     const homeless = await giveMembersAHome(db.prisma, pool, result.header.spaceIds);
     const report = await verify(result.header.spaceIds);
+    for (const table of Object.keys({ ...report.rows, ...result.end.rows }))
+      if ((report.rows[table] ?? 0) !== (result.end.rows[table] ?? 0))
+        report.failures.push(
+          `${table}: ${result.end.rows[table] ?? 0} sent, ${report.rows[table] ?? 0} here`,
+        );
     process.stdout.write(formatVerify(report, result.end.rows));
     if (homeless.length)
       process.stdout.write(

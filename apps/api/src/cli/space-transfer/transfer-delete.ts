@@ -12,7 +12,7 @@ import {
   TransferError,
   tableRows,
 } from "./transfer-selection.js";
-import { TABLE_PLANS } from "./transfer-tables.js";
+import { SOFT_REFERENCES, TABLE_PLANS } from "./transfer-tables.js";
 
 const held = (table: string) => quote(`space_transfer_${table}`);
 
@@ -22,7 +22,13 @@ const held = (table: string) => quote(`space_transfer_${table}`);
  */
 async function referencesFromOutside(client: PoolClient, catalog: Catalog, tables: Set<string>) {
   const outside: string[] = [];
-  for (const key of catalog.foreignKeys) {
+  const soft = SOFT_REFERENCES.map(({ table, column, target }) => ({
+    table,
+    columns: [column],
+    references: target,
+    referencedColumns: ["id"],
+  }));
+  for (const key of [...catalog.foreignKeys, ...soft]) {
     if (!tables.has(key.references)) continue;
     const match = key.columns
       .map((column, index) => `c.${quote(column)} = d.${quote(key.referencedColumns[index]!)}`)

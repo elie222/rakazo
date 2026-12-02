@@ -677,6 +677,20 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       where: { userId: ids.a },
       data: { accessToken: "refreshed-after-export" },
     });
+    // A credential that moves but that a connection staying behind still uses.
+    const kept = await source.connection.create({
+      data: {
+        spaceId: seeded.elsewhere,
+        userId: ids.b,
+        provider: "example",
+        connectorId: "example",
+        displayName: "Kept",
+        status: "connected",
+        secretId: seeded.secretId,
+      },
+    });
+    await expect(remove(end.receipt, false)).rejects.toThrow("connections (secretId)");
+    await source.connection.delete({ where: { id: kept.id } });
     const preview = await remove(end.receipt, false);
     expect(preview.deleted).toBe(false);
     expect(preview.counts).toMatchObject({ space_invites: 1 });
