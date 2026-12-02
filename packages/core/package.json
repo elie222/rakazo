@@ -50,6 +50,21 @@
       "development": "./src/bots/bot-sections.ts",
       "default": "./src/bots/bot-sections.ts"
     },
+    "./bot-templates": {
+      "types": "./src/bots/bot-templates.ts",
+      "development": "./src/bots/bot-templates.ts",
+      "default": "./src/bots/bot-templates.ts"
+    },
+    "./open-work-list": {
+      "types": "./src/bots/open-work-list.ts",
+      "development": "./src/bots/open-work-list.ts",
+      "default": "./src/bots/open-work-list.ts"
+    },
+    "./organizations": {
+      "types": "./src/account/organizations.ts",
+      "development": "./src/account/organizations.ts",
+      "default": "./src/account/organizations.ts"
+    },
     "./search": {
       "types": "./src/primitives/search.ts",
       "development": "./src/primitives/search.ts",
