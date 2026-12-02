@@ -11,9 +11,9 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import type { MessageBlock, StoredRoutineWatchState } from "@rakazo/contracts";
-import { StoredRoutineWatchStateSchema } from "@rakazo/contracts";
-import { WORKING_RUN_STATUSES } from "@rakazo/core";
+import type { MessageBlock } from "@rakazo/contracts";
+import { RoutineWatchSchema, StoredRoutineWatchStateSchema } from "@rakazo/contracts";
+import { pollUntil, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import type { EvalJudge, JudgeInput, Judgment } from "../evals/judge.js";
@@ -500,31 +500,32 @@ export async function runFlow<World>(
           name: "routine.wakeup",
           payload: { routineId: routine.id, scheduledFor: scheduledFor.toISOString() },
         });
-        const waitStart = Date.now();
-        let ran = false;
-        let checked: StoredRoutineWatchState | undefined;
-        for (;;) {
-          ran = (await prisma.run.count({ where: { botId, routineId: routine.id } })) > runsBefore;
-          if (ran) break;
-          // A watch whose check saw no change moves its next check without starting a run.
-          const current = await prisma.routine.findUnique({
-            where: { id: routine.id },
-            select: { nextRunAt: true, watchState: true },
-          });
-          if (current?.nextRunAt?.getTime() !== scheduledFor.getTime()) {
-            checked = current?.watchState
-              ? readJsonColumn(
-                  StoredRoutineWatchStateSchema,
-                  current.watchState,
-                  { table: "routines", column: "watchState", id: routine.id },
-                  "reject",
-                )
-              : undefined;
-            break;
-          }
-          if (Date.now() - waitStart > 60_000) throw new Error("Routine wake did not start a run");
-          await new Promise((resolve) => setTimeout(resolve, 1_000));
-        }
+        // A watch whose check saw no change moves its next check without starting a run.
+        const woke = await pollUntil(
+          async () => {
+            if ((await prisma.run.count({ where: { botId, routineId: routine.id } })) > runsBefore)
+              return { ran: true as const };
+            const current = await prisma.routine.findUnique({
+              where: { id: routine.id },
+              select: { nextRunAt: true, watchState: true },
+            });
+            if (current?.nextRunAt?.getTime() === scheduledFor.getTime()) return undefined;
+            return {
+              ran: false as const,
+              checked: current?.watchState
+                ? readJsonColumn(
+                    StoredRoutineWatchStateSchema,
+                    current.watchState,
+                    { table: "routines", column: "watchState", id: routine.id },
+                    "reject",
+                  )
+                : undefined,
+            };
+          },
+          { intervalMs: 1_000, timeoutMs: 60_000, waitingFor: "the routine wake to start a run" },
+        );
+        const ran = woke.ran;
+        const checked = woke.ran ? undefined : woke.checked;
         if (ran) await converse(wake);
         else
           options.log(
@@ -573,6 +574,12 @@ export async function runFlow<World>(
       timezone: routine.timezone,
       nextRunAt: routine.nextRunAt?.toISOString() ?? null,
       createdAt: routine.createdAt.toISOString(),
+      watch: readJsonColumn(
+        RoutineWatchSchema.nullable(),
+        routine.watch,
+        { table: "routines", column: "watch", id: routine.id },
+        { fallback: null },
+      ),
     }));
     const pages = await prisma.page.findMany({
       where: { botId },

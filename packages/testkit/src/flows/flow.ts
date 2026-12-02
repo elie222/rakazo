@@ -1,4 +1,5 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import type { RoutineWatch } from "@rakazo/contracts";
 import type { JudgeInput } from "../evals/judge.js";
 
 export type Criterion = { id: string; pass: boolean; detail?: string };
@@ -35,6 +36,8 @@ export type FlowEvidence<World> = {
     nextRunAt: string | null;
     /** A routine cancelled and created again shows only as a later creation time. */
     createdAt: string;
+    /** What a change watch checks and how; null for a timed routine. */
+    watch: RoutineWatch | null;
   }>;
   toolNames: string[];
   /** The bot's saved pages as they stand at the end, each at its current version. */
