@@ -18,6 +18,11 @@ component VaultDetail
     // What an older server dropped from the last save.
     notice: string
     inset: number
+    // Its recent uses, in place of what it holds.
+    activity: bool
+    // Where no bar has a Back of its own.
+    backInline: bool
+    openActivity: action
     back: action
     edit: action
     removed: action
@@ -27,7 +32,6 @@ component VaultDetail
   state confirming = false
   state password = ""
   state epoch = 0
-  state usesOpen = false
   mutation revealed as shape VaultReveal then afterReveal
   mutation removal as shape Reply then afterRemove
   resource uses = vaultActivity(item.name) as shape VaultUseRow[] else empty()
@@ -87,24 +91,17 @@ component VaultDetail
   action afterRemove
     if removeError == ""
       removed()
-  action openUses
-    usesOpen = true
-  action leave
-    if usesOpen
-      usesOpen = false
-    else
-      back()
   view
     SettingsPage(inset=inset, testId="vault-item")
       row align-items="center" gap=12
-        IconButton(symbol="symbol:back", label="Back", fill="transparent",
-          press=leave, testId="vault-item-back")
+        if backInline
+          IconButton(symbol="symbol:back", label="Back", fill="transparent", press=back, testId="vault-item-back")
         VaultTile(kind=item.kind, letter=item.letter, size=40)
         column flex=1 min-width=0 gap=1
           text item.title font="-exact-title3" font-weight=600 line-clamp=2 role="heading" aria-level=3
             testId="vault-item-title"
-          text (usesOpen ? "Activity" : item.kindLabel) color="muted-foreground" font="-exact-subheadline"
-      if usesOpen
+          text (activity ? "Activity" : item.kindLabel) color="muted-foreground" font="-exact-subheadline"
+      if activity
         SettingsSection(title="")
           for u, n in uses key=u.id
             column
@@ -144,7 +141,7 @@ component VaultDetail
             testId="vault-item-error"
         if latest.id != ""
           SettingsSection(title="")
-            button press=openUses appearance="none" display="flex" align-items="center" gap=12 min-height="row.default"
+            button press=openActivity appearance="none" display="flex" align-items="center" gap=12 min-height="row.default"
               padding="8px 16px" box-sizing="border-box" background-color="transparent" color="foreground"
               text-align="start" testId="vault-item-uses"
               :hover

@@ -7,6 +7,8 @@ component VaultImportReview
   props
     path: string
     inset: number
+    // Where no bar has a Back of its own.
+    backInline: bool
     back: action
     imported: action
   resource review = vaultImportReview(path) as shape VaultImport else empty()
@@ -24,7 +26,8 @@ component VaultImportReview
   view
     SettingsPage(inset=inset, testId="vault-import-review")
       row align-items="center" gap=12
-        IconButton(symbol="symbol:back", label="Back", fill="transparent", press=leave, testId="vault-import-back")
+        if backInline
+          IconButton(symbol="symbol:back", label="Back", fill="transparent", press=leave, testId="vault-import-back")
         text "Import CSV" font="-exact-title3" font-weight=600 flex=1 role="heading" aria-level=3
       if failed(review)
         text "Could not load credentials." color="destructive" role="alert" testId="vault-import-error"
