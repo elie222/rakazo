@@ -6,6 +6,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-02
+
+### Security
+
+- Only organization owners and admins can run a connection check on the organization's MCP servers. Members can still check their own servers.
+
+### Added
+
+- Switch organizations from the left rail on web and desktop, with a dot on any other organization that has an unread chat. On mobile, the organization menu and the inbox title show the same marks.
+- The desktop app lists the servers you used before in the app menu, so you can switch between them in one click. Each server keeps its own sign-in.
+- The desktop app has a tray icon that shows unread chats. Its Quick Ask item brings Rakazo forward and focuses the composer.
+- Rakazo for Windows can be installed with `winget install Rakazo.Rakazo`, and Rakazo for Linux is on the Snap Store.
+- On Apple Watch you can speak to a bot from any chat. A "Talk to Bot" shortcut opens a chosen bot and starts listening, and it can be assigned to the Action button on Apple Watch Ultra.
+- A bot can upload a file from its own computer to a connected app's file input, for example a report into a Drive folder.
+- Unread pinned chats on mobile show the same dot as inbox rows.
+- Self-hosted Rakazo can run bot computers on exe.dev VMs.
+- Newer models such as GLM-5.4 appear in the picker for Z.AI and Zhipu connections.
+- Operators can pause a Space with `admin.js space pause <space-id>`, check it with `space status`, and resume it with `space resume`. Members of a paused Space see "This space is paused".
+- A `space-transfer` operator CLI moves Spaces and their members between installs with their history, bots, routines, connections and computers. `--rehearsal` practices a transfer on real data without pausing the source.
+- The API describes itself at `/api/v1/openapi.json`.
+
+### Changed
+
+- Mobile keeps each server's sign-in on the device, so switching servers and back no longer signs you out.
+- When a website needs a sign-in, the bot opens the site's sign-in form and hands you the screen straight away.
+- Someone who signs up from a company invite no longer sees an empty personal organization next to it.
+- Pages that list skills, connections, Spaces and organizations load faster, as do run setup and starting a bot's computer.
+
+### Fixed
+
+- The Windows desktop app builds again. The v0.17.0 Windows build stopped because a dependency started package launchers from the wrong folder, so v0.17.0 never reached desktop users.
+- Reading a long email through a connector no longer cuts the body to a few characters.
+- Pressing Take control or Start on a computer another bot is using names that bot instead of saying the computer failed to start. When the computer fell asleep while waiting for you, Take control wakes it and hands you control.
+- A bot that needs a shared team computer while a teammate's end-of-turn save is running waits for the save instead of failing with "Computer is busy".
+- A review link you can't open says why it may be unavailable, instead of "Resource not found".
+- The Go module cache no longer fills a computer's saved home, which stops oversized workspace exports and worker out-of-memory crashes.
+- On Mac, full screen keeps working after Rakazo reopens a window, and Back, Forward and Settings shortcuts work on the Board and other pages outside the chat.
+- Vault and Artifacts search match accented names however the accents are encoded.
+- A sidebar chat from the same weekday last week shows its date instead of the weekday.
+- When a model server refuses the reasoning effort and lists accepted values, Rakazo retries with an accepted one.
+- The Antigravity CLI runs with its own profile again, so the operator's everyday settings are not loaded into a bot turn.
+- The production deploy script ignores one-off `docker compose run` containers, so it no longer stops an operator's long-running CLI command.
+
+### Self-host upgrade notes
+
+- Antigravity CLI users: sign in to the new profile once with `agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login`, as the user that runs the Rakazo worker. The CLI must support `--gemini-dir` and `--process-per-session`.
+- `infra/compose/upgrade-postgres.sh` reads `POSTGRES_APP_PASSWORD` from `.env` with the same quoting and comment rules as Compose.
+
 ## [0.17.0] - 2026-12-01
 
 ### Security
