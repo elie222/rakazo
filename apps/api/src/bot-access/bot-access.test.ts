@@ -59,6 +59,11 @@ function setup(
   const enqueue = vi.fn(async () => undefined);
   const prisma = {
     $transaction: async (work: (tx: unknown) => unknown) => work(prisma),
+    space: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
+        pausedAt: pausedSpaces.includes(where.id) ? at : null,
+      })),
+    },
     taskCallback: {
       findUnique: vi.fn(
         async ({ where }: { where: { taskId: string } }) => callbacks.get(where.taskId) ?? null,

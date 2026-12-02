@@ -2,12 +2,14 @@ import {
   activeSpaceRunCount,
   cancelPausedSpaceRuns,
   createThreadEvents,
-  recordAuditEvent,
+  queueSteeringAfterResume,
   setSpacePaused,
+  tryRecordAuditEvent,
 } from "@rakazo/db";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
 
+const AUDIT_FAILED = "The audit log could not record this; the API log has the event.";
 const STOPS_RUNS =
   "Runs in progress were stopped. Inbound chat messages, emails and webhooks are dropped until it resumes.";
 
@@ -45,7 +47,7 @@ async function findSpace(context: AdminContext, spaceId: string) {
 async function pauseSpace(context: AdminContext, spaceId: string): Promise<AdminResult> {
   const space = await findSpace(context, spaceId);
   const changed = await setSpacePaused(context.prisma, space.id, true);
-  if (changed) await record("space.paused", space);
+  const audited = !changed || (await record("space.paused", space));
   const events = createThreadEvents(context.prisma, context.realtime);
   const stopped = await cancelPausedSpaceRuns(context.prisma, events, space.id);
   await events.publishSpaceChange?.(space.id, "runs");
@@ -56,6 +58,7 @@ async function pauseSpace(context: AdminContext, spaceId: string): Promise<Admin
       `${paused} ${space.name} (${space.id}). Stopped ${stopped} run${stopped === 1 ? "" : "s"}.`,
       STOPS_RUNS,
       ...(active ? [`${active} runs are still active: run this again.`] : []),
+      ...(audited ? [] : [AUDIT_FAILED]),
     ].join("\n"),
     json: { spaceId: space.id, paused: true, changed, stoppedRuns: stopped, activeRuns: active },
   };
@@ -64,10 +67,14 @@ async function pauseSpace(context: AdminContext, spaceId: string): Promise<Admin
 async function resumeSpace(context: AdminContext, spaceId: string): Promise<AdminResult> {
   const space = await findSpace(context, spaceId);
   const changed = await setSpacePaused(context.prisma, space.id, false);
-  if (changed) await record("space.resumed", space);
+  const audited = !changed || (await record("space.resumed", space));
+  await queueSteeringAfterResume(context.prisma, space.id);
   await createThreadEvents(context.prisma, context.realtime).publishSpaceChange?.(space.id, "runs");
   return {
-    text: `${changed ? "Resumed" : "Not paused:"} ${space.name} (${space.id}).`,
+    text: [
+      `${changed ? "Resumed" : "Not paused:"} ${space.name} (${space.id}).`,
+      ...(audited ? [] : [AUDIT_FAILED]),
+    ].join("\n"),
     json: { spaceId: space.id, paused: false, changed },
   };
 }
@@ -91,7 +98,7 @@ async function spaceStatus(context: AdminContext, spaceId: string): Promise<Admi
 }
 
 function record(action: string, space: { id: string; name: string }) {
-  return recordAuditEvent({
+  return tryRecordAuditEvent({
     action,
     actor: { type: "system", label: "operator" },
     spaceId: space.id,

@@ -371,6 +371,7 @@ function createDeps(
           })),
         ),
         agentConnection: prisma.agentConnection,
+        space: prisma.space,
         messagingChannel: prisma.messagingChannel,
         messagingChannelMember: prisma.messagingChannelMember,
         messagingOutbound: prisma.messagingOutbound,

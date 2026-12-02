@@ -12,6 +12,7 @@ import {
   createThreadMessageInTransaction,
   isUniqueViolation,
   SpaceDeletionInProgressError,
+  spacePaused,
   storedEmailAttachments,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -181,6 +182,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   // daily cap stops only a flood of mail that starts nothing, never the owner's own.
   // A signed message replayed or BCC'd to the bot is real mail, but not mail for this bot: its
   // codes and links could be someone else's, so it is saved as unverified.
+  // Reading the mail takes a while; a pause that landed meanwhile still drops it.
+  if (await spacePaused(deps.prisma, bot.spaceId)) return ignored("space paused");
   const saved = await saveToInbox(deps, bot, email, email.from, {
     capped: !starts,
     verified: email.authenticated && addressed,

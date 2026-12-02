@@ -81,7 +81,12 @@ describe("requireMembership", () => {
     expect(prisma.spaceMember.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { userId: "user-1", organizationId: "org-first", space: { deletingAt: null } },
-        orderBy: [{ space: { isDefault: "desc" } }, { createdAt: "asc" }, { id: "asc" }],
+        orderBy: [
+          { space: { pausedAt: { sort: "asc", nulls: "first" } } },
+          { space: { isDefault: "desc" } },
+          { createdAt: "asc" },
+          { id: "asc" },
+        ],
       }),
     );
   });

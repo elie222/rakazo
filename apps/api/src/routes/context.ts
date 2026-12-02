@@ -628,10 +628,11 @@ export function createRouterContext(deps: RouterDeps) {
   });
   const agentSkills = createAgentSkillsService(deps.prisma, deps.events);
 
-  const signedIn = os.middleware(async ({ context, next }) => {
+  const signedIn = os.middleware(async ({ context, next, path }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
-    await assertSpaceNotPaused(deps.prisma, actor.spaceId);
+    // Listing their Spaces stays open, so a member can switch out of a paused one.
+    if (path.join(".") !== "spaces.list") await assertSpaceNotPaused(deps.prisma, actor.spaceId);
     return asTenant(actor, () => next({ context: { ...context, actor } }));
   });
 

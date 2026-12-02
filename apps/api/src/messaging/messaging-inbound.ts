@@ -1608,13 +1608,14 @@ type OutboundInvite = { idempotencyKey: string; kind: "dm"; identityId: string; 
  * would otherwise leave them with no prompt to answer.
  */
 async function queueInvite(
-  db: Pick<PrismaClient, "user">,
+  db: Pick<PrismaClient, "user" | "space">,
   channel: { id: string; name: string | null },
   identity: IdentityRow,
   invites: OutboundInvite[],
 ): Promise<boolean> {
-  // A deactivated person is not invited anywhere.
+  // A deactivated person is not invited anywhere, nor is anyone into a paused Space.
   if (await accountDeactivated(db, identity.userId)) return false;
+  if (await spacePaused(db, identity.spaceId)) return false;
   const name = channel.name ?? "a group chat";
   const idempotencyKey = `invite:${channel.id}:${identity.id}`;
   if (invites.some((invite) => invite.idempotencyKey === idempotencyKey)) return true;

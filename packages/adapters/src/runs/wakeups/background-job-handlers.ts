@@ -23,7 +23,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem, runAsTenant, spacePaused } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { getLogger, warnExpectedFailure } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
@@ -90,6 +90,7 @@ function asOwner<Key, P extends Key>(
 
 const OWNER = { spaceId: true, userId: true } as const;
 const CONTROL_EXPIRE_RETRY_MS = 30_000;
+const PAUSED_SPACE_RECHECK_MS = 10 * 60_000;
 /**
  * How long to wait before asking again whether the memory provider stored a turn: 5 s, doubling
  * up to 10 min. 150 checks wait about 24 h in all, long enough for a backed-up provider.
@@ -157,10 +158,9 @@ export function createBackgroundJobHandlers(deps: {
       })
     )?.run ?? null;
   /**
-   * A job for a paused Space is dropped without running. What must happen once it resumes comes
-   * back on its own: routines, polls, idle computers and stalled chat replies are re-armed by the
-   * reconciler, and its runs were stopped when it paused. Cleanups of what was already removed
-   * or expired, and `run.continue`, which stops a run that slipped in, still run.
+   * A job for a paused Space waits without running, and without using up its attempts, until the
+   * Space resumes. Cleanups of what was already removed or expired, and `run.continue`, which
+   * stops a run that slipped in, still run.
    */
   const spaceWork = <Key, P extends Key>(
     owner: (payload: Key) => Promise<Tenant | null>,
@@ -171,17 +171,18 @@ export function createBackgroundJobHandlers(deps: {
     ) => Promise<void>,
   ) =>
     asOwner(owner, async (payload: P, execution, tenant) => {
-      if (await skippedWhilePaused(tenant.spaceId)) return;
+      await holdWhilePaused(tenant.spaceId);
       await handler(payload, execution, tenant);
     });
-  const skippedWhilePaused = async (spaceId: string | null | undefined) => {
-    if (!spaceId || !(await spacePaused(deps.prisma, spaceId))) return false;
-    getLogger().info("job.skipped_space_paused", { "space.id": spaceId });
-    return true;
+  const holdWhilePaused = async (spaceId: string | null | undefined) => {
+    if (!spaceId || !(await spacePaused(deps.prisma, spaceId))) return;
+    const held = new RetryJobLaterError(PAUSED_SPACE_RECHECK_MS, { held: true });
+    warnExpectedFailure("job.held_space_paused", held, { "space.id": spaceId });
+    throw held;
   };
-  const pausedSpaceOf = (find: () => Promise<{ spaceId: string | null } | null>) =>
+  const holdForSpaceOf = (find: () => Promise<{ spaceId: string | null } | null>) =>
     runAsSystem("find the Space a background job acts for", async () =>
-      skippedWhilePaused((await find())?.spaceId),
+      holdWhilePaused((await find())?.spaceId),
     );
   const runSpace = (runId: string) => () =>
     deps.prisma.run.findUnique({ where: { id: runId }, select: { spaceId: true } });
@@ -195,14 +196,13 @@ export function createBackgroundJobHandlers(deps: {
 
   return {
     "page.revise": async ({ requestId }, _execution, attempt) => {
-      const paused = await pausedSpaceOf(async () => {
+      await holdForSpaceOf(async () => {
         const request = await deps.prisma.pageRevisionRequest.findUnique({
           where: { id: requestId },
           select: { consentSpaceId: true },
         });
         return request && { spaceId: request.consentSpaceId };
       });
-      if (paused) return;
       await deps.pageRevisionWork?.(requestId, attempt);
     },
     "page.app-unused": async ({ appId }) => {
@@ -226,7 +226,7 @@ export function createBackgroundJobHandlers(deps: {
       });
     }),
     "messaging.send": async ({ outboundId }, _execution, attempt) => {
-      const paused = await pausedSpaceOf(async () => {
+      await holdForSpaceOf(async () => {
         const outbound = await deps.prisma.messagingOutbound.findUnique({
           where: { id: outboundId },
           select: { threadId: true, identityId: true },
@@ -243,11 +243,10 @@ export function createBackgroundJobHandlers(deps: {
             })
           : null;
       });
-      if (paused) return;
       await delivery?.sendJob(outboundId, attempt);
     },
     "messaging.reply": async ({ runId }) => {
-      if (await pausedSpaceOf(runSpace(runId))) return;
+      await holdForSpaceOf(runSpace(runId));
       await delivery?.deliverRun(runId);
     },
     "messaging.inbound_settle": spaceWork(messagingIdentity, async (payload) => {
@@ -305,7 +304,7 @@ export function createBackgroundJobHandlers(deps: {
       await delivery?.deliverRun(runId, { progress: true });
     },
     "team_chat.engage": async ({ externalMessageId }) => {
-      const paused = await pausedSpaceOf(
+      await holdForSpaceOf(
         async () =>
           (
             await deps.prisma.externalMessage.findUnique({
@@ -314,17 +313,15 @@ export function createBackgroundJobHandlers(deps: {
             })
           )?.externalConversation ?? null,
       );
-      if (paused) return;
       await deps.teamChat?.engageJob(externalMessageId);
     },
     "team_chat.ambient": async ({ conversationId }) => {
-      const paused = await pausedSpaceOf(() =>
+      await holdForSpaceOf(() =>
         deps.prisma.externalConversation.findUnique({
           where: { id: conversationId },
           select: { spaceId: true },
         }),
       );
-      if (paused) return;
       await deps.teamChat?.ambientJob(conversationId);
     },
     "routine.wakeup": spaceWork(routine, async (payload, _execution, { spaceId }) => {
@@ -403,24 +400,22 @@ export function createBackgroundJobHandlers(deps: {
       );
     }),
     "meeting.calendar-sync": async (payload) => {
-      const paused = await pausedSpaceOf(() =>
+      await holdForSpaceOf(() =>
         deps.prisma.meetingCalendarConnection.findUnique({
           where: { id: payload.connectionId },
           select: { spaceId: true },
         }),
       );
-      if (paused) return;
       if (!deps.meetingCalendarSync) throw new RetryJobLaterError(60_000);
       await deps.meetingCalendarSync(payload);
     },
     "meeting.work": async (payload) => {
-      const paused = await pausedSpaceOf(() =>
+      await holdForSpaceOf(() =>
         deps.prisma.meetingSession.findUnique({
           where: { id: payload.sessionId },
           select: { spaceId: true },
         }),
       );
-      if (paused) return;
       if (!deps.meetingWork) throw new RetryJobLaterError(60_000);
       await deps.meetingWork(payload);
     },

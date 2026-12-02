@@ -14,7 +14,7 @@ import type { Actor, PublicBot, PublicTask } from "@rakazo/contracts";
 import { taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem, runAsTenant, SpacePausedError } from "@rakazo/db";
+import { assertSpaceNotPaused, runAsSystem, runAsTenant, SpacePausedError } from "@rakazo/db";
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -214,6 +214,7 @@ export function createBotAccess(deps: BotAccessDeps) {
     );
     const actor = task && (await memberActor(caller, task.spaceId));
     if (!task || !actor) throw new ClientError("NOT_FOUND", "No task with that id");
+    await assertSpaceNotPaused(prisma, actor.spaceId);
     return { actor, botId: task.botId };
   }
 

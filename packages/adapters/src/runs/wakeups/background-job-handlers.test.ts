@@ -268,7 +268,7 @@ describe("createBackgroundJobHandlers", () => {
     expect(continueRun).toHaveBeenCalledTimes(2);
   });
 
-  it("drops a paused Space's jobs without running them, but still stops its runs", async () => {
+  it("holds a paused Space's jobs without running them, but still stops its runs", async () => {
     const wakeRoutine = vi.fn(async () => undefined);
     const continueRun = vi.fn(async () => undefined);
     const sendJob = vi.fn(async () => undefined);
@@ -288,8 +288,11 @@ describe("createBackgroundJobHandlers", () => {
       messagingDelivery: { sendJob, deliverRun: vi.fn(async () => undefined) },
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
 
-    await handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" });
-    await handlers["messaging.send"]({ outboundId: "outbound-1" });
+    const held = expect.objectContaining({ name: "RetryJobLaterError", held: true });
+    await expect(
+      handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" }),
+    ).rejects.toEqual(held);
+    await expect(handlers["messaging.send"]({ outboundId: "outbound-1" })).rejects.toEqual(held);
     expect(wakeRoutine).not.toHaveBeenCalled();
     expect(sendJob).not.toHaveBeenCalled();
 

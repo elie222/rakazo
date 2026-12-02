@@ -112,6 +112,7 @@ function setup(
         async () => options.owner ?? { email: "Owner@Example.test", emailVerified: true },
       ),
     },
+    space: { findUnique: vi.fn(async () => bot?.space ?? null) },
   };
   prisma.$transaction = (run: (tx: unknown) => unknown) => run(prisma);
   const deps: EmailInboundDeps = {

@@ -119,6 +119,29 @@ describePostgres("the operator's space pause commands (PostgreSQL)", () => {
     ]);
   });
 
+  it("answers on resume a message that waited behind a run the pause stopped", async () => {
+    const { ids, run } = await space();
+    await run("running");
+    const waiting = await system.message.create({
+      data: {
+        threadId: ids.threadId,
+        seq: 1_000,
+        role: "user",
+        authorUserId: ids.userId,
+        blocks: [{ kind: "text", text: "Also this" }],
+      },
+    });
+    await system.steeringMessage.create({
+      data: { messageId: waiting.id, botId: ids.botId, userId: ids.userId },
+    });
+
+    await admin("space", "pause", ids.spaceId);
+    expect(await system.run.count({ where: { spaceId: ids.spaceId, status: "queued" } })).toBe(0);
+    await admin("space", "resume", ids.spaceId);
+
+    expect(await system.run.count({ where: { spaceId: ids.spaceId, status: "queued" } })).toBe(1);
+  });
+
   it("refuses an unknown Space", async () => {
     await expect(admin("space", "pause", randomUUID())).rejects.toThrow("No Space has that id");
   });

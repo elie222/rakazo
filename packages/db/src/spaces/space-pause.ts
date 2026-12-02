@@ -5,6 +5,7 @@ import { withTransactionRetry } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import type { ThreadEvents } from "../threads/events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "../threads/events.js";
+import { createPendingSteeringRun, releaseUnreadHandovers } from "../threads/thread-steering.js";
 import { lockSpaceDeletion } from "./spaces.js";
 
 export class SpacePausedError extends ClientError {
@@ -128,10 +129,40 @@ async function cancelInThread(
     });
     seq = event.seq;
   }
+  // As when a person stops a run: a routine's handover waits for the next turn.
+  for (const run of cancelled) await releaseUnreadHandovers(tx, run.id);
   await tx.event.deleteMany({
     where: { runId: { in: cancelled.map((run) => run.id) }, ...transientRunEventsWhere() },
   });
   return { seq, count: cancelled.length };
+}
+
+/**
+ * Queues the turn each chat of a resumed Space owes for messages that waited while it was paused,
+ * and returns how many it queued. The job reconciler starts them.
+ */
+export async function queueSteeringAfterResume(
+  prisma: PrismaClient,
+  spaceId: string,
+): Promise<number> {
+  const waiting = await prisma.steeringMessage.findMany({
+    where: { runId: null, message: { thread: { spaceId } } },
+    select: { botId: true, message: { select: { threadId: true } } },
+  });
+  const chats = new Map(
+    waiting.map(({ botId, message }) => [`${message.threadId}:${botId}`, { ...message, botId }]),
+  );
+  let queued = 0;
+  for (const { threadId, botId } of chats.values()) {
+    const runId = await withTransactionRetry(() =>
+      prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+        return createPendingSteeringRun(tx, { spaceId, threadId, botId });
+      }),
+    );
+    if (runId) queued++;
+  }
+  return queued;
 }
 
 /** Runs of the Space that have not ended. */
