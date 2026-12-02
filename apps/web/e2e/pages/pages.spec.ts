@@ -1557,8 +1557,17 @@ test("specific people review a version and lose access when removed", async ({
     await page.goBack();
     await shareButton.click();
     await share.getByRole("button", { name: `Remove access for ${reviewerEmail}` }).click();
-    await expect(reviewer.getByText("This page isn't available", { exact: true })).toBeVisible();
+    const unavailable = reviewer.getByRole("alert").filter({
+      has: reviewer.getByRole("heading", { name: "This page isn't available" }),
+    });
+    await expect(unavailable).toContainText(
+      "This page may not be shared with your account, or the link may be outdated. Ask the sender to check your access and the link.",
+    );
+    await expect(unavailable.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expect(reviewer.locator(`iframe[title="${title}"]`)).toHaveCount(0);
+    await captureScreenshot(reviewer, testInfo, "page-review-unavailable");
+    await unavailable.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(reviewer.getByRole("heading", { name: "Pages shared with you" })).toBeVisible();
     await shareButton.click();
     await page.getByRole("button", { name: "Close page", exact: true }).click();
     const card = page.getByTestId("page-card").filter({ hasText: title });

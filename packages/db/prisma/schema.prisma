@@ -877,6 +877,9 @@ model PluginSubmission {
   website      String?
   logo         String?
   claim        String?
+  pageSubmissionId String?
+  integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
+  relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
   confirmToken     String?   @unique
   confirmExpiresAt DateTime?
   source       String?
@@ -894,6 +897,8 @@ model PluginSubmission {
   @@index([status, createdAt])
   @@index([source])
   @@index([claim, status])
+  @@index([email])
+  @@index([pageSubmissionId])
   @@map("plugin_submissions")
 }
 
@@ -962,6 +967,8 @@ model Space {
   /// The attempt holding the claim: every account deletion attempt shares one `deletionClaimId`,
   /// so its rollback and handover touch only rows still carrying its own attempt id.
   deletionAttemptId           String?
+  /// Set while an operator has paused the Space: nothing in it runs and its members are refused.
+  pausedAt                    DateTime?
   /// The size this Space's computers start at, over their owners' own size. Null follows them.
   computerSize                String?
   memberships                 SpaceMember[]
@@ -1657,6 +1664,7 @@ model Run {
   @@index([status, leaseExpiresAt])
   @@index([status, updatedAt, id])
   @@index([spaceId, botId])
+  @@index([botId, leaseFence])
   @@index([botId, createdAt])
   @@index([taskId])
   @@index([sourceMessageId])
@@ -2066,6 +2074,7 @@ model AgentSkill {
   organizationId String?
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@index([organizationId])
   @@index([spaceId, userId])
   @@index([installId])
@@ -3125,6 +3134,9 @@ model ModelCreditAccount {
   freeByokTiers          FreeByokTier[]
   purchaseReadsStarted  BigInt             @default(0)
   purchaseReadApplied   BigInt             @default(0)
+  /// The sum of the account's billing audit events created before auditedBefore.
+  auditedMicros         BigInt             @default(0)
+  auditedBefore         DateTime?
   entries               ModelCreditEntry[]
   lots                  ModelCreditLot[]
   createdAt             DateTime           @default(now())

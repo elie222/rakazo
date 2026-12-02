@@ -115,3 +115,8 @@ shape ReplyTarget
 shape KeptFile
   error: string
   path: string
+
+// The row a jump to a message lands on, "" when the chat no longer holds it.
+shape Found
+  error: string
+  rowId: string

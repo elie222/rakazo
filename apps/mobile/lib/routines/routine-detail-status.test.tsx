@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import RoutineDetail from "../../app/routine";
+import { WebhookKeyForbiddenError } from "./routine-draft";
 
 const state = vi.hoisted(() => ({
   useBotRoutines: vi.fn(),
@@ -38,7 +39,10 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("./cron", () => ({ cronLabels: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
-vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
+vi.mock("../api/user-error", () => ({
+  errorText: (cause: unknown, fallback: string) =>
+    cause instanceof Error && cause.message ? cause.message : fallback,
+}));
 vi.mock("./routine", () => ({
   deviceTimeZone: () => "UTC",
   routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
@@ -246,14 +250,25 @@ it("turns Use my computer off when a webhook is added, revoking its approval", a
   );
 });
 
-it("says only the bot's creator can make its key when the save is refused", async () => {
-  state.saveBotRoutine.mockRejectedValue(
-    Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
-  );
+it("says only the bot's creator can make its key when key provisioning is refused", async () => {
+  state.saveBotRoutine.mockRejectedValue(new WebhookKeyForbiddenError());
   await press("Edit routine");
   await press("Webhook");
   await press("Save");
   expect(container.textContent).toContain("Only the bot's creator can set its webhook key.");
+});
+
+it("shows the routine error instead of the webhook key message when routine save is refused", async () => {
+  state.saveBotRoutine.mockRejectedValue(
+    Object.assign(new Error("Only the bot creator can enable webhook triggers."), {
+      code: "FORBIDDEN",
+    }),
+  );
+  await press("Edit routine");
+  await press("Webhook");
+  await press("Save");
+  expect(container.textContent).toContain("Only the bot creator can enable webhook triggers.");
+  expect(container.textContent).not.toContain("Only the bot's creator can set its webhook key.");
 });
 
 it("offers the webhook key on another member's routine, for the bot's creator", async () => {

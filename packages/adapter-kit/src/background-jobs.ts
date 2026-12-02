@@ -209,14 +209,19 @@ export async function dispatchBackgroundJob(
   else await handler(job.payload);
 }
 
-/** Thrown by a job to be tried again no sooner than `delayMs`, such as a provider's retry-after. */
+/**
+ * Thrown by a job to be tried again no sooner than `delayMs`, such as a provider's retry-after.
+ * A `held` job did not run at all, so the wait uses up none of its attempts.
+ */
 export class RetryJobLaterError extends Error {
   override readonly name = "RetryJobLaterError";
+  readonly held: boolean;
   constructor(
     readonly delayMs: number,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; held?: boolean },
   ) {
     super(`Retry no sooner than ${delayMs}ms`, options);
+    this.held = options?.held === true;
   }
 }
 

@@ -249,6 +249,21 @@ describe("reasoning efforts an endpoint refuses", () => {
     ).toBeUndefined();
   });
 
+  it("reads a list that follows must be without one of", () => {
+    const levels = acceptedReasoningEfforts(
+      model({ off: "none", xhigh: "xhigh", max: "max" }),
+      `400: {"error":{"message":"reasoning_effort must be low, high, xhigh, max, or an integer within [1, 100] in chat_template_kwargs","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`,
+    );
+    expect(getSupportedThinkingLevels(model(levels))).toEqual([
+      "off",
+      "low",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+    expect(levels?.off).toBeUndefined();
+  });
+
   it("reads a list that follows a colon instead of the word are", () => {
     const levels = acceptedReasoningEfforts(
       model({ off: "none" }),
@@ -277,6 +292,7 @@ describe("reasoning efforts an endpoint refuses", () => {
     for (const message of [
       "400: Invalid reasoning effort",
       "400: reasoning_effort is not supported for this model",
+      "400: Unsupported reasoning_effort: it must be omitted for this model",
     ])
       expect(acceptedReasoningEfforts(model({ off: "none" }), message)).toEqual({ off: null });
     expect(

@@ -13,6 +13,8 @@ const actor: Actor = {
   isDeploymentOwner: true,
 };
 
+const unpausedSpace = { findUnique: async () => null };
+
 const followChatAlerts = async function* (_userId: string, _spaceId: string, signal: AbortSignal) {
   await new Promise((resolve) => signal.addEventListener("abort", resolve));
 };
@@ -27,6 +29,7 @@ describe("notifications.subscribe space change signals", () => {
     });
     const client = createRouterClient(
       createRouter({
+        prisma: { space: unpausedSpace },
         events: { followChatAlerts, followSpaceChanges },
       } as unknown as RouterDeps),
       { context: { actor, signal: controller.signal } },
@@ -56,7 +59,10 @@ describe("notifications.subscribe space change signals", () => {
         }
       });
       const client = createRouterClient(
-        createRouter({ events: { followChatAlerts, followSpaceChanges } } as unknown as RouterDeps),
+        createRouter({
+          prisma: { space: unpausedSpace },
+          events: { followChatAlerts, followSpaceChanges },
+        } as unknown as RouterDeps),
         { context: { actor, signal: controller.signal } },
       );
       try {
@@ -81,6 +87,7 @@ describe("notifications.subscribe space change signals", () => {
     });
     const client = createRouterClient(
       createRouter({
+        prisma: { space: unpausedSpace },
         events: { followChatAlerts, followSpaceChanges },
       } as unknown as RouterDeps),
       { context: { actor, signal: controller.signal } },
@@ -118,7 +125,7 @@ describe("computer.dismissUpdate", () => {
     const publishSpaceChange = vi.fn(async () => {});
     const client = createRouterClient(
       createRouter({
-        prisma: { computerUpdate: { updateMany } },
+        prisma: { computerUpdate: { updateMany }, space: unpausedSpace },
         events: { publishSpaceChange },
       } as unknown as RouterDeps),
       { context: { actor } },
@@ -137,6 +144,7 @@ describe("space change procedures", () => {
     const client = createRouterClient(
       createRouter({
         prisma: {
+          space: unpausedSpace,
           routine: {
             findFirst: vi.fn(async () => ({ id: "routine-1" })),
             delete: vi.fn(async () => ({})),

@@ -4,11 +4,19 @@ import { sessionSources } from "./auth/session.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
+import { groupSources } from "./groups/groups.ts";
+import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
-import { inboxOverlay, organizeSources } from "./inbox/organize.ts";
+import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
+import { searchSources } from "./inbox/search.ts";
+import { organizationSources } from "./organizations/organizations.ts";
 import { panelSources } from "./panel/panel.ts";
+import { routineInboundSources } from "./routines/routine-inbound.ts";
+import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
+import { approvalSources } from "./settings/approvals.ts";
 import { settingsSources } from "./settings/settings.ts";
+import { spaceSources } from "./spaces/spaces.ts";
 import { draftSources } from "./thread/drafts.ts";
 import { mentionSources } from "./thread/mentions.ts";
 import { threadOverlay, threadSources } from "./thread/thread.ts";
@@ -40,14 +48,22 @@ const sources: Sources = {
   ...sessionSources,
   ...inboxSources,
   ...organizeSources,
+  ...archivedSources,
+  ...searchSources,
   ...newBotSources,
+  ...groupSources,
   ...threadSources,
   ...mentionSources,
   ...draftSources,
   ...panelSources,
   ...routineSources,
+  ...routineInboundSources,
+  ...routineRunSources,
   ...appsSources,
   ...settingsSources,
+  ...spaceSources,
+  ...organizationSources,
+  ...approvalSources,
   ...botSettingsSources,
   ...botModelSources,
 };
@@ -56,4 +72,6 @@ export const answer: Answer = (source, args, store, storage, native) =>
   sources[source](args, store, storage, native);
 
 export const overlay: Overlay = (source, args, answer, writes) =>
-  threadOverlay(source, args, answer, writes) ?? inboxOverlay(source, args, answer, writes);
+  threadOverlay(source, args, answer, writes) ??
+  inboxOverlay(source, args, answer, writes) ??
+  archivedOverlay(source, args, answer, writes);

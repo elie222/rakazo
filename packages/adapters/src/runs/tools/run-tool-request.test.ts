@@ -757,9 +757,9 @@ describe("prepareToolRequest: a saved login that asks first", () => {
 });
 
 describe("the user's computer after a routine or webhook joined the run", () => {
-  function userComputerCall(claimed: boolean) {
+  function userComputerCall(originTrigger: "routine" | "webhook" | null) {
     const findFirst = vi.fn(async (_query: { where: Record<string, unknown> }) =>
-      claimed ? { id: "steering-1" } : null,
+      originTrigger ? { id: "steering-1", originTrigger } : null,
     );
     const ctx = {
       deps: { prisma: { steeringMessage: { findFirst } }, userDevices: {} },
@@ -777,20 +777,30 @@ describe("the user's computer after a routine or webhook joined the run", () => 
     return { ctx, request, findFirst };
   }
 
-  it("refuses once the run has read a handed-over routine or webhook task", async () => {
-    const { ctx, request, findFirst } = userComputerCall(true);
+  it("refuses once the run has read a handed-over routine task", async () => {
+    const { ctx, request, findFirst } = userComputerCall("routine");
     await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
-      error: "The user's computer is not available in this run.",
+      error: "A routine joined this run, so the user's computer is off until the run ends.",
     });
-    expect(findFirst.mock.calls.at(-1)?.[0].where).toEqual({
-      runId: "run-1",
-      claimedAt: { not: null },
-      originTrigger: { in: ["routine", "webhook"] },
+    expect(findFirst.mock.calls.at(-1)?.[0]).toEqual({
+      where: {
+        runId: "run-1",
+        claimedAt: { not: null },
+        originTrigger: { in: ["routine", "webhook"] },
+      },
+      select: { id: true, originTrigger: true },
+    });
+  });
+
+  it("refuses once the run has read a handed-over webhook task", async () => {
+    const { ctx, request } = userComputerCall("webhook");
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "A webhook joined this run, so the user's computer is off until the run ends.",
     });
   });
 
   it("stays available in the owner's own run", async () => {
-    const { ctx, request } = userComputerCall(false);
+    const { ctx, request } = userComputerCall(null);
     await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
   });
 });

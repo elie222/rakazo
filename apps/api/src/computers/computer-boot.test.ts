@@ -2,7 +2,11 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { SandboxDamagedError } from "@rakazo/adapter-kit";
 import type * as Adapters from "@rakazo/adapters";
-import { ComputerBusyError, ComputerRecoveryRequiredError } from "@rakazo/adapters";
+import {
+  ComputerBusyError,
+  ComputerRecoveryRequiredError,
+  screenLeaseIdForRun,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -41,7 +45,8 @@ type PublishSpaceChange = NonNullable<RouterDeps["events"]["publishSpaceChange"]
 
 function routerDeps(prisma: PrismaClient, publishSpaceChange: PublishSpaceChange = vi.fn()) {
   return {
-    prisma,
+    // The same client the test asserts on, reading its Space as not paused.
+    prisma: Object.assign(prisma, { space: { findUnique: vi.fn(async () => null) } }),
     jobs: { enqueue: vi.fn() },
     events: { publishSpaceChange },
     env: {
@@ -177,6 +182,34 @@ describe("computer boot", () => {
     expect(response?.status).toBe(409);
     expect(lifecycle.acquireComputerExecutionLease).toHaveBeenCalledOnce();
     expect(lifecycle.provisionComputer).not.toHaveBeenCalled();
+  });
+
+  it("wakes the computer under the lease its bot's takeover request holds", async () => {
+    lifecycle.acquireComputerExecutionLease.mockRejectedValue(new ComputerBusyError());
+    lifecycle.provisionComputer.mockRejectedValue(new Error("stop after the lease"));
+    const prisma = {
+      spaceMember: { count: vi.fn(async () => 1) },
+      bot: { findFirst: vi.fn().mockResolvedValue(stoppedBot) },
+      computerExecutionLease: {
+        findUnique: vi.fn().mockResolvedValue({
+          runId: "run-1",
+          fence: 7,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      },
+      run: { findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover" }) },
+    } as unknown as PrismaClient;
+
+    await boot(prisma);
+
+    expect(lifecycle.provisionComputer).toHaveBeenCalledWith(
+      expect.anything(),
+      "computer-1",
+      expect.objectContaining({
+        screenLeaseId: screenLeaseIdForRun({ runId: "run-1", fence: 7 }, "unused"),
+      }),
+    );
+    expect(lifecycle.releaseComputerExecutionLease).not.toHaveBeenCalled();
   });
 
   it("signals the Space when an in-progress boot settles", async () => {
