@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -149,6 +150,16 @@ it("clears the creation error when editing the key name or cancelling", async ()
   );
 
   await act(async () => button("Cancel")?.click());
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  // An in-flight create that fails after cancelling also stays hidden.
+  const pending = deferred<never>();
+  rpcMock.apiKeys.create.mockReturnValueOnce(pending.promise);
+  await act(async () => button("Create key")?.click());
+  await act(async () => typeInto(input(), "tablet"));
+  await act(async () => button("Create")?.click());
+  await act(async () => button("Cancel")?.click());
+  await act(async () => pending.reject(new Error("Key limit reached")));
   expect(container.querySelector('[role="alert"]')).toBeNull();
 
   await act(async () => root.unmount());

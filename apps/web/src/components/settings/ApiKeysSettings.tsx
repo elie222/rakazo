@@ -116,7 +116,7 @@ function ApiKeysList() {
           </form>
         ) : null}
         {created ? <NewKey created={created} /> : null}
-        {createError ? (
+        {naming !== null && createError ? (
           <p role="alert" className="mt-2 text-body-sm text-destructive">
             {createError}
           </p>
