@@ -18,7 +18,14 @@ import type { EvalJudge, JudgeInput, Judgment } from "../evals/judge.js";
 import { createEvalJudge } from "../evals/judge.js";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
-import type { Criterion, Flow, FlowComputer, FlowEvidence, TranscriptEntry } from "./flow.js";
+import type {
+  Criterion,
+  Flow,
+  FlowComputer,
+  FlowEvidence,
+  FlowPage,
+  TranscriptEntry,
+} from "./flow.js";
 import { check } from "./flow.js";
 import type { PendingAsk, Situation, UserMove } from "./simulated-user.js";
 import { createSimulatedUser, screenStepLog } from "./simulated-user.js";
@@ -66,6 +73,7 @@ export type FlowResult = {
     botMessages: number;
   }>;
   routines: FlowEvidence<unknown>["routines"];
+  pages: FlowPage[];
   /** Distinct screen frames in time order, relative to the report directory. */
   frames: Array<{ at: string; file: string }>;
   toolCalls: number;
@@ -131,6 +139,7 @@ export async function runFlow<World>(
     runs: [],
     frames: [],
     routines: [],
+    pages: [],
     toolCalls: 0,
     toolCounts: {},
     durationMs: 0,
@@ -527,15 +536,21 @@ export async function runFlow<World>(
       orderBy: { createdAt: "asc" },
       select: {
         title: true,
-        versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+        currentVersion: true,
+        versions: { select: { version: true, source: true } },
       },
     });
+    result.pages = pages.map((page) => ({
+      title: page.title,
+      source:
+        page.versions.find((version) => version.version === page.currentVersion)?.source ?? "",
+    }));
     const evidence: FlowEvidence<World> = {
       world,
       transcript,
       routines: result.routines,
       toolNames: Object.keys(result.toolCounts),
-      pages: pages.map((page) => ({ title: page.title, source: page.versions[0]?.source ?? "" })),
+      pages: result.pages,
       observations,
       endedBy,
     };
