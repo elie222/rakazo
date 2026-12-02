@@ -13,6 +13,7 @@
 //   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
 //   network-host.js  the server address validation from `@rakazo/contracts`
+//   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   contracts.d.ts    the types of `@rakazo/contracts` (types only: import them with `import type`)
 // Every declaration points into types.d.ts, where each source module is one ambient module.
 // Run it with `bun run shared` after a change under packages/contracts or packages/core.
@@ -29,6 +30,7 @@ const SCOPE = "rakazo-shared";
 const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
   "network-host": "contracts/src/clients/network-host",
+  groups: "contracts/src/spaces/groups",
   "live-thread": "core/src/threads/live-thread",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",
@@ -59,6 +61,7 @@ for (const file of globSync("{contracts,core}/src/**/*.d.ts", { cwd: packages })
 function moduleId(from, specifier) {
   if (specifier === "@rakazo/contracts") return `${SCOPE}/${ENTRIES.contracts}`;
   if (specifier === "@rakazo/contracts/network-host") return `${SCOPE}/${CODE["network-host"]}`;
+  if (specifier === "@rakazo/contracts/groups") return `${SCOPE}/${CODE.groups}`;
   if (!specifier.startsWith(".")) return specifier;
   return `${SCOPE}/${posix.join(posix.dirname(from), specifier).replace(/\.(js|ts)$/, "")}`;
 }

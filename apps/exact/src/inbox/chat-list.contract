@@ -22,6 +22,7 @@ component ChatList
     endSearch: action
     reload: action
     openNew: action
+    openNewGroup: action
     chooseSpace: action
     pick: action
     appsRevision: number
@@ -43,7 +44,7 @@ component ChatList
           contextPopover="space-menu" testId="space-name"
         button press=toggleSearch aria-label="Search" testId="toggle-search"
           image "symbol:search"
-        button press=openNew aria-label="New bot" testId="new-bot"
+        button popovertarget="create-menu" aria-label="New" testId="create"
           image "symbol:add"
         // iOS shows its own search field only once asked for, and its Cancel puts it away.
         if searching and page.platform == "ios"
@@ -56,6 +57,7 @@ component ChatList
         archive=archive)
       AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=true, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
+      CreateMenu(openNew=openNew, openNewGroup=openNewGroup)
 
 // The list as the first pane of a window. It runs to the top, beside the window's controls.
 component Sidebar
@@ -73,6 +75,7 @@ component Sidebar
     toggleSearch: action
     reload: action
     openNew: action
+    openNewGroup: action
     chooseSpace: action
     pick: action
     appsRevision: number
@@ -90,7 +93,10 @@ component Sidebar
       row height="env(titlebar-area-height, 52px)" flex-shrink=0 align-items="center" justify-content="flex-end" gap=6
         box-sizing="border-box" padding="0 12px 0 env(titlebar-area-x, 12px)"
         IconButton(symbol="symbol:search", label="Search", fill="sidebar-accent", press=toggleSearch, testId="toggle-search")
-        IconButton(symbol="symbol:add", label="New bot", fill="sidebar-accent", press=openNew, testId="new-bot")
+        button popovertarget="create-menu" appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+          flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color="sidebar-accent"
+          color="foreground" box-shadow="0 0 0 1px border" aria-label="New" testId="create"
+          image "symbol:add" font="-exact-subheadline"
       button popovertarget="space-menu" appearance="none" display="flex" align-items="center" gap=4
         align-self="flex-start" margin="2px 10px 4px" padding="4px 8px" border-radius="radius.control" background-color="transparent"
         color="muted-foreground" aria-label="Spaces" testId="spaces"
@@ -117,6 +123,7 @@ component Sidebar
           column flex=1 min-width=0 pointer-events="auto"
             AppsEntry(signedIn=true, spaceId=inbox.spaceId, revision=appsRevision, compact=false, open=openApps)
       SpaceMenu(inbox=inbox, chooseSpace=chooseSpace)
+      CreateMenu(openNew=openNew, openNewGroup=openNewGroup)
 
 component SearchField
   props
@@ -125,6 +132,18 @@ component SearchField
   view
     column padding="0 12px 8px" flex-shrink=0
       SearchBox(query=query, placeholder="Search", label="Search chats", focus=true, search=search, testId="search")
+
+// What the add button makes.
+component CreateMenu
+  props
+    openNew: action
+    openNewGroup: action
+  view
+    column id="create-menu" popover="auto" role="menu" aria-label="New"
+      button press=openNew popovertarget="create-menu" popovertargetaction="hide" testId="new-bot"
+        text "New bot"
+      button press=openNewGroup popovertarget="create-menu" popovertargetaction="hide" testId="new-group"
+        text "New group chat"
 
 component SpaceMenu
   props

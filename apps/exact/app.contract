@@ -12,16 +12,19 @@ use NewRoutine, RoutineForm from "./src/routines/new-routine.contract"
 use SettingsScreen from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
+use NewGroup, GroupSettings from "./src/groups/group-form.contract"
 use AppsScreen from "./src/apps/apps.contract"
 
 routes nav
   inbox "/"
     chat "/chat/:kind/:id"
     newBot "/new"
+    newGroup "/new-group"
     settings "/settings"
     apps "/apps"
     settingsPane "/settings/:pane"
     botSettings "/bot/:id"
+    groupSettings "/group/:id"
     botRoutines "/bot/:id/routines"
     newRoutine "/bot/:id/routines/new"
 
@@ -138,7 +141,7 @@ component App
   action chooseScheme(s: string)
     scheme = s
     setScheme(s)
-  action botRemoved
+  action chatRemoved
     picked = ""
     refresh inbox
     nav = go(nav, "/")
@@ -149,9 +152,12 @@ component App
   resource inbox = inbox(session.signedIn) with signals.seq as shape Inbox else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation created as shape Created refreshes inbox then afterCreate
+  mutation groupCreated as shape Created refreshes inbox then afterGroupCreate
   derive pickedChat = chatOf(inbox.chats, picked)
   derive createError = match created { case some(r) => r.error, case none => "" }
   derive createdId = match created { case some(r) => r.id, case none => "" }
+  derive groupCreateError = match groupCreated { case some(r) => r.error, case none => "" }
+  derive createdGroupId = match groupCreated { case some(r) => r.id, case none => "" }
 
   // The stream ended: ask for it again, which re-reads the list when it opens.
   task reconnect when session.signedIn and signals.ended and not pending(signals) key=attempt
@@ -250,6 +256,14 @@ component App
     nav = push(nav, "/new")
   action openBotSettings(id: string)
     nav = push(nav, path("botSettings", id))
+  state newGroupOpenings = 0
+  action openNewGroup
+    newGroupOpenings = newGroupOpenings + 1
+    nav = push(nav, "/new-group")
+  action openGroupSettings(id: string)
+    nav = push(nav, path("groupSettings", id))
+  action groupDidChange
+    refresh inbox
   state routineBot = ""
   state routinesChanged = 0
   derive routineRevision = signals.seq + signals.routines + routinesChanged
@@ -275,6 +289,14 @@ component App
       picked = createdId
       send kept = keepChat(inbox.spaceId, createdId)
       nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
+  action createGroup(name: string, botIds: string[], botNames: string[])
+    if not pending(groupCreated)
+      send groupCreated = createGroup(name, botIds, botNames)
+  action afterGroupCreate
+    if groupCreateError == "" and createdGroupId != "" and top(nav).name == "newGroup"
+      picked = createdGroupId
+      send kept = keepChat(inbox.spaceId, createdGroupId)
+      nav = nativeBar ? replace(nav, path("chat", "group", createdGroupId)) : back(nav)
   action chooseSpace(id: string)
     send spaceChosen = chooseSpace(id)
   action afterChooseSpace
@@ -299,7 +321,7 @@ component App
             if nativeBar
               ChatList(entry=e, inbox=inbox, searching=searching,
                 loading=pending(inbox), failed=failed(inbox), query=query, time=time, search=search,
-                toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew,
+                toggleSearch=toggleSearch, endSearch=endSearch, reload=reload, openNew=openNew, openNewGroup=openNewGroup,
                 chooseSpace=chooseSpace, pick=pick, appsRevision=signals.integrations + appsChanged,
                 openApps=openApps, pin=pinChosen, markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen,
                 archive=archiveChosen)
@@ -316,7 +338,7 @@ component App
                 Sidebar(inbox=inbox, selected=picked, searching=searching, loading=pending(inbox),
                   failed=failed(inbox), query=query, time=time,
                   account=(session.name == "" ? session.email : session.name), search=search, toggleSearch=toggleSearch,
-                  reload=reload, openNew=openNew, chooseSpace=chooseSpace, pick=pick,
+                  reload=reload, openNew=openNew, openNewGroup=openNewGroup, chooseSpace=chooseSpace, pick=pick,
                   appsRevision=signals.integrations + appsChanged, openApps=openApps, pin=pinChosen,
                   markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen)
                 if pickedChat.name == ""
@@ -341,10 +363,14 @@ component App
                         routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id))
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
-            modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id))
+            modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
+            openGroup=openGroupSettings(e.params.id))
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, back=goBack)
+        if e.name == "newGroup" and session.signedIn
+          NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
+            opening=newGroupOpenings, create=createGroup, back=goBack)
         if e.name == "settings" and session.signedIn
           SettingsScreen(entry=e, pane="", wide=settingsWide, windowed=settingsWindow, session=session,
             spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
@@ -353,7 +379,9 @@ component App
             spaceId=inbox.spaceId, scheme=scheme, chooseScheme=chooseScheme, done=goBack, signOut=signOut)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, revision=botsChanged, done=goBack, changed=botDidChange,
-            removed=botRemoved)
+            removed=chatRemoved)
+        if e.name == "groupSettings" and session.signedIn
+          GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
         if e.name == "botRoutines" and session.signedIn
           RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, time=time,
             openNew=openRoutine(e.params.id), back=goBack)

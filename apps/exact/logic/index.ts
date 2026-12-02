@@ -4,6 +4,7 @@ import { sessionSources } from "./auth/session.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
+import { groupSources } from "./groups/groups.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { panelSources } from "./panel/panel.ts";
@@ -41,6 +42,7 @@ const sources: Sources = {
   ...inboxSources,
   ...organizeSources,
   ...newBotSources,
+  ...groupSources,
   ...threadSources,
   ...mentionSources,
   ...draftSources,

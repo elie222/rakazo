@@ -1540,3 +1540,95 @@ test "a saved thinking level the model does not offer shows the model's default"
   tap "chat-b1"
   clock data
   expect text "composer-thinking" == "Medium"
+
+test "a new group chat takes the bots picked and opens"
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}, {"id": "b2", "name": "Standup", "color": "#F5A03C", "archivedAt": null}, {"id": "b3", "name": "Digest", "color": "#7A6CF0", "archivedAt": null}, {"id": "b4", "name": "Old", "color": "#7A6CF0", "archivedAt": "2026-01-01T09:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 1, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Ready."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "create"
+  tap "new-group"
+  clock data
+  clock settle
+  expect tree has "member-b3"
+  expect tree missing "member-b4"
+  tap "member-b1"
+  expect disabled "new-group-create"
+  tap "member-b2"
+  expect text "new-group-count" == "Members (2)"
+  type "new-group-name" "Launch team"
+  answer fetch "https://rakazo.test/rpc/groups/create" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "A group with this name already exists"}}
+  tap "new-group-create"
+  clock data
+  expect text "new-group-error" == "A group with this name already exists"
+  answer fetch "https://rakazo.test/rpc/groups/create" with 200 {"json": {"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}]}}
+  tap "new-group-create"
+  clock data
+  clock settle
+  expect tree missing "new-group-name"
+  expect text "thread-title" == "Launch team"
+
+test "a group's title opens its settings, which rename it and change its members"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 1, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Ready."}]}]}}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}, {"id": "b2", "name": "Standup", "color": "#F5A03C", "archivedAt": null}, {"id": "b3", "name": "Digest", "color": "#7A6CF0", "archivedAt": null}, {"id": "b4", "name": "Old", "color": "#7A6CF0", "archivedAt": "2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-g1"
+  clock data
+  tap "open-group-settings"
+  clock data
+  clock settle
+  expect text "group-name" == "Launch team"
+  expect text "group-count" == "Members (2)"
+  expect tree missing "member-b3"
+  expect disabled "group-save"
+  tap "group-show-all"
+  tap "member-b3"
+  expect text "group-count" == "Members (3)"
+  tap "group-show-all"
+  expect tree has "member-b3"
+  type "group-name" "Ship crew"
+  answer fetch "https://rakazo.test/rpc/groups/update" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "Group members changed. Review them and try again."}}
+  tap "group-save"
+  clock data
+  expect text "group-error" == "Group members changed. Review them and try again."
+  answer fetch "https://rakazo.test/rpc/groups/update" with 200 {"json": {"id": "g1", "spaceId": "s1", "name": "Ship crew", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}, {"botId": "b3", "name": "Digest", "color": "#7A6CF0"}]}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Ship crew", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}, {"botId": "b3", "name": "Digest", "color": "#7A6CF0"}]}]}]}}
+  tap "group-save"
+  clock data
+  clock settle
+  expect tree missing "group-settings"
+  expect text "thread-title" == "Ship crew"
+
+test "deleting a group from its settings closes its chat"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 1, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Ready."}]}]}}
+  answer fetch "https://rakazo.test/rpc/groups/list" with 200 {"json": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "archivedAt": null, "threadId": "t9", "preview": "", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "createdAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}
+  answer fetch "https://rakazo.test/rpc/bots/list" with 200 {"json": [{"id": "b1", "name": "Research", "color": "#3EC5A8", "archivedAt": null}, {"id": "b2", "name": "Standup", "color": "#F5A03C", "archivedAt": null}, {"id": "b3", "name": "Digest", "color": "#7A6CF0", "archivedAt": null}, {"id": "b4", "name": "Old", "color": "#7A6CF0", "archivedAt": "2026-01-01T09:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-g1"
+  clock data
+  tap "open-group-settings"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/groups/remove" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": []}]}}
+  tap "group-delete"
+  tap "group-delete-confirm"
+  clock data
+  clock settle
+  expect tree missing "group-settings"
+  expect tree missing "chat-g1"

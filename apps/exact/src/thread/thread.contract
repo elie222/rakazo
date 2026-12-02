@@ -20,17 +20,18 @@ component ThreadScreen
     // Moves when a bot's settings changed here, so its model reads again.
     revision: number
     openBot: action
+    openGroup: action
   view
     column navigationKey=`${entry.id}` navigationScroll="transcript" position="absolute" inset=0
       display="flex" flex-direction="column" background-color="background" testId="thread"
       header display="flex" align-items="center" gap=8
         text chat.name role="heading" aria-level=2 flex=1 testId="thread-title"
-        // One item at the bar's end: a bot's settings, or the faces of a chat that has none.
+        // One item at the bar's end: a bot's settings, or a group's under its faces.
         if kind == "bot"
           button press=openBot aria-label="Bot settings" testId="open-bot-settings"
             image "symbol:more"
         else
-          box role="status" aria-label=chat.name
+          button press=openGroup aria-label="Group settings" testId="open-group-settings"
             ChatAvatar(chat=chat, size=30)
       ThreadPane(kind=kind, id=id, chat=chat, floatingTitle=false, time=time, modelPicker=modelPicker, revision=revision, holdRead=false)
 
@@ -439,6 +440,12 @@ component ThreadPane
               link href=path("botSettings", id) display="flex" align-items="center" gap=7 padding="5px 14px 5px 7px"
                 border-radius="radius.full" text-decoration="none" color="foreground" aria-label=`${shownChat.name} settings`
                 testId="open-bot-settings"
+                ChatAvatar(chat=shownChat, size=24)
+                text shownChat.name font-weight=500 testId="thread-title"
+            else if shownChat.kind == "group" and not holdingPrevious
+              link href=path("groupSettings", id) display="flex" align-items="center" gap=7 padding="5px 14px 5px 7px"
+                border-radius="radius.full" text-decoration="none" color="foreground" aria-label=`${shownChat.name} settings`
+                testId="open-group-settings"
                 ChatAvatar(chat=shownChat, size=24)
                 text shownChat.name font-weight=500 testId="thread-title"
             else
