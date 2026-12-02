@@ -15,7 +15,7 @@ const credentialProviders = vi.hoisted(() => ({
 }));
 
 vi.mock("../../lib/query/rpc", () => {
-  const client = { credentialProviders };
+  const client = { credentialProviders, bots: { list: vi.fn() } };
   return {
     rpc: client,
     rpcForSpace: () => client,
@@ -125,6 +125,22 @@ describe("LoginBotSettings", () => {
     expect(credentialProviders.makeLoginBot).toHaveBeenCalledWith({ botId: "bot-1" });
     expect(find("login-bot-state")?.textContent).toBe("On since Nov 6");
     expect(find("login-bot-make")).toBeNull();
+  });
+
+  it("reads the bot list again, so its tool switches show the tools it turned off", async () => {
+    credentialProviders.makeLoginBot.mockResolvedValueOnce({
+      botId: "bot-1",
+      attested: true,
+      at: "2026-11-06T10:00:00.000Z",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await render();
+    await click(find("login-bot-make"));
+    await click(confirmButton());
+    const paths = invalidate.mock.calls.map(
+      ([filters]) => (filters?.queryKey?.[0] ?? []) as unknown[],
+    );
+    expect(paths.some((path) => path.slice(-2).join("/") === "bots/list")).toBe(true);
   });
 
   it("keeps the confirmation open with the reason when the bot can't be made one", async () => {

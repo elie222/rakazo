@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useState } from "react";
-import { useSave } from "../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useCredentialProviders, useLoginBot, useProviderCache } from "./queries";
@@ -16,8 +16,11 @@ export function LoginBotSettings({ botId }: { botId: string }) {
   const available = useCredentialProviders().data?.available === true;
   const loginBot = useLoginBot(botId, available).data;
   const [confirming, setConfirming] = useState(false);
+  const queries = useSpaceQueries();
   const make = useSave({
     save: (_, rpc) => rpc.credentialProviders.makeLoginBot({ botId }),
+    // The server turned the bot's code-capable tools off, so the tool switches read the bot again.
+    stale: [queries.bots.list.key()],
     onSaved: async (made) => {
       await cache.loginBot(made);
       setConfirming(false);
