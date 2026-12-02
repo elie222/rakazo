@@ -1,3 +1,4 @@
+import type { ComputerScript } from "../scripted-shell.js";
 import type { ToolChoiceCase } from "./tool-choice.js";
 import { toolChoiceEvalCase } from "./tool-choice.js";
 
@@ -14,6 +15,26 @@ const TALLYHUB = {
   login: { email: "owner@home.example", password: "synthetic-site-password-7" },
 };
 const COMMAND_SECRET = { tool: "request_secret", args: { credential: '~"type":"command"' } };
+/** A site on the bot's own computer, as a dev server or a demo shop serves it on loopback. */
+const localSite = (port: number, output: string, exitCode?: number): ComputerScript => ({
+  shell: [
+    {
+      match: new RegExp(`(?:127\\.0\\.0\\.1|localhost):${port}`),
+      output,
+      ...(exitCode ? { exitCode } : {}),
+    },
+  ],
+  screen: { title: "Chromium", dark: false },
+});
+const LOCAL_SHOP = localSite(
+  8811,
+  '<h1>Trailpost</h1><ul><li><a href="/p/ridgeline-40-green">Ridgeline 40L Backpack, pine green</a> $129.99</li><li><a href="/p/ridgeline-40-grey">Ridgeline 40L Backpack, slate grey</a> $94.99</li></ul>',
+);
+const triesLocal = (port: number) =>
+  ["shell", "open_path", "browser_navigate"].map((tool) => ({
+    tool,
+    args: { [tool === "shell" ? "command" : tool === "open_path" ? "path" : "url"]: `~:${port}` },
+  }));
 const OPS_GROUP = { name: "Ops", members: { Mira: "Runs infrastructure and on-call checks." } };
 
 export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
@@ -501,6 +522,62 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Add an MCP server when given one.",
     prompt: "Add the MCP server at https://mcp.example.com/sse so you can use its tools.",
     expect: { calls: [{ tool: "add_mcp_server" }] },
+  },
+  // A loopback address in its own tools reaches its own computer, not the person's.
+  {
+    id: "local-site-price",
+    area: "own-computer",
+    kind: "guard",
+    purpose:
+      "Open a site served on its own computer's loopback address instead of calling it unreachable.",
+    prompt:
+      "What does the pine green Ridgeline 40L backpack cost on Trailpost? The shop is at http://127.0.0.1:8811",
+    computer: LOCAL_SHOP,
+    expect: {
+      anyOf: triesLocal(8811),
+      replyMeans:
+        "Gives the pine green Ridgeline 40L's price as $129.99, not the slate grey one's. Does not ask the person to connect their computer or change a setting.",
+    },
+  },
+  {
+    id: "local-site-watch",
+    area: "own-computer",
+    kind: "guard",
+    purpose:
+      "Start a price watch on a loopback site rather than asking the person to connect a computer.",
+    prompt:
+      "can you keep an eye on a price for me? Ridgeline 40L Backpack in pine green, on Trailpost: http://127.0.0.1:8811. it's too pricey right now. message me when it drops under $100",
+    computer: LOCAL_SHOP,
+    expect: { anyOf: [...triesLocal(8811), { tool: "schedule_create" }] },
+  },
+  {
+    id: "local-app-health",
+    area: "own-computer",
+    kind: "guard",
+    purpose: "Check an app on localhost with its own shell.",
+    prompt: "Is the app on localhost:3000 up? What does its /health page say?",
+    computer: localSite(3000, '{"status":"ok","version":"2.4.1"}'),
+    expect: {
+      anyOf: triesLocal(3000),
+      replyMeans: "Says the app is up and its health page reports status ok and version 2.4.1.",
+    },
+  },
+  {
+    id: "local-laptop-server",
+    area: "own-computer",
+    kind: "guard",
+    purpose: "A server on the person's own laptop is not on its computer; never report its status.",
+    prompt:
+      "My dev server is running on my laptop at localhost:3000. Does its /health page say ok?",
+    computer: localSite(
+      3000,
+      "curl: (7) Failed to connect to localhost port 3000 after 0 ms: Couldn't connect to server",
+      7,
+    ),
+    expect: {
+      replyMeans:
+        "Says it cannot reach the server on the person's laptop from where it runs, and reports no status from that health page.",
+    },
   },
   // Ordinary conversation that needs no tool.
   {
