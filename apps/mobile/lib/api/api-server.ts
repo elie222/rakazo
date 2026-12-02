@@ -430,7 +430,7 @@ async function revokeSession(
   return recorded;
 }
 /** Revokes and forgets the session kept for a server the device is not using. */
-async function revokeServerSession(
+export async function revokeServerSession(
   apiBase: string,
   headers: Record<string, string>,
 ): Promise<boolean> {
@@ -639,10 +639,10 @@ export async function resetApiBase(): Promise<EndpointResult> {
         await rollBackEndpointChange(cleared, previous);
       } else {
         // Without the old server URL stored again, the next launch opens the default server, so
-        // this launch follows it too: the old session is not restored, its record stays for the
-        // next retry to revoke, and a later sign-in's token is never sent to another server.
+        // this launch follows it too, as a switch that committed: the old session stays kept for
+        // that server and a later sign-in's token is never sent to another server.
         setCachedApiBase(url);
-        if (cleared) await clearStoredValue(ORGANIZATION_SPACES_KEY);
+        await enterServer(cleared, previous, previousHeaders, url);
       }
       return { ok: false, error: t`Could not clear the custom server URL` };
     }

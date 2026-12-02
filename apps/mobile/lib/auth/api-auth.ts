@@ -21,7 +21,7 @@ import {
   savePendingSignOut,
   selectedSpaceId,
 } from "../api/api";
-import { clearSpace } from "../api/api-server";
+import { clearSpace, revokeServerSession } from "../api/api-server";
 import { serverHeaders } from "../api/server-headers";
 import {
   clearSessionToken,
@@ -289,7 +289,10 @@ export async function signOut() {
   // must not keep this device signed in for the delivery's request timeout.
   const sessionCleared = await clearSessionToken();
   const spaceCleared = await clearSpace();
-  if (!sessionCleared || !spaceCleared) throw new Error(t`Could not clear the local session`);
+  // A switch that rolled back can leave a copy kept for this server, which launch would sign in with.
+  const keptCleared = await revokeServerSession(apiBase, revocation.headers);
+  if (!sessionCleared || !spaceCleared || !keptCleared)
+    throw new Error(t`Could not clear the local session`);
   // Delivery waits on the same silent server, so it cannot hold the visible sign-out either.
   // The persisted record covers an attempt that dies with the process.
   if (revocation.token) void deliverSignOutRecord(revocation, persisted);

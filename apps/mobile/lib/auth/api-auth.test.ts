@@ -20,6 +20,7 @@ import {
   selectInitialSpace,
   selectSpace,
 } from "../api/api-server.js";
+import { loadServerSession, saveServerSession } from "../api/server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -1168,6 +1169,33 @@ describe("mobile API sign-in and account", () => {
     expect(pendingSignOutRecords(store)).toEqual([
       { apiBase: "http://127.0.0.1:3100", token: "session-token" },
     ]);
+  });
+
+  it("signing out also signs out of a session a rolled-back switch kept for this server", async () => {
+    const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
+    mockSecureStore(store);
+    await saveServerSession("http://127.0.0.1:3100", {
+      token: "kept-token",
+      spaceId: "",
+      organizationSpaces: {},
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new Error("offline"))),
+    );
+
+    await signOut();
+
+    await expect(loadServerSession("http://127.0.0.1:3100")).resolves.toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(pendingSignOutRecords(store)).toEqual(
+      expect.arrayContaining([
+        { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+        { apiBase: "http://127.0.0.1:3100", token: "kept-token" },
+      ]),
+    );
   });
 
   it("preserves the session for retry when sign-out cannot snapshot it", async () => {
