@@ -5,6 +5,8 @@ import {
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
 import {
   meetingTranscriptArgs,
@@ -90,6 +92,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(feedbackTools),
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
+  [PHONE_APP_USAGE_TOOL, phoneAppUsage],
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 

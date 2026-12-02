@@ -3,6 +3,7 @@ import {
   changeUserTimezone,
   createReleaseFreshness,
   credentialProviderOriginsFor,
+  deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
   isAutoReviewCheckerConfigured,
@@ -475,6 +476,7 @@ export function accountRoutes(ctx: RouterContext) {
           special?:
             | "meetingCalendar"
             | "nativeCalendar"
+            | "deviceWork"
             | "pages"
             | "deploymentModel"
             | "preferences"
@@ -488,6 +490,8 @@ export function accountRoutes(ctx: RouterContext) {
           } else if (special === "nativeCalendar") {
             if (!context.nativeSessionId) return;
             scope = nativeCalendarScope({ spaceId, userId, sessionId: context.nativeSessionId });
+          } else if (special === "deviceWork") {
+            scope = deviceWorkScope(userId);
           } else if (special === "pages") {
             scope = pageChangesScope(userId);
           } else if (special === "deploymentModel") {
@@ -507,6 +511,7 @@ export function accountRoutes(ctx: RouterContext) {
                   ? spaceChange === special
                   : spaceChange !== "meetingCalendar" &&
                     spaceChange !== "nativeCalendar" &&
+                    spaceChange !== "deviceWork" &&
                     spaceChange !== "pages" &&
                     spaceChange !== "deploymentModel" &&
                     spaceChange !== "preferences" &&
@@ -538,6 +543,8 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal),
             spaceChanges(signal, "meetingCalendar"),
             spaceChanges(signal, "nativeCalendar"),
+            // Only a paired phone acts on it; it reads its work with its own credential.
+            ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
             spaceChanges(signal, "pages"),
             spaceChanges(signal, "deploymentModel"),
             spaceChanges(signal, "preferences"),

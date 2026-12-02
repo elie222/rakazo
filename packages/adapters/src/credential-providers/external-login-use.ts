@@ -124,6 +124,7 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "list_reminders",
   "create_reminder",
   "complete_reminder",
+  "phone_app_usage",
   "post_to_group",
   "reflect_memory",
   "service_call",

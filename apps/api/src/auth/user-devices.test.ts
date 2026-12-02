@@ -207,7 +207,7 @@ afterEach(async () => {
 });
 
 describe("device pairing", () => {
-  it("keeps the desktop pairing limit independent of other paired device kinds", async () => {
+  it("keeps the computer pairing limit apart from phones, which the owner can remove", async () => {
     const { app, pair, rows } = setup();
     expect((await pair("user-1")).status).toBe(201);
     rows[0]!.kind = "mobile";
@@ -217,8 +217,8 @@ describe("device pairing", () => {
       method: "DELETE",
       headers: { "x-test-user": "user-1" },
     });
-    expect(remove.status).toBe(404);
-    expect(rows[0]!.revokedAt).toBeNull();
+    expect(remove.status).toBe(204);
+    expect(rows[0]!.revokedAt).not.toBeNull();
   });
   it("recovers a lost response without adding devices or repeating security events", async () => {
     const { pair, rows, events } = setup();

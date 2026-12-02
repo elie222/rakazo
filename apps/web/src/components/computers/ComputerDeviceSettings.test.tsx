@@ -7,7 +7,7 @@ import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
+import { listUserDevices, listUserPhones, removeUserDevice } from "../../lib/auth/user-devices";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { rpc } from "../../lib/query/rpc";
 import { ComputerDeviceSettings } from "./ComputerDeviceSettings";
@@ -45,6 +45,7 @@ vi.mock("@rakazo/ui-web", () => ({
 }));
 vi.mock("../../lib/auth/user-devices", () => ({
   listUserDevices: vi.fn(),
+  listUserPhones: vi.fn(async () => []),
   removeUserDevice: vi.fn(),
 }));
 vi.mock("../../lib/query/rpc", () => {
@@ -146,6 +147,24 @@ it("lists computers with their status and removes one", async () => {
   );
   expect(removeUserDevice).toHaveBeenCalledWith("d2");
   expect(host.textContent).not.toContain("Desk PC");
+});
+
+it("lists a paired phone beside the computers and removes it", async () => {
+  vi.mocked(listUserDevices).mockResolvedValue([]);
+  vi.mocked(listUserPhones)
+    .mockResolvedValueOnce([{ deviceId: "p1", name: "Pixel 9" }])
+    .mockResolvedValueOnce([]);
+  vi.mocked(removeUserDevice).mockResolvedValue();
+  await renderSettings();
+  expect(host.textContent).toContain("Pixel 9Phone");
+  expect(host.textContent).not.toContain("Sign in to the desktop app");
+
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Remove Pixel 9"]')?.click(),
+  );
+  expect(removeUserDevice).toHaveBeenCalledWith("p1");
+  await act(flush);
+  expect(host.textContent).not.toContain("Pixel 9");
 });
 
 it("turns this computer on and off through the desktop app only", async () => {

@@ -43,6 +43,8 @@ import {
   resolveAutoReviewChecker,
 } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
+import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
@@ -768,6 +770,11 @@ async function settleToolUncertainty(
       (await completeEffect(ctx.deps, effectId, "executing", recovered))
     )
       return recovered;
+  }
+  if (call.name === PHONE_APP_USAGE_TOOL) {
+    // The phone's answer or the expiry settles the effect; a restarted run waits for it.
+    const recovered = await resumeDeviceInvocation(ctx.deps, effectId, ctx.context.signal);
+    if (recovered !== undefined) return recovered;
   }
   if (call.name === "service_call") {
     const recovered = await callPaidService(ctx, call).catch(() => undefined);

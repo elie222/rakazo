@@ -1,11 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RakazoDesktop, UserDeviceSummary } from "@rakazo/contracts";
+import type { RakazoDesktop, UserDeviceSummary, UserPhoneSummary } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { Button, Label, Switch } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useId } from "react";
-import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
+import { listUserDevices, listUserPhones, removeUserDevice } from "../../lib/auth/user-devices";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
@@ -47,6 +47,14 @@ export function userDevicesQuery(userId: string | null) {
   });
 }
 
+/** Phones paired from the mobile app, which bots reach for what each phone allows. */
+function userPhonesQuery(userId: string | null) {
+  return queryOptions({
+    queryKey: [`user:${userId ?? ""}`, "userPhones"],
+    queryFn: (): Promise<UserPhoneSummary[]> => listUserPhones(),
+  });
+}
+
 function thisComputerQuery(userId: string | null) {
   const desktop = desktopBridge();
   return queryOptions({
@@ -82,9 +90,12 @@ export function ComputerDeviceSettings() {
     queryKey: thisComputerKey,
   } = useThisComputer();
   const queryClient = useQueryClient();
-  const devicesQuery = userDevicesQuery(useQueryUserId());
+  const userId = useQueryUserId();
+  const devicesQuery = userDevicesQuery(userId);
   const devicesRead = useQuery(devicesQuery);
   const devices = devicesRead.data ?? [];
+  const phonesQuery = userPhonesQuery(userId);
+  const phones = useQuery(phonesQuery).data ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;
   const switchId = useId();
 
@@ -93,11 +104,12 @@ export function ComputerDeviceSettings() {
     save: async ({ action }: { action: () => Promise<unknown>; failure: string }) => {
       await action();
     },
-    stale: [devicesQuery.queryKey, thisComputerKey],
+    stale: [devicesQuery.queryKey, phonesQuery.queryKey, thisComputerKey],
     // A failed removal or pairing may still have changed something, so both are read again.
     onFailed: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: devicesQuery.queryKey }),
+        queryClient.invalidateQueries({ queryKey: phonesQuery.queryKey }),
         queryClient.invalidateQueries({ queryKey: thisComputerKey }),
       ]),
   });
@@ -154,6 +166,7 @@ export function ComputerDeviceSettings() {
       {/* Only once both reads have answered, so loading never looks like having none. */}
       {devicesRead.isSuccess &&
       devices.length === 0 &&
+      phones.length === 0 &&
       !thisComputerPending &&
       !thisComputer &&
       !plainHttp ? (
@@ -190,6 +203,36 @@ export function ComputerDeviceSettings() {
               onClick={() =>
                 change.run({
                   action: () => removeUserDevice(device.deviceId),
+                  failure: t`Could not remove`,
+                })
+              }
+            >
+              <Trash2 />
+            </Button>
+          }
+        />
+      ))}
+      {phones.map((phone) => (
+        <SettingsRow
+          key={phone.deviceId}
+          label={
+            <p className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate">{phone.name}</span>
+              <span className="shrink-0 text-body-sm text-muted-foreground">
+                <Trans>Phone</Trans>
+              </span>
+            </p>
+          }
+          control={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t`Remove ${phone.name}`}
+              disabled={pending}
+              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:bg-destructive/20 dark:hover:bg-destructive/20 dark:active:bg-destructive/30"
+              onClick={() =>
+                change.run({
+                  action: () => removeUserDevice(phone.deviceId),
                   failure: t`Could not remove`,
                 })
               }

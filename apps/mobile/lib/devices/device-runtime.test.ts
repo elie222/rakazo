@@ -1,0 +1,71 @@
+import { APP_USAGE_TODAY } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
+import { afterEach, expect, it, vi } from "vitest";
+import { pullDeviceWork } from "./device-runtime";
+
+const rpc = vi.fn();
+const readTodayUsage = vi.fn();
+
+vi.mock("../api/api", () => ({ rpc: (...args: unknown[]) => rpc(...args) }));
+vi.mock("expo-router", () => ({ usePathname: () => "/" }));
+vi.mock("../api/roster-signals", () => ({ useSpaceChanges: vi.fn() }));
+vi.mock("./app-usage", () => ({
+  appUsageSupported: true,
+  readTodayUsage: (...args: unknown[]) => readTodayUsage(...args),
+}));
+vi.mock("./paired-phone", () => ({
+  loadPhoneCredential: async () => ({ deviceId: "phone-1", token: "device-token" }),
+  phoneCredentialToken: () => "device-token",
+  subscribePhoneCredential: () => () => undefined,
+}));
+
+const work = (invocationId: string, actionVersion = 1) => ({
+  invocationId,
+  action: APP_USAGE_TODAY,
+  actionVersion,
+  input: { app: "Chat" },
+  deadline: "2026-12-02T12:00:00.000Z",
+});
+
+afterEach(() => {
+  rpc.mockReset();
+  readTodayUsage.mockReset();
+});
+
+it("answers each claimed invocation, and refuses a version it does not know", async () => {
+  readTodayUsage.mockResolvedValue({ status: "permission_required" });
+  rpc.mockImplementation(async (proc: string) =>
+    proc === "devices/claim" ? { work: [work("inv-1"), work("inv-2", 2)] } : { accepted: true },
+  );
+  await pullDeviceWork();
+  expect(readTodayUsage).toHaveBeenCalledOnce();
+  expect(readTodayUsage).toHaveBeenCalledWith("Chat");
+  expect(rpc.mock.calls).toEqual([
+    ["devices/claim", { deviceToken: "device-token" }],
+    [
+      "devices/result",
+      {
+        deviceToken: "device-token",
+        invocationId: "inv-1",
+        result: { status: "permission_required" },
+      },
+    ],
+    [
+      "devices/result",
+      { deviceToken: "device-token", invocationId: "inv-2", result: { status: "unavailable" } },
+    ],
+  ]);
+});
+
+it("claims once more when a signal arrives during a pull", async () => {
+  const firstClaim = deferred<{ work: never[] }>();
+  rpc.mockReturnValueOnce(firstClaim.promise).mockResolvedValue({ work: [] });
+  const first = pullDeviceWork();
+  const second = pullDeviceWork();
+  const third = pullDeviceWork();
+  expect(second).toBe(first);
+  expect(third).toBe(first);
+  firstClaim.resolve({ work: [] });
+  await first;
+  expect(rpc).toHaveBeenCalledTimes(2);
+});

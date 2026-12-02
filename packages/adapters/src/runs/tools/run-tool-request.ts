@@ -27,6 +27,11 @@ import {
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
+import { resolvePhoneTarget } from "../../devices/tools/phone-app-usage.js";
+import {
+  PHONE_APP_USAGE_TOOL,
+  phoneAppUsageArgs,
+} from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
@@ -470,6 +475,17 @@ export async function prepareToolRequest(
           ? "A webhook joined this run, so the user's computer is off until the run ends."
           : "A routine joined this run, so the user's computer is off until the run ends.",
       );
+  }
+  if (name === PHONE_APP_USAGE_TOOL) {
+    const owner = ctx.source.userComputerOwner;
+    if (!owner || isSubagentToolExecution(executionId))
+      return refusal("phone_unavailable", "The user's phone is not available in this run.");
+    const input = phoneAppUsageArgs.safeParse(args);
+    if (!input.success) return refusal("phone_args_invalid", input.error.issues[0]!.message);
+    const target = await resolvePhoneTarget(deps.prisma, owner, input.data.phone);
+    if ("error" in target) return refusal("phone_unavailable", target.error);
+    args = { ...input.data, phone: target.deviceId };
+    request.effectRequest = args;
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
   if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {

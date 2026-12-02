@@ -269,6 +269,8 @@ model UserDevice {
   revokedAt   DateTime?
   revokedBy   String?
   connections UserDeviceConnection[]
+  grants      DeviceGrant[]
+  invocations DeviceInvocation[]
 
   @@index([userId, revokedAt])
   @@map("user_devices")
@@ -1839,6 +1841,41 @@ model Purchase {
   @@map("purchases")
 }
 
+/// An action the user let one paired device take for their bots, until they turn it off.
+model DeviceGrant {
+  deviceId  String
+  device    UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  action    String
+  createdAt DateTime   @default(now())
+
+  @@id([deviceId, action])
+  @@map("device_grants")
+}
+
+/// One approved action a run sent to one paired device. The effect records the outcome the run
+/// sees; this records the delivery: whether the device claimed it, by when, and what it answered.
+model DeviceInvocation {
+  id            String         @id @default(cuid())
+  effectId      String         @unique
+  effect        ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
+  deviceId      String
+  device        UserDevice     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  userId        String
+  spaceId       String
+  runId         String
+  action        String
+  actionVersion Int
+  input         Json
+  deadline      DateTime
+  phase         String
+  result        Json?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([deviceId, phase])
+  @@map("device_invocations")
+}
+
 model NativeCalendarRequest {
   id        String   @id
   runId     String
@@ -1861,6 +1898,7 @@ model NativeCalendarRequest {
 
 model ExternalEffect {
   id             String   @id @default(cuid())
+  deviceInvocation DeviceInvocation?
   spaceId        String
   space          Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   runId          String
