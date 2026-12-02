@@ -395,6 +395,12 @@ component App
     picked = id
     send kept = keepChat(inbox.spaceId, id)
     nav = nativeBar ? replace(nav, path("chat", "bot", id)) : back(nav)
+  // A bot deleted since the templates loaded re-reads them, so its template offers Create bot again.
+  action openListedBot(id: string)
+    if chatOf(inbox.chats, id).name != ""
+      openTemplateBot(id)
+    else
+      templatesChanged = templatesChanged + 1
   action noteDone
     botsChanged = botsChanged + 1
     nav = back(nav)
@@ -512,7 +518,7 @@ component App
             opening=newBotOpenings, create=create, openTemplates=openTemplates, back=goBack)
         if e.name == "templates" and session.signedIn
           TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
-            error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openTemplateBot, back=goBack)
+            error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openListedBot, back=goBack)
         if e.name == "newGroup" and session.signedIn
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
