@@ -8,7 +8,7 @@ import { lifecycleEmailJob } from "@rakazo/adapter-kit";
 import type { LifecycleEmailKind } from "@rakazo/contracts";
 import { ActorSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { claimProductEmail, hasBillingAccess, isOwnerRole } from "@rakazo/db";
+import { claimProductEmail, grantModelCredit, hasBillingAccess, isOwnerRole } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 /** No person gets two of our mails closer together than this, whichever kinds they are. */
@@ -25,7 +25,9 @@ const STILL_WANTED: Record<
   LifecycleEmailKind,
   (prisma: PrismaClient, target: Target) => Promise<boolean>
 > = {
+  // compat-shim(after v0.17.0): only jobs the previous release queued.
   "model-connection": needsModelConnection,
+  "model-credit": needsModelConnection,
   "agent-import": hasImportedNothing,
 };
 
@@ -113,6 +115,16 @@ export function createLifecycleEmailSender(deps: {
     if (!deps.kinds.includes(kind)) return;
     const user = await recipient(prisma, job);
     if (!user || !(await STILL_WANTED[kind](prisma, job))) return;
+    // The mail announces the one-time credit, so it goes only with it. The grant is keyed to the
+    // organization, so a retry or a mail moved past the gap gives nothing twice.
+    if (kind === "model-credit") {
+      const grant = await grantModelCredit(prisma, {
+        organizationId: job.organizationId,
+        ownerUserId: userId,
+      });
+      if (grant === "ineligible") return;
+      if (grant === "granted") deps.analytics?.capture(userId, { name: "model_credit_granted" });
+    }
     const claim = await claimProductEmail(prisma, { userId, kind }, LIFECYCLE_EMAIL_GAP_MS);
     if (claim === "skip") return;
     if (claim !== "claimed") {

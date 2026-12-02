@@ -493,3 +493,29 @@ describe("an admin's default for everyone", () => {
     });
   });
 });
+
+it("runs an own-key plan's credit on the cheapest offering, and on the deployment's model without offerings", () => {
+  const offering = (id: string, input: number, output: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider: "approved-provider",
+    modelId: `${id}-model`,
+    price: { input, output, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [offering("frontier", 5, 25), offering("small", 0.5, 2), offering("mid", 1, 4)],
+    }),
+  };
+  expect(deploymentModelRole("main", { ...deploymentDefaults, env }).primary).toEqual({
+    provider: "approved-provider",
+    modelId: "frontier-model",
+  });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, ownKeyPlan: true }).primary,
+  ).toEqual({ provider: "approved-provider", modelId: "small-model" });
+  expect(deploymentModelRole("main", { ...deploymentDefaults, env: {}, ownKeyPlan: true })).toEqual(
+    deploymentModelRole("main", { ...deploymentDefaults, env: {} }),
+  );
+});

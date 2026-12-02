@@ -33,6 +33,7 @@ import type { RunMediaSources } from "../../media/media-sources.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
+  memberOnOwnKeyPlan,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
   selectConfiguredModel,
 } from "../../models/model-roles.js";
@@ -110,6 +111,12 @@ export async function startTurnModel(
   const { pinnedComputerFailure, pinnedComputerModels } = parts.saved;
   const { bot, main, modelChoice, overrideCredential, settings } = parts.records;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
+  const defaults = {
+    settings,
+    deployment: runDeployment,
+    ownKeyPlan:
+      (await modelCreditBillingEnabled(deps)) && (await memberOnOwnKeyPlan(deps.prisma, run)),
+  };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
     !pinnedComputerModels &&
@@ -138,7 +145,7 @@ export async function startTurnModel(
         hostedProvider: (await modelCreditBillingEnabled(deps))
           ? resolveDeploymentModel().provider
           : undefined,
-        defaults: { settings, deployment: runDeployment },
+        defaults,
       });
   const selectedProvider = selected.provider ?? runtimeFallback?.provider;
   const selectedModelId = selected.id ?? runtimeFallback?.id;
@@ -183,7 +190,7 @@ export async function startTurnModel(
   const backups = runModelBackups(
     deps,
     run,
-    { settings, deployment: runDeployment },
+    defaults,
     scripted,
     registerRunSecrets,
     (pinnedComputerModels?.main.connectionId ?? selected.connectionId)?.startsWith(
