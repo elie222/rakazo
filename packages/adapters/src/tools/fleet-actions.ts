@@ -15,6 +15,7 @@ import {
   InstructionConflictError,
   IsolationError,
   isRecordNotFound,
+  lockSpaceGroup,
   SpaceDeletionInProgressError,
   sameAudience,
   sameAudienceWhere,
@@ -382,6 +383,29 @@ export async function createFleetGroup(
       group.members.every((member) => wanted.has(member.botId)),
   );
   if (existing?.thread) {
+    try {
+      await deps.prisma.$transaction(async (tx) => {
+        await lockSpaceGroup(tx, run, existing.id);
+        const current = await tx.chatGroup.findFirst({
+          where: { id: existing.id, spaceId: run.spaceId, archivedAt: null },
+          select: {
+            members: {
+              where: { bot: { archivedAt: null } },
+              select: { botId: true },
+            },
+          },
+        });
+        if (
+          !current ||
+          current.members.length !== wanted.size ||
+          !current.members.every((member) => wanted.has(member.botId))
+        )
+          throw new IsolationError("Group members changed. Refresh and try again.");
+        await groupAudienceGuard(run, botIds)(tx);
+      });
+    } catch (error) {
+      return repoRefusal(error);
+    }
     return {
       groupId: existing.id,
       threadId: existing.thread.id,

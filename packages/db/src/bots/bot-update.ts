@@ -64,7 +64,6 @@ export async function commitBotUpdate(
 
   const { instructions, ...data } = options.data;
   const committed = await options.prisma.$transaction(async (tx) => {
-    if (options.guard) await options.guard(tx);
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -75,6 +74,9 @@ export async function commitBotUpdate(
     }
     // Event appends also lock the thread; all writers take it before the bot row.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
+    // The fleet guards lock speaker and target bots. Take the thread first, as every other
+    // writer here does, so a guard and a person's edit cannot wait on each other's rows.
+    if (options.guard) await options.guard(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,

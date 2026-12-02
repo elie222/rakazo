@@ -9,6 +9,7 @@ import {
 import type { FleetDeps, FleetPrepareDeps, FleetRun } from "./fleet-tools.js";
 import {
   createChildRoutine,
+  createFleetGroup,
   instructionsVersionOf,
   listFleet,
   organizeBot,
@@ -801,6 +802,39 @@ describe("prepareFleetRequest create_child_routine", () => {
       ok: false,
       error: 'No bot with id "bot-ops". Call list_fleet for ids.',
     });
+  });
+});
+
+describe("createFleetGroup replay", () => {
+  it("refuses an existing group whose audience changed while the card waited", async () => {
+    const { deps, prisma } = fakeFleet({
+      bots: [
+        { id: "bot-self", name: "Designer" },
+        { id: "bot-ops", name: "Ops" },
+        { id: "bot-writer", name: "Writer" },
+      ],
+      groups: [{ id: "group-dup", name: "Dup", memberIds: ["bot-ops", "bot-writer"] }],
+    });
+    prisma.chatGroup.findFirst = vi.fn(async () => ({
+      members: [{ botId: "bot-ops" }, { botId: "bot-writer" }],
+    }));
+    prisma.$queryRaw.mockImplementation(
+      async (query: TemplateStringsArray | { strings?: readonly string[] }) => {
+        const sql =
+          "strings" in query
+            ? (query.strings ?? []).join("?")
+            : (query as readonly string[]).join("?");
+        if (sql.includes("AS ok")) return [{ ok: false }];
+        return [{ id: "locked" }];
+      },
+    );
+
+    const result = await createFleetGroup(writeDeps(prisma), run, {
+      name: "Dup",
+      botIds: ["bot-ops", "bot-writer"],
+    });
+
+    expect(result).toHaveProperty("error");
   });
 });
 
