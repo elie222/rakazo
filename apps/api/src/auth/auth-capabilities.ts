@@ -7,7 +7,7 @@ import type { Hono } from "hono";
 import type { BillingService } from "../billing/billing.js";
 import type { AppEnv } from "../env.js";
 import { nativePasskeys } from "../http/app-association.js";
-import { firstAccountAvailable } from "./first-account.js";
+import { firstAccountAvailable, mountFirstAccount } from "./first-account.js";
 
 /** `GET /api/auth/capabilities`: the sign-in options this deployment offers. */
 export function mountAuthCapabilities(
@@ -49,4 +49,5 @@ export function mountAuthCapabilities(
       demoAccount: env.demoAccount ?? null,
     } satisfies AuthCapabilities);
   });
+  mountFirstAccount(app, { env, auth, prisma });
 }
