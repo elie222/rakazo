@@ -1,0 +1,33 @@
+// What the organization screens read.
+
+// `role` is "owner", "admin" or "member". `manageable` says the viewer may remove them and
+// `roleChangeable` that they may make them an admin or a member.
+shape OrgMember
+  id: string
+  name: string
+  email: string
+  initial: string
+  role: string
+  manageable: bool
+  roleChangeable: bool
+
+shape OrgInvitation
+  id: string
+  email: string
+  url: string
+
+// The organization the current Space belongs to, once `read`. `id` stays "" when it has none.
+shape Organization
+  read: bool
+  id: string
+  name: string
+  canRename: bool
+  canDelete: bool
+  canManageMembers: bool
+  members: OrgMember[]
+  invitations: OrgInvitation[]
+
+// A new organization: `spaceId` is the Space it opens in.
+shape OrganizationMade
+  error: string
+  spaceId: string

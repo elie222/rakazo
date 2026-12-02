@@ -14,16 +14,21 @@ type Space = SpaceNavigation["spaces"][number];
 
 /**
  * What the app's one signal stream last said, for the resource that holds it open. `seq` counts
- * roster signals; every other field counts the Space change signals of that name, so a screen
+ * roster signals; every other field counts the signals of that name, so a screen
  * re-reads on the one it cares about without opening a stream of its own.
  */
-const QUIET = { seq: 0, computerUpdates: 0, integrations: 0, routines: 0 };
+const QUIET = { seq: 0, computerUpdates: 0, integrations: 0, routines: 0, organizations: 0 };
 let signals = QUIET;
 
 type SpaceChange = Exclude<keyof typeof QUIET, "seq">;
 
 function isSpaceChange(kind: unknown): kind is SpaceChange {
-  return kind === "computerUpdates" || kind === "integrations" || kind === "routines";
+  return (
+    kind === "computerUpdates" ||
+    kind === "integrations" ||
+    kind === "routines" ||
+    kind === "organizations"
+  );
 }
 
 export function forgetInbox(): void {

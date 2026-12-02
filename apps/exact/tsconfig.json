@@ -14,6 +14,7 @@
       "@rakazo/core/chat-snooze": ["./shared/chat-snooze"],
       "@rakazo/core/live-thread": ["./shared/live-thread"],
       "@rakazo/core/model-providers": ["./shared/model-providers"],
+      "@rakazo/core/organizations": ["./shared/organizations"],
       "@rakazo/core/routine-presets": ["./shared/routine-presets"],
       "@rakazo/core/signup-policy": ["./shared/signup-policy"],
       "@rakazo/core/spending": ["./shared/spending"],
