@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   setSize: vi.fn(),
   push: vi.fn(),
   renamed: vi.fn<(value: string) => string>(),
+  /** Each device row's screen reader actions, by its accessibility label. */
+  rowActions: new Map<string, (actionName: string) => void>(),
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -102,6 +104,7 @@ vi.mock("../../components/settings/settings-group", () => ({
     </section>
   ),
   SettingsRow: ({
+    onAccessibilityAction,
     title,
     value,
     detail,
@@ -115,18 +118,25 @@ vi.mock("../../components/settings/settings-group", () => ({
     accessibilityLabel?: string;
     disabled?: boolean;
     onPress?: () => void;
-  }) => (
-    <button
-      type="button"
-      aria-label={accessibilityLabel ?? title}
-      disabled={disabled}
-      onClick={onPress}
-    >
-      {title}
-      {value}
-      {detail}
-    </button>
-  ),
+    onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
+  }) => {
+    if (onAccessibilityAction)
+      mocks.rowActions.set(accessibilityLabel ?? title, (actionName) =>
+        onAccessibilityAction({ nativeEvent: { actionName } }),
+      );
+    return (
+      <button
+        type="button"
+        aria-label={accessibilityLabel ?? title}
+        disabled={disabled}
+        onClick={onPress}
+      >
+        {title}
+        {value}
+        {detail}
+      </button>
+    );
+  },
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
@@ -257,6 +267,14 @@ it("renames a computer from its menu", async () => {
   expect(mocks.renamed).toHaveBeenCalledWith("Desk PC");
   expect(renameUserDevice).toHaveBeenCalledWith("d2", "Studio Mac");
   expect(container.textContent).toContain("Studio MacOffline");
+});
+
+it("offers a computer's menu choices to screen readers", async () => {
+  vi.mocked(listUserDevices).mockResolvedValue([desk]);
+  vi.mocked(removeUserDevice).mockResolvedValue();
+  await render();
+  await act(async () => mocks.rowActions.get("Desk PC, Offline")?.("remove"));
+  expect(vi.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe("Remove Desk PC?");
 });
 
 it("hides a computer while its removal is pending and shows it again when it fails", async () => {

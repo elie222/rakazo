@@ -79,6 +79,17 @@ export default function ComputersSettings() {
     setRefreshing(false);
   }
 
+  function act(device: UserDeviceSummary, action: string) {
+    if (busy) return;
+    if (action === "remove") confirmRemove(device);
+    else if (action === "rename")
+      rename.ask(device.name, (name) => {
+        if (!name || name === device.name) return;
+        removal.reset();
+        renaming.run({ device, name });
+      });
+  }
+
   function confirmRemove(device: UserDeviceSummary) {
     if (busy) return;
     Alert.alert(
@@ -135,21 +146,19 @@ export default function ComputersSettings() {
                       attributes: { destructive: true },
                     },
                   ]}
-                  onPressAction={({ nativeEvent }) => {
-                    if (busy) return;
-                    if (nativeEvent.event === "remove") confirmRemove(device);
-                    else
-                      rename.ask(device.name, (name) => {
-                        if (!name || name === device.name) return;
-                        removal.reset();
-                        renaming.run({ device, name });
-                      });
-                  }}
+                  onPressAction={({ nativeEvent }) => act(device, nativeEvent.event)}
                 >
+                  {/* The menu opens on tap; screen readers reach the same choices as actions. */}
                   <SettingsRow
-                    accessibilityRole="button"
+                    accessible
                     accessibilityLabel={`${device.name}, ${status}`}
-                    disabled={busy}
+                    accessibilityState={{ disabled: busy }}
+                    accessibilityActions={[
+                      { name: "rename", label: t`Rename` },
+                      { name: "remove", label: t`Remove` },
+                    ]}
+                    onAccessibilityAction={({ nativeEvent }) => act(device, nativeEvent.actionName)}
+                    dimmed={busy}
                     title={device.name}
                     value={status}
                   />
