@@ -93,7 +93,9 @@ Space's invite belongs to, `bot-templates` names the apps a template works with,
 `page-review` and `page-links` build a page's sandboxed document, read what it posts, say what
 each review comment allows and which page card is a page's newest. The `model-*` entries of both
 packages build the Models settings: connection forms, model settings, role lists, compatible-server
-discovery, subscription sign-in and how connections are named.
+discovery, subscription sign-in and how connections are named. `vault` with the contracts'
+`vault-items`, `vault-import` and `bot-secrets` tells which bots may use a vault item, what a save
+sends and what an import adds.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.
