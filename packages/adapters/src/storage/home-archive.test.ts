@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkHomeArchive, packHome, unpackHome } from "./home-archive.js";
+import { checkHomeArchive, isArchivePath, packHome, unpackHome } from "./home-archive.js";
 
 const dirs: string[] = [];
 
@@ -272,6 +272,18 @@ describe("home archive", () => {
         maxEntries: 1,
       }),
     ).rejects.toThrow(/too many files/);
+  });
+
+  it("refuses the names a Windows host would read as a directory climb", () => {
+    // A backslash separates there, and a trailing dot or space is dropped from a name, so ".. "
+    // and "..." both become a parent segment once the name is joined and resolved.
+    for (const name of ["..\\..\\escaped", "dir\\file", ".. ", "...", "a/.. ."]) {
+      expect(isArchivePath(name, true)).toBe(false);
+    }
+    // The same names are ordinary files where "/" is the only separator, so a home saved with one
+    // still restores there instead of failing or dropping the file.
+    expect(isArchivePath("..\\..\\escaped", false)).toBe(true);
+    expect(isArchivePath(".. ", false)).toBe(true);
   });
 
   it("restores permission bits only, keeping files readable by their owner", async () => {
