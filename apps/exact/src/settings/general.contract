@@ -52,11 +52,11 @@ component GeneralPane
   view
     SettingsPage(inset=inset, testId="general-pane")
       SettingsSection(title="")
-        SettingsRow(label="Appearance", first=true)
+        ChoiceRow(label="Appearance", first=true)
           Segments(choices=schemes(), value=scheme, label="Appearance", enabled=true, off=[], pick=chooseScheme,
             testId="scheme")
         if prefs.botStyle != ""
-          SettingsRow(label="Bot style", first=false)
+          ChoiceRow(label="Bot style", first=false)
             Segments(choices=botStyles(), value=prefs.botStyle, label="Bot style", enabled=(not busy), off=[],
               pick=pickStyle, testId="bot-style")
         if prefs.loaded
@@ -89,6 +89,22 @@ component GeneralPane
             native=(page.platform == "ios"), toggle=flip("notificationSounds"), testId="notification-sounds")
       if problem != ""
         SettingsError(message=problem, testId="general-error")
+
+// A row whose segmented control wraps under its label when the two do not fit side by side.
+component ChoiceRow
+  props
+    label: string
+    first: bool
+  slot
+  view
+    column
+      if not first
+        box height=1 background-color="border"
+      row min-height="row.default" padding="8px 16px" gap="8px 16px" align-items="center" flex-wrap="wrap"
+        box-sizing="border-box"
+        text label flex-shrink=0
+        row flex-grow=1 justify-content="flex-end"
+          children
 
 // A switch per finished feature the account can opt into.
 component LabsPane
@@ -187,9 +203,10 @@ component AiSharingPane
                 box-sizing="border-box" text-decoration="none" color="foreground" testId=`ai-privacy-${i}`
                 text l.name flex=1
                 image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
-        SettingsSection(title="")
-          ActionRow(label="Withdraw all permissions", destructive=true, busy=busy, first=true, press=askWithdraw,
-            testId="ai-withdraw")
+        if sharing.groups.length > 0
+          SettingsSection(title="")
+            ActionRow(label="Withdraw all permissions", destructive=true, busy=busy, first=true, press=askWithdraw,
+              testId="ai-withdraw")
     dialog id="ai-allow" role="alertdialog" aria-label=`Send data to ${asking.name}?`
       text asking.summary
       button press=allow commandfor="ai-allow" command="close" testId="ai-allow-confirm"

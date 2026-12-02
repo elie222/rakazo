@@ -35,6 +35,16 @@
       "development": "./src/billing/spending.ts",
       "default": "./src/billing/spending.ts"
     },
+    "./password-policy": {
+      "types": "./src/account/password-policy.ts",
+      "development": "./src/account/password-policy.ts",
+      "default": "./src/account/password-policy.ts"
+    },
+    "./device-timezone": {
+      "types": "./src/locale/device-timezone.ts",
+      "development": "./src/locale/device-timezone.ts",
+      "default": "./src/locale/device-timezone.ts"
+    },
     "./bot-model": {
       "types": "./src/bots/bot-model.ts",
       "development": "./src/bots/bot-model.ts",

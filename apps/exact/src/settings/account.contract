@@ -19,6 +19,8 @@ component AccountPane
   state editing = false
   resource account = account() as shape Account else empty()
   resource security = accountSecurity() as shape Security else empty()
+  resource passkeys = passkeys() as shape Passkeys else empty()
+  resource trusted = trustedSites() as shape TrustedSites else empty()
   mutation renamed as shape Reply refreshes account then afterRename
   // What sign-in read stands in until the account answers.
   derive known = account.email == "" ? Account(name=session.name, email=session.email) : account
@@ -36,6 +38,10 @@ component AccountPane
       editing = false
   action askSignOut
     showModal("sign-out")
+  action passkeysChanged
+    refresh passkeys
+  action sitesChanged
+    refresh trusted
   view
     SettingsPage(inset=inset, testId="account-pane")
       SettingsSection(title="")
@@ -49,8 +55,10 @@ component AccountPane
         SettingsError(message=renameError, testId="account-error")
       if security.password
         ChangePassword()
-      PasskeyList()
-      TrustedSiteList()
+      if passkeys.items.length > 0
+        PasskeyList(items=passkeys.items, changed=passkeysChanged)
+      if trusted.sites.length > 0
+        TrustedSiteList(sites=trusted.sites, changed=sitesChanged)
       SettingsSection(title="")
         link href="/shared-pages" display="flex" align-items="center" gap=12 min-height="row.default"
           padding="8px 16px" color="foreground" text-decoration="none" testId="account-shared-pages"
@@ -121,12 +129,16 @@ component ChangePassword
 
 // The account's passkeys, shown once it has one: renamed or deleted here, added on the web or a phone.
 component PasskeyList
+  props
+    items: Passkey[]
+    changed: action
   state aimed = ""
   state aimedName = ""
   state draft = ""
-  resource passkeys = passkeys() as shape Passkeys else empty()
-  mutation edited as shape Reply refreshes passkeys
+  mutation edited as shape Reply then afterEdit
   derive problem = pending(edited) ? "" : replyError(edited)
+  action afterEdit
+    changed()
   action askRename(p: Passkey)
     aimed = p.id
     aimedName = p.name
@@ -146,22 +158,21 @@ component PasskeyList
       send edited = deletePasskey(aimed)
   view
     column gap=8
-      if passkeys.items.length > 0
-        SettingsSection(title="Passkeys")
-          for p, i in passkeys.items key=p.id
-            column
-              if i > 0
-                box height=1 background-color="border"
-              row min-height="row.default" padding="8px 8px 8px 16px" gap=8 align-items="center" box-sizing="border-box"
-                testId=`passkey-${p.id}`
-                column flex=1 min-width=0 gap=1
-                  text p.name line-clamp=1
-                  if p.created != ""
-                    text p.created font="-exact-footnote" color="muted-foreground"
-                IconButton(symbol="symbol:pencil", label=`Rename ${p.name}`, fill="transparent", press=askRename(p),
-                  testId=`passkey-rename-${p.id}`)
-                IconButton(symbol="symbol:delete", label=`Delete ${p.name}`, fill="transparent", press=askDelete(p),
-                  testId=`passkey-delete-${p.id}`)
+      SettingsSection(title="Passkeys")
+        for p, i in items key=p.id
+          column
+            if i > 0
+              box height=1 background-color="border"
+            row min-height="row.default" padding="8px 8px 8px 16px" gap=8 align-items="center" box-sizing="border-box"
+              testId=`passkey-${p.id}`
+              column flex=1 min-width=0 gap=1
+                text p.name line-clamp=1
+                if p.created != ""
+                  text p.created font="-exact-footnote" color="muted-foreground"
+              IconButton(symbol="symbol:pencil", label=`Rename ${p.name}`, fill="transparent", press=askRename(p),
+                testId=`passkey-rename-${p.id}`)
+              IconButton(symbol="symbol:delete", label=`Delete ${p.name}`, fill="transparent", press=askDelete(p),
+                testId=`passkey-delete-${p.id}`)
       if problem != ""
         SettingsError(message=problem, testId="passkey-error")
     dialog id="passkey-rename" role="alertdialog" aria-label="Rename passkey"
@@ -181,25 +192,28 @@ component PasskeyList
 
 // Sites the person chose to open from chat links without asking; shown once there is one.
 component TrustedSiteList
-  resource trusted = trustedSites() as shape TrustedSites else empty()
-  mutation removed as shape Reply refreshes trusted
+  props
+    sites: string[]
+    changed: action
+  mutation removed as shape Reply then afterRemove
   derive problem = pending(removed) ? "" : replyError(removed)
+  action afterRemove
+    changed()
   action remove(site: string)
     if not pending(removed)
       send removed = removeTrustedSite(site)
   view
     column gap=8
-      if trusted.sites.length > 0
-        SettingsSection(title="Trusted sites")
-          for s, i in trusted.sites key=s
-            column
-              if i > 0
-                box height=1 background-color="border"
-              row min-height="row.default" padding="8px 16px" gap=12 align-items="center" box-sizing="border-box"
-                testId=`trusted-${s}`
-                text s flex=1 min-width=0 overflow-wrap="anywhere"
-                SettingsButton(label="Remove", kind="secondary", enabled=(not pending(removed)), press=remove(s),
-                  testId=`trusted-remove-${s}`)
+      SettingsSection(title="Trusted sites")
+        for s, i in sites key=s
+          column
+            if i > 0
+              box height=1 background-color="border"
+            row min-height="row.default" padding="8px 16px" gap=12 align-items="center" box-sizing="border-box"
+              testId=`trusted-${s}`
+              text s flex=1 min-width=0 overflow-wrap="anywhere"
+              SettingsButton(label="Remove", kind="secondary", enabled=(not pending(removed)), press=remove(s),
+                testId=`trusted-remove-${s}`)
       if problem != ""
         SettingsError(message=problem, testId="trusted-error")
 
