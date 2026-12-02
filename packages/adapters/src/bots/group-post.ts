@@ -12,7 +12,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -201,11 +201,10 @@ export async function postToGroup(
   if ("error" in committed) return committed;
   if (committed.eventSeq !== undefined) {
     // The post is committed. A lost notification must not make the caller discard its files.
-    try {
-      await deps.events.notify(committed.threadId, committed.eventSeq);
-    } catch (error) {
-      getLogger().warn("group post notify failed", { error });
-    }
+    await bestEffort(
+      "notify the group post",
+      deps.events.notify(committed.threadId, committed.eventSeq),
+    );
   }
   return posted(committed.messageId, committed.replayed === true);
 }

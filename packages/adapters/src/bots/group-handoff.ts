@@ -19,7 +19,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { chatSpeakers } from "../messaging/chat-speakers.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -255,16 +255,11 @@ export async function handoffToGroupBot(
       : "Handoff recorded in the selected group. The next bot will reply there. Continue any independent work.",
   };
   // The handoff is committed. Notification and wake failures must not turn it into a rejection.
-  try {
-    await deps.events.notify(committed.threadId, committed.eventSeq);
-  } catch (error) {
-    getLogger().warn("group handoff notify failed", { error });
-  }
-  try {
-    await wakeRun(deps.jobs, committed.runId);
-  } catch (error) {
-    getLogger().warn("group handoff wake failed", { error });
-  }
+  await bestEffort(
+    "notify the group handoff",
+    deps.events.notify(committed.threadId, committed.eventSeq),
+  );
+  await bestEffort("wake the group handoff run", wakeRun(deps.jobs, committed.runId));
   // The caller uses this to discard fresh copies that the earlier delivery never showed.
   return committed.replayed ? { ...result, replayed: true as const } : result;
 }

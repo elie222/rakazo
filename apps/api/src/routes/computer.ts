@@ -40,6 +40,7 @@ import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, scrollDirection } 
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { ComputerRunEnd } from "@rakazo/db";
 import {
+  botVisibleWhere,
   expireComputerExecutionLeases,
   IsolationError,
   isRecordNotFound,
@@ -321,14 +322,14 @@ export function computerRoutes(ctx: RouterContext) {
             status: { in: ["queued", "running", "interrupted", "failed"] },
             computer: {
               spaceId: context.actor.spaceId,
-              bots: { some: { archivedAt: null } },
+              bots: { some: { archivedAt: null, ...botVisibleWhere(context.actor.userId) } },
             },
           },
           include: {
             computer: {
               include: {
                 bots: {
-                  where: { archivedAt: null },
+                  where: { archivedAt: null, ...botVisibleWhere(context.actor.userId) },
                   select: { id: true, name: true },
                 },
               },
@@ -348,7 +349,7 @@ export function computerRoutes(ctx: RouterContext) {
             status: "failed",
             computer: {
               spaceId: context.actor.spaceId,
-              bots: { some: { archivedAt: null } },
+              bots: { some: { archivedAt: null, ...botVisibleWhere(context.actor.userId) } },
             },
           },
           data: { status: "dismissed" },
