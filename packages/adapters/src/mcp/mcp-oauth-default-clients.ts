@@ -133,11 +133,6 @@ function hrefOf(value: string | null | undefined): string | undefined {
  * registered none, and only for a listed MCP server. A stdio server has no endpoint, so it
  * never gets one.
  */
-/**
- * The default that applies to a grant: only when the user entered no client and the server
- * registered none, and only for a listed MCP server. A stdio server has no endpoint, so it
- * never gets one.
- */
 export function deploymentClient(
   material: DefaultClientMaterial,
   defaults: McpOAuthDefaultClients | undefined,
