@@ -27,6 +27,16 @@ const MARKDOWN_HEADERS = {
   Vary: VARY_HEADER,
 };
 
+/** The fetched response's caching headers, so a proxied Markdown page revalidates like the file. */
+function cachingHeaders(response: Response): Record<string, string> {
+  return Object.fromEntries(
+    ["Cache-Control", "ETag", "Last-Modified"].flatMap((name) => {
+      const value = response.headers.get(name);
+      return value ? [[name, value]] : [];
+    }),
+  );
+}
+
 /** Serves a page's Markdown twin, or the Markdown 404 when the path has no page. */
 async function markdownTwin(request: Request, twin: URL): Promise<Response> {
   const init = { method: request.method, headers: request.headers };
@@ -34,12 +44,12 @@ async function markdownTwin(request: Request, twin: URL): Promise<Response> {
   if (found.status !== 404)
     return new Response(found.body, {
       status: found.status,
-      headers: MARKDOWN_HEADERS,
+      headers: { ...cachingHeaders(found), ...MARKDOWN_HEADERS },
     });
   const notFound = await fetch(new URL("/404.md", twin), init);
   return new Response(notFound.body, {
     status: 404,
-    headers: { ...MARKDOWN_HEADERS, "X-Robots-Tag": "noindex" },
+    headers: { ...cachingHeaders(notFound), ...MARKDOWN_HEADERS, "X-Robots-Tag": "noindex" },
   });
 }
 

@@ -44,7 +44,11 @@ function errors(errorSchema: string) {
   return {
     "400": failure("Invalid request"),
     "401": failure("Missing or invalid API key"),
+    "403": failure("The bot's Space is paused"),
     "404": failure("No such bot or task for this key"),
+    "409": failure(
+      "The bot is busy with someone else's request; the message is already in its chat",
+    ),
     "429": {
       ...failure("Too many requests for this key"),
       headers: {

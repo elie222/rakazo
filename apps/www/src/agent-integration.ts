@@ -23,7 +23,7 @@ export const apiCatalog = {
   linkset: [
     {
       anchor: `${APP_URL}/api/v1`,
-      "service-desc": [{ href: OPENAPI_URL, type: "application/openapi+json" }],
+      "service-desc": [{ href: OPENAPI_URL, type: "application/json" }],
       "service-doc": [{ href: API_DOCS_URL, type: "text/html" }],
     },
   ],
@@ -48,7 +48,7 @@ export const agentIntegrationCatalogEntries = [
   {
     identifier: "urn:air:rakazo.com:api:openapi",
     displayName: "Rakazo API",
-    type: "application/openapi+json",
+    type: "application/json",
     url: OPENAPI_URL,
     description: "OpenAPI description of the task API and the OpenAI-compatible chat endpoint.",
   },
