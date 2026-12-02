@@ -21,8 +21,30 @@ describe("botModelState", () => {
     expect(state.defaultEntry?.label).toBe("Fast");
     expect(state.shownKey).toBe("acme::fast");
     expect(state.choices.map((choice) => choice.key)).toEqual(["acme::fast", "acme::plain"]);
-    expect(state.thinkingLevels).toEqual(["low", "high"]);
+    expect(state.thinkingLevels).toEqual(["off", "low", "high"]);
     expect(state.defaultThinkingLevel).toBe("high");
+  });
+
+  it("keeps the thinking picker, with Off, when the model's settings turn thinking off", () => {
+    const state = botModelState({
+      credentials: [
+        {
+          provider: "acme",
+          label: "Acme",
+          modelId: "fast",
+          modelSettings: { fast: { reasoning: false } },
+        },
+      ] as unknown as ModelCredential[],
+      catalog: [
+        {
+          ...catalog[0],
+          defaultCapabilities: { reasoning: true, thinkingLevels: ["low", "high"] },
+        },
+      ] as unknown as ModelCatalogEntry[],
+      me,
+      modelKey: "",
+    });
+    expect(state.thinkingLevels).toEqual(["off", "low", "high"]);
   });
 
   it("names the level the model's own settings chose as its default", () => {
