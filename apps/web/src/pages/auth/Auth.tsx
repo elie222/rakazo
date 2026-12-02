@@ -197,12 +197,17 @@ export function AuthPage({
           body: JSON.stringify({ email: email.trim(), password, token: setupToken }),
         });
         if (!response.ok) {
+          const problem =
+            response.status === 400 &&
+            response.headers.get("content-type")?.includes("application/json")
+              ? await response.json()
+              : null;
           setError(
             response.status === 403
               ? t`This setup link is invalid or expired. Get a new one from your server.`
               : response.status === 409
                 ? t`Setup is complete. Open the sign-in page to continue.`
-                : t`Could not create your account`,
+                : authErrorText(problem, t`Could not create your account`),
           );
           return;
         }

@@ -91,11 +91,15 @@ bash install-images.sh --setup-link
 ```
 
 Use the host console, such as the browser terminal in your hosting panel, to run the command.
-If you imported the standalone Docker Compose file, run this from the Compose project directory:
+If you imported the standalone Docker Compose file, use the filename and project name of the
+running stack. For the default file and project name:
 
 ```sh
-docker compose exec -T api sh /run/rakazo-secrets/start node dist/cli/first-account-link.js
+docker compose -f docker-compose.standalone.yml exec -T api sh /run/rakazo-secrets/start node dist/cli/first-account-link.js
 ```
+
+If your hosting panel has a terminal for the `api` container, run
+`sh /run/rakazo-secrets/start node dist/cli/first-account-link.js` there.
 
 Open the link in your browser and set your email and password. The link grants permission to create
 the first account. Keep it private and out of shared logs. It expires after 15 minutes, and you can

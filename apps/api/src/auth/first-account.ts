@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Auth } from "@rakazo/auth";
-import { MAX_PASSWORD_LENGTH } from "@rakazo/core";
+import { checkBreachedPassword } from "@rakazo/auth";
+import { isMessagingEmail, MAX_PASSWORD_LENGTH } from "@rakazo/core";
 import type { Db } from "@rakazo/db";
-import { bootstrapUserSpace, runAsSystem } from "@rakazo/db";
+import { bootstrapUserSpace, recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env.js";
@@ -48,9 +49,14 @@ export function mountFirstAccount(
     const { token, email, password } = parsed.data;
     if (!validFirstAccountToken(env.authSecret, token)) return c.body(null, 403);
     if (!(await firstAccountAvailable(prisma))) return c.body(null, 409);
+    if (isMessagingEmail(email)) return c.json({ code: "EMAIL_NOT_AVAILABLE" }, 400);
 
-    const hash = await (await auth.$context).password.hash(password);
-    const created = await runAsSystem("create the first self-hosted account", () =>
+    const context = await auth.$context;
+    if (env.breachedPasswordCheck && (await checkBreachedPassword(password, context.logger))) {
+      return c.json({ code: "PASSWORD_COMPROMISED" }, 400);
+    }
+    const hash = await context.password.hash(password);
+    const userId = await runAsSystem("create the first self-hosted account", () =>
       prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('rakazo:first-account'))::text AS "lock"`;
         const settings = await tx.deploymentSettings.findUniqueOrThrow({
@@ -58,7 +64,7 @@ export function mountFirstAccount(
           select: { firstAccountCreatedAt: true },
         });
         if (settings.firstAccountCreatedAt || (await tx.user.findFirst({ select: { id: true } }))) {
-          return false;
+          return null;
         }
 
         const id = randomUUID();
@@ -79,9 +85,15 @@ export function mountFirstAccount(
           where: { id: "default" },
           data: { firstAccountCreatedAt: new Date() },
         });
-        return true;
+        return user.id;
       }),
     );
-    return c.body(null, created ? 204 : 409);
+    if (!userId) return c.body(null, 409);
+    await recordSecurityEvent({
+      type: "auth.sign_up",
+      userId,
+      metadata: { via: "/first-account" },
+    });
+    return c.body(null, 204);
   });
 }

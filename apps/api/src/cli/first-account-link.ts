@@ -1,15 +1,10 @@
-import { unwrapEnvFromKeyManager, webOriginFromEnv } from "@rakazo/adapters";
-import { secureHttpOrigin } from "@rakazo/contracts";
-import { resolveAuthSecret } from "@rakazo/core/node/secrets-guard";
+import { unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { firstAccountLink } from "../auth/first-account-link.js";
+import { loadEnv } from "../env.js";
 
 await unwrapEnvFromKeyManager();
-const origin = secureHttpOrigin(webOriginFromEnv(process.env));
-if (
-  process.env.RAKAZO_FIRST_ACCOUNT_SETUP !== "true" ||
-  process.env.SIGNUPS_ENABLED?.trim().toLowerCase() !== "false" ||
-  !origin
-) {
+const env = loadEnv();
+if (!env.firstAccountSetup) {
   throw new Error("Configure first-account setup before generating a link");
 }
-process.stdout.write(`${firstAccountLink(origin, resolveAuthSecret(process.env)).href}\n`);
+process.stdout.write(`${firstAccountLink(new URL(env.webOrigin).origin, env.authSecret).href}\n`);
