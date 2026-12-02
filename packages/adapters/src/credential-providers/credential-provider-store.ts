@@ -112,8 +112,10 @@ async function writeRow(
     { recordId: id },
   );
   const replaced = await deps.prisma.$transaction(async (tx) => {
+    const lock = (key: string) =>
+      tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${key}${scope.userId}`}))::text AS "lock"`;
     if (limit) {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${limit.prefix}${scope.userId}`}))::text AS "lock"`;
+      await lock(limit.prefix);
       const kinds = await tx.secret.findMany({
         where: { userId: scope.userId, spaceId: null, kind: { startsWith: limit.prefix } },
         select: { kind: true },
@@ -121,6 +123,8 @@ async function writeRow(
       if (new Set(kinds.map((row) => row.kind)).size >= limit.max)
         throw new ConnectionLimitError(limit.max);
     }
+    // Writes of one kind take turns, or two at once would each insert a row beside the one they read.
+    await lock(kind);
     const old = await tx.secret.findMany({
       where: { userId: scope.userId, spaceId: null, kind },
       select: { id: true, ciphertext: true },

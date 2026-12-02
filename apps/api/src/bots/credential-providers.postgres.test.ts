@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EmailEmulator, FakeSandboxProvider } from "@rakazo/adapters";
+import { asSystem } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../../../../packages/testkit/src/index.js";
 import type { AppHandles } from "../app.js";
@@ -49,10 +50,10 @@ describe.skipIf(!databaseUrl)("credential providers on PostgreSQL", () => {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  async function auth(path: string, body: object) {
+  async function auth(path: string, body: object, cookie?: string) {
     const response = await handles.app.request(`/api/auth${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: webOrigin },
+      headers: { "content-type": "application/json", origin: webOrigin, ...(cookie && { cookie }) },
       body: JSON.stringify(body),
     });
     expect(response.status, `${path}: ${await response.clone().text()}`).toBe(200);
@@ -104,6 +105,22 @@ describe.skipIf(!databaseUrl)("credential providers on PostgreSQL", () => {
       json: { connections: unknown[] };
     };
     expect(status.json.connections).toHaveLength(2);
+  });
+
+  it("keeps one pairing key when pairings race", async () => {
+    const cookie = await signedIn();
+    await auth("/confirm-identity", { password: "test-password-123" }, cookie);
+    const connected = (await (await connect(cookie, "Home")).json()) as { json: { id: string } };
+    const connectionId = connected.json.id;
+    const responses = await Promise.all(
+      [1, 2, 3, 4].map(() => rpc(cookie, "credentialProviders/createPairing", { connectionId })),
+    );
+    for (const response of responses)
+      expect(response.status, await response.clone().text()).toBe(200);
+    const rows = await asSystem(handles.prisma).secret.count({
+      where: { kind: `credential-provider:${connectionId}` },
+    });
+    expect(rows).toBe(1);
   });
 
   it("disconnects a provider, clearing its logins from the person's vaults", async () => {
