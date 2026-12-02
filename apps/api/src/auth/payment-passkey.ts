@@ -45,19 +45,24 @@ export async function paymentPasskeyRequest(
   throw new ClientError("BAD_REQUEST", "Add a passkey first.", NO_PASSKEY);
 }
 
-/** Refuses unless the assertion is a passkey that may answer, for a request made for `purpose`. */
+/**
+ * Refuses unless the assertion is a passkey that may answer, for a request made for `purpose`.
+ * Returns the cutoff it was checked against, for the write to confirm the setting still has it.
+ */
 export async function requirePaymentPasskey(
   deps: { prisma: Pick<PrismaClient, "user">; auth: Pick<Auth, "verifyPaymentPasskey"> },
   userId: string,
   purpose: PaymentPasskeyPurpose,
   assertion: PasskeyAssertion,
-): Promise<void> {
+): Promise<Date | null> {
+  const since = await trustedSince(deps.prisma, userId, purpose);
   const verified = await deps.auth.verifyPaymentPasskey(
     userId,
     purposeKey(purpose),
-    await trustedSince(deps.prisma, userId, purpose),
+    since,
     assertion,
   );
   if (!verified)
     throw new ClientError("FORBIDDEN", "That passkey could not be checked. Try again.");
+  return since;
 }

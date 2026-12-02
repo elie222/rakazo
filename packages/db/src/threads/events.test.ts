@@ -2621,6 +2621,8 @@ describe("answerRunInput approvals", () => {
     });
   });
 
+  const passkeySince = new Date("2026-02-01T00:00:00Z");
+
   function paymentCard(paymentPasskey: boolean) {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
@@ -2650,7 +2652,7 @@ describe("answerRunInput approvals", () => {
       user: {
         findUnique: vi
           .fn()
-          .mockResolvedValue({ paymentPasskeySince: paymentPasskey ? new Date() : null }),
+          .mockResolvedValue({ paymentPasskeySince: paymentPasskey ? passkeySince : null }),
       },
       task: { update: vi.fn(), updateMany: vi.fn() },
       externalEffect: {
@@ -2673,7 +2675,7 @@ describe("answerRunInput approvals", () => {
     const prisma = {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
     } as unknown as PrismaClient;
-    const answer = (value: string, passkeyApprovalId?: string) =>
+    const answer = (value: string, approvalId?: string, trustedSince: Date | null = passkeySince) =>
       answerRunInput(prisma, {
         spaceId: "workspace-1",
         threadId: "thread-1",
@@ -2681,7 +2683,7 @@ describe("answerRunInput approvals", () => {
         messageId: "message-1",
         answeredByUserId: "user-1",
         answer: value,
-        passkeyApprovalId,
+        passkey: approvalId ? { approvalId, trustedSince } : undefined,
       });
     return { tx, answer };
   }
@@ -2690,6 +2692,10 @@ describe("answerRunInput approvals", () => {
     const { tx, answer } = paymentCard(true);
     await expect(answer("allow")).rejects.toBeInstanceOf(PaymentPasskeyRequiredError);
     await expect(answer("allow", "effect-other")).rejects.toBeInstanceOf(
+      PaymentPasskeyRequiredError,
+    );
+    // Checked before the setting was turned on, so against passkeys that may not count.
+    await expect(answer("allow", "effect-1", null)).rejects.toBeInstanceOf(
       PaymentPasskeyRequiredError,
     );
     expect(tx.externalEffect.update).not.toHaveBeenCalled();

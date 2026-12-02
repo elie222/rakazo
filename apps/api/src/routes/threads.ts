@@ -572,13 +572,15 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        if (input.passkey)
-          await requirePaymentPasskey(
+        const passkey = input.passkey && {
+          approvalId: input.passkey.approvalId,
+          trustedSince: await requirePaymentPasskey(
             deps,
             context.actor.userId,
             { approvalId: input.passkey.approvalId },
             input.passkey.assertion,
-          );
+          ),
+        };
         const answered = await deps.events
           .answerRunInput({
             spaceId: context.actor.spaceId,
@@ -592,7 +594,7 @@ export function threadsRoutes(ctx: RouterContext) {
             username: input.username,
             remember: input.remember,
             dismiss: input.dismiss,
-            passkeyApprovalId: input.passkey?.approvalId,
+            passkey,
           })
           .catch((error: unknown) => {
             if (error instanceof AnswerTooLongError)

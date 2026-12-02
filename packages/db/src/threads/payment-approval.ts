@@ -10,11 +10,19 @@ export class PaymentPasskeyRequiredError extends ClientError {
   }
 }
 
-/** Whether allowing this approval pays, and its user asked to confirm payments with a passkey. */
+/** A passkey the caller verified for one approval, against the cutoff the setting had then. */
+export type VerifiedPaymentPasskey = { approvalId: string; trustedSince: Date | null };
+
+/**
+ * Whether allowing this approval pays while its user confirms payments with a passkey, and no
+ * passkey was verified for it under the setting as it stands now: one checked before the setting
+ * was turned on, or turned on again, was checked against passkeys that may not count.
+ */
 export async function paymentNeedsPasskey(
   tx: Prisma.TransactionClient,
   userId: string,
   effect: { id: string; kind: string; request: Prisma.JsonValue },
+  passkey: VerifiedPaymentPasskey | undefined,
 ): Promise<boolean> {
   if (!PURCHASE_CHECKED_TOOLS.has(effect.kind)) return false;
   const request = readJsonColumn(
@@ -29,5 +37,7 @@ export async function paymentNeedsPasskey(
     where: { id: userId },
     select: { paymentPasskeySince: true },
   });
-  return Boolean(user?.paymentPasskeySince);
+  const since = user?.paymentPasskeySince;
+  if (!since) return false;
+  return passkey?.approvalId !== effect.id || passkey.trustedSince?.getTime() !== since.getTime();
 }

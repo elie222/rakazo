@@ -244,7 +244,10 @@ describe("secret request dismissal", () => {
       assertion,
     );
     expect(h.answerRunInput).toHaveBeenCalledWith(
-      expect.objectContaining({ answer: "allow", passkeyApprovalId: "effect-1" }),
+      expect.objectContaining({
+        answer: "allow",
+        passkey: { approvalId: "effect-1", trustedSince: passkeySince },
+      }),
     );
   });
 

@@ -34,8 +34,13 @@ export function spendingLimitRoutes(ctx: RouterContext) {
       }),
       set: authed.paymentPasskey.set.handler(async ({ context, input }) => {
         const { userId } = context.actor;
-        await requirePaymentPasskey(deps, userId, { on: input.on }, input.passkey);
-        await savePaymentPasskey(deps.prisma, userId, input.on);
+        const checkedSince = await requirePaymentPasskey(
+          deps,
+          userId,
+          { on: input.on },
+          input.passkey,
+        );
+        await savePaymentPasskey(deps.prisma, userId, input.on, checkedSince);
         return spendingStatus(deps.prisma, userId);
       }),
     },

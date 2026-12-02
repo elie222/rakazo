@@ -206,18 +206,27 @@ export async function spendingStatus(
 }
 
 /**
- * Whether allowing a payment card needs one of the user's passkeys. The caller checks one. Turning
- * it on again while on keeps when it started, so a passkey added since never starts to count.
+ * Whether allowing a payment card needs one of the user's passkeys. The caller checks one, against
+ * `checkedSince`, the cutoff the setting had then; if it has changed since, nothing changes.
+ * Turning it on again while on keeps when it started, so a passkey added since never counts.
  */
 export async function savePaymentPasskey(
   prisma: Pick<PrismaClient, "user">,
   userId: string,
   on: boolean,
+  checkedSince: Date | null,
 ): Promise<void> {
-  await prisma.user.updateMany({
-    where: on ? { id: userId, paymentPasskeySince: null } : { id: userId },
-    data: { paymentPasskeySince: on ? new Date() : null },
-  });
+  if (on) {
+    await prisma.user.updateMany({
+      where: { id: userId, paymentPasskeySince: null },
+      data: { paymentPasskeySince: new Date() },
+    });
+  } else if (checkedSince) {
+    await prisma.user.updateMany({
+      where: { id: userId, paymentPasskeySince: checkedSince },
+      data: { paymentPasskeySince: null },
+    });
+  }
 }
 
 /** When the user turned on confirming payments with a passkey, or null while it is off. */

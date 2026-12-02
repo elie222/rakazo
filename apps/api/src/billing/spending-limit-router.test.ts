@@ -237,4 +237,16 @@ describe("paymentPasskey routes", () => {
       data: { paymentPasskeySince: expect.any(Date) },
     });
   });
+
+  it("turns the setting off only if it still has the cutoff the passkey was checked against", async () => {
+    const { call, prisma, verify } = spendingDeps();
+    const since = new Date("2026-02-01T00:00:00Z");
+    prisma.user.findUnique.mockResolvedValue({ timezone: "UTC", paymentPasskeySince: since });
+    verify("setting:off");
+    expect((await call("paymentPasskey/set", { on: false, passkey: assertion })).status).toBe(200);
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({
+      where: { id: "user-1", paymentPasskeySince: since },
+      data: { paymentPasskeySince: null },
+    });
+  });
 });
