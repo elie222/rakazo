@@ -18,6 +18,18 @@ export function knownPageAbilities(values: readonly string[]): PageAbility[] {
   return PAGE_ABILITIES.filter((ability) => values.includes(ability));
 }
 
+/**
+ * The abilities an app may hold: what it asks for, kept only where the page's own version uses
+ * it. A version that adds an ability asks again the next time the page shows, so an app cannot
+ * approve itself for more than the page it shows can do.
+ */
+export function approvedPageAbilities(
+  requested: readonly PageAbility[],
+  used: readonly string[],
+): PageAbility[] {
+  return knownPageAbilities(requested).filter((ability) => used.includes(ability));
+}
+
 /** The most a page may ask its bot in one question. */
 export const PAGE_ASK_MAX_LENGTH = 2_000;
 /** The most of an answer a page receives. */

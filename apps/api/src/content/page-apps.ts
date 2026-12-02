@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { Actor, PageAbility, PageAppInstall } from "@rakazo/contracts";
 import {
+  approvedPageAbilities,
   knownPageAbilities,
   PAGE_APP_TOKEN,
   PAGE_APP_TOKEN_PREFIX,
@@ -44,8 +45,9 @@ export async function installPageApp(
     where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
     select: { abilities: true },
   });
-  const approved = knownPageAbilities(input.abilities).filter((ability) =>
-    used?.abilities.includes(ability),
+  const approved = approvedPageAbilities(
+    knownPageAbilities(input.abilities),
+    used?.abilities ?? [],
   );
   const token = `${PAGE_APP_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
   const app = await runAsSystem("install a page app", () =>
@@ -144,11 +146,33 @@ export async function setPageAppAbilities(
   appId: string,
   abilities: PageAbility[],
 ): Promise<PageAbility[]> {
-  const approved = knownPageAbilities(abilities);
-  await runAsSystem("approve page app abilities", () =>
-    prisma.pageApp.updateMany({ where: { id: appId }, data: { abilities: approved } }),
+  // The app's own token asks for these, so the page's current version decides what it may hold;
+  // otherwise an app could grant itself a paid or visible action the page never declared. The page
+  // row is held for the read and the write together, so a publication cannot land between them and
+  // leave an approval the version that took effect does not declare.
+  return runAsSystem("approve page app abilities", () =>
+    prisma.$transaction(async (tx) => {
+      const app = await tx.pageApp.findUnique({
+        where: { id: appId },
+        select: { pageId: true },
+      });
+      if (!app) throw new ClientError("NOT_FOUND", "Not Found");
+      await tx.$queryRaw`SELECT "id" FROM "pages" WHERE "id" = ${app.pageId} FOR UPDATE`;
+      const page = await tx.page.findUnique({
+        where: { id: app.pageId },
+        select: { currentVersion: true },
+      });
+      const used = page
+        ? await tx.pageVersion.findUnique({
+            where: { pageId_version: { pageId: app.pageId, version: page.currentVersion } },
+            select: { abilities: true },
+          })
+        : null;
+      const approved = approvedPageAbilities(knownPageAbilities(abilities), used?.abilities ?? []);
+      await tx.pageApp.updateMany({ where: { id: appId }, data: { abilities: approved } });
+      return approved;
+    }),
   );
-  return approved;
 }
 
 export async function revokePageAppToken(prisma: PrismaClient, appId: string) {
