@@ -345,7 +345,7 @@ it.each([
   else expect(body).not.toHaveProperty("recording_config.include_bot_in_recording");
 });
 
-it("formats meeting bot names and recording notices from environment overrides", () => {
+it("formats meeting bot names from environment overrides", () => {
   expect(meetingBotName("Assistant", {})).toBe("Assistant · Rakazo");
   expect(meetingBotName("Assistant", { MEETING_BOT_NAME_SUFFIX: "" })).toBe("Assistant");
   expect(meetingBotName("Assistant", { MEETING_BOT_NAME_SUFFIX: "Acme" })).toBe("Assistant · Acme");
@@ -357,6 +357,18 @@ it("formats meeting bot names and recording notices from environment overrides",
   expect(custom.length).toBe(100);
   expect(custom.endsWith(" · Acme Corp")).toBe(true);
 
+  const emojiName = `${"A".repeat(88)}😀`;
+  const withEmoji = meetingBotName(emojiName, {});
+  expect(withEmoji).toBe(`${"A".repeat(88)}😀 · Rakazo`);
+  expect(withEmoji.length).toBe(99);
+
+  const longSuffix = "x".repeat(120);
+  const bounded = meetingBotName("Assistant", { MEETING_BOT_NAME_SUFFIX: longSuffix });
+  expect(bounded.startsWith("Assistant")).toBe(true);
+  expect(bounded.length).toBeLessThanOrEqual(100);
+});
+
+it("formats meeting recording notices from environment overrides", () => {
   expect(meetingRecordingNotice(false, {})).toBe(
     "Rakazo is capturing audio to create a meeting transcript.",
   );
