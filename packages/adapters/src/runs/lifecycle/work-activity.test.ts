@@ -108,19 +108,9 @@ function fakeDatabase() {
         );
       },
       // Cards are kept in registration order, so newest first is reverse order.
-      findMany: async ({
-        where,
-        skip = 0,
-      }: {
-        where: { userId: string; sessionId?: string };
-        skip?: number;
-      }) =>
+      findMany: async ({ where, skip = 0 }: { where: { userId: string }; skip?: number }) =>
         [...cards.values()]
-          .filter(
-            (card) =>
-              card.userId === where.userId &&
-              (where.sessionId === undefined || card.sessionId === where.sessionId),
-          )
+          .filter((card) => card.userId === where.userId)
           .reverse()
           .slice(skip),
       deleteMany: async ({

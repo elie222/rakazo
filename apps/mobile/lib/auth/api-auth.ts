@@ -302,8 +302,9 @@ export async function deleteAccount(password?: string, token?: string) {
   // No push unregistration: deleting the user removes the registrations on the server,
   // and unregistering first would silently end this device's notifications and calls
   // whenever the deletion is refused (wrong password, throttling, server error).
+  const apiBase = currentApiBase();
   const { response, body, invalidJson } = await fetchMobileJson<unknown>(
-    `${currentApiBase()}/api/auth/delete-user`,
+    `${apiBase}/api/auth/delete-user`,
     {
       method: "POST",
       headers: {
@@ -322,7 +323,7 @@ export async function deleteAccount(password?: string, token?: string) {
   }
   await clearSessionToken();
   await clearSpace();
-  await forgetServerSession(currentApiBase());
+  await forgetServerSession(apiBase);
 }
 export async function fetchAccountSecurity(): Promise<AccountSecurity> {
   const { response, body } = await fetchMobileJson<unknown>(

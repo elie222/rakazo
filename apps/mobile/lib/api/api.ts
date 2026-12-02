@@ -655,8 +655,9 @@ export function subscribeSessionRejected(listener: () => void): () => void {
 async function rejectSession() {
   // The server ended the session; the user never asked to leave. Keep the unsent
   // queue, so the app can report those messages before a sign-in deletes them.
+  const apiBase = currentApiBase();
   await clearSessionToken({ keepUnsent: true });
-  await forgetServerSession(currentApiBase());
+  await forgetServerSession(apiBase);
   for (const listener of sessionRejectedListeners) listener();
 }
 export type RpcOptions = {
