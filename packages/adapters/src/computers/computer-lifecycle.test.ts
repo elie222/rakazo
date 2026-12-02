@@ -3025,7 +3025,6 @@ describe("computer execution leases", () => {
       },
       run: {
         update: vi.fn().mockResolvedValue({}),
-        aggregate: vi.fn(),
         findFirst: vi.fn().mockResolvedValue(null),
       },
     };
@@ -3044,7 +3043,7 @@ describe("computer execution leases", () => {
     expect(screenLeaseIdForRun(first, "run-1")).toBe("run-1:4");
     expect(screenLeaseIdForRun(second, "run-2")).toBe("run-2:5");
     expect(updateManyAndReturn).toHaveBeenCalledTimes(2);
-    expect(tx.run.aggregate).not.toHaveBeenCalled();
+    expect(tx.run.findFirst).not.toHaveBeenCalled();
 
     await expect(
       acquireDedicatedScreenLeaseFence(prisma, { ...base, runId: "run-unowned" }),
@@ -3069,7 +3068,7 @@ describe("computer execution leases", () => {
         },
         run: {
           update: vi.fn().mockResolvedValue({}),
-          aggregate: vi.fn().mockResolvedValue({ _max: { leaseFence: 2 } }),
+          findFirst: vi.fn().mockResolvedValue({ leaseFence: 2 }),
         },
       };
       const prisma = {
@@ -3085,7 +3084,7 @@ describe("computer execution leases", () => {
       if (live) await expect(acquiring).rejects.toBeInstanceOf(ComputerBusyError);
       else await expect(acquiring).resolves.toMatchObject({ runId: "run-resumed-card", fence: 8 });
       // A held lease is answered without reading the bot's run history.
-      expect(tx.run.aggregate).not.toHaveBeenCalled();
+      expect(tx.run.findFirst).not.toHaveBeenCalled();
       expect(tx.computerExecutionLease.updateManyAndReturn).toHaveBeenCalledWith({
         where: {
           computerId: "computer-1",
@@ -3113,7 +3112,7 @@ describe("computer execution leases", () => {
         updateManyAndReturn: vi.fn().mockResolvedValue([{ fence: 3 }]),
         create: vi.fn(),
       },
-      run: { aggregate: vi.fn(), update: vi.fn(async () => ({})) },
+      run: { findFirst: vi.fn(), update: vi.fn(async () => ({})) },
     };
     const conflict = Object.assign(new Error("write conflict"), { code: "P2034" });
     const $transaction = vi

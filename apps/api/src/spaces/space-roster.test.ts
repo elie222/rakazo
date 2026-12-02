@@ -59,11 +59,11 @@ it("keeps instruction history out of the roster and returns it on the single-bot
                 name: "Home",
                 isDefault: true,
                 deletingAt: null,
-                _count: { memberships: 1 },
               },
             },
           ])
           .mockResolvedValue([]),
+        groupBy: async () => [{ spaceId: actor.spaceId, _count: { _all: 1 } }],
       },
       bot: {
         findMany,

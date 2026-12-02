@@ -1664,6 +1664,7 @@ model Run {
   @@index([status, leaseExpiresAt])
   @@index([status, updatedAt, id])
   @@index([spaceId, botId])
+  @@index([botId, leaseFence])
   @@index([botId, createdAt])
   @@index([taskId])
   @@index([sourceMessageId])
@@ -2073,6 +2074,7 @@ model AgentSkill {
   organizationId String?
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@index([organizationId])
   @@index([spaceId, userId])
   @@index([installId])
@@ -3132,6 +3134,9 @@ model ModelCreditAccount {
   freeByokTiers          FreeByokTier[]
   purchaseReadsStarted  BigInt             @default(0)
   purchaseReadApplied   BigInt             @default(0)
+  /// The sum of the account's billing audit events created before auditedBefore.
+  auditedMicros         BigInt             @default(0)
+  auditedBefore         DateTime?
   entries               ModelCreditEntry[]
   lots                  ModelCreditLot[]
   createdAt             DateTime           @default(now())

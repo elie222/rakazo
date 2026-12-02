@@ -993,11 +993,13 @@ export async function acquireDedicatedScreenLeaseFence(
         select: { id: true },
       });
       if (held) throw new ComputerBusyError();
-      const history = await tx.run.aggregate({
+      // Ordered and limited rather than aggregated, so Postgres reads one entry of the index.
+      const latest = await tx.run.findFirst({
         where: { botId: input.botId },
-        _max: { leaseFence: true },
+        orderBy: { leaseFence: "desc" },
+        select: { leaseFence: true },
       });
-      const fence = Math.max(input.runFence, history._max.leaseFence ?? 0) + 1;
+      const fence = Math.max(input.runFence, latest?.leaseFence ?? 0) + 1;
       try {
         const created = await tx.computerExecutionLease.create({
           data: {

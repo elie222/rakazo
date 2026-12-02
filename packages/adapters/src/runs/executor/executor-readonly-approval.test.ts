@@ -362,6 +362,7 @@ function fixture({
     $queryRaw: vi.fn(async () => []),
     space: {
       findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
@@ -5001,7 +5002,7 @@ describe("user_computer_shell", () => {
         f.prisma.thread.findUniqueOrThrow.mockResolvedValue({
           id: "thread-1",
           groupId: null,
-          space: { _count: { memberships: 2 } },
+          space: { memberships: [{ id: "member-1" }, { id: "member-2" }] },
         } as never);
         Object.assign(f.prisma.spaceMember, {
           findMany: vi.fn(async () => [
