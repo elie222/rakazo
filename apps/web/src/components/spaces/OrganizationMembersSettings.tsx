@@ -213,7 +213,10 @@ export function OrganizationMembersSettings({
       ) : null}
       {removing ? (
         <ConfirmDialog
-          onCancel={() => setRemoving(null)}
+          onCancel={() => {
+            change.reset();
+            setRemoving(null);
+          }}
           title={<Trans>Remove {removingName}?</Trans>}
           description={<Trans>Spaces only they use pass to you.</Trans>}
           error={change.error ? errorText(change.error, t`Could not remove member`) : null}
