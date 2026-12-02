@@ -75,6 +75,7 @@ export * from "./spaces/organization-members.js";
 export * from "./spaces/organizations.js";
 export * from "./spaces/space-changes.js";
 export * from "./spaces/space-members.js";
+export * from "./spaces/space-pause.js";
 export * from "./spaces/space-settings.js";
 export * from "./spaces/spaces.js";
 export * from "./speech/costs.js";

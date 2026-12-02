@@ -83,12 +83,14 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           userId: true,
           archivedAt: true,
           thread: { select: { id: true } },
+          space: { select: { pausedAt: true } },
         },
       },
     },
   });
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
+  if (bot.space.pausedAt) return ignored("space paused");
   dropped.botId = bot.id;
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
   // without email verify no one. Mail that starts the bot with no routine needs it confirmed.

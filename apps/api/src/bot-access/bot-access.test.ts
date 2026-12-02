@@ -24,6 +24,7 @@ function setup(
   // The task the send names: in a shared Space, another member's run can hold the chat.
   sentTaskId = "task-sent",
   messageRun: { id: string; userId: string; taskId: string } | null = null,
+  pausedSpaces: string[] = [],
 ) {
   const listedFor: string[] = [];
   const sentAs: Array<{ actor: Actor; botId: string }> = [];
@@ -75,7 +76,10 @@ function setup(
     },
     spaceMember: {
       findMany: vi.fn(async () =>
-        MEMBER_OF.map((spaceId) => ({ spaceId, space: { name: spaceId } })),
+        MEMBER_OF.map((spaceId) => ({
+          spaceId,
+          space: { name: spaceId, pausedAt: pausedSpaces.includes(spaceId) ? at : null },
+        })),
       ),
       findFirst: vi.fn(async ({ where }: { where: { spaceId: string } }) =>
         MEMBER_OF.includes(where.spaceId) ? { spaceId: where.spaceId } : null,
@@ -92,6 +96,13 @@ function setup(
     message: {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => (messageRun ? { runId: messageRun.id } : { runId: null })),
+    },
+    bot: {
+      count: vi.fn(
+        async ({ where }: { where: { id: string; spaceId: { in: string[] } } }) =>
+          where.spaceId.in.filter((spaceId) => BOTS[spaceId]?.some((bot) => bot.id === where.id))
+            .length,
+      ),
     },
     run: {
       findFirst: vi.fn(async ({ where }: { where: { id: string; userId: string } }) =>
@@ -201,6 +212,22 @@ describe("bot access", () => {
       await expect(access.createTask(caller, { bot: ref, text: "hi" })).rejects.toMatchObject({
         kind: "NOT_FOUND",
       });
+    expect(sentAs).toEqual([]);
+  });
+
+  it("leaves a paused Space's bots out of the list", async () => {
+    const { access, caller, listedFor } = setup(undefined, undefined, null, ["space-team"]);
+    const bots = await access.listBots(caller);
+    expect(bots.map((bot) => bot.id)).toEqual(["bot-a", "bot-b"]);
+    expect(listedFor).toEqual(["space-mine"]);
+  });
+
+  it("refuses a task for a bot in a paused Space with the paused error", async () => {
+    const { access, caller, sentAs } = setup(undefined, undefined, null, ["space-team"]);
+    await expect(access.createTask(caller, { bot: "bot-c", text: "hi" })).rejects.toMatchObject({
+      code: "SPACE_PAUSED",
+      message: "This space is paused",
+    });
     expect(sentAs).toEqual([]);
   });
 

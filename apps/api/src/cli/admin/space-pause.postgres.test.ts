@@ -1,0 +1,125 @@
+import { randomUUID } from "node:crypto";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  asSystem,
+  bootstrapUserSpace,
+  createDb,
+  createRepos,
+  installAuditEventStore,
+  runAsSystem,
+} from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AdminContext } from "./admin-command.js";
+import { parseAdminArgs } from "./commands.js";
+
+const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
+const describePostgres = databaseUrl ? describe : describe.skip;
+
+describePostgres("the operator's space pause commands (PostgreSQL)", () => {
+  let db: ReturnType<typeof createDb>;
+  let system: PrismaClient;
+  const users: string[] = [];
+  beforeAll(() => {
+    db = createDb(databaseUrl!);
+    system = asSystem(db.prisma);
+    installAuditEventStore(system);
+  });
+  afterAll(async () => {
+    installAuditEventStore(undefined);
+    await system.user.deleteMany({ where: { id: { in: users } } });
+    await db?.prisma.$disconnect();
+    await db?.pool.end();
+  });
+
+  const admin = (...argv: string[]) =>
+    runAsSystem("test an operator space command", () =>
+      parseAdminArgs(argv)!.run({ prisma: system } as unknown as AdminContext),
+    );
+
+  async function space() {
+    const id = randomUUID();
+    users.push(id);
+    const email = `${id}@example.test`;
+    await system.user.create({ data: { id, email, name: "Fixture", emailVerified: true } });
+    const { spaceId } = await bootstrapUserSpace(system, { id });
+    const bot = await createRepos(system).createBot(
+      { userId: id, spaceId, email, isDeploymentOwner: false },
+      { name: "Helper", description: "", instructions: "", notifyOnFinish: false },
+    );
+    const thread = await system.thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const ids = { userId: id, spaceId, botId: bot.id, threadId: thread.id };
+    const run = async (status: string) => {
+      const task = await system.task.create({ data: { ...ids, prompt: "Draft it", status } });
+      return system.run.create({ data: { ...ids, taskId: task.id, trigger: "chat", status } });
+    };
+    return { ids, run };
+  }
+
+  it("pauses a Space, stopping its runs and refusing new ones, and resumes it as it was", async () => {
+    const paused = await space();
+    const other = await space();
+    const queued = await paused.run("queued");
+    const waiting = await paused.run("waiting_input");
+    const elsewhere = await other.run("queued");
+    const routine = await system.routine.create({
+      data: {
+        ...paused.ids,
+        name: "digest",
+        prompt: "Summarize",
+        crons: ["0 9 * * *"],
+        active: true,
+        nextRunAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    const { spaceId } = paused.ids;
+
+    const pause = await admin("space", "pause", spaceId);
+    expect(pause.json).toMatchObject({
+      paused: true,
+      changed: true,
+      stoppedRuns: 2,
+      activeRuns: 0,
+    });
+    expect(pause.text).toContain("Runs in progress were stopped.");
+    const statuses = await system.run.findMany({
+      where: { id: { in: [queued.id, waiting.id, elsewhere.id] } },
+      select: { id: true, status: true },
+    });
+    expect(Object.fromEntries(statuses.map((row) => [row.id, row.status]))).toEqual({
+      [queued.id]: "cancelled",
+      [waiting.id]: "cancelled",
+      [elsewhere.id]: "queued",
+    });
+    // Every trigger starts work by inserting a run, which the database refuses while paused.
+    await expect(paused.run("queued")).rejects.toThrow("This space is paused");
+    await expect(other.run("queued")).resolves.toMatchObject({ status: "queued" });
+
+    const status = await admin("space", "status", spaceId);
+    expect(status.json).toMatchObject({ paused: true, activeRuns: 0 });
+    expect(status.text).toContain("No runs are active.");
+    expect((await admin("space", "pause", spaceId)).json).toMatchObject({ changed: false });
+
+    const resume = await admin("space", "resume", spaceId);
+    expect(resume.json).toMatchObject({ paused: false, changed: true });
+    expect((await admin("space", "status", spaceId)).json).toMatchObject({ paused: false });
+    await expect(paused.run("queued")).resolves.toMatchObject({ status: "queued" });
+    expect(await system.routine.findUniqueOrThrow({ where: { id: routine.id } })).toMatchObject({
+      active: true,
+      nextRunAt: routine.nextRunAt,
+      failurePausedAt: null,
+    });
+
+    const audit = await system.auditEvent.findMany({
+      where: { targetId: spaceId, action: { in: ["space.paused", "space.resumed"] } },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(audit.map((event) => [event.action, event.actorType, event.actorLabel])).toEqual([
+      ["space.paused", "system", "operator"],
+      ["space.resumed", "system", "operator"],
+    ]);
+  });
+
+  it("refuses an unknown Space", async () => {
+    await expect(admin("space", "pause", randomUUID())).rejects.toThrow("No Space has that id");
+  });
+});

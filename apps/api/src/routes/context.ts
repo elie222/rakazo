@@ -55,7 +55,13 @@ import {
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { createGroupRepos, createRepos, recordSecurityEvent, runAsTenant } from "@rakazo/db";
+import {
+  assertSpaceNotPaused,
+  createGroupRepos,
+  createRepos,
+  recordSecurityEvent,
+  runAsTenant,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
 import { createAgentImportServices } from "../bots/agent-import-services.js";
@@ -625,6 +631,7 @@ export function createRouterContext(deps: RouterDeps) {
   const signedIn = os.middleware(async ({ context, next }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
+    await assertSpaceNotPaused(deps.prisma, actor.spaceId);
     return asTenant(actor, () => next({ context: { ...context, actor } }));
   });
 

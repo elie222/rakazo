@@ -25,6 +25,10 @@ export function createTeamChatInboundHandler(
       await inbound(event);
       return;
     }
+    if (await bridge.paused()) {
+      getLogger().info("messaging inbound dropped", { reason: "space paused" });
+      return;
+    }
     if (!(await teamChatSenderCanWakeMessageRoutines(inboundDeps, event))) {
       await bridge.receive(mapped);
       return;

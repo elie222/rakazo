@@ -1,7 +1,9 @@
+import type { Auth } from "@rakazo/auth";
 import type { PrismaClient } from "@rakazo/db";
 import { requireMembership } from "@rakazo/db";
+import { HTTPException } from "hono/http-exception";
 import { describe, expect, it, vi } from "vitest";
-import { actorFromMembership } from "./request-session.js";
+import { actorFromMembership, requestSessions } from "./request-session.js";
 
 const actor = {
   userId: "user-1",
@@ -56,5 +58,30 @@ describe("actorFromMembership", () => {
         ),
       ),
     ).rejects.toBe(failure);
+  });
+});
+
+describe("sessionActor", () => {
+  it("refuses a member of a paused Space with the paused error", async () => {
+    const db = {
+      spaceMember: { findFirst: vi.fn(async () => ({ spaceId: actor.spaceId })) },
+      space: { findUnique: vi.fn(async () => ({ pausedAt: new Date() })) },
+    } as unknown as PrismaClient;
+    const auth = {
+      api: {
+        getSession: vi.fn(async () => ({
+          headers: new Headers(),
+          response: { user, session: { id: "session-1" } },
+        })),
+      },
+    } as unknown as Auth;
+    const { sessionActor } = requestSessions({ auth, prisma: db });
+    const refusal = await sessionActor(new Request("http://127.0.0.1/"), actor.spaceId).catch(
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(HTTPException);
+    const response = (refusal as HTTPException).getResponse();
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "This space is paused", code: "SPACE_PAUSED" });
   });
 });
