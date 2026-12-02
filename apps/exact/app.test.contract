@@ -2271,6 +2271,10 @@ test "find in chat steps through the messages that hold the words" on web, macos
   expect tree missing "marked-row"
   tap "find-close"
   expect tree missing "find-bar"
+  tap "open-find"
+  tap "chat-b2"
+  clock data
+  expect tree missing "find-bar"
 
 test "find in chat matches a word shown only in a table" on web, macos
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The numbers:\n\n| Region | Sales |\n| --- | ---: |\n| North | 12 |\n| South | 9 |\n\nThat is all."}]}]}}
@@ -2285,3 +2289,18 @@ test "find in chat matches a word shown only in a table" on web, macos
   type "find-field" "south"
   clock settle
   expect text "find-count" == "1/1"
+
+test "find in a group chat skips the bot names over its messages" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "bots": [], "groups": [{"id": "g1", "spaceId": "s1", "name": "Launch team", "pinned": false, "sectionId": null, "preview": "Ship the fix.", "unread": false, "updatedAt": "2026-01-01T09:00:00.000Z", "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}]}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t9", "groupId": "g1", "groupName": "Launch team", "cursor": 4, "olderCursor": null, "run": null, "members": [{"botId": "b1", "name": "Research", "color": "#3EC5A8"}, {"botId": "b2", "name": "Standup", "color": "#F5A03C"}], "messages": [{"id": "m1", "threadId": "t9", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "What ships first?"}]}, {"id": "m2", "threadId": "t9", "seq": 2, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The fix."}]}, {"id": "m3", "threadId": "t9", "seq": 3, "role": "bot", "botId": "b1", "createdAt": "2026-01-01T09:00:01.000Z", "blocks": [{"kind": "text", "text": "Then the docs."}]}, {"id": "m4", "threadId": "t9", "seq": 4, "role": "bot", "botId": "b2", "createdAt": "2026-01-01T09:00:02.000Z", "blocks": [{"kind": "text", "text": "Agreed."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-g1"
+  clock data
+  tap "open-find"
+  type "find-field" "standup"
+  clock settle
+  expect text "find-count" == "No matches"

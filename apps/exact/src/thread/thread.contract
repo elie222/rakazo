@@ -325,6 +325,9 @@ component ThreadPane
     atTop = false
     anchorId = ""
     olderChat = ""
+    finding = false
+    findQuery = ""
+    marked = ""
   task landing when anchorId != "" key=firstId
     after(1, landed)
   action landed
@@ -401,7 +404,7 @@ component ThreadPane
   state findQuery = ""
   state findIndex = 0
   derive findNeedle = findQuery.trim().toLowerCase()
-  derive findMatches = findNeedle == "" ? [] : shownRows.filter(r => r.kind != "day" and `${r.text} ${r.table.map(l => l.cells.join(" ")).join(" ")}`.toLowerCase().includes(findNeedle)).map(r => r.id)
+  derive findMatches = findNeedle == "" ? [] : shownRows.filter(r => r.kind != "day" and r.kind != "author" and r.kind != "working" and `${r.text} ${r.table.map(l => l.cells.join(" ")).join(" ")}`.toLowerCase().includes(findNeedle)).map(r => r.id)
   derive findAt = findMatches.length == 0 ? 0 : (findIndex < findMatches.length ? findIndex : findMatches.length - 1)
   action openFind
     finding = true
