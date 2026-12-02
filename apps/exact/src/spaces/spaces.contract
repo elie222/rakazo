@@ -218,12 +218,17 @@ component SpacePane
         if showOverrides
           SettingsSection(title="Settings for this Space")
             for o, i in overridable() key=o.id
-              SettingsRow(label=o.label, first=(i == 0))
-                if not space.overrides.includes(o.id)
-                  text "Same as your account" color="muted-foreground" font="-exact-footnote" min-width=0
-                    text-align="end" testId=`space-setting-${o.id}-same`
-                Switch(checked=space.overrides.includes(o.id), label=`Customize ${o.label}`, enabled=(not busy),
-                  native=(page.platform == "ios"), toggle=toggleSetting(o.id), testId=`space-setting-${o.id}`)
+              column
+                if i > 0
+                  box height=1 background-color="border"
+                row min-height="row.default" padding="8px 16px" gap=16 align-items="center" box-sizing="border-box"
+                  column flex=1 min-width=0 gap=1
+                    text o.label
+                    if not space.overrides.includes(o.id)
+                      text "Same as your account" color="muted-foreground" font="-exact-footnote"
+                        testId=`space-setting-${o.id}-same`
+                  Switch(checked=space.overrides.includes(o.id), label=`Customize ${o.label}`, enabled=(not busy),
+                    native=(page.platform == "ios"), toggle=toggleSetting(o.id), testId=`space-setting-${o.id}`)
         if space.canDelete
           row
             SettingsButton(label=(pending(left) ? "Deleting…" : "Delete space"), kind="destructive",
