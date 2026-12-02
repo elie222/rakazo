@@ -100,6 +100,27 @@ dbTests("model credit grant", () => {
     expect(await balance(second.organizationId)).toBe(0n);
   });
 
+  it("tells a later owner of a granted organization that it gave them nothing", async () => {
+    const target = await ownKeyPlan("handed-over");
+    expect(await grantModelCredit(prisma, target)).toBe("granted");
+    const next = `${target.organizationId}-next`;
+    ids.push(next);
+    await prisma.user.create({
+      data: { id: next, name: "Sam", email: `${next}@example.test`, emailVerified: true },
+    });
+    await prisma.member.create({
+      data: {
+        id: next,
+        organizationId: target.organizationId,
+        userId: next,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    expect(await grantModelCredit(prisma, { ...target, ownerUserId: next })).toBe("ineligible");
+    expect(await balance(target.organizationId)).toBe(2_000_000n);
+  });
+
   it.each([
     ["an ended plan", { status: "canceled" }],
     ["an unpaid plan", { status: "unpaid" }],

@@ -30,7 +30,13 @@ export async function grantModelCredit(
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
     if (await tx.modelCreditEntry.findUnique({ where: { source: id }, select: { id: true } }))
-      return "already-granted";
+      // Only the owner it was given to: one who took the organization over later got nothing.
+      return (await tx.user.findFirst({
+        where: { id: ownerUserId, modelCreditGrantedAt: { not: null } },
+        select: { id: true },
+      }))
+        ? "already-granted"
+        : "ineligible";
     const organization = await tx.organization.findUnique({
       where: { id: organizationId },
       select: {
