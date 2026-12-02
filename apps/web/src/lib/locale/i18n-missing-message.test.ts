@@ -76,6 +76,6 @@ describe("strings the committed catalogs do not list yet", () => {
   });
 
   it("are extracted by every production build", () => {
-    expect(packageJson.scripts.build).toMatch(/^lingui extract-template && .*vite build$/);
+    expect(packageJson.scripts.build).toMatch(/^lingui extract-template && .*\/vite\.js build$/);
   });
 });

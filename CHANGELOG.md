@@ -6,7 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.17.0] - 2026-12-01
+## [0.17.1] - 2026-12-02
+
+This desktop release also includes the [v0.17.0 changes](https://github.com/elie222/rakazo/blob/v0.17.0/CHANGELOG.md#0170---2026-12-01). The v0.17.0 desktop installers were never published.
+
+### Security
+
+- Only organization owners and admins can run health checks on shared MCP servers. Members can still check their own servers.
+
+### Added
+
+- The desktop tray shows unread chats and offers **Quick Ask** to open the chat composer.
+- The desktop app remembers recently used servers. Switch between them from the app menu and stay signed in to each one.
+- The web and desktop sidebar can switch organizations, and web, desktop and mobile show which organizations have unread chats.
+- Bots can upload files from their computers to connected apps that accept files.
+- Apple Watch can dictate a message in any bot chat. The **Talk to Bot** shortcut can start listening and can be assigned to the Apple Watch Ultra Action button.
+- GLM-5.4 is available for Z.AI and Zhipu coding plan connections.
+- The task API publishes an OpenAPI description without requiring sign-in.
+- Operators can pause or resume a Space and transfer Spaces with their members, history and bots between installs. A dry run can rehearse a transfer without pausing the source.
+- Self-hosters can use [exe.dev VMs as bot computers](docs/self-host-sandbox-providers.md).
+- Operators can configure publishing to submit Windows releases to winget and Linux releases to the Snap Store. Snap installs connect to an existing Rakazo server. The AppImage also supports **This computer**.
+
+### Changed
+
+- People joining an organization from an invitation land in that organization, with their unused personal organization hidden until needed.
+- Pinned mobile chats show an unread dot.
+- Bots open a website's sign-in form before handing over the screen.
+- Skills, connections and organization and Space lists load faster.
+
+### Fixed
+
+- The Windows desktop release can build the app renderer and publish alongside macOS and Linux.
+- On Mac, fullscreen stays available after reopening a window.
+- The desktop menu's Back, Forward and Settings commands work on Board and other pages outside a chat.
+- Vault and Artifacts search match accented names on web and mobile.
+- The web and desktop sidebar shows dates for chats from seven or more calendar days ago.
+- A person can wake a sleeping computer when a bot asks them to take over. If a computer is busy, the message names the bot using it.
+- Team bots wait while another bot saves their shared computer at the end of a turn.
+- Bots are told when a routine or webhook disables access to the user's computer, or when the computer permission was revoked.
+- Model endpoints that reject a reasoning effort can retry with a level the endpoint accepts.
+- Unavailable review links explain what to check with the sender.
+- The Compose Postgres upgrade script reads quoted and commented `.env` values correctly.
+- Saved computer workspaces omit the Go module cache, keeping backups smaller.
+
+## [0.17.0] - 2026-12-01 (desktop unpublished)
 
 ### Security
 
