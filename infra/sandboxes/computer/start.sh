@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# Some VM runtimes ignore the image's USER. Drop privileges before reading the workspace.
+if (( EUID == 0 )); then
+  exec /usr/bin/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs /bin/bash "$0" "$@"
+fi
 source /usr/local/lib/rakazo-user-env.sh
 export DISPLAY="${DISPLAY:-:1}"
 export HOME="${HOME:-/home/rakazo}"
