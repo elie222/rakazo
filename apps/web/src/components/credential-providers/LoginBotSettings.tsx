@@ -20,7 +20,7 @@ export function LoginBotSettings({ botId }: { botId: string }) {
   const make = useSave({
     save: (_, rpc) => rpc.credentialProviders.makeLoginBot({ botId }),
     // The server turned the bot's code-capable tools off, so the tool switches read the bot again.
-    stale: [queries.bots.list.key()],
+    stale: () => [queries.bots.list.key()],
     onSaved: async (made) => {
       await cache.loginBot(made);
       setConfirming(false);
