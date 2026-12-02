@@ -19,6 +19,9 @@ export const userDevicePairRequest = z.object({
 });
 export type UserDevicePairRequest = z.infer<typeof userDevicePairRequest>;
 
+/** A 409 code: the pairing key already paired a device under another sign-in; pair with a new key. */
+export const PAIRING_KEY_TAKEN = "PAIRING_KEY_TAKEN";
+
 export interface UserDevicePairResponse {
   deviceId: string;
   /** The account it was paired for. This computer's consent belongs to that account. */

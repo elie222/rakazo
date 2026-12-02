@@ -241,7 +241,7 @@ describe("device pairing", () => {
     const body = { name: "Laptop", platform: "darwin", pairingKey: "b".repeat(64) };
     expect((await pair("user-1", { body, session: "desktop" })).status).toBe(201);
     expect((await pair("user-2", { body, session: "desktop" })).status).toBe(201);
-    expect((await pair("user-1", { body, session: "other" })).status).toBe(401);
+    expect((await pair("user-1", { body, session: "other" })).status).toBe(409);
     expect(
       (await pair("user-1", { body: { ...body, pairingKey: "c".repeat(64) }, session: "other" }))
         .status,
@@ -267,7 +267,7 @@ describe("device pairing", () => {
       expect(recovered.status).toBe(201);
       expect(await recovered.json()).toEqual(first);
       expect(rows).toHaveLength(count);
-      expect((await pair("user-1", { body, session: "unrelated" })).status).toBe(401);
+      expect((await pair("user-1", { body, session: "unrelated" })).status).toBe(409);
     },
   );
 

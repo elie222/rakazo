@@ -206,6 +206,12 @@ export async function deviceInvocationDue(prisma: PrismaClient, invocationId: st
 const livePhone = (phone: PairedPhone) =>
   Prisma.sql`d."revokedAt" IS NULL AND d.kind = ${PAIRED_DEVICE_KIND.mobile} AND d."sessionId" = ${phone.sessionId}`;
 
+/** The database clock once the rows are locked; `now()` is fixed at the transaction's start. */
+async function lockedAt(tx: Prisma.TransactionClient): Promise<Date> {
+  const [row] = await tx.$queryRaw<{ at: Date }[]>`SELECT clock_timestamp() AS at`;
+  return row!.at;
+}
+
 type Queued = {
   id: string;
   action: string;
@@ -235,7 +241,9 @@ export async function claimDeviceWork(
         LIMIT ${MAX_CLAIMED}
         FOR UPDATE OF i SKIP LOCKED
         FOR SHARE OF d, g`;
+      const locked = await lockedAt(tx);
       const work = rows.flatMap((row): DeviceWork[] => {
+        if (row.deadline <= locked) return [];
         const action = DeviceActionIds.safeParse(row.action);
         if (!action.success || DeviceActions[action.data].version !== row.actionVersion) return [];
         try {
@@ -283,17 +291,16 @@ export async function submitDeviceResult(
   const accepted = await runAsSystem("accept a paired phone's result", () =>
     deps.prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<
-        { effectId: string; action: string; actionVersion: number; phase: string }[]
+        { effectId: string; action: string; actionVersion: number; phase: string; deadline: Date }[]
       >`
-        SELECT i."effectId", i.action, i."actionVersion", i.phase
+        SELECT i."effectId", i.action, i."actionVersion", i.phase, i.deadline
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
         JOIN user_devices d ON d.id = i."deviceId"
-        WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id} AND i.deadline > now()
-          AND ${livePhone(phone)}
+        WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id} AND ${livePhone(phone)}
         FOR UPDATE OF i
         FOR SHARE OF d, g`;
-      if (row?.phase !== "claimed") return false;
+      if (row?.phase !== "claimed" || row.deadline <= (await lockedAt(tx))) return false;
       const action = DeviceActionIds.safeParse(row.action);
       if (!action.success || DeviceActions[action.data].version !== row.actionVersion) return false;
       const result = DeviceActions[action.data].result.safeParse(raw);

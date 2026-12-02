@@ -150,6 +150,7 @@ export function SettingsOverlay({
     Boolean(cloud.data) ||
     cloud.isError ||
     (devices.data?.devices.length ?? 0) > 0 ||
+    (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
     thisComputer !== null ||
     plainHttp;

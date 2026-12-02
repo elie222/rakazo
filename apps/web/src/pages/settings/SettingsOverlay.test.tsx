@@ -125,7 +125,10 @@ vi.mock("./OrganizationSettingsPanel", () => ({
     </div>
   ),
 }));
-const { cloudComputerSize } = vi.hoisted(() => ({ cloudComputerSize: { current: false } }));
+const { cloudComputerSize, pairedPhones } = vi.hoisted(() => ({
+  cloudComputerSize: { current: false },
+  pairedPhones: { current: [] as { deviceId: string; name: string }[] },
+}));
 vi.mock("../../components/computers/CloudComputerSizes", () => ({
   CloudComputerSizes: () => <div data-testid="cloud-computers" />,
   useCloudComputers: () => ({
@@ -138,7 +141,7 @@ vi.mock("../../components/computers/ComputerDeviceSettings", () => ({
   useThisComputer: () => ({ thisComputer: null, plainHttp: false }),
   userDevicesQuery: () => ({
     queryKey: ["user:", "userDevices"],
-    queryFn: async () => ({ devices: [], phones: [] }),
+    queryFn: async () => ({ devices: [], phones: pairedPhones.current }),
   }),
 }));
 vi.mock("../../components/computers/ComputersUnavailableHint", () => ({
@@ -405,6 +408,19 @@ it("offers Computers once the account has a cloud computer, with its size and pa
   } finally {
     cloudComputerSize.current = false;
     await some.cleanup();
+  }
+});
+
+it("offers Computers to an account whose only paired device is a phone", async () => {
+  pairedPhones.current = [{ deviceId: "phone-1", name: "Pixel 9" }];
+  const shown = await render({ section: "computer" });
+  try {
+    await vi.waitFor(() =>
+      expect(shown.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull(),
+    );
+  } finally {
+    pairedPhones.current = [];
+    await shown.cleanup();
   }
 });
 

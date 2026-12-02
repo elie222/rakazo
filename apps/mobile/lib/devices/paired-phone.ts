@@ -15,6 +15,7 @@ import {
   subscribeApiBase,
   writeStoredValue,
 } from "../api/api";
+import { registerSessionDiskCache } from "../api/session";
 import type { SaveSend } from "../query/query";
 import { hasUsageAccess } from "./app-usage";
 
@@ -36,6 +37,7 @@ const NOT_PAIRED: DevicePhone = { paired: false, grants: [] };
 
 let stored: Stored | null = null;
 let loading: Promise<void> | undefined;
+let writes = 0;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -55,15 +57,19 @@ function parseStored(raw: string | null | undefined): Stored | null {
 
 function load(): Promise<void> {
   loading ??= (async () => {
-    stored = parseStored(
+    const generation = writes;
+    const read = parseStored(
       await bestEffort("read the paired phone", SecureStore.getItemAsync(STORAGE_KEY)),
     );
+    // A write made while reading is newer than what was read.
+    if (generation === writes) stored = read;
     notify();
   })();
   return loading;
 }
 
 async function store(next: Stored | null) {
+  writes += 1;
   stored = next;
   notify();
   if (next) await writeStoredValue(STORAGE_KEY, JSON.stringify(next));
@@ -95,6 +101,10 @@ export function subscribePhoneCredential(listener: () => void): () => void {
 export function phoneCredentialToken(): string | null {
   return credential()?.token ?? null;
 }
+
+// The pairing and its pending key belong to one sign-in. A new sign-in starts unpaired; the
+// server moves a pairing to a same-account replacement, so that keeps it.
+registerSessionDiskCache((sameAccount) => (sameAccount ? undefined : store(null)));
 
 async function forget(old: PhoneCredential) {
   if (credential()?.token === old.token) await store(null);
@@ -130,8 +140,8 @@ async function pairThisPhone(): Promise<PhoneCredential> {
     {},
   );
   if (!response.ok || typeof body.deviceId !== "string" || typeof body.token !== "string") {
-    // The key belongs to another sign-in now; the next attempt starts a new pairing.
-    if (response.status === 401) await store(null);
+    // The key may belong to another sign-in; the next attempt starts a new pairing.
+    if (response.status === 401 || response.status === 409) await store(null);
     throw httpError(
       response.status === 409
         ? t`Remove a phone before adding another`

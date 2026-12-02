@@ -9,6 +9,7 @@ import {
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
 import {
   PAIRED_DEVICE_KIND,
+  PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
@@ -168,7 +169,7 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         if (existing) {
           if (existing.revokedAt !== null || existing.kind !== kind) return null;
           if (existing.userId !== userId || existing.sessionId !== sessionId)
-            return { sessionMismatch: true };
+            return { keyTaken: true };
           return { id: existing.id, reused: true };
         }
         const active = await tx.userDevice.count({ where: { userId, revokedAt: null, kind } });
@@ -197,6 +198,8 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         409,
       );
     if ("sessionMismatch" in device) return c.json({ error: "Unauthorized" }, 401);
+    // Not a 401: this sign-in is fine, only the key belongs to another one.
+    if ("keyTaken" in device) return c.json({ error: "Pair again", code: PAIRING_KEY_TAKEN }, 409);
     if (!("reused" in device))
       await recordSecurityEvent({
         type: "device.paired",

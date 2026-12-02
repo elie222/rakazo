@@ -10,6 +10,7 @@ import type {
   UserDevicePairResponse,
 } from "@rakazo/contracts";
 import {
+  PAIRING_KEY_TAKEN,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
@@ -359,7 +360,16 @@ export function createUserDeviceAccess(deps: {
         signal: AbortSignal.timeout(15_000),
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        // The key paired under an earlier sign-in: the next load pairs with a new one.
+        const keyTaken =
+          response.status === 409 &&
+          (
+            await bestEffort(
+              "read a pairing refusal",
+              response.json() as Promise<{ code?: unknown } | null>,
+            )
+          )?.code === PAIRING_KEY_TAKEN;
+        if (!response.bodyUsed) await response.body?.cancel();
         // A server error, timeout or rate limit can clear up, so a later page load asks again; any
         // other answer won't change on retry. Signed out (401): the next load after sign-in retries.
         if (isRetryableError({ status: response.status })) {
@@ -368,7 +378,7 @@ export function createUserDeviceAccess(deps: {
             Date.now() + (parseRetryAfter(response.headers.get("retry-after")) ?? 5_000),
           );
         } else {
-          if (response.status !== 401) unavailable.add(origin);
+          if (response.status !== 401 && !keyTaken) unavailable.add(origin);
           pairingRetryAfter.delete(origin);
           pairingKeys.delete(origin);
         }
