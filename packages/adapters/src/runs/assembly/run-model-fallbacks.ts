@@ -1,5 +1,6 @@
 import { modelRoleConnectionId } from "@rakazo/contracts";
 import { personalOrOrganizationItemIn } from "@rakazo/db";
+import { isSingleAccountModelProvider } from "../../models/model-provider-registry.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import type { RunCapabilities, StartedTurnModel } from "./run-assembly-capabilities.js";
@@ -37,10 +38,16 @@ export async function loadModelFallbacks(
     spaceId: run.spaceId,
     userId: run.userId,
   });
-  // The running model is not its own backup, unless another account serves it.
+  // The running model is not its own backup, unless another account serves it. A provider that
+  // allows one account never falls back to another account of its own.
   const fallbackModels = (await backups.load()).filter(
     (candidate) =>
       !backups.unavailable.has(candidate) &&
+      !(
+        isSingleAccountModelProvider(candidate.provider) &&
+        modelRoleConnectionId(candidate) !== mainRunModel.connectionId &&
+        isSingleAccountModelProvider(runModelProvider)
+      ) &&
       (candidate.provider !== runModelProvider ||
         candidate.modelId !== runModelId ||
         (modelRoleConnectionId(candidate) !== undefined &&
