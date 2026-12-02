@@ -66,7 +66,7 @@ export function sheetModel(sheet: Worksheet): SheetModel {
 /** What Excel shows in a cell: its value in the cell's number format, or a formula's result. */
 export function cellText(value: CellValue, numFmt?: string): string {
   if (value === null || value === undefined) return "";
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date) return formatDate(value, numFmt);
   if (typeof value === "number") return formatNumber(value, numFmt);
   if (typeof value === "string") return value;
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
@@ -80,18 +80,77 @@ export function cellText(value: CellValue, numFmt?: string): string {
   return "";
 }
 
-/** The common Excel number formats: grouping, fixed decimals and percentages. */
+/**
+ * The common Excel number formats: grouping, percentages, and decimals, where each `0` after the
+ * point is always shown and each `#` only when the value has that digit.
+ */
 function formatNumber(value: number, numFmt = "General"): string {
-  if (numFmt === "General") return String(value);
-  const decimals = /0\.(0+)/.exec(numFmt)?.[1]?.length ?? 0;
-  if (numFmt.includes("%")) return `${(value * 100).toFixed(decimals)}%`;
-  if (numFmt.includes("#,##0")) {
-    return value.toLocaleString("en-US", {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    });
+  const section = numFmt.split(";")[0] ?? "";
+  if (section === "General" || !/[0#]/.test(section)) return String(value);
+  const fraction = /\.([0#]+)/.exec(section)?.[1] ?? "";
+  const percent = section.includes("%");
+  const text = (percent ? value * 100 : value).toLocaleString("en-US", {
+    minimumFractionDigits: fraction.replaceAll("#", "").length,
+    maximumFractionDigits: fraction.length,
+    useGrouping: /[0#],[0#]/.test(section),
+  });
+  return percent ? `${text}%` : text;
+}
+
+const DATE_TOKEN =
+  /"[^"]*"|\\.|\[[^\]]*\]|yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|./gi;
+
+/**
+ * A date in its cell's format (years, months, days, hours, minutes, seconds, AM/PM), read in UTC
+ * as the workbook stores it. Without a date format it reads as an ISO date, with its time when
+ * it has one.
+ */
+function formatDate(date: Date, numFmt = "General"): string {
+  const section = numFmt.split(";")[0] ?? "";
+  if (!/[ymdhs]/i.test(section.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ""))) {
+    const iso = date.toISOString();
+    return iso.endsWith("T00:00:00.000Z")
+      ? iso.slice(0, 10)
+      : `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
   }
-  return /0/.test(numFmt) ? value.toFixed(decimals) : String(value);
+  const tokens = section.match(DATE_TOKEN) ?? [];
+  const twelveHour = tokens.some((token) => /^AM\/PM$/i.test(token));
+  const pad = (number: number, width = 2) => String(number).padStart(width, "0");
+  const hours = date.getUTCHours();
+  const shownHours = twelveHour ? hours % 12 || 12 : hours;
+  const name = (options: Intl.DateTimeFormatOptions) =>
+    date.toLocaleString("en-US", { ...options, timeZone: "UTC" });
+  return tokens
+    .map((token, index) => {
+      const lower = token.toLowerCase();
+      // `m` means minutes right after an hour or right before a second, months elsewhere.
+      if (lower === "m" || lower === "mm") {
+        const before = tokens.slice(0, index).findLast((other) => /^[a-z]/i.test(other));
+        const after = tokens.slice(index + 1).find((other) => /^[a-z]/i.test(other));
+        if (/^h/i.test(before ?? "") || /^s/i.test(after ?? "")) {
+          return lower === "mm" ? pad(date.getUTCMinutes()) : String(date.getUTCMinutes());
+        }
+        return lower === "mm" ? pad(date.getUTCMonth() + 1) : String(date.getUTCMonth() + 1);
+      }
+      if (lower === "yyyy") return String(date.getUTCFullYear());
+      if (lower === "yy") return pad(date.getUTCFullYear() % 100);
+      if (lower === "mmmm") return name({ month: "long" });
+      if (lower === "mmm") return name({ month: "short" });
+      if (lower === "dddd") return name({ weekday: "long" });
+      if (lower === "ddd") return name({ weekday: "short" });
+      if (lower === "dd") return pad(date.getUTCDate());
+      if (lower === "d") return String(date.getUTCDate());
+      if (lower === "hh") return pad(shownHours);
+      if (lower === "h") return String(shownHours);
+      if (lower === "ss") return pad(date.getUTCSeconds());
+      if (lower === "s") return String(date.getUTCSeconds());
+      if (lower === "am/pm") return hours < 12 ? "AM" : "PM";
+      if (token.startsWith('"')) return token.slice(1, -1);
+      if (token.startsWith("\\")) return token.slice(1);
+      if (token.startsWith("[")) return "";
+      return token;
+    })
+    .join("");
 }
 
 function rowsModel(name: string, rows: string[][]): SheetModel {

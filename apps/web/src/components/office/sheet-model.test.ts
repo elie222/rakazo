@@ -60,6 +60,22 @@ describe("sheet helpers", () => {
     expect(cellText(null)).toBe("");
   });
 
+  it("shows a date in its cell's format, keeping the time when the format has one", () => {
+    const date = new Date(Date.UTC(2026, 0, 2, 13, 5, 30));
+    expect(cellText(date, "yyyy-mm-dd hh:mm")).toBe("2026-01-02 13:05");
+    expect(cellText(date, "d/m/yyyy h:mm AM/PM")).toBe("2/1/2026 1:05 PM");
+    expect(cellText(date, "mmm d, yyyy")).toBe("Jan 2, 2026");
+    expect(cellText(new Date(Date.UTC(2026, 0, 2)))).toBe("2026-01-02");
+    expect(cellText(date)).toBe("2026-01-02 13:05:30");
+  });
+
+  it("shows optional decimals only when the value has them", () => {
+    expect(cellText(1234.56, "#,##0.##")).toBe("1,234.56");
+    expect(cellText(1234, "#,##0.##")).toBe("1,234");
+    expect(cellText(2.5, "0.0#")).toBe("2.5");
+    expect(cellText(2.345, "0.##")).toBe("2.35");
+  });
+
   it("reads quoted CSV fields with commas, quotes and line breaks", () => {
     expect(parseCsv('a,"b ""c""","d,e"\r\n"line\nbreak",f')).toEqual([
       ["a", 'b "c"', "d,e"],
