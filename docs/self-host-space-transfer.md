@@ -41,7 +41,7 @@ gets the owner login and exits when the command ends:
 #!/bin/sh
 # space-transfer: run from the directory that holds the Compose file and .env
 COMPOSE="${DOCKER:-docker} compose --env-file .env -f ${COMPOSE_FILE:-docker-compose.images.yml}"
-DATABASE_MIGRATION_URL="$($COMPOSE run --rm --no-deps -T --entrypoint printenv migrate DATABASE_MIGRATION_URL)"
+DATABASE_MIGRATION_URL="$($COMPOSE run --rm --no-deps -T --entrypoint printenv migrate DATABASE_MIGRATION_URL </dev/null)"
 [ -n "$DATABASE_MIGRATION_URL" ] || { echo "No owner login in the Compose file" >&2; exit 1; }
 export DATABASE_MIGRATION_URL
 exec $COMPOSE run --rm -T --no-deps -w /app/apps/api -e DATABASE_MIGRATION_URL \
