@@ -262,7 +262,7 @@ export const PinnedTiles = memo(function PinnedTiles({
           chat.kind === "bot"
             ? { kind: chat.kind, chat: chat.bot }
             : { kind: chat.kind, chat: chat.group };
-        const { id, name } = target.chat;
+        const { id, name, unread } = target.chat;
         const actions = inboxRowActionList(target.chat);
         const runAction = (action: InboxRowAction) =>
           chat.kind === "bot" ? onBotAction(action, chat.bot) : onGroupAction(action, chat.group);
@@ -275,7 +275,7 @@ export const PinnedTiles = memo(function PinnedTiles({
           <ChatTileMenu
             key={`${chat.kind}-${id}`}
             width={tileWidth}
-            unread={target.chat.unread}
+            unread={unread}
             pinned
             notifyOnFinish={chat.kind === "bot" ? chat.bot.notifyOnFinish : undefined}
             sectionId={target.chat.sectionId}
@@ -302,7 +302,7 @@ export const PinnedTiles = memo(function PinnedTiles({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={target.chat.unread ? [name, t`unread`].join(", ") : name}
+              accessibilityLabel={unread ? [name, t`unread`].join(", ") : name}
               accessibilityState={{ selected: selectedId === id }}
               accessibilityActions={actions.map((action) => ({
                 name: action,
@@ -334,7 +334,12 @@ export const PinnedTiles = memo(function PinnedTiles({
               ) : (
                 <GroupAvatar members={chat.group.members} size={avatarSize} />
               )}
-              <PinnedName name={name} unread={target.chat.unread} />
+              <View style={styles.pinnedNameRow}>
+                {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
+                <Text style={[styles.pinnedName, unread && styles.pinnedUnread]} numberOfLines={1}>
+                  {name}
+                </Text>
+              </View>
             </Pressable>
           </ChatTileMenu>
         );
@@ -342,17 +347,6 @@ export const PinnedTiles = memo(function PinnedTiles({
     </View>
   );
 });
-function PinnedName({ name, unread }: { name: string; unread?: boolean }) {
-  const styles = useThemedStyles(createInboxStyles);
-  return (
-    <View style={styles.pinnedNameRow}>
-      {unread ? <View accessibilityElementsHidden style={styles.unreadDot} /> : null}
-      <Text style={[styles.pinnedName, unread && styles.pinnedUnread]} numberOfLines={1}>
-        {name}
-      </Text>
-    </View>
-  );
-}
 
 const PINNED_AVATAR_MAX = 120;
 
