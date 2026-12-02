@@ -487,6 +487,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         scopeKey: `scope-${storageId}`,
         homeStorageId: storageId,
         homeStorageKey: "sealed-home-key",
+        homeStorageRevision: "2",
       },
     });
     seeded.homeKeys = [`homes/${storageId}/1`, `homes/${storageId}/2`];
@@ -540,12 +541,16 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(destinationStorage.objects.size).toBe(0);
   });
 
-  it("moves the Spaces with their members, readable with the destination's keys", async () => {
-    const result = await runImport(destinationKeys);
-    expect(result.committed).toBe(true);
-    const prisma = asSystem(destination.prisma);
-    const store = new EncryptedSecretStore(destinationKeys.encryptionKey);
+  it("imports the Spaces in one transaction that leaves no reference dangling", async () => {
+    expect((await runImport(destinationKeys)).committed).toBe(true);
+    expect(await dangling(destinationPool)).toEqual([]);
+    expect(
+      await asSystem(destination.prisma).space.count({ where: { id: seeded.elsewhere } }),
+    ).toBe(0);
+  });
 
+  it("opens moved content with Space keys wrapped for the destination", async () => {
+    const prisma = asSystem(destination.prisma);
     const message = await prisma.message.findFirstOrThrow({ where: { threadId: seeded.threadId } });
     expect(message.blocks).toEqual([{ type: "text", text: "the quarterly plan" }]);
     const memory = await prisma.memoryDocument.findFirstOrThrow({
@@ -557,7 +562,11 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     });
     expect(keys.length).toBeGreaterThanOrEqual(3);
     expect(new Set(keys.map((key) => key.masterKeyId))).toEqual(new Set(["dest1"]));
+  });
 
+  it("re-seals every credential for the destination's ENCRYPTION_KEY", async () => {
+    const prisma = asSystem(destination.prisma);
+    const store = new EncryptedSecretStore(destinationKeys.encryptionKey);
     const secret = await prisma.secret.findUniqueOrThrow({ where: { id: seeded.secretId } });
     expect(await store.load(secret.ciphertext, secret.id)).toBe(SECRET);
     const pulled = await prisma.secret.findUniqueOrThrow({
@@ -581,7 +590,9 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       const item = await prisma.vaultCredential.findUniqueOrThrow({ where: { id } });
       expect(await openVaultValue(prisma, store, item)).toBe(value);
     }
+  });
 
+  it("copies chat files and computer homes byte for byte", async () => {
     const files = new ObjectArtifactStore(destinationStorage, destination.contentKeys);
     const bytes = await files.get(seeded.artifactKey, {
       ...context,
@@ -591,39 +602,50 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(Buffer.from(bytes).toString()).toBe("report body");
     for (const key of seeded.homeKeys)
       expect(destinationStorage.objects.get(key)).toEqual(sourceStorage.objects.get(key));
+  });
 
+  it("keeps passwords but no sign-in that only the source can use", async () => {
+    const prisma = asSystem(destination.prisma);
     const account = await prisma.account.findFirstOrThrow({ where: { userId: ids.a } });
     expect(account).toMatchObject({ password: "salt:hash", accessToken: null });
     expect(await prisma.session.count({ where: { userId: ids.a } })).toBe(0);
-    // Someone who wrote in the Space without being in it comes along, without a way to sign in.
-    expect(await prisma.user.count({ where: { id: ids.d } })).toBe(1);
-    expect(await prisma.account.count({ where: { userId: ids.d } })).toBe(0);
-    expect(await prisma.user.count({ where: { id: ids.e } })).toBe(1);
-    expect(await prisma.space.count({ where: { id: seeded.elsewhere } })).toBe(0);
-    expect(await dangling(destinationPool)).toEqual([]);
+  });
 
+  it("brings people the Spaces name, with sign-in only for members", async () => {
+    const prisma = asSystem(destination.prisma);
+    expect(await prisma.user.count({ where: { id: { in: [ids.d, ids.e] } } })).toBe(2);
+    expect(await prisma.account.count({ where: { userId: ids.d } })).toBe(0);
+    expect(
+      await prisma.member.count({ where: { organizationId: seeded.organization, userId: ids.f } }),
+    ).toBe(1);
+  });
+
+  it("gives members whose own organization stayed behind a personal one", async () => {
+    const prisma = asSystem(destination.prisma);
     expect(
       (
         await runAsSystem("homes", () => giveMembersAHome(prisma, destinationPool, [seeded.team]))
       ).sort(),
     ).toEqual([ids.b, ids.c, ids.f].sort());
-    expect(
-      await prisma.member.count({ where: { organizationId: seeded.organization, userId: ids.f } }),
-    ).toBe(1);
+  });
 
+  it("verifies the destination's counts against the source's", async () => {
     const report = await runAsSystem("verify", () =>
       verifyTransfer({
         pool: destinationPool,
-        prisma,
+        prisma: asSystem(destination.prisma),
         contentKeys: destination.contentKeys,
-        secrets: store,
-        artifacts: files,
+        secrets: new EncryptedSecretStore(destinationKeys.encryptionKey),
+        artifacts: new ObjectArtifactStore(destinationStorage, destination.contentKeys),
         spaceIds: [seeded.team, seeded.defaultSpace],
         signal,
       }),
     );
     expect(report.failures).toEqual([]);
     expect(report.rows).toEqual(end.rows);
+  });
+
+  it("lists what still points at the source", () => {
     expect(end.followUps).toMatchObject({
       "Messaging installs: reinstall the app or move its event URL to the destination": [
         `example "Example workspace" (${seeded.installation})`,

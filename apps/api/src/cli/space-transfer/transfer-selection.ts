@@ -119,12 +119,12 @@ export async function readCatalog(client: PoolClient): Promise<Catalog> {
 
 /** A hash of the applied migrations: both installs must run the same schema. */
 export async function schemaFingerprint(client: PoolClient): Promise<string> {
-  const { rows } = await client.query<{ name: string }>(
-    `SELECT migration_name AS name FROM _prisma_migrations
+  const { rows } = await client.query<{ name: string; checksum: string }>(
+    `SELECT migration_name AS name, checksum FROM _prisma_migrations
       WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`,
   );
   return createHash("sha256")
-    .update(rows.map((row) => row.name).join("\n"))
+    .update(rows.map((row) => `${row.name} ${row.checksum}`).join("\n"))
     .digest("hex");
 }
 

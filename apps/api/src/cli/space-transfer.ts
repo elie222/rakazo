@@ -217,6 +217,8 @@ async function run(
       );
       return;
     }
+    // Printed before anything else can fail: once committed, no later run can produce it again.
+    process.stdout.write(`Receipt for delete-source, once verify passes: ${result.end.receipt}\n`);
     const homeless = await giveMembersAHome(db.prisma, pool, result.header.spaceIds);
     const report = await verify(result.header.spaceIds);
     process.stdout.write(formatVerify(report, result.end.rows));
@@ -226,9 +228,11 @@ async function run(
       );
     process.stdout.write(formatFollowUps(result.end.followUps));
     if (report.failures.length) {
-      process.stdout.write("Some values did not open, so there is no receipt for delete-source.\n");
+      process.stdout.write(
+        "Some values did not open: fix that and run verify again before delete-source.\n",
+      );
       process.exitCode = 1;
-    } else process.stdout.write(`Receipt for delete-source: ${result.end.receipt}\n`);
+    }
   } finally {
     await secrets.close();
     await bestEffort("disconnect the transfer database client", db.prisma.$disconnect());

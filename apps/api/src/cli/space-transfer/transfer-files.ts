@@ -14,7 +14,7 @@ const OBJECT_ID = /^object:([0-9a-f-]{36})$/;
  */
 export class TransferFiles {
   private readonly artifacts = new Map<string, Set<string>>();
-  private readonly homes: string[] = [];
+  private readonly homes: Array<{ storageId: string; revision: string | null }> = [];
 
   constructor(private readonly dataDir: string) {}
 
@@ -32,7 +32,11 @@ export class TransferFiles {
       keys.add(`artifacts/${spaceId}/${id}`);
       this.artifacts.set(spaceId, keys);
     } else if (table === "computers") {
-      if (typeof row.homeStorageId === "string") this.homes.push(row.homeStorageId);
+      if (typeof row.homeStorageId === "string")
+        this.homes.push({
+          storageId: row.homeStorageId,
+          revision: typeof row.homeStorageRevision === "string" ? row.homeStorageRevision : null,
+        });
       else if (existsSync(path.resolve(this.dataDir, "homes", String(row.homeKey))))
         throw new TransferError(
           `Computer ${String(row.id)} has a home only on this server's disk: run \`home-storage migrate\` first`,
@@ -56,8 +60,13 @@ export class TransferFiles {
       for await (const object of storage.list(`artifacts/${spaceId}/`)) present.add(object.key);
       for (const key of expected) (present.has(key) ? keys : missing).push(key);
     }
-    for (const storageId of this.homes)
-      for await (const object of storage.list(`homes/${storageId}/`)) keys.push(object.key);
+    for (const { storageId, revision } of this.homes) {
+      const listed: string[] = [];
+      for await (const object of storage.list(`homes/${storageId}/`)) listed.push(object.key);
+      keys.push(...listed);
+      const current = `homes/${storageId}/${revision}`;
+      if (revision && !listed.includes(current)) missing.push(current);
+    }
     return { keys: keys.sort(), missing: missing.sort() };
   }
 }
