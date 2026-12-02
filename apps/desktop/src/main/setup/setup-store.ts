@@ -4,6 +4,7 @@ import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { DesktopSetup } from "@rakazo/contracts";
 import {
+  parseStoredServers,
   parseStoredSetup,
   resolveStartupTarget,
   SETUP_FILE_NAME,
@@ -23,6 +24,15 @@ export async function readSetup(userDataDir: string): Promise<DesktopSetup | nul
   const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
   if (raw === null) return null;
   return parseStoredSetup(raw);
+}
+
+/** The current setup and the servers saved besides it; none when the file is missing or unusable. */
+export async function readSavedSetup(
+  userDataDir: string,
+): Promise<{ setup: DesktopSetup | null; servers: DesktopSetup[] }> {
+  const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
+  if (raw === null) return { setup: null, servers: [] };
+  return { setup: parseStoredSetup(raw), servers: parseStoredServers(raw) };
 }
 
 /** The startup target for what is saved here, readable or not. */
@@ -71,9 +81,13 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
   }
 }
 
-export async function writeSetup(userDataDir: string, setup: DesktopSetup): Promise<void> {
+export async function writeSetup(
+  userDataDir: string,
+  setup: DesktopSetup,
+  servers: readonly DesktopSetup[],
+): Promise<void> {
   await mkdir(userDataDir, { recursive: true });
-  await writePrivateFile(setupFilePath(userDataDir), serializeSetup(setup));
+  await writePrivateFile(setupFilePath(userDataDir), serializeSetup(setup, servers));
 }
 
 /**

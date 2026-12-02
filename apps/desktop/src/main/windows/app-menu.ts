@@ -1,8 +1,12 @@
-import type { DesktopMenuCommand, DesktopUpdateState } from "@rakazo/contracts";
+import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
 import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
-import { leftBehindStopSettled, showSetupWindow } from "../setup/setup-window.js";
+import {
+  leftBehindStopSettled,
+  showSetupWindow,
+  switchToSavedServer,
+} from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
@@ -127,6 +131,49 @@ type MenuActions = {
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
 };
 
+function serverMenuLabel(server: DesktopSetup): string {
+  return server.mode === "new" ? t("This Computer") : new URL(server.serverUrl).host;
+}
+
+/**
+ * Change Server opens setup. With servers used before, it becomes a list to switch between them
+ * at once, each signed in to its own session; setup stays one item below.
+ */
+function changeServerMenuItem(
+  current: DesktopSetup | null,
+  saved: readonly DesktopSetup[],
+  rebuildMenu: () => void,
+): Electron.MenuItemConstructorOptions {
+  const openSetup = { accelerator: "CmdOrCtrl+Shift+K", click: () => showSetupWindow() };
+  if (saved.length === 0) {
+    return { id: "change-rakazo-server", label: t("Change Rakazo Server…"), ...openSetup };
+  }
+  return {
+    id: "change-rakazo-server",
+    label: t("Switch Server"),
+    submenu: [
+      ...(current === null ? [] : [current]).map((server) => ({
+        label: serverMenuLabel(server),
+        type: "radio" as const,
+        checked: true,
+      })),
+      ...saved.map((server) => ({
+        label: serverMenuLabel(server),
+        type: "radio" as const,
+        checked: false,
+        click: () =>
+          void switchToSavedServer(server).then((result) => {
+            // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
+            rebuildMenu();
+            if (!result.ok) showSetupWindow(result.error ?? null);
+          }),
+      })),
+      { type: "separator" },
+      { label: t("Add Server…"), ...openSetup },
+    ],
+  };
+}
+
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
 export function applicationMenuInstaller({
   revokeLocalComputerAccess,
@@ -158,12 +205,9 @@ export function applicationMenuInstaller({
       visible: updaterSupport(updaterEnvironment).supported,
       click: () => void checkForUpdatesFromMenu(),
     };
-    const changeServer: Electron.MenuItemConstructorOptions = {
-      id: "change-rakazo-server",
-      label: t("Change Rakazo Server…"),
-      accelerator: "CmdOrCtrl+Shift+K",
-      click: () => showSetupWindow(),
-    };
+    const changeServer = changeServerMenuItem(desktop.currentSetup, desktop.savedServers, () =>
+      installApplicationMenu(),
+    );
     const quitAndStopBots = quitAndStopBotsItem({
       mode: desktop.currentSetup?.mode,
       stackRunning: desktop.localStack.managedStackRunning(),

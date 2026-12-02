@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   template: [] as MenuItemConstructorOptions[],
   showMessageBox: vi.fn(),
   leftBehindStopSettled: vi.fn<() => Promise<unknown> | null>(),
+  switchToSavedServer: vi.fn(),
 }));
 vi.mock("electron", () => ({
   app: { name: "Rakazo" },
@@ -24,6 +25,7 @@ vi.mock("../i18n.js", () => ({ t: (text: string) => text, desktopLocale: () => "
 vi.mock("../setup/setup-window.js", () => ({
   leftBehindStopSettled: mocks.leftBehindStopSettled,
   showSetupWindow: vi.fn(),
+  switchToSavedServer: mocks.switchToSavedServer,
 }));
 vi.mock("../this-computer/stop-local-stack.js", () => ({
   quitAndStopBotsItem: () => ({ visible: false }),
@@ -53,12 +55,39 @@ function windowStub(options: { visible?: boolean; minimized?: boolean } = {}) {
 }
 
 afterEach(() => {
+  desktop.currentSetup = null;
+  desktop.savedServers = [];
   desktop.mainWindow = null;
   desktop.setupWindow = null;
   desktop.desktopUpdater = undefined as never;
   desktop.quitting = false;
   mocks.leftBehindStopSettled.mockReset();
   mocks.showMessageBox.mockReset();
+});
+
+describe("the server menu", () => {
+  const cloud = { mode: "existing" as const, serverUrl: "https://cloud.example.test" };
+  const selfHosted = { mode: "existing" as const, serverUrl: "https://rakazo.example.test" };
+
+  it("switches straight to a saved server and rebuilds to show the outcome", async () => {
+    desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+    desktop.currentSetup = cloud;
+    desktop.savedServers = [selfHosted];
+    mocks.switchToSavedServer.mockImplementation(async () => {
+      desktop.currentSetup = selfHosted;
+      desktop.savedServers = [cloud];
+      return { ok: true };
+    });
+    applicationMenuInstaller({
+      revokeLocalComputerAccess: async () => {},
+      updaterEnvironment: {} as never,
+    })();
+    expect(item("cloud.example.test")?.checked).toBe(true);
+    item("rakazo.example.test")!.click!(undefined as never, undefined, {} as never);
+    expect(mocks.switchToSavedServer).toHaveBeenCalledExactlyOnceWith(selfHosted);
+    await vi.waitFor(() => expect(item("rakazo.example.test")?.checked).toBe(true));
+    expect(item("cloud.example.test")?.checked).toBe(false);
+  });
 });
 
 describe("the Settings menu item", () => {

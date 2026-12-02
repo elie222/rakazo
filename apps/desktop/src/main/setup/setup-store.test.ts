@@ -26,7 +26,7 @@ describe("setup store", () => {
   });
 
   it("keeps the chosen instance across launches", async () => {
-    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" });
+    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" }, []);
     await expect(readSetup(userData)).resolves.toEqual({
       mode: "existing",
       serverUrl: "https://rakazo.example.com",
@@ -34,14 +34,14 @@ describe("setup store", () => {
   });
 
   it("clears saved setup so first-run runs again", async () => {
-    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" });
+    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" }, []);
     await clearSetup(userData);
     await expect(readSetup(userData)).resolves.toBeNull();
   });
 
   it("creates the user data directory when it does not exist yet", async () => {
     const nested = path.join(userData, "nested", "profile");
-    await writeSetup(nested, { mode: "new", serverUrl: "http://127.0.0.1:5173" });
+    await writeSetup(nested, { mode: "new", serverUrl: "http://127.0.0.1:5173" }, []);
     await expect(readSetup(nested)).resolves.toEqual({
       mode: "new",
       serverUrl: "http://127.0.0.1:5173",
@@ -49,7 +49,7 @@ describe("setup store", () => {
   });
 
   it.runIf(process.platform !== "win32")("keeps the saved address private", async () => {
-    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" });
+    await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" }, []);
     const info = await stat(setupFilePath(userData));
     expect(info.mode & 0o777).toBe(0o600);
   });
@@ -76,7 +76,7 @@ describe("setup store", () => {
       await writeFile(victim, "untouched", "utf8");
       await symlink(victim, setupFilePath(userData));
 
-      await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" });
+      await writeSetup(userData, { mode: "existing", serverUrl: "https://rakazo.example.com" }, []);
 
       await expect(readSetup(userData)).resolves.toEqual({
         mode: "existing",
