@@ -3,6 +3,7 @@ import type {
   Bot,
   BotAvatarSet,
   BotSection,
+  BotShareMode,
   ListedBot,
   MessageBlock,
   SpaceBot,
@@ -74,6 +75,11 @@ function rosterRunErrorId(
 function rosterUpdatedAt(newestMessage: { createdAt: Date } | undefined, botUpdatedAt: Date) {
   return newestMessage?.createdAt ?? botUpdatedAt;
 }
+
+/** A bot row with the sharing mode the contract does not expose yet. */
+type ReadBot = Prisma.BotGetPayload<{ include: { thread: true; computer: true } }> & {
+  access: BotShareMode;
+};
 
 function mapBot(
   bot: {
@@ -460,7 +466,11 @@ export function createRepos(
 
     listSpaceBotsForSpaces,
 
-    async getBot(actor: Actor, botId: string, options: { includeArchived?: boolean } = {}) {
+    async getBot(
+      actor: Actor,
+      botId: string,
+      options: { includeArchived?: boolean } = {},
+    ): Promise<ReadBot> {
       const bot = await prisma.bot.findFirst({
         where: {
           id: botId,
@@ -470,7 +480,7 @@ export function createRepos(
         include: { thread: true, computer: true },
       });
       if (!bot) throw new IsolationError();
-      return bot;
+      return { ...bot, access: bot.access === "selected" ? "selected" : "space" };
     },
 
     async createBot(
