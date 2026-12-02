@@ -81,15 +81,12 @@ const SECRET = "sk-transfer-test-credential-value";
 
 dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
   const destinationName = `${template}_transfer_${randomUUID().replaceAll("-", "")}`;
-  const sourceRuntimeUrl = process.env.DATABASE_URL!;
-  const destinationOwnerUrl = withDatabase(ownerUrl!, destinationName);
-  const destinationRuntimeUrl = withDatabase(sourceRuntimeUrl, destinationName);
   const sourceStorage = new MemoryStorage();
   const destinationStorage = new MemoryStorage();
-  const sourceSecrets = new EncryptedSecretStore(process.env.ENCRYPTION_KEY!);
   // The source's key manager: Spaces created since it was set up use it, older ones the local keys.
   const keyManager = new LocalKeyProvider([{ id: "key-manager", key: randomBytes(32) }]);
-  const sourceKeys = withLocalMasterKeys(keyManager, new LocalKeyProvider(masterKeysFromEnv()));
+  let sourceSecrets: EncryptedSecretStore;
+  let sourceKeys: ReturnType<typeof withLocalMasterKeys>;
   const destinationProvider = new LocalKeyProvider(
     masterKeysFromEnv({
       ENCRYPTION_KEY: destinationKeys.encryptionKey,
@@ -164,6 +161,11 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     );
 
   beforeAll(async () => {
+    sourceSecrets = new EncryptedSecretStore(process.env.ENCRYPTION_KEY!);
+    sourceKeys = withLocalMasterKeys(keyManager, new LocalKeyProvider(masterKeysFromEnv()));
+    const sourceRuntimeUrl = process.env.DATABASE_URL!;
+    const destinationOwnerUrl = withDatabase(ownerUrl!, destinationName);
+    const destinationRuntimeUrl = withDatabase(sourceRuntimeUrl, destinationName);
     const admin = createPool(withDatabase(ownerUrl!, "postgres"));
     try {
       await admin.query(`CREATE DATABASE "${destinationName}" TEMPLATE "${template}"`);
