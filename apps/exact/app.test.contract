@@ -2256,7 +2256,8 @@ test "find in chat steps through the messages that hold the words" on web, macos
   clock data
   tap "chat-b1"
   clock data
-  tap "open-find"
+  type "composer" key "Meta+F"
+  expect tree has "find-bar"
   type "find-field" "report"
   clock settle
   expect text "find-count" == "1/2"
@@ -2270,3 +2271,17 @@ test "find in chat steps through the messages that hold the words" on web, macos
   expect tree missing "marked-row"
   tap "find-close"
   expect tree missing "find-bar"
+
+test "find in chat matches a word shown only in a table" on web, macos
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The numbers:\n\n| Region | Sales |\n| --- | ---: |\n| North | 12 |\n| South | 9 |\n\nThat is all."}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-find"
+  type "find-field" "south"
+  clock settle
+  expect text "find-count" == "1/1"
