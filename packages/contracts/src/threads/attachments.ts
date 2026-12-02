@@ -90,7 +90,35 @@ export function isAttachmentImageMimeType(mimeType: string): mimeType is Attachm
   return (ATTACHMENT_IMAGE_MIME_TYPES as readonly string[]).includes(mimeType);
 }
 
-export type ArtifactPreviewKind = "html" | "markdown" | "pdf" | "image" | "video" | "text" | "none";
+export type ArtifactPreviewKind =
+  | "html"
+  | "markdown"
+  | "pdf"
+  | "image"
+  | "video"
+  | "text"
+  | OfficePreviewKind
+  | "none";
+
+/** Office files the web shows paged: documents and decks as converted PDFs, sheets as tables. */
+export type OfficePreviewKind = "document" | "presentation" | "spreadsheet";
+
+const OFFICE_MIME_TYPES = new Map<string, OfficePreviewKind>([
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document"],
+  ["application/msword", "document"],
+  ["application/vnd.oasis.opendocument.text", "document"],
+  ["application/rtf", "document"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "presentation"],
+  ["application/vnd.ms-powerpoint", "presentation"],
+  ["application/vnd.oasis.opendocument.presentation", "presentation"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "spreadsheet"],
+  ["application/vnd.ms-excel", "spreadsheet"],
+  ["application/vnd.oasis.opendocument.spreadsheet", "spreadsheet"],
+]);
+
+export function isOfficePreviewKind(kind: ArtifactPreviewKind): kind is OfficePreviewKind {
+  return kind === "document" || kind === "presentation" || kind === "spreadsheet";
+}
 
 const TEXT_APPLICATION_MIME_TYPES = new Set([
   "application/json",
@@ -110,6 +138,8 @@ export function artifactPreviewKind(mimeType: string): ArtifactPreviewKind {
   if (type === "application/pdf") return "pdf";
   if (isAttachmentImageMimeType(type)) return "image";
   if (type === "video/mp4") return "video";
+  const office = OFFICE_MIME_TYPES.get(type);
+  if (office) return office;
   if (type.startsWith("text/") || TEXT_APPLICATION_MIME_TYPES.has(type)) return "text";
   return "none";
 }

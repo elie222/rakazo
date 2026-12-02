@@ -48,6 +48,7 @@ import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-s
 import { ComputerOverlay } from "./shell/computers/computer-overlay";
 import { ComputerPanel } from "./shell/computers/computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
+import { FilePanelProvider } from "./shell/file-panel-provider";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { KeyboardShortcutsDialog } from "./shell/keyboard-shortcuts-dialog";
 import { rightPanelStorageKey } from "./shell/right-panel-state";
@@ -981,7 +982,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     <SpaceRpcProvider spaceId={shellSpaceId}>
       {initialBotsLoaded || initialLoadFailed ? (
         <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
-          <PagesProvider value={pages}>{shell}</PagesProvider>
+          <PagesProvider value={pages}>
+            <FilePanelProvider setPanel={rightPanel.setPanel}>{shell}</FilePanelProvider>
+          </PagesProvider>
         </InboundOriginProvider>
       ) : (
         <PageLoading />

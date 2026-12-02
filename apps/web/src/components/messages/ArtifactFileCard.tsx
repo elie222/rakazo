@@ -2,7 +2,12 @@ import { i18n } from "@lingui/core";
 import { t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
+import type { ArtifactPreviewKind } from "@rakazo/contracts";
+import {
+  artifactPreviewKind,
+  isAttachmentAudioMimeType,
+  isOfficePreviewKind,
+} from "@rakazo/contracts";
 import { fileSizeParts } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
@@ -14,7 +19,17 @@ import {
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
+import {
+  Check,
+  Code2,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Play,
+  Presentation,
+  X,
+} from "lucide-react";
 import type { RefObject } from "react";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -26,13 +41,14 @@ import {
   fetchArtifactBytes,
 } from "../../lib/pages/artifact-open";
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
+import { FilePreviewPanelContext } from "../../lib/pages/file-preview-panel";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { errorText } from "../../lib/query/user-error";
 import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
-import { PdfViewer } from "./PdfViewer";
+import { OfficePreview } from "../office/office-preview";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
 
 type ArtifactFileCardProps = {
@@ -43,13 +59,23 @@ type ArtifactFileCardProps = {
   size: number;
 };
 
+/** How the web previews a file. A CSV reads best as a table, so it opens as a sheet here. */
+export function webPreviewKind(mimeType: string): ArtifactPreviewKind {
+  if (mimeType.split(";")[0]?.trim().toLowerCase() === "text/csv") return "spreadsheet";
+  return artifactPreviewKind(mimeType);
+}
+
 function isTextPreview(mimeType: string) {
-  const kind = artifactPreviewKind(mimeType);
+  const kind = webPreviewKind(mimeType);
   return kind === "markdown" || kind === "html" || kind === "text";
 }
 
+function isPagedPreview(kind: ArtifactPreviewKind) {
+  return kind === "pdf" || isOfficePreviewKind(kind);
+}
+
 function isPreviewable(mimeType: string) {
-  return isTextPreview(mimeType) || artifactPreviewKind(mimeType) === "pdf";
+  return isTextPreview(mimeType) || isPagedPreview(webPreviewKind(mimeType));
 }
 
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
@@ -59,6 +85,8 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const openInPanel = useContext(FilePreviewPanelContext);
+  const kind = webPreviewKind(props.mimeType);
 
   async function startDownload(src?: string) {
     setDownloadError(null);
@@ -123,20 +151,25 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             ref={previewButton}
             type="button"
             aria-label={t`Preview ${props.name}`}
-            onClick={() => setPreviewOpen(true)}
+            onClick={() => (openInPanel ? openInPanel(props) : setPreviewOpen(true))}
             className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start hover:bg-accent"
           >
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-muted text-foreground">
-              {props.mimeType === "text/html" ? (
+              {kind === "html" ? (
                 <Code2 size={21} strokeWidth={1.8} />
+              ) : kind === "spreadsheet" ? (
+                <FileSpreadsheet size={21} strokeWidth={1.8} />
+              ) : kind === "presentation" ? (
+                <Presentation size={21} strokeWidth={1.8} />
               ) : (
                 <FileText size={21} strokeWidth={1.8} />
               )}
             </span>
             <span className="min-w-0">
               <span className="block truncate text-body font-medium">{props.name}</span>
-              <span className="mt-0.5 block text-body-sm text-muted-foreground">
-                {formatSize(props.size)}
+              <span className="mt-0.5 flex gap-2 text-body-sm text-muted-foreground">
+                {fileKindLabel(kind) ? <span>{fileKindLabel(kind)}</span> : null}
+                <span>{formatSize(props.size)}</span>
               </span>
             </span>
           </button>
@@ -166,20 +199,30 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           finalFocus={previewButton}
           className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
         >
-          <FilePreview {...props} closeButtonRef={closeButton} />
+          <FilePreview {...props} variant="dialog" closeButtonRef={closeButton} />
         </DialogContent>
       </Dialog>
     </>
   );
 }
 
-function FilePreview({
+/**
+ * A saved file's preview with its title bar, in the card's dialog or in the panel beside the
+ * chat. Office files and PDFs page through their own viewer.
+ */
+export function FilePreview({
   target,
   artifactId,
   name,
   mimeType,
+  variant,
   closeButtonRef,
-}: ArtifactFileCardProps & { closeButtonRef: RefObject<HTMLButtonElement | null> }) {
+  onClose,
+}: ArtifactFileCardProps &
+  (
+    | { variant: "dialog"; closeButtonRef: RefObject<HTMLButtonElement | null>; onClose?: never }
+    | { variant: "panel"; onClose: () => void; closeButtonRef?: never }
+  )) {
   const { t } = useLingui();
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [state, setState] = useState<
@@ -190,7 +233,6 @@ function FilePreview({
   const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
   const targetBotId = "botId" in target ? target.botId : undefined;
   const targetGroupId = "groupId" in target ? target.groupId : undefined;
-
   useEffect(() => {
     let cancelled = false;
     const artifactTarget: ArtifactTarget =
@@ -220,14 +262,15 @@ function FilePreview({
       cancelled = true;
     };
   }, [artifactId, targetBotId, targetGroupId, mimeType, t]);
-  const kind = artifactPreviewKind(mimeType);
+  const kind = webPreviewKind(mimeType);
+  const Title = variant === "dialog" ? DialogTitle : "h2";
 
   return (
     <>
       <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-5">
-        <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
+        <Title className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
           {name}
-        </DialogTitle>
+        </Title>
         {state.status === "ready" &&
         state.text !== undefined &&
         (kind === "markdown" || kind === "text") ? (
@@ -270,22 +313,43 @@ function FilePreview({
             <Download />
           </Button>
         </IconTooltip>
-        <DialogClose
-          ref={closeButtonRef}
-          aria-label={t`Close preview`}
-          render={
-            <Button variant="ghost" size="icon-lg" className="rounded-full text-muted-foreground" />
-          }
-        >
-          <X />
-        </DialogClose>
+        {variant === "dialog" ? (
+          <DialogClose
+            ref={closeButtonRef}
+            aria-label={t`Close preview`}
+            render={
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                className="rounded-full text-muted-foreground"
+              />
+            }
+          >
+            <X />
+          </DialogClose>
+        ) : (
+          <IconTooltip label={t`Close preview`}>
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              className="rounded-full text-muted-foreground"
+              aria-label={t`Close preview`}
+              data-panel-close
+              onClick={onClose}
+            >
+              <X />
+            </Button>
+          </IconTooltip>
+        )}
       </header>
       {downloadError ? (
         <div className="shrink-0 px-5 pt-4">
           <DownloadError message={downloadError} />
         </div>
       ) : null}
-      <div className="relative min-h-0 flex-1 overflow-y-auto">
+      <div
+        className={`relative min-h-0 flex-1 ${isPagedPreview(kind) && state.status === "ready" ? "overflow-hidden" : "overflow-y-auto"}`}
+      >
         {state.status === "loading" ? (
           <div className="absolute inset-0 grid place-items-center text-muted-foreground">
             <Spinner aria-label={t`Loading preview…`} />
@@ -296,8 +360,8 @@ function FilePreview({
           </Notice>
         ) : kind === "html" && state.text !== undefined ? (
           <SandboxedHtmlViewer html={state.text} title={name} />
-        ) : kind === "pdf" ? (
-          <PdfViewer bytes={state.bytes} title={name} />
+        ) : kind === "pdf" || isOfficePreviewKind(kind) ? (
+          <OfficePreview kind={kind} bytes={state.bytes} name={name} mimeType={mimeType} />
         ) : state.text !== undefined && kind === "text" ? (
           <pre
             data-file-preview-body
@@ -541,6 +605,20 @@ export function VideoPreview({ bytes, name }: { bytes: Uint8Array; name: string 
       className="h-full w-full object-contain"
     />
   );
+}
+
+/** The kind of an office file, said the way a person would; nothing for other files. */
+function fileKindLabel(kind: ArtifactPreviewKind): string | null {
+  switch (kind) {
+    case "document":
+      return translate`Document`;
+    case "presentation":
+      return translate`Presentation`;
+    case "spreadsheet":
+      return translate`Spreadsheet`;
+    default:
+      return null;
+  }
 }
 
 function DownloadError({ message }: { message: string }) {

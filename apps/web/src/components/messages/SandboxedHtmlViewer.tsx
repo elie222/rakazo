@@ -57,6 +57,8 @@ export function SandboxedHtmlViewer({
   title,
   className = "bg-white",
   previewScrollTop,
+  pageRequest,
+  railWidth,
   onFrameMessage,
 }: {
   html: string;
@@ -64,6 +66,10 @@ export function SandboxedHtmlViewer({
   className?: string;
   /** For a Page card, scroll the rendered document to match the card's native scroll position. */
   previewScrollTop?: number;
+  /** For a paged document, the page to show; a new `request` asks again for the same page. */
+  pageRequest?: { index: number; request: number };
+  /** For a paged document, how wide its thumbnail column is; 0 hides it. */
+  railWidth?: number;
   /**
    * Messages the shown document sends up through the viewer shell; `answer` posts back down, and
    * `focused` says whether this frame holds the app's focus as the message arrives.
@@ -82,19 +88,36 @@ export function SandboxedHtmlViewer({
   useEffect(() => {
     if (previewScrollTop !== undefined) sendPreviewScroll(frame.current, previewScrollTop);
   }, [previewScrollTop]);
-  useEventListener(onFrameMessage || scrollable ? window : null, "message", (event) => {
-    // Only this viewer's own frame speaks for its document.
-    if (event.source !== frame.current?.contentWindow) return;
-    // A newly mounted document may have missed the last scroll message during navigation.
-    if (previewScrollTop !== undefined && event.data?.type === "rakazo-page:height") {
-      sendPreviewScroll(frame.current, previewScrollTop);
-    }
-    onFrameMessage?.(
-      event.data,
-      (message) => frame.current?.contentWindow?.postMessage(message, "*"),
-      document.activeElement === frame.current,
-    );
-  });
+  const pageIndex = pageRequest?.index;
+  const pageRequestCount = pageRequest?.request;
+  useEffect(() => {
+    if (pageIndex === undefined || pageRequestCount === undefined) return;
+    frame.current?.contentWindow?.postMessage({ type: "rakazo-page:go-to", index: pageIndex }, "*");
+  }, [pageIndex, pageRequestCount]);
+  const [documentReady, setDocumentReady] = useState(0);
+  useEffect(() => {
+    if (railWidth === undefined || documentReady === 0) return;
+    frame.current?.contentWindow?.postMessage({ type: "rakazo-page:rail", width: railWidth }, "*");
+  }, [railWidth, documentReady]);
+  useEventListener(
+    onFrameMessage || scrollable || railWidth !== undefined ? window : null,
+    "message",
+    (event) => {
+      // Only this viewer's own frame speaks for its document.
+      if (event.source !== frame.current?.contentWindow) return;
+      // A document that just started has missed what was sent before; it hears it again.
+      if (event.data?.type === "rakazo-page:ready") setDocumentReady((count) => count + 1);
+      // A newly mounted document may have missed the last scroll message during navigation.
+      if (previewScrollTop !== undefined && event.data?.type === "rakazo-page:height") {
+        sendPreviewScroll(frame.current, previewScrollTop);
+      }
+      onFrameMessage?.(
+        event.data,
+        (message) => frame.current?.contentWindow?.postMessage(message, "*"),
+        document.activeElement === frame.current,
+      );
+    },
+  );
   return (
     <iframe
       ref={frame}

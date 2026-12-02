@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
+import { FilePreviewPanelContext } from "../../lib/pages/file-preview-panel";
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock("@lingui/core/macro", () => ({
   t: (strings: TemplateStringsArray, ...values: unknown[]) =>
     `«${strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "")}»`,
 }));
-vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
+vi.mock("../office/office-preview", () => ({ OfficePreview: () => null }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
@@ -511,3 +512,36 @@ it.each(["input", "textarea", "contenteditable"])(
     expect(event.defaultPrevented).toBe(false);
   },
 );
+
+it("opens an office file beside the chat when a chat offers its panel", async () => {
+  const open = vi.fn();
+  const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  await act(async () =>
+    root?.render(
+      <FilePreviewPanelContext.Provider value={open}>
+        <ArtifactFileCard
+          target={{ botId: "bot-1" }}
+          artifactId="sheet-1"
+          name="so-lieu.xlsx"
+          mimeType={mimeType}
+          size={2048}
+        />
+      </FilePreviewPanelContext.Provider>,
+    ),
+  );
+
+  expect(container.textContent).toContain("«Spreadsheet»");
+  const preview = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Preview so-lieu.xlsx"]',
+  );
+  await act(async () => preview?.click());
+
+  expect(open).toHaveBeenCalledWith({
+    target: { botId: "bot-1" },
+    artifactId: "sheet-1",
+    name: "so-lieu.xlsx",
+    mimeType,
+    size: 2048,
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
