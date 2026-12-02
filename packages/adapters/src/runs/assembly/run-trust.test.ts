@@ -236,6 +236,57 @@ describe("the owner's earlier messages", () => {
   });
 });
 
+describe("the owner's words for a run", () => {
+  const answered = (answer: string, extra: Record<string, unknown> = {}) => ({
+    kind: "ask",
+    text: "Which product?",
+    status: "answered",
+    answer,
+    ...extra,
+  });
+  function loaders(messagingChannelRun: boolean) {
+    const findMany = vi.fn(async () => [
+      {
+        blocks: [
+          answered("shopping", { actions: [{ id: "shopping", label: "Online shopping" }] }),
+          answered("Watch the pine green Ridgeline 40L at http://127.0.0.1:8811"),
+          answered("allow", { approvalEffectId: "effect" }),
+        ],
+      },
+    ]);
+    const trust = createRunTrustLoaders(
+      { prisma: { message: { findMany } } } as unknown as ExecutorDeps,
+      {
+        run: { userId: "owner", spaceId: "space", trigger: "user", threadId: "chat" },
+        runId: "run",
+        botId: "bot",
+        taskPrompt: "",
+        ownerStartedRun: true,
+        messagingChannelRun,
+        sourceMessage: { id: "m1", role: "user", blocks: [{ kind: "text", text: "Hi" }] },
+        connectedPlugins: [],
+      },
+    );
+    return { trust, findMany };
+  }
+
+  it("adds what the owner typed into this run's question cards, not a picked option", async () => {
+    const { trust, findMany } = loaders(false);
+    expect(await trust.loadOwnerWords()).toBe(
+      "Hi\n\nWatch the pine green Ridgeline 40L at http://127.0.0.1:8811",
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { threadId: "chat", runId: "run", role: "bot" } }),
+    );
+  });
+
+  it("adds no card answers to a run someone else's channel message started", async () => {
+    const { trust, findMany } = loaders(true);
+    expect(await trust.loadOwnerWords()).toBe("");
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("sites a run was given", () => {
   it("counts sites the owner approved or named, not ones Auto Review passed one URL of", async () => {
     const findMany = vi.fn(async () => [
