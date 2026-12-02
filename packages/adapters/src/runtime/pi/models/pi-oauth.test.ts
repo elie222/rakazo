@@ -2843,13 +2843,14 @@ describe("PiOAuthLogins across API processes", () => {
     await vi.advanceTimersByTimeAsync(SIGN_IN_LEASE_RENEW_MS);
     expect(a.stopped).toBe(false);
     a.answer(oauthCred({ access: "approved-after-leaving" }));
-    await vi.advanceTimersByTimeAsync(0);
 
-    expect(rows.get(started.loginId)).toMatchObject({
-      status: "connected",
-      result: "approved-after-leaving",
-      leftAt: expect.any(Date),
-    });
+    await vi.waitFor(() =>
+      expect(rows.get(started.loginId)).toMatchObject({
+        status: "connected",
+        result: "approved-after-leaving",
+        leftAt: expect.any(Date),
+      }),
+    );
     await a.logins.abortAll();
   });
 
