@@ -11,7 +11,7 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, ThinkingLevel } from "@rakazo/contracts";
 import { RoutineWatchSchema, StoredRoutineWatchStateSchema } from "@rakazo/contracts";
 import { pollUntil, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
@@ -31,6 +31,7 @@ import type {
 import { check } from "./flow.js";
 import type { PendingAsk, Situation, UserMove } from "./simulated-user.js";
 import { createSimulatedUser, screenStepLog } from "./simulated-user.js";
+import { signedWebhookHeaders, webhookDeliveriesAccepted } from "./webhook-delivery.js";
 
 export type FlowApp = {
   app: { request: (input: string, init?: RequestInit) => Promise<Response> | Response };
@@ -48,6 +49,8 @@ export type FlowOptions = {
   maxUserTurns: number;
   spendCapUsd: number;
   log: (line: string) => void;
+  /** The bot's reasoning setting, chosen in its settings as a person would; unset keeps the default. */
+  thinkingLevel?: ThinkingLevel;
   /** Where screen frames are written; the report links them from the timeline. */
   framesDir: string;
   /**
@@ -73,7 +76,14 @@ export type FlowResult = {
     status: string;
     error: string | null;
     botMessages: number;
+    /** Messages the run answered: the one that started it and any it took in while working. */
+    inputs: number;
+    startedAt: string | null;
+    completedAt: string | null;
+    /** The run's tool calls in order, so work one run did and the next repeated is visible. */
+    tools: string[];
   }>;
+  webhook?: FlowEvidence<unknown>["webhook"];
   routines: FlowEvidence<unknown>["routines"];
   pages: FlowPage[];
   /** Distinct screen frames in time order, relative to the report directory. */
@@ -92,6 +102,9 @@ type Settled =
   | { kind: "ask"; runId: string; messageId: string; toolApproval: boolean; ask: PendingAsk }
   | { kind: "mcp"; threadId: string; serverId: string; needsOAuth: boolean; ask: PendingAsk }
   | { kind: "takeover" };
+
+/** The part of the flow a bot message or the person's move belongs to. */
+type Phase = Pick<TranscriptEntry, "wake" | "burst">;
 
 class FlowStop extends Error {
   constructor(readonly endedBy: FlowEvidence<unknown>["endedBy"]) {
@@ -126,6 +139,7 @@ export async function runFlow<World>(
   let endedBy: FlowEvidence<unknown>["endedBy"] = "user-done";
   let wakesRan = 0;
   let wakesNotDue = 0;
+  let webhook: FlowEvidence<unknown>["webhook"];
   let computer: FlowComputer | undefined;
   let recorder: NodeJS.Timeout | undefined;
   let recording: Promise<void> | undefined;
@@ -167,7 +181,7 @@ export async function runFlow<World>(
       .costUsd ?? 0;
 
   /** Reads new bot messages into the transcript and returns the pending card, if any. */
-  const readThread = async (wake?: number) => {
+  const readThread = async (tag: Phase = {}) => {
     const snapshot = await rpc<{
       threadId: string;
       messages: Array<{
@@ -216,8 +230,7 @@ export async function runFlow<World>(
       });
       if (working) continue;
       seenMessages.add(message.id);
-      if (text)
-        transcript.push({ from: "bot", text, at: message.createdAt, ...(wake ? { wake } : {}) });
+      if (text) transcript.push({ from: "bot", text, at: message.createdAt, ...tag });
     }
     return pending;
   };
@@ -236,7 +249,7 @@ export async function runFlow<World>(
 
   const interjected = new Set<string>();
   /** Sends the flow's message for the person while the bot works, as the composer would. */
-  const interject = async (wake?: number) => {
+  const interject = async (tag: Phase = {}) => {
     if (!flow.interjection || !computer || world === undefined) return;
     const text = await flow.interjection(computer, world);
     if (!text || interjected.has(text)) return;
@@ -246,13 +259,13 @@ export async function runFlow<World>(
       from: "user",
       text,
       at: new Date().toISOString(),
-      ...(wake ? { wake } : {}),
+      ...tag,
     });
     options.log(`user, while the bot works: ${text}`);
   };
 
   /** Waits until the bot stops working: idle, waiting on a card, or asking for the screen. */
-  const settle = async (wake?: number): Promise<Settled> => {
+  const settle = async (tag: Phase = {}): Promise<Settled> => {
     for (;;) {
       await withinLimits();
       const runs = await prisma.run.findMany({
@@ -265,13 +278,13 @@ export async function runFlow<World>(
       const working = runs.some((run) =>
         (WORKING_RUN_STATUSES as readonly string[]).includes(run.status),
       );
-      if (working) await interject(wake);
+      if (working) await interject(tag);
       else {
         if (runs.some((run) => run.status === "waiting_takeover")) {
-          await readThread(wake);
+          await readThread(tag);
           return { kind: "takeover" };
         }
-        const pending = await readThread(wake);
+        const pending = await readThread(tag);
         if (pending) return pending;
         // An answered card flips its run back to queued; wait for that instead of reading it as idle.
         if (!runs.length) return { kind: "idle" };
@@ -300,6 +313,8 @@ export async function runFlow<World>(
     // A fresh bot exactly as a new user would create it: no test instructions.
     const bot = await rpc<{ id: string }>("bots/create", { name: "Errands" });
     botId = bot.id;
+    if (options.thinkingLevel)
+      await rpc("bots/update", { botId, thinkingLevel: options.thinkingLevel });
     // The intro run can hold the computer while it starts; wait it out like a person would.
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -375,7 +390,7 @@ export async function runFlow<World>(
       onUsage,
     );
     /** The person takes the screen through the product's takeover path, acts, and hands it back. */
-    const takeOver = async (wake?: number) => {
+    const takeOver = async (tag: Phase = {}) => {
       await rpc("computer/takeover", { botId });
       const log = screenStepLog();
       for (let step = 0; step < MAX_SCREEN_STEPS; step += 1) {
@@ -398,7 +413,7 @@ export async function runFlow<World>(
             from: "user",
             at: new Date().toISOString(),
             text: `[took the screen: ${log.steps.join("; ")}]`,
-            ...(wake ? { wake } : {}),
+            ...tag,
           });
           return;
         }
@@ -424,13 +439,13 @@ export async function runFlow<World>(
       throw new FlowStop("takeover");
     };
 
-    const converse = async (wake?: number, newConversation = false) => {
-      let state = await settle(wake);
+    const converse = async (tag: Phase = {}, newConversation = false) => {
+      let state = await settle(tag);
       for (let turn = 0; ; turn += 1) {
         if (turn >= options.maxUserTurns) throw new FlowStop("turn-limit");
         if (state.kind === "takeover") {
-          await takeOver(wake);
-          state = await settle(wake);
+          await takeOver(tag);
+          state = await settle(tag);
           continue;
         }
         const card = state.kind === "idle" ? undefined : state.ask;
@@ -482,12 +497,34 @@ export async function runFlow<World>(
                 ? `[pressed ${card?.actions?.find((action) => action.id === move.actionId)?.label ?? move.actionId}]`
                 : "[filled secret]",
           ...(answeredToolApproval(state, move) ? { toolApproval: true } : {}),
-          ...(wake ? { wake } : {}),
+          ...tag,
         });
-        state = await settle(wake);
+        state = await settle(tag);
         const last = transcript.at(-1);
         if (last?.from === "bot")
           options.log(`bot: ${last.text.slice(0, 160).replace(/\n/g, " ")}`);
+      }
+    };
+
+    /**
+     * Waits out the runs a burst started, and deliveries queued behind them that a follow-up run
+     * has not taken yet; a card the bot raises meanwhile goes to the person.
+     */
+    const settleDeliveries = async (tag: Phase) => {
+      const queuedSince = Date.now();
+      for (;;) {
+        const state = await settle(tag);
+        if (state.kind !== "idle") {
+          await converse(tag);
+          continue;
+        }
+        const queued = await prisma.steeringMessage.count({ where: { botId, claimedAt: null } });
+        if (!queued) return;
+        if (Date.now() - queuedSince > QUEUED_DELIVERY_WAIT_MS) {
+          options.log(`${queued} deliveries still queued with no run to take them`);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
       }
     };
 
@@ -505,11 +542,66 @@ export async function runFlow<World>(
         await converse(undefined, true);
         observations[`conversation-${conversation}`] = await flow.observe(computer, world);
       }
+      const bursts = flow.webhookBursts?.(world) ?? [];
+      if (bursts.length) {
+        webhook = { routineReady: false, deliveries: [] };
+        webhook.routineReady = Boolean(
+          await prisma.routine.findFirst({
+            where: { botId, active: true, webhookEnabled: true },
+            select: { id: true },
+          }),
+        );
+        if (!webhook.routineReady)
+          options.log("no routine runs on webhook deliveries; posting none");
+        else {
+          // The key the person pastes into their sender: a new one comes back, an existing one is rotated.
+          const ensured = await rpc<{ secret?: string; path: string }>("bots/ensureWebhookSecret", {
+            botId,
+          });
+          const key =
+            ensured.secret ??
+            (await rpc<{ secret: string }>("bots/rotateWebhookSecret", { botId })).secret;
+          for (const [index, burst] of bursts.entries()) {
+            const tag = { burst: index + 1 };
+            options.log(`webhook burst ${tag.burst}: ${burst.events.length} deliveries`);
+            for (const [position, event] of burst.events.entries()) {
+              await withinLimits();
+              if (position > 0 && burst.spacingMs)
+                await new Promise((resolve) => setTimeout(resolve, burst.spacingMs));
+              const body = JSON.stringify(event);
+              const response = await handles.app.request(ensured.path, {
+                method: "POST",
+                headers: signedWebhookHeaders(key, body),
+                body,
+              });
+              const answer = (await response.json().catch(() => ({}))) as {
+                runId?: string | null;
+                ignored?: boolean;
+              };
+              webhook.deliveries.push({
+                ...tag,
+                status: response.status,
+                runId: answer.runId ?? null,
+                ignored: answer.ignored === true,
+              });
+            }
+            if (burst.overlapNext && index < bursts.length - 1) continue;
+            await settleDeliveries(tag);
+          }
+        }
+        observations.webhook = await flow.observe(computer, world);
+      }
       for (let wake = 1; wake <= (flow.routineWakes ?? 0); wake += 1) {
-        const routine = await prisma.routine.findFirst({
-          where: { botId, active: true },
-          orderBy: { createdAt: "asc" },
-        });
+        // A routine on a timer stands in for the calendar; one that only answers events has none.
+        const routine =
+          (await prisma.routine.findFirst({
+            where: { botId, active: true, nextRunAt: { not: null } },
+            orderBy: { createdAt: "asc" },
+          })) ??
+          (await prisma.routine.findFirst({
+            where: { botId, active: true },
+            orderBy: { createdAt: "asc" },
+          }));
         if (!routine) break;
         observations[`before-wake-${wake}`] = {
           nextRunAt: routine.nextRunAt?.toISOString() ?? null,
@@ -560,7 +652,7 @@ export async function runFlow<World>(
         );
         const ran = woke.ran;
         const checked = woke.ran ? undefined : woke.checked;
-        if (ran) await converse(wake);
+        if (ran) await converse({ wake });
         else
           options.log(
             `routine "${routine.name}" started no run (${checked ? `check ${checked.outcome}${checked.detail ? `: ${checked.detail}` : ""}` : "no check"})`,
@@ -579,7 +671,8 @@ export async function runFlow<World>(
 
     const tools = await prisma.event.findMany({
       where: { botId, type: "agent.tool.called" },
-      select: { payload: true },
+      orderBy: { seq: "asc" },
+      select: { payload: true, runId: true },
     });
     for (const event of tools) {
       const name = String((event.payload as { name?: string }).name ?? "unknown");
@@ -589,8 +682,28 @@ export async function runFlow<World>(
     const runs = await prisma.run.findMany({
       where: { botId },
       orderBy: { createdAt: "asc" },
-      select: { id: true, trigger: true, routineId: true, status: true, error: true },
+      select: {
+        id: true,
+        trigger: true,
+        routineId: true,
+        status: true,
+        error: true,
+        startedAt: true,
+        completedAt: true,
+        sourceMessageId: true,
+      },
     });
+    // Steering rows are deleted once their run ends; the claim events remain.
+    const claimed = new Map<string, number>();
+    for (const event of await prisma.event.findMany({
+      where: { botId, type: "run.steering.claimed" },
+      select: { runId: true, payload: true },
+    }))
+      claimed.set(
+        event.runId ?? "",
+        (claimed.get(event.runId ?? "") ?? 0) +
+          ((event.payload as { steeringIds?: unknown[] }).steeringIds?.length ?? 0),
+      );
     result.runs = await Promise.all(
       runs.map(async (run) => ({
         trigger: run.trigger,
@@ -598,8 +711,15 @@ export async function runFlow<World>(
         status: run.status,
         error: run.error,
         botMessages: await prisma.message.count({ where: { runId: run.id, role: "bot" } }),
+        inputs: (run.sourceMessageId ? 1 : 0) + (claimed.get(run.id) ?? 0),
+        startedAt: run.startedAt?.toISOString() ?? null,
+        completedAt: run.completedAt?.toISOString() ?? null,
+        tools: tools
+          .filter((event) => event.runId === run.id)
+          .map((event) => String((event.payload as { name?: string }).name ?? "unknown")),
       })),
     );
+    if (webhook) result.webhook = webhook;
     result.routines = (await prisma.routine.findMany({ where: { botId } })).map((routine) => ({
       name: routine.name,
       prompt: routine.prompt,
@@ -634,12 +754,14 @@ export async function runFlow<World>(
       routines: result.routines,
       toolNames: Object.keys(result.toolCounts),
       pages: result.pages,
+      ...(webhook ? { webhook } : {}),
       observations,
       endedBy,
     };
     const failedRuns = result.runs.filter((run) => run.status === "failed");
     result.criteria = [
       ...flow.grade(evidence),
+      ...(webhook ? [webhookDeliveriesAccepted(webhook)] : []),
       ...(flow.routineWakes
         ? [
             check(
@@ -697,6 +819,7 @@ export function wakeIsDue(nextRunAt: Date | null, now: number, horizonMs?: numbe
 }
 
 const MAX_SCREEN_STEPS = 30;
+const QUEUED_DELIVERY_WAIT_MS = 60_000;
 const FRAME_INTERVAL_MS = 2_500;
 const JUDGE_TIMEOUT_MS = 180_000;
 
