@@ -1066,8 +1066,15 @@ test "an account without a password is deleted with an emailed code" on web, mac
   tap "delete-send-code"
   clock data
   expect disabled "delete-account-confirm"
-  answer fetch "https://rakazo.test/api/auth/delete-user" with 200 {"success": true}
+  answer fetch "https://rakazo.test/api/auth/delete-user" with 400 {"message": "The code has expired"}
   type "delete-code" "123456"
+  tap "delete-account-confirm"
+  clock data
+  expect text "delete-account-error" == "The code has expired"
+  tap "delete-send-code"
+  clock data
+  answer fetch "https://rakazo.test/api/auth/delete-user" with 200 {"success": true}
+  type "delete-code" "654321"
   tap "delete-account-confirm"
   clock data
   clock settle
@@ -1133,7 +1140,7 @@ test "the General section saves bot style, language, timezone and chat preferenc
   expect tree missing "settings-labs"
 
 test "Labs is listed when the server offers a feature, and switches it" on web, macos
-  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "labs": [], "labsAvailable": ["board"]}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "labs": [], "labsAvailable": ["board", "future"]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -1143,6 +1150,7 @@ test "Labs is listed when the server offers a feature, and switches it" on web, 
   clock data
   clock settle
   expect tree has "settings-labs"
+  expect tree missing "lab-future"
   answer fetch "https://rakazo.test/rpc/preferences/update" with 400 {"json": {"message": "Couldn't update Labs"}}
   tap "lab-board"
   clock data

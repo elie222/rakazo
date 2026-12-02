@@ -117,11 +117,9 @@ function preferencesOf(me: Me, deviceZone: string): Preferences {
     streamReplies: chat?.streamReplies === true,
     soundsOffered: chat?.notificationSounds !== undefined,
     sounds: chat?.notificationSounds === true,
-    labs: (me.labsAvailable ?? []).map((key) => ({
-      key,
-      ...LAB_COPY[key],
-      on: (me.labs ?? []).includes(key),
-    })),
+    labs: (me.labsAvailable ?? [])
+      .filter((key) => Object.hasOwn(LAB_COPY, key))
+      .map((key) => ({ key, ...LAB_COPY[key], on: (me.labs ?? []).includes(key) })),
   };
 }
 

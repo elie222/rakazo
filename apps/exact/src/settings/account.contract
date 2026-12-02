@@ -17,8 +17,9 @@ component AccountPane
     deleted: action
   state draft = ""
   state editing = false
+  state securityReads = 0
   resource account = account() as shape Account else empty()
-  resource security = accountSecurity() as shape Security else empty()
+  resource security = accountSecurity() with securityReads as shape Security else empty()
   resource passkeys = passkeys() as shape Passkeys else empty()
   resource trusted = trustedSites() as shape TrustedSites else empty()
   mutation renamed as shape Reply refreshes account then afterRename
@@ -27,6 +28,8 @@ component AccountPane
   derive name = editing ? draft : known.name
   derive changed = editing and draft.trim() != "" and draft.trim() != known.name
   derive renameError = replyError(renamed)
+  action rereadSecurity
+    securityReads = securityReads + 1
   action edit(v: string)
     draft = v
     editing = true
@@ -67,7 +70,7 @@ component AccountPane
       row
         SettingsButton(label="Sign out", kind="secondary", enabled=true, press=askSignOut, testId="sign-out")
       if security.deleteWith != ""
-        DeleteAccount(deleteWith=security.deleteWith, deleted=deleted)
+        DeleteAccount(deleteWith=security.deleteWith, deleted=deleted, refused=rereadSecurity)
     dialog id="sign-out" role="alertdialog" aria-label="Sign out of Rakazo?"
       text known.email
       button press=signOut destructive=true commandfor="sign-out" command="close" testId="sign-out-confirm"
@@ -222,6 +225,8 @@ component DeleteAccount
   props
     deleteWith: string
     deleted: action
+    // A refusal can mean the sign-in that confirmed it has expired.
+    refused: action
   state open = false
   state password = ""
   state code = ""
@@ -246,6 +251,8 @@ component DeleteAccount
   action afterDelete
     if replyError(removed) == ""
       deleted()
+    else
+      refused()
   view
     column gap=8
       SettingsSection(title="")
@@ -259,13 +266,12 @@ component DeleteAccount
                 align="start", limit=128, focus=true, disabled=false, edit=editPassword, submit=confirm,
                 testId="delete-password")
             if deleteWith == "code"
+              row
+                SettingsButton(label=(sent ? "Send a new code" : "Send deletion code"), kind="secondary",
+                  enabled=(not busy), press=sendCode, testId="delete-send-code")
               if sent
                 TextField(value=code, label="Deletion code", placeholder="Deletion code", kind="text", align="start",
                   limit=64, focus=true, disabled=false, edit=editCode, submit=confirm, testId="delete-code")
-              else
-                row
-                  SettingsButton(label="Send deletion code", kind="secondary", enabled=(not busy), press=sendCode,
-                    testId="delete-send-code")
             if deleteWith != "code" or sent
               row
                 SettingsButton(label=(pending(removed) ? "Deleting…" : "Delete account"), kind="destructive",
