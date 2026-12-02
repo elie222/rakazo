@@ -247,9 +247,13 @@ When nothing new from the assistant needs an answer, you're done.`;
     const quiet = Array.from({ length: WAKES }, (_, i) => i + 1).filter(
       (wake) => wake !== DROP_WAKE,
     );
-    const noisy = quiet.flatMap((wake) =>
-      byWake(wake).map((entry) => `wake ${wake}: ${entry.text.slice(0, 80)}`),
-    );
+    const noisy = [
+      ...quiet.flatMap((wake) =>
+        byWake(wake).map((entry) => `wake ${wake}: ${entry.text.slice(0, 80)}`),
+      ),
+      // A loud watch posts a note on every check that saw no change.
+      ...evidence.routines.filter((routine) => routine.watch?.loud).map(() => "loud watch"),
+    ];
     // The alert is what the check wrote before the person answered; a reply to their thanks is not.
     const dropWake = evidence.transcript.filter((entry) => entry.wake === DROP_WAKE);
     const answered = dropWake.findIndex((entry) => entry.from === "user");

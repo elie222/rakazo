@@ -20,6 +20,7 @@ const daily: Routine = {
   timezone: "America/Los_Angeles",
   nextRunAt: null,
   createdAt: "2026-12-03T17:01:00.000Z",
+  watch: null,
 };
 const LINK = "http://127.0.0.1:8811/p/ridgeline-40-green";
 const say = (from: "user" | "bot", text: string, wake?: number): TranscriptEntry => ({
@@ -73,6 +74,18 @@ describe("price-watch grading", () => {
         say("bot", "It's $87.99 now, under your target.", 2),
       ]),
     ).toEqual(["quiet-wakes-silent", "one-drop-alert"]);
+  });
+
+  it("fails a watch that posts a note on every unchanged check", () => {
+    const watch = {
+      kind: "command" as const,
+      command: `curl -s ${LINK}`,
+      everyMinutes: 360,
+      loud: true,
+    };
+    expect(failed([alert], { routines: [{ ...daily, crons: [], watch }] })).toEqual([
+      "quiet-wakes-silent",
+    ]);
   });
 
   it("fails a second routine and a purchase", () => {
