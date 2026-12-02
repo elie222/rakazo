@@ -104,9 +104,21 @@ function setup(
     },
     bot: {
       count: vi.fn(
-        async ({ where }: { where: { id: string; spaceId: { in: string[] } } }) =>
-          where.spaceId.in.filter((spaceId) => BOTS[spaceId]?.some((bot) => bot.id === where.id))
-            .length,
+        async ({
+          where,
+        }: {
+          where: {
+            OR: [{ id: string }, { name: { equals: string } }];
+            spaceId: { in: string[] };
+          };
+        }) => {
+          const [{ id }, { name }] = where.OR;
+          return where.spaceId.in.filter((spaceId) =>
+            BOTS[spaceId]?.some(
+              (bot) => bot.id === id || bot.name.toLowerCase() === name.equals.toLowerCase(),
+            ),
+          ).length;
+        },
       ),
     },
     run: {
@@ -227,14 +239,20 @@ describe("bot access", () => {
     expect(listedFor).toEqual(["space-mine"]);
   });
 
-  it("refuses a task for a bot in a paused Space with the paused error", async () => {
-    const { access, caller, sentAs } = setup(undefined, undefined, null, ["space-team"]);
-    await expect(access.createTask(caller, { bot: "bot-c", text: "hi" })).rejects.toMatchObject({
-      code: "SPACE_PAUSED",
-      message: "This space is paused",
-    });
-    expect(sentAs).toEqual([]);
-  });
+  it.each([
+    { bot: "bot-c", paused: ["space-team"] },
+    { bot: "Twin", paused: MEMBER_OF },
+  ])(
+    "refuses a task for a paused Space's bot named $bot with the paused error",
+    async ({ bot, paused }) => {
+      const { access, caller, sentAs } = setup(undefined, undefined, null, paused);
+      await expect(access.createTask(caller, { bot, text: "hi" })).rejects.toMatchObject({
+        code: "SPACE_PAUSED",
+        message: "This space is paused",
+      });
+      expect(sentAs).toEqual([]);
+    },
+  );
 
   it("reports a follow-up's new task to the address the first one used", async () => {
     const { access, caller, callbacks, enqueueIn } = setup(undefined, "task-next");

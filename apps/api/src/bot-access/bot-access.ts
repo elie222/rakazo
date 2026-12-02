@@ -196,7 +196,10 @@ export function createBotAccess(deps: BotAccessDeps) {
       paused.length &&
       (await runAsSystem("find a bot in a paused Space", () =>
         prisma.bot.count({
-          where: { id: ref, spaceId: { in: paused.map((space) => space.actor.spaceId) } },
+          where: {
+            OR: [{ id: ref }, { name: { equals: ref, mode: "insensitive" } }],
+            spaceId: { in: paused.map((space) => space.actor.spaceId) },
+          },
         }),
       ))
     )

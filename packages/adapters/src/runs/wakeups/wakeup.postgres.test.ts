@@ -1226,7 +1226,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       });
     } finally {
       await host.stop();
-      await publisher.cancel(key).catch(() => undefined);
+      await publisher.cancel(key);
       await publisher.close();
     }
   });
