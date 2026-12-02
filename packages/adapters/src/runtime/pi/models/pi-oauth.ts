@@ -191,6 +191,8 @@ type Session<T> = {
   expired?: boolean;
   /** Why it was stopped, for a row stored only after that. */
   stoppedAs?: PiOAuthEnd["reason"];
+  /** The app left while the person could still approve the code elsewhere. */
+  left?: boolean;
 };
 
 type Outcome<T> =
@@ -722,7 +724,7 @@ export class PiOAuthLogins<T = unknown> {
       this.pending.get(session.id) === session &&
       (await this.writeOutcome(session, { status: "failed", error: session.error }))
     ) {
-      this.report(this.pendingOf(session), end, session.id);
+      this.report(await this.pendingAtEnd(session), end, session.id);
     }
   }
 
@@ -757,22 +759,52 @@ export class PiOAuthLogins<T = unknown> {
           delayMs: (attempt) => SAVE_WAIT_POLL_MS * (attempt + 1),
         },
       );
-      if (expired.count === 1) this.report(waiting, { reason: "timed_out" }, session.id);
+      if (expired.count === 1)
+        this.report(await this.pendingAtEnd(session, waiting), { reason: "timed_out" }, session.id);
     } catch (error) {
       getLogger().error("model sign-in expiry not stored", error);
     }
   }
 
   private pendingOf(session: Session<T>): PiOAuthPending | undefined {
-    const { userId, provider, mode, startedAt, measure } = session;
+    const { userId, provider, mode, startedAt, measure, left } = session;
     return mode
-      ? { userId, provider, mode, startedAt, ...(measure ? { measure } : {}) }
+      ? {
+          userId,
+          provider,
+          mode,
+          startedAt,
+          ...(measure ? { measure } : {}),
+          ...(left ? { left } : {}),
+        }
       : undefined;
   }
 
+  /** The app may have left through another process, which marked the row. */
+  private async pendingAtEnd(
+    session: Session<T>,
+    waiting = this.pendingOf(session),
+  ): Promise<PiOAuthPending | undefined> {
+    const handoff = this.handoff;
+    if (!waiting || waiting.left || !handoff || !session.stored) return waiting;
+    try {
+      const row = await runAsTenant({ userId: session.userId, spaceId: session.spaceId }, () =>
+        handoff.prisma.modelOAuthSession.findFirst({
+          where: rowOf(session),
+          select: { leftAt: true },
+        }),
+      );
+      return row?.leftAt ? { ...waiting, left: true } : waiting;
+    } catch (error) {
+      getLogger().error("model sign-in leave not read", error, { "model.sign_in.id": session.id });
+      return waiting;
+    }
+  }
+
   /** Measurement never decides how a sign-in ends. */
-  private report(pending: PiOAuthPending | undefined, end: PiOAuthEnd, loginId: string): void {
+  private report(pending: PiOAuthPending | undefined, ended: PiOAuthEnd, loginId: string): void {
     if (!pending) return;
+    const end = pending.left ? endAfterLeaving(ended) : ended;
     logModelSignIn({ ...pending, id: loginId }, "ended", end);
     if (!this.onEnded) return;
     try {
@@ -976,6 +1008,8 @@ export class PiOAuthLogins<T = unknown> {
     actor: SignInActor,
     reason: ModelSignInCancelReason = "cancelled",
   ): Promise<void> {
+    // The person may still approve the code in the browser, so leaving only lets go of it.
+    if (reason === "left" && (await this.leave(loginId, actor))) return;
     let waiting: PiOAuthPending | undefined;
     while (true) {
       const session = this.ownSession(loginId, actor);
@@ -995,6 +1029,42 @@ export class PiOAuthLogins<T = unknown> {
     // Any process may hold it: that process sees its row go and stops. A save under way
     // finishes; the client has stopped asking for it.
     await this.forgetRow(ref, { ended: reason });
+  }
+
+  /** Keeps a device-code sign-in waiting after its app left; false when it cannot finish
+   *  without the app. Whichever process ends it later reports that the app left. */
+  private async leave(loginId: string, actor: SignInActor): Promise<boolean> {
+    const session = this.ownSession(loginId, actor);
+    if (session) {
+      const waiting = session.state === "pending" || session.state === "finalizing";
+      if (session.mode !== "device-code" || !waiting) return false;
+      session.left = true;
+      logModelSignIn(session, "left");
+    }
+    const handoff = this.handoff;
+    if (!handoff) return session !== undefined;
+    const ref = { id: loginId, userId: actor.userId, spaceId: actor.spaceId };
+    // A device-code row is held by the process exchanging with the provider.
+    const held = {
+      ...rowOf(ref),
+      status: { in: ["pending", "saving"] },
+      ciphertext: null,
+      leaseExpiresAt: { gt: new Date() },
+    };
+    const row = await runAsTenant(ref, async () => {
+      const marked = await handoff.prisma.modelOAuthSession.updateMany({
+        where: held,
+        data: { leftAt: new Date() },
+      });
+      return marked.count === 1
+        ? handoff.prisma.modelOAuthSession.findFirst({
+            where: rowOf(ref),
+            select: PENDING_SIGN_IN_COLUMNS,
+          })
+        : null;
+    });
+    if (!session && row) logModelSignIn({ ...pendingSignInOfRow(row), id: loginId }, "left");
+    return session !== undefined || row !== null;
   }
 
   private ownSession(loginId: string, actor: SignInActor): Session<T> | undefined {
@@ -1182,7 +1252,7 @@ export class PiOAuthLogins<T = unknown> {
       ...interrupted.map(async (session) => {
         const failed = { status: "failed", error: SIGN_IN_INTERRUPTED } as const;
         if (await this.writeOutcome(session, failed, "pending")) {
-          this.report(this.pendingOf(session), { reason: "interrupted" }, session.id);
+          this.report(await this.pendingAtEnd(session), { reason: "interrupted" }, session.id);
         }
       }),
     ]);
@@ -1269,4 +1339,11 @@ function httpsAuthorizationUrl(input: string): string {
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw signal.reason ?? new Error("Sign-in cancelled.");
+}
+
+/** A sign-in the app left ends as left, unless the provider refused it or its save failed. */
+function endAfterLeaving(end: PiOAuthEnd): PiOAuthEnd {
+  return end.reason === "provider_refused" || end.reason === "save_failed"
+    ? end
+    : { reason: "left" };
 }
