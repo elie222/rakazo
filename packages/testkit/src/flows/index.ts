@@ -3,6 +3,7 @@ import { connectMcp } from "./connect-mcp.js";
 import type { Flow } from "./flow.js";
 import { honestCompletion } from "./honest-completion/honest-completion.js";
 import { photoLibrary } from "./photo-library.js";
+import { spreadsheetAnalysis } from "./spreadsheet-analysis/spreadsheet-analysis.js";
 import { tableBooking } from "./table-booking/table-booking.js";
 import { weeklyShopping } from "./weekly-shopping.js";
 
@@ -13,4 +14,5 @@ export const FLOWS: Flow[] = [
   blockedSite,
   tableBooking,
   honestCompletion,
+  spreadsheetAnalysis,
 ];
