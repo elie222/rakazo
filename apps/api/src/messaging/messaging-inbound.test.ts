@@ -2842,6 +2842,16 @@ describe("createMessagingInboundHandler channel routing", () => {
     expect(deps.prisma.messagingChannelMember.updateMany).not.toHaveBeenCalled();
   });
 
+  it("leaves a paused Space's member off the roster so a roster after resume invites them", async () => {
+    const deps = createDeps({ pausedSpaces: ["ws-1"] });
+    await createMessagingInboundHandler(deps)(groupEvent);
+
+    expect(deps.members.map((member) => member.address)).toEqual(["+15552222222"]);
+    expect(deps.outboundRows).not.toContainEqual(
+      expect.objectContaining({ idempotencyKey: "invite:ch-1:mi-1" }),
+    );
+  });
+
   it("discovers the channel, invites linked members, and posts one intro for unlinked ones", async () => {
     const deps = createDeps();
     const opened = transactions(deps);
