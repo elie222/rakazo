@@ -52,6 +52,9 @@ describe("notifications.subscribe space change signals", () => {
   ] as const)(
     "delivers opening %s signals only on the signed-in account's topic",
     async (kind, scopeForUser) => {
+      // Vault signals come only from credential providers, so only people with one follow them.
+      if (kind === "vault")
+        vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "https://gateway.example.test");
       const controller = new AbortController();
       const followSpaceChanges = vi.fn(async function* (scope: string) {
         if (scope === actor.spaceId || scope === scopeForUser(actor.userId)) {
@@ -74,6 +77,7 @@ describe("notifications.subscribe space change signals", () => {
         );
       } finally {
         controller.abort();
+        vi.unstubAllEnvs();
       }
     },
   );
