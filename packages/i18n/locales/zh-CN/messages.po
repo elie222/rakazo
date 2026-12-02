@@ -610,6 +610,7 @@ msgid "{price} / month. Cancel anytime."
 msgstr "每月 {price}。可随时取消。"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
 msgid "{price} / year"
 msgstr "每年 {price}"
 
@@ -996,6 +997,10 @@ msgstr "由模型批准常规操作，其余操作会询问你。"
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "沙盒会限制对你电脑的访问，以提高安全性。使用 {hostLabel} 可让 Bot 使用你的本地文件和工具。"
+
+#: apps/mobile/app/paywall.tsx
+msgid "A subscription is required to use Rakazo."
+msgstr "使用 Rakazo 需要订阅。"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1457,6 +1462,10 @@ msgstr "全部模型"
 msgid "All spaces"
 msgstr "所有空间"
 
+#: apps/web/src/pages/settings/UsageSettingsPanel.tsx
+msgid "All Spaces"
+msgstr "全部空间"
+
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "All statuses"
 msgstr "全部状态"
@@ -1779,9 +1788,9 @@ msgstr "外观"
 msgid "Appearance: {label}"
 msgstr "外观：{label}"
 
-#: apps/mobile/app/(settings)/computers.tsx
+#: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
-msgid "Applies on its next start."
+msgid "Applies on next start."
 msgstr "下次启动时生效。"
 
 #: apps/mobile/components/cards/AskActions.tsx
@@ -1811,6 +1820,10 @@ msgstr "审批"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Approve"
 msgstr "批准"
+
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Approve claim"
+msgstr "批准认领"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Approve once"
@@ -2037,6 +2050,7 @@ msgstr "头像工作室"
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/settings/SettingsPageHeader.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -2219,6 +2233,10 @@ msgstr "Bot"
 msgid "Bot actions"
 msgstr "Bot 操作"
 
+#: apps/web/src/pages/auth/AdminDefaultsPage.tsx
+msgid "Bot computers"
+msgstr "Bot 电脑"
+
 #: packages/i18n/src/page-review.ts
 msgid "Bot couldn't draft a revision"
 msgstr "Bot 无法起草修订"
@@ -2294,6 +2312,10 @@ msgstr "Bot 和它们自己的聊天会保留。"
 msgid "Bots can use each imported login until you change its Bots setting."
 msgstr "在你更改每条导入登录信息的 Bot 设置之前，Bot 都可以使用它。"
 
+#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+msgid "Bots in every Space without their own provider stop using it."
+msgstr "所有未设置自己提供商的空间中的 Bot 将停止使用它。"
+
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Bots use the accounts of whoever messages them"
 msgstr "Bot 使用给它发消息的人的账号"
@@ -2337,6 +2359,7 @@ msgstr "浏览 MCP 服务器"
 msgid "Bug report sent"
 msgstr "错误报告已发送"
 
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Built-in"
@@ -2465,6 +2488,7 @@ msgstr "无法读取图像"
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
@@ -2965,7 +2989,6 @@ msgstr "关闭集成"
 msgid "Close MCP servers"
 msgstr "关闭 MCP 服务器"
 
-#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 msgid "Close memory settings"
 msgstr "关闭记忆设置"
@@ -3018,10 +3041,9 @@ msgstr "云端"
 msgid "Cloud agent"
 msgstr "云端智能体"
 
-#: apps/mobile/app/(settings)/computers.tsx
-#: apps/web/src/components/computers/CloudComputerSizes.tsx
-msgid "Cloud computers"
-msgstr "云电脑"
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Cloud computer"
+msgstr "云端电脑"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/thread/ask-block.tsx
@@ -3170,6 +3192,13 @@ msgstr "电脑已停止"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Computer keyboard"
 msgstr "电脑键盘"
+
+#: apps/mobile/app/(settings)/space.tsx
+#: apps/mobile/components/computers/computer-size-row.tsx
+#: apps/web/src/components/computers/CloudComputerSizes.tsx
+#: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
+msgid "Computer size"
+msgstr "电脑规格"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -3667,7 +3696,7 @@ msgstr "无法取消邀请"
 msgid "Could not change"
 msgstr "无法更改"
 
-#: apps/mobile/app/(settings)/computers.tsx
+#: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Could not change computer size"
 msgstr "无法更改电脑规格"
@@ -3701,6 +3730,7 @@ msgstr "无法更改可用范围"
 msgid "Could not change who can view this page. Try again."
 msgstr "无法更改谁可以查看此页面。请重试。"
 
+#: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 msgid "Could not check admin access"
 msgstr "无法检查管理员权限"
@@ -4029,6 +4059,7 @@ msgid "Could not leave space"
 msgstr "无法退出空间"
 
 #: apps/mobile/app/(settings)/computers.tsx
+#: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
 #: apps/mobile/lib/account/user-devices.ts
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -5227,10 +5258,6 @@ msgstr "默认"
 msgid "Default ({0})"
 msgstr "默认（{0}）"
 
-#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
-msgid "Default for everyone"
-msgstr "所有人的默认设置"
-
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Default from Hermes"
 msgstr "Hermes 默认内容"
@@ -5238,6 +5265,10 @@ msgstr "Hermes 默认内容"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Default from OpenClaw"
 msgstr "OpenClaw 默认内容"
+
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
+msgid "Default model"
+msgstr "默认模型"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Default scope"
@@ -5590,6 +5621,7 @@ msgstr "已丢弃"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Disconnect"
 msgstr "断开"
@@ -5627,6 +5659,14 @@ msgstr "断开日历？"
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Disconnect Self-hosted"
 msgstr "断开自托管"
+
+#: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
+msgid "Disconnect this Space's memory provider?"
+msgstr "断开此空间的记忆提供商？"
+
+#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+msgid "Disconnect your memory provider?"
+msgstr "断开你的记忆提供商？"
 
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}."
@@ -5716,7 +5756,6 @@ msgstr "还没有账户？"
 #: apps/web/src/components/computers/ComputerCard.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
-#: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -6022,8 +6061,8 @@ msgid "Every {n} hours at :{minute}"
 msgstr "每{n}小时{minute}分"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
-msgid "Every bot in this space reads these notes and keeps them up to date."
-msgstr "此空间中的所有 Bot 都会读取并更新这些笔记。"
+msgid "Every bot in a space reads its notes and keeps them up to date."
+msgstr "空间中的每个 Bot 都会读取其笔记并保持更新。"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -6816,6 +6855,7 @@ msgstr "导入 CSV"
 msgid "Import data"
 msgstr "导入数据"
 
+#: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Imported"
 msgstr "已导入"
@@ -7732,7 +7772,6 @@ msgstr "成员 ({count})"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/components/bots/bot-context-cards.tsx
-#: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -7748,6 +7787,7 @@ msgid "Memory for {title}"
 msgstr "{title} 的记忆"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Memory provider"
 msgstr "记忆提供商"
 
@@ -8075,10 +8115,6 @@ msgstr "静音"
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "已静音"
-
-#: apps/web/src/components/computers/ComputerProviderSettings.tsx
-msgid "My computers run on"
-msgstr "我的电脑运行于"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/(settings)/organization/index.tsx
@@ -9194,6 +9230,22 @@ msgstr "第 {page} 页，共 {count} 页"
 msgid "Page actions"
 msgstr "页面操作"
 
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Page claim approved"
+msgstr "页面认领已批准"
+
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Page claim awaiting email confirmation"
+msgstr "页面认领等待邮件确认"
+
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Page claim awaiting review"
+msgstr "页面认领等待审核"
+
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Page claim rejected"
+msgstr "页面认领已拒绝"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Page link"
 msgstr "页面链接"
@@ -9642,6 +9694,7 @@ msgstr "协议"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -9992,6 +10045,10 @@ msgstr "拒绝"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Reject {0}"
 msgstr "拒绝 {0}"
+
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Reject claim"
+msgstr "拒绝认领"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Rejected"
@@ -10488,6 +10545,7 @@ msgstr "恢复通知"
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/(settings)/skill.tsx
 #: apps/mobile/app/(settings)/skills.tsx
+#: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
@@ -10503,6 +10561,7 @@ msgstr "恢复通知"
 #: apps/web/src/components/integrations/skills-dialog.tsx
 #: apps/web/src/components/vault/VaultItemActivity.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/auth/Invite.tsx
@@ -10551,6 +10610,10 @@ msgstr "审阅 {0}"
 #: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Review page"
 msgstr "审阅页面"
+
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Reviewer notes"
+msgstr "审核备注"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -10692,6 +10755,11 @@ msgstr "正在运行…"
 msgid "Runs"
 msgstr "运行"
 
+#. placeholder {0}: descriptor.displayName
+#: apps/web/src/components/computers/ComputerProviderSettings.tsx
+msgid "Runs on your {0} account."
+msgstr "在你的 {0} 账户上运行。"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "这个 Bot 收到该提供商发来的已验证消息时会运行。"
@@ -10718,6 +10786,11 @@ msgstr "与主模型相同"
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Same as your account"
 msgstr "与账户相同"
+
+#: apps/mobile/components/computers/computer-size-row.tsx
+#: apps/web/src/components/computers/CloudComputerSizes.tsx
+msgid "Same as yours"
+msgstr "与你的相同"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -11178,6 +11251,11 @@ msgstr "独立于此聊天"
 msgid "Server"
 msgstr "服务器"
 
+#: apps/web/src/pages/auth/AdminDefaultsPage.tsx
+#: apps/web/src/pages/auth/AdminPage.tsx
+msgid "Server defaults"
+msgstr "服务器默认设置"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 msgid "Server integrations"
 msgstr "服务器集成"
@@ -11347,8 +11425,8 @@ msgid "Shared logins"
 msgstr "共享登录信息"
 
 #: apps/web/src/pages/space/KnowledgeSection.tsx
-msgid "Shared memory"
-msgstr "共享记忆"
+msgid "Shared notes"
+msgstr "共享笔记"
 
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -11506,6 +11584,10 @@ msgstr "重新登录 {0}"
 msgid "Sign in to Rakazo"
 msgstr "登录 Rakazo"
 
+#: apps/web/src/components/computers/ComputerDeviceSettings.tsx
+msgid "Sign in to the desktop app on a computer to let your bots use it."
+msgstr "在电脑上登录桌面应用，让你的 Bot 使用它。"
+
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign in with demo account"
 msgstr "使用演示账号登录"
@@ -11585,8 +11667,8 @@ msgid "Sites you sign in to stay signed in for everyone in this space"
 msgstr "你登录的网站会对此空间的所有人保持登录"
 
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
-msgid "Size of {name}"
-msgstr "{name} 的规格"
+msgid "Size"
+msgstr "规格"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "sk-…"
@@ -11771,6 +11853,7 @@ msgstr "来源"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
+#: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Space"
 msgstr "空间"
@@ -12203,10 +12286,6 @@ msgstr "条款"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Test connection"
 msgstr "测试连接"
-
-#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
-msgid "Testing"
-msgstr "测试"
 
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you <0>self-host</0>."
@@ -13287,8 +13366,8 @@ msgstr "正在更新 {name} 的电脑"
 msgid "Updating Team Computer"
 msgstr "正在更新团队电脑"
 
-#: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/app/computer.tsx
+#: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
@@ -14083,7 +14162,7 @@ msgstr "试用结束后，你的方案将变为 {price}。"
 msgid "Your plan becomes {tierTargetLabel} when your trial ends."
 msgstr "试用结束后，你的方案将变为 {tierTargetLabel}。"
 
-#: apps/mobile/app/(settings)/computers.tsx
+#: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "你的方案不包含此规格。"
