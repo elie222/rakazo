@@ -70,7 +70,6 @@ export function AuthPage({
   const setupToken = fragmentSetupToken ?? capturedSetupToken;
   const [emailBlurred, setEmailBlurred] = useState(false);
   const [warnedEmail, setWarnedEmail] = useState<string | null>(null);
-  const emailSuggestion = mode === "up" ? suggestEmailCorrection(email) : null;
   const [error, setError] = useState<string | null>(() => {
     const code = searchParams.get("error");
     if (!code) return null;
@@ -84,6 +83,7 @@ export function AuthPage({
   const sent = resetSent || searchParams.get("verify") === "email";
   const [reset, setReset] = useState<AuthCapabilities | null>(null);
   const firstAccountSetup = reset?.firstAccountSetup === true && mode !== "forgot" && !at;
+  const emailSuggestion = mode === "up" || firstAccountSetup ? suggestEmailCorrection(email) : null;
   useEffect(() => {
     if (firstAccountSetup && fragmentSetupToken) {
       setCapturedSetupToken(fragmentSetupToken);
@@ -164,6 +164,11 @@ export function AuthPage({
       void signInWithProvider(onlyProvider);
     }
   }, [onlyProvider]);
+
+  function updateEmail(value: string) {
+    setEmail(value);
+    setEmailBlurred(false);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -353,6 +358,23 @@ export function AuthPage({
     }
   }
 
+  const emailTypoHint =
+    emailSuggestion && emailBlurred ? (
+      <p role="status" className="mt-2 text-body text-warning">
+        <Trans>
+          Did you mean{" "}
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => updateEmail(emailSuggestion)}
+          >
+            {emailSuggestion}
+          </button>
+          ?
+        </Trans>
+      </p>
+    ) : null;
+
   if (!sent && !reset && !capabilityError) {
     return <div className="h-full bg-background" />;
   }
@@ -372,8 +394,10 @@ export function AuthPage({
                   autoComplete="username"
                   required
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => updateEmail(event.target.value)}
+                  onBlur={() => setEmailBlurred(true)}
                 />
+                {emailTypoHint}
               </Field>
               <Field>
                 <FieldLabel htmlFor="setup-password">
@@ -576,10 +600,7 @@ export function AuthPage({
                     name="email"
                     autoComplete={mode === "in" ? "username webauthn" : "username"}
                     value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setEmailBlurred(false);
-                    }}
+                    onChange={(event) => updateEmail(event.target.value)}
                     onBlur={() => setEmailBlurred(true)}
                     placeholder={t`Your email address`}
                     type="email"
@@ -587,21 +608,7 @@ export function AuthPage({
                     size="xl"
                     className={fieldClass}
                   />
-                  {emailSuggestion && emailBlurred ? (
-                    <p role="status" className="mt-2 text-body text-warning">
-                      <Trans>
-                        Did you mean{" "}
-                        <button
-                          type="button"
-                          className="font-medium underline"
-                          onClick={() => setEmail(emailSuggestion)}
-                        >
-                          {emailSuggestion}
-                        </button>
-                        ?
-                      </Trans>
-                    </p>
-                  ) : null}
+                  {emailTypoHint}
                 </div>
               )}
               {mode !== "forgot" && !codeStep ? (

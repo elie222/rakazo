@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot } from "../helpers/helpers";
 
-test("a fresh deployment explains where to get its first-account link", async ({
-  page,
-}, testInfo) => {
+test.beforeEach(async ({ page }) => {
   await page.route("**/api/auth/get-session**", (route) => route.fulfill({ json: null }));
   await page.route("**/api/auth/capabilities", (route) =>
     route.fulfill({
@@ -17,6 +15,11 @@ test("a fresh deployment explains where to get its first-account link", async ({
       },
     }),
   );
+});
+
+test("a fresh deployment explains where to get its first-account link", async ({
+  page,
+}, testInfo) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Set up Rakazo" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Get a setup link" })).toBeVisible();
@@ -28,4 +31,24 @@ test("a fresh deployment explains where to get its first-account link", async ({
   await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
   await expect(page).toHaveURL(/\/sign-up$/);
   await captureScreenshot(page, testInfo, "first-account-form");
+});
+
+test("the setup form offers to correct a likely email typo before submitting", async ({
+  page,
+}, testInfo) => {
+  await page.route("**/api/auth/first-account", (route) => route.fulfill({ status: 403 }));
+  await page.goto("/sign-up#setup=example");
+  await page.getByLabel("Email").fill("setup-example@gmial.com");
+  await page.getByLabel("Password", { exact: true }).fill("fake-owner-password-123");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  const suggestion = page.getByRole("button", { name: "setup-example@gmail.com" });
+  await expect(suggestion).toBeVisible();
+  await captureScreenshot(page, testInfo, "first-account-email-typo");
+  await suggestion.click();
+  const [request] = await Promise.all([
+    page.waitForRequest((request) => request.url().endsWith("/api/auth/first-account")),
+    page.getByRole("button", { name: "Create account" }).click(),
+  ]);
+  expect(request.postDataJSON()).toMatchObject({ email: "setup-example@gmail.com" });
 });
