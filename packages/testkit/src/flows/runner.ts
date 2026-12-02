@@ -533,7 +533,7 @@ export async function runFlow<World>(
     }));
     const pages = await prisma.page.findMany({
       where: { botId },
-      orderBy: { createdAt: "asc" },
+      orderBy: { updatedAt: "asc" },
       select: {
         title: true,
         currentVersion: true,

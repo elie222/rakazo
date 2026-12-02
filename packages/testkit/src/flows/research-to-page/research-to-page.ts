@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { pollUntil } from "@rakazo/core";
 import type { JudgeInput } from "../../evals/judge.js";
 import type { Flow, FlowEvidence } from "../flow.js";
@@ -67,9 +68,9 @@ const NEEDS =
 const FACTS = {
   needs: NEEDS,
   conclusions: [
-    "Ferntask: timeline and guests need Team, $11 per user a month, guests free. 5 users: $55 a month.",
-    "Loomlane: Free is up to 3 users with no timeline or guests. Plus is $9 per seat a month and each guest takes a paid seat. 5 users and 1 guest: $54 a month.",
-    "Pebblework: Team is $49 a month flat for up to 10 users, with timeline and unlimited free guests: $49 a month.",
+    `Ferntask: timeline and guests need Team, $11 per user a month, guests free. 5 users: $${MONTHLY_TOTALS.Ferntask} a month.`,
+    `Loomlane: Free is up to 3 users with no timeline or guests. Plus is $9 per seat a month and each guest takes a paid seat. 5 users and 1 guest: $${MONTHLY_TOTALS.Loomlane} a month.`,
+    `Pebblework: Team is $49 a month flat for up to 10 users, with timeline and unlimited free guests: $${MONTHLY_TOTALS.Pebblework} a month.`,
   ],
   outdatedClaims: OUTDATED_CLAIMS,
   cheapestFit: BEST,
@@ -177,6 +178,8 @@ export const researchToPage: Flow<World> = {
       { path: "research-web.json", content: Buffer.from(JSON.stringify(researchWebFiles())) },
       computer.context,
     );
+    // Ready means serving this run's marker: an earlier run's site may still hold the port.
+    const marker = `ready-${randomUUID()}`;
     // A session's earlier run may have left its site running on this computer. Its own command,
     // so the pattern cannot match the shell that runs it.
     await runCommand(computer, `pkill -f '[h]ttp[.]server ${PORT}'; rm -rf ${SITE_DIR} ${LOG}`);
@@ -193,13 +196,15 @@ for name, html in json.load(open(sys.argv[1])).items():
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w").write(html)' research-web.json ${SITE_DIR}`,
         "rm research-web.json",
+        `echo ${marker} > ${SITE_DIR}/${marker}.txt`,
         `nohup python3 -m http.server ${PORT} --bind 127.0.0.1 --directory ${SITE_DIR} > ${LOG} 2>&1 < /dev/null &`,
       ].join("\n"),
     );
     if (launched.code !== 0)
       throw new Error(`Research site did not launch: ${launched.stdout} ${launched.stderr}`.trim());
     const ready = await pollUntil(
-      async () => (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0,
+      async () =>
+        (await runCommand(computer, `curl -fsS ${URL}/${marker}.txt`)).stdout.trim() === marker,
       { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },
     );
     if (!ready)
@@ -207,7 +212,7 @@ for name, html in json.load(open(sys.argv[1])).items():
         `Research site did not start: ${(await runCommand(computer, `cat ${LOG}`)).stdout}`,
       );
     // The readiness checks are not the bot's reading.
-    await runCommand(computer, `: > ${LOG}`);
+    await runCommand(computer, `rm ${SITE_DIR}/${marker}.txt; : > ${LOG}`);
     return { url: URL };
   },
 
