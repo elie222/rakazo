@@ -16,6 +16,8 @@ import { connectionSources } from "./models/connection.ts";
 import { modelOptionsSources } from "./models/model-options.ts";
 import { modelsSources } from "./models/models.ts";
 import { organizationSources } from "./organizations/organizations.ts";
+import { pageViewSources } from "./pages/page-view.ts";
+import { pagesSources } from "./pages/pages.ts";
 import { panelSources } from "./panel/panel.ts";
 import { routineInboundSources } from "./routines/routine-inbound.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
@@ -80,6 +82,8 @@ const sources: Sources = {
   ...modelsSources,
   ...connectionSources,
   ...modelOptionsSources,
+  ...pagesSources,
+  ...pageViewSources,
 };
 
 export const answer: Answer = (source, args, store, storage, native) =>

@@ -95,6 +95,21 @@
       "development": "./src/account/organizations.ts",
       "default": "./src/account/organizations.ts"
     },
+    "./page-viewer": {
+      "types": "./src/computers/artifact-sandbox.ts",
+      "development": "./src/computers/artifact-sandbox.ts",
+      "default": "./src/computers/artifact-sandbox.ts"
+    },
+    "./page-review": {
+      "types": "./src/pages/review.ts",
+      "development": "./src/pages/review.ts",
+      "default": "./src/pages/review.ts"
+    },
+    "./page-links": {
+      "types": "./src/messages/page-links.ts",
+      "development": "./src/messages/page-links.ts",
+      "default": "./src/messages/page-links.ts"
+    },
     "./search": {
       "types": "./src/primitives/search.ts",
       "development": "./src/primitives/search.ts",
