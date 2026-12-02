@@ -40,6 +40,8 @@ component NewSpace
   action finish
     if not busy
       send chosen = chooseSpaceItems(spaceId, picked)
+  action skip
+    done(spaceId)
   action afterChoose
     if match chosen { case some(r) => r.error, case none => "" } == ""
       done(spaceId)
@@ -48,7 +50,11 @@ component NewSpace
       position="absolute" inset=0 width=(sized ? 440 : "100%") height=(sized ? (choosing ? 520 : 280) : "100%")
       background-color="background" testId="new-space-screen"
       header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
-        if choosing
+        // The Space already exists, so once saving what it can use has failed it can open as it is.
+        if choosing and error != ""
+          button id="back" press=skip disabled=busy testId="new-space-skip"
+            text "Skip"
+        else if choosing
           box width=66
         else
           button id="back" press=back testId="new-space-cancel"

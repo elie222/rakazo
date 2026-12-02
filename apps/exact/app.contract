@@ -460,7 +460,7 @@ component App
           SettingsScreen(entry=e, pane=(e.name == "settingsPane" ? e.params.pane : e.name == "spaceSettings" ? "space" : ""),
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
             subject=(e.name == "spaceSettings" ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
-            done=goBack, signOut=signOut, moved=spaceMoved)
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload)
         if e.name == "newSpace" and session.signedIn
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
         if e.name == "newOrganization" and session.signedIn

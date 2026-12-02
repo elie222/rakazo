@@ -48,6 +48,8 @@ component SpacePane
     shownSpaceId: string
     // The only Space follows the account, so its own settings show only once one was customized.
     lone: bool
+    // The Space was renamed, so the names listed elsewhere read again.
+    nameChanged: action
     // The Space was left or deleted, with the Space this device moved to ("" when it stayed).
     moved: action
   resource page = exactPage() as shape Page
@@ -86,6 +88,7 @@ component SpacePane
     problem = failure
     if failure == ""
       editing = false
+      nameChanged()
   action afterChange
     problem = match changed { case some(r) => r.error, case none => "" }
   action begin

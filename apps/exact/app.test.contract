@@ -1035,6 +1035,7 @@ test "the Spaces section opens a Space, where its owner sees its members and ren
   clock data
   expect text "space-settings-name" == "Home"
   expect disabled "space-save"
+  expect text "settings-title" == "Home"
   clock settle
   tap "settings-server"
   clock data
@@ -2391,3 +2392,29 @@ test "a Space whose own settings fail to load says so and reads them again" on w
   clock data
   expect tree missing "space-overrides-error"
   expect tree has "space-setting-models"
+
+test "a new space whose choices fail to save can open as it is" on web, macos
+  answer fetch "https://rakazo.test/rpc/spaces/create" with 200 {"json": {"id": "s3", "name": "Support"}}
+  answer fetch "https://rakazo.test/rpc/availability/items" with 200 {"json": [{"kind": "skill", "id": "k1", "name": "Writing", "availability": {"allSpaces": true, "spaceIds": ["s1"]}}]}
+  answer fetch "https://rakazo.test/rpc/availability/chooseForSpace" with 500 {"json": {"message": "Could not save"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new-space"
+  clock settle
+  type "new-space-name" "Support"
+  tap "new-space-create"
+  clock data
+  clock settle
+  expect tree missing "new-space-skip"
+  tap "new-space-continue"
+  clock data
+  expect text "new-space-error" == "Could not save"
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s3", "name": "Support"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": []}, {"id": "s3", "name": "Support", "groups": [], "bots": []}]}}
+  tap "new-space-skip"
+  clock data
+  clock settle
+  expect tree missing "new-space-screen"
+  expect text "space-name" == "Support"
