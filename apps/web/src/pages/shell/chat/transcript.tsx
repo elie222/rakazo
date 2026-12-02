@@ -306,9 +306,14 @@ export const Transcript = memo(function Transcript({
   // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
-  const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) =>
-      item.kind === "voiceChat" || messageHasVisibleBlocks(item.message.blocks, showToolActivity),
+  const items = useMemo(
+    () =>
+      groupVoiceChats(reactionView.visibleMessages).filter(
+        (item) =>
+          item.kind === "voiceChat" ||
+          messageHasVisibleBlocks(item.message.blocks, showToolActivity),
+      ),
+    [reactionView.visibleMessages, showToolActivity],
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);

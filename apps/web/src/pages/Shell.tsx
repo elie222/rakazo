@@ -209,6 +209,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     },
     [navigate, setMobileSidebarOpen],
   );
+  const callBackActiveBot = useCallback(() => {
+    if (active) callBot(active);
+  }, [active, callBot]);
   const computerState = useComputerState({ rpc, panel, activeId: active?.id, activeBotId });
   const { computerOpen, setComputerOpen, commitComputer } = computerState;
   useReportedUiLocale(rpc, bootstrapMe?.locale);
@@ -807,9 +810,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             loadingOlder={loadingOlder}
             userBubble={userBubble}
             onCallBack={
-              bootstrapMe?.phoneCallsEnabled && !inGroup && active
-                ? () => callBot(active)
-                : undefined
+              bootstrapMe?.phoneCallsEnabled && !inGroup && active ? callBackActiveBot : undefined
             }
             onLoadOlder={loadOlder}
             onOpenBot={openBot}
