@@ -19,6 +19,13 @@ type TunnelRequest = { protocol: string; hostname: string };
 
 const tunnelRequest = new AsyncLocalStorage<TunnelRequest>();
 
+/**
+ * How long a connect to a host with several addresses gives each one before moving on. Node's
+ * default of 250 ms abandons every address that is slower, so on a link whose first packets after
+ * idle are slow the whole connect fails in well under a second, long before its own timeout.
+ */
+const ADDRESS_ATTEMPT_TIMEOUT_MS = 2_000;
+
 export function captureProxySettings() {
   const { env } = process;
   return {
@@ -67,6 +74,7 @@ export function createCheckedProxyDispatcher(
   const connect = {
     ...(connectTimeout === undefined ? {} : { timeout: connectTimeout }),
     ...pooled?.tls,
+    autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_TIMEOUT_MS,
     lookup: createAddressCheckedLookup(resolve, validate),
   };
   const agentOptions = { ...responseTimeouts, ...pooled?.keepAlive, connect };
