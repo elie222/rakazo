@@ -578,7 +578,7 @@ export async function runFlow<World>(
         RoutineWatchSchema.nullable(),
         routine.watch,
         { table: "routines", column: "watch", id: routine.id },
-        { fallback: null },
+        "reject",
       ),
     }));
     const pages = await prisma.page.findMany({
