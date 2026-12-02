@@ -56,10 +56,12 @@ import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
 import { isApplePlatform } from "./shell/shell-shortcuts";
 import { ShellSidePanel } from "./shell/side-panel";
 import { ArchivedChats } from "./shell/sidebar/archived-chats";
+import { HiddenChats } from "./shell/sidebar/hidden-chats";
 import { ShellSidebar } from "./shell/sidebar/shell-sidebar";
 import { BotsSidebarLayout } from "./shell/sidebar/sidebar-layout";
 import { SidebarRoster } from "./shell/sidebar/sidebar-roster";
 import { SnoozedChats } from "./shell/sidebar/snoozed-chats";
+import { useChatHidden } from "./shell/sidebar/use-chat-hidden";
 import { useChatSnooze } from "./shell/sidebar/use-chat-snooze";
 import { useMobileSidebar } from "./shell/sidebar/use-mobile-sidebar";
 import { useSidebarExpansion } from "./shell/sidebar/use-sidebar-expansion";
@@ -150,6 +152,13 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     openSpaceId: bootstrapMe?.spaceId,
     setBots,
     setGroups,
+    setSpaces,
+    refreshBots,
+  });
+  const setHidden = useChatHidden({
+    rpc,
+    openSpaceId: bootstrapMe?.spaceId,
+    setBots,
     setSpaces,
     refreshBots,
   });
@@ -614,6 +623,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshBots,
     read,
     snooze,
+    setHidden,
     dialogs,
     openChatSettings,
     navigate,
@@ -704,6 +714,12 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
               showSpaceSearch={search.showSpaceSearch}
               now={snoozeNow}
               snooze={snooze}
+              openSpaceChat={openSpaceChat}
+            />
+            <HiddenChats
+              hidden={sidebar.hidden}
+              showSpaceSearch={search.showSpaceSearch}
+              setHidden={setHidden}
               openSpaceChat={openSpaceChat}
             />
             <ArchivedChats
