@@ -56,3 +56,81 @@ it happens before the external service's sign-in flow starts.
 If you registered an OAuth client yourself, its allowed redirect URI must also match
 `<WEB_ORIGIN>/mcp/oauth/callback`. That is a separate check by the external service;
 see [MCP servers](./self-host-integrations.md#mcp-servers).
+
+## Bots stopped running or scheduled routines do not start
+
+**What you see:** bots stop answering or never start a run, scheduled routines miss their times,
+and Docker still reports every container as healthy.
+
+The worker runs scheduled routines and the backup jobs that recover interrupted runs. Older versions
+could stop the job runner after a database connection timeout while the worker process stayed up.
+From the deployment directory of a published-image install, check the worker's log:
+
+```bash
+docker compose --env-file .env -f docker-compose.images.yml logs --since 24h worker | grep -i "runner stopping"
+```
+
+A line such as `Runner stopping (reason: worker pool exited with error ...)` means the worker no
+longer takes jobs. In newer versions, the [diagnostics report](./self-host.md#reporting-a-problem)
+also shows jobs that are due but not picked up.
+
+1. Restart the worker to resume jobs now:
+   `docker compose --env-file .env -f docker-compose.images.yml restart worker`.
+2. [Upgrade](./self-host-upgrading.md#upgrade) to the latest release, where this is fixed.
+3. Turn on [scheduled stable updates](./self-host-upgrading.md#scheduled-stable-updates) so fixes
+   like this one reach your server without a manual upgrade.
+
+## Browser sessions keep getting cut off
+
+**What you see:** a bot's browser closes or resets in the middle of a task, often on hosts running
+several bots at once.
+
+Each Docker computer has a memory ceiling, and Chromium is usually the largest process inside it.
+When a computer reaches the ceiling, the kernel kills Chromium. Check the host's kernel log:
+
+```bash
+sudo dmesg -T | grep -i "out of memory"
+sudo journalctl -k --since "-24h" | grep -i "out of memory"
+```
+
+Lines like `Memory cgroup out of memory: Killed process ... (chromium)` confirm it. The supervisor
+also logs `computer.memory_near_limit` when a command fails close to the ceiling:
+
+```bash
+docker compose --env-file .env -f docker-compose.images.yml logs --since 24h supervisor | grep memory_near_limit
+```
+
+Raise `RAKAZO_COMPUTER_MEMORY` in `.env` (see [resource ceilings](./self-host-docker-computers.md#resource-ceilings)),
+then recreate the supervisor with `up -d supervisor`. New computers get the new ceiling. The host
+needs enough memory for every computer running at once plus the API, worker and database, so on a
+small host run fewer bots at the same time or move to a larger one.
+
+## Runs fail with rate limit errors
+
+**What you see:** many runs fail at once, and the run error or the worker log shows a `429` or
+`rate_limit_error` from the model provider.
+
+The provider is refusing requests because the key has reached its request or token limit. Count
+how often it happened recently:
+
+```bash
+docker compose --env-file .env -f docker-compose.images.yml logs --since 24h worker | grep -ci "rate_limit"
+```
+
+- Raise the key's limit with the provider, or connect a key on a higher tier.
+- Spread scheduled routines over different times so they do not all start together.
+- For a local or OpenAI-compatible server with a fixed token quota, set
+  `RAKAZO_LOCAL_TOKENS_PER_MINUTE` so Rakazo paces calls under it. See [models](./self-host-models.md).
+
+## What to send when asking for help
+
+Include:
+
+- The [diagnostics report](./self-host.md#reporting-a-problem). It contains no secrets or message content.
+- The app version: `RAKAZO_IMAGE_TAG` from `.env`, or the revision in the diagnostics report.
+- Recent API and worker logs covering the problem, for example
+  `docker compose --env-file .env -f docker-compose.images.yml logs --since 2h api worker > rakazo-logs.txt`.
+- For cut-off browser sessions, the `out of memory` lines from `dmesg` or the kernel journal.
+
+Do not send your `.env` file or full log dumps. Trim logs to the time of the problem and remove
+emails, hostnames and other personal information.
