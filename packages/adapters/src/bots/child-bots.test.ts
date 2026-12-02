@@ -641,11 +641,14 @@ describe("destroyBot", () => {
         controlBotId: null,
       }),
     });
-    expect(executeRaw).toHaveBeenCalledOnce();
-    expect(executeRaw.mock.calls[0]?.slice(1)).toEqual([
-      "Archived bots/Researcher (bot-1)",
-      "bot-1",
-    ]);
+    const memoryUpdates = executeRaw.mock.calls.filter(([query]) =>
+      String(query).includes("memory_documents"),
+    );
+    expect(memoryUpdates).toHaveLength(1);
+    expect(memoryUpdates[0]?.slice(1)).toEqual(["Archived bots/Researcher (bot-1)", "bot-1"]);
+    expect(
+      executeRaw.mock.calls.filter(([query]) => String(query).includes("Snapshot")),
+    ).toHaveLength(2);
     expect(createDeletion).toHaveBeenCalledWith({
       data: {
         id: "bot-1",
@@ -1032,9 +1035,16 @@ describe("destroyBot", () => {
         deleteGroups.mock.invocationCallOrder[0]!,
       );
       // Preserving the deleted bot's personal documents remains independent of dissolved chats.
-      expect(preservePersonal).toHaveBeenCalledTimes(deleteMemories ? 0 : 1);
+      const personalMemoryUpdates = preservePersonal.mock.calls.filter(([query]) =>
+        String(query).includes("memory_documents"),
+      );
+      expect(personalMemoryUpdates).toHaveLength(deleteMemories ? 0 : 1);
       if (!deleteMemories)
-        expect(String(preservePersonal.mock.calls[0]![0])).toContain("memory_documents");
+        expect(String(personalMemoryUpdates[0]![0])).toContain("memory_documents");
+      const ticketPreservations = preservePersonal.mock.calls.filter(([query]) =>
+        String(query).includes("Snapshot"),
+      );
+      expect(ticketPreservations).toHaveLength(2);
     },
   );
 
@@ -1133,6 +1143,7 @@ describe("destroyBot", () => {
             updateMany: vi.fn().mockResolvedValue({ count: 0 }),
             findMany: vi.fn().mockResolvedValue([]),
           },
+          $executeRaw: vi.fn().mockResolvedValue(0),
           botDeletion: { create: vi.fn().mockResolvedValue({}) },
           bot: { delete: vi.fn().mockResolvedValue({}) },
         }),
@@ -3077,6 +3088,7 @@ function deletionPrisma(team: { id: string }) {
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         findMany: vi.fn().mockResolvedValue([]),
       },
+      $executeRaw: vi.fn().mockResolvedValue(0),
       botDeletion: { create: vi.fn().mockResolvedValue({}) },
       bot: { delete: vi.fn().mockResolvedValue({}) },
     }),

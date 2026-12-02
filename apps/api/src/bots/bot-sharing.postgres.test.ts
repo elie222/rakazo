@@ -506,6 +506,114 @@ describePostgres("bot sharing (PostgreSQL)", () => {
     ).rejects.toMatchObject({ kind: "CONFLICT" });
   });
 
+  it("lets a bot widen after reading its own chat", async () => {
+    const reader = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Own history reader",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: reader.id,
+      mode: "selected",
+      memberIds: [chosen.userId],
+    });
+    await asSystem(prisma).message.create({
+      data: {
+        id: `bot-sharing-own-history-${suffix}`,
+        threadId: reader.threadId,
+        seq: 1,
+        role: "bot",
+        blocks: [{ kind: "text", text: "I read my own chat." }],
+        toolHistory: JSON.stringify({
+          steps: [
+            {
+              tool: "read_history",
+              calls: [{ arguments: JSON.stringify({ threadId: reader.threadId }) }],
+            },
+          ],
+        }),
+        createdAt: new Date(),
+      },
+    });
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId: reader.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).resolves.toMatchObject({ mode: "space" });
+  });
+
+  it("refuses to widen a bot whose ticket work outlived its author", async () => {
+    const reader = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Ticket reader",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    const author = await runAsTenant(creator, () =>
+      createRepos(prisma).createBot(actorFor(creator), {
+        name: "Deleted ticket author",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        computerMode: "dedicated",
+      }),
+    );
+    await setBotSharing(prisma, actorFor(creator), {
+      botId: reader.id,
+      mode: "selected",
+      memberIds: [chosen.userId],
+    });
+    const system = asSystem(prisma);
+    const board = await system.board.create({
+      data: {
+        id: `bot-sharing-board-${suffix}-${reader.id}`,
+        spaceId,
+        nextNumber: 2,
+      },
+    });
+    const ticket = await system.ticket.create({
+      data: {
+        boardId: board.id,
+        spaceId,
+        number: 1,
+        title: "Work for the reader",
+        assigneeBotId: reader.id,
+        createdByBotId: author.id,
+        createdByBotIdSnapshot: author.id,
+      },
+    });
+    await system.ticketComment.create({
+      data: {
+        ticketId: ticket.id,
+        spaceId,
+        authorBotId: author.id,
+        authorBotIdSnapshot: author.id,
+        body: "Private note",
+      },
+    });
+    await system.bot.delete({ where: { id: author.id } });
+    await expect(
+      runAsTenant(creator, () =>
+        setBotSharing(prisma, actorFor(creator), {
+          botId: reader.id,
+          mode: "space",
+          memberIds: [],
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
   it("refuses to widen a bot that updated another bot's ticket", async () => {
     const editor = await runAsTenant(creator, () =>
       createRepos(prisma).createBot(actorFor(creator), {

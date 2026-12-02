@@ -352,6 +352,15 @@ export async function destroyBot(
           WHERE "botId" = ${bot.id}
         `;
       }
+      // A ticket or comment keeps its author id after the foreign key clears below.
+      await tx.$executeRaw`
+        UPDATE "tickets" SET "createdByBotIdSnapshot" = "createdByBotId"
+        WHERE "createdByBotId" = ${bot.id} AND "createdByBotIdSnapshot" IS NULL
+      `;
+      await tx.$executeRaw`
+        UPDATE "ticket_comments" SET "authorBotIdSnapshot" = "authorBotId"
+        WHERE "authorBotId" = ${bot.id} AND "authorBotIdSnapshot" IS NULL
+      `;
       await tx.botDeletion.create({
         data: {
           id: bot.id,

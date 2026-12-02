@@ -164,7 +164,7 @@ function callArguments(raw: string | undefined): Record<string, unknown> | null 
 }
 
 /** Whether a kept tool step could have read another chat, or a ticket filed on another bot. */
-function stepReadsOtherChat(step: unknown, botId: string): boolean {
+function stepReadsOtherChat(step: unknown, botId: string, threadId: string): boolean {
   // A step whose calls were not all kept cannot prove it stayed in this chat.
   if (!step || typeof step !== "object") return true;
   const { tool, calls } = step as { tool?: unknown; calls?: unknown };
@@ -180,7 +180,8 @@ function stepReadsOtherChat(step: unknown, botId: string): boolean {
       continue;
     }
     if (tool === "read_history") {
-      if (typeof args.threadId === "string" && args.threadId.trim()) return true;
+      if (typeof args.threadId === "string" && args.threadId.trim() && args.threadId !== threadId)
+        return true;
       continue;
     }
     if (tool === "board_tickets") {
@@ -227,15 +228,17 @@ async function loadBotContent(
       WHERE t."botId" = ${botId} AND r."botId" <> ${botId}
       ${messageSince} ${messageUntil}
       UNION
-      SELECT DISTINCT c."authorBotId" AS "botId"
+      SELECT DISTINCT COALESCE(c."authorBotId", c."authorBotIdSnapshot") AS "botId"
       FROM ticket_comments c
       JOIN tickets t ON t.id = c."ticketId"
-      WHERE t."assigneeBotId" = ${botId} AND c."authorBotId" IS NOT NULL
+      WHERE t."assigneeBotId" = ${botId}
+        AND COALESCE(c."authorBotId", c."authorBotIdSnapshot") IS NOT NULL
       ${commentSince} ${commentUntil}
       UNION
-      SELECT DISTINCT t."createdByBotId" AS "botId"
+      SELECT DISTINCT COALESCE(t."createdByBotId", t."createdByBotIdSnapshot") AS "botId"
       FROM tickets t
-      WHERE t."assigneeBotId" = ${botId} AND t."createdByBotId" IS NOT NULL
+      WHERE t."assigneeBotId" = ${botId}
+        AND COALESCE(t."createdByBotId", t."createdByBotIdSnapshot") IS NOT NULL
       ${ticketSince} ${ticketUntil}
       LIMIT ${MAX_CONTENT_ROWS + 1}
     `),
@@ -256,7 +259,7 @@ async function loadBotContent(
           { toolHistory: { not: null } },
         ],
       },
-      select: { id: true, blocks: true, toolHistory: true },
+      select: { id: true, threadId: true, blocks: true, toolHistory: true },
       take: MAX_CONTENT_ROWS + 1,
     }),
   ]);
@@ -294,7 +297,8 @@ async function loadBotContent(
         "reject",
       );
       if (history.steps.length !== stepCount) unreadable = true;
-      if (history.steps.some((step) => stepReadsOtherChat(step, botId))) readOtherChats = true;
+      if (history.steps.some((step) => stepReadsOtherChat(step, botId, message.threadId)))
+        readOtherChats = true;
     } catch {
       // An unreadable kept history cannot prove the bot stayed in its own chat.
       unreadable = true;

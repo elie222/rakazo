@@ -347,6 +347,7 @@ export async function createTicket(
         priority: data.priority,
         assigneeBotId: data.assigneeBotId,
         createdByBotId: input.botId ?? null,
+        createdByBotIdSnapshot: input.botId ?? null,
         createdByUserId: input.userId,
       },
     });
@@ -465,6 +466,7 @@ export async function commentTicket(
         ticketId: current.id,
         spaceId: input.spaceId,
         authorBotId: input.botId ?? null,
+        authorBotIdSnapshot: input.botId ?? null,
         authorUserId: input.userId ?? null,
         body: parsed.data.body,
       },

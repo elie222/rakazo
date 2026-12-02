@@ -3110,6 +3110,8 @@ model Ticket {
   assigneeBot     Bot?      @relation("TicketAssigneeBot", fields: [assigneeBotId], references: [id], onDelete: SetNull)
   createdByBotId  String?
   createdByBot    Bot?      @relation("TicketCreatorBot", fields: [createdByBotId], references: [id], onDelete: SetNull)
+  /// The creator bot's id after the bot row is deleted; survives the relation's SetNull.
+  createdByBotIdSnapshot String?
   createdByUserId String?
   createdByUser   User?     @relation("TicketCreatorUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdAt       DateTime  @default(now())
@@ -3131,6 +3133,8 @@ model TicketComment {
   space        Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   authorBotId  String?
   authorBot    Bot?     @relation("TicketCommentAuthorBot", fields: [authorBotId], references: [id], onDelete: SetNull)
+  /// The author bot's id after the bot row is deleted; survives the relation's SetNull.
+  authorBotIdSnapshot String?
   authorUserId String?
   authorUser   User?    @relation("TicketCommentAuthorUser", fields: [authorUserId], references: [id], onDelete: SetNull)
   body         String
