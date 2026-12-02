@@ -721,15 +721,18 @@ function describeMove(move: UserMove) {
   return `[done] ${move.reason}`;
 }
 
-/** Destroys every computer a session's runs left running. */
+/** Destroys the computers a session's account left running, and no one else's. */
 export async function endFlowSession(
   handles: Pick<FlowApp, "prisma" | "sandbox">,
   sandboxKind: ComputerRef["kind"],
+  sessionAccount: string,
   log: (line: string) => void,
 ) {
-  const computers = await asSystem(handles.prisma).computer.findMany({
-    where: { providerRef: { not: null } },
-  });
+  const prisma = asSystem(handles.prisma);
+  const owner = await prisma.user.findUnique({ where: { email: sessionAccount } });
+  const computers = owner
+    ? await prisma.computer.findMany({ where: { userId: owner.id, providerRef: { not: null } } })
+    : [];
   for (const stored of computers) {
     await handles.sandbox.destroy(
       {

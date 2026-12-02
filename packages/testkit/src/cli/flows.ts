@@ -30,6 +30,8 @@ const { values } = parseArgs({
   },
 });
 
+const SESSION_ACCOUNT = "flow-session@example.test";
+
 async function main() {
   if (values.list) {
     for (const flow of FLOWS) console.log(`${flow.id}\t${flow.purpose}`);
@@ -161,7 +163,7 @@ async function main() {
       data: { defaultModelProvider: "openrouter", defaultModelId: values.model },
     });
     if (values["end-session"]) {
-      await endFlowSession(handles, sandbox.provider, log);
+      await endFlowSession(handles, sandbox.provider, SESSION_ACCOUNT, log);
       return;
     }
     const harnessModel = (id: string) => ({
@@ -182,7 +184,7 @@ async function main() {
       spendCapUsd,
       log,
       framesDir: path.join(outputDir, "frames"),
-      ...(values.session ? { sessionAccount: "flow-session@example.test" } : {}),
+      ...(values.session ? { sessionAccount: SESSION_ACCOUNT } : {}),
     });
     const report = {
       startedAt: startedAt.toISOString(),
