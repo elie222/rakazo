@@ -391,7 +391,10 @@ export class McpConnector implements ConnectorProvider {
   private readonly probes = new Map<string, Promise<McpServerHealthUpdate>>();
   /** Last discovery failure per session key, returned by the unavailable stand-in tool. */
   private readonly unavailable = new Map<string, string>();
-  private readonly healthWrites = new Map<string, { value: string; at: number }>();
+  private readonly healthWrites = new Map<
+    string,
+    { value: string; at: number; status: McpServerHealthUpdate["status"] }
+  >();
   /** Servers whose last discovery failed; runs skip them until `until`, per revision. */
   private readonly discoveryBackoff = new Map<
     string,
@@ -866,9 +869,9 @@ export class McpConnector implements ConnectorProvider {
     const update = await promise;
     if (recordHealth) {
       await this.recordHealth(server.id, update, { force: true, revision: server.revision });
-    } else {
-      // The caller may persist this result itself; forget the cached observation so the next
-      // discovery write is never skipped against a stale in-memory value.
+    } else if (this.healthWrites.get(server.id)?.status !== "installing") {
+      // The caller may persist this result itself. Keep an active install's entry because its
+      // settlement checks that identity before clearing the installing status.
       this.healthWrites.delete(server.id);
     }
     return update;
@@ -946,7 +949,7 @@ export class McpConnector implements ConnectorProvider {
     const last = this.healthWrites.get(serverId);
     const now = Date.now();
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
-    this.healthWrites.set(serverId, { value, at: now });
+    this.healthWrites.set(serverId, { value, at: now, status: update.status });
     try {
       await recordMcpServerHealth(this.prisma, serverId, update, options.revision);
     } catch {

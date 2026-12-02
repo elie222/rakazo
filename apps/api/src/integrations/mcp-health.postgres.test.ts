@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
+import { writeMcpServerHealth } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
@@ -162,6 +163,20 @@ describe.skipIf(!enabled)("MCP server health (PostgreSQL)", () => {
         prisma.member.update({ where: { id: people.admin }, data: { role: "admin" } }),
       );
     }
+  });
+
+  it("keeps newer health when an earlier observation is written later", async () => {
+    const before = await sharedRow();
+    const earlier = new Date(before.healthCheckedAt!.getTime() - 1);
+    await runAsSystem("write an older MCP health observation", () =>
+      writeMcpServerHealth(
+        prisma,
+        { id: sharedId, revision: before.revision },
+        { status: "error", message: "timed out" },
+        earlier,
+      ),
+    );
+    expect(await sharedRow()).toEqual(before);
   });
 
   it("keeps a server the member added checkable by them alone", async () => {

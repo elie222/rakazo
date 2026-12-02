@@ -1357,6 +1357,54 @@ describe("MCP connector session cache", () => {
       }
     });
 
+    it("lets a recorded install clear its status after another user's unrecorded check", async () => {
+      const installing = deferred();
+      const settle = deferred();
+      vi.spyOn(installer, "ensureMcpPackage")
+        .mockRejectedValue(new Error("install aborted"))
+        .mockImplementationOnce(async (_spec, options) => {
+          options?.onInstall?.();
+          installing.resolve();
+          await settle.promise;
+          await options?.onSettled?.();
+          throw new Error("install aborted");
+        });
+      const writes = vi.fn().mockResolvedValue({ count: 1 });
+      const connector = new McpConnector(
+        { mcpServer: { ...NO_SHARED_SERVERS, updateMany: writes } } as never,
+        {} as never,
+        { network: TEST_NETWORK, stdioEnabled: true, allowedCommands: ["npx"] },
+      );
+      const server = {
+        ...SERVER,
+        transport: "stdio",
+        endpoint: null,
+        command: "npx",
+        args: ["-y", "@demo/mcp@1.0.0"],
+        revision: 1,
+      };
+      const recording = connector.probe(server as never, { spaceId: "w1", userId: "u1" });
+      try {
+        await installing.promise;
+        await connector.probe(server as never, {
+          spaceId: "w1",
+          userId: "u2",
+          recordHealth: false,
+        });
+        settle.resolve();
+        await recording;
+        expect(writes.mock.calls.map(([query]) => query.data.healthStatus)).toEqual([
+          "installing",
+          "unknown",
+          "error",
+        ]);
+      } finally {
+        settle.resolve();
+        vi.restoreAllMocks();
+        await connector.close();
+      }
+    });
+
     it("suppresses stdio installer health writes too when recordHealth is false", async () => {
       let callbacksRan = 0;
       vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {

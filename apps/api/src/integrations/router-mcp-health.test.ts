@@ -59,11 +59,15 @@ describe("MCP server health", () => {
     });
     const matches = (where: Row): boolean =>
       Boolean(server) &&
-      Object.entries(where).every(([key, value]) =>
-        key === "OR"
-          ? (value as Row[]).some((branch) => matches(branch))
-          : (server as Row)[key] === value,
-      );
+      Object.entries(where).every(([key, value]) => {
+        if (key === "OR") return (value as Row[]).some(matches);
+        if (key === "AND") return (value as Row[]).every(matches);
+        const current = (server as Row)[key];
+        if (key === "healthCheckedAt" && value && typeof value === "object" && "lte" in value) {
+          return current instanceof Date && value.lte instanceof Date && current <= value.lte;
+        }
+        return current === value;
+      });
     const prisma = {
       space: { findUnique: async () => null },
       mcpServer: {

@@ -32,7 +32,7 @@ export function refusedRegistration(
   return endpoint !== undefined && new URL(endpoint).href === failed.href;
 }
 
-/** A health observation to persist on an MCP server row. `checkedAt` defaults to now. */
+/** A health observation to persist on an MCP server row. */
 export type McpServerHealthUpdate = {
   status: McpServerHealth["status"];
   message?: string | null;
@@ -47,12 +47,20 @@ export async function writeMcpServerHealth(
   prisma: Pick<PrismaClient, "mcpServer">,
   where: Prisma.McpServerWhereInput & { id: string },
   update: McpServerHealthUpdate,
+  observedAt?: Date,
 ): Promise<void> {
   // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
   // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
   // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
   await prisma.mcpServer.updateMany({
-    where,
+    where: observedAt
+      ? {
+          AND: [
+            where,
+            { OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] },
+          ],
+        }
+      : where,
     data: {
       healthStatus: update.status,
       healthMessage:
@@ -60,7 +68,7 @@ export async function writeMcpServerHealth(
           ? null
           : update.message.slice(0, HEALTH_MESSAGE_MAX),
       healthToolCount: update.toolCount ?? null,
-      healthCheckedAt: new Date(),
+      healthCheckedAt: observedAt ?? new Date(),
     },
   });
 }

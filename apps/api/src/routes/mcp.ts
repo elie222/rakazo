@@ -627,6 +627,7 @@ export function mcpRoutes(ctx: RouterContext) {
           } else {
             healthUpdate = await probeMcpServer(server, actor, { recordHealth: false });
           }
+          const observedAt = new Date();
           // Management access may have changed during the probe. Hold it through the write.
           const finish = (update?: McpServerHealthUpdate) =>
             deps.prisma.$transaction(async (tx) => {
@@ -635,7 +636,12 @@ export function mcpRoutes(ctx: RouterContext) {
                 : null;
               const scope = scopeFor(organizationId);
               if (update) {
-                await writeMcpServerHealth(tx, { ...scope, revision: server.revision }, update);
+                await writeMcpServerHealth(
+                  tx,
+                  { ...scope, revision: server.revision },
+                  update,
+                  observedAt,
+                );
               }
               const row = await tx.mcpServer.findFirst({ where: scope });
               if (!row) throw new IsolationError();
