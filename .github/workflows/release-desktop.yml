@@ -289,6 +289,7 @@ jobs:
           entitlements="$(mktemp)"
           codesign -d --entitlements :- "$mac_apps" > "$entitlements" 2>/dev/null
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.calendars" "$entitlements")" = true
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.location" "$entitlements")" = true
           rm -f "$entitlements"
           "$mac_apps" calendar unknown < /dev/null | grep -Fq '"unsupported"'
           # Notes is scripted through Apple events, which the hardened runtime refuses without this.

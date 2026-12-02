@@ -26,6 +26,7 @@ import {
   reportJsonColumnOnce,
   runAsSystem,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { calendarWriteKey } from "./calendar-write-key.js";
 
 type Store = Pick<PrismaClient, "run" | "nativeCalendarRequest">;
@@ -248,6 +249,7 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
       return NotesResults.read_note.parse(data).id === operation.input.noteId;
     case "search_notes":
     case "create_note":
+    case "get_current_location":
       return true;
     case "list_reminders": {
       const { list } = operation.input;
@@ -349,40 +351,50 @@ export async function requestNativeCalendar(
     return tx.nativeCalendarRequest.findFirst({ where: { id, sessionId, deviceDigest } });
   });
   if (!row) return { status: "unavailable" };
-
-  const readResult = (current: NativeCalendarRequest) =>
-    current.status === "finished" && current.result
-      ? readJsonColumn(
-          CalendarResponse,
-          current.result,
-          { table: "native_calendar_requests", column: "result", id },
-          "reject",
-        )
-      : undefined;
-  const terminal = readResult(row);
-  if (terminal) return terminal;
-  const expired: Response = { status: write && row.status === "claimed" ? "uncertain" : "expired" };
-  if (row.expiresAt.getTime() <= Date.now()) return expired;
-  const signal = deadlineSignal(Math.max(1, row.expiresAt.getTime() - Date.now()), parent);
-  const scope = nativeCalendarScope(session);
-  await events.publishSpaceChange(scope, "nativeCalendar");
   try {
-    // The subscription emits an initial signal after attaching. A reply before it
-    // attaches is covered by that first read.
-    for await (const change of events.followSpaceChanges(scope, signal)) {
-      if (change !== "nativeCalendar") continue;
-      const current = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
-      if (!current) return { status: "unavailable" };
-      const result = readResult(current);
-      if (result) return result;
+    const readResult = (current: NativeCalendarRequest) =>
+      current.status === "finished" && current.result
+        ? readJsonColumn(
+            CalendarResponse,
+            current.result,
+            { table: "native_calendar_requests", column: "result", id },
+            "reject",
+          )
+        : undefined;
+    const terminal = readResult(row);
+    if (terminal) return terminal;
+    const expired: Response = {
+      status: write && row.status === "claimed" ? "uncertain" : "expired",
+    };
+    if (row.expiresAt.getTime() <= Date.now()) return expired;
+    const signal = deadlineSignal(Math.max(1, row.expiresAt.getTime() - Date.now()), parent);
+    const scope = nativeCalendarScope(session);
+    await events.publishSpaceChange(scope, "nativeCalendar");
+    try {
+      // The subscription emits an initial signal after attaching. A reply before it
+      // attaches is covered by that first read.
+      for await (const change of events.followSpaceChanges(scope, signal)) {
+        if (change !== "nativeCalendar") continue;
+        const current = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
+        if (!current) return { status: "unavailable" };
+        const result = readResult(current);
+        if (result) return result;
+      }
+    } catch (error) {
+      if (!signal.aborted) throw error;
     }
-  } catch (error) {
-    if (!signal.aborted) throw error;
+    parent.throwIfAborted();
+    const final = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
+    if (!final) return { status: "unavailable" };
+    return (
+      readResult(final) ?? { status: write && final.status === "claimed" ? "uncertain" : "expired" }
+    );
+  } finally {
+    // A read's answer, such as the device's location, is for the run that asked and no later one.
+    if (!write)
+      await bestEffort(
+        "delete a read device request",
+        prisma.nativeCalendarRequest.deleteMany({ where: { id } }),
+      );
   }
-  parent.throwIfAborted();
-  const final = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
-  if (!final) return { status: "unavailable" };
-  return (
-    readResult(final) ?? { status: write && final.status === "claimed" ? "uncertain" : "expired" }
-  );
 }

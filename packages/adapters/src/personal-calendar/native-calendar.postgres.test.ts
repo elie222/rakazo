@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { CalendarOperation, NativeDeviceApp, NotesOperation } from "@rakazo/contracts";
+import type {
+  CalendarOperation,
+  LocationOperation,
+  NativeDeviceApp,
+  NotesOperation,
+} from "@rakazo/contracts";
 import { NATIVE_CALENDAR_WINDOW_MS } from "@rakazo/contracts";
 import {
   asSystem,
@@ -224,6 +229,45 @@ describe.skipIf(!url)("phone calendar execution", () => {
         },
         { timeout: 8_000 },
       );
+    } finally {
+      signal.abort();
+      await settled;
+    }
+  }, 20_000);
+
+  it("keeps no copy of a location once the run has it", async () => {
+    const deps = { prisma: db.prisma, events };
+    const location: LocationOperation = { action: "get_current_location", input: {} };
+    const mac = await run("user", sessionId, ["location"]);
+    const origin = { ...identity, sessionId, deviceDigest };
+    const inTenant = <T>(work: () => Promise<T>) => runAsTenant(origin, work);
+    const signal = new AbortController();
+    const result = inTenant(() => requestNativeCalendar(deps, mac, lease, location, signal.signal));
+    const settled = Promise.allSettled([result]);
+    try {
+      const pending = await vi.waitFor(
+        async () => {
+          const rows = await inTenant(() =>
+            pendingNativeCalendar(db.prisma, origin, identity.botId),
+          );
+          const row = rows.find(({ runId }) => runId === mac.id);
+          expect(row).toBeDefined();
+          return row!;
+        },
+        { timeout: 8_000 },
+      );
+      const target = { id: pending.id, runId: mac.id, threadId: identity.threadId };
+      await inTenant(() => claimNativeCalendar(db.prisma, origin, target));
+      const fix = { latitude: 45.5017, longitude: -73.5673, accuracyMeters: 35 };
+      const answer = {
+        status: "ok",
+        data: { ...fix, capturedAt: new Date().toISOString() },
+      } as const;
+      expect(await inTenant(() => finishNativeCalendar(deps, origin, target, answer))).toBe(true);
+      await expect(result).resolves.toEqual(answer);
+      expect(
+        await system.nativeCalendarRequest.findUnique({ where: { id: target.id } }),
+      ).toBeNull();
     } finally {
       signal.abort();
       await settled;

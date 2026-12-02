@@ -5,23 +5,29 @@ import {
   CalendarResults,
   NATIVE_CALENDAR_WINDOW_MS,
 } from "../personal-calendar/personal-calendar.js";
+import {
+  LocationActions,
+  LocationOperation,
+  LocationResults,
+} from "../personal-location/personal-location.js";
 import { NotesActions, NotesOperation, NotesResults } from "../personal-notes/personal-notes.js";
 
 /**
  * Apps a device answers beyond its calendar, which every device that answers requests has. A
  * send lists the ones its device can open, and the server asks that device for no others.
  */
-export const NativeDeviceApp = z.enum(["notes"]);
+export const NativeDeviceApp = z.enum(["notes", "location"]);
 export type NativeDeviceApp = z.infer<typeof NativeDeviceApp>;
 
 /** One request a bot sends to the owner's own device, whichever app answers it. */
 export const NativeDeviceOperation = z.discriminatedUnion("action", [
   ...CalendarOperation.options,
   ...NotesOperation.options,
+  ...LocationOperation.options,
 ]);
 export type NativeDeviceOperation = z.infer<typeof NativeDeviceOperation>;
 
-export const NativeDeviceResults = { ...CalendarResults, ...NotesResults };
+export const NativeDeviceResults = { ...CalendarResults, ...NotesResults, ...LocationResults };
 
 export function isCalendarOperation(
   operation: NativeDeviceOperation,
@@ -32,6 +38,7 @@ export function isCalendarOperation(
 /** The app beyond the calendar that must answer this operation, if any. */
 export function nativeDeviceApp(operation: NativeDeviceOperation): NativeDeviceApp | undefined {
   if (Object.hasOwn(NotesActions, operation.action)) return "notes";
+  if (Object.hasOwn(LocationActions, operation.action)) return "location";
   return undefined;
 }
 

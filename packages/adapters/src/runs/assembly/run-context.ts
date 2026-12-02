@@ -40,6 +40,7 @@ import type { UnchangedVisualStreak } from "../../computers/screens/computer-too
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
+import { restoreLocationRedactions } from "../../personal-location/run-location-tool.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -621,10 +622,13 @@ export function restoreTurnCheckpointEffects(
   const effects = ctx.state.effects;
   try {
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
-    // The saved turn's tool results are outside content this run already read.
-    for (const message of saved.messages)
-      if (message.role === "toolResult" && toolResultTaintsRun(message.toolName))
+    for (const message of saved.messages) {
+      if (message.role !== "toolResult") continue;
+      // The saved turn's tool results are outside content this run already read.
+      if (toolResultTaintsRun(message.toolName))
         ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
+      restoreLocationRedactions(ctx, message.toolName, message.content);
+    }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
     const namedTools = namedAgentTools(partitionTools(ctx.tools.offered).listed);
     const available = new Set(namedTools.map((tool) => tool.name));

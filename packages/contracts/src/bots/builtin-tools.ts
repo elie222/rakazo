@@ -76,6 +76,7 @@ export const BUILTIN_TOOL_NAMES = [
   "search_notes",
   "read_note",
   "create_note",
+  "get_current_location",
   "read_email",
   "delete_email",
   "claim_email_address",

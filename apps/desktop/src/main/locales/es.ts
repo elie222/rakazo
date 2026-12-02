@@ -275,4 +275,6 @@ export const ES_MESSAGES: Record<string, string> = {
   "Search notes?": "¿Buscar en notas?",
   "Read note?": "¿Leer nota?",
   "Add note?": "¿Agregar nota?",
+  "Share your location?": "¿Compartir tu ubicación?",
+  Share: "Compartir",
 };

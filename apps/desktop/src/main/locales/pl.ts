@@ -273,4 +273,6 @@ export const PL_MESSAGES: Record<string, string> = {
   "Search notes?": "Przeszukać notatki?",
   "Read note?": "Odczytać notatkę?",
   "Add note?": "Dodać notatkę?",
+  "Share your location?": "Udostępnić Twoją lokalizację?",
+  Share: "Udostępnij",
 };

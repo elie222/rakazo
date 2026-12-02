@@ -263,4 +263,6 @@ export const NL_MESSAGES: Record<string, string> = {
   "Search notes?": "Notities doorzoeken?",
   "Read note?": "Notitie lezen?",
   "Add note?": "Notitie toevoegen?",
+  "Share your location?": "Je locatie delen?",
+  Share: "Delen",
 };

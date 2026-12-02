@@ -253,4 +253,6 @@ export const VI_MESSAGES: Record<string, string> = {
   "Search notes?": "Tìm trong ghi chú?",
   "Read note?": "Đọc ghi chú?",
   "Add note?": "Thêm ghi chú?",
+  "Share your location?": "Chia sẻ vị trí của bạn?",
+  Share: "Chia sẻ",
 };

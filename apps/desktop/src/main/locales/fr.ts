@@ -260,4 +260,6 @@ export const FR_MESSAGES: Record<string, string> = {
   "Search notes?": "Rechercher dans les notes ?",
   "Read note?": "Lire la note ?",
   "Add note?": "Ajouter une note ?",
+  "Share your location?": "Partager votre position ?",
+  Share: "Partager",
 };

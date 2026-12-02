@@ -14,6 +14,8 @@ import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
+import { personalLocationTools } from "../../personal-location/personal-location.tool-definition.js";
+import { locationTool } from "../../personal-location/run-location-tool.js";
 import { personalNotesTools } from "../../personal-notes/personal-notes.tool-definition.js";
 import { notesTool } from "../../personal-notes/run-notes-tool.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
@@ -93,6 +95,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
   ...personalNotesTools.map(({ name }) => [name, notesTool] as const),
+  ...personalLocationTools.map(({ name }) => [name, locationTool] as const),
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 

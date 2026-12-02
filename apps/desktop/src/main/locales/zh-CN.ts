@@ -240,4 +240,6 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Search notes?": "搜索备忘录？",
   "Read note?": "读取备忘录？",
   "Add note?": "添加备忘录？",
+  "Share your location?": "共享你的位置？",
+  Share: "共享",
 };

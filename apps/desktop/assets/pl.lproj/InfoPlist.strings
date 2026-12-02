@@ -3,3 +3,5 @@
 "NSCalendarsFullAccessUsageDescription" = "Pozwól Rakazo odczytywać i dodawać wydarzenia w wybranych przez Ciebie kalendarzach dla Twoich botów.";
 "NSCalendarsUsageDescription" = "Pozwól Rakazo odczytywać i dodawać wydarzenia w wybranych przez Ciebie kalendarzach dla Twoich botów.";
 "NSAppleEventsUsageDescription" = "Pozwól Rakazo wyszukiwać, odczytywać i dodawać notatki w Notatkach dla Twoich botów.";
+"NSLocationUsageDescription" = "Pozwól Rakazo udostępniać Twoją lokalizację Twoim botom, gdy to zatwierdzisz.";
+"NSLocationWhenInUseUsageDescription" = "Pozwól Rakazo udostępniać Twoją lokalizację Twoim botom, gdy to zatwierdzisz.";

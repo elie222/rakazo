@@ -45,6 +45,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_reminders",
   "search_notes",
   "read_note",
+  "get_current_location",
   "search_history",
   "request_takeover",
   "run_subagent",

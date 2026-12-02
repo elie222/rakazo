@@ -18,5 +18,8 @@
     <!-- Bots' Notes requests script Notes. The hardened runtime refuses Apple events without it. -->
     <key>com.apple.security.automation.apple-events</key>
     <true/>
+    <!-- Bots' location requests. The hardened runtime refuses Location Services without it. -->
+    <key>com.apple.security.personal-information.location</key>
+    <true/>
   </dict>
 </plist>

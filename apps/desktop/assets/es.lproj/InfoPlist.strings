@@ -3,3 +3,5 @@
 "NSCalendarsFullAccessUsageDescription" = "Permite que Rakazo lea y añada eventos en los calendarios que elijas para tus bots.";
 "NSCalendarsUsageDescription" = "Permite que Rakazo lea y añada eventos en los calendarios que elijas para tus bots.";
 "NSAppleEventsUsageDescription" = "Permite que Rakazo busque, lea y añada notas en Notas para tus bots.";
+"NSLocationUsageDescription" = "Permite que Rakazo comparta tu ubicación con tus bots cuando lo apruebes.";
+"NSLocationWhenInUseUsageDescription" = "Permite que Rakazo comparta tu ubicación con tus bots cuando lo apruebes.";

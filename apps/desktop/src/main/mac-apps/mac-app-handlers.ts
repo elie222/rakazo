@@ -1,4 +1,5 @@
 import { calendarHandler } from "./calendar.js";
+import { locationHandler } from "./location.js";
 import type { MacAppHandlers } from "./mac-apps.js";
 import { notesHandler } from "./notes.js";
 
@@ -6,4 +7,5 @@ import { notesHandler } from "./notes.js";
 export const macAppHandlers: MacAppHandlers = {
   calendar: calendarHandler,
   notes: notesHandler,
+  location: locationHandler,
 };

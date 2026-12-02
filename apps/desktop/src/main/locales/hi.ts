@@ -252,4 +252,6 @@ export const HI_MESSAGES: Record<string, string> = {
   "Search notes?": "नोट्स खोजें?",
   "Read note?": "नोट पढ़ें?",
   "Add note?": "नोट जोड़ें?",
+  "Share your location?": "अपनी लोकेशन शेयर करें?",
+  Share: "शेयर करें",
 };

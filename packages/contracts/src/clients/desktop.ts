@@ -3,6 +3,7 @@ import type {
   CalendarOperation,
   CalendarResponse,
 } from "../personal-calendar/personal-calendar.js";
+import type { LocationOperation } from "../personal-location/personal-location.js";
 import type { NotesOperation } from "../personal-notes/personal-notes.js";
 import type { AppIcon } from "./app-icons.js";
 
@@ -87,7 +88,8 @@ export const NATIVE_DEVICE_HEADER = "x-rakazo-native-device";
  */
 export type RakazoDesktopMacAppRequest =
   | { kind: "calendar"; operation: CalendarOperation }
-  | { kind: "notes"; operation: NotesOperation };
+  | { kind: "notes"; operation: NotesOperation }
+  | { kind: "location"; operation: LocationOperation };
 
 /** Every kind answers in the device request shape the server already checks. */
 export type RakazoDesktopMacAppResponse = CalendarResponse;

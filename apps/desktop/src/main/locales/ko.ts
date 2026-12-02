@@ -256,4 +256,6 @@ export const KO_MESSAGES: Record<string, string> = {
   "Search notes?": "메모를 검색할까요?",
   "Read note?": "메모를 읽을까요?",
   "Add note?": "메모를 추가할까요?",
+  "Share your location?": "위치를 공유하시겠습니까?",
+  Share: "공유",
 };

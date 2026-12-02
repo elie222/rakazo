@@ -111,13 +111,18 @@ describe("deleting a shared memory document", () => {
 });
 
 describe("remembering in another private memory document", () => {
-  const remember = (args: Record<string, unknown>, documents: unknown[]) => {
+  const remember = (
+    args: Record<string, unknown>,
+    documents: unknown[],
+    secrets: string[] = [],
+  ) => {
     const memory = {
       read: vi.fn(async () => ({ documents })),
       commit: vi.fn(async () => ({})),
     };
     const ctx = {
       runId: "run-1",
+      secrets,
       run: { userId: "user-1" },
       bot: { id: "bot-1" },
       thread: { id: "thread-1" },
@@ -177,6 +182,16 @@ describe("remembering in another private memory document", () => {
       },
       {},
     );
+  });
+
+  it("saves nothing that holds a value the run keeps hidden", async () => {
+    const { memory, result } = remember(
+      { operations: [{ action: "add", content: "Owner is at 45.502, -73.567." }] },
+      [{ path: "MEMORY.md", content: "", revision: 1 }],
+      ["45.502"],
+    );
+    await expect(result).resolves.toEqual({ error: expect.any(String) });
+    expect(memory.commit).not.toHaveBeenCalled();
   });
 
   it("stamps a temporary entry with its end", async () => {
