@@ -1,4 +1,4 @@
-import { PAYMENT_PASSKEY_REQUIRED } from "@rakazo/contracts";
+import { PAYMENT_PASSKEY_REQUIRED, PURCHASE_CHECKED_TOOLS } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
 import { JsonObject, readJsonColumn } from "../database/json-column.js";
@@ -16,7 +16,7 @@ export async function paymentNeedsPasskey(
   userId: string,
   effect: { id: string; kind: string; request: Prisma.JsonValue },
 ): Promise<boolean> {
-  if (!PAYMENT_APPROVAL_TOOLS.has(effect.kind)) return false;
+  if (!PURCHASE_CHECKED_TOOLS.has(effect.kind)) return false;
   const request = readJsonColumn(
     JsonObject,
     effect.request,
@@ -31,5 +31,3 @@ export async function paymentNeedsPasskey(
   });
   return Boolean(user?.paymentPasskeySince);
 }
-
-const PAYMENT_APPROVAL_TOOLS: ReadonlySet<string> = new Set(["browser_act", "computer_act"]);

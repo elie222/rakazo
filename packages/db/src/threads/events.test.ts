@@ -2710,6 +2710,19 @@ describe("answerRunInput approvals", () => {
     await expect(paymentCard(false).answer("allow")).resolves.toBe(true);
   });
 
+  it("records a passkey confirmation only for the card the passkey was checked for", async () => {
+    const audit = { securityEvent: { create: vi.fn(async () => ({})) } };
+    installSecurityEventStore(audit as never);
+    await paymentCard(false).answer("allow", "effect-other");
+    await paymentCard(true).answer("allow", "effect-1");
+    installSecurityEventStore(undefined);
+    const metadata = audit.securityEvent.create.mock.calls.map(
+      (call) =>
+        (call as unknown as [{ data: { metadata: { passkey?: boolean } } }])[0].data.metadata,
+    );
+    expect(metadata.map((entry) => entry.passkey)).toEqual([undefined, true]);
+  });
+
   it("never lets an expiry approve the action", async () => {
     const { tx, answer } = expiringCard();
     await expect(answer("allow")).resolves.toBe(false);

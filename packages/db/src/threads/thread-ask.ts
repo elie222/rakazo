@@ -630,7 +630,7 @@ export async function answerRunInput(
         effectKind: committed.approval.effectKind,
         effectId: committed.approval.effectId,
         runId: input.runId,
-        ...(input.passkeyApprovalId ? { passkey: true } : {}),
+        ...(input.passkeyApprovalId === committed.approval.effectId ? { passkey: true } : {}),
       },
     });
   }

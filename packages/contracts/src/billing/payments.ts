@@ -165,6 +165,9 @@ export const SpendingPaymentSchema = z.object({
 });
 export type SpendingPayment = z.infer<typeof SpendingPaymentSchema>;
 
+/** The page tools a click that pays can go through. */
+export const PURCHASE_CHECKED_TOOLS: ReadonlySet<string> = new Set(["browser_act", "computer_act"]);
+
 /** What `threads.answer` refuses allowing a payment card with, until a passkey confirms it. */
 export const PAYMENT_PASSKEY_REQUIRED = "PAYMENT_PASSKEY_REQUIRED";
 /** What a passkey request is refused with while the account has no passkey. */
