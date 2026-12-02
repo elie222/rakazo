@@ -34,6 +34,16 @@ If your phone asks for Calendar or Reminders access, allow it only if you want t
 Review any approval request in chat, and check the calendar or reminder list shown on your phone
 before confirming the request there.
 
+## Use your Mac's calendar
+
+In the desktop app on a Mac, open a private text chat with a bot and ask what's on your calendar or
+ask to add an event. It uses the calendars in the Mac's Calendar app, so you don't need to connect
+an account. Keep the chat open while the bot works. The Mac asks before the bot reads a calendar or
+adds an event, and shows which calendar it will use.
+
+If you declined Calendar access, allow Rakazo under **Calendars** in System Settings → Privacy &
+Security.
+
 ## Add your own tools
 
 GitHub, Linear and Notion can connect directly from Integrations without a managed app catalog.

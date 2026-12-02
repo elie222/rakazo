@@ -83,6 +83,8 @@ app is installed on. Turn on **Let bots use this computer** in **Settings → Co
 loopback server.
 Using apps on screen works on Mac and Windows; on a Mac, allow Rakazo under **Accessibility** and
 **Screen Recording** in System Settings.
+Bots can use the Mac's Calendar without this; see
+[Use your Mac's calendar](./integrations.md#use-your-macs-calendar).
 
 In every [approval mode](./approvals.md), a bot asks before it first uses each app in a space, and
 on a connected server before its first command there too, unless a Block rule refuses it. **Allow
