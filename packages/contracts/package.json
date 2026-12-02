@@ -26,6 +26,11 @@
       "development": "./src/clients/network-host.ts",
       "default": "./src/clients/network-host.ts"
     },
+    "./groups": {
+      "types": "./src/spaces/groups.ts",
+      "development": "./src/spaces/groups.ts",
+      "default": "./src/spaces/groups.ts"
+    },
     "./user-devices": {
       "types": "./src/devices/user-devices.ts",
       "development": "./src/devices/user-devices.ts",
