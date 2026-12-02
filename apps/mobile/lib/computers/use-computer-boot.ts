@@ -110,8 +110,13 @@ export function useComputerBoot(botId: string | undefined) {
       if (!action.isActive()) return false;
       if (starting && errorCode(err) === COMPUTER_BUSY_ERROR) {
         // Another run holds it: the fresh status names the bot instead of a failed start.
-        const status = await bestEffort("read busy computer status", action.refresh());
+        const status = await bestEffort(
+          "read busy computer status",
+          action.refresh().then((read) => read ?? null),
+        );
         if (!action.isActive()) return false;
+        // A newer read superseded this one and owns what the screen shows.
+        if (status === null) return false;
         if (status?.busyBotName) {
           setError(null);
           return false;
