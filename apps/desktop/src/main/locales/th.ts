@@ -245,4 +245,8 @@ export const TH_MESSAGES: Record<string, string> = {
   "Search notes?": "ค้นหาโน้ตไหม",
   "Read note?": "อ่านโน้ตไหม",
   "Add note?": "เพิ่มโน้ตไหม",
+  "Search Mail?": "ค้นหาใน Mail ไหม",
+  "Read email?": "อ่านอีเมลไหม",
+  "Create email draft?": "สร้างฉบับร่างอีเมลไหม",
+  Create: "สร้าง",
 };

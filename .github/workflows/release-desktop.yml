@@ -291,7 +291,7 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.calendars" "$entitlements")" = true
           rm -f "$entitlements"
           "$mac_apps" calendar unknown < /dev/null | grep -Fq '"unsupported"'
-          # Notes is scripted through Apple events, which the hardened runtime refuses without this.
+          # Notes and Mail are scripted through Apple events, which the hardened runtime refuses without this.
           entitlements="$(mktemp)"
           codesign -d --entitlements :- "$app" > "$entitlements" 2>/dev/null
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.automation.apple-events" "$entitlements")" = true

@@ -45,6 +45,8 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_reminders",
   "search_notes",
   "read_note",
+  "search_mac_mail",
+  "read_mac_mail",
   "search_history",
   "request_takeover",
   "run_subagent",

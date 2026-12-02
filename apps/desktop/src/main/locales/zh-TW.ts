@@ -243,4 +243,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Search notes?": "要搜尋備忘錄嗎？",
   "Read note?": "要讀取備忘錄嗎？",
   "Add note?": "要新增備忘錄嗎？",
+  "Search Mail?": "搜尋「郵件」？",
+  "Read email?": "閱讀電子郵件？",
+  "Create email draft?": "建立電子郵件草稿？",
+  Create: "建立",
 };

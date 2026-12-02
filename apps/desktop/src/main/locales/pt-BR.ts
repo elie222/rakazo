@@ -260,4 +260,8 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Search notes?": "Pesquisar nas notas?",
   "Read note?": "Ler nota?",
   "Add note?": "Adicionar nota?",
+  "Search Mail?": "Pesquisar no Mail?",
+  "Read email?": "Ler e-mail?",
+  "Create email draft?": "Criar rascunho de e-mail?",
+  Create: "Criar",
 };

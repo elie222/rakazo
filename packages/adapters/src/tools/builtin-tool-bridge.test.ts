@@ -77,8 +77,8 @@ describe("built-in tool bridge", () => {
     // without abbreviating; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
     // stretch is one routine; find_tool also finds apps and paid services, and names the Notes
-    // tools.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_417);
+    // and Mac Mail tools.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_465);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
     );

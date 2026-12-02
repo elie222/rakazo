@@ -253,4 +253,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "Search notes?": "Tìm trong ghi chú?",
   "Read note?": "Đọc ghi chú?",
   "Add note?": "Thêm ghi chú?",
+  "Search Mail?": "Tìm trong Mail?",
+  "Read email?": "Đọc email?",
+  "Create email draft?": "Tạo bản nháp email?",
+  Create: "Tạo",
 };

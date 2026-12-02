@@ -79,6 +79,7 @@ export * from "./models/voice-connection-ui.js";
 export * from "./models/voice-errors.js";
 export * from "./native-device/native-device.js";
 export * from "./personal-calendar/personal-calendar.js";
+export * from "./personal-mail/personal-mail.js";
 export * from "./personal-notes/personal-notes.js";
 export * from "./routines/routine.js";
 export * from "./routines/routine-watch.js";

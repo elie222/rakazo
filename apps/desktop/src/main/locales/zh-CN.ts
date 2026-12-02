@@ -240,4 +240,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Search notes?": "搜索备忘录？",
   "Read note?": "读取备忘录？",
   "Add note?": "添加备忘录？",
+  "Search Mail?": "搜索“邮件”？",
+  "Read email?": "阅读电子邮件？",
+  "Create email draft?": "创建电子邮件草稿？",
+  Create: "创建",
 };

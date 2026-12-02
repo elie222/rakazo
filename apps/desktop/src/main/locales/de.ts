@@ -264,4 +264,8 @@ export const DE_MESSAGES: Record<string, string> = {
   "Search notes?": "Notizen durchsuchen?",
   "Read note?": "Notiz lesen?",
   "Add note?": "Notiz hinzufügen?",
+  "Search Mail?": "Mail durchsuchen?",
+  "Read email?": "E-Mail lesen?",
+  "Create email draft?": "E-Mail-Entwurf erstellen?",
+  Create: "Erstellen",
 };

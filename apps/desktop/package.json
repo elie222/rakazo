@@ -88,7 +88,7 @@
         "NSSpeechRecognitionUsageDescription": "Rakazo turns what you say into text for dictation and voice calls with your bots.",
         "NSCalendarsFullAccessUsageDescription": "Allow Rakazo to read and add events in calendars you choose for your bots.",
         "NSCalendarsUsageDescription": "Allow Rakazo to read and add events in calendars you choose for your bots.",
-        "NSAppleEventsUsageDescription": "Allow Rakazo to search, read and add notes in Notes for your bots."
+        "NSAppleEventsUsageDescription": "Allow Rakazo to use your Mac's apps for your bots when you confirm each request."
       },
       "extraResources": [
         {

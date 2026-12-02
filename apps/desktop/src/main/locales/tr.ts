@@ -255,4 +255,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "Search notes?": "Notlarda aransın mı?",
   "Read note?": "Not okunsun mu?",
   "Add note?": "Not eklensin mi?",
+  "Search Mail?": "Mail’de aransın mı?",
+  "Read email?": "E-posta okunsun mu?",
+  "Create email draft?": "E-posta taslağı oluşturulsun mu?",
+  Create: "Oluştur",
 };

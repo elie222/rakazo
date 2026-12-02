@@ -3,6 +3,7 @@ import type {
   CalendarOperation,
   CalendarResponse,
 } from "../personal-calendar/personal-calendar.js";
+import type { MailOperation } from "../personal-mail/personal-mail.js";
 import type { NotesOperation } from "../personal-notes/personal-notes.js";
 import type { AppIcon } from "./app-icons.js";
 
@@ -87,7 +88,8 @@ export const NATIVE_DEVICE_HEADER = "x-rakazo-native-device";
  */
 export type RakazoDesktopMacAppRequest =
   | { kind: "calendar"; operation: CalendarOperation }
-  | { kind: "notes"; operation: NotesOperation };
+  | { kind: "notes"; operation: NotesOperation }
+  | { kind: "mail"; operation: MailOperation };
 
 /** Every kind answers in the device request shape the server already checks. */
 export type RakazoDesktopMacAppResponse = CalendarResponse;
@@ -189,7 +191,7 @@ export interface RakazoDesktop {
     uninstall: (appId: string) => Promise<boolean>;
   };
   /**
-   * The Mac's own apps (Calendar, Notes), for bots in a private chat sent from this app. Absent on
+   * The Mac's own apps (Calendar, Notes, Mail), for bots in a private chat sent from this app. Absent on
    * other platforms and older releases.
    */
   macApps?: {

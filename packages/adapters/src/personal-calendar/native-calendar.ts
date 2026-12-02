@@ -10,7 +10,9 @@ import {
   CalendarResults,
   calendarOperationSource,
   isCalendarOperation,
+  MailResults,
   NATIVE_CALENDAR_WINDOW_MS,
+  NATIVE_DEVICE_WRITES,
   NativeDeviceOperation,
   NativeDeviceResults,
   NotesResults,
@@ -246,8 +248,18 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
     }
     case "read_note":
       return NotesResults.read_note.parse(data).id === operation.input.noteId;
+    case "read_mac_mail": {
+      const { messageId, mailbox, account } = MailResults.read_mac_mail.parse(data);
+      return (
+        messageId === operation.input.messageId &&
+        mailbox === (operation.input.mailbox ?? "inbox") &&
+        (!operation.input.account || account === operation.input.account)
+      );
+    }
     case "search_notes":
     case "create_note":
+    case "search_mac_mail":
+    case "draft_mac_mail":
       return true;
     case "list_reminders": {
       const { list } = operation.input;
@@ -262,12 +274,7 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
 }
 
 export function isNativeWrite(action: Operation["action"]) {
-  return (
-    action === "create_calendar_event" ||
-    action === "create_reminder" ||
-    action === "complete_reminder" ||
-    action === "create_note"
-  );
+  return NATIVE_DEVICE_WRITES.has(action);
 }
 
 export async function requestNativeCalendar(
