@@ -9,22 +9,22 @@ import {
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
-} from "../../components/settings/settings-group";
-import { LoadFailure } from "../../components/ui/load-failure";
-import { useLiveStream } from "../../lib/api/roster-signals";
-import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
-import { useSave } from "../../lib/query/query";
-import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
-import type { Organization } from "../../lib/spaces/organizations";
+} from "../../../components/settings/settings-group";
+import { LoadFailure } from "../../../components/ui/load-failure";
+import { useLiveStream } from "../../../lib/api/roster-signals";
+import { errorText } from "../../../lib/api/user-error";
+import { mobileTokens } from "../../../lib/appearance/appearance";
+import { useSideInsets } from "../../../lib/layout/side-insets";
+import { native, useThemedStyles } from "../../../lib/native/native";
+import { useSave } from "../../../lib/query/query";
+import { ACCOUNT_SETTINGS } from "../../../lib/query/settings-target";
+import type { Organization } from "../../../lib/spaces/organizations";
 import {
   activeOrganization,
   leaveDeletedOrganization,
   refreshOrganizations,
   useOrganizations,
-} from "../../lib/spaces/organizations";
+} from "../../../lib/spaces/organizations";
 
 export default function OrganizationSettings() {
   const { t } = useLingui();
@@ -132,11 +132,25 @@ export default function OrganizationSettings() {
             chevron="right"
             onPress={() =>
               router.push({
-                pathname: "/organization-members",
+                pathname: "/organization/members",
                 params: { organizationId: current.id },
               })
             }
           />
+          {canManageOrganizationMembers(current) ? (
+            <SettingsRow
+              key="models"
+              accessibilityRole="button"
+              title={t`Models`}
+              chevron="right"
+              onPress={() =>
+                router.push({
+                  pathname: "/organization/models",
+                  params: { organizationId: current.id },
+                })
+              }
+            />
+          ) : null}
         </SettingsGroup>
         {canDelete ? (
           <SettingsGroup>

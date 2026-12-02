@@ -1,10 +1,12 @@
 import type { SpaceNavigation } from "@rakazo/contracts";
-import { chatUserBubbleColors } from "@rakazo/core/avatar-art";
-import { isRunWorking } from "@rakazo/core/thread-cards";
+import { chatUserBubbleColors, groupAvatarLayout } from "@rakazo/core/avatar-art";
+import { chatWoke } from "@rakazo/core/chat-snooze";
+import { isRunWorking, previewSnippet } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { isUnauthorized, KEPT, reply, rpc, rpcStream } from "../api/client.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
 import { initial } from "../common/initial.ts";
+import { chatGroups } from "./organize.ts";
 
 type Inbox = Result<"inbox">;
 type Chat = Inbox["chats"][number];
@@ -28,44 +30,44 @@ export function forgetInbox(): void {
   signals = QUIET;
 }
 
-/** A preview as one clean line: what is left of Markdown's marks goes, and its line breaks. */
-function previewLine(text: string): string {
-  return text
-    .replace(/```\w*|`/g, "")
-    .replace(/(\*\*|__|~~)(.+?)\1/g, "$2")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/(^|\s)(#{1,6}|[-*_]{3,}|\|)(?=\s|$)/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+const PREVIEW_WORDS = 40;
 
 type Member = Space["groups"][number]["members"][number];
 
-/**
- * A group's members as one avatar, placed as the other clients place them: two on a diagonal,
- * three in a triangle, and past three the first two beside a count of the rest.
- */
+const OFFSET = { start: 0, center: 0.5, end: 1 } as const;
+
+/** A group's members as one avatar, placed as the other clients place them. */
 function groupFaces(members: readonly Member[]): Pick<Chat, "faces" | "more"> {
-  const face = (member: Member, x: number, y: number, scale: number) => ({
-    avatar: botAvatar(member.botId, member.color),
-    x,
-    y,
-    scale,
-  });
-  const [first, second, third] = members;
-  if (!first) return { faces: [], more: "" };
-  if (!second) return { faces: [face(first, 0, 0, 1)], more: "" };
-  if (members.length === 2)
-    return { faces: [face(first, 0, 0, 0.65), face(second, 0.35, 0.35, 0.65)], more: "" };
-  const top = face(first, 0.23, 0, 0.54);
-  const left = face(second, 0, 0.46, 0.54);
-  return members.length === 3 && third
-    ? { faces: [top, left, face(third, 0.46, 0.46, 0.54)], more: "" }
-    : { faces: [top, left], more: `+${members.length - 2}` };
+  const { scale, shown, more } = groupAvatarLayout(members);
+  return {
+    faces: shown.map(({ member, slot }) => ({
+      avatar: botAvatar(member.botId, member.color),
+      x: OFFSET[slot.x] * (1 - scale),
+      y: OFFSET[slot.y] * (1 - scale),
+      scale,
+    })),
+    more: more ? `+${more}` : "",
+  };
 }
 
-/** A Space's chats. Pinned ones lead; within each part the most recently active is first. */
-function chats(space: Space): Chat[] {
+type Listed = Space["bots" | "groups"][number];
+
+/** Where the chat sits in the list and whether it is snoozed, as of `now`. */
+function placement(
+  chat: Listed,
+  now: number,
+): Pick<Chat, "pinned" | "sectionId" | "wake" | "woke"> {
+  const wake = chat.snoozedUntil ? Date.parse(chat.snoozedUntil) : 0;
+  return {
+    pinned: chat.pinned,
+    sectionId: chat.sectionId ?? "",
+    wake: Number.isNaN(wake) ? 0 : wake,
+    woke: chatWoke(chat, now),
+  };
+}
+
+/** A Space's chats in the server's order, as the other clients list them: its bots, then its groups. */
+function chats(space: Space, now: number): Chat[] {
   const bots = space.bots
     .filter((bot) => !bot.parentBotId)
     .map((bot) => {
@@ -74,7 +76,7 @@ function chats(space: Space): Chat[] {
         id: bot.id,
         kind: "bot",
         name: bot.name,
-        preview: previewLine(bot.preview),
+        preview: previewSnippet(bot.preview, PREVIEW_WORDS),
         unread: bot.unread,
         working: isRunWorking(status) || status === "working",
         avatar: botAvatar(bot.id, bot.color),
@@ -83,15 +85,18 @@ function chats(space: Space): Chat[] {
         at: Date.parse(bot.updatedAt),
         faces: [],
         more: "",
+        ...placement(bot, now),
       };
-      return { chat, pinned: bot.pinned };
+      return chat;
     });
   const groups = space.groups.map((group) => {
     const chat: Chat = {
       id: group.id,
       kind: "group",
       name: group.name,
-      preview: previewLine(group.preview) || group.members.map((member) => member.name).join(", "),
+      preview:
+        previewSnippet(group.preview, PREVIEW_WORDS) ||
+        group.members.map((member) => member.name).join(", "),
       unread: group.unread,
       working: false,
       avatar: NO_AVATAR,
@@ -99,12 +104,26 @@ function chats(space: Space): Chat[] {
       initial: initial(group.name),
       at: Date.parse(group.updatedAt),
       ...groupFaces(group.members),
+      ...placement(group, now),
     };
-    return { chat, pinned: group.pinned };
+    return chat;
   });
-  return [...bots, ...groups]
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.chat.at - a.chat.at)
-    .map((entry) => entry.chat);
+  return [...bots, ...groups];
+}
+
+/** The chat last open in each Space, kept for the next launch. */
+function keptChats(store: Store): Record<string, string> {
+  try {
+    const kept: unknown = JSON.parse(store.get(KEPT.chats) ?? "{}");
+    if (!kept || typeof kept !== "object" || Array.isArray(kept)) return {};
+    return Object.fromEntries(
+      Object.entries(kept).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
 }
 
 async function readNavigation(store: Store): Promise<SpaceNavigation> {
@@ -123,11 +142,24 @@ async function readNavigation(store: Store): Promise<SpaceNavigation> {
   }
 }
 
-export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace"> = {
+export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace" | "keepChat"> = {
   inbox: async ([signedIn], store) => {
-    if (!signedIn) return { spaceId: "", spaceName: "", spaces: [], chats: [] };
+    if (!signedIn)
+      return {
+        spaceId: "",
+        spaceName: "",
+        spaces: [],
+        chats: [],
+        sections: [],
+        groups: [],
+        nextWake: 0,
+        lastChat: "",
+      };
     const navigation = await readNavigation(store);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
+    const listed = current ? chats(current, Date.now()) : [];
+    const sections = (current?.botSections ?? []).map(({ id, name }) => ({ id, name }));
+    const kept = keptChats(store)[navigation.current.id] ?? "";
     return {
       spaceId: navigation.current.id,
       spaceName: navigation.current.name,
@@ -135,7 +167,10 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
         id: space.id,
         name: space.name,
       })),
-      chats: current ? chats(current) : [],
+      chats: listed,
+      sections,
+      ...chatGroups(listed, sections),
+      lastChat: listed.some((chat) => chat.id === kept) ? kept : "",
     };
   },
 
@@ -166,6 +201,12 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
       value: () => ({ ...signals, ended, status }),
     });
   },
+
+  keepChat: ([spaceId, chatId], store) =>
+    reply(async () => {
+      if (spaceId)
+        store.set(KEPT.chats, JSON.stringify({ ...keptChats(store), [spaceId]: chatId }));
+    }),
 
   chooseSpace: ([spaceId], store) =>
     reply(async () => {

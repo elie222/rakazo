@@ -21,6 +21,20 @@ model AiDataConsent {
   @@map("ai_data_consents")
 }
 
+model AiDataDecline {
+  userId String
+  spaceId String
+  recipientKey String
+  version String
+  declinedAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@id([userId, spaceId, recipientKey])
+  @@map("ai_data_declines")
+}
+
 model User {
   oauthClients OauthClient[]
   oauthRefreshTokens OauthRefreshToken[]
@@ -29,6 +43,7 @@ model User {
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   pages          Page[]
   pageGrants PageGrant[]
   pageComments PageComment[]
@@ -74,6 +89,9 @@ model User {
   byokTrialCheckoutOrganizationId String?
   byokTrialCheckoutExpiresAt      DateTime?
   deactivatedAt               DateTime?
+  /// The size this person's bots' computers start at, unless a Space sets its own. Null is
+  /// Standard.
+  computerSize                String?
   /// Operator-set recorded hosted model usage ceiling, including pending reservations.
   modelCreditCapMicros        BigInt?
   botEmailDailyLimit          Int                          @default(10)
@@ -859,6 +877,9 @@ model PluginSubmission {
   website      String?
   logo         String?
   claim        String?
+  pageSubmissionId String?
+  integrationClaim PluginSubmission? @relation("PluginPageClaim", fields: [pageSubmissionId], references: [id], onDelete: SetNull)
+  relatedPlugins PluginSubmission[] @relation("PluginPageClaim")
   confirmToken     String?   @unique
   confirmExpiresAt DateTime?
   source       String?
@@ -876,6 +897,8 @@ model PluginSubmission {
   @@index([status, createdAt])
   @@index([source])
   @@index([claim, status])
+  @@index([email])
+  @@index([pageSubmissionId])
   @@map("plugin_submissions")
 }
 
@@ -930,6 +953,7 @@ model Space {
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
   aiDataConsents              AiDataConsent[]
+  aiDataDeclines              AiDataDecline[]
   id                          String                       @id
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -943,6 +967,8 @@ model Space {
   /// The attempt holding the claim: every account deletion attempt shares one `deletionClaimId`,
   /// so its rollback and handover touch only rows still carrying its own attempt id.
   deletionAttemptId           String?
+  /// The size this Space's computers start at, over their owners' own size. Null follows them.
+  computerSize                String?
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]
@@ -1033,6 +1059,7 @@ model SpaceMember {
   modelPreferences SpaceModelPreference[]
   voicePreferences SpaceVoicePreference[]
   aiDataConsents AiDataConsent[]
+  aiDataDeclines AiDataDecline[]
   modelRoleChoices SpaceModelRoleChoice[]
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
@@ -2214,6 +2241,8 @@ model Computer {
   controlFence            Int                      @default(0)
   screenUrl               String?
   runningSince            DateTime?
+  /// Chosen for this computer alone before sizes were set per account and Space. Anything
+  /// but Standard still wins until a size choice that covers the computer resets it.
   size                    String                   @default("standard")
   runningSize             String?
   runningSizeSince        DateTime?
@@ -2233,6 +2262,7 @@ model Computer {
   homeVersions            ComputerHomeVersion[]
 
   @@index([spaceId, scope])
+  @@index([userId])
   @@map("computers")
 }
 

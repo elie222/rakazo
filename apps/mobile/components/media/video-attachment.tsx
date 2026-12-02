@@ -1,12 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
-import type { PressableProps } from "react-native";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import type { PressableProps, ViewInstance } from "react-native";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/artifact-open";
 import { useMobileTokens } from "../../lib/native/native";
+import { ThreadMediaViewportContext } from "../../lib/thread/scroll/thread-media-viewport";
 import { GlassIconButton } from "../native/glass-icon-button";
 import { VideoPreview, videoPlayerAvailable } from "./video-preview";
 
@@ -31,9 +32,12 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   const [state, setState] = useState<
     { status: "idle" | "loading" | "error" } | { status: "ready"; uri: string }
   >({ status: "idle" });
+  const [playRequested, setPlayRequested] = useState(false);
   const loading = useRef(false);
+  const frame = useRef<ViewInstance>(null);
+  const viewport = useContext(ThreadMediaViewportContext);
   const { accessibilityActions, onAccessibilityAction, ...touchProps } = pressableProps ?? {};
-  async function play() {
+  async function loadVideo() {
     if (loading.current) return;
     loading.current = true;
     setState({ status: "loading" });
@@ -46,31 +50,57 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
       loading.current = false;
     }
   }
+  const preload = useEffectEvent(() => {
+    if (state.status === "idle") void loadVideo();
+  });
+  useEffect(() => {
+    if (frame.current) return viewport?.observe(frame.current, () => preload());
+  }, [viewport]);
+  const playing = playRequested && state.status === "ready";
+
+  function play() {
+    setPlayRequested(true);
+    if (state.status !== "ready") void loadVideo();
+  }
 
   return (
-    <View style={styles.attachment}>
+    <View
+      ref={frame}
+      collapsable={false}
+      onLayout={viewport?.requestRefresh}
+      style={styles.attachment}
+    >
       <Pressable
         {...touchProps}
         accessible={false}
         style={[styles.frame, { backgroundColor: tokens.secondary }]}
       >
         {state.status === "ready" ? (
-          <VideoPreview
-            uri={state.uri}
-            name={name}
-            autoPlay
-            onError={() => setState({ status: "error" })}
-          />
-        ) : (
-          <View style={styles.placeholder}>
-            {state.status === "loading" ? (
+          <View
+            pointerEvents={playing ? "auto" : "none"}
+            accessibilityElementsHidden={!playing}
+            importantForAccessibility={playing ? "auto" : "no-hide-descendants"}
+            style={StyleSheet.absoluteFill}
+          >
+            <VideoPreview
+              uri={state.uri}
+              name={name}
+              autoPlay={playing}
+              preview={!playing}
+              onError={() => setState({ status: "error" })}
+            />
+          </View>
+        ) : null}
+        {playing ? null : (
+          <View pointerEvents="box-none" style={styles.placeholder}>
+            {playRequested && state.status === "loading" ? (
               <ActivityIndicator accessibilityLabel={t`Loading preview…`} />
             ) : (
               <GlassIconButton
                 accessibilityLabel={t`Play ${name}`}
                 ios="play.fill"
                 android="play"
-                onPress={() => void play()}
+                onPress={play}
               />
             )}
           </View>
@@ -90,7 +120,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
           />
         </View>
       </Pressable>
-      {state.status === "error" ? (
+      {playRequested && state.status === "error" ? (
         <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
           {t`Could not play that clip.`}
         </Text>

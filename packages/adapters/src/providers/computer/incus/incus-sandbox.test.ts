@@ -5,7 +5,7 @@ import type { PeerCertificate } from "node:tls";
 import { rootCertificates } from "node:tls";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   MachineRecords,
@@ -516,6 +516,41 @@ describe("IncusSandboxProvider", () => {
     fake.instances.set("box", { ...running(), ephemeral: false });
     await providerFor(fake).destroy(computer, context);
     expect(fake.instances.has("box")).toBe(false);
+  });
+
+  it("pauses the stdout socket while the reader is behind", async () => {
+    const fake = new FakeIncus(() => "hang");
+    fake.instances.set("box", running());
+    const gate = deferred();
+    const chunk = Buffer.alloc(1024 * 1024, 3);
+    let bytes = 0;
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of providerFor(fake).execute(computer, { argv: ["tar"] }, context)) {
+        if (event.type !== "stdout") continue;
+        bytes += event.data.length;
+        if (!stalled) {
+          stalled = true;
+          await gate.promise;
+        }
+      }
+    })();
+    await vi.waitFor(() => expect(fake.execs[0]?.handlers.size).toBe(4));
+    await flush();
+    const exec = fake.execs[0];
+    if (!exec) throw new Error("missing exec");
+    for (let index = 0; index < 10; index += 1) exec.handlers.get("1")?.message(chunk, true);
+    expect(exec.paused.has("1")).toBe(true);
+    expect(exec.paused.has("2")).toBe(false);
+    exec.handlers.get("2")?.message(Buffer.from("warn"), true);
+    expect(exec.paused.has("2")).toBe(false);
+    exec.handlers.get("1")?.close();
+    exec.handlers.get("2")?.close();
+    exec.finish(0);
+    gate.resolve();
+    await consuming;
+    expect(bytes).toBe(10 * 1024 * 1024);
+    expect(exec.paused.has("1")).toBe(false);
   });
 
   it("streams stdout and stderr separately and keeps the exit code", async () => {

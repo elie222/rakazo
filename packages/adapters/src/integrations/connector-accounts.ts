@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type {
+  AdapterContext,
   ConnectedConnector,
   ConnectorCall,
   ConnectorRoute,
@@ -50,4 +51,47 @@ export function scopeConnectorTools(
       route: connectorAccountRoute(tool, connection),
     };
   });
+}
+
+/**
+ * The accounts this workspace approved for `app`, so the provider never picks one itself. A row
+ * holding only the app slug cannot name its account and is skipped: the run context omits revoked
+ * and pending rows, so it cannot tell which remote account such a row stands for.
+ */
+export function approvedAccounts(
+  context: Pick<AdapterContext, "connectedConnections">,
+  connectorId: string,
+  app: string,
+): Array<{ id: string; label: string; connectionId: string; organizationId?: string }> {
+  const approved = new Map<
+    string,
+    { id: string; label: string; connectionId: string; organizationId?: string }
+  >();
+  for (const connection of context.connectedConnections ?? []) {
+    if (connection.connectorId !== connectorId || connection.externalId !== app) continue;
+    const ref = connection.providerRef?.trim();
+    if (ref && ref !== app && !approved.has(ref)) {
+      approved.set(ref, {
+        id: ref,
+        label: connection.displayName,
+        connectionId: connection.id,
+        organizationId: connection.organizationId,
+      });
+    }
+  }
+  return [...approved.values()];
+}
+
+/** A provider keys a person's connections by this stateless id; changing it orphans them. */
+export function connectorActorId(
+  identitySecret: string,
+  context: Pick<AdapterContext, "organizationId" | "spaceId" | "userId">,
+): string {
+  return `rkz_${createHmac("sha256", identitySecret)
+    .update(
+      context.organizationId
+        ? `organization:${context.organizationId}`
+        : `${context.spaceId}:${context.userId}`,
+    )
+    .digest("hex")}`;
 }

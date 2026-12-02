@@ -54,7 +54,10 @@ export const accountDeleteCommand: AdminCommand = {
   },
 };
 
-async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userId: string) {
+async function deleteAccount(
+  { env, pool, prisma, secrets, useJobs }: AdminContext,
+  userId: string,
+) {
   if (env.wakeupDriver === "memory")
     throw new AdminCommandError("Account deletion from the CLI requires the database job runner");
   const provider = adminBillingProvider(env);
@@ -73,6 +76,7 @@ async function deleteAccount({ env, pool, prisma, secrets }: AdminContext, userI
   });
   const starter = new RunStarter(realtime);
   const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
+  useJobs?.(jobs);
   try {
     const sandbox = await createRunSandbox(env.sandboxProvider, {
       ...env.sandboxOptions,

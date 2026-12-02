@@ -8,8 +8,6 @@ import type { IpcHandler } from "../ipc/ipc.js";
 import { registerDesktopTrayQuickAsk } from "./tray-quick-ask.js";
 
 const native = vi.hoisted(() => ({
-  register: vi.fn<(accelerator: string, action: () => void) => boolean>(),
-  unregister: vi.fn(),
   buildMenu: vi.fn((items: MenuItemConstructorOptions[]) => items),
   onQuit: vi.fn<(event: string, cleanup: () => void) => void>(),
   setBadgeCount: vi.fn(() => true),
@@ -18,7 +16,6 @@ const native = vi.hoisted(() => ({
     setTitle: vi.fn(),
     setToolTip: vi.fn(),
     setContextMenu: vi.fn(),
-    on: vi.fn(),
     destroy: vi.fn(),
   },
 }));
@@ -31,14 +28,12 @@ vi.mock("electron", () => ({
     once: native.onQuit,
     setBadgeCount: native.setBadgeCount,
   },
-  globalShortcut: { register: native.register, unregister: native.unregister },
   Menu: { buildFromTemplate: native.buildMenu },
   nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
   Tray: class {
     setTitle = native.tray.setTitle;
     setToolTip = native.tray.setToolTip;
     setContextMenu = native.tray.setContextMenu;
-    on = native.tray.on;
     destroy = native.tray.destroy;
   },
 }));
@@ -49,7 +44,6 @@ const currentPlatform = process.platform;
 beforeEach(() => {
   vi.clearAllMocks();
   Object.defineProperty(process, "platform", { value: "darwin" });
-  native.register.mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -75,9 +69,11 @@ function testWindow(executeJavaScript = vi.fn<(script: string) => Promise<unknow
   };
 }
 
-function pressShortcut() {
-  const [, action] = native.register.mock.calls[0]!;
-  action();
+function chooseQuickAsk() {
+  const [items] = native.buildMenu.mock.lastCall!;
+  const quickAsk = items.find((item) => item.label === "Quick Ask");
+  expect(quickAsk?.click).toBeDefined();
+  quickAsk?.click?.(null as never, undefined, {} as never);
 }
 
 describe("desktop tray quick ask", () => {
@@ -99,18 +95,14 @@ describe("desktop tray quick ask", () => {
     expect(native.tray.setTitle).toHaveBeenLastCalledWith("");
   });
 
-  it("focuses the composer when it mounts and coalesces repeated shortcut presses while waiting", async () => {
+  it("focuses the composer when it mounts and coalesces repeated Quick Ask actions while waiting", async () => {
     const execute = vi.fn(async (script: string) => new Function(`return ${script}`)() as unknown);
     const appWindow = testWindow(execute);
     desktop.mainWindow = appWindow.browserWindow;
     registerDesktopTrayQuickAsk(vi.fn())();
 
-    expect(native.register).toHaveBeenCalledWith(
-      "CommandOrControl+Shift+Space",
-      expect.any(Function),
-    );
-    pressShortcut();
-    pressShortcut();
+    chooseQuickAsk();
+    chooseQuickAsk();
     expect(appWindow.focus).toHaveBeenCalled();
     expect(execute).toHaveBeenCalledOnce();
 
@@ -128,7 +120,7 @@ describe("desktop tray quick ask", () => {
     desktop.setupWindow = setupWindow.browserWindow;
     registerDesktopTrayQuickAsk(vi.fn())();
 
-    pressShortcut();
+    chooseQuickAsk();
     expect(setupWindow.focus).toHaveBeenCalledOnce();
     expect(appWindow.focus).not.toHaveBeenCalled();
   });
@@ -137,26 +129,25 @@ describe("desktop tray quick ask", () => {
     const reopen = vi.fn();
     registerDesktopTrayQuickAsk(reopen)();
 
-    pressShortcut();
+    chooseQuickAsk();
     expect(reopen).toHaveBeenCalledWith(true);
   });
 
-  it("ignores the shortcut while the app is quitting", () => {
+  it("ignores Quick Ask while the app is quitting", () => {
     const reopen = vi.fn();
     registerDesktopTrayQuickAsk(reopen)();
     desktop.quitting = true;
 
-    pressShortcut();
+    chooseQuickAsk();
     expect(reopen).not.toHaveBeenCalled();
   });
 
-  it("unregisters the shortcut and destroys the tray on quit", () => {
+  it("destroys the tray on quit", () => {
     registerDesktopTrayQuickAsk(vi.fn())();
 
     const [event, cleanup] = native.onQuit.mock.calls[0]!;
     expect(event).toBe("will-quit");
     cleanup();
-    expect(native.unregister).toHaveBeenCalledWith("CommandOrControl+Shift+Space");
     expect(native.tray.destroy).toHaveBeenCalledOnce();
   });
 

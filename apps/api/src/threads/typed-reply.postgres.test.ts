@@ -545,7 +545,9 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       data: { updatedAt: new Date(mine.run.updatedAt.getTime() + 1_000) },
     });
     const result = await sendPlainToGroup("Paris");
-    // Only the sender's question takes the answer; the newer one waits on someone else.
+    // Only the sender's question takes the answer, resuming it as the matching choice; the newer
+    // question waits on someone else.
+    expect(result.runIds).toEqual([mine.run.id]);
     const runs = await system.run.findMany({
       where: { id: { in: result.runIds } },
       select: { botId: true, userId: true },
@@ -553,7 +555,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(runs).toEqual([{ botId, userId: actor.userId }]);
     const card = await system.message.findUniqueOrThrow({ where: { id: mine.message.id } });
     expect(card.blocks).toEqual([
-      expect.objectContaining({ kind: "ask", status: "answered", answer: "Paris" }),
+      expect.objectContaining({ kind: "ask", status: "answered", answer: "choice-2" }),
     ]);
     expect(await system.run.findUniqueOrThrow({ where: { id: theirs.run.id } })).toMatchObject({
       status: "waiting_input",

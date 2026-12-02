@@ -12,6 +12,26 @@ const base = {
 };
 
 describe("loadEnv", () => {
+  it("reads a private desktop forwarding origin independently of the API bind address", () => {
+    expect(loadEnv(base).userDeviceForwardOrigin).toBeUndefined();
+    expect(
+      loadEnv({
+        ...base,
+        API_HOST: "127.0.0.1",
+        USER_DEVICE_FORWARD_ORIGIN: " http://100.64.0.10:3100/ ",
+      }),
+    ).toMatchObject({
+      apiHost: "127.0.0.1",
+      userDeviceForwardOrigin: "http://100.64.0.10:3100",
+    });
+  });
+
+  it("rejects a desktop forwarding URL with credentials", () => {
+    expect(() =>
+      loadEnv({ ...base, USER_DEVICE_FORWARD_ORIGIN: "http://peer:secret@api.internal:3100" }),
+    ).toThrow("USER_DEVICE_FORWARD_ORIGIN");
+  });
+
   it("defaults the attachment count to ten and accepts configured bounds", () => {
     expect(loadEnv(base).maxAttachmentsPerMessage).toBe(10);
     expect(loadEnv({ ...base, MAX_ATTACHMENTS_PER_MESSAGE: " " }).maxAttachmentsPerMessage).toBe(

@@ -1,14 +1,13 @@
 import path from "node:path";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow, MenuItemConstructorOptions, WebContents } from "electron";
-import { app, globalShortcut, Menu, nativeImage, Tray } from "electron";
+import { app, Menu, nativeImage, Tray } from "electron";
 import { desktop } from "../desktop-state.js";
 import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
 
-const QUICK_ASK_SHORTCUT = "CommandOrControl+Shift+Space";
 const FOCUS_COMPOSER = `(() => {
   const focus = () => {
     const composer = document.querySelector('textarea[name="chat-message"]:not(:disabled)');
@@ -51,7 +50,6 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
   const isMac = process.platform === "darwin";
   let unreadCount = 0;
   let tray: Tray | undefined;
-  let shortcutRegistered = false;
 
   function reveal(focusComposer: boolean) {
     if (desktop.quitting) return;
@@ -73,12 +71,7 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
   function refreshMenu() {
     if (!tray) return;
     const menu: MenuItemConstructorOptions[] = [
-      {
-        label: t("Quick Ask"),
-        accelerator: shortcutRegistered ? QUICK_ASK_SHORTCUT : undefined,
-        registerAccelerator: false,
-        click: () => reveal(true),
-      },
+      { label: t("Quick Ask"), click: () => reveal(true) },
       { label: t("Open Rakazo"), click: () => reveal(false) },
       { type: "separator" },
       { role: "quit", label: t("Quit {name}", { name: app.name }) },
@@ -103,12 +96,13 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
     createBadgeHandler((count) => {
       if (count !== unreadCount) {
         unreadCount = count;
-        try {
-          if (isMac) updateUnreadTitle();
-          else refreshMenu();
-        } catch (error) {
-          getLogger().warn("could not update desktop tray", { error });
-        }
+        void bestEffort(
+          "update desktop tray unread count",
+          (async () => {
+            if (isMac) updateUnreadTitle();
+            else refreshMenu();
+          })(),
+        );
       }
       return app.setBadgeCount(count);
     }),
@@ -116,41 +110,29 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
 
   return function startTray() {
     if (desktop.quitting) return;
-    const detachLocale = onDesktopLocaleChange(() => {
-      if (!tray) return;
-      try {
-        refreshMenu();
-      } catch (error) {
-        getLogger().warn("could not update desktop tray", { error });
-      }
-    });
-    try {
-      shortcutRegistered = globalShortcut.register(QUICK_ASK_SHORTCUT, () => reveal(true));
-    } catch (error) {
-      getLogger().warn("could not register desktop quick ask", { error });
-    }
-    try {
-      const icons = app.isPackaged
-        ? path.join(process.resourcesPath, "app-icons")
-        : path.join(app.getAppPath(), "assets", "app-icons");
-      const image = nativeImage.createFromPath(
-        path.join(icons, isMac ? "QuickAskTemplate.png" : "default.png"),
-      );
-      if (!image.isEmpty()) {
+    void bestEffort(
+      "create desktop tray",
+      (async () => {
+        const icons = app.isPackaged
+          ? path.join(process.resourcesPath, "app-icons")
+          : path.join(app.getAppPath(), "assets", "app-icons");
+        const image = nativeImage.createFromPath(
+          path.join(icons, isMac ? "QuickAskTemplate.png" : "default.png"),
+        );
+        if (image.isEmpty()) throw new Error("Desktop tray icon could not be loaded");
         tray = new Tray(isMac ? image : image.resize({ width: 18, height: 18 }));
+        const detachLocale = onDesktopLocaleChange(() => {
+          void bestEffort("translate desktop tray menu", (async () => refreshMenu())());
+        });
+        app.once("will-quit", () => {
+          detachLocale();
+          tray?.destroy();
+          tray = undefined;
+        });
         tray.setToolTip("Rakazo");
-        if (!isMac) tray.on("click", () => reveal(true));
         if (isMac) updateUnreadTitle();
         refreshMenu();
-      }
-    } catch (error) {
-      getLogger().warn("could not create desktop tray", { error });
-    }
-    app.once("will-quit", () => {
-      detachLocale();
-      if (shortcutRegistered) globalShortcut.unregister(QUICK_ASK_SHORTCUT);
-      tray?.destroy();
-      tray = undefined;
-    });
+      })(),
+    );
   };
 }

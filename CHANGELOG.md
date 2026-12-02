@@ -6,6 +6,124 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-01
+
+### Security
+
+- Saving a webhook, GitHub or email trigger on a routine is refused unless you created the bot. Before, any Space member could save one on someone else's bot.
+- Only the member whose run posted an organization MCP server's sign-in card can answer it. Each member can still connect the same server to the same bot for their own runs.
+- A stateful MCP `resume` tool needs a person to approve each call in Ask and Auto modes, and scheduled change checks can't call these tools.
+- In group chats, a plain message no longer goes to a bot that is waiting on an approval, secret or login card. It goes only to a run waiting on typed text from the sender.
+- Skill reference files can only be read if they are actually stored with the skill.
+- Voice speak and transcribe requests that carry a session cookie from an origin the deployment does not trust are refused, as the main API already does.
+- Very long, repetitive secrets no longer make the secret scanner stall on large inputs.
+- Deleting an account from the admin CLI queues a retry for any remote secret that failed to delete, so a short secret-store outage no longer leaves entries behind.
+- Updated `cross-spawn` and `engine.io` to patched versions (GHSA-ghv9-86vm-4v8m, GHSA-v775-f652-7rv6).
+
+### Added
+
+- Organizations can share capabilities with the whole team. Owners and admins can add an MCP server once for every member's bots, connect managed apps (including several accounts for the same app), create shared skills, install shared plugins and save a shared website login. Admins add shared model keys on a Models page in Settings > Organization, and members pick them in the model picker under "Organization".
+- API keys in Settings let scripts and other agents hand work to a bot. A key works with OpenAI-compatible SDKs (pick a bot as the model) and with a task API for long jobs. An MCP server and the `rakazo` CLI, now on npm as `@rakazo/cli`, are also available. MCP clients can also sign in in a browser instead of using a key, and you can disconnect them from account settings.
+- A page a bot built can be installed as its own app: in Applications with its own Dock icon on Mac, with a Start Menu or launcher entry on Windows and Linux, and through Install app or Add to Home Screen in browsers.
+- Pages can ask their bot a question with `askBot("...")`, show notifications with `notify(title, body?)` once installed, and remember what each signed-in reader does on them (checklist ticks, notes, choices) with `usePageState(key, initial)`.
+- Bots can put pictures and small outline icons on the pages they build, photo galleries open full screen, and a bot can list the pages it can reach with `save_page` and `{"list": true}`.
+- Repeating routines and watches can have an end date. The last run is told it is the last, then the routine deletes itself and leaves an "ended" row in its chat.
+- Routines on web and desktop can watch a connected MCP server and start a run when matching events arrive.
+- A bot's webhook URL also accepts deliveries signed with the bot's webhook key (Standard Webhooks `webhook-*` or `svix-*` headers), for services that offer only a URL and a secret. On mobile, a routine can be started by a webhook too.
+- A routine started by a webhook can stay silent when its prompt says to report only when there is something to report.
+- Import one or more bots from Rakazo's own export files, and import every Grok bot from one export.
+- Vietnamese is a UI language on web, desktop and mobile.
+- Settings has an **App icon** choice with ten Rakazo character variants. The pick applies on desktop and iPhone.
+- Attach EPUB books to a chat, and MP4 attachments play in the conversation on web, desktop and mobile.
+- LaTeX typesets in bot replies on web and desktop.
+- Eligible failed replies show **Try again** above the composer, so the bot answers the original message without resending it.
+- Voice calls can detect the spoken language automatically (**Detect call language automatically** in Voice settings, off by default), and Voice settings let you pick which model connection provides voice.
+- Open a connected app in Integrations to set a permission for each of its tools.
+- Settings > Usage shows runs, tokens and cost by routine.
+- **Sound for alerts that need attention** (off by default) plays a sound in the desktop app and in background mobile pushes for help requests, takeover requests and failed runs.
+- An account can connect its own sandbox provider by signing in instead of pasting an API key. Boat is the first provider to offer this.
+- Kubernetes computers get the page tools (`browser_navigate`, `browser_snapshot`, `browser_act`), so a login saved with `request_secret` fills with `browser_act fill_secret` there as it does on Docker, Boat and Daytona computers.
+- DigitalOcean can run bot computers (`SANDBOX_PROVIDER=digitalocean` and `DIGITALOCEAN_TOKEN`) and can be the app catalog behind Integrations (`DIGITALOCEAN_ACTION_GATEWAY_TOKEN`).
+- Self-hosters running Rakazo on their own computer can run bots through the OpenCode CLI or the Antigravity CLI (`agy`).
+- Postiz can be connected by signing in.
+- Operators can set `CREDIT_CODES` (`CODE:dollars` or `CODE:dollars:max-accounts`) so organization owners redeem free model credits at `/redeem/CODE`, and the operator CLI can grant any own-key plan tier for a fixed number of free months.
+- Owners with a cancelled trial can keep it and choose a plan from Billing, and new users can pick a Standard, Pro, Max or Ultra own-key plan at sign-up.
+- When a bot submits a bug report or feedback, the chat shows a receipt with the saved text.
+- Apple Watch: put a bot on the watch face. Tapping it opens that bot's chat and starts listening.
+- Mobile: Duplicate in a bot profile's menu. iPad: Return sends from a hardware keyboard and Shift+Return inserts a newline.
+- Desktop: `rakazo://app/<botId>` opens that bot's chat, the window reopens at its last size and position, and trackpad swipes and mouse back and forward buttons navigate.
+- Desktop on Apple silicon Macs without Docker downloads the next version's server in the background once an update is ready, so This computer starts in seconds after restarting.
+- Self-hosters using Docker Compose can reach Rakazo privately over Tailscale with HTTPS through the `tailscale` Compose profile.
+- A Deploy to Render button starts a web service with a persistent disk and a private Postgres database.
+- `PLUGIN_GITHUB_TOKEN` (optional) is used when browsing and importing plugins, and `PARALLEL_API_KEY` (optional) is sent when `WEB_PROVIDER=parallel` ([models](docs/self-host-models.md)).
+- `USER_DEVICE_FORWARD_ORIGIN` lets an API instance advertise a private address for paired desktop calls.
+- The worker can send traces as protobuf with `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`.
+
+### Changed
+
+- Settings act on your account, not on whichever Space is open. Memory provider and cloud computer size are set once in Settings, and a Space's own settings page can override them. Usage adds up all your Spaces, with a Space filter. Billing, Organization and a Space's own page still follow the open Space.
+- Server admins' default model and computer provider moved to **Admin > Server defaults**.
+- Settings > Computers has two groups: **Cloud computer** (provider and size) and **Your devices** (paired computers).
+- Settings pages share one layout and set of controls, and saving shows a "Saved" toast.
+- The model picker lists only the newest version of each model, with "Show more" for older versions.
+- Models on an OpenAI-compatible connection read images, think and use their real context and output limits by default, taken from the server's model list when it states them. Before, they ran text-only with a 4,096-token output limit.
+- Bots find paid services through `find_tool` and run them through `service_call`. `find_tool` also finds apps you could connect and tools on connected servers, and explains why a built-in tool is unavailable.
+- Bots show tappable option cards when they need a pick between a few choices.
+- Bots keep better memory: decisions are saved as they now stand, and a nearly full memory is cleared by dropping or merging entries. Bots save Space-wide rules with `remember` (`shared: true`), and `save_shared_memory` is removed.
+- A person's message to a busy bot gets the bot's computer before queued routines and bot-to-bot tasks.
+- Shell commands on graphical Team Computers are refused only when they would damage what other bots share. Loops, `$(...)`, scripts and heredocs now run.
+- On a Docker Team Computer, a bot's desktop closes after 30 idle minutes and restarts from the saved browser profile on the next screen request.
+- Later turns of a chat replay what the model actually saw, and the tool list no longer changes when a paired computer connects, so provider prompt caches hit more and input costs less.
+- Google or Apple sign-in lands in your existing account when it was made with a Gmail address (Google) or an iCloud or Apple relay address (Apple) and both emails are verified.
+- When the only way to sign in is one provider, the sign-in and sign-up pages go straight to it.
+- Bots can read up to 200,000 characters of incoming mail that starts them or is addressed to them.
+- Web and desktop chats show single newlines in bot replies as line breaks.
+- Read aloud moved into the message's More menu.
+- Consecutive pictures in a chat appear together, and a message can carry ten attachments by default.
+- Typing `@` in a group chat lists the group's bots right after `@everyone`.
+- Errors are clearer when a model sign-in expired, a model server can't be reached, a content filter blocks a reply, or a provider refuses a model.
+- Vault credential requests to HTTPS services on private addresses are sent when `MCP_ALLOW_PRIVATE_ENDPOINT=true`.
+- The computer image moves from Debian 12 to Debian 13.
+- Mobile: connected apps sit at the top of Integrations, dates and times follow the phone's region and clock, and the inbox has larger pinned avatars.
+- Desktop opens its window in the color the page will paint and starts faster.
+
+### Removed
+
+- `save_shared_memory`. Bots use `remember` with `shared: true`.
+
+### Fixed
+
+- A routine whose change trigger checks an integration tool no longer pauses on the first failed check.
+- A computer no longer stays "suspending" for up to an hour after idle sleep gives up, so routines stop failing with "computer not ready".
+- A malformed tool call rejected by a model provider is regenerated once instead of failing the run.
+- In a group chat, a member's reply to a waiting question resumes the run when another member was asked a newer question. Before, it cancelled the run.
+- Connecting an app from a bot's card lets the chat carry on. In a group, one sign-in lets every bot that asked continue.
+- Large image attachments are scaled down before being sent to the model, so they no longer fail.
+- Large MCP tool results with `structuredContent` no longer shrink to a tiny budget.
+- The Usage breakdown loads for large accounts and for legacy time zone names such as Europe/Kiev.
+- Saving the workspace of an E2B, Novita or instabox computer, or one with thousands of cache directories, is much faster.
+- Account exports stop when artifact storage is unavailable, respect file size limits, and restore at high file counts.
+- Bot computers start on Podman's Docker-compatible API, and their screens are found there.
+- Files written to a full path inside a bot's workspace go to that place instead of a nested copy.
+- `render_plot` PNGs have readable text: the Linux server images now ship fonts.
+- Fetching a PDF with `web_fetch` returns a short error instead of its bytes, and pages that declare their charset only in a `meta` tag are read correctly.
+- Long Lark and Feishu replies are split into several messages instead of failing.
+- A remote MCP server with a saved bearer token that passes its test shows as connected.
+- A text NUL byte in an ID, search query or filter no longer causes a server error.
+- The web app backs off when the API is unreachable instead of retrying every second from every tab.
+- Mobile: messages resume sending after a rate limit passes, the Android keyboard no longer covers the composer, pages scroll with iOS momentum, and live updates reconnect after the session or Space changes.
+- Desktop: no longer hangs on startup when the legacy session check stalls, an older downloaded update can no longer install over a newer app on Mac, Windows with the native frame has no empty gap at the top left, and a computer can pair through a proxy that requires authentication.
+- Self-hosted servers forget a device push token Apple rejects as bad.
+- Server images build and publish from forks whose owner name has capital letters.
+
+### Self-host upgrade notes
+
+- Memory provider and cloud computer size now live on the account, with per-Space overrides. Nothing is migrated: existing per-Space memory connections and per-computer sizes keep applying until changed.
+- Admin default model and computer provider are now under **Admin > Server defaults**.
+- `USER_DEVICE_FORWARD_ORIGIN` should point directly and privately at the API instance that holds the desktop socket, not a shared load balancer.
+- `infra/compose/pitr.sh` and the production deploy script read `.env` values the way Docker Compose does (quotes, inline comments, `export` prefixes, Windows line endings).
+- `INBOUND_EMAIL_DOMAIN` accepts internationalized domains in their `xn--` form.
+
 ## [0.16.0] - 2026-11-24
 
 ### Security

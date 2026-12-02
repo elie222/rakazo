@@ -183,6 +183,11 @@ export interface TerminalRequest {
 export interface ScreenSession {
   /** Provider credentials for the server proxy only; never return these to clients. */
   headers?: Record<string, string>;
+  /**
+   * A `wss:` URL carrying one raw TCP connection to the screen's port, for a provider that
+   * publishes no address for it. The proxy speaks to `url` through it; `headers` authenticate it.
+   */
+  tunnel?: string;
   url: string | null;
   /**
    * Set when the URL signs in with a code that works once and ends the session an earlier code
@@ -342,6 +347,8 @@ export interface ConnectorTool {
   outgoingDraft?: OutgoingDraftDescriptor;
   /** Declared effect. `false` forces approval; `true` never relaxes the name-based gate. */
   readOnly?: boolean;
+  /** Set when each call confirms a distinct underlying action and cannot be auto-reviewed or always allowed. */
+  explicitApproval?: boolean;
   /** Set when the tool runs other actions named in its arguments; see ToolBatch. */
   batch?: ToolBatch;
   /** What the person sees for a call, when the name the model uses would read badly. */

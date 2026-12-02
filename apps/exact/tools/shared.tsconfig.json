@@ -17,6 +17,11 @@
     "../../../packages/core/src/integrations/app-catalog.ts",
     "../../../packages/core/src/threads/thread-cards.ts",
     "../../../packages/core/src/routines/routine-presets.ts",
+    "../../../packages/core/src/bots/bot-model.ts",
+    "../../../packages/core/src/models/model-providers.ts",
+    "../../../packages/core/src/account/signup-policy.ts",
+    "../../../packages/core/src/threads/chat-snooze.ts",
+    "../../../packages/core/src/bots/bot-sections.ts",
     "../../../packages/contracts/src/index.ts"
   ]
 }

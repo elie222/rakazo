@@ -27,6 +27,7 @@ component Message
     openFile: action
     // Whether files are shared rather than saved, whether one is on its way to this device, and which.
     shares: bool
+    nativeSwitch: bool
     filesBusy: bool
     fetchingFile: string
   view
@@ -58,15 +59,15 @@ component Message
         else if row.kind == "note"
           text row.text align-self="center" margin="4px 0" font="-exact-footnote" color="muted-foreground"
             text-align="center" testId=`message-${row.id}`
-        else if row.kind == "ask" or row.kind == "steps" or row.kind == "table"
+        else if row.kind == "ask" or row.kind == "form" or row.kind == "steps" or row.kind == "table"
           // A message of cards alone carries its actions on its first card.
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
             focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
             contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
             // A question card takes the width it would beside nothing, which its own 100% cannot say here.
-            column flex-shrink=1 min-width=0 width=(row.kind == "ask" ? "26.25rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
-              if row.kind == "ask"
-                AskCard(row=row, busy=busy, answer=answer)
+            column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
+              if row.kind == "ask" or row.kind == "form"
+                AskCard(row=row, busy=busy, nativeSwitch=nativeSwitch, answer=answer)
               else if row.kind == "steps"
                 StepsLine(row=row, open=open, toggle=toggle)
               else

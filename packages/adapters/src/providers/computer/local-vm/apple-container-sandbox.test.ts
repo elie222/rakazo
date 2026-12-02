@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExecComputer } from "../../../computers/sandbox/exec-computer.js";
 import {
@@ -264,6 +267,72 @@ describe("AppleContainerSandboxProvider", () => {
       context,
     );
     expect(fake.calls().at(-1)!.stdin).toBe("secret notes");
+  });
+
+  it("pauses the container pipe while the reader is behind", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "rakazo-exec-pressure-"));
+    const countPath = path.join(dir, "count");
+    const cli = path.join(dir, "container");
+    const chunkBytes = 1024 * 1024;
+    writeFileSync(
+      cli,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const countPath = ${JSON.stringify(countPath)};
+process.stdout.on("error", () => {});
+const chunk = Buffer.alloc(${chunkBytes}, 97);
+let written = 0;
+function write() {
+  while (written < 64) {
+    const ok = process.stdout.write(chunk);
+    written += 1;
+    fs.writeFileSync(countPath, String(written));
+    if (!ok) {
+      process.stdout.once("drain", write);
+      return;
+    }
+  }
+  process.exit(0);
+}
+write();
+`,
+    );
+    chmodSync(cli, 0o755);
+    const provider = new AppleContainerSandboxProvider({
+      cli,
+      computerImage: "computer:test",
+    });
+    const gate = deferred();
+    let bytes = 0;
+    let exit = -1;
+    const consuming = (async () => {
+      let stalled = false;
+      for await (const event of provider.execute(ref("vm"), { argv: ["tar"] }, context)) {
+        if (event.type === "exit") exit = event.code;
+        if (event.type !== "stdout") continue;
+        bytes += event.data.length;
+        expect(event.data.charCodeAt(0)).toBe(97);
+        if (!stalled) {
+          stalled = true;
+          await gate.promise;
+        }
+      }
+    })();
+    const count = () => Number(readFileSync(countPath, "utf8"));
+    try {
+      await vi.waitFor(() => {
+        expect(count()).toBeGreaterThanOrEqual(8);
+        expect(count()).toBeLessThan(16);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(count()).toBeLessThan(16);
+    } finally {
+      gate.resolve();
+      await consuming;
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(bytes).toBe(64 * chunkBytes);
+    expect(exit).toBe(0);
   });
 
   it("ends an aborted command with exit 130", async () => {

@@ -1,13 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { isIdentityConfirmationRequired } from "@rakazo/contracts";
-import { Button, Spinner } from "@rakazo/ui-web";
-import { useRef, useState } from "react";
+import { Button, Spinner, toast } from "@rakazo/ui-web";
+import { useRef } from "react";
 import { reportClientError } from "../../lib/platform/monitoring";
 import { useSave } from "../../lib/query/query";
 import { recheckSessionOnUnauthorized } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
-import { SuccessPop } from "../ai/primitives";
 import { SettingsRow } from "./SettingsRows";
 
 export function AccountDataSettings({
@@ -20,7 +19,6 @@ export function AccountDataSettings({
   const { t } = useLingui();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [imported, setImported] = useState(false);
   const transfer = useSave({
     save: async (action: "export" | File, rpc) => {
       if (action === "export") {
@@ -56,7 +54,9 @@ export function AccountDataSettings({
       );
       return true;
     },
-    onSaved: setImported,
+    onSaved: (imported) => {
+      if (imported) toast.success(t`Imported`);
+    },
   });
   const pending = transfer.pending ? (transfer.input === "export" ? "export" : "import") : null;
   const error =
@@ -66,7 +66,6 @@ export function AccountDataSettings({
 
   function start(action: "export" | File) {
     if (pending) return;
-    setImported(false);
     transfer.run(action);
   }
 
@@ -76,7 +75,6 @@ export function AccountDataSettings({
         label={<Trans>Your data</Trans>}
         control={
           <>
-            {imported ? <SuccessPop label={t`Done`} /> : null}
             <Button
               variant="secondary"
               size="sm"

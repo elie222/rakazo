@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ORPCError, onError, os } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import {
@@ -147,6 +148,9 @@ describe("logUnexpectedRpcError", () => {
   it("names the fields a procedure's output got wrong, without their values", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    // The whole report event is scanned for the value, and its stack carries this checkout's
+    // path, so generate a fresh value that no checkout path can contain.
+    const privateFieldValue = `private-output-${randomUUID()}`;
     const router = {
       messages: os.output(ThreadMessagePageSchema).handler(() => ({
         threadId: "thread-1",
@@ -157,7 +161,9 @@ describe("logUnexpectedRpcError", () => {
             threadId: "thread-1",
             seq: 1,
             role: "user" as const,
-            blocks: [{ kind: "text" as const, text: 42 as unknown as string, private: "secret" }],
+            blocks: [
+              { kind: "text" as const, text: 42 as unknown as string, private: privateFieldValue },
+            ],
             createdAt: "2026-11-06T00:00:00.000Z",
           },
         ],
@@ -184,7 +190,7 @@ describe("logUnexpectedRpcError", () => {
           "messages.0.blocks.0.text: Invalid input: expected string, received number",
       }),
     ]);
-    expect(JSON.stringify(sink.events)).not.toContain("secret");
+    expect(JSON.stringify(sink.events)).not.toContain(privateFieldValue);
   });
 
   it("names the procedure and every cause behind an opaque failure", () => {

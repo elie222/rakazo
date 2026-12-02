@@ -451,22 +451,23 @@ export async function prepareToolRequest(
     )
       return refusal(
         "user_computer_unavailable",
-        "The user's computer is not available in this run.",
+        "This routine no longer has permission to use the user's computer.",
       );
     // Routines and webhooks reach no one's computer, including through a run they were handed to.
-    if (
-      await deps.prisma.steeringMessage.findFirst({
-        where: {
-          runId: ctx.runId,
-          claimedAt: { not: null },
-          originTrigger: { in: ["routine", "webhook"] },
-        },
-        select: { id: true },
-      })
-    )
+    const handedOver = await deps.prisma.steeringMessage.findFirst({
+      where: {
+        runId: ctx.runId,
+        claimedAt: { not: null },
+        originTrigger: { in: ["routine", "webhook"] },
+      },
+      select: { id: true, originTrigger: true },
+    });
+    if (handedOver)
       return refusal(
         "user_computer_unavailable",
-        "The user's computer is not available in this run.",
+        handedOver.originTrigger === "webhook"
+          ? "A webhook joined this run, so the user's computer is off until the run ends."
+          : "A routine joined this run, so the user's computer is off until the run ends.",
       );
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.

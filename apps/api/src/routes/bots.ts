@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import {
+  accountVaultSpaces,
   archiveBot,
   carriedBotModelPin,
   defaultVaultItemTitle,
@@ -38,6 +39,7 @@ import type {
   VaultPutInput,
 } from "@rakazo/contracts";
 import {
+  BotAvatarSetSchema,
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
@@ -56,6 +58,7 @@ import {
   isRecordNotFound,
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
+  runAsSystem,
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -86,8 +89,13 @@ import { loadMessagePage } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
-function vaultScope(actor: Actor, vault?: SettingsScope) {
-  return { userId: actor.userId, spaceId: actor.spaceId, vault };
+function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
+  return {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    vault,
+    ...(everySpace ? { everySpace } : {}),
+  };
 }
 
 /**
@@ -628,6 +636,58 @@ export function botsRoutes(ctx: RouterContext) {
           webhookConfigured: true as const,
         };
       }),
+      ensureWebhookSecret: authed.bots.ensureWebhookSecret.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        const existing = {
+          path: botInboundPath(bot.id, "webhook"),
+          webhookConfigured: true as const,
+        };
+        if (bot.userId !== context.actor.userId) {
+          // Any member can add a webhook to their routine on a bot that has a key; only making one
+          // is the creator's.
+          const current = await deps.prisma.bot.findUnique({
+            where: { id: bot.id },
+            select: { webhookSecretId: true },
+          });
+          if (current?.webhookSecretId) return existing;
+          throw new ClientError("FORBIDDEN", "Only the bot's creator can set its webhook key.");
+        }
+        // Without `replace`, a key the bot already has is kept, and of two calls at once only one
+        // saves its key, so a device that asks again never revokes one in use.
+        const created = await storeBotWebhookKey(
+          { prisma: deps.prisma, secretStore: deps.secrets },
+          bot,
+          {
+            operationId: "bots.ensureWebhookSecret",
+            traceId: "bots.ensureWebhookSecret",
+            spaceId: context.actor.spaceId,
+            userId: context.actor.userId,
+            signal: context.signal ?? new AbortController().signal,
+          },
+          { replace: false },
+        );
+        if (created) {
+          // Audited here rather than in the table, so a call that keeps the key records nothing.
+          await recordSecurityEvent({
+            type: "credential.created",
+            userId: context.actor.userId,
+            spaceId: context.actor.spaceId,
+            metadata: { procedure: "bots.ensureWebhookSecret", kind: "webhook", botId: bot.id },
+          });
+        } else {
+          // Nothing saved: the bot kept its key, or was deleted while the new one was sealed.
+          const current = await deps.prisma.bot.findUnique({
+            where: { id: bot.id },
+            select: { webhookSecretId: true },
+          });
+          if (!current?.webhookSecretId) throw new ClientError("NOT_FOUND", "Not Found");
+        }
+        return {
+          ...(created ? { secret: created } : {}),
+          path: botInboundPath(bot.id, "webhook"),
+          webhookConfigured: true as const,
+        };
+      }),
       revealWebhookSecret: authed.bots.revealWebhookSecret.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         // Only the creator can issue the secret, so only the creator can read it back. Checked
@@ -797,12 +857,25 @@ export function botsRoutes(ctx: RouterContext) {
         const rows = await listVaultItems(
           deps.prisma,
           deps.secrets,
-          vaultScope(context.actor, input?.scope),
+          vaultScope(context.actor, input?.scope, input?.everySpace),
         );
         return rows.map(botSecretMetadataDto);
       }),
+      bots: authed.vault.bots.handler(async ({ context }) => {
+        // Limited to the Spaces the caller belongs to that use their account vault.
+        const spaces = await runAsSystem("the bots an account vault item can be limited to", () =>
+          accountVaultSpaces(deps.prisma, context.actor.userId),
+        );
+        return spaces.flatMap((space) =>
+          space.bots.map((bot) => ({
+            ...bot,
+            avatarSet: BotAvatarSetSchema.safeParse(bot.avatarSet).data,
+            spaceName: space.name,
+          })),
+        );
+      }),
       put: authed.vault.put.handler(({ context, input }) =>
-        saveVaultCredential(deps, vaultScope(context.actor, input.scope), input),
+        saveVaultCredential(deps, vaultScope(context.actor, input.scope, input.everySpace), input),
       ),
       reveal: authed.vault.reveal.handler(async ({ context, input }) => {
         await requireIdentityConfirmation(deps.auth, context);
@@ -841,8 +914,12 @@ export function botsRoutes(ctx: RouterContext) {
         return uses;
       }),
       remove: authed.vault.remove.handler(async ({ context, input }) => {
-        await forgetBotSecret(deps.prisma, vaultScope(context.actor, input.scope), input.name);
-        return { ok: true as const };
+        const { removed } = await forgetBotSecret(
+          deps.prisma,
+          vaultScope(context.actor, input.scope),
+          input.name,
+        );
+        return { ok: true as const, removed };
       }),
     },
     botSecrets: {
@@ -857,8 +934,12 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       remove: authed.botSecrets.remove.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
-        await forgetBotSecret(deps.prisma, vaultScope(context.actor), input.name);
-        return { ok: true as const };
+        const { removed } = await forgetBotSecret(
+          deps.prisma,
+          vaultScope(context.actor),
+          input.name,
+        );
+        return { ok: true as const, removed };
       }),
     },
   };

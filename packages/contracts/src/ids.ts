@@ -1,6 +1,10 @@
 import * as z from "zod";
 
-export const Id = z.string().min(1);
+/** Postgres stores no NUL byte in text, so identifiers and exact lookup filters never contain one. */
+export const NO_NUL_MESSAGE = "Must not contain a NUL byte";
+export const hasNoNulByte = (value: string) => !value.includes("\u0000");
+
+export const Id = z.string().min(1).refine(hasNoNulByte, NO_NUL_MESSAGE);
 export const IsoDate = z.string().datetime({ offset: true });
 
 export const ActorSchema = z.object({

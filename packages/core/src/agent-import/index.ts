@@ -9,6 +9,7 @@ import {
   AGENT_IMPORT_MAX_FILES,
   AGENT_IMPORT_MAX_TOTAL_LENGTH,
   GROK_BOT_EXPORT_PATH,
+  RAKAZO_BOT_EXPORT_PATH,
 } from "@rakazo/contracts";
 import { AgentImportArchiveError } from "./archive.js";
 import {
@@ -34,6 +35,7 @@ import {
   OPENCLAW_RUNTIME_FILES,
   parseOpenClaw,
 } from "./openclaw.js";
+import { parseRakazoBot, readRakazoBotImportJson } from "./rakazo-bot.js";
 import type { AgentImportParse, SkillFiles } from "./types.js";
 import { freeName, isPrivatePath, isSkillPath, renameSkillMd } from "./types.js";
 
@@ -78,6 +80,12 @@ export {
 } from "./grok-bot.js";
 export { GROK_BOT_EXPORT_PROMPT } from "./grok-bot.prompt.js";
 export { bundledSkillNames } from "./hermes.js";
+export {
+  rakazoRoutineName,
+  rakazoRoutineSchedulable,
+  readRakazoBotExport,
+  readRakazoBotImportJson,
+} from "./rakazo-bot.js";
 export { agentImportSelection, agentImportUncheckedByDefault } from "./selection.js";
 export type { AgentImportReader, SkillFiles } from "./types.js";
 export { agentImportLeftoverMessages, renameSkillMd } from "./types.js";
@@ -216,7 +224,7 @@ export function readAgentImportFolder(
   files: AgentImportFile[],
   options: { includeSecrets: boolean },
 ): {
-  source: Exclude<AgentImportSource, "document" | "template" | "grok_bot">;
+  source: Exclude<AgentImportSource, "document" | "template" | "grok_bot" | "rakazo">;
   root: string;
   files: Map<string, string>;
 } | null {
@@ -333,6 +341,10 @@ export function parseAgentImport(
       return { error: AGENT_IMPORT_NOT_FOUND };
     return plan("grok_bot", parsed);
   }
+  if (only?.path === RAKAZO_BOT_EXPORT_PATH) {
+    const exported = readRakazoBotImportJson(only.content);
+    return exported ? plan("rakazo", parseRakazoBot(exported)) : { error: AGENT_IMPORT_NOT_FOUND };
+  }
   // A known agent file (SOUL.md, MEMORY.md, memories/…) is read as one even when its text
   // has the document's headings; only another file or the pasted reply is a document.
   if (only && !isKnownAgentFile(only.path) && isAgentDocument(only.content)) {
@@ -385,7 +397,7 @@ function plan(source: AgentImportSource, parsed: AgentImportParse): AgentImportP
 function detectSource(
   paths: Set<string>,
   root: string,
-): Exclude<AgentImportSource, "document" | "template" | "grok_bot"> | null {
+): Exclude<AgentImportSource, "document" | "template" | "grok_bot" | "rakazo"> | null {
   const has = (path: string) => paths.has(path);
   if (
     root === ".hermes" ||
@@ -397,6 +409,16 @@ function detectSource(
     return "hermes";
   }
   return [...paths].some((path) => path.endsWith(".md")) ? "openclaw" : null;
+}
+
+/** A Rakazo bot's instructions are one text, kept byte for byte; others are combined. */
+export function importedInstructions(
+  source: AgentImportSource,
+  items: readonly Pick<AgentImportInstruction, "title" | "content" | "role">[],
+): string {
+  return source === "rakazo"
+    ? items.map((item) => item.content).join("")
+    : combineImportedInstructions(items);
 }
 
 export const IMPORTED_INSTRUCTION_HEADINGS = {
