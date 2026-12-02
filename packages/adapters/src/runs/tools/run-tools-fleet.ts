@@ -27,6 +27,8 @@ import {
   ignoredFieldsNote,
   parseBotSettingsPatch,
 } from "../../bots/update-bot-patch.js";
+import { resolveModelChoice } from "../../models/model-choice.js";
+import { validateBotModelChange } from "../../models/model-selection.js";
 import {
   createChildRoutine,
   createFleetGroup,
@@ -201,6 +203,25 @@ export const fleetTools: ToolHandlers = {
       }
       computerMode = value;
     }
+    // The same checks as a person picking the model in the bot's settings.
+    let model: { provider: string; id: string } | undefined;
+    if (args.model) {
+      const prepared = await fleetPrepareDeps(deps, run);
+      const modelDeps = { prisma: prepared.prisma, ...prepared.modelChange };
+      const scope = { userId: run.userId, spaceId: run.spaceId };
+      const chosen = await resolveModelChoice(modelDeps, scope, {
+        model: String(args.model),
+        provider: args.provider ? String(args.provider) : undefined,
+      });
+      if (!chosen.ok) return call.finish({ error: chosen.error });
+      const validated = await validateBotModelChange(modelDeps, {
+        ...scope,
+        provider: chosen.provider,
+        model: chosen.model,
+      });
+      if (!validated.ok) return call.finish({ error: validated.error });
+      model = { provider: chosen.provider, id: chosen.model };
+    }
     const spawned = await spawnBot(deps, {
       spawnedBy: {
         id: bot.id,
@@ -215,6 +236,7 @@ export const fleetTools: ToolHandlers = {
       instructions: args.instructions ? String(args.instructions) : undefined,
       prompt: args.prompt ? String(args.prompt) : undefined,
       computerMode,
+      model,
     });
     if ("error" in spawned) return call.finish(spawned);
     if (!(await call.persistEffectResult(spawned))) return uncertainEffectResult(name);

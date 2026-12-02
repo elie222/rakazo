@@ -76,6 +76,34 @@ describePostgres("bot fleetManagement (PostgreSQL)", () => {
     }),
   );
 
+  it("starts a created bot on its creator's model unless it was given one", () =>
+    runAsTenant(owner, async () => {
+      const repos = createRepos(prisma);
+      const parent = await repos.createBot(actor(), {
+        ...botInput("Model parent"),
+        modelProvider: "fixture",
+        modelId: "parent-model",
+        thinkingLevel: "high",
+      });
+      const inherited = await repos.createBot(actor(), botInput("Inherits", parent.id));
+      expect(inherited).toMatchObject({
+        modelProvider: "fixture",
+        modelId: "parent-model",
+        thinkingLevel: "high",
+      });
+      const chosen = await repos.createBot(actor(), {
+        ...botInput("Chosen", parent.id),
+        modelProvider: "fixture",
+        modelId: "chosen-model",
+      });
+      // A level belongs to its model; the chosen one starts on its own default.
+      expect(chosen).toMatchObject({
+        modelProvider: "fixture",
+        modelId: "chosen-model",
+        thinkingLevel: null,
+      });
+    }));
+
   it.each(["modelProvider", "modelId", "thinkingLevel"] as const)(
     "preserves an intervening owner edit to %s",
     (field) =>

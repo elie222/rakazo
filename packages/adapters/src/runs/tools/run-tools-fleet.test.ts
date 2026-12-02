@@ -1,6 +1,7 @@
 import { createSpaceForMember, recordAuditEvent, SpaceLimitError } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { archiveSpawnedBot } from "../../bots/child-bots.js";
+import { archiveSpawnedBot, spawnBot } from "../../bots/child-bots.js";
+import { PINNED_PROVIDER_NOT_CONNECTED } from "../../models/model-selection.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { fleetTools } from "./run-tools-fleet.js";
 import { SELF_ARCHIVED_NOTE } from "./run-tools-fleet.prompt.js";
@@ -44,6 +45,7 @@ function fakeRun() {
 vi.mock("../../bots/child-bots.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   archiveSpawnedBot: vi.fn(),
+  spawnBot: vi.fn(),
 }));
 vi.mock("../assembly/run-messages.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -132,5 +134,89 @@ describe("archive_bot", () => {
       name: "Scout",
     });
     expect(state.selfArchived).toBeUndefined();
+  });
+});
+
+describe("spawn_bot", () => {
+  // The member's connected model keys; the model checks read only these rows.
+  function spawn(args: Record<string, unknown>, providers: string[] = []) {
+    vi.mocked(spawnBot).mockReset();
+    vi.mocked(spawnBot).mockResolvedValue({
+      ok: true,
+      botId: "bot-2",
+      name: "Scout",
+      threadId: "thread-2",
+    });
+    const credentials = providers.map((provider) => ({
+      id: `credential-${provider}`,
+      userId: "user-1",
+      provider,
+      label: provider,
+      secretId: `secret-${provider}`,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      defaultModel: null,
+      thinkingLevel: null,
+      userPreferences: [],
+    }));
+    const secrets = credentials.map((row) => ({ id: row.secretId, ciphertext: row.secretId }));
+    const prisma = {
+      userModelCredential: {
+        findMany: vi.fn(async () => credentials),
+        findFirst: vi.fn(async () => credentials[0] ?? null),
+      },
+      userModelPreference: {
+        findMany: vi.fn(async () => []),
+        findFirst: vi.fn(async () => null),
+      },
+      secret: {
+        findMany: vi.fn(async () => secrets),
+        findFirst: vi.fn(async () => secrets[0] ?? null),
+      },
+    };
+    const ctx = {
+      deps: {
+        prisma,
+        events: { append: vi.fn(async () => undefined) },
+        secretStore: { load: vi.fn(async () => "fake-api-key") },
+        billingEnabled: false,
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper", spaceId: "space-1" },
+      thread: { id: "thread-1" },
+    };
+    return fleetTools.spawn_bot!(
+      ctx as never,
+      {
+        name: "spawn_bot",
+        args: { name: "Scout", ...args },
+        effectKey: "effect-1",
+        finish: async (result: unknown) => result,
+        persistEffectResult: async () => true,
+      } as never,
+    );
+  }
+
+  it("leaves the model out so the new bot inherits its creator's", async () => {
+    await expect(spawn({})).resolves.toMatchObject({ ok: true, botId: "bot-2" });
+    expect(vi.mocked(spawnBot).mock.lastCall?.[1].model).toBeUndefined();
+  });
+
+  it("starts the new bot on a model connected in this Space", async () => {
+    await expect(
+      spawn({ model: "claude-haiku-5-5", provider: "opencode-go" }, ["opencode-go"]),
+    ).resolves.toMatchObject({ ok: true, botId: "bot-2" });
+    expect(vi.mocked(spawnBot).mock.lastCall?.[1].model).toEqual({
+      provider: "opencode-go",
+      id: "claude-haiku-5-5",
+    });
+  });
+
+  it("creates nothing when the model is not connected in this Space", async () => {
+    await expect(spawn({ model: "claude-haiku-5-5", provider: "opencode-go" })).resolves.toEqual({
+      error: PINNED_PROVIDER_NOT_CONNECTED,
+    });
+    expect(spawnBot).not.toHaveBeenCalled();
   });
 });

@@ -1129,7 +1129,7 @@ describe("Pi connector tool dispatch", () => {
     );
   });
 
-  it("passes spawn_bot's public description and private instructions to the executor", async () => {
+  it("passes spawn_bot's description, private instructions and model to the executor", async () => {
     const spawnBotTool = builtinAgentTools.find((tool) => tool.name === "spawn_bot");
     if (!spawnBotTool) throw new Error("missing spawn_bot");
     fakeAgentState.invoke = {
@@ -1141,6 +1141,8 @@ describe("Pi connector tool dispatch", () => {
           description: "Finds venues.",
           instructions: "Ask before booking anything.",
           computer_mode: "team",
+          model: "Claude Sonnet",
+          provider: "fixture",
         },
       },
     };
@@ -1176,6 +1178,8 @@ describe("Pi connector tool dispatch", () => {
         name: "Scout",
         description: "Finds venues.",
         instructions: "Ask before booking anything.",
+        model: "Claude Sonnet",
+        provider: "fixture",
       }),
       JSON.stringify(["pi-tool", "main", "call-1"]),
       undefined,
