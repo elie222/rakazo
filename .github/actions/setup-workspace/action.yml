@@ -14,7 +14,7 @@ inputs:
     required: false
     default: "none"
   filter:
-    description: Optional space-separated pnpm filters (for example @rakazo/desktop...).
+    description: Optional pnpm --filter argument (for example @rakazo/desktop...).
     required: false
     default: ""
 runs:
@@ -120,11 +120,7 @@ runs:
         export pnpm_config_prefer_offline=true
         filter_args=()
         if [[ -n "${SETUP_FILTER}" ]]; then
-          read -r -a filters <<< "$SETUP_FILTER"
-          filter_args=(--filter rakazo)
-          for filter in "${filters[@]}"; do
-            filter_args+=(--filter "$filter")
-          done
+          filter_args=(--filter "${SETUP_FILTER}" --filter rakazo)
         fi
         # macOS's bash 3.2 treats an empty array as unset under `set -u`.
         pnpm install --frozen-lockfile ${filter_args[@]+"${filter_args[@]}"}

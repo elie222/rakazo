@@ -48,6 +48,7 @@ This desktop release also includes the [v0.17.0 changes](https://github.com/elie
 - Model endpoints that reject a reasoning effort can retry with a level the endpoint accepts.
 - Unavailable review links explain what to check with the sender.
 - The Compose Postgres upgrade script reads quoted and commented `.env` values correctly.
+- Production Compose deploys leave one-off commands, such as exports, running while the service restarts.
 - Saved computer workspaces omit the Go module cache, keeping backups smaller.
 
 ## [0.17.0] - 2026-12-01 (desktop unpublished)
