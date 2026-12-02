@@ -7,6 +7,7 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ADDRESS_POOL_EXHAUSTED_MESSAGE,
   COMPUTER_IMAGE,
   computerBridgeNameFor,
   computerNetworkNameFor,
@@ -546,10 +547,12 @@ describe("provisioning network rollback", () => {
     };
     mocks.docker.listContainers.mockResolvedValue([{ Id: existing.id }]);
     mocks.docker.getContainer.mockReturnValue(existing);
-    mocks.docker.createNetwork.mockRejectedValue(new Error("address pools exhausted"));
+    mocks.docker.createNetwork.mockRejectedValue(
+      new Error("all predefined address pools have been fully subnetted"),
+    );
     const response = await provision();
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "address pools exhausted" });
+    expect(await response.json()).toEqual({ error: ADDRESS_POOL_EXHAUSTED_MESSAGE });
     expect(existing.remove).not.toHaveBeenCalled();
     expect(mocks.docker.createContainer).not.toHaveBeenCalled();
   });

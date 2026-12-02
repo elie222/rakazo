@@ -1,6 +1,7 @@
 import { getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
 import {
+  ADDRESS_POOL_EXHAUSTED_MESSAGE,
   computerBridgeNameFor,
   computerNetworkCreateOptions,
   computerNetworkNameFor,
@@ -8,6 +9,7 @@ import {
   computerNetworkOwnerFor,
   containerNameFor,
   containerNetworkName,
+  isAddressPoolExhausted,
   isIpv6NetworkUnavailable,
   legacyNetworkOwnedSolelyBy,
   screenPeerNetworkConnectOptions,
@@ -219,18 +221,23 @@ export async function ensureBotNetwork(botId: string, owner: string) {
           await rekeyRestrictedBotNetwork(computerNetworkNameFor(botId), botId, owner);
         }
       });
-  return ensure(true).catch(async (error) => {
-    // A daemon that cannot create the dual-stack network (Docker 26, Docker-in-Docker
-    // without ip6_tables, IPv6 off in the kernel) still gets a plain IPv4 one.
-    // Transient errors are left to surface, so the next start retries with IPv6.
-    if (!isIpv6NetworkUnavailable(error)) throw error;
-    getLogger().warn("computer network without IPv6, using IPv4 only", {
-      error: String(error),
+  return ensure(true)
+    .catch(async (error) => {
+      // A daemon that cannot create the dual-stack network (Docker 26, Docker-in-Docker
+      // without ip6_tables, IPv6 off in the kernel) still gets a plain IPv4 one.
+      // Transient errors are left to surface, so the next start retries with IPv6.
+      if (!isIpv6NetworkUnavailable(error)) throw error;
+      getLogger().warn("computer network without IPv6, using IPv4 only", {
+        error: String(error),
+      });
+      // The fallback's network handle must reach the caller: the provision rollback
+      // removes the network it created when a later step fails.
+      return ensure(false);
+    })
+    .catch((error) => {
+      if (!isAddressPoolExhausted(error)) throw error;
+      throw new Error(ADDRESS_POOL_EXHAUSTED_MESSAGE, { cause: error });
     });
-    // The fallback's network handle must reach the caller: the provision rollback
-    // removes the network it created when a later step fails.
-    return ensure(false);
-  });
 }
 
 // A network created before SANDBOX_COMPUTER_EGRESS=restricted has a generic br-*

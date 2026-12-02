@@ -539,6 +539,15 @@ export function isIpv6NetworkUnavailable(error: unknown): boolean {
   return /ipv6|ip6tables/i.test(String(error));
 }
 
+// Docker's default pools hold about 31 networks, shared with everything else on the host.
+// Older daemons say "fully subnetted", newer ones name the IPv4 pool.
+export function isAddressPoolExhausted(error: unknown): boolean {
+  return /fully subnetted|available, non-overlapping IPv4 address pool/i.test(String(error));
+}
+
+export const ADDRESS_POOL_EXHAUSTED_MESSAGE =
+  "Docker has no address space left for another computer network. Free unused networks with `docker network prune` or widen default-address-pools in the Docker daemon config (see docs/troubleshooting.md)";
+
 /**
  * IPv6 for computer networks, open egress only: Docker 27+ allocates each network
  * its own ULA /64 when no subnet is given and, with ip6tables on by default,
