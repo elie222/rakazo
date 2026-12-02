@@ -3,6 +3,7 @@ use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.con
 use SignInOptions, SignInReply, SessionCheck from "./src/auth/shapes.contract"
 use Inbox, Signals, ArchivedChats from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
+use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
 use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
@@ -14,16 +15,20 @@ use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
 use NewGroup, GroupSettings from "./src/groups/group-form.contract"
 use AppsScreen from "./src/apps/apps.contract"
+use TemplatesScreen from "./src/templates/templates.contract"
+use NoteScreen from "./src/knowledge/memory.contract"
 
 routes nav
   inbox "/"
     chat "/chat/:kind/:id"
     newBot "/new"
     newGroup "/new-group"
+    templates "/templates"
     settings "/settings"
     apps "/apps"
     settingsPane "/settings/:pane"
     botSettings "/bot/:id"
+    botNote "/bot/:id/note/:note"
     groupSettings "/group/:id"
     botRoutines "/bot/:id/routines"
     newRoutine "/bot/:id/routines/new"
@@ -362,6 +367,28 @@ component App
       picked = createdId
       send kept = keepChat(inbox.spaceId, createdId)
       nav = nativeBar ? replace(nav, path("chat", "bot", createdId)) : back(nav)
+  // A bot made from a template opens as a new bot does; one the template made before opens as it is.
+  mutation templateCreated as shape TemplateCreated refreshes inbox then afterTemplate
+  state templatesChanged = 0
+  derive templateError = match templateCreated { case some(r) => r.error, case none => "" }
+  action openTemplates
+    nav = replace(nav, "/templates")
+  action makeFromTemplate(id: string, version: number, name: string)
+    if not pending(templateCreated)
+      send templateCreated = createFromTemplate(id, version, name)
+  action afterTemplate
+    let made = match templateCreated { case some(r) => r, case none => TemplateCreated(error="", id="", stale=false) }
+    if made.stale
+      templatesChanged = templatesChanged + 1
+    if made.id != "" and top(nav).name == "templates"
+      openTemplateBot(made.id)
+  action openTemplateBot(id: string)
+    picked = id
+    send kept = keepChat(inbox.spaceId, id)
+    nav = nativeBar ? replace(nav, path("chat", "bot", id)) : back(nav)
+  action noteDone
+    botsChanged = botsChanged + 1
+    nav = back(nav)
   action createGroup(name: string, botIds: string[], botNames: string[])
     if not pending(groupCreated)
       send groupCreated = createGroup(name, botIds, botNames)
@@ -455,7 +482,10 @@ component App
             jumped=jumpDone)
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
-            opening=newBotOpenings, create=create, back=goBack)
+            opening=newBotOpenings, create=create, openTemplates=openTemplates, back=goBack)
+        if e.name == "templates" and session.signedIn
+          TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
+            error=templateError, create=makeFromTemplate, openBot=openTemplateBot, back=goBack)
         if e.name == "newGroup" and session.signedIn
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
@@ -468,6 +498,8 @@ component App
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, done=goBack, changed=botDidChange,
             removed=chatRemoved)
+        if e.name == "botNote" and session.signedIn
+          NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
         if e.name == "groupSettings" and session.signedIn
           GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
         if e.name == "botRoutines" and session.signedIn

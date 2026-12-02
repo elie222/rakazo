@@ -21,6 +21,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code: string,
+    /** The refusal's `data.reason`, for the refusals that name one. */
+    readonly reason = "",
   ) {
     super(message);
   }
@@ -90,11 +92,9 @@ function requestHeaders(store: Store, options: RequestOptions): Record<string, s
   return { ...headers, ...options.headers };
 }
 
-type ErrorBody = {
-  message?: unknown;
-  code?: unknown;
-  json?: { message?: unknown; code?: unknown };
-};
+type ErrorDetail = { message?: unknown; code?: unknown; data?: { reason?: unknown } };
+
+type ErrorBody = ErrorDetail & { json?: ErrorDetail };
 
 async function failure(response: Response): Promise<ApiError> {
   let body: ErrorBody = {};
@@ -108,7 +108,13 @@ async function failure(response: Response): Promise<ApiError> {
     typeof detail.message === "string" && detail.message
       ? detail.message
       : `The server answered ${response.status}.`;
-  return new ApiError(message, response.status, typeof detail.code === "string" ? detail.code : "");
+  const reason = detail.data?.reason;
+  return new ApiError(
+    message,
+    response.status,
+    typeof detail.code === "string" ? detail.code : "",
+    typeof reason === "string" ? reason : "",
+  );
 }
 
 /** One RPC call: `POST {server}/rpc/<path>` with the `{json}` envelope both ways. */

@@ -1,0 +1,127 @@
+// Skills: your own and the built-in ones, each opened in place as its SKILL.md.
+use Page, Reply from "../shapes.contract"
+use SkillRow, Skill, SkillSharing from "./shapes.contract"
+use SettingsPage, SettingsSection, SettingsButton, SettingsError, SwitchRow, NavRow from "../ui/settings.contract"
+use IconButton from "../ui/buttons.contract"
+
+component SkillsPane
+  props
+    inset: number
+    spaceId: string
+  // The skill open, and whether the editor shows: open "" with the editor is a new skill.
+  state open = ""
+  state editing = false
+  state revision = 0
+  resource skills = skills(true) with revision as shape SkillRow[] else empty()
+  action openSkill(id: string)
+    open = id
+    editing = true
+  action openNew
+    open = ""
+    editing = true
+  action closed
+    open = ""
+    editing = false
+  action changed
+    revision = revision + 1
+    closed()
+  action reload
+    refresh skills
+  view
+    if editing
+      SkillEditor(inset=inset, skillId=open, spaceId=spaceId, back=closed, saved=changed)
+    else
+      SettingsPage(inset=inset, testId="skills-pane")
+        if failed(skills)
+          row justify-content="center" align-items="center" gap=12 padding="24px 0"
+            text "Can’t load skills." color="muted-foreground" testId="skills-error"
+            SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId="skills-retry")
+        else if pending(skills) and skills.length == 0
+          row justify-content="center" padding="24px 0"
+            progress aria-label="Loading"
+        else
+          SettingsSection(title="Your skills")
+            for s, i in skills key=s.id
+              NavRow(title=s.name, detail=s.detail, first=(i == 0), press=openSkill(s.id), testId=`skill-${s.id}`)
+            NavRow(title="New skill", detail="", first=(skills.length == 0), press=openNew, testId="skill-new")
+
+// One skill's SKILL.md: your own are edited and deleted here, built-in ones only read.
+component SkillEditor
+  props
+    inset: number
+    // "" for a new skill.
+    skillId: string
+    spaceId: string
+    back: action
+    saved: action
+  state draft = ""
+  state edited = false
+  state shared = false
+  resource page = exactPage() as shape Page
+  resource skill = skill(skillId) as shape Skill else empty()
+  resource sharing = skillSharing(skillId == "" ? spaceId : "") as shape SkillSharing else empty()
+  mutation wrote as shape Reply then afterWrite
+  mutation removed as shape Reply then afterWrite
+  derive loaded = skill.content != ""
+  derive content = edited ? draft : skill.content
+  derive busy = pending(wrote) or pending(removed)
+  derive canSave = loaded and not skill.readOnly and content.trim() != "" and content != skill.content and not busy
+  derive error = match wrote { case some(r) => r.error, case none => "" } + match removed { case some(r) => r.error, case none => "" }
+  action edit(v: string)
+    draft = v
+    edited = true
+  action share(on: bool)
+    shared = on
+  action save
+    if canSave
+      send wrote = saveSkill(skillId, content, shared)
+  action askDelete
+    showModal("delete-skill")
+  action remove
+    if not busy
+      send removed = removeSkill(skillId)
+  action afterWrite
+    if error == ""
+      saved()
+  action reload
+    refresh skill
+  view
+    SettingsPage(inset=inset, testId="skill-editor")
+      row align-items="center" gap=8
+        IconButton(symbol="symbol:back", label="Back", fill="transparent", press=back, testId="skill-back")
+        text (skillId == "" ? "New skill" : skill.name) font-weight=600 flex=1 min-width=0 line-clamp=1
+          testId="skill-title"
+        if skill.organization
+          text "Organization" font="-exact-footnote" color="muted-foreground" testId="skill-organization"
+      if failed(skill)
+        row justify-content="center" align-items="center" gap=12 padding="24px 0"
+          text "Can’t load this skill." color="muted-foreground" testId="skill-error"
+          SettingsButton(label="Try again", kind="secondary", enabled=true, press=reload, testId="skill-retry")
+      else if not loaded
+        row justify-content="center" padding="24px 0"
+          progress aria-label="Loading"
+      else
+        if skillId == "" and sharing.canShare
+          SettingsSection(title="")
+            SwitchRow(label="Share with organization", first=true, checked=shared, enabled=(not busy),
+              native=(page.platform == "ios"), toggle=share, testId="skill-share")
+        textarea value=content input=edit rows=16 aria-label="SKILL.md" readonly=skill.readOnly disabled=busy
+          autocapitalize="none" autocorrect="off" spellcheck=false padding="10px 14px" box-sizing="border-box"
+          border="1px solid input" border-radius="radius.card" background-color="dialog" color="foreground"
+          font="-exact-footnote" testId="skill-content"
+        if error != "" and not busy
+          SettingsError(message=error, testId="skill-save-error")
+        if not skill.readOnly
+          row gap=8 align-items="center"
+            if skill.id != ""
+              SettingsButton(label=(pending(removed) ? "Deleting…" : "Delete"), kind="destructive", enabled=(not busy),
+                press=askDelete, testId="skill-delete")
+            box flex=1
+            SettingsButton(label=(pending(wrote) ? "Saving…" : "Save"), kind="primary", enabled=canSave, press=save,
+              testId="skill-save")
+    dialog id="delete-skill" role="alertdialog" aria-label=`Delete ${skill.name}?`
+      text "Bots will no longer use it."
+      button press=remove destructive=true commandfor="delete-skill" command="close" testId="skill-delete-confirm"
+        text "Delete"
+      button commandfor="delete-skill" command="close"
+        text "Cancel"

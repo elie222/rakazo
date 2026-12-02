@@ -2323,3 +2323,151 @@ test "a search result whose message cannot be read says why" on web, macos
   clock settle
   expect tree has "jump-error"
   expect tree missing "marked-row"
+
+test "the Skills section edits, creates and deletes a skill" on web, macos
+  answer fetch "https://rakazo.test/rpc/agentSkills/list" with 200 {"json": [{"id": "k1", "name": "release-notes", "description": "Writes release notes", "source": "user", "readOnly": false}, {"id": "k2", "name": "plugin-skill", "description": "From a plugin", "source": "plugin", "readOnly": true}]}
+  answer fetch "https://rakazo.test/rpc/agentSkills/get" with 200 {"json": {"id": "k1", "name": "release-notes", "description": "Writes release notes", "content": "---\nname: release-notes\n---\nOld", "source": "user", "readOnly": false, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/organizations/list" with 200 {"json": {"organizations": [], "activeOrganizationId": null}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/skills"
+  clock data
+  clock settle
+  expect tree has "skill-k1"
+  expect tree missing "skill-k2"
+  tap "skill-k1"
+  clock data
+  expect text "skill-title" == "release-notes"
+  expect disabled "skill-save"
+  answer fetch "https://rakazo.test/rpc/agentSkills/update" with 400 {"json": {"code": "BAD_REQUEST", "message": "The skill needs a description"}}
+  type "skill-content" "New steps"
+  tap "skill-save"
+  clock data
+  expect text "skill-save-error" == "The skill needs a description"
+  answer fetch "https://rakazo.test/rpc/agentSkills/update" with 200 {"json": {"id": "k1", "name": "release-notes", "description": "Writes release notes", "content": "New", "source": "user", "readOnly": false, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}}
+  tap "skill-save"
+  clock data
+  expect tree has "skill-new"
+  tap "skill-new"
+  clock data
+  expect text "skill-title" == "New skill"
+  expect tree missing "skill-delete"
+  expect tree missing "skill-share"
+  answer fetch "https://rakazo.test/rpc/agentSkills/create" with 200 {"json": {"id": "k3", "name": "my-skill", "description": "d", "content": "c", "source": "user", "readOnly": false, "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}}
+  type "skill-content" "Sorts issues"
+  tap "skill-save"
+  clock data
+  expect tree has "skill-k1"
+  tap "skill-k1"
+  clock data
+  answer fetch "https://rakazo.test/rpc/agentSkills/remove" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/agentSkills/list" with 200 {"json": []}
+  tap "skill-delete"
+  clock settle
+  tap "skill-delete-confirm"
+  clock data
+  expect tree missing "skill-k1"
+  expect tree has "skill-new"
+
+test "a memory note that changed while it was edited offers the latest or keeps the edit" on web, macos
+  answer fetch "https://rakazo.test/rpc/memory/list" with 200 {"json": [{"id": "d1", "scope": "shared", "botId": null, "path": "MEMORY.md", "content": "Likes tea", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "d2", "scope": "shared", "botId": null, "path": "people.md", "content": "Grace", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/memory"
+  clock data
+  clock settle
+  expect tree has "memory-d2"
+  tap "memory-d1"
+  clock data
+  expect text "note-content" == "Likes tea"
+  expect tree missing "note-delete"
+  answer fetch "https://rakazo.test/rpc/memory/update" with 409 {"json": {"code": "CONFLICT", "message": "Changed"}}
+  answer fetch "https://rakazo.test/rpc/memory/list" with 200 {"json": [{"id": "d1", "scope": "shared", "botId": null, "path": "MEMORY.md", "content": "Likes coffee", "revision": 2, "updatedAt": "2026-01-01T09:00:00.000Z"}]}
+  type "note-content" "Likes green tea"
+  tap "note-save"
+  clock data
+  clock settle
+  tap "note-use-latest"
+  clock settle
+  expect text "note-content" == "Likes coffee"
+  expect disabled "note-save"
+  type "note-content" "Likes black coffee"
+  tap "note-save"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/memory/update" with 200 {"json": {"id": "d1", "scope": "shared", "botId": null, "path": "MEMORY.md", "content": "Likes black coffee", "revision": 3, "updatedAt": "2026-01-01T09:00:00.000Z"}}
+  tap "note-save-mine"
+  clock data
+  expect tree has "memory-d1"
+  expect tree missing "note-content"
+
+test "a template shows what it adds and creates its bot, which opens" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/templates" with 200 {"json": [{"id": "inbox-triage", "version": 2, "name": "Inbox triage", "summary": "Sorts new email", "sample": "**12 new**", "description": "", "instructions": "Sort the inbox.", "skills": [{"name": "Triage", "description": "d", "body": "Read each email."}], "routines": [{"name": "Morning sort", "prompt": "Sort it", "crons": ["0 8 * * 1-5"]}], "apps": ["mail"], "botId": null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock settle
+  tap "new-bot-templates"
+  clock data
+  clock settle
+  tap "template-inbox-triage"
+  clock settle
+  expect text "templates-title" == "Inbox triage"
+  expect tree has "template-app-mail"
+  tap "template-part-skill:Triage"
+  clock settle
+  expect tree has "template-body-skill:Triage"
+  answer fetch "https://rakazo.test/rpc/bots/createFromTemplate" with 409 {"json": {"code": "CONFLICT", "message": "Changed", "data": {"reason": "template_changed"}}}
+  tap "template-create"
+  clock data
+  expect text "template-error" == "This template was just updated. Check it again."
+  answer fetch "https://rakazo.test/rpc/bots/createFromTemplate" with 200 {"json": {"bot": {"id": "b2", "name": "Standup"}, "created": true}}
+  tap "template-create"
+  clock data
+  clock settle
+  expect tree missing "templates-screen"
+  expect text "thread-title" == "Standup"
+
+test "a bot's settings add and complete open work, and open its memory notes" on web, macos
+  answer fetch "https://rakazo.test/rpc/scratchpad/list" with 200 {"json": [{"id": "w1", "botId": "b1", "title": "Draft the report", "status": "open", "notes": "", "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "w2", "botId": "b1", "title": "Waiting on data", "status": "parked", "notes": "", "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  answer fetch "https://rakazo.test/rpc/memory/list" with 200 {"json": [{"id": "d1", "scope": "isolated", "botId": "b1", "path": "MEMORY.md", "content": "# Research\n\n", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}, {"id": "d3", "scope": "isolated", "botId": "b1", "path": "sources.md", "content": "Prefer journals", "revision": 1, "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  expect tree has "open-work-w1"
+  expect tree missing "open-work-w2"
+  expect tree has "open-work-more"
+  expect tree missing "bot-memory-d1"
+  answer fetch "https://rakazo.test/rpc/scratchpad/create" with 200 {"json": {"id": "w3", "botId": "b1", "title": "Check citations", "status": "open", "notes": "", "createdAt": "2026-01-01T09:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/scratchpad/list" with 200 {"json": [{"id": "w3", "botId": "b1", "title": "Check citations", "status": "open", "notes": "", "createdAt": "2026-01-01T09:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "w1", "botId": "b1", "title": "Draft the report", "status": "open", "notes": "", "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T08:00:00.000Z"}]}
+  tap "open-work-add"
+  clock settle
+  type "open-work-title" "Check citations"
+  tap "open-work-save"
+  clock data
+  expect tree has "open-work-w3"
+  expect tree missing "open-work-title"
+  answer fetch "https://rakazo.test/rpc/scratchpad/update" with 200 {"json": {"id": "w1", "botId": "b1", "title": "Draft the report", "status": "done", "notes": "", "createdAt": "2026-01-01T08:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"}}
+  answer fetch "https://rakazo.test/rpc/scratchpad/list" with 200 {"json": [{"id": "w3", "botId": "b1", "title": "Check citations", "status": "open", "notes": "", "createdAt": "2026-01-01T09:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"}]}
+  tap "open-work-complete-w1"
+  clock data
+  expect tree missing "open-work-w1"
+  tap "bot-memory-d3"
+  clock data
+  clock settle
+  expect text "note-content" == "Prefer journals"
+  expect tree has "note-delete"
