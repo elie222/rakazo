@@ -13,11 +13,13 @@ This desktop release also includes the [v0.17.0 changes](https://github.com/elie
 ### Security
 
 - Only organization owners and admins can run health checks on shared MCP servers. Members can still check their own servers.
+- The Antigravity CLI runs bot turns in a dedicated profile, separate from the operator's everyday settings and credentials.
 
 ### Added
 
 - The desktop tray shows unread chats and offers **Quick Ask** to open the chat composer.
 - The desktop app remembers recently used servers. Switch between them from the app menu and stay signed in to each one.
+- Mobile keeps each saved server's sign-in and selected Space when switching servers.
 - The web and desktop sidebar can switch organizations, and web, desktop and mobile show which organizations have unread chats.
 - Bots can upload files from their computers to connected apps that accept files.
 - Apple Watch can dictate a message in any bot chat. The **Talk to Bot** shortcut can start listening and can be assigned to the Apple Watch Ultra Action button.
@@ -46,10 +48,15 @@ This desktop release also includes the [v0.17.0 changes](https://github.com/elie
 - Team bots wait while another bot saves their shared computer at the end of a turn.
 - Bots are told when a routine or webhook disables access to the user's computer, or when the computer permission was revoked.
 - Model endpoints that reject a reasoning effort can retry with a level the endpoint accepts.
+- Mail connectors preserve the readable email body when shortening a large result, cutting encoded copies and raw headers first.
 - Unavailable review links explain what to check with the sender.
 - The Compose Postgres upgrade script reads quoted and commented `.env` values correctly.
 - Production Compose deploys leave one-off commands, such as exports, running while the service restarts.
 - Saved computer workspaces omit the Go module cache, keeping backups smaller.
+
+### Self-host upgrade notes
+
+- Existing Antigravity CLI users need to [sign in to the dedicated profile once](docs/self-host-models.md#antigravity-cli).
 
 ## [0.17.0] - 2026-12-01 (desktop unpublished)
 
