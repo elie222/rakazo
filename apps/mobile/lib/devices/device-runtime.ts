@@ -24,14 +24,22 @@ async function perform(work: DeviceWork): Promise<unknown> {
 async function drain() {
   const paired = await loadPhoneCredential();
   if (!paired) return;
-  const { work } = await rpc("devices/claim", { deviceToken: paired.token });
-  // Each item is answered on its own, so one failure leaves the rest to their own answers.
-  for (const item of work) {
-    const result = (await bestEffort("perform paired phone work", perform(item))) ?? UNAVAILABLE;
-    await bestEffort(
-      "post paired phone result",
-      rpc("devices/result", { deviceToken: paired.token, invocationId: item.invocationId, result }),
-    );
+  // A claim returns a bounded batch, so claim again until nothing is left.
+  for (;;) {
+    const { work } = await rpc("devices/claim", { deviceToken: paired.token });
+    if (work.length === 0) return;
+    // Each item is answered on its own, so one failure leaves the rest to their own answers.
+    for (const item of work) {
+      const result = (await bestEffort("perform paired phone work", perform(item))) ?? UNAVAILABLE;
+      await bestEffort(
+        "post paired phone result",
+        rpc("devices/result", {
+          deviceToken: paired.token,
+          invocationId: item.invocationId,
+          result,
+        }),
+      );
+    }
   }
 }
 

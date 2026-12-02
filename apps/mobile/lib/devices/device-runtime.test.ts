@@ -34,8 +34,9 @@ afterEach(() => {
 
 it("answers each claimed invocation, and refuses a version it does not know", async () => {
   readTodayUsage.mockResolvedValue({ status: "permission_required" });
+  const batches = [[work("inv-1"), work("inv-2", 2)]];
   rpc.mockImplementation(async (proc: string) =>
-    proc === "devices/claim" ? { work: [work("inv-1"), work("inv-2", 2)] } : { accepted: true },
+    proc === "devices/claim" ? { work: batches.shift() ?? [] } : { accepted: true },
   );
   await pullDeviceWork();
   expect(readTodayUsage).toHaveBeenCalledOnce();
@@ -54,6 +55,7 @@ it("answers each claimed invocation, and refuses a version it does not know", as
       "devices/result",
       { deviceToken: "device-token", invocationId: "inv-2", result: { status: "unavailable" } },
     ],
+    ["devices/claim", { deviceToken: "device-token" }],
   ]);
 });
 
@@ -65,9 +67,10 @@ it("answers the rest when reading usage or posting one result fails", async () =
     .mockResolvedValueOnce({ work: [work("inv-1"), work("inv-2"), work("inv-3")] })
     .mockResolvedValueOnce({ accepted: true })
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValue({ accepted: true });
+    .mockResolvedValueOnce({ accepted: true })
+    .mockResolvedValueOnce({ work: [] });
   await pullDeviceWork();
-  expect(rpc.mock.calls.slice(1).map(([, body]) => [body.invocationId, body.result])).toEqual([
+  expect(rpc.mock.calls.slice(1, -1).map(([, body]) => [body.invocationId, body.result])).toEqual([
     ["inv-1", { status: "unavailable" }],
     ["inv-2", { status: "permission_required" }],
     ["inv-3", { status: "permission_required" }],
