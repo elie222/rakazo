@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runJobKey } from "@rakazo/adapter-kit";
@@ -64,7 +64,7 @@ describeJourneys("required product journeys", () => {
   let jobs: Awaited<ReturnType<typeof createApp>>["jobs"];
   let sandbox: Awaited<ReturnType<typeof createApp>>["sandbox"];
   const stamp = Date.now();
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-journey-"));
+  let dataDir = "";
 
   /** Runs every action without a card, for journeys about something other than approvals. */
   async function runWithoutAsking(cookie: string) {
@@ -150,6 +150,7 @@ describeJourneys("required product journeys", () => {
   }
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-journey-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       modelConnectionFetch: createModelConnectionFixtureFetch(listPiCatalog()),
@@ -171,7 +172,11 @@ describeJourneys("required product journeys", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("computer updates preserve the workspace and reserve the shared computer until completion", async () => {
@@ -2002,7 +2007,7 @@ describeJourneys("required product journeys", () => {
     expect(bots.find((bot) => bot.id === source.id)?.fleetManagement).toBe(false);
   });
 
-  it("untrusted bot_message run cannot rewrite a child's instructions", async () => {
+  it("a bot_message run cannot rewrite a child's instructions without the owner", async () => {
     const cookie = await signup(app, `bot-management-trust-j-${stamp}@rakazo.test`, "Bot Manager");
     const parent = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
@@ -2038,25 +2043,20 @@ describeJourneys("required product journeys", () => {
         select: { id: true, status: true },
       });
       peerRunId = peerRun?.id;
-      return Boolean(peerRun && ["completed", "failed", "cancelled"].includes(peerRun.status));
+      return Boolean(
+        peerRun && ["waiting_input", "completed", "failed", "cancelled"].includes(peerRun.status),
+      );
     });
-    const attempts = await prisma.event.findMany({
-      where: { runId: peerRunId, type: "agent.tool.completed" },
-      select: { payload: true },
-    });
-    expect(attempts.map((event) => event.payload)).toEqual([
-      expect.objectContaining({
-        name: "set_child_instructions",
-        outcome: "error",
-        error: "Bot management tools need a run you started.",
+    expect(
+      await prisma.externalEffect.count({
+        where: { runId: peerRunId, status: { in: ["approved", "completed"] } },
       }),
-    ]);
+    ).toBe(0);
     const after = await prisma.bot.findUniqueOrThrow({
       where: { id: scout!.id },
       select: { instructions: true },
     });
     expect(after.instructions).toBe(before.instructions);
-    await waitForDatabase(settled);
   });
 
   it("12b: a bot can silence and resume its own finish notifications", async () => {

@@ -200,6 +200,23 @@ const approvalActions = [
   { id: "always", label: "Always allow this tool" },
   { id: "deny", label: "Deny" },
 ];
+const batchedAppAction: Scenario = {
+  id: "batched-app-action",
+  label: "Batched app action",
+  messages: [
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "batch-effect",
+        text: "Allow Googledrive create file, Gmail send email?",
+        detail:
+          "Googledrive create file\nFile name: Workshop notes.txt\n\nGmail send email\nTo email: sam@example.test\n\nGoogledrive create file\nText content: The workshop starts at ten on Friday. We will review the sample designs and choose two to prototype. Please bring a sketch and one question for the group. After the session, we will collect feedback and share the next steps.",
+        status: "pending",
+        actions: approvalActions,
+      },
+    ]),
+  ],
+};
 const approvals: Scenario = {
   id: "approvals",
   label: "Approvals",
@@ -359,6 +376,29 @@ const approvals: Scenario = {
     bot([
       {
         kind: "ask",
+        approvalEffectId: "effect-6",
+        text: "Update “Groceries”?",
+        routineUpdate: {
+          changes: [
+            {
+              field: "schedule",
+              before: "Every Monday at 10:00 AM",
+              after: "Every Monday at 11:00 AM",
+            },
+            {
+              field: "prompt",
+              before: "Order the usual groceries",
+              after: "Order the usual groceries\nSkip cheddar when it is out of stock",
+            },
+          ],
+        },
+        status: "pending",
+        actions: approvalActions,
+      },
+    ]),
+    bot([
+      {
+        kind: "ask",
         text: "Instructions updated",
         status: "answered",
         answer: "allow",
@@ -416,10 +456,10 @@ const secrets: Scenario = {
     bot([
       {
         kind: "ask",
-        text: "I need an API key for the analytics service.",
+        text: "Repository access token for example/project (needs permission to read issues, edit files, and open pull requests)",
         input: "secret",
         purpose: "api_key",
-        credential: { name: "ANALYTICS_KEY", origin: "", auth: { type: "command" } },
+        credential: { name: "repo-token", origin: "", auth: { type: "command" } },
         status: "pending",
       },
     ]),
@@ -604,6 +644,22 @@ const routines: Scenario = {
   ],
 };
 
+const feedback: Scenario = {
+  id: "feedback",
+  label: "Feedback receipt",
+  messages: [
+    user("Send a bug report about the blank preview."),
+    bot([
+      {
+        kind: "feedback_receipt",
+        reportId: "example-report-1",
+        reportKind: "bug",
+        description: "The preview stayed blank after I opened a file.",
+      },
+    ]),
+  ],
+};
+
 const rich: Scenario = {
   id: "rich",
   label: "Rich content",
@@ -758,6 +814,8 @@ const textStyles: Scenario = {
         "### Heading 3",
         "A plain paragraph that runs long enough to wrap, so line height and measure show the way a real answer reads.",
         "**Bold**, *italic*, ***bold italic***, ~~strikethrough~~, `inline code` and a [link](https://example.test).",
+        String.raw`The area of a circle with radius $r$ is $A = \pi r^2$. Its circumference is:`,
+        String.raw`\[C = 2\pi r\]`,
         "> A blockquote that also runs long enough to wrap onto a second line.",
         "- A bullet\n- Another bullet\n  - A nested bullet",
         "1. **A bold lead-in:** then the rest of the item, long enough to wrap.\n2. A second item",
@@ -775,10 +833,12 @@ const SCENARIOS: Scenario[] = [
   textStyles,
   questions,
   approvals,
+  batchedAppAction,
   secrets,
   working,
   team,
   routines,
+  feedback,
   rich,
   calls,
 ];

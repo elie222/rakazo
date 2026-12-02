@@ -219,12 +219,12 @@ export type LocalStackEvent =
   | { type: "up-start" }
   | { type: "wait-start" }
   | { type: "output"; line: string }
-  | { type: "download"; name: string; bytes: number }
+  | { type: "download"; name: string; bytes: number; total: number }
   | { type: "ready" }
   | { type: "failed"; message: string; output?: string[] };
 
 export function initialStackState(imageTag: string): DesktopLocalStackState {
-  return { phase: "idle", message: null, output: [], layerBytes: {}, imageTag };
+  return { phase: "idle", message: null, output: [], layerBytes: {}, layerTotals: {}, imageTag };
 }
 
 /** `COMPOSE_PROGRESS=plain` reports a layer's downloaded size and never its total. */
@@ -247,7 +247,14 @@ export function reduceStackState(
   event: LocalStackEvent,
 ): DesktopLocalStackState {
   if (event.type === "check-start") {
-    return { ...state, phase: "checking-docker", message: null, output: [], layerBytes: {} };
+    return {
+      ...state,
+      phase: "checking-docker",
+      message: null,
+      output: [],
+      layerBytes: {},
+      layerTotals: {},
+    };
   }
   // Terminal phases only leave through the next check-start.
   if (state.phase === "ready" || state.phase === "failed") return state;
@@ -278,10 +285,21 @@ export function reduceStackState(
         layerBytes: reduceLayerBytes(state.layerBytes, event.line),
       };
     case "download":
-      if (state.phase !== "pulling" || event.bytes <= (state.layerBytes[event.name] ?? 0)) {
+      if (
+        state.phase !== "pulling" ||
+        (event.bytes <= (state.layerBytes[event.name] ?? 0) &&
+          event.total === state.layerTotals[event.name])
+      ) {
         return state;
       }
-      return { ...state, layerBytes: { ...state.layerBytes, [event.name]: event.bytes } };
+      return {
+        ...state,
+        layerBytes: {
+          ...state.layerBytes,
+          [event.name]: Math.max(event.bytes, state.layerBytes[event.name] ?? 0),
+        },
+        layerTotals: { ...state.layerTotals, [event.name]: event.total },
+      };
     case "ready":
       return { ...state, phase: "ready", message: null };
     case "failed":
@@ -343,7 +361,12 @@ function interrupted(signal: AbortSignal, result: RunDockerResult): boolean {
   return signal.aborted || result.code === 130;
 }
 
-export interface LocalStackDeps {
+export interface StackAliasDeps {
+  verifyAlias?: (url: string, origin: string) => Promise<boolean>;
+  onReuseConfirmed?: () => void;
+}
+
+export interface LocalStackDeps extends StackAliasDeps {
   hostComputer?: { url: string; token: string };
   platform: string;
   env: NodeJS.ProcessEnv;
@@ -362,8 +385,6 @@ export interface LocalStackDeps {
   randomHex: (bytes: number) => string;
   /** Called on every state change so the setup window is pushed progress instead of polling for it. */
   onState?: (state: DesktopLocalStackState) => void;
-  /** Called when a reuse probe confirms a running stack without a phase change, so dependent UI can refresh. */
-  onReuseConfirmed?: () => void;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   healthTimeoutMs?: number;
 }
@@ -373,6 +394,7 @@ export interface StackController {
   webUrl(): string;
   state(): DesktopLocalStackState;
   matchesDesiredStack(): Promise<boolean>;
+  servesAddress(url: string): Promise<boolean>;
   /** True while a stack this app manages may still be running, so the menu offers its off-switch. */
   managedStackRunning(): boolean;
   start(): Promise<DesktopLocalStackState>;
@@ -406,6 +428,7 @@ export abstract class StackLifecycle implements StackController {
   private stopping: Promise<DesktopLocalStackState> | null = null;
   private inFlight: AbortController | null = null;
   private ticket = 0;
+  private stopRevision = 0;
   /** Starts ticketed at or below this were superseded by a later stop and must not run. */
   private voidBefore = 0;
 
@@ -413,6 +436,7 @@ export abstract class StackLifecycle implements StackController {
     imageTag: string,
     webUrl: string,
     private readonly onState?: (state: DesktopLocalStackState) => void,
+    private readonly alias?: StackAliasDeps,
   ) {
     this.current = initialStackState(imageTag);
     this.currentWebUrl = webUrl;
@@ -423,6 +447,20 @@ export abstract class StackLifecycle implements StackController {
   protected abstract attempt(signal: AbortSignal): Promise<void>;
   protected abstract attemptFailed(error: unknown, signal: AbortSignal): Promise<void>;
   protected abstract shutdown(): Promise<void>;
+
+  protected abstract recordAliasOwnership(): void;
+
+  async servesAddress(url: string): Promise<boolean> {
+    if (this.stopInFlight()) return false;
+    const revision = this.stopRevision;
+    const origin = this.currentWebUrl;
+    const verified = await this.alias?.verifyAlias?.(url, origin);
+    if (!verified || revision !== this.stopRevision || origin !== this.currentWebUrl) return false;
+    const alreadyOwned = this.managedStackRunning();
+    this.recordAliasOwnership();
+    if (!alreadyOwned) this.alias?.onReuseConfirmed?.();
+    return true;
+  }
 
   webUrl(): string {
     return this.currentWebUrl;
@@ -463,6 +501,7 @@ export abstract class StackLifecycle implements StackController {
     // Join a stop already running unless a start was queued behind it; the latest
     // intent is "stopped", so that start is voided and a fresh stop follows it.
     if (this.stopping !== null && this.running === null) return this.stopping;
+    this.stopRevision += 1;
     this.abort();
     // Release the attempt now so a start requested during this stop queues a fresh
     // attempt behind it instead of joining the one being torn down.
@@ -518,7 +557,7 @@ export class LocalStackController extends StackLifecycle {
   private stopGeneration = 0;
 
   constructor(private readonly deps: LocalStackDeps) {
-    super(deps.imageTag, deps.localWebUrl, deps.onState);
+    super(deps.imageTag, deps.localWebUrl, deps.onState, deps);
   }
 
   /**
@@ -529,6 +568,10 @@ export class LocalStackController extends StackLifecycle {
    */
   managedStackRunning(): boolean {
     return this.managedStackMayRun;
+  }
+
+  protected recordAliasOwnership() {
+    this.managedStackMayRun = true;
   }
 
   /** Fast path for launch: only a stack with our private token and desired image may be reused. */

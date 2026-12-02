@@ -32,10 +32,12 @@ import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
   clearEndedRunState,
+  connectionIn,
   createGroupRepos,
   createRepos,
   createThreadMessageInTransaction,
   eligibleWaitingTextAnswer,
+  findTextAnswerableAsks,
   IsolationError,
   loadMessageAuthor,
   lockSpaceGroup,
@@ -140,8 +142,7 @@ async function resolveOwnedConnectorDisplayNames(
   const rows = await tx.connection.findMany({
     where: {
       id: { in: connectionIds },
-      spaceId: actor.spaceId,
-      userId: actor.userId,
+      ...connectionIn(actor),
       status: "connected",
     },
     select: { id: true, displayName: true },
@@ -226,10 +227,7 @@ async function replayExistingSend(
     select: { seq: true },
   });
   if (latestEvent) {
-    await deps.events.notify(threadId, latestEvent.seq).catch((error) => {
-      // Subscribers catch up from the durable event cursor after a missed realtime wake.
-      getLogger().error("thread send realtime notification", error);
-    });
+    await deps.events.notify(threadId, latestEvent.seq);
   }
   return sendResult(message, runs);
 }
@@ -346,6 +344,25 @@ export function latestWaitingRun<T extends { id: string; status: string; updated
     );
 }
 
+/**
+ * The runs among `runs` whose waiting card a typed message can answer. A card that waits for a
+ * click, such as an approval or a request for a secret, is left out: it keeps waiting while the
+ * message answers a question or reaches every member. One batched read covers every waiting run,
+ * so the group and thread locks are not held for one message query per run.
+ */
+async function runsWaitingOnText<T extends { id: string; status: string; updatedAt: Date }>(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  runs: T[],
+): Promise<T[]> {
+  const waiting = runs.filter((run) => run.status === "waiting_input");
+  const answerable = await findTextAnswerableAsks(tx, {
+    threadId,
+    runIds: waiting.map((run) => run.id),
+  });
+  return waiting.filter((run) => answerable.has(run.id));
+}
+
 /** The bot whose message a send replies to, if any. */
 export async function replyParentBotId(
   prisma: Pick<PrismaClient, "message">,
@@ -434,6 +451,8 @@ async function assertImageRecipients(
     botId: string;
     runs: Array<ImageAdmissionRun & { id: string; userId: string }>;
     imageAdmission: Parameters<typeof assertThreadImageInput>[5];
+    /** The quote the send resolved, so image admission picks the run the text itself answers. */
+    replyToMessageId?: string;
   },
 ) {
   if (!attachmentBlocks.some((block) => block.kind === "image")) return;
@@ -448,6 +467,7 @@ async function assertImageRecipients(
       runId: run.id,
       answeredByUserId: actor.userId,
       answer: text ?? "",
+      ...(recipient.replyToMessageId ? { replyToMessageId: recipient.replyToMessageId } : {}),
     });
     if (eligible) answered.push(run);
   }
@@ -667,6 +687,7 @@ export async function sendThreadMessage(
             botId: target.botId,
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
+            replyToMessageId,
           });
         }
         const blocks = buildUserMessageBlocks(
@@ -890,8 +911,18 @@ export async function sendThreadMessage(
           updatedAt: true,
         },
       });
-      // A plain message while members wait on the user answers the latest question only.
-      const asking = namesNobody ? latestWaitingRun(activeRuns) : undefined;
+      // A plain message while members wait on the sender answers the sender's latest question
+      // only; questions waiting on someone else stay on their cards, and so does a card that
+      // waits for a click, which typed text cannot answer.
+      const asking = namesNobody
+        ? latestWaitingRun(
+            await runsWaitingOnText(
+              tx,
+              target.threadId,
+              activeRuns.filter((run) => run.userId === actor.userId),
+            ),
+          )
+        : undefined;
       if (asking) {
         targetBotIds = [asking.botId];
         namesNobody = false;
@@ -903,6 +934,7 @@ export async function sendThreadMessage(
             botId,
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
+            replyToMessageId,
           });
         }
       }
@@ -1138,10 +1170,7 @@ export async function sendThreadMessage(
     await finishThreadStop(deps, actor, target, committed.stop);
     return sendResult(committed.message, committed.runs);
   }
-  await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
-    // Subscribers catch up from the durable event cursor after a missed realtime wake.
-    getLogger().error("thread send realtime notification", error);
-  });
+  await deps.events.notify(target.threadId, committed.eventSeq);
   if (committed.runs.length > 0 || committed.routineRuns.length > 0)
     await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
   if (

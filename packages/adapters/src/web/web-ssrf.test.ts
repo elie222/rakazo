@@ -120,6 +120,26 @@ describe("web SSRF policy", () => {
     },
   );
 
+  it.each([
+    ["text/html", '<meta charset="tis-620">'],
+    [
+      "text/html",
+      '<meta http-equiv="refresh" content="60; url=/a?charset=gbk"><meta charset="tis-620">',
+    ],
+    ["text/html", '<meta http-equiv="Content-Type" content="text/html; charset=windows-874">'],
+    ["text/html; charset=windows-874", '<meta charset="utf-8">'],
+    ["text/html; charset=not-an-encoding", '<meta charset="tis-620">'],
+  ])("decodes a %s page by %s", async (contentType, meta) => {
+    // TIS-620 bytes for ราคา. A charset in the header wins over the one in the page.
+    const thai = Buffer.from([0xc3, 0xd2, 0xa4, 0xd2]);
+    const body = Buffer.concat([Buffer.from(`${meta}<title>`), thai, Buffer.from("</title>")]);
+    const result = await fetchSafeWebText("https://example.test/page", {
+      fetch: async () => new Response(body, { headers: { "content-type": contentType } }),
+      resolveHostname: publicResolver,
+    });
+    expect(result.body).toBe(`${meta}<title>ราคา</title>`);
+  });
+
   it("uses the final response charset after a redirect", async () => {
     const result = await fetchSafeWebText("https://example.test/start", {
       fetch: async (url) =>
@@ -141,7 +161,6 @@ describe("web SSRF policy", () => {
     null,
     "text/html",
     "text/plain; charset=utf-8",
-    "text/plain; charset=",
     "text/plain; charset=not-an-encoding",
     "not a media type",
     'text/plain; note="ignore; charset=gbk"',

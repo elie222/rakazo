@@ -1,23 +1,16 @@
+import type { MessagingOutbound } from "@rakazo/adapter-kit";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
+import { getLogger } from "@rakazo/logging";
+import { parseMarkdown } from "chat";
+import { inboundOrigin } from "../ingress/ingress-factory.js";
 import { larkMessaging } from "../providers/messaging/lark/lark-messaging.js";
 import { photonMessaging } from "../providers/messaging/photon/photon-messaging.js";
 import { sendblueMessaging } from "../providers/messaging/sendblue/sendblue-messaging.js";
-import {
-  SLACK_MARKDOWN_LIMIT,
-  slackMessaging,
-  slackPayloads,
-} from "../providers/messaging/slack/slack-messaging.js";
+import { slackMessaging } from "../providers/messaging/slack/slack-messaging.js";
 import { teamsMessaging } from "../providers/messaging/teams/teams-messaging.js";
-import {
-  telegramMessaging,
-  telegramPayloads,
-} from "../providers/messaging/telegram/telegram-messaging.js";
-import {
-  whatsappMessaging,
-  whatsappPayloads,
-} from "../providers/messaging/whatsapp/whatsapp-messaging.js";
+import { telegramMessaging } from "../providers/messaging/telegram/telegram-messaging.js";
+import { whatsappMessaging } from "../providers/messaging/whatsapp/whatsapp-messaging.js";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
-import { splitMarkdown } from "./markdown-split.js";
 import type {
   MessagingEnvBindings,
   MessagingEnvValues,
@@ -52,8 +45,10 @@ type PlatformValues = UnionToIntersection<
  * roots. A platform mounts when every setting it requires is present.
  */
 export type MessagingEnvironmentValues = {
-  /** Public API origin; vendors that push delivery status call back here. */
+  /** The app's own API origin, for redirects a signed-in browser follows. */
   apiUrl?: string | undefined;
+  /** The origin vendors that push delivery status call back to: the published one, else API_URL. */
+  inboundOrigin?: string | undefined;
 } & { [K in keyof PlatformValues]?: PlatformValues[K] | undefined };
 
 const definitions = Object.values(messagingPlatforms) as MessagingPlatformDefinition[];
@@ -62,7 +57,10 @@ const definitions = Object.values(messagingPlatforms) as MessagingPlatformDefini
 export function messagingEnvFromProcess(
   env: Record<string, string | undefined>,
 ): MessagingEnvironmentValues {
-  const values: Record<string, unknown> = { apiUrl: clean(env.API_URL) };
+  const values: Record<string, unknown> = {
+    apiUrl: clean(env.API_URL),
+    inboundOrigin: inboundOrigin(env) ?? clean(env.API_URL),
+  };
   for (const definition of definitions) {
     for (const [option, binding] of Object.entries(definition.env)) {
       values[option] = "read" in binding ? binding.read(env) : clean(env[binding.name]);
@@ -90,7 +88,7 @@ export function messagingPlatformsFromEnv(
   options: MessagingMountOptions = {},
 ): MessagingPlatform[] {
   const values = env as MessagingEnvValues<MessagingEnvBindings>;
-  const context = { ...options, apiUrl: env.apiUrl };
+  const context = { ...options, inboundOrigin: env.inboundOrigin };
   const platforms: MessagingPlatform[] = [];
   for (const definition of definitions) {
     const defaultMounted = requiredSettings(definition.env).every((option) => values[option]);
@@ -125,20 +123,40 @@ export function isMessagingSurfaceEnabled(
   return options.openSignup ? options.deploymentModelConfigured : true;
 }
 
-/** WhatsApp and Telegram both cap a text message at 4096 UTF-16 units. */
-const MESSAGE_PART_LIMIT = 4096;
+/**
+ * A reply under its sender's name. In Markdown a block such as a code fence or a list only reads
+ * as one at the start of a line, so a reply that opens with one starts below the name.
+ */
+export function attributedReply(
+  outbound: MessagingOutbound | undefined,
+  sender: string,
+  text: string,
+): string {
+  const below = outbound?.markdown && opensWithBlock(text);
+  return `${sender}:${below ? "\n\n" : " "}${text}`;
+}
 
-/** Split before enqueueing so retries only resend the parts that failed. */
-export function splitOutboundBody(provider: string, body: string): string[] {
-  if (!body.trim()) return [];
-  if (provider === "slack") {
-    return splitMarkdown(body, { limit: SLACK_MARKDOWN_LIMIT, sent: slackPayloads });
+function opensWithBlock(markdown: string): boolean {
+  // The first two lines decide the first block (a table needs its second), and the bound keeps
+  // a long reply from being parsed whole just for this.
+  const head = markdown.split("\n", 2).join("\n").slice(0, 2_000);
+  try {
+    const first = parseMarkdown(head).children[0];
+    return first !== undefined && first.type !== "paragraph";
+  } catch (error) {
+    // Markers nested too deep to parse go out as written, beside the name.
+    getLogger().warn("kept a group reply beside its sender's name: parsing its start failed", {
+      error,
+    });
+    return false;
   }
-  const sent =
-    provider === "whatsapp"
-      ? whatsappPayloads
-      : provider === "telegram" || provider.startsWith("telegram-")
-        ? telegramPayloads
-        : undefined;
-  return sent ? splitMarkdown(body, { limit: MESSAGE_PART_LIMIT, sent }) : [body];
+}
+
+/**
+ * Split before enqueueing so retries only resend the parts that failed. The platform that owns
+ * the limit does the splitting; a platform that declares none sends the body whole.
+ */
+export function splitOutboundBody(outbound: MessagingOutbound | undefined, body: string): string[] {
+  if (!body.trim()) return [];
+  return outbound?.split?.(body) ?? [body];
 }

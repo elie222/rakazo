@@ -82,6 +82,7 @@ export function ShellSidePanel({
       panel={panel ?? "closed"}
       onCoversChat={onCoversChat}
       onOverlays={onOverlays}
+      onEscape={panel === "settings" && !computerOpen ? () => setPanel(null) : undefined}
     >
       {open ? (
         <div className="rk-scroll h-full w-full overflow-y-auto px-5 pt-3.5 pb-[17px]">
@@ -97,7 +98,7 @@ export function ShellSidePanel({
               ) : null}
               <div className="ml-auto flex gap-1">
                 <Button
-                  variant="ghost"
+                  variant="floating"
                   size="icon"
                   aria-label={t`Close panel`}
                   onClick={() => setPanel(null)}

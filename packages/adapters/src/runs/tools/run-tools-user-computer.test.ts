@@ -92,15 +92,34 @@ describe("userComputerOwner", () => {
     messagingChannelRun: false,
     runUserId: "user-1",
     botUserId: "user-1",
+    ownerComputerRoutine: false,
+  };
+  const ownRoutine = {
+    ...own,
+    trigger: "routine",
+    sourceRole: undefined,
+    ownerComputerRoutine: true,
   };
 
-  it("is the bot owner when their own message started the run", () => {
+  it("is the bot owner when their own message or a routine they let use it started the run", () => {
     expect(userComputerOwner(own)).toBe("user-1");
     expect(userComputerOwner({ ...own, trigger: "follow_up" })).toBe("user-1");
+    expect(userComputerOwner(ownRoutine)).toBe("user-1");
+  });
+
+  it.each([
+    { ownerComputerRoutine: false },
+    { runUserId: "user-2" },
+    { botUserId: "user-2" },
+    { messagingChannelRun: true },
+  ])("is nobody for a routine run with %o", (change) => {
+    expect(userComputerOwner({ ...ownRoutine, ...change })).toBeUndefined();
   });
 
   it.each([
     { trigger: "routine" },
+    // Only a routine run counts, never an event run that claims the routine's permission.
+    { trigger: "webhook", ownerComputerRoutine: true },
     { trigger: "webhook" },
     { trigger: "messaging" },
     { trigger: "call_end" },
@@ -193,6 +212,40 @@ describe("userComputerShell", () => {
     expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
       error: "The user's computer did not finish the command: Device disconnected",
     });
+  });
+
+  it("refuses without a request while the computer is offline", async () => {
+    const { ctx, call, requests } = setup(async function* () {});
+    ctx.deps.userDevices!.connected = async () => null;
+    expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
+      error: expect.stringContaining("not connected"),
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it("does not ask the user to reconnect when the lookup fails", async () => {
+    const { ctx, call, requests } = setup(async function* () {});
+    ctx.deps.userDevices!.connected = async () => {
+      throw new Error("database unavailable");
+    };
+    expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
+      error: expect.stringContaining("Could not reach"),
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it("refuses commands on a computer that offers only its screen", async () => {
+    const { ctx, call, requests } = setup(async function* () {});
+    ctx.deps.userDevices!.connected = async () => ({
+      deviceId: "this-computer",
+      name: "This computer",
+      platform: "darwin",
+      screenOnly: true,
+    });
+    expect(await userComputerShell(ctx, call({ command: "ls" }))).toEqual({
+      error: expect.stringContaining("screen control only"),
+    });
+    expect(requests).toEqual([]);
   });
 
   it("passes the run's abort to the device and rethrows it", async () => {

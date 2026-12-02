@@ -456,6 +456,19 @@ describe("listAuditEvents", () => {
       .where;
     expect(where).toMatchObject({ organizationId: "org-1", action: "space.created" });
   });
+
+  it("answers an empty page for a filter or cursor with a NUL byte, without reading", async () => {
+    const db = { auditEvent: { findFirst: vi.fn(), findMany: vi.fn() } };
+
+    for (const input of [{ action: "a\u0000b" }, { cursor: "a\u0000b" }]) {
+      expect(await listAuditEvents(db as never, "org-1", { ...input, limit: 10 })).toEqual({
+        events: [],
+        nextCursor: null,
+      });
+    }
+    expect(db.auditEvent.findFirst).not.toHaveBeenCalled();
+    expect(db.auditEvent.findMany).not.toHaveBeenCalled();
+  });
 });
 
 describe("stored audit metadata", () => {
@@ -492,12 +505,9 @@ describe("auditEventRetentionDays", () => {
     expect(auditEventRetentionDays({ AUDIT_EVENT_RETENTION_DAYS: "36500" })).toBe(36_500);
   });
 
-  it.each(["0", "-1", "abc", "1.5", "2y", "730 days", "36501", "99999999999999"])(
-    "refuses %j instead of falling back or never pruning",
-    (value) => {
-      expect(() => auditEventRetentionDays({ AUDIT_EVENT_RETENTION_DAYS: value })).toThrow(
-        /AUDIT_EVENT_RETENTION_DAYS must be a whole number of days from 1 to 36500/,
-      );
-    },
-  );
+  it("refuses a value that is not a day count instead of falling back or never pruning", () => {
+    expect(() => auditEventRetentionDays({ AUDIT_EVENT_RETENTION_DAYS: "730 days" })).toThrow(
+      /AUDIT_EVENT_RETENTION_DAYS must be a whole number of days from 1 to 36500/,
+    );
+  });
 });

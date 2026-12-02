@@ -10,7 +10,7 @@ import {
 } from "../../integrations/connector-safety.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
 import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
-import { serviceCallFromTool, serviceSearchFromTool } from "../../payments/paid-service-tools.js";
+import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
@@ -71,6 +71,14 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       }
       if (event.type === "error") {
         result = { error: event.message };
+        // Without this a broken integration goes unnoticed: the model sees the error and may work
+        // around it. The message stays out because provider errors can echo the user's content.
+        getLogger().warn("connector.tool_failed", {
+          "tool.name": connectorCall.route?.toolName ?? name,
+          "connector.id": connectorCall.route?.connectorId,
+          "run.id": run.id,
+          "space.id": run.spaceId,
+        });
         for (const logId of event.logIds ?? []) {
           await deps.events.append({
             spaceId: run.spaceId,
@@ -172,20 +180,8 @@ export const integrationTools: ToolHandlers = {
   async web_fetch(ctx, call) {
     const { context } = ctx;
     const { args } = call;
-    return call.finish(await webFetchFromTool(ctx.providers.web, context, args));
-  },
-  async service_search(ctx, call) {
-    const provider = ctx.providers.paidServices;
-    if (!provider || !paidServicesOffered(ctx)) {
-      return call.finish({ error: "Paid services are unavailable." });
-    }
     return call.finish(
-      await serviceSearchFromTool(
-        provider,
-        ctx.context,
-        call.args,
-        await modelCreditBillingEnabled(ctx.deps),
-      ),
+      await webFetchFromTool(ctx.providers.web, context, args, ctx.computer.modelSeesImages),
     );
   },
   async service_call(ctx, call) {

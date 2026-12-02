@@ -6,12 +6,12 @@ import {
   createRoutineMentionBatcher,
   mentionConnectorsFrom,
 } from "@rakazo/core";
+import { cronLabels } from "@rakazo/i18n/cron";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import { cronLabels } from "../../../lib/routines/cron";
 
 function routineListData(results: Array<{ data?: Routine[] }>) {
   return results.map((result) => result.data);
@@ -108,15 +108,15 @@ export function useComposerMentions({
     const { catalog, connections } = composerConnections.data ?? {};
     return bots.length === 0 ? [] : mentionConnectorsFrom(connections ?? [], catalog ?? []);
   }, [bots.length, composerConnections.data]);
+  const groupMembers = groups.find((group) => group.id === groupId)?.members;
   const composerMentionTargets = useMemo(
     () =>
       buildComposerMentionOptions({
         query: "",
         includeEveryone: inGroup,
         currentGroupId: groupId,
-        groupMemberNames: groups
-          .find((group) => group.id === groupId)
-          ?.members.map((member) => member.name),
+        groupMemberNames: groupMembers?.map((member) => member.name),
+        groupMemberBotIds: groupMembers?.map((member) => member.botId),
         bots: bots.map((bot) => ({
           id: bot.id,
           name: bot.name,
@@ -134,7 +134,7 @@ export function useComposerMentions({
         connectors: mentionConnectors,
         cronLabels: cronLabels(i18n.locale),
       }),
-    [bots, groupId, groups, i18n.locale, inGroup, mentionConnectors, mentionRoutines],
+    [bots, groupId, groupMembers, groups, i18n.locale, inGroup, mentionConnectors, mentionRoutines],
   );
   return { composerMentionTargets, footerLogos, setFooterLogos };
 }

@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import type { AgentContextStrategy, CacheCapabilities } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy } from "@rakazo/adapter-kit";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   shortenedTextLength,
@@ -9,6 +8,7 @@ import {
 } from "@rakazo/core";
 import type { VerbatimMcpServers } from "../../mcp/verbatim-mcp-result.js";
 import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
+import { providerContextPrefix } from "./context-cache-tracker.js";
 import {
   OMITTED_AFTER_USE,
   OMITTED_BEFORE_USE,
@@ -41,11 +41,15 @@ export interface ContextSelectionOptions {
   /** Never drop current request, steering, approvals or authoritative constraints. */
   protectedIndexes?: readonly number[];
   recentExchanges?: number;
+  /** A user message that rides along with an exchange (a recalled-memory note) without being one. */
+  notAnExchange?: (message: ContextMessage) => boolean;
   /**
    * Exchanges older than recentExchanges stay while the messages before index `before`, where
-   * the current request starts, fit `tokens`.
+   * the current request starts, fit `tokens`. With `anchor`, the kept history starts at the
+   * latest message it accepts at or before where it would start, up to `tokens` further back,
+   * so the start holds across requests instead of moving with every new exchange.
    */
-  earlier?: { before: number; tokens: number };
+  earlier?: { before: number; tokens: number; anchor?: (message: ContextMessage) => boolean };
   cacheWarmth?: "likely-warm" | "likely-cold" | "unknown";
   /** Keep tool protocol intact while shortening oversized result bodies. */
   truncateToolResults?: boolean;
@@ -425,35 +429,54 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
 
   const structuredSource =
     payload.structuredContent === undefined ? undefined : JSON.stringify(payload.structuredContent);
-  let parts = originalParts.map((part) => ({ ...part }));
-  const emptyJsonShell = parts.map((part) => (isJsonTextPart(part) ? { ...part, text: "" } : part));
-  let budget = Math.max(128, size - wrap(emptyJsonShell).length);
-  let encoded = wrap(parts);
+  // Compute the shell without structuredContent or large shrinkable parts so a large
+  // structuredContent (or sibling prose block) does not make `size - shell` negative and
+  // collapse the initial budget to 128 characters.
+  const emptyShell = JSON.stringify({
+    ...payload,
+    content: originalParts.map((part) =>
+      isJsonTextPart(part) ? { ...part, text: "" } : JSON.stringify(part).length > 128 ? {} : part,
+    ),
+    ...(structuredSource !== undefined ? { structuredContent: null } : {}),
+  });
+  const bodyLengths = [
+    ...originalParts.filter(isJsonTextPart).map((part) => JSON.stringify(part.text).length),
+    ...(structuredSource !== undefined ? [structuredSource.length] : []),
+  ];
+  const available = Math.max(128, size - emptyShell.length);
+  const equalShare = Math.floor(available / Math.max(1, bodyLengths.length));
+  const smallTotal = bodyLengths.reduce((sum, len) => (len <= equalShare ? sum + len : sum), 0);
+  const largeCount = bodyLengths.filter((len) => len > equalShare).length;
+  let budget = Math.max(
+    128,
+    largeCount > 0 ? Math.floor((available - smallTotal) / largeCount) : available,
+  );
+  let encoded = wrap(originalParts);
 
   for (let attempt = 0; attempt < 6 && encoded.length > size; attempt++) {
     let changed = false;
-    parts = parts.map((part) => {
+    const nextParts = originalParts.map((part) => {
       if (isJsonTextPart(part)) {
         const shortened = shortenStructuredResult(part.text, budget, marker);
-        if (shortened === undefined || shortened === part.text) return part;
+        if (shortened === undefined || shortened === part.text) return { ...part };
         changed = true;
         return { ...part, text: shortened };
       }
       const serialized = JSON.stringify(part);
-      if (serialized.length <= 128) return part;
+      if (serialized.length <= 128) return { ...part };
       const shortened = shortenStructuredResult(
         serialized,
         Math.min(budget, Math.max(128, Math.floor(size / 4))),
         marker,
       );
-      if (shortened === undefined || shortened === serialized) return part;
+      if (shortened === undefined || shortened === serialized) return { ...part };
       try {
         const parsed = JSON.parse(shortened) as typeof part;
-        if (!parsed || typeof parsed !== "object") return part;
+        if (!parsed || typeof parsed !== "object") return { ...part };
         changed = true;
         return parsed;
       } catch {
-        return part;
+        return { ...part };
       }
     });
     if (structuredSource !== undefined) {
@@ -467,9 +490,16 @@ function shortenMcpEnvelope(source: string, size: number, marker: string): strin
       }
     }
     if (changed) payload.contextTruncated = true;
-    encoded = wrap(parts);
-    if (encoded.length <= size) break;
-    if (!changed) break;
+    const nextEncoded = wrap(nextParts);
+    if (nextEncoded.length <= size) {
+      encoded = nextEncoded;
+      break;
+    }
+    if (!changed || nextEncoded === encoded) {
+      encoded = nextEncoded;
+      break;
+    }
+    encoded = nextEncoded;
     budget = Math.max(128, Math.floor(budget * (size / encoded.length)) - 1);
   }
   // Soft target may still be exceeded by protected ids. Keep the envelope on this path even when
@@ -634,57 +664,61 @@ export function selectContext<T extends ContextMessage>(
   }
   if (used > available) {
     if (options.truncateToolResults !== false) {
-      let shortenedCount = 0;
       let keptVerbatimWhole = false;
-      const shortened = messages.map((message, index) => {
-        if (!protectedGroupIndexes.has(index) || message.role !== "toolResult") return message;
-        const parts = Array.isArray(message.content) ? message.content : undefined;
-        const images =
-          parts?.filter((part) => part && typeof part === "object" && part.type === "image") ?? [];
-        const serialized = parts?.every(
-          (part) =>
-            part && typeof part === "object" && (part.type === "text" || part.type === "image"),
-        )
-          ? parts
-              .filter((part) => part.type === "text" && typeof part.text === "string")
-              .map((part) => part.text)
-              .join("\n")
-          : typeof message.content === "string"
-            ? message.content
-            : JSON.stringify(message.content);
-        if (!serialized || serialized.length <= 256) return message;
-        const group = groups.find((group) => group.indexes.includes(index));
-        const assistant = group ? messages[group.indexes[0]!] : undefined;
-        const nativeCall = Array.isArray(assistant?.content)
-          ? assistant.content.find(
-              (part) => part?.type === "toolCall" && part.id === message.toolCallId,
-            )
-          : undefined;
-        const call = toolCallIdentity(nativeCall, message.toolName);
-        if (isVerbatimMcpResult(call.name, call.arguments, options.verbatimMcpServers)) {
-          keptVerbatimWhole = true;
-          return message;
+      // Shorten long results first; only when that leaves the protected step over budget, shorten the short ones too.
+      for (const floor of [256, 0]) {
+        let shortenedCount = 0;
+        const shortened = messages.map((message, index) => {
+          if (!protectedGroupIndexes.has(index) || message.role !== "toolResult") return message;
+          const parts = Array.isArray(message.content) ? message.content : undefined;
+          const images =
+            parts?.filter((part) => part && typeof part === "object" && part.type === "image") ??
+            [];
+          const serialized = parts?.every(
+            (part) =>
+              part && typeof part === "object" && (part.type === "text" || part.type === "image"),
+          )
+            ? parts
+                .filter((part) => part.type === "text" && typeof part.text === "string")
+                .map((part) => part.text)
+                .join("\n")
+            : typeof message.content === "string"
+              ? message.content
+              : JSON.stringify(message.content);
+          if (!serialized || serialized.length <= floor) return message;
+          const group = groups.find((group) => group.indexes.includes(index));
+          const assistant = group ? messages[group.indexes[0]!] : undefined;
+          const nativeCall = Array.isArray(assistant?.content)
+            ? assistant.content.find(
+                (part) => part?.type === "toolCall" && part.id === message.toolCallId,
+              )
+            : undefined;
+          const call = toolCallIdentity(nativeCall, message.toolName);
+          if (isVerbatimMcpResult(call.name, call.arguments, options.verbatimMcpServers)) {
+            keptVerbatimWhole = true;
+            return message;
+          }
+          const size = Math.max(
+            128,
+            Math.min(Math.floor(serialized.length / 2), Math.floor(available / 4)),
+          );
+          const text = shortenToolResultText(
+            serialized,
+            size,
+            nativeCall ?? { name: message.toolName },
+            { afterUse: index < latestAssistant },
+          );
+          if (text.length >= serialized.length) return message;
+          shortenedCount += 1;
+          return { ...message, content: [{ type: "text", text }, ...images] } as T;
+        });
+        if (shortenedCount) {
+          const retry = selectContext(shortened, options);
+          return {
+            ...retry,
+            truncatedToolResults: Math.max(retry.truncatedToolResults, shortenedCount),
+          };
         }
-        const size = Math.max(
-          128,
-          Math.min(Math.floor(serialized.length / 2), Math.floor(available / 4)),
-        );
-        const text = shortenToolResultText(
-          serialized,
-          size,
-          nativeCall ?? { name: message.toolName },
-          { afterUse: index < latestAssistant },
-        );
-        if (text.length >= serialized.length) return message;
-        shortenedCount += 1;
-        return { ...message, content: [{ type: "text", text }, ...images] } as T;
-      });
-      if (shortenedCount) {
-        const retry = selectContext(shortened, options);
-        return {
-          ...retry,
-          truncatedToolResults: Math.max(retry.truncatedToolResults, shortenedCount),
-        };
       }
       if (keptVerbatimWhole) {
         // Throws the generic error when shortening the kept results would not make it fit either.
@@ -715,20 +749,50 @@ export function selectContext<T extends ContextMessage>(
   const currentStart = options.earlier?.before ?? 0;
   let earlierTokens = 0;
   // Retain a contiguous recent suffix. Skip no holes inside a retained tool group.
+  let windowEnd = -1;
   for (let index = groups.length - 1; index >= 0; index--) {
     const group = groups[index]!;
-    if (group.indexes.some((i) => messages[i]!.role === "user")) exchanges += 1;
+    if (
+      group.indexes.some(
+        (i) => messages[i]!.role === "user" && !options.notAnExchange?.(messages[i]!),
+      )
+    )
+      exchanges += 1;
     if (selected.has(group)) continue;
     const earlier = group.indexes[0]! < currentStart;
     if (
       exchanges > exchangeLimit &&
       (!earlier || earlierTokens + group.tokens > (options.earlier?.tokens ?? 0))
-    )
+    ) {
+      windowEnd = index;
       break;
+    }
     if (used + group.tokens > available) break;
     selected.add(group);
     used += group.tokens;
     if (earlier) earlierTokens += group.tokens;
+  }
+  // Moving the start with every exchange would rewrite the provider's cached prefix each time.
+  const anchor = options.earlier?.anchor;
+  const firstKept = groups.find(
+    (group, index) =>
+      index > windowEnd && selected.has(group) && messages[group.indexes[0]!]!.role !== "system",
+  );
+  if (anchor && windowEnd >= 0 && firstKept && !anchor(messages[firstKept.indexes[0]!]!)) {
+    const extension: Group[] = [];
+    let extra = 0;
+    for (let index = windowEnd; index >= 0; index--) {
+      const group = groups[index]!;
+      if (selected.has(group)) continue;
+      extra += group.tokens;
+      if (extra > (options.earlier?.tokens ?? 0) || used + extra > available) break;
+      extension.push(group);
+      if (anchor(messages[group.indexes[0]!]!)) {
+        for (const kept of extension) selected.add(kept);
+        used += extra;
+        break;
+      }
+    }
   }
   const selectedIndexes = new Set([...selected].flatMap((group) => group.indexes));
   return {
@@ -741,110 +805,5 @@ export function selectContext<T extends ContextMessage>(
   };
 }
 
-export interface CacheRequest {
-  /** Opaque server-side scope including provider account/routing identity. Never sent in prompts. */
-  accountScope: string;
-  connectionId: string;
-  modelId: string;
-  prefix: unknown;
-  prefixTokens: number;
-  capabilities?: CacheCapabilities;
-  /** Tracker-clock request start, kept outside the provider payload and prefix identity. */
-  startedAt?: number;
-}
-export function providerContextPrefix<T extends ContextMessage>(
-  systemPrompt: string,
-  tools: unknown,
-  messages: readonly T[],
-) {
-  return {
-    systemPrompt,
-    tools,
-    messages: messages.map((message) => ({
-      role: message.role,
-      content: message.content,
-      ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
-      ...(message.toolName ? { toolName: message.toolName } : {}),
-      ...(message.sections ? { sections: message.sections } : {}),
-      ...(message.toolsAdded ? { toolsAdded: message.toolsAdded } : {}),
-      ...(message.toolsRemoved ? { toolsRemoved: message.toolsRemoved } : {}),
-    })),
-  };
-}
-interface CacheEntry {
-  at: number;
-}
-/** Bounded in-memory metadata only. Store hashes, never instruction text or credentials. */
-export class ContextCacheTracker {
-  private readonly entries = new Map<string, CacheEntry>();
-  constructor(
-    private readonly now: () => number = Date.now,
-    private readonly maxEntries = 256,
-  ) {
-    if (!Number.isInteger(maxEntries) || maxEntries < 1)
-      throw new Error("Invalid cache metadata limit");
-  }
-  private key(request: CacheRequest, prefix = request.prefix): string {
-    return createHash("sha256")
-      .update(
-        JSON.stringify([
-          request.accountScope,
-          request.connectionId,
-          request.modelId,
-          request.capabilities?.retentionMode,
-          prefix,
-        ]),
-      )
-      .digest("hex");
-  }
-  private matchingEntry(request: CacheRequest): CacheEntry | undefined {
-    const direct = this.entries.get(this.key(request));
-    if (direct) return direct;
-    const prefix = request.prefix;
-    if (
-      !prefix ||
-      typeof prefix !== "object" ||
-      !("messages" in prefix) ||
-      !Array.isArray(prefix.messages)
-    )
-      return;
-    // Exact previously requested prefix may be followed by new exchanges. Hash only;
-    // ignore transient Pi timestamps through providerContextPrefix at the caller.
-    for (
-      let count = prefix.messages.length - 1;
-      count >= Math.max(0, prefix.messages.length - 256);
-      count--
-    ) {
-      const candidate = { ...prefix, messages: prefix.messages.slice(0, count) };
-      const entry = this.entries.get(this.key(request, candidate));
-      if (entry) return entry;
-    }
-    return;
-  }
-  predict(request: CacheRequest): "likely-warm" | "likely-cold" | "unknown" {
-    if (request.capabilities?.retentionMode === "none") return "likely-cold";
-    const retention = request.capabilities?.retentionMs;
-    if (!retention || retention <= 0 || !Number.isFinite(retention)) return "unknown";
-    if (request.prefixTokens < (request.capabilities?.minimumTokens ?? 0)) return "likely-cold";
-    const entry = this.matchingEntry(request);
-    if (!entry) return "likely-cold";
-    return this.now() - entry.at < retention ? "likely-warm" : "likely-cold";
-  }
-  stamp(request: CacheRequest): CacheRequest {
-    return { ...request, startedAt: this.now() };
-  }
-  /** Record actual matching requests, including background calls. Cache reads confirm, zero disproves reuse. */
-  record(request: CacheRequest, observedCacheReadTokens?: number | null) {
-    const key = this.key(request);
-    const startedAt = request.startedAt;
-    const at = typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : this.now();
-    const previousAt = this.entries.get(key)?.at;
-    this.entries.delete(key);
-    this.entries.set(key, {
-      at: previousAt === undefined ? at : Math.max(previousAt, at),
-    });
-    while (this.entries.size > this.maxEntries)
-      this.entries.delete(this.entries.keys().next().value!);
-    return { observedReuse: observedCacheReadTokens == null ? null : observedCacheReadTokens > 0 };
-  }
-}
+export type { CacheRequest, ContextPrefixMessage } from "./context-cache-tracker.js";
+export { ContextCacheTracker, providerContextPrefix } from "./context-cache-tracker.js";

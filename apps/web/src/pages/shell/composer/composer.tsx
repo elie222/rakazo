@@ -88,6 +88,7 @@ const ComposerBody = memo(function Composer({
   runErrorId,
   onRunErrorPresented,
   onDismissError,
+  onRetryRun,
   sending,
   fileInputRef,
   onAttachmentPick,
@@ -125,6 +126,8 @@ const ComposerBody = memo(function Composer({
   runErrorId: string | null;
   onRunErrorPresented: (runId: string) => void;
   onDismissError: () => void;
+  /** Present while the failed reply on screen can run again. */
+  onRetryRun?: () => void;
   sending: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onAttachmentPick: (files: FileList | readonly File[] | null) => boolean;
@@ -162,6 +165,7 @@ const ComposerBody = memo(function Composer({
     text: readComposerDraft(draftKey),
     bindings: readComposerDraftBindings(draftKey),
   }));
+  const [imeComposing, setImeComposing] = useState(false);
   const [largePaste, setLargePaste] = useState<{
     text: string;
     before: typeof composition;
@@ -402,7 +406,10 @@ const ComposerBody = memo(function Composer({
   // "reply" text, while an explicit cancel must keep "Reply cancelled".
   const replyAnnouncementKind = useRef<"reply" | "cancelled" | null>(null);
   const prevReplyTarget = useRef<ThreadMessage | null>(null);
-  const { draggingFiles, fileDragActive, dropHandlers } = useComposerFileDrop({
+  const [fieldset, setFieldset] = useState<HTMLFieldSetElement | null>(null);
+  const { fileDragActive, fileDropOverlay } = useComposerFileDrop({
+    docked,
+    composer: fieldset,
     disabled,
     onDropFiles: pickAttachments,
   });
@@ -627,13 +634,11 @@ const ComposerBody = memo(function Composer({
 
   return (
     <fieldset
+      ref={setFieldset}
       aria-label={t`Message composer`}
-      data-dragging={draggingFiles ? "files" : undefined}
-      {...dropHandlers}
-      className={`relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"} ${
-        draggingFiles ? "rounded-[14px] ring-2 ring-inset ring-ring" : ""
-      }`}
+      className={`relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
     >
+      {fileDropOverlay}
       <div role="status" data-testid="composer-announcement" className="sr-only">
         {replyAnnouncement}
       </div>
@@ -648,6 +653,7 @@ const ComposerBody = memo(function Composer({
         onOpenConnections={onOpenConnections}
         onOpenBilling={onOpenBilling}
         onDismissError={onDismissError}
+        onRetryRun={onRetryRun}
         textareaRef={textareaRef}
       />
       {replyTarget ? (
@@ -718,11 +724,25 @@ const ComposerBody = memo(function Composer({
           onAction={runSlashAction}
         />
       ) : null}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Padding redirects to the keyboard-accessible textarea. */}
       <div
         ref={composerBarRef}
         data-testid="composer-bar"
         data-expanded={expanded}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input ${
+        onMouseDown={(event) => {
+          if (event.button !== 0 || disabled || talk.recording) return;
+          // Only the layout surfaces redirect focus. The textarea handles caret placement.
+          const target = event.target;
+          if (
+            target !== event.currentTarget &&
+            target !== composerFieldRef.current &&
+            target !== composerActionsRef.current
+          )
+            return;
+          event.preventDefault();
+          textareaRef.current?.focus({ preventScroll: true });
+        }}
+        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input [&_button:disabled]:pointer-events-auto ${
           docked ? "bg-card" : "bg-background dark:bg-card"
         } ${
           expanded
@@ -777,6 +797,9 @@ const ComposerBody = memo(function Composer({
               ref={textareaRef}
               onScroll={onTextareaScroll}
               value={draft}
+              onCompositionStart={() => setImeComposing(true)}
+              onCompositionEnd={() => setImeComposing(false)}
+              onBlur={() => setImeComposing(false)}
               onChange={(event) => {
                 completedSelection.current = null;
                 updateDraft(
@@ -906,14 +929,14 @@ const ComposerBody = memo(function Composer({
               autoComplete="off"
               dir="auto"
               rows={1}
-              className={`${COMPOSER_TEXT} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 selection:text-transparent disabled:opacity-40 forced-colors:text-[CanvasText]`}
+              className={`${COMPOSER_TEXT} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 disabled:opacity-40 forced-colors:text-[CanvasText] ${imeComposing ? "text-foreground" : "text-transparent selection:text-transparent"}`}
             />
             <ComposerMentionHighlights
               ref={mirrorRef}
               text={draft}
               bindings={mentionBindings}
               targets={mentionTargets ?? []}
-              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden text-foreground [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""}`}
+              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden text-foreground [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "invisible" : ""}`}
             />
           </div>
         </div>

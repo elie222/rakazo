@@ -13,10 +13,11 @@ import {
   assertRunCanWriteHistory,
   changeMessageBlocks,
   createThreadMessageInTransaction,
+  loadRunSourceAttachmentMessages,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { withoutDeclinedModels } from "../models/model-ai-recipient.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import {
   PINNED_PROVIDER_NOT_CONNECTED,
@@ -34,6 +35,7 @@ import {
 } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
+  HELPER_MODEL_DECLINED,
   helperPrompt,
   resultPrompt,
   SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -88,6 +90,9 @@ async function resolveHelperModelPin(
   });
   if (!validated.ok) return { error: validated.error };
   if (!validated.provider || !validated.model) return { error: PINNED_PROVIDER_NOT_CONNECTED };
+  const choice = { provider: validated.provider, modelId: validated.model };
+  if (!(await withoutDeclinedModels(ctx.deps, scope, [choice])).length)
+    return { error: HELPER_MODEL_DECLINED };
   return { provider: validated.provider, model: validated.model };
 }
 
@@ -201,17 +206,10 @@ export async function startBackgroundHelper(
     });
     // The originating user's files remain available even when the parent never booted
     // its computer. Keep the input on the helper's own history for restart and approval resume.
-    const sources = await tx.message.findMany({
-      where: {
-        threadId: thread.id,
-        role: "user",
-        OR: [
-          { id: run.sourceMessageId ?? "" },
-          { steeringMessages: { some: { runId, claimedAt: { not: null } } } },
-        ],
-      },
-      select: { id: true, blocks: true },
-      orderBy: { seq: "asc" },
+    const sources = await loadRunSourceAttachmentMessages(tx, {
+      threadId: thread.id,
+      runId,
+      sourceMessageId: run.sourceMessageId,
     });
     const attachments = sources.flatMap((source) =>
       storedMessageBlocks(source).filter(
@@ -245,9 +243,7 @@ export async function startBackgroundHelper(
     };
   }
   if (!committed) return started;
-  await deps.events.notify(thread.id, committed.eventSeq).catch((error) => {
-    getLogger().error("background helper card notification", error);
-  });
+  await deps.events.notify(thread.id, committed.eventSeq);
   await wakeRun(deps.jobs, committed.helperRunId);
   return started;
 }
@@ -430,8 +426,6 @@ export async function returnHelperOutcome(
     return { threadId: card.threadId, eventSeq, wakeRunId: wake.id };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
-  await deps.events.notify(committed.threadId, committed.eventSeq).catch((error) => {
-    getLogger().error("background helper card notification", error);
-  });
+  await deps.events.notify(committed.threadId, committed.eventSeq);
   if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
 }

@@ -2,6 +2,7 @@ import { implement, ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { CatalogReads } from "@rakazo/adapters";
 import {
+  adminDeploymentModel,
   applyCodexLiveCatalog,
   applyProviderLiveCatalog,
   approvedModelCreditCatalogEntry,
@@ -104,6 +105,7 @@ export function createRouterContext(deps: RouterDeps) {
     actor: Actor | null;
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
+    browserSessionCookie?: string;
     nativeSessionId?: string;
     signal?: AbortSignal;
     /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
@@ -113,7 +115,12 @@ export function createRouterContext(deps: RouterDeps) {
     phoneCallsEnabled: deps.env?.phoneCallsEnabled,
     phoneCallRingSeconds: deps.env?.phoneCallRingSeconds,
   });
-  const onboardingDeps = { prisma: deps.prisma, events: deps.events, connectors: deps.connectors };
+  const onboardingDeps = {
+    prisma: deps.prisma,
+    events: deps.events,
+    connectors: deps.connectors,
+    jobs: deps.jobs,
+  };
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
   const {
     mcpAwaitsOAuth,
@@ -310,17 +317,19 @@ export function createRouterContext(deps: RouterDeps) {
     role: ModelRole,
   ): Promise<Pick<ModelRoleView, "deploymentPrimary" | "deploymentIncluded">> => {
     if (role === "main") {
-      if (!deps.env.deploymentModelConfigured) return { deploymentPrimary: null };
+      const settings = await deps.prisma.deploymentSettings.findUnique({
+        where: { id: "default" },
+      });
+      if (!deps.env.deploymentModelConfigured && !adminDeploymentModel(settings))
+        return { deploymentPrimary: null };
       const access = await bestEffort(
         "read main model default funding",
-        deploymentModelAccess(deps, actor),
+        deploymentModelAccess(deps, actor, settings),
       );
       return {
         deploymentPrimary: access?.hasDeployment
           ? deploymentModelRole(role, {
-              settings: await deps.prisma.deploymentSettings.findUnique({
-                where: { id: "default" },
-              }),
+              settings,
               deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
             }).primary
           : null,
@@ -621,7 +630,7 @@ export function createRouterContext(deps: RouterDeps) {
 
   const authed = os.use(signedIn).use(async ({ context, next, path }, input) => {
     const result = await next();
-    const event = procedureSecurityEvent(path, input, context.actor);
+    const event = procedureSecurityEvent(path, input, context.actor, result.output);
     if (event) await recordSecurityEvent(event);
     const rosterChange = rosterChangeFor(path, context.actor, input, result.output);
     if (rosterChange) void deps.events?.publishRosterChange?.(rosterChange);

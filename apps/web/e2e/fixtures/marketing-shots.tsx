@@ -171,10 +171,13 @@ function RoutineShot() {
     messageProvider: null,
     emailSenders: null,
     active: true,
+    timezone: null,
+    endsOn: "",
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
     inChat: false,
+    useComputer: false,
     watch: null,
   });
   return (
@@ -199,6 +202,7 @@ function RoutineShot() {
         onTestRun={() => undefined}
         onDelete={() => undefined}
         onEnsureWebhook={async () => undefined}
+        onRotateWebhook={async () => undefined}
         onRevealWebhook={async () => undefined}
         onHideWebhook={() => undefined}
       />
@@ -325,8 +329,6 @@ function SubscriptionShot() {
         name="Ada"
         section="models"
         onSectionChange={() => undefined}
-        memoryConfig={null}
-        onMemoryConfigChange={() => undefined}
         timezone="UTC"
         onTimezoneChange={async () => undefined}
         labs={[]}

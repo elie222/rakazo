@@ -8,7 +8,7 @@
 
 内置 `web_search` 和 `web_fetch` 默认使用无密钥 HTTP 搜索（DuckDuckGo HTML）和本地 Readability 提取。要选择 [Parallel Search MCP](https://docs.parallel.ai/integrations/mcp/search-mcp)，在 `.env` 中设置 `WEB_PROVIDER=parallel` 并重启 API 和 worker。相同的机器人工具会通过 HTTPS MCP 访问 `https://search.parallel.ai/mcp`，返回搜索摘录和提取后的页面 Markdown。无账号或 API 密钥时使用 Fast mode。
 
-该选项会把搜索查询和请求的页面 URL 发送给 Parallel，由其服务器抓取页面。会话统计使用以 `ENCRYPTION_KEY`（API 和 worker 共享）为密钥的内部 ID HMAC；密钥不同的部署会发送不同的会话 ID。轮换该密钥会重置会话 ID；仅开发环境使用的加密密钥回退同样适用于这里。匿名访问有服务限制；限流和提供商错误会返回给机器人，不会切换提供商。按机器人禁用的网页工具保持禁用。设置 `WEB_PROVIDER=keyless-http` 或删除该配置即可回到默认。
+该选项会把搜索查询和请求的页面 URL 发送给 Parallel，由其服务器抓取页面。会话统计使用以 `ENCRYPTION_KEY`（API 和 worker 共享）为密钥的内部 ID HMAC；密钥不同的部署会发送不同的会话 ID。轮换该密钥会重置会话 ID；仅开发环境使用的加密密钥回退同样适用于这里。匿名访问有服务限制；在 API 和 worker 上设置 `PARALLEL_API_KEY` 可以发送 Bearer 令牌并解除限制。限流和提供商错误会返回给机器人，不会切换提供商。按机器人禁用的网页工具保持禁用。设置 `WEB_PROVIDER=keyless-http` 或删除该配置即可回到默认。
 
 要改用 [Keenable](https://docs.keenable.ai)，设置 `WEB_PROVIDER=keenable` 并重启 API 和 worker。相同工具会通过 HTTPS MCP 访问 `https://api.keenable.ai/mcp`，无需账号或 API 密钥，返回搜索摘要和页面 Markdown。该选项会把查询和页面 URL 发送给 Keenable，由其服务器抓取。匿名访问按 IP 限流；在 API 和 worker 上设置 `KEENABLE_API_KEY` 可以发送密钥并解除限制。错误处理、按机器人禁用工具和恢复默认的方式与 Parallel 相同。
 
@@ -16,15 +16,19 @@
 
 Supermemory、Honcho 和 Hindsight 可以运行在你自己的网络中。在 **Settings → Memory** 打开 **Advanced**，选择 **Self-hosted** 并输入实例 base URL。操作者必须设置 `MCP_ALLOW_PRIVATE_ENDPOINT=true`；之后工作区拥有者可以保存本地端点。它必须是回环地址，或解析到私有地址（Compose 服务名、RFC1918 或 unique-local 地址，或 Railway 私网等 `.internal` 名称）；Rakazo 会为每次请求固定解析出的地址。Space 成员使用已保存的连接，但看不到密钥。
 
+自托管的 Supermemory 服务器必须是 v0.0.9 或更高版本；旧服务器请运行 `supermemory-server upgrade`。
+
 使用 [Honcho](https://github.com/plastic-labs/honcho) 时，在 Honcho 服务器启用 `AUTH_USE_AUTH`，并用 `scripts/generate_jwt.py --admin` 生成的管理员 JWT 作为密钥，让每个 Space 拥有独立 workspace。如果输入的是某个 workspace，也可以使用 workspace 范围 JWT。Honcho 需要自己的带 pgvector 的 PostgreSQL、LLM 提供商和 embedding 提供商；首次启动前设置 `EMBEDDING_VECTOR_DIMENSIONS`。Rakazo 只把显式保存的事实存入 Honcho；会话摘要保留在 Rakazo。Honcho v3.2 及以上支持机器人遗忘已保存事实。
 
 使用 [Hindsight](https://github.com/vectorize-io/hindsight) 1.0 及以上时，如果服务器没有认证，密钥可选。Hindsight 需要自己的 LLM 提供商来提取事实。Rakazo 为每个机器人创建一个 bank；Shared 范围则为每个 Space 创建一个。Bank 名称使用保留的 `rakazo-` 前缀和固定长度标识符哈希，避免旧标识符冲突。Rakazo 不配置 bank，因此如需提取任务请在 Hindsight 中设置。Rakazo 会发送每个完成的回合（除非关闭 **Learn from conversations**）和机器人保存的事实；**Recall from banks** 下的 bank 只读。该列表中的 bank 必须在同一个 Hindsight 服务器或 Cloud 账号上；在自己机器上内嵌运行 Hindsight 的应用会把 bank 留在那里。所有以 `rakazo-` 开头的名称都保留，不能在那里列出，包括其他应用用该前缀创建的 bank。
 
 ## MCP 服务器
 
-远程 MCP 服务器和已安装的 API / GraphQL 连接器默认使用公网 HTTPS。部署拥有者可以附加 localhost、同一局域网或 Docker 网络中的服务器。在 API 和 worker 上设置 `MCP_ALLOW_PRIVATE_ENDPOINT=true` 可为所有用户启用这些地址。云元数据地址始终被阻止。公开部署请保持该配置未设置。
+远程 MCP 服务器和已安装的 API / GraphQL 连接器默认使用公网 HTTPS。部署拥有者可以附加 localhost、同一局域网或 Docker 网络中的服务器。在 API 和 worker 上设置 `MCP_ALLOW_PRIVATE_ENDPOINT=true` 可为所有用户启用这些地址。它还允许机器人把[已保存的凭据](../bot-secrets.md)发送到私有地址上的 HTTPS 源。云元数据地址始终被阻止。公开部署请保持该配置未设置。
 
 使用 OAuth 的远程 MCP 服务器通常会在第一次 **Connect OAuth** 时把 Rakazo 注册到提供商。有些提供商只接受在其控制台创建的 client。对这类服务器，在添加时打开 **Advanced**，输入 client ID（以及机密 client 的 secret），并把那里显示的 **Redirect URI**（`<your web origin>/mcp/oauth/callback`）加入 client 的允许回调。client 与服务器的其他凭据一起加密保存，并在 **Disconnect** 后保留；切换到不同 client 会丢弃当前授权。首次使用时，client 会绑定到 MCP 服务器指向的授权服务器，之后 Rakazo 拒绝发送到其他位置。替换 client 会清除绑定。
+
+另一些提供商会自行注册 client，但只接受它们已知的回调地址以及桌面应用使用的回环地址，并以 `invalid_redirect_uri` 拒绝 `<your web origin>/mcp/oauth/callback`。请从桌面应用连接这类服务器：它改为在回环地址上登录，并从自己的登录窗口读取结果。浏览器和移动应用无法这样做，会显示提供商的拒绝信息。
 
 Stdio MCP 服务器也可以使用 OAuth。它不能自行授权（MCP 规范要求从环境读取凭据），因此 Rakazo 替它运行流程。只有在 API 和 worker 设置 `MCP_STDIO_ENABLED=true`，且命令列入 `MCP_STDIO_ALLOWED_COMMANDS` 时才启用。stdio 服务器在 API 和 worker 内部运行，拥有它们的访问权限，因此只有管理员（`RAKAZO_ADMIN_EMAILS` 中的已验证账号）能在 **Settings** 或智能体导入中添加或编辑；没有管理员时无人可以添加。机器人永远不能添加 stdio 服务器。所有人仍可添加远程服务器；管理员添加的 stdio 服务器对可用范围内的所有人继续工作。添加服务器时输入 OAuth client、其 **Authorization server**（issuer，例如 `https://accounts.google.com`）和 **Scopes**，然后像远程服务器一样点击 **Connect OAuth**。有些提供商只在额外参数要求下签发 refresh token：Google 请把 **Authorization parameters** 设为 `access_type=offline&prompt=consent`。通过环境变量把授权传给进程：
 
@@ -33,7 +37,7 @@ Stdio MCP 服务器也可以使用 OAuth。它不能自行授权（MCP 规范要
 
 Rakazo 会在传入的 access token 快过期前刷新授权并重启进程，长时间运行的进程不会拿着失效 token。只收到 refresh token 的进程自行刷新。进程停止时会删除临时文件。
 
-以 `npx [-y] <package>[@version]`（或 `npx -p <package> <bin>`）启动的服务器不会每次启动都下载。Rakazo 会用 `npm install` 安装一次包到 `MCP_PACKAGES_DIR`（默认 `DATA_DIR/mcp-packages`，API 和 worker 共享），不运行安装脚本，然后直接运行其 bin；`npx` 仍必须在 `MCP_STDIO_ALLOWED_COMMANDS` 中。安装有自己的超时 `MCP_STDIO_INSTALL_TIMEOUT_MS`（默认 180000），与握手超时 `MCP_STDIO_STARTUP_TIMEOUT_MS`（默认 30000）分开。请固定版本，让每次启动运行同一份代码；服务器环境变量中可以设置 `NPM_CONFIG_REGISTRY` 等 npm 配置。其他任何 `npx` 形式（本地路径、git 和 tarball URL、未知 `npx` 标志）都会被拒绝。`npx` 是唯一支持的包启动器；其他包管理器和运行器（`npm`、`pnpm`、`yarn`、`bun`、`bunx`、`deno`、`uv`、`uvx`、`pipx` 等）即使加入允许列表也会被拒绝。要运行其他生态的服务器，请在主机上安装并允许其二进制。允许的解释器或 shell（`node`、`python`、`sh`）会执行参数中的任意代码，只有可接受时才应允许。每个服务器在 API 和 worker 中为每个用户各运行一个进程，由该用户的机器人共享，并在 `MCP_STDIO_IDLE_MS`（默认 900000，15 分钟）无使用后停止。服务器启动失败时，原因（包括凭据已脱敏的 stderr 末尾）会显示在 **Settings** 的服务器条目上，其机器人会被告知服务器不可用，而不是静默丢失工具。
+以 `npx [-y] <package>[@version]`（或 `npx -p <package> <bin>`）启动的服务器不会每次启动都下载。Rakazo 会用 `npm install` 安装一次包到 `MCP_PACKAGES_DIR`（默认 `DATA_DIR/mcp-packages`，API 和 worker 共享），不运行安装脚本，然后直接运行其 bin；`npx` 仍必须在 `MCP_STDIO_ALLOWED_COMMANDS` 中。安装有自己的超时 `MCP_STDIO_INSTALL_TIMEOUT_MS`（默认 180000），与握手超时 `MCP_STDIO_STARTUP_TIMEOUT_MS`（默认 30000）分开。请固定版本，让每次启动运行同一份代码；服务器环境变量中可以设置 `NPM_CONFIG_REGISTRY` 等 npm 配置。其他任何 `npx` 形式（本地路径、git 和 tarball URL、未知 `npx` 标志）都会被拒绝。`npx` 是唯一支持的包启动器；其他包管理器和运行器（`npm`、`pnpm`、`yarn`、`bun`、`bunx`、`deno`、`uv`、`uvx`、`pipx` 等）即使加入允许列表也会被拒绝。要运行其他生态的服务器，请在主机上安装并允许其二进制。要运行位于另一台机器上的服务器，请允许应用镜像自带的 `ssh`，并通过它启动服务器。允许的解释器或 shell（`node`、`python`、`sh`）会执行参数中的任意代码，`ssh` 也能通过 `ProxyCommand` 等选项运行本地命令，因此只有可接受时才应允许它们。每个服务器在 API 和 worker 中为每个用户各运行一个进程，由该用户的机器人共享，并在 `MCP_STDIO_IDLE_MS`（默认 900000，15 分钟）无使用后停止。服务器启动失败时，原因（包括凭据已脱敏的 stderr 末尾）会显示在 **Settings** 的服务器条目上，其机器人会被告知服务器不可用，而不是静默丢失工具。
 
 工具发现对远程和 stdio MCP 服务器都最多保留 `MCP_MAX_TOOLS` 个工具（默认 250），最多读取 `MCP_MAX_PAGES` 页（默认 20）。在 `.env` 中设置正的安全整数可以修改，例如 `MCP_MAX_TOOLS=1000` 和 `MCP_MAX_PAGES=100`。未设置、为空或无效时使用默认值。达到任一上限或服务器没有下一页时停止发现，并仍受现有响应大小和超时限制约束。Docker 部署需要把两个设置放在 API 和 worker 上；修改后重建这些容器。
 
@@ -43,11 +47,15 @@ Rakazo 会在传入的 access token 快过期前刷新授权并重启进程，�
 
 ## 应用与连接器
 
-设置 `COMPOSIO_API_KEY` 后，插件使用 [Composio](https://composio.dev)。Pipedream 是另一个托管连接器提供商：设置 `PIPEDREAM_CLIENT_ID`、`PIPEDREAM_CLIENT_SECRET`、`PIPEDREAM_PROJECT_ID` 和 `PIPEDREAM_ENVIRONMENT`（`development` 或 `production`），放在 API 和 worker 上。
+要在 Integrations 中提供更大的托管应用目录，请在 API 和 worker 上把 [Composio](https://composio.dev) Platform 项目密钥设为 `COMPOSIO_API_KEY`。Pipedream 是另一个托管连接器提供商。在这两个服务上设置 `PIPEDREAM_CLIENT_ID`、`PIPEDREAM_CLIENT_SECRET`、`PIPEDREAM_PROJECT_ID` 和 `PIPEDREAM_ENVIRONMENT`（`development` 或 `production`）。用更新后的环境重新创建服务。每个人在 Integrations 中授权自己的应用。
+
+用户也可以把个人工具网关作为 MCP 连接接入。内置的 **Executor** 选项使用浏览器登录，并提供此人在其 Executor 组织中配置的应用。[Composio Connect](https://docs.composio.dev/docs/composio-connect) 在 `https://connect.composio.dev/mcp` 提供另一种个人 MCP 连接。它支持兼容 MCP 客户端的浏览器登录，以及基于请求头的客户端使用的 consumer key。
+
+浏览和导入插件会通过 GitHub API 读取公开仓库，而 GitHub 对匿名调用方每个地址每小时只给很小的配额。如果插件预览开始失败，请在 API 上设置 `PLUGIN_GITHUB_TOKEN`。该令牌只会发送到 `api.github.com`。任何能浏览或导入插件的人都会触发使用该令牌的请求，因此只应使用不带任何 scope 的 classic 令牌，避免授予私有仓库或其他访问权限。
 
 当 Outlook 登录没有请求对应的 `.Shared` 权限时，对共享邮箱的调用会被拒绝；Composio 默认 Outlook 配置创建的连接曾被观察到缺少该权限。要让机器人读取或代发共享邮箱，请在 Composio 控制台创建 Outlook auth config，列出默认权限加上需要的 `.Shared` 变体（`Mail.Read.Shared`、`Mail.ReadWrite.Shared`、`Mail.Send.Shared`），并让新的 Outlook 连接使用该配置。该用户的账号还需要在 Exchange 中拥有邮箱的 Full Access，租户管理员可能需要同意 `.Shared` 权限。新配置只影响新连接，因此修改前已连接的人必须断开并重新连接 Outlook。
 
-`INTEGRATIONS_CATALOG_URL` 让 API 连接器搜索指向兼容 [integrations.sh](https://integrations.sh/) 的目录，例如你托管的镜像。填写 base URL；Rakazo 会追加 `api/search`。
+`INTEGRATIONS_CATALOG_URL` 让 API 连接器搜索指向兼容 [integrations.sh](https://integrations.sh/) 的目录，例如你托管的镜像。填写 base URL。Rakazo 会追加 `api/search`。未设置时，**Search public MCP directory** 仍可按需搜索公共目录。每个服务自行处理授权。
 
 ## 消息应用
 
@@ -58,8 +66,8 @@ Rakazo 会在传入的 access token 快过期前刷新授权并重启进程，�
 | 平台                        | 设置                                                                                                                                                                       |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | iMessage 和 SMS（Sendblue） | `SENDBLUE_API_KEY_ID`、`SENDBLUE_API_SECRET`、`SENDBLUE_SIGNING_SECRET`、`SENDBLUE_PHONE_NUMBER`                                                                           |
-| WhatsApp Business Cloud     | `WHATSAPP_ACCESS_TOKEN`、`WHATSAPP_PHONE_NUMBER_ID`、`WHATSAPP_APP_SECRET`、`WHATSAPP_VERIFY_TOKEN`                                                                        |
-| Telegram                    | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET_TOKEN`                                                                                                                      |
+| WhatsApp Business Cloud     | `WHATSAPP_ACCESS_TOKEN`、`WHATSAPP_PHONE_NUMBER_ID`、`WHATSAPP_APP_SECRET`、`WHATSAPP_VERIFY_TOKEN`；可选 `WHATSAPP_API_URL`、`WHATSAPP_BOT_USERNAME`                      |
+| Telegram                    | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET_TOKEN`；`TELEGRAM_GROUPS=off` 表示仅私聊                                                                                    |
 | iMessage（Photon）          | `PHOTON_PROJECT_ID`、`PHOTON_PROJECT_SECRET`；如用 webhook 而不是流，设置 `PHOTON_WEBHOOK_SECRET`；更多项目用 `PHOTON_PROJECT_ID_<NAME>` 和 `PHOTON_PROJECT_SECRET_<NAME>` |
 | Feishu/Lark                 | `LARK_APP_ID`、`LARK_APP_SECRET`、`LARK_VERIFICATION_TOKEN`；开启事件加密时用 `LARK_ENCRYPT_KEY`；`LARK_DOMAIN`（默认 `feishu`，或 `lark`）                                |
 | Microsoft Teams             | `TEAMS_APP_ID`、`TEAMS_APP_PASSWORD`、`TEAMS_APP_TENANT_ID`（单租户，仅私聊）                                                                                              |
