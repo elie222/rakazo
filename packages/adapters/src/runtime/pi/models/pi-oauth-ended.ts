@@ -14,6 +14,8 @@ export type PiOAuthPending = {
   mode: "device-code" | "auth-url";
   startedAt: Date;
   measure?: PiOAuthMeasure;
+  /** The app left while the sign-in kept waiting for the person. */
+  left?: boolean;
 };
 
 export type PiOAuthEnd = {
@@ -31,6 +33,7 @@ export const PENDING_SIGN_IN_COLUMNS = {
   ciphertext: true,
   surface: true,
   connectNumber: true,
+  leftAt: true,
   createdAt: true,
 } as const;
 
@@ -40,6 +43,7 @@ type PendingSignInRow = {
   ciphertext: string | null;
   surface: string | null;
   connectNumber: number | null;
+  leftAt: Date | null;
   createdAt: Date;
 };
 
@@ -50,6 +54,7 @@ export function pendingSignInOfRow(row: PendingSignInRow): PiOAuthPending {
     // Only a sign-in that hands back a code stores what another process needs to exchange it.
     mode: row.ciphertext ? "auth-url" : "device-code",
     startedAt: row.createdAt,
+    ...(row.leftAt ? { left: true } : {}),
     ...(row.connectNumber !== null
       ? {
           measure: { attempt: row.connectNumber, ...(row.surface ? { surface: row.surface } : {}) },

@@ -63,6 +63,8 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("autoReview/get");
             void refreshRpcQueries("spaceSettings/overrides");
             void refreshRpcQueries("models/organizationConnections/available");
+            void refreshRpcQueries("models/credentials");
+            void refreshRpcQueries("models/list");
           }
           if (kind === "integrations") {
             void refreshRpcQueries("connections/catalog");

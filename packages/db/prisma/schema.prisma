@@ -2735,6 +2735,8 @@ model ModelOAuthSession {
   leaseExpiresAt DateTime?
   surface        String?
   connectNumber  Int?
+  /// The app left while the person could still approve the code elsewhere.
+  leftAt         DateTime?
   createdAt      DateTime  @default(now())
 
   @@index([userId, provider])
