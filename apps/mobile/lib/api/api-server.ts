@@ -415,16 +415,19 @@ async function parkSession(
   }
   return true;
 }
-/** Records a session's revocation and starts delivering it; false when it could not be recorded. */
+/**
+ * Records a session's revocation and starts delivering it; false when it could not be recorded,
+ * in which case it is still tried once.
+ */
 async function revokeSession(
   apiBase: string,
   headers: Record<string, string>,
   token: string,
 ): Promise<boolean> {
   const record: PendingSignOut = { apiBase, token, headers, recordedAt: Date.now() };
-  if (!(await savePendingSignOut(record))) return false;
-  void deliverSignOutRecord(record);
-  return true;
+  const recorded = await savePendingSignOut(record);
+  void deliverSignOutRecord(record, recorded);
+  return recorded;
 }
 /** Revokes and forgets the session kept for a server the device is not using. */
 async function revokeServerSession(
@@ -544,7 +547,8 @@ function changeEndpoint(
 ): Promise<EndpointResult> {
   return queueEndpointChange(url, async (previous, switching) => {
     if (!switching) return change(previous, switching);
-    await hangUpBeforeCredentialsCleared?.().catch(() => undefined);
+    if (hangUpBeforeCredentialsCleared)
+      await bestEffort("server switch call hang-up", hangUpBeforeCredentialsCleared());
     return holdSessionReads(() => change(previous, switching));
   });
 }

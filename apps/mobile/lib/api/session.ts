@@ -181,13 +181,13 @@ export function sessionOnlyInMemory() {
   return sessionFallback !== undefined;
 }
 
-/** A server switch in progress; reads wait for the session it ends on. */
+/** A server switch in progress; `settledSessionToken` waits for the session it ends on. */
 let switchingSession: Promise<unknown> | undefined;
 
 /**
- * Runs a server switch while session reads wait, so screens see the session it ends on and never
- * the signed-out moment between the two servers. The switch itself must not read through
- * `loadSessionToken`.
+ * Runs a server switch while screens deciding whether to show sign-in wait, so they see the session
+ * it ends on and never the signed-out moment between the two servers. The switch itself must not
+ * read through `settledSessionToken`.
  */
 export function holdSessionReads<T>(work: () => Promise<T>): Promise<T> {
   const result = work();
@@ -202,8 +202,16 @@ export function holdSessionReads<T>(work: () => Promise<T>): Promise<T> {
   return result;
 }
 
-export async function loadSessionToken() {
+/**
+ * For deciding whether someone is signed in. Requests use `loadSessionToken`, which never waits,
+ * so a request aimed at the server being left cannot pick up the next server's session.
+ */
+export async function settledSessionToken() {
   while (switchingSession) await switchingSession;
+  return loadSessionToken();
+}
+
+export async function loadSessionToken() {
   const snapshot = await snapshotSessionToken();
   return snapshot.ok ? snapshot.value : "";
 }

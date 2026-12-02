@@ -29,7 +29,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { SocialSignInButtons } from "../components/settings/social-sign-in-buttons";
 import { currentApiBase } from "../lib/api/api";
 import { displayApiHost, usesCustomApiBase } from "../lib/api/endpoint";
-import { loadSessionToken } from "../lib/api/session";
+import { settledSessionToken } from "../lib/api/session";
 import { credentialIssueText, errorText } from "../lib/api/user-error";
 import type { PasswordResetCapabilities } from "../lib/auth/api-auth";
 import {
@@ -96,7 +96,7 @@ export default function SignIn() {
   );
 
   useEffect(() => {
-    void loadSessionToken().then((token) => {
+    void settledSessionToken().then((token) => {
       setHasSession(Boolean(token));
       setReady(true);
     });
