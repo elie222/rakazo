@@ -46,5 +46,6 @@ it("lists flows without a generated Prisma client", () => {
     "spreadsheet-analysis",
     "research-to-page",
     "inbox-triage",
+    "trip-plan",
   ]);
 });
