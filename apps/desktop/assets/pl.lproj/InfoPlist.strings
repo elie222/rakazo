@@ -1,2 +1,5 @@
 "NSMicrophoneUsageDescription" = "Rakazo używa mikrofonu do dyktowania i rozmów głosowych z Twoimi botami.";
 "NSSpeechRecognitionUsageDescription" = "Rakazo zamienia mowę na tekst podczas dyktowania i rozmów głosowych z Twoimi botami.";
+"NSCalendarsFullAccessUsageDescription" = "Pozwól Rakazo odczytywać i dodawać wydarzenia w wybranych przez Ciebie kalendarzach dla Twoich botów.";
+"NSCalendarsUsageDescription" = "Pozwól Rakazo odczytywać i dodawać wydarzenia w wybranych przez Ciebie kalendarzach dla Twoich botów.";
+"NSAppleEventsUsageDescription" = "Pozwól Rakazo wyszukiwać, odczytywać i dodawać notatki w Notatkach oraz wysyłać w Wiadomościach zatwierdzone przez Ciebie wiadomości dla Twoich botów.";

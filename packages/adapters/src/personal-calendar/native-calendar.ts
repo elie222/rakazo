@@ -1,16 +1,21 @@
 import { createHash, randomUUID } from "node:crypto";
 import type {
   Actor,
-  CalendarOperation as Operation,
+  NativeDeviceOperation as Operation,
   NativeCalendarRequest as Request,
   CalendarResponse as Response,
 } from "@rakazo/contracts";
 import {
-  CalendarOperation,
   CalendarResponse,
   CalendarResults,
   calendarOperationSource,
+  isCalendarOperation,
+  MacMessagesResults,
   NATIVE_CALENDAR_WINDOW_MS,
+  NativeDeviceOperation,
+  NativeDeviceResults,
+  NotesResults,
+  nativeDeviceApp,
 } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import type { NativeCalendarRequest, PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
@@ -125,7 +130,7 @@ function requestDto(row: NativeCalendarRequest, threadId: string): Request {
       Math.max(0, row.expiresAt.getTime() - Date.now()),
     ),
     operation: readJsonColumn(
-      CalendarOperation,
+      NativeDeviceOperation,
       row.operation,
       {
         table: "native_calendar_requests",
@@ -183,7 +188,7 @@ export async function finishNativeCalendar(
   if (!row) return false;
   if (response.status === "ok") {
     const operation = requestDto(row, request.threadId).operation;
-    const parsed = CalendarResults[operation.action].safeParse(response.data);
+    const parsed = NativeDeviceResults[operation.action].safeParse(response.data);
     if (!parsed.success || !matchesNativeTarget(operation, parsed.data)) return false;
     response = { status: "ok", data: parsed.data };
   }
@@ -240,6 +245,18 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
             calendar.source === "device" && (!accountId || calendar.accountId === accountId),
         );
     }
+    case "read_note":
+      return NotesResults.read_note.parse(data).id === operation.input.noteId;
+    case "search_notes":
+    case "create_note":
+      return true;
+    case "read_mac_messages": {
+      const { chat } = operation.input;
+      const { messages } = MacMessagesResults.read_mac_messages.parse(data);
+      return !chat || messages.every((message) => message.chat.id === chat);
+    }
+    case "send_mac_message":
+      return MacMessagesResults.send_mac_message.parse(data).chat === operation.input.chat;
     case "list_reminders": {
       const { list } = operation.input;
       const { lists, reminders } = CalendarResults.list_reminders.parse(data);
@@ -252,11 +269,13 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
   }
 }
 
-export function isCalendarWrite(action: Operation["action"]) {
+export function isNativeWrite(action: Operation["action"]) {
   return (
     action === "create_calendar_event" ||
     action === "create_reminder" ||
-    action === "complete_reminder"
+    action === "complete_reminder" ||
+    action === "create_note" ||
+    action === "send_mac_message"
   );
 }
 
@@ -266,8 +285,11 @@ export async function requestNativeCalendar(
   lease: RunLease,
   operation: Operation,
   parent: AbortSignal,
+  /** The call's own effect key, for a write that may rightly repeat within a run. */
+  writeKey?: string,
 ): Promise<Response> {
-  if (calendarOperationSource(operation) !== "device") return { status: "unavailable" };
+  if (isCalendarOperation(operation) && calendarOperationSource(operation) !== "device")
+    return { status: "unavailable" };
   const { id: runId, userId, spaceId, threadId } = run;
   const owner = await prisma.run.findFirst({
     where: {
@@ -284,12 +306,19 @@ export async function requestNativeCalendar(
     },
     select: {
       sourceMessage: {
-        select: { nativeCalendarSessionId: true, nativeCalendarDeviceDigest: true },
+        select: {
+          nativeCalendarSessionId: true,
+          nativeCalendarDeviceDigest: true,
+          nativeDeviceApps: true,
+        },
       },
     },
   });
   const sessionId = owner?.sourceMessage?.nativeCalendarSessionId;
   const deviceDigest = owner?.sourceMessage?.nativeCalendarDeviceDigest;
+  const app = nativeDeviceApp(operation);
+  if (app && !owner?.sourceMessage?.nativeDeviceApps.includes(app))
+    return { status: "unsupported" };
   if (!sessionId || !deviceDigest || !events.publishSpaceChange || !events.followSpaceChanges)
     return { status: "unavailable" };
   const live = await runAsSystem("verify the originating calendar session", () =>
@@ -300,8 +329,8 @@ export async function requestNativeCalendar(
   );
   if (!live) return { status: "unavailable" };
   const session = { spaceId, userId, sessionId, deviceDigest };
-  const write = isCalendarWrite(operation.action);
-  const id = write ? calendarWriteKey(runId, operation) : randomUUID();
+  const write = isNativeWrite(operation.action);
+  const id = write ? (writeKey ?? calendarWriteKey(runId, operation)) : randomUUID();
   const row = await prisma.$transaction(async (tx) => {
     await assertRunCanWriteHistory(tx, runId, { lease });
     if (

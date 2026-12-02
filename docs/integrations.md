@@ -34,6 +34,30 @@ If your phone asks for Calendar or Reminders access, allow it only if you want t
 Review any approval request in chat, and check the calendar or reminder list shown on your phone
 before confirming the request there.
 
+## Use your Mac's calendar
+
+In the desktop app on a Mac, open a private text chat with a bot and ask what's on your calendar or
+ask to add an event. It uses the calendars in the Mac's Calendar app, so you don't need to connect
+an account. Keep the chat open while the bot works. The Mac asks before the bot reads a calendar or
+adds an event, and shows which calendar it will use.
+
+If you declined Calendar access, allow Rakazo under **Calendars** in System Settings → Privacy &
+Security.
+
+## Use your Mac's Messages
+
+In the desktop app on a Mac, a bot in a private text chat can read your recent iMessage and SMS
+texts and send a text as you from the Mac's Messages app. This is your own Messages, not a
+[bot's own number](./hosted-imessage-sms.md). It isn't available on iPhone, which doesn't let apps
+read or send texts. Keep the chat open while the bot works.
+
+The Mac asks before each read. Every send shows an approval card in chat, even in **Never ask**,
+and then the Mac shows the exact text and who gets it before sending.
+
+Turn on Rakazo under **Full Disk Access** in System Settings → Privacy & Security. Reading needs it,
+and so does sending, since the Mac looks up who's in the chat before it asks you. The first send
+also asks to let Rakazo control Messages; if you declined, allow it under **Automation**.
+
 ## Add your own tools
 
 GitHub, Linear and Notion can connect directly from Integrations without a managed app catalog.

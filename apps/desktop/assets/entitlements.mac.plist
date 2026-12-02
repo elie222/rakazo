@@ -12,5 +12,11 @@
     <!-- Dictation and calls. Without it the hardened runtime hands getUserMedia a silent microphone and macOS never asks. -->
     <key>com.apple.security.device.audio-input</key>
     <true/>
+    <!-- Bots' Calendar requests. The hardened runtime refuses EventKit without it. -->
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
+    <!-- Bots' Notes requests and approved Messages sends script those apps. The hardened runtime refuses Apple events without it. -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
   </dict>
 </plist>

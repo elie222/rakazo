@@ -75,6 +75,16 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
         },
       }
     : {}),
+  // The Mac's own apps answer through a macOS helper.
+  ...(process.platform === "darwin"
+    ? {
+        macApps: {
+          apps: ["notes", "messages"],
+          prepare: (request) => ipcRenderer.invoke("desktop.macApps.prepare", request),
+          perform: (ticket) => ipcRenderer.invoke("desktop.macApps.perform", ticket),
+        },
+      }
+    : {}),
   // Main starts the window with this argument where it can install pages as apps.
   ...(process.argv.includes("--rakazo-page-apps")
     ? {
