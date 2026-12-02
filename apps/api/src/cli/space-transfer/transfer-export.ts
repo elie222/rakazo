@@ -1,0 +1,131 @@
+import type { Writable } from "node:stream";
+import type { ObjectStorage } from "@rakazo/adapter-kit";
+import { WORKING_RUN_STATUSES } from "@rakazo/core";
+import type { Pool, PoolClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { BundleWriter } from "./transfer-bundle.js";
+import { TransferFiles } from "./transfer-files.js";
+import { FollowUpCollector } from "./transfer-follow-ups.js";
+import type { SealTranslator } from "./transfer-keys.js";
+import { leavingRows, organizationsLeaving, receiptDigest } from "./transfer-receipt.js";
+import type { Row, TransferScope } from "./transfer-selection.js";
+import {
+  readCatalog,
+  resolveScope,
+  schemaFingerprint,
+  selectRows,
+  TransferError,
+} from "./transfer-selection.js";
+import type { CopiedTable } from "./transfer-tables.js";
+
+/** Work in flight does not move: the Spaces are paused first. */
+export async function assertNoWorkInFlight(client: PoolClient, scope: TransferScope) {
+  const { rows } = await client.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM runs WHERE "spaceId" = ANY($1) AND status = ANY($2)`,
+    [scope.spaceIds, [...WORKING_RUN_STATUSES]],
+  );
+  if (rows[0]!.count !== "0")
+    throw new TransferError(
+      `${rows[0]!.count} runs are still working in these Spaces: pause them and wait for the runs to end`,
+    );
+}
+
+async function translate(row: Row, plan: CopiedTable, seals: SealTranslator) {
+  for (const { column, recordId } of plan.secrets ?? []) {
+    const value = row[column];
+    if (typeof value === "string" && value) row[column] = await seals.secret(value, recordId(row));
+  }
+  for (const column of plan.cleared ?? []) row[column] = null;
+  if (plan.rewrap) Object.assign(row, await seals.spaceKey(row));
+}
+
+/**
+ * Writes the Spaces, their members and their stored files as one bundle. Runs in a read-only
+ * snapshot, so the rows and their counts agree even if something writes meanwhile.
+ */
+export async function exportSpaces(input: {
+  pool: Pool;
+  spaceIds: string[];
+  seals: SealTranslator;
+  storage: ObjectStorage | undefined;
+  dataDir: string;
+  out: Writable;
+  signal: AbortSignal;
+}) {
+  const writer = new BundleWriter(input.out);
+  const client = await input.pool.connect();
+  let selection: { scope: TransferScope; followUps: FollowUpCollector } & Awaited<
+    ReturnType<typeof receiptDigest>
+  >;
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await holdOpen(client);
+    const catalog = await readCatalog(client);
+    const scope = await resolveScope(client, input.spaceIds);
+    await assertNoWorkInFlight(client, scope);
+    await assertSeparateStorage(input.storage, input.seals.destination.storageMarker);
+    const { leaving, kept } = await organizationsLeaving(client, catalog, scope);
+    const scanned = await receiptDigest(
+      leavingRows(client, catalog, scope, leaving),
+      new TransferFiles(input.dataDir),
+      input.storage,
+    );
+    await writer.header({
+      schema: await schemaFingerprint(client),
+      spaceIds: scope.spaceIds,
+      keyCheck: await input.seals.destination.keyCheck(input.signal),
+      createdAt: new Date().toISOString(),
+    });
+    const followUps = new FollowUpCollector(scope);
+    for await (const { table, plan, texts, rows } of selectRows(client, catalog, scope)) {
+      const changes = Boolean(plan.secrets || plan.cleared || plan.rewrap);
+      for (const [index, row] of rows.entries()) {
+        input.signal.throwIfAborted();
+        followUps.add(table.name, row);
+        if (changes) await translate(row, plan, input.seals);
+        await writer.row(table.name, changes ? JSON.stringify(row) : texts[index]!);
+      }
+    }
+    followUps.missingFiles(scanned.missing);
+    followUps.keptOrganizations(kept);
+    await followUps.leftBehind(client);
+    await client.query("COMMIT");
+    selection = { scope, followUps, ...scanned };
+  } catch (error) {
+    await bestEffort("end the space transfer snapshot", client.query("ROLLBACK"));
+    throw error;
+  } finally {
+    client.release();
+  }
+  // Stored files take longest, so they stream after the snapshot ends.
+  for (const key of selection.keys) {
+    input.signal.throwIfAborted();
+    await writer.object(key, input.storage!.get(key));
+  }
+  await writer.end({ receipt: selection.receipt, followUps: selection.followUps.result() });
+  return {
+    scope: selection.scope,
+    rows: writer.rows,
+    objects: writer.objects,
+    receipt: selection.receipt,
+  };
+}
+
+/**
+ * Files keep their keys, so a source and destination sharing a bucket would have `delete-source`
+ * remove the destination's files. `keys` leaves a marker in the destination's storage to tell.
+ */
+async function assertSeparateStorage(storage: ObjectStorage | undefined, marker?: string) {
+  if (!storage || !marker) return;
+  for await (const object of storage.list(marker))
+    if (object.key === marker)
+      throw new TransferError(
+        "The source and destination share object storage: give the destination its own bucket or prefix",
+      );
+}
+
+/** A long transfer waits on the network between queries and scans whole tables. */
+export async function holdOpen(client: PoolClient) {
+  await client.query("SET LOCAL statement_timeout = 0");
+  await client.query("SET LOCAL idle_in_transaction_session_timeout = 0");
+}
