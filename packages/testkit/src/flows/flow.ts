@@ -33,6 +33,8 @@ export type FlowEvidence<World> = {
     nextRunAt: string | null;
   }>;
   toolNames: string[];
+  /** Pages the bot saved, each at its latest version. */
+  pages?: Array<{ title: string; source: string }>;
   /** Site or computer state the flow reads after each phase, keyed by phase name. */
   observations: Record<string, unknown>;
   endedBy: "user-done" | "turn-limit" | "deadline" | "spend-cap" | "takeover" | "error";

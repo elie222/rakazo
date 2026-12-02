@@ -192,7 +192,9 @@ export async function runFlow<World>(
                   ? [`[screen] ${block.text}`]
                   : block.kind === "image" || block.kind === "file"
                     ? [`[sent ${block.kind}: ${block.name}]`]
-                    : [],
+                    : block.kind === "page"
+                      ? [`[saved page: ${block.title}]`]
+                      : [],
         )
         .join("\n")
         .trim();
@@ -520,11 +522,20 @@ export async function runFlow<World>(
       timezone: routine.timezone,
       nextRunAt: routine.nextRunAt?.toISOString() ?? null,
     }));
+    const pages = await prisma.page.findMany({
+      where: { botId },
+      orderBy: { createdAt: "asc" },
+      select: {
+        title: true,
+        versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+      },
+    });
     const evidence: FlowEvidence<World> = {
       world,
       transcript,
       routines: result.routines,
       toolNames: Object.keys(result.toolCounts),
+      pages: pages.map((page) => ({ title: page.title, source: page.versions[0]?.source ?? "" })),
       observations,
       endedBy,
     };
