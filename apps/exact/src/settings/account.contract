@@ -230,11 +230,13 @@ component DeleteAccount
   state open = false
   state password = ""
   state code = ""
+  // The request sent last, whose error is the one shown.
+  state lastSent = ""
   mutation codeSent as shape Reply
   mutation removed as shape Reply then afterDelete
   derive sent = match codeSent { case some(r) => r.error == "", case none => false }
   derive busy = pending(codeSent) or pending(removed)
-  derive problem = busy ? "" : replyError(removed) != "" ? replyError(removed) : replyError(codeSent)
+  derive problem = busy ? "" : lastSent == "code" ? replyError(codeSent) : replyError(removed)
   derive ready = not busy and (deleteWith == "password" ? password != "" : deleteWith == "code" ? code.trim() != "" : true)
   action toggle
     open = not open
@@ -244,9 +246,11 @@ component DeleteAccount
     code = v
   action sendCode
     if not busy
+      lastSent = "code"
       send codeSent = requestDeletionCode()
   action confirm
     if ready
+      lastSent = "delete"
       send removed = deleteAccount(password, code)
   action afterDelete
     if replyError(removed) == ""

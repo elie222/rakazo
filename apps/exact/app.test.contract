@@ -1073,6 +1073,7 @@ test "an account without a password is deleted with an emailed code" on web, mac
   expect text "delete-account-error" == "The code has expired"
   tap "delete-send-code"
   clock data
+  expect tree missing "delete-account-error"
   answer fetch "https://rakazo.test/api/auth/delete-user" with 200 {"success": true}
   type "delete-code" "654321"
   tap "delete-account-confirm"

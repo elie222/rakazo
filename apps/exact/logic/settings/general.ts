@@ -8,7 +8,7 @@ import type {
   RpcInput,
 } from "@rakazo/contracts";
 import { withLab } from "@rakazo/contracts/labs";
-import { sameTimeZone } from "@rakazo/core/device-timezone";
+import { canonicalTimeZone, sameTimeZone } from "@rakazo/core/device-timezone";
 import { APP_LOCALE_LABELS } from "@rakazo/core/ui-locale";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { KEPT, Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
@@ -90,7 +90,7 @@ function zoneChoices(saved: string, device: string): Result<"preferences">["zone
   zones.add("UTC");
   if (device && !(saved && sameTimeZone(saved, device))) zones.add(device);
   if (saved) {
-    for (const zone of zones) if (zone !== saved && sameTimeZone(zone, saved)) zones.delete(zone);
+    zones.delete(canonicalTimeZone(saved));
     zones.add(saved);
   }
   return [...zones]
