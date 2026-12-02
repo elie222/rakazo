@@ -10802,7 +10802,7 @@ msgstr "Lưu kỹ năng"
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Save to Vault"
-msgstr "Lưu vào Kho bí mật"
+msgstr "Lưu vào Quản lý khoá"
 
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
@@ -11014,7 +11014,7 @@ msgstr "Tìm công cụ"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Search Vault"
-msgstr "Tìm trong Kho bí mật"
+msgstr "Tìm trong Quản lý khoá"
 
 #. placeholder {0}: filters.query.trim()
 #: apps/web/src/pages/space/ActivityList.tsx
@@ -12467,7 +12467,7 @@ msgstr "Không đọc được bản sao lưu này."
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
-msgstr "Trợ lý này không dùng được mục này. Hãy đổi trong Kho bí mật, hoặc bỏ qua yêu cầu."
+msgstr "Trợ lý này không dùng được mục này. Hãy đổi trong Quản lý khoá, hoặc bỏ qua yêu cầu."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
@@ -12602,7 +12602,7 @@ msgstr "Link mời này không còn hiệu lực."
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This item is blocked for bots. Allow it in the Vault, or dismiss the request."
-msgstr "Mục này bị chặn với trợ lý. Hãy cho phép trong Kho bí mật, hoặc bỏ qua yêu cầu."
+msgstr "Mục này bị chặn với trợ lý. Hãy cho phép trong Quản lý khoá, hoặc bỏ qua yêu cầu."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -12746,12 +12746,12 @@ msgstr "Kết quả công cụ của máy chủ này vượt quá sức chứa c
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
-msgstr "Không gian này có kho bí mật riêng, nên trợ lý của nó không dùng được mục của tài khoản."
+msgstr "Không gian này có Quản lý khoá riêng, nên trợ lý của nó không dùng được mục của tài khoản."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault. Its bots save and use items there, not here: open the Space's settings, then Vault."
-msgstr "Không gian này có kho bí mật riêng. Trợ lý của nó lưu và dùng mục ở đó, không phải ở đây: mở cài đặt của không gian, rồi chọn Kho bí mật."
+msgstr "Không gian này có Quản lý khoá riêng. Trợ lý của nó lưu và dùng mục ở đó, không phải ở đây: mở cài đặt của không gian, rồi chọn Quản lý khoá."
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -13528,12 +13528,12 @@ msgstr "Biến"
 #: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 msgid "Vault"
-msgstr "Kho bí mật"
+msgstr "Quản lý khoá"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Vault full"
-msgstr "Kho bí mật đã đầy"
+msgstr "Quản lý khoá đã đầy"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -14130,7 +14130,7 @@ msgstr "Đã dùng hết giờ máy tính của bản dùng thử."
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Your Vault is full. Remove items you no longer need, then try again."
-msgstr "Kho bí mật đã đầy. Hãy gỡ các mục không cần nữa rồi thử lại."
+msgstr "Quản lý khoá đã đầy. Hãy gỡ các mục không cần nữa rồi thử lại."
 
 #: packages/i18n/src/user-error.ts
 msgid "Your voice provider is out of credit."
