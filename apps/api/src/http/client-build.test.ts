@@ -81,8 +81,11 @@ describe("clientSurfaceLogging", () => {
     });
   };
 
-  it("logs only a known surface", async () => {
+  it("logs a known surface", async () => {
     expect(await surfaceLogged("watch")).toBe("watch");
+  });
+
+  it("ignores an unknown surface", async () => {
     expect(await surfaceLogged("anything else")).toBeUndefined();
   });
 });

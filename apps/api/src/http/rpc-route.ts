@@ -26,6 +26,10 @@ export function mountRpcRoute(
   const rpc = new RPCHandler(router, {
     clientInterceptors: [onError((error, { path, signal }) => handleRpcError(error, path, signal))],
   });
+  app.use("/rpc/*", async (c, next) => {
+    enrichLogContext({ "rpc.procedure": c.req.path.slice("/rpc/".length) });
+    await next();
+  });
   app.use(
     "/rpc/*",
     clientBuildMiddleware({
@@ -42,7 +46,6 @@ export function mountRpcRoute(
     const actor = session?.actor ?? null;
     const tooLarge = await limitRpcBody(c, actor !== null);
     if (tooLarge) return tooLarge;
-    enrichLogContext({ "rpc.procedure": c.req.path.slice("/rpc/".length) });
     if (actor) {
       enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
     }
