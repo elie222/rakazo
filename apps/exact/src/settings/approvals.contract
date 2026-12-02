@@ -1,15 +1,16 @@
 // Approvals: how much bots ask before acting, the spending limit, and the rules that allow, ask
 // about or block a tool, app or site.
-use Reply from "../shapes.contract"
-use Approvals, ApprovalGroup, Choice, Spending from "./shapes.contract"
+use Reply, LabeledChoice from "../shapes.contract"
+use Approvals, ApprovalGroup, Spending from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError from "../ui/settings.contract"
 use IconButton from "../ui/buttons.contract"
+use Segments from "../ui/segments.contract"
 
-fn modes(): Choice[] = [Choice(key="never", label="Never ask"), Choice(key="auto", label="Auto"), Choice(key="ask", label="Ask")]
+fn modes(): LabeledChoice[] = [LabeledChoice(key="never", label="Never ask"), LabeledChoice(key="auto", label="Auto"), LabeledChoice(key="ask", label="Ask")]
 
-fn periods(): Choice[] = [Choice(key="day", label="Daily"), Choice(key="week", label="Weekly"), Choice(key="month", label="Monthly"), Choice(key="none", label="No reset")]
+fn periods(): LabeledChoice[] = [LabeledChoice(key="day", label="Daily"), LabeledChoice(key="week", label="Weekly"), LabeledChoice(key="month", label="Monthly"), LabeledChoice(key="none", label="No reset")]
 
-fn currencies(): Choice[] = [Choice(key="usd", label="USD"), Choice(key="eur", label="EUR"), Choice(key="gbp", label="GBP"), Choice(key="ils", label="ILS")]
+fn currencies(): LabeledChoice[] = [LabeledChoice(key="usd", label="USD"), LabeledChoice(key="eur", label="EUR"), LabeledChoice(key="gbp", label="GBP"), LabeledChoice(key="ils", label="ILS")]
 
 fn replyError(r: option<Reply>): string = match r { case some(x) => x.error, case none => "" }
 
@@ -130,28 +131,6 @@ component RuleGroup
                 :hover
                   color = "destructive"
                 image "symbol:delete" font="-exact-subheadline"
-
-// One choice of a few, side by side. `off` names choices that cannot be picked.
-component Segments
-  props
-    choices: Choice[]
-    value: string
-    label: string
-    enabled: bool
-    off: string[]
-    pick: action
-    testId: string
-  view
-    row role="radiogroup" aria-label=label padding=2 gap=2 border-radius="radius.control" background-color="secondary"
-      flex-shrink=0 testId=testId
-      for c in choices key=c.key
-        button role="radio" aria-checked=(c.key == value) press=pick(c.key)
-          disabled=(not enabled or off.includes(c.key)) appearance="none" height="control.sm" padding="0 10px"
-          box-sizing="border-box" border-radius="radius.inset"
-          background-color=(c.key == value ? "background" : "transparent")
-          color=(c.key == value ? "foreground" : "muted-foreground") opacity=(off.includes(c.key) ? 0.4 : 1)
-          testId=`${testId}-${c.key}`
-          text c.label font="-exact-footnote" font-weight=500
 
 // The most the person's bots may spend, across every bot and Space, and what they paid lately.
 component SpendingLimit

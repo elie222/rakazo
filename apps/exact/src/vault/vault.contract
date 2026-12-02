@@ -1,0 +1,162 @@
+// Vault: the logins, cards, contacts, API keys and variables the account's bots can use. An opened
+// item, its editor or a CSV import's review takes the list's place in the pane.
+use LabeledChoice from "../shapes.contract"
+use Vault, VaultItem, VaultDraft from "./shapes.contract"
+use SettingsPage, SettingsSection from "../ui/settings.contract"
+use SearchBox from "../ui/fields.contract"
+use Segments from "../ui/segments.contract"
+use VaultTile from "./vault-tile.contract"
+use VaultDetail, noItem from "./vault-detail.contract"
+use VaultEditor, noDraft from "./vault-editor.contract"
+use VaultImportReview from "./vault-import.contract"
+
+fn kindFilters(vault: Vault): LabeledChoice[] = [LabeledChoice(key="all", label="All")].concat(vault.kinds.map(k => LabeledChoice(key=k.key, label=k.label)))
+
+// The New menu's kinds, in the order the other apps list them.
+fn newKinds(): LabeledChoice[] = [LabeledChoice(key="login", label="Login"), LabeledChoice(key="card", label="Card"), LabeledChoice(key="contact", label="Contact"), LabeledChoice(key="api_key", label="API key"), LabeledChoice(key="variable", label="Variable")]
+
+component VaultPane
+  props
+    inset: number
+  state filter = "all"
+  state query = ""
+  state opened = ""
+  state notice = ""
+  state editing = false
+  // What the editor starts from. A login's or card's revealed value lives here only while it edits.
+  state start: VaultDraft = noDraft()
+  state importPath = ""
+  resource vault = vault() as shape Vault else empty()
+  derive needle = query.trim().toLowerCase()
+  derive kindShown = vault.kinds.filter(k => k.key == filter).length > 0 ? filter : "all"
+  derive shown = vault.items.filter(i => (kindShown == "all" or i.kind == kindShown) and (needle == "" or i.search.includes(needle)))
+  derive openedItem = match first(vault.items.filter(i => i.name == opened)) { case some(i) => i, case none => noItem() }
+  action pickFilter(key: string)
+    filter = key
+  action search(v: string)
+    query = v
+  action openItem(name: string)
+    notice = ""
+    opened = name
+  action closeItem
+    notice = ""
+    opened = ""
+  action startNew(kind: string)
+    start = match first(vault.blanks.filter(b => b.kind == kind)) { case some(b) => b, case none => noDraft() }
+    editing = true
+  action startEdit(draft: VaultDraft)
+    start = draft
+    editing = true
+  action stopEditing
+    start = noDraft()
+    editing = false
+  action afterSave(name: string, said: string)
+    start = noDraft()
+    editing = false
+    opened = name
+    notice = said
+    refresh vault
+  action afterRemove
+    opened = ""
+    notice = ""
+    refresh vault
+  action pickImport
+    showPicker("vault-import-file")
+  action picked(files: Picked[])
+    importPath = match first(files) { case some(f) => f.path, case none => "" }
+  action copyAddress(address: string)
+    copyText(address)
+  action closeImport
+    importPath = ""
+  action afterImport
+    refresh vault
+  view
+    // The pane holds one of them at a time, as the other apps' Settings panel does.
+    // exact-accept lower-screen-by-state
+    if editing
+      VaultEditor(start=start, contacts=vault.contacts, inset=inset, back=stopEditing, saved=afterSave)
+    else if importPath != ""
+      VaultImportReview(path=importPath, inset=inset, back=closeImport, imported=afterImport)
+    else if opened != "" and openedItem.name != ""
+      VaultDetail(item=openedItem, notice=notice, inset=inset, back=closeItem, edit=startEdit, removed=afterRemove)
+    else
+      SettingsPage(inset=inset, testId="vault-pane")
+        row align-items="center" gap=8 margin="0 16px" min-height="control.sm"
+          text "Items" font-size="1rem" font-weight=500 flex=1
+          button popovertarget="vault-new-menu" disabled=(not vault.loaded) appearance="none" height="control.default"
+            padding="0 12px" border-radius="radius.control" display="flex" align-items="center" gap=6
+            background-color="transparent" border="1px solid border" color="foreground" flex-shrink=0 testId="vault-new"
+            :hover
+              background-color = "accent"
+            image "symbol:add" font="-exact-subheadline"
+            text "New" font-weight=500
+        if vault.kinds.length > 1 or vault.items.length >= 8
+          row gap=8 align-items="center" flex-wrap="wrap"
+            if vault.kinds.length > 1
+              box max-width="100%" overflow-x="auto" overflow-y="hidden"
+                Segments(choices=kindFilters(vault), value=kindShown, label="Show", enabled=true, off=[], pick=pickFilter,
+                  testId="vault-filter")
+            if vault.items.length >= 8
+              column flex=1 min-width="10rem"
+                SearchBox(query=query, placeholder="Search", label="Search Vault", focus=false, search=search,
+                  testId="vault-search")
+        if vault.ownVault
+          text "This Space keeps its own vault. Its bots save and use items there, not here: open the Space's settings, then Vault."
+            color="muted-foreground" font="-exact-footnote" margin="0 16px" testId="vault-own-space"
+        if failed(vault)
+          row justify-content="center" padding="48px 0"
+            text "Could not load credentials." color="muted-foreground" testId="vault-error"
+        else if not vault.loaded
+          row justify-content="center" padding="48px 0"
+            progress aria-label="Loading"
+        else if vault.items.length == 0
+          text "Nothing saved yet." color="muted-foreground" text-align="center" padding="24px 0" testId="vault-empty"
+        else if shown.length == 0
+          text "No matches" color="muted-foreground" text-align="center" padding="24px 0" testId="vault-none"
+        else
+          SettingsSection(title="")
+            for i, n in shown key=i.name
+              column
+                if n > 0
+                  box height=1 background-color="border"
+                button press=openItem(i.name) appearance="none" display="flex" align-items="center" gap=12 min-height=56
+                  padding="8px 16px" box-sizing="border-box" background-color="transparent" color="foreground"
+                  text-align="start" testId=`vault-item-${i.name}`
+                  :hover
+                    background-color = "accent"
+                  VaultTile(kind=i.kind, letter=i.letter, size=32)
+                  column flex=1 min-width=0 gap=1
+                    text i.title font-weight=500 line-clamp=1
+                    if i.kind == ""
+                      text "These saved settings can't be read. Remove it and add it again." font="-exact-footnote"
+                        color="destructive" line-clamp=2
+                    else if i.subtitle != ""
+                      text i.subtitle font="-exact-footnote" font-family=(i.mono ? "monospace" : "inherit") color="muted-foreground"
+                        line-clamp=1
+                  image "symbol:forward-chevron" color="faint-foreground" font="-exact-footnote" aria-hidden="true"
+        if vault.emails.length > 0
+          SettingsSection(title="Bot email addresses")
+            for e, n in vault.emails key=e.botId
+              column
+                if n > 0
+                  box height=1 background-color="border"
+                row min-height=56 padding="8px 8px 8px 16px" gap=12 align-items="center" box-sizing="border-box"
+                  testId=`vault-email-${e.botId}`
+                  image "symbol:mail" color="muted-foreground" aria-hidden="true"
+                  column flex=1 min-width=0 gap=1
+                    text e.botName font-weight=500 line-clamp=1
+                    text e.address font="-exact-footnote" color="muted-foreground" line-clamp=1
+                  button press=copyAddress(e.address) appearance="none" width="control.sm" height="control.sm"
+                    border-radius="radius.full" flex-shrink=0 display="flex" align-items="center" justify-content="center"
+                    background-color="transparent" color="muted-foreground" aria-label=`Copy ${e.address}`
+                    testId=`vault-email-copy-${e.botId}`
+                    image "symbol:copy" font="-exact-subheadline"
+    column id="vault-new-menu" popover="auto" role="menu" aria-label="New"
+      for k in newKinds() key=k.key
+        button press=startNew(k.key) popovertarget="vault-new-menu" popovertargetaction="hide" testId=`vault-new-${k.key}`
+          text k.label
+      // A review plans against the Vault as read, so it waits for a good read.
+      button press=pickImport disabled=(not vault.loaded or failed(vault)) popovertarget="vault-new-menu"
+        popovertargetaction="hide" testId="vault-import"
+        text "Import CSV"
+    input type="file" id="vault-import-file" display="none" change=picked testId="vault-import-file"

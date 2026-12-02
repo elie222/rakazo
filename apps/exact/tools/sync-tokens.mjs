@@ -46,8 +46,18 @@ for (const [role, icon] of Object.entries(iconRoles)) {
   const { node } = __iconData;
   const d = node
     .map(([tag, shape]) => {
-      if (tag !== "path") throw new Error(`Draw Lucide's ${icon.lucide} ${tag} as a path`);
-      return shape.d;
+      if (tag === "path") return shape.d;
+      if (tag === "circle") {
+        const [cx, cy, r] = [shape.cx, shape.cy, shape.r].map(Number);
+        return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+      }
+      if (tag === "line") return `M${shape.x1} ${shape.y1}L${shape.x2} ${shape.y2}`;
+      if (tag === "rect") {
+        const [x, y, w, h] = [shape.x, shape.y, shape.width, shape.height].map(Number);
+        const r = Number(shape.rx ?? 0);
+        return `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
+      }
+      throw new Error(`Draw Lucide's ${icon.lucide} ${tag} as a path`);
     })
     .join(" ");
   const name = `${role[0].toUpperCase()}${role.slice(1)}Icon`;
