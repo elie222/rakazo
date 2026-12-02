@@ -259,7 +259,7 @@ export const areas = [
         mobile: ["chat-model"],
         exact: ["src/thread/thread.contract"],
         status: "partial",
-        gap: "Shown once the model picker in chat is turned on, which only another client can do. No offer to connect a model when none is.",
+        gap: "Shown once the model picker in chat is turned on, which only another client can do.",
       },
       {
         id: "clear-export",
@@ -606,8 +606,9 @@ export const areas = [
           "(settings)/model-connection",
           "(settings)/model-settings",
         ],
-        exact: [],
-        status: "missing",
+        exact: ["pane:models", "route:modelConnection", "route:modelConnect", "route:modelOptions"],
+        status: "partial",
+        gap: "An OpenAI-compatible server runs one model, with no protocol choice or custom headers. A fallback is moved or removed rather than replaced, and there is no switch for the bots' model or organization models.",
       },
       {
         id: "memory",

@@ -9,6 +9,11 @@
 //   routine-presets.js  the routine schedules, drafts and run history of `@rakazo/core`, with routine-presets.d.ts
 //   bot-model.js     a bot's model and thinking choices from `@rakazo/core`, with bot-model.d.ts
 //   model-providers.js how `@rakazo/core` groups model choices by provider, with model-providers.d.ts
+//   model-connection-form.js, model-settings-form.js, model-role-settings.js, model-probe.js,
+//   model-oauth.js, model-connection-error.js  the model connection, model settings, model role
+//                    and subscription sign-in helpers of `@rakazo/core`, each with its .d.ts
+//   model-backups.js, openai-compatible-ui.js, model-connections.js, model-provider.js  how `@rakazo/contracts` names
+//                    model choices and connections and reads hosted OpenAI-compatible presets
 //   signup-policy.js  whether a sign-up of `@rakazo/core` waits for the person to confirm their email, with signup-policy.d.ts
 //   chat-snooze.js   when a snoozed chat wakes and the snooze presets of `@rakazo/core`, with chat-snooze.d.ts
 //   bot-sections.js  how `@rakazo/core` groups a chat list into pinned chats and sections, with bot-sections.d.ts
@@ -48,6 +53,16 @@ const CODE = {
   "routine-presets": "core/src/routines/routine-presets",
   "bot-model": "core/src/bots/bot-model",
   "model-providers": "core/src/models/model-providers",
+  "model-connection-form": "core/src/models/model-connection-form",
+  "model-settings-form": "core/src/models/model-settings-form",
+  "model-role-settings": "core/src/models/model-role-settings",
+  "model-probe": "core/src/models/model-probe",
+  "model-oauth": "core/src/models/model-oauth",
+  "model-connection-error": "core/src/models/model-connection-error",
+  "model-backups": "contracts/src/models/model-backups",
+  "openai-compatible-ui": "contracts/src/models/openai-compatible-ui",
+  "model-connections": "contracts/src/models/model-connections",
+  "model-provider": "contracts/src/models/model-provider",
   "signup-policy": "core/src/account/signup-policy",
   "chat-snooze": "core/src/threads/chat-snooze",
   "bot-sections": "core/src/bots/bot-sections",

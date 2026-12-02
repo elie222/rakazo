@@ -41,6 +41,26 @@
       "development": "./src/spaces/groups.ts",
       "default": "./src/spaces/groups.ts"
     },
+    "./model-backups": {
+      "types": "./src/models/model-backups.ts",
+      "development": "./src/models/model-backups.ts",
+      "default": "./src/models/model-backups.ts"
+    },
+    "./openai-compatible-ui": {
+      "types": "./src/models/openai-compatible-ui.ts",
+      "development": "./src/models/openai-compatible-ui.ts",
+      "default": "./src/models/openai-compatible-ui.ts"
+    },
+    "./model-connections": {
+      "types": "./src/models/model-connections.ts",
+      "development": "./src/models/model-connections.ts",
+      "default": "./src/models/model-connections.ts"
+    },
+    "./model-provider": {
+      "types": "./src/models/model-provider.ts",
+      "development": "./src/models/model-provider.ts",
+      "default": "./src/models/model-provider.ts"
+    },
     "./user-devices": {
       "types": "./src/devices/user-devices.ts",
       "development": "./src/devices/user-devices.ts",

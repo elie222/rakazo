@@ -45,6 +45,36 @@
       "development": "./src/models/model-providers.ts",
       "default": "./src/models/model-providers.ts"
     },
+    "./model-connection-form": {
+      "types": "./src/models/model-connection-form.ts",
+      "development": "./src/models/model-connection-form.ts",
+      "default": "./src/models/model-connection-form.ts"
+    },
+    "./model-settings-form": {
+      "types": "./src/models/model-settings-form.ts",
+      "development": "./src/models/model-settings-form.ts",
+      "default": "./src/models/model-settings-form.ts"
+    },
+    "./model-role-settings": {
+      "types": "./src/models/model-role-settings.ts",
+      "development": "./src/models/model-role-settings.ts",
+      "default": "./src/models/model-role-settings.ts"
+    },
+    "./model-probe": {
+      "types": "./src/models/model-probe.ts",
+      "development": "./src/models/model-probe.ts",
+      "default": "./src/models/model-probe.ts"
+    },
+    "./model-oauth": {
+      "types": "./src/models/model-oauth.ts",
+      "development": "./src/models/model-oauth.ts",
+      "default": "./src/models/model-oauth.ts"
+    },
+    "./model-connection-error": {
+      "types": "./src/models/model-connection-error.ts",
+      "development": "./src/models/model-connection-error.ts",
+      "default": "./src/models/model-connection-error.ts"
+    },
     "./bot-sections": {
       "types": "./src/bots/bot-sections.ts",
       "development": "./src/bots/bot-sections.ts",

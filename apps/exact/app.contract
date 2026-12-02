@@ -32,6 +32,9 @@ routes nav
     spaceSettings "/settings/space/:id"
     newSpace "/new-space"
     newOrganization "/new-organization"
+    modelConnection "/settings/models/connection/:id"
+    modelConnect "/settings/models/add/:key"
+    modelOptions "/settings/models/model/:id/:model"
     botSettings "/bot/:id"
     botNote "/bot/:id/note/:note"
     groupSettings "/group/:id"
@@ -319,11 +322,15 @@ component App
     if time.epochAtZero + performanceNow() >= inbox.nextWake
       refresh inbox
   // A window swaps the settings section shown; a phone pushes it over the list of sections.
-  derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane" or top(nav).name == "spaceSettings"
+  derive inSettings = top(nav).name == "settings" or top(nav).name == "settingsPane" or top(nav).name == "spaceSettings" or top(nav).name == "modelConnection" or top(nav).name == "modelConnect" or top(nav).name == "modelOptions"
   action follow(url: string)
     nav = url == "/new-space" or url == "/new-organization" ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
   action goBack
     nav = back(nav)
+  // Moves when a Models screen changed a connection or a model, so the lists read again.
+  state modelsChanged = 0
+  action modelsDidChange
+    modelsChanged = modelsChanged + 1
   state newBotOpenings = 0
   action openNew
     newBotOpenings = newBotOpenings + 1
@@ -523,7 +530,8 @@ component App
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)
         if (e.name == "settings" or e.name == "settingsPane" or e.name == "spaceSettings") and session.signedIn
-          SettingsScreen(entry=e, pane=(e.name == "settingsPane" ? e.params.pane : e.name == "spaceSettings" ? "space" : ""),
+          SettingsScreen(entry=e, sub="", subId="", subKey="", modelsRevision=modelsChanged, modelsChanged=modelsDidChange, go=follow,
+            pane=(e.name == "settingsPane" ? e.params.pane : e.name == "spaceSettings" ? "space" : ""),
             wide=settingsWide, windowed=settingsWindow, session=session, spaceId=inbox.spaceId, spaces=inbox.spaces,
             subject=(e.name == "spaceSettings" ? e.params.id : ""), scheme=scheme, chooseScheme=chooseScheme,
             done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload,
@@ -532,6 +540,21 @@ component App
           NewSpace(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
         if e.name == "newOrganization" and session.signedIn
           NewOrganization(entry=e, sized=(not nativeBar), done=spaceMade, back=goBack)
+        if e.name == "modelConnection" and session.signedIn
+          SettingsScreen(entry=e, pane="models", sub="connection", subId=e.params.id, subKey="", modelsRevision=modelsChanged,
+            modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
+        if e.name == "modelConnect" and session.signedIn
+          SettingsScreen(entry=e, pane="models", sub="add", subId=e.params.key, subKey="", modelsRevision=modelsChanged,
+            modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
+        if e.name == "modelOptions" and session.signedIn
+          SettingsScreen(entry=e, pane="models", sub="model", subId=e.params.id, subKey=e.params.model, modelsRevision=modelsChanged,
+            modelsChanged=modelsDidChange, go=follow, wide=settingsWide, windowed=settingsWindow, session=session,
+            spaceId=inbox.spaceId, spaces=inbox.spaces, subject="", scheme=scheme, chooseScheme=chooseScheme,
+            done=goBack, signOut=signOut, moved=spaceMoved, renamed=reload, revision=signals.seq + signals.organizations)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, done=goBack, changed=botDidChange,
             removed=chatRemoved)

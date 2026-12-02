@@ -627,7 +627,7 @@ component ThreadPane
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
             if kind == "bot" and modelPicker
-              ComposerModel(botId=id, revision=revision)
+              ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"))
             column padding="6px 0"
               if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
@@ -665,6 +665,7 @@ component ComposerModel
   props
     botId: string
     revision: number
+    settingsTarget: string
   resource model = botModel(botId) with revision as shape BotModel else empty()
   // One slot for both picks, so what it shows is the latest pick's outcome.
   mutation modelSaved as shape Reply refreshes model
@@ -684,8 +685,8 @@ component ComposerModel
       send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
   view
     column padding="6px 0" min-width=0 flex-shrink=1
-      if model.groups.length > 0
-        ModelMenu(model=model, menuId="composer-model-menu", models=true, thinking=true, enabled=(not busy),
+      if model.groups.length > 0 or model.nothingConnected
+        ModelMenu(model=model, menuId="composer-model-menu", models=true, thinking=true, settingsTarget=settingsTarget, enabled=(not busy),
           pickModel=pickModel, pickThinking=pickThinking, testId="composer-model")
           row align-items="center" gap=4 height=30 padding="0 8px" min-width=0 font="-exact-footnote"
             text model.name color="foreground" line-clamp=1 min-width=0 testId="composer-model-name"
