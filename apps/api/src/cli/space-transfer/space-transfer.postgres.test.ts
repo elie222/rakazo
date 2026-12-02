@@ -124,7 +124,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
   let bundle: Buffer;
   let end: BundleEnd;
 
-  const exportBundle = async (keys = destinationKeys) => {
+  const exportBundle = async (keys = destinationKeys, rehearsal = false) => {
     const parts: Buffer[] = [];
     const out = new Writable({
       write(chunk, _encoding, done) {
@@ -145,18 +145,20 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         dataDir: "/nonexistent",
         out,
         signal,
+        rehearsal,
       }),
     );
     return Buffer.concat(parts);
   };
-  const runImport = (keys: DestinationKeys, dryRun = false) =>
+  const runImport = (keys: DestinationKeys, dryRun = false, from = bundle, rehearsal = false) =>
     runAsSystem("test import", () =>
       importBundle({
         pool: destinationPool,
-        bundle: Readable.from([bundle]),
+        bundle: Readable.from([from]),
         seals: new DestinationSeals(keys),
         storage: destinationStorage,
         dryRun,
+        rehearsal,
         log: () => undefined,
       }),
     );
@@ -524,6 +526,51 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     }
   });
 
+  it("rehearses on working Spaces without a receipt, and only into an install that says so", async () => {
+    const working = `UPDATE runs SET status = $1 WHERE "spaceId" = $2`;
+    await sourcePool.query(working, ["running", seeded.team]);
+    let practice: Buffer;
+    try {
+      await expect(exportBundle()).rejects.toThrow("still working");
+      practice = await exportBundle(destinationKeys, true);
+    } finally {
+      await sourcePool.query(working, ["completed", seeded.team]);
+    }
+    const practiceEnd = JSON.parse(practice.toString("utf8").trimEnd().split("\n").at(-1)!);
+    expect(practiceEnd.receipt).toBeUndefined();
+    await expect(runImport(destinationKeys, true, practice)).rejects.toThrow("rehearsal");
+    expect((await runImport(destinationKeys, true, practice, true)).received).toEqual(
+      practiceEnd.rows,
+    );
+    // A practice copy holds live connections, so its Spaces land paused.
+    const name = `${destinationName}_practice`;
+    const admin = createPool(withDatabase(ownerUrl!, "postgres"));
+    await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
+    const practicePool = createPool(withDatabase(ownerUrl!, name));
+    try {
+      await runAsSystem("practice import", () =>
+        importBundle({
+          pool: practicePool,
+          bundle: Readable.from([practice]),
+          seals: new DestinationSeals(destinationKeys),
+          storage: new MemoryStorage(),
+          dryRun: false,
+          rehearsal: true,
+          log: () => undefined,
+        }),
+      );
+      const { rows } = await practicePool.query(
+        `SELECT count(*)::int AS count FROM spaces WHERE id = ANY($1) AND "pausedAt" IS NOT NULL`,
+        [[seeded.team, seeded.defaultSpace]],
+      );
+      expect(rows[0].count).toBe(2);
+    } finally {
+      await practicePool.end();
+      await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      await admin.end();
+    }
+  });
+
   it("refuses a bundle sealed for another install's keys", async () => {
     await expect(
       runImport({ encryptionKey: "another-install-key", masterKeys: "" }),
@@ -689,14 +736,14 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         secretId: seeded.secretId,
       },
     });
-    await expect(remove(end.receipt, false)).rejects.toThrow("connections (secretId)");
+    await expect(remove(end.receipt!, false)).rejects.toThrow("connections (secretId)");
     await source.connection.delete({ where: { id: kept.id } });
-    const preview = await remove(end.receipt, false);
+    const preview = await remove(end.receipt!, false);
     expect(preview.deleted).toBe(false);
     expect(preview.counts).toMatchObject({ space_invites: 1 });
     expect(await source.space.count({ where: { id: seeded.team } })).toBe(1);
 
-    await remove(end.receipt, true);
+    await remove(end.receipt!, true);
     expect(
       await source.space.count({ where: { id: { in: [seeded.team, seeded.defaultSpace] } } }),
     ).toBe(0);

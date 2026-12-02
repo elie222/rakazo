@@ -51,7 +51,11 @@ export async function exportSpaces(input: {
   dataDir: string;
   out: Writable;
   signal: AbortSignal;
+  /** Skips the pause check and leaves the receipt out, so `delete-source` can never use it. */
+  rehearsal?: boolean;
+  log?: (line: string) => void;
 }) {
+  const timer = new TableTimer(input.log);
   const writer = new BundleWriter(input.out);
   const client = await input.pool.connect();
   let selection: { scope: TransferScope; followUps: FollowUpCollector } & Awaited<
@@ -62,7 +66,7 @@ export async function exportSpaces(input: {
     await holdOpen(client);
     const catalog = await readCatalog(client);
     const scope = await resolveScope(client, input.spaceIds);
-    await assertNoWorkInFlight(client, scope);
+    if (!input.rehearsal) await assertNoWorkInFlight(client, scope);
     await assertSeparateStorage(input.storage, input.seals.destination.storageMarker);
     const { leaving, kept } = await organizationsLeaving(client, catalog, scope);
     const scanned = await receiptDigest(
@@ -75,9 +79,11 @@ export async function exportSpaces(input: {
       spaceIds: scope.spaceIds,
       keyCheck: await input.seals.destination.keyCheck(input.signal),
       createdAt: new Date().toISOString(),
+      ...(input.rehearsal ? { rehearsal: true as const } : {}),
     });
     const followUps = new FollowUpCollector(scope);
     for await (const { table, plan, texts, rows } of selectRows(client, catalog, scope)) {
+      timer.rows(table.name, rows.length);
       const changes = Boolean(plan.secrets || plan.cleared || plan.rewrap);
       for (const [index, row] of rows.entries()) {
         input.signal.throwIfAborted();
@@ -86,6 +92,7 @@ export async function exportSpaces(input: {
         await writer.row(table.name, changes ? JSON.stringify(row) : texts[index]!);
       }
     }
+    timer.done();
     followUps.missingFiles(scanned.missing);
     followUps.keptOrganizations(kept);
     await followUps.leftBehind(client);
@@ -102,7 +109,11 @@ export async function exportSpaces(input: {
     input.signal.throwIfAborted();
     await writer.object(key, input.storage!.get(key));
   }
-  await writer.end({ receipt: selection.receipt, followUps: selection.followUps.result() });
+  timer.files(selection.keys.length);
+  await writer.end({
+    ...(input.rehearsal ? {} : { receipt: selection.receipt }),
+    followUps: selection.followUps.result(),
+  });
   return {
     scope: selection.scope,
     rows: writer.rows,
@@ -123,6 +134,37 @@ async function assertSeparateStorage(storage: ObjectStorage | undefined, marker?
         "The source and destination share object storage: give the destination its own bucket or prefix",
       );
 }
+
+/** Logs how long each table and the stored files take, to plan the real move's downtime. */
+export class TableTimer {
+  private current: { table: string; rows: number; started: number } | null = null;
+  private readonly started = performance.now();
+
+  constructor(private readonly log?: (line: string) => void) {}
+
+  rows(table: string, count: number) {
+    if (this.current?.table !== table) {
+      this.done();
+      this.current = { table, rows: 0, started: performance.now() };
+    }
+    this.current.rows += count;
+  }
+
+  done() {
+    if (this.current)
+      this.log?.(
+        `${this.current.table}: ${this.current.rows} rows in ${seconds(this.current.started)}`,
+      );
+    this.current = null;
+  }
+
+  files(count: number) {
+    this.done();
+    this.log?.(`${count} stored files; ${seconds(this.started)} in all`);
+  }
+}
+
+const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)}s`;
 
 /** A long transfer waits on the network between queries and scans whole tables. */
 export async function holdOpen(client: PoolClient) {

@@ -39,14 +39,18 @@ gets the owner login and exits when the command ends:
 
 ```sh
 #!/bin/sh
-# space-transfer: run from the directory that holds docker-compose.images.yml and .env
-set -a; . ./.env; set +a
-export DATABASE_MIGRATION_URL="postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rakazo}"
-exec docker compose -f docker-compose.images.yml run --rm -T --no-deps -w /app/apps/api \
-  -e DATABASE_MIGRATION_URL api node dist/cli/space-transfer.js "$@"
+# space-transfer: run from the directory that holds the Compose file and .env
+COMPOSE="${DOCKER:-docker} compose --env-file .env -f ${COMPOSE_FILE:-docker-compose.images.yml}"
+DATABASE_MIGRATION_URL="$($COMPOSE config --format json migrate | python3 -c \
+  'import json, sys; print(json.load(sys.stdin)["services"]["migrate"]["environment"]["DATABASE_MIGRATION_URL"])')"
+export DATABASE_MIGRATION_URL
+exec $COMPOSE run --rm -T --no-deps -w /app/apps/api -e DATABASE_MIGRATION_URL \
+  api node dist/cli/space-transfer.js "$@"
 ```
 
-Pause the Spaces on the source (no run may be working), and take a backup of both databases.
+[Pause the Spaces](self-host.md#pausing-a-space) on the source and wait until `space status`
+says no run is active, then take a backup of both databases. The Spaces arrive paused: run
+`space resume` on the destination once `verify` passes.
 Then, from a machine that can reach both hosts:
 
 ```sh
@@ -68,6 +72,21 @@ comment by someone who has since left) are copied as an account without a sign-i
 
 ```sh
 ssh destination 'cd /path/to/rakazo && ./space-transfer verify <space-id> <space-id>'
+```
+
+## Practice run
+
+Before the real move, rehearse on real data without pausing anything: `export --rehearsal`
+skips the check for working runs and leaves the receipt out, so `delete-source` can never act
+on it, and `import` accepts such a bundle only with `--rehearsal`. Import it into a throwaway
+install with its own database, keys and bucket (or prefix), never the real destination. The
+imported Spaces arrive paused, since they hold live connections and computers. Both
+commands log how long each table and the stored files take.
+
+```sh
+time (ssh practice './space-transfer keys' \
+  | ssh source './space-transfer export <space-id> <space-id> --rehearsal' \
+  | ssh practice './space-transfer import --rehearsal')
 ```
 
 ## What moves and what changes
