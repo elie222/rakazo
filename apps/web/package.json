@@ -42,15 +42,15 @@
     "@vitejs/plugin-react": "6.2.1",
     "better-auth": "1.7.28",
     "docx-preview": "0.4.1",
+    "exceljs": "4.4.0",
     "lucide-react": "1.70.0",
-    "pdfjs-dist": "5.4.296",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.5",
     "tailwindcss": "4.3.5",
     "vite": "8.3.5",
     "ws": "8.22.0",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "4.6.7"
   },
   "devDependencies": {

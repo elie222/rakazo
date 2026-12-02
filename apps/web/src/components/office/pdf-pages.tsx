@@ -18,7 +18,7 @@ async function openPdf(bytes: Uint8Array): Promise<PDFDocumentProxy> {
     new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url),
     { type: "module" },
   );
-  return pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  return pdfjs.getDocument({ data: bytes.slice() }).promise;
 }
 
 /** A PDF as a column of pages, drawn by pdf.js; the page picker follows the scroll. */
@@ -45,7 +45,7 @@ export function PdfPages({ bytes, title }: { bytes: Uint8Array; title: string })
       });
     return () => {
       cancelled = true;
-      void opened?.destroy();
+      void opened?.loadingTask.destroy();
     };
   }, [bytes]);
 

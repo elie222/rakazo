@@ -105,15 +105,8 @@ export type OfficePreviewKind = "document" | "presentation" | "spreadsheet";
 
 const OFFICE_MIME_TYPES = new Map<string, OfficePreviewKind>([
   ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document"],
-  ["application/msword", "document"],
-  ["application/vnd.oasis.opendocument.text", "document"],
-  ["application/rtf", "document"],
   ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "presentation"],
-  ["application/vnd.ms-powerpoint", "presentation"],
-  ["application/vnd.oasis.opendocument.presentation", "presentation"],
   ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "spreadsheet"],
-  ["application/vnd.ms-excel", "spreadsheet"],
-  ["application/vnd.oasis.opendocument.spreadsheet", "spreadsheet"],
 ]);
 
 export function isOfficePreviewKind(kind: ArtifactPreviewKind): kind is OfficePreviewKind {

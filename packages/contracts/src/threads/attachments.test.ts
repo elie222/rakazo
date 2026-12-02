@@ -84,7 +84,10 @@ describe("attachment contracts", () => {
     ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document"],
     ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "presentation"],
     ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "spreadsheet"],
-    ["application/vnd.ms-excel; charset=binary", "spreadsheet"],
+    [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; charset=binary",
+      "spreadsheet",
+    ],
   ] as const)("previews %s as an office %s", (mimeType, kind) => {
     expect(artifactPreviewKind(mimeType)).toBe(kind);
     expect(isOfficePreviewKind(artifactPreviewKind(mimeType))).toBe(true);

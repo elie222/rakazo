@@ -1,9 +1,10 @@
+import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
-import * as XLSX from "xlsx";
 import {
   cellText,
   columnName,
   MAX_SHEET_CELLS,
+  parseCsv,
   readWorkbook,
   sheetCsv,
   sheetModel,
@@ -11,31 +12,26 @@ import {
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-function workbookBytes(build: (book: XLSX.WorkBook) => void): Uint8Array {
-  const book = XLSX.utils.book_new();
-  build(book);
-  return new Uint8Array(XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
-}
-
 describe("readWorkbook", () => {
   it("reads every sheet with formatted values and merges", async () => {
-    const bytes = workbookBytes((book) => {
-      const revenue = XLSX.utils.aoa_to_sheet([
-        ["Doanh thu theo tỉnh", null],
-        ["Hà Nội", 1234567],
-      ]);
-      revenue["!merges"] = [XLSX.utils.decode_range("A1:B1")];
-      revenue.B2!.z = "#,##0";
-      XLSX.utils.book_append_sheet(book, revenue, "Doanh thu");
-      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Chi phí"]]), "Chi phí");
-    });
+    const book = new ExcelJS.Workbook();
+    const revenue = book.addWorksheet("Doanh thu");
+    revenue.addRow(["Doanh thu theo tỉnh", null]);
+    revenue.addRow(["Hà Nội", 1234567]);
+    revenue.getCell("B2").numFmt = "#,##0";
+    revenue.mergeCells("A1:B1");
+    book.addWorksheet("Chi phí").addRow(["Chi phí"]);
+    const bytes = new Uint8Array(await book.xlsx.writeBuffer());
 
     const sheets = await readWorkbook(bytes, XLSX_MIME);
 
     expect(sheets.map((sheet) => sheet.name)).toEqual(["Doanh thu", "Chi phí"]);
     const first = sheets[0];
     if (first?.status !== "ready") throw new Error("expected a ready sheet");
-    expect(first.rows[1]).toEqual(["Hà Nội", "1,234,567"]);
+    expect(first.rows).toEqual([
+      ["Doanh thu theo tỉnh", ""],
+      ["Hà Nội", "1,234,567"],
+    ]);
     expect(first.merges).toEqual([{ row: 0, column: 0, rows: 1, columns: 2 }]);
   });
 
@@ -46,9 +42,10 @@ describe("readWorkbook", () => {
     expect(sheet.rows[1]?.[0]).toBe("Đà Nẵng");
   });
 
-  it("refuses a sheet past the cell limit without reading it", () => {
-    const sheet = { "!ref": `A1:A${MAX_SHEET_CELLS + 1}` } as XLSX.WorkSheet;
-    expect(sheetModel("Big", sheet, XLSX.utils.decode_range)).toEqual({
+  it("refuses a sheet past the cell limit without laying it out", () => {
+    const sheet = new ExcelJS.Workbook().addWorksheet("Big");
+    sheet.getCell(`A${MAX_SHEET_CELLS + 1}`).value = 1;
+    expect(sheetModel(sheet)).toEqual({
       name: "Big",
       status: "too-large",
       cells: MAX_SHEET_CELLS + 1,
@@ -57,9 +54,17 @@ describe("readWorkbook", () => {
 });
 
 describe("sheet helpers", () => {
-  it("shows a formula when the file carries no cached value", () => {
-    expect(cellText({ t: "n", f: "SUM(B3:D3)" } as XLSX.CellObject)).toBe("=SUM(B3:D3)");
-    expect(cellText(undefined)).toBe("");
+  it("shows a formula's result, or the formula when the file carries none", () => {
+    expect(cellText({ formula: "SUM(B3:D3)", result: 0.125 }, "0.0%")).toBe("12.5%");
+    expect(cellText({ formula: "SUM(B3:D3)" } as ExcelJS.CellFormulaValue)).toBe("=SUM(B3:D3)");
+    expect(cellText(null)).toBe("");
+  });
+
+  it("reads quoted CSV fields with commas, quotes and line breaks", () => {
+    expect(parseCsv('a,"b ""c""","d,e"\r\n"line\nbreak",f')).toEqual([
+      ["a", 'b "c"', "d,e"],
+      ["line\nbreak", "f"],
+    ]);
   });
 
   it("names columns past Z", () => {
