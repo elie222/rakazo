@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { Row } from "./transfer-selection.js";
 import { parseRow, TransferError } from "./transfer-selection.js";
@@ -36,9 +35,6 @@ export type BundleEnd = {
 };
 
 const ROWS_PREFIX = '{"kind":"rows","table":';
-// JSON leaves these two inside strings as they are, but readline ends a line at each, which would
-// cut a row in two. Escaped, they read back the same.
-const LINE_SEPARATORS = /[\u2028\u2029]/g;
 const CHUNK_BYTES = 1024 * 1024;
 const BATCH_BYTES = 4 * 1024 * 1024;
 
@@ -50,8 +46,7 @@ export class BundleWriter {
   constructor(private readonly out: Writable) {}
 
   private async line(text: string) {
-    const safe = text.replace(LINE_SEPARATORS, (char) => `\\u${char.charCodeAt(0).toString(16)}`);
-    if (!this.out.write(`${safe}\n`)) await once(this.out, "drain");
+    if (!this.out.write(`${text}\n`)) await once(this.out, "drain");
   }
 
   header(header: Omit<BundleHeader, "kind" | "format">) {
@@ -121,12 +116,27 @@ export type BundleRecord =
  * record; it fails before its last bytes when they do not match what the source sent.
  */
 export async function* readBundle(input: Readable): AsyncGenerator<BundleRecord> {
-  const reader = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
-  try {
-    yield* readRecords(reader[Symbol.asyncIterator]());
-  } finally {
-    reader.close();
+  yield* readRecords(splitLines(input)[Symbol.asyncIterator]());
+}
+
+/**
+ * The input's lines, ended by "\n" only. It takes one chunk at a time, so while a stored file
+ * uploads the input waits; readline would queue up to a thousand 1 MB chunk lines meanwhile.
+ */
+async function* splitLines(input: Readable): AsyncGenerator<string> {
+  let parts: Buffer[] = [];
+  for await (const chunk of input) {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    let start = 0;
+    for (let end = data.indexOf(10); end !== -1; end = data.indexOf(10, start)) {
+      parts.push(data.subarray(start, end));
+      yield Buffer.concat(parts).toString("utf8");
+      parts = [];
+      start = end + 1;
+    }
+    if (start < data.length) parts.push(data.subarray(start));
   }
+  if (parts.length) yield Buffer.concat(parts).toString("utf8");
 }
 
 async function* readRecords(lines: AsyncIterator<string>): AsyncGenerator<BundleRecord> {
