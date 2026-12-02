@@ -64,7 +64,7 @@ private final class WatchConnection: NSObject, WCSessionDelegate {
         case .send: error = .sendUnconfirmed
         case .answer: error = .answerUnconfirmed
         case .transcribe: error = .voiceFailed
-        case .chats, .thread, .wait: error = .unavailable
+        case .chats, .thread, .wait, .picture: error = .unavailable
         }
         continuation.resume(throwing: error)
       }
@@ -114,10 +114,17 @@ private struct WatchChats: View {
         } else if scope == nil {
           ProgressView()
         } else if chats.isEmpty {
-          Text("No chats in this Space")
+          Text("No chats")
         }
-        ForEach(chats) { row in
-          NavigationLink(value: row.id) { WatchChatSummary(row: row) }
+        // The relay names Spaces only when there are several, and sends each Space's chats together.
+        ForEach(sections, id: \.first?.id) { rows in
+          Section {
+            ForEach(rows) { row in
+              NavigationLink(value: row.id) { WatchChatSummary(row: row) }
+            }
+          } header: {
+            if let space = rows.first?.space { Text(space) }
+          }
         }
       }
       .navigationTitle("Chats")
@@ -170,6 +177,13 @@ private struct WatchChats: View {
     }
   }
 
+  private var sections: [[WatchChatRow]] {
+    chats.reduce(into: []) { sections, row in
+      if let last = sections.last?.last, last.space == row.space { sections[sections.count - 1].append(row) }
+      else { sections.append([row]) }
+    }
+  }
+
   private func openVoiceTarget() {
     guard scope != nil, let target = voiceTarget,
       let row = chats.first(where: { $0.chat.kind == target.kind && $0.id == target.id })
@@ -183,11 +197,29 @@ private struct WatchChats: View {
     let saved = bots.map { bot in
       WatchShelfChat(
         kind: WatchChat.Kind.bot.rawValue, id: bot.id, name: bot.name, color: bot.color,
-        avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar)
+        avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar, space: bot.space,
+        picture: bot.picture)
     }
     guard WatchShelf.save(saved) else { return }
     WidgetCenter.shared.invalidateConfigurationRecommendations()
     WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind)
+  }
+
+  /// Sharp pictures for the face, fetched once per picture for the most recent bots that have one.
+  /// The watch cannot tell which bots its faces show, and a picture costs one small message.
+  private func loadFacePictures(_ bots: [WatchBot], scope: UUID) async {
+    let pictured = bots.filter { $0.picture != nil }.prefix(16)
+    WatchShelf.keepFacePictures(of: Set(pictured.map(\.id)))
+    var changed = false
+    for bot in pictured {
+      let id = bot.id
+      guard let key = bot.picture, WatchShelf.facePicture(id, key: key) == nil,
+        let reply = try? await connection.request(WatchRequest(action: .picture, scope: scope, bot: id)),
+        let picture = reply.picture
+      else { continue }
+      changed = WatchShelf.saveFacePicture(picture, id: id, key: key) || changed
+    }
+    if changed { WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind) }
   }
 
   private func clearChats() {
@@ -215,6 +247,7 @@ private struct WatchChats: View {
       failure = nil
       saveShelf(reply.bots ?? [], rows: chats)
       openVoiceTarget()
+      if let scope { Task { await loadFacePictures(reply.bots ?? [], scope: scope) } }
       // A tap during a load that asked for another bot or none asks again. A bot that is gone
       // opens nothing, and a later load must not start listening by itself.
       if voiceTarget != nil && voiceTarget != requested { Task { await load() } }

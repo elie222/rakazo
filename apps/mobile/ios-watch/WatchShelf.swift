@@ -8,20 +8,58 @@ struct WatchShelfChat: Codable, Hashable, Identifiable {
   let name: String
   var color: String?
   var avatar: Data?
+  /// The bot's Space, named when the account has several.
+  var space: String?
+  /// Names the bot's picture; a sharp copy for the face is saved under it.
+  var picture: String?
 }
 
 /// The bots the watch app saves for its complications, in the App Group both can read.
 enum WatchShelf {
   static let complicationKind = "WatchChatComplication"
 
-  private static var file: URL? {
+  private static var container: URL? {
     // The watch app is <app>.watchkitapp and its complications <app>.watchkitapp.complications.
     guard let bundle = Bundle.main.bundleIdentifier,
-      let app = bundle.components(separatedBy: ".watchkitapp").first,
-      let container = FileManager.default.containerURL(
-        forSecurityApplicationGroupIdentifier: "group.\(app)")
+      let app = bundle.components(separatedBy: ".watchkitapp").first
     else { return nil }
-    return container.appending(path: "watch-chats.json")
+    return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(app)")
+  }
+
+  private static var file: URL? { container?.appending(path: "watch-chats.json") }
+  private static var pictureFolder: URL? { container?.appending(path: "face-pictures") }
+
+  private static func pictureFile(_ id: String, key: String) -> URL? {
+    // Ids and keys are letters, digits and dashes; anything else never names a file.
+    guard !id.isEmpty, (id + key).allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") })
+    else { return nil }
+    return pictureFolder?.appending(path: "\(id)-\(key).jpg")
+  }
+
+  static func facePicture(_ id: String, key: String) -> Data? {
+    pictureFile(id, key: key).flatMap { try? Data(contentsOf: $0) }
+  }
+
+  /// Drops the sharp pictures of bots no longer listed.
+  static func keepFacePictures(of ids: Set<String>) {
+    guard let folder = pictureFolder else { return }
+    let manager = FileManager.default
+    for name in (try? manager.contentsOfDirectory(atPath: folder.path())) ?? []
+    where !ids.contains { name.hasPrefix("\($0)-") } {
+      try? manager.removeItem(at: folder.appending(path: name))
+    }
+  }
+
+  /// Saves a bot's sharp picture, dropping the copies of its earlier pictures.
+  static func saveFacePicture(_ data: Data, id: String, key: String) -> Bool {
+    guard let folder = pictureFolder, let file = pictureFile(id, key: key) else { return false }
+    let manager = FileManager.default
+    try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    for old in (try? manager.contentsOfDirectory(atPath: folder.path())) ?? []
+    where old.hasPrefix("\(id)-") {
+      try? manager.removeItem(at: folder.appending(path: old))
+    }
+    return (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
   }
 
   static func load() -> [WatchShelfChat] {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSLog
 import Security
@@ -16,15 +17,16 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var sessionReady = true
   private var selectedSpace: String?
   private var scopedSession: RakazoSession?
-  private var spaceId: String?
   private var chats: [WatchChat] = []
+  /// The picture avatars of the listed bots, for the face's sharper copies.
+  private var pictures: [String: String] = [:]
   /// The recording the watch is sending in parts.
   private var upload: (id: UUID, next: Int, audio: Data)?
   /// Where each chat's last read left off, so a wait hears only what came after it.
   private var cursors: [String: Int] = [:]
   /// Small avatar copies of the listed chats, kept with a fingerprint of the picture they came
   /// from, so reloads skip decoding.
-  private var avatars: [String: (source: Int, data: Data?)] = [:]
+  private var avatars: [String: (source: Int, picture: WatchPicture?)] = [:]
   private var waiting: Task<Bool, Error>?
 
   private enum Change: String { case chat, roster, space, sessionUnavailable, sessionReady }
@@ -67,8 +69,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       sessionReady = true
       clearScope()
     case .space:
+      // The watch lists every Space, so a new choice on the iPhone only reorders the list.
       self.selectedSpace = selectedSpace
-      clearScope()
+      rosterRevision = UUID()
     case .roster:
       rosterRevision = UUID()
     case .chat:
@@ -100,8 +103,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     identityRevision = UUID()
     scope = nil
     scopedSession = nil
-    spaceId = nil
     chats = []
+    pictures = [:]
     upload = nil
     cursors = [:]
     avatars = [:]
@@ -162,9 +165,10 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     }
   }
 
+  /// The same account on the same server. The Space the iPhone shows does not matter, since each
+  /// chat names its own.
   private func sameSession(_ first: RakazoSession, _ second: RakazoSession) -> Bool {
-    first.apiBase == second.apiBase && first.token == second.token
-      && first.selectedSpaceId == second.selectedSpaceId && first.headers == second.headers
+    first.apiBase == second.apiBase && first.token == second.token && first.headers == second.headers
   }
 
   private func currentSession() throws -> RakazoSession {
@@ -208,17 +212,22 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         "voice/status", [:], spaceId: session.selectedSpaceId, timeout: 8)
       let list: WatchSpace = try await session.rpc(
         "spaces/list", [:], spaceId: session.selectedSpaceId, timeout: 8)
+      let spaces = await everySpace(list, session: session)
       // Unknown when the status cannot be read: the watch still offers to listen.
       let transcribe = (try? await voice)?.transcribe
       try verify(session, revision: revision)
-      if scopedSession.map({ sameSession($0, session) }) != true || spaceId != list.current.id {
+      if scopedSession.map({ sameSession($0, session) }) != true {
         scope = UUID()
         scopedSession = session
-        spaceId = list.current.id
       }
-      let entries = list.current.bots.map { (WatchChat.Kind.bot, $0) }
-        + list.current.groups.map { (WatchChat.Kind.group, $0) }
-      var avatarBudget = 16_000
+      let named = spaces.count > 1
+      let entries = spaces.flatMap { space in
+        let name = named ? space.name : nil
+        return space.bots.map { (WatchChat.Kind.bot, $0, space.id, name) }
+          + space.groups.map { (WatchChat.Kind.group, $0, space.id, name) }
+      }
+      // Room for the pictures of a dozen or so bots, which the size check below trims if needed.
+      var avatarBudget = 40_000
       let open = entries.filter { $0.1.archivedAt == nil }
       let sorted = open.sorted { $0.1.updatedAt > $1.1.updatedAt }
       // The chat a complication opened stays listed, so the watch can open it.
@@ -228,26 +237,35 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       var listed = Array(sorted.prefix(60))
       if let pinned, !listed.contains(where: { $0.1.id == pinned.1.id }) { listed.append(pinned) }
       var rows = listed
-        .map { kind, entry in
+        .map { kind, entry, spaceId, space in
           var row = WatchChatRow(
-            chat: WatchChat(kind: kind, id: entry.id, name: entry.name),
-            preview: String(entry.preview?.prefix(100) ?? ""), updatedAt: entry.updatedAt)
+            chat: WatchChat(kind: kind, id: entry.id, name: entry.name, spaceId: spaceId),
+            preview: String(entry.preview?.prefix(100) ?? ""), updatedAt: entry.updatedAt, space: space)
           if let color = entry.color {
-            row.color = watchColor(color)
-            // Once the budget is spent, no further picture would fit, so skip decoding them.
-            if avatarBudget >= 1_500, let avatar = cachedAvatar(entry.id, color),
-              avatar.count <= avatarBudget
-            {
+            let picture = cachedAvatar(entry.id, color)
+            // A picture that does not fit shows as its main color.
+            row.color = watchColor(color) ?? picture?.color
+            if let avatar = picture?.data, avatar.count <= avatarBudget {
               avatarBudget -= avatar.count
               row.avatar = avatar
             }
           }
           return row
         }
-      avatars = avatars.filter { id, _ in rows.contains { $0.id == id } }
-      let bots = sorted.filter { $0.0 == .bot }.prefix(100).map {
-        WatchBot(id: $0.1.id, name: String($0.1.name.prefix(60)), color: $0.1.color.flatMap(watchColor))
+      let listedBots = sorted.filter { $0.0 == .bot }.prefix(100)
+      pictures = Dictionary(
+        listedBots.compactMap { _, entry, _, _ in
+          entry.color.flatMap { $0.hasPrefix("data:image/") ? (entry.id, $0) : nil }
+        },
+        uniquingKeysWith: { first, _ in first })
+      let bots = listedBots.map { _, entry, _, space in
+        WatchBot(
+          id: entry.id, name: String(entry.name.prefix(60)),
+          color: entry.color.flatMap { watchColor($0) ?? cachedAvatar(entry.id, $0)?.color },
+          space: space.map { String($0.prefix(40)) },
+          picture: pictures[entry.id].map(pictureKey))
       }
+      avatars = avatars.filter { id, _ in rows.contains { $0.id == id } || bots.contains { $0.id == id } }
       // A watch message carries about 64 KB: drop pictures, then the oldest chats, to fit.
       let encoder = JSONEncoder()
       while let data = try? encoder.encode(WatchReply(scope: scope, chats: rows, bots: bots)),
@@ -257,12 +275,24 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         else if let index = rows.lastIndex(where: { $0.id != pinned?.1.id }) { rows.remove(at: index) }
         else { break }
       }
+      // Newest first within each Space, and the Spaces in the iPhone's order.
+      let order = Dictionary(uniqueKeysWithValues: spaces.enumerated().map { ($1.id, $0) })
+      rows = rows.enumerated().sorted {
+        (order[$0.element.chat.spaceId ?? ""] ?? 0, $0.offset) < (order[$1.element.chat.spaceId ?? ""] ?? 0, $1.offset)
+      }.map(\.element)
       chats = rows.map(\.chat)
       return WatchReply(scope: scope, chats: rows, bots: bots, transcribe: transcribe)
     }
 
+    if request.action == .picture {
+      guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
+        let bot = request.bot, let value = pictures[bot]
+      else { throw WatchFailure.reload }
+      return WatchReply(picture: facePicture(value))
+    }
+
     guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
-      let spaceId, let chat = request.chat, chats.contains(chat)
+      let chat = request.chat, chats.contains(chat), let spaceId = chat.spaceId
     else { throw WatchFailure.reload }
     let target = [chat.kind.targetKey: chat.id]
 
@@ -328,11 +358,32 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       input["messageId"] = message.id
       input["answer"] = text
       try await write("threads/answer", input, session: session, spaceId: spaceId, failure: .answerUnconfirmed)
-    case .chats, .thread, .wait, .transcribe:
+    case .chats, .thread, .wait, .transcribe, .picture:
       throw WatchFailure.rejected
     }
     return WatchReply()
   }
+
+  /// The Space the iPhone shows, then the account's other Spaces in the iPhone's order, each with
+  /// its chats. A Space that cannot be read now is left out rather than failing the whole list.
+  private func everySpace(_ list: WatchSpace, session: RakazoSession) async -> [WatchSpace.Current] {
+    let others = list.spaces.filter { $0.id != list.current.id }.prefix(Self.spaceLimit - 1)
+    var read: [String: WatchSpace.Current] = [:]
+    await withTaskGroup(of: WatchSpace.Current?.self) { group in
+      for other in others {
+        group.addTask {
+          let other: WatchSpace? = try? await session.rpc(
+            "spaces/list", [:], spaceId: other.id, timeout: 8)
+          return other?.current
+        }
+      }
+      for await space in group { if let space { read[space.id] = space } }
+    }
+    return [list.current] + others.compactMap { read[$0.id] }
+  }
+
+  /// Enough for the Spaces one person uses, without one watch request fanning out unbounded.
+  private static let spaceLimit = 12
 
   /// Events after which the watch's copy of a chat is out of date.
   private static let changes: Set<String> = [
@@ -404,17 +455,18 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return "#" + (digits.count == 3 ? digits.map { "\($0)\($0)" }.joined() : String(digits))
   }
 
-  private func cachedAvatar(_ id: String, _ value: String) -> Data? {
+  private func cachedAvatar(_ id: String, _ value: String) -> WatchPicture? {
     // Hashing is seeded per process, which is fine for an in-memory cache.
     let source = value.hashValue
-    if let cached = avatars[id], cached.source == source { return cached.data }
-    let data = watchAvatar(value)
-    avatars[id] = (source, data)
-    return data
+    if let cached = avatars[id], cached.source == source { return cached.picture }
+    let picture = watchAvatar(value)
+    avatars[id] = (source, picture)
+    return picture
   }
 
-  /// A small copy of a picture avatar; drawn avatars show as their color on the watch.
-  private func watchAvatar(_ value: String) -> Data? {
+  /// A small copy of a picture avatar and its average color; drawn avatars show as their color on
+  /// the watch.
+  private func watchAvatar(_ value: String) -> WatchPicture? {
     guard value.hasPrefix("data:image/"), let comma = value.firstIndex(of: ","),
       let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
       let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -425,7 +477,48 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         kCGImageSourceThumbnailMaxPixelSize: 64,
       ] as CFDictionary)
     else { return nil }
-    return UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7)
+    return WatchPicture(
+      data: UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7), color: averageColor(thumbnail))
+  }
+
+  /// Stays the same while the picture does, across launches, unlike `hashValue`.
+  private func pictureKey(_ value: String) -> String {
+    // The size is part of it, so a watch keeping a smaller copy fetches the new one.
+    SHA256.hash(data: Data((value + "@360").utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+  }
+
+  /// A copy as sharp as the largest complication shows it, well inside one watch message.
+  private func facePicture(_ value: String) -> Data? {
+    guard let comma = value.firstIndex(of: ","),
+      let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
+      let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 360,
+      ] as CFDictionary)
+    else { return nil }
+    // The reply carries the picture in base64, a third larger, inside one 64 KB message.
+    let image = UIImage(cgImage: thumbnail)
+    return [0.8, 0.6, 0.4].lazy.compactMap { image.jpegData(compressionQuality: $0) }.first { $0.count <= 44_000 }
+  }
+
+  /// The picture drawn into one pixel, as #RRGGBB.
+  private func averageColor(_ image: CGImage) -> String? {
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+      guard let context = CGContext(
+        data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.interpolationQuality = .medium
+      context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+      return true
+    }
+    // Premultiplied: undo the alpha so a picture with a transparent border keeps its color.
+    guard drawn, pixel[3] > 0 else { return nil }
+    let channels = pixel[0..<3].map { min(255, Int($0) * 255 / Int(pixel[3])) }
+    return String(format: "#%02X%02X%02X", channels[0], channels[1], channels[2])
   }
 
   private func canAnswer(_ prompt: WatchPrompt, _ answer: String) -> Bool {
@@ -455,6 +548,11 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
 private struct WatchAcknowledgement: Decodable {}
 
+private struct WatchPicture {
+  let data: Data?
+  let color: String?
+}
+
 private struct WatchVoiceStatus: Decodable { let transcribe: Bool }
 
 private struct WatchTranscript: Decodable {
@@ -465,8 +563,12 @@ private struct WatchTranscript: Decodable {
 private struct WatchSpace: Decodable {
   struct Current: Decodable {
     let id: String
+    let name: String
     let bots: [Chat]
     let groups: [Chat]
+  }
+  struct Summary: Decodable {
+    let id: String
   }
   struct Chat: Decodable {
     let id: String
@@ -477,4 +579,5 @@ private struct WatchSpace: Decodable {
     let archivedAt: String?
   }
   let current: Current
+  let spaces: [Summary]
 }
