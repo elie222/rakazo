@@ -1,6 +1,7 @@
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
+import { withTransactionRetry } from "../database/transaction-retry.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 
@@ -63,48 +64,50 @@ export async function commitBotUpdate(
   }
 
   const { instructions, ...data } = options.data;
-  const committed = await options.prisma.$transaction(async (tx) => {
-    // The owner's share lock comes first: a timezone save holds the user row while it
-    // moves routines, and a routine wake inserts a task whose foreign key waits for the
-    // thread, so thread → user closes a cycle user → routines → thread around this write.
-    if (options.expectedUserAvatarSet) {
-      const [owner] = await tx.$queryRaw<Array<{ botAvatarSet: string | null }>>`
+  const committed = await withTransactionRetry(() =>
+    options.prisma.$transaction(async (tx) => {
+      // The owner's share lock comes first: a timezone save holds the user row while it
+      // moves routines, and a routine wake inserts a task whose foreign key waits for the
+      // thread, so thread → user closes a cycle user → routines → thread around this write.
+      if (options.expectedUserAvatarSet) {
+        const [owner] = await tx.$queryRaw<Array<{ botAvatarSet: string | null }>>`
         SELECT "botAvatarSet" FROM "user" WHERE id = ${options.expectedUserAvatarSet.userId} FOR SHARE`;
-      if (owner?.botAvatarSet !== options.expectedUserAvatarSet.botAvatarSet) return null;
-    }
-    // Event appends also lock the thread; all writers take it before the bot row.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
-    // The fleet guards lock speaker and target bots. Take the thread first, as every other
-    // writer here does, so a guard and a person's edit cannot wait on each other's rows.
-    if (options.guard) await options.guard(tx);
-    if (typeof instructions === "string" || options.instructionRestore) {
-      await writeBotInstructions(tx, {
-        botId: options.botId,
-        instructions,
-        reason: options.instructionRestore ? "Restore" : (options.reason ?? "Manual edit"),
-        expectedInstructions: options.expectedInstructions,
-        authorBotId: options.instructionsAuthorBotId,
-        ...options.instructionRestore,
+        if (owner?.botAvatarSet !== options.expectedUserAvatarSet.botAvatarSet) return null;
+      }
+      // Event appends also lock the thread; all writers take it before the bot row.
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
+      // The fleet guards lock speaker and target bots. Take the thread first, as every other
+      // writer here does, so a guard and a person's edit cannot wait on each other's rows.
+      if (options.guard) await options.guard(tx);
+      if (typeof instructions === "string" || options.instructionRestore) {
+        await writeBotInstructions(tx, {
+          botId: options.botId,
+          instructions,
+          reason: options.instructionRestore ? "Restore" : (options.reason ?? "Manual edit"),
+          expectedInstructions: options.expectedInstructions,
+          authorBotId: options.instructionsAuthorBotId,
+          ...options.instructionRestore,
+        });
+      }
+      const updated = await tx.bot.update({
+        where: { id: options.botId, ...options.expectedSettings },
+        data,
+        select: { id: true, name: true, description: true },
       });
-    }
-    const updated = await tx.bot.update({
-      where: { id: options.botId, ...options.expectedSettings },
-      data,
-      select: { id: true, name: true, description: true },
-    });
-    const event = await appendEvent(tx, {
-      spaceId: options.spaceId,
-      threadId: options.threadId,
-      botId: options.botId,
-      type: "bot.updated",
-      payload: {
-        botId: updated.id,
-        name: updated.name,
-        description: updated.description,
-      },
-    });
-    return { updated, seq: event.seq };
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
+      const event = await appendEvent(tx, {
+        spaceId: options.spaceId,
+        threadId: options.threadId,
+        botId: options.botId,
+        type: "bot.updated",
+        payload: {
+          botId: updated.id,
+          name: updated.name,
+          description: updated.description,
+        },
+      });
+      return { updated, seq: event.seq };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
 
   if (!committed) return null;
   await options.notify(options.threadId, committed.seq).catch((error) => {

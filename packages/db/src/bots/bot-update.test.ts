@@ -97,6 +97,32 @@ describe("commitBotUpdate", () => {
       );
     },
   );
+  it("takes the thread lock before a fleet guard locks bot rows", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      bot: { update: vi.fn().mockResolvedValue({ id: "bot-1", name: "SEO", description: "" }) },
+    };
+    const guard = vi.fn(async () => undefined);
+    await commitBotUpdate(
+      {
+        prisma: {
+          $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+        } as never,
+        notify: vi.fn().mockResolvedValue(undefined),
+        spaceId: "space-1",
+        threadId: "thread-1",
+        botId: "bot-1",
+        data: { name: "SEO" },
+        emitBotUpdated: true,
+        guard,
+      },
+      vi.fn().mockResolvedValue({ seq: 1 }),
+    );
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      guard.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
   it("writes the bot row and bot.updated in one transaction when labels change", async () => {
     const updated = {
       id: "bot-1",
