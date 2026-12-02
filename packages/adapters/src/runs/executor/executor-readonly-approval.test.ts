@@ -578,7 +578,9 @@ function fixture({
       ),
     },
     steeringMessage: {
-      findFirst: vi.fn(async (_query: unknown) => (outsideSteering ? { id: "steer-1" } : null)),
+      findFirst: vi.fn(async (_query: unknown) =>
+        outsideSteering ? { id: "steer-1", originTrigger: "webhook" } : null,
+      ),
       findMany: vi.fn(async () => []),
     },
     externalEffect,
@@ -4978,7 +4980,9 @@ describe("user_computer_shell", () => {
       f.setCalls([call("ls")]);
       await f.run();
       expect(f.offeredTools()).toContain("user_computer_shell");
-      expect(f.results).toEqual([{ error: "The user's computer is not available in this run." }]);
+      expect(f.results).toEqual([
+        { error: "This routine no longer has permission to use the user's computer." },
+      ]);
       expect(requests).toEqual([]);
     });
 
@@ -5044,7 +5048,11 @@ describe("user_computer_shell", () => {
       f.claimedOutsideSteering(true);
       f.setCalls([call("ls")]);
       await f.run();
-      expect(f.results).toEqual([{ error: "The user's computer is not available in this run." }]);
+      expect(f.results).toEqual([
+        {
+          error: "A webhook joined this run, so the user's computer is off until the run ends.",
+        },
+      ]);
       expect(f.pauseRunForInput).not.toHaveBeenCalled();
       expect(requests).toEqual([]);
     });
