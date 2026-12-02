@@ -69,7 +69,7 @@ PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"
 
 1. Run `"$PRD" --watch` with **`run_in_background: true`**. It blocks until
    there is something to act on: a review finding you have not seen, a check that
-   newly failed, or the checks you are waiting for and any active Qodo review
+   newly failed, or the checks you are waiting for and the active bot review
    are done on the current head. Then it prints the digest. You are re-invoked
    when it exits.
    When the base branch names required checks, only those hold it back; optional
@@ -174,10 +174,9 @@ title; one comment can answer several. An answered finding stays listed as
 answered and does not reopen when Qodo re-reviews a new head; a finding with a
 new title is a new finding, and an edit that adds one wakes `--watch`. The
 `qodo reviewed` line names the commit Qodo last covered; if it is not the head,
-Qodo has not produced a signal on that SHA yet. When Qodo has posted a summary
-or started a review, the watch stays open until a review covers the head or
-the PR is routed to a fallback reviewer. The completion gate applies to that
-reviewer too.
+Qodo has not produced a signal on that SHA yet. A Qodo summary, in-progress
+review, or blocked notice keeps the watch active. If the PR is routed to
+CodeRabbit or Greptile, the watch waits for that reviewer's result on the head.
 
 Review summaries block only while that reviewer has an active change request;
 a later approval or dismissal clears it. A general comment does not override

@@ -409,11 +409,61 @@ describe("pr-digest", () => {
       expect(result.stdout).toContain("qodo reviewed head");
     });
 
-    it("stops waiting on Qodo after the PR is routed to a fallback reviewer", () => {
+    it("keeps Qodo's updated head review ahead of a separately posted review of an older commit", () => {
+      const current = { ...sticky([]), updated_at: "2026-01-03T00:00:00Z" };
+      const older = comment({
+        id: 62,
+        user: "qodo-free-for-open-source-projects[bot]",
+        kind: "Bot",
+        updated: "2026-01-02T00:00:00Z",
+        body: "No code issues found.\n<!-- https://github.com/example/project/commit/def0000 -->",
+      });
+      const result = runDigest({ conversation: [current, older] });
+      expect(result.stdout).toContain("qodo reviewed head");
+    });
+
+    it("waits during the handoff after a Qodo blocked notice", () => {
+      const blocked = comment({
+        user: "qodo-free-for-open-source-projects[bot]",
+        kind: "Bot",
+        body: "<!-- qodo:billing-blocked -->\n\nQodo reviews are paused.",
+      });
+      const result = runDigest({ conversation: [blocked] });
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
+    it("waits for CodeRabbit after a handoff even when its skipped check is already present", () => {
       const stale = sticky([]);
       stale.body = stale.body.replace("abc0000", "def0000");
-      const result = runDigest({ conversation: [stale], labels: ["review:cr"] });
-      expect(result.status).toBe(0);
+      const skipped = {
+        name: "CodeRabbit",
+        status: "completed",
+        conclusion: "skipped",
+        app: { slug: "coderabbitai" },
+      };
+      const passed = { ...skipped, conclusion: "success" };
+      const result = runDigest(
+        { conversation: [stale], labels: ["review:cr"], checks: [skipped, skipped, passed] },
+        "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
+    });
+
+    it("accepts the Greptile summary once it covers the current commit", () => {
+      const summary = (sha: string) =>
+        comment({
+          user: "greptile-apps[bot]",
+          kind: "Bot",
+          body: `<!-- greptile_summary -->\n\n<sub>Reviews (1) · Last reviewed commit: ["Change"](https://github.com/example/project/commit/${sha})</sub>`,
+        });
+      const stale = summary("def");
+      const result = runDigest(
+        { labels: ["review:greptile"], conversations: [[stale], [stale], [summary("abc")]] },
+        "--watch",
+        "1",
+      );
+      expect(result.stdout).toContain("VERDICT green");
     });
 
     it("wakes the watch when an edit adds a finding", () => {
