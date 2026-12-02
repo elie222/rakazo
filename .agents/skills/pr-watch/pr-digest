@@ -2,11 +2,11 @@
 # Compact PR status for agents. Prints only what needs a decision.
 #
 #   pr-digest [PR]            one-shot digest
-#   pr-digest --watch [PR]    poll until checks settle, a check newly fails, or
+#   pr-digest --watch [PR]    poll until checks and Qodo settle, a check newly fails, or
 #                             an unseen review finding arrives; then digest
 #   pr-digest --all [PR]      re-print findings already shown once
-#   pr-digest --all-checks    with --watch, also wait for checks the base does
-#                             not require (Web E2E)
+#   pr-digest --web-e2e       also wait for the Web E2E result
+#   pr-digest --all-checks    also wait for every optional check
 #   pr-digest --logs JOB_ID   failing CI log, stripped of timestamp noise
 #   pr-digest --reply ID BODY reply to a review comment thread
 #
@@ -162,6 +162,8 @@ commit_statuses() {
 # named or they cannot be read.
 REQUIRED=""
 ALL_CHECKS=0
+WEB_E2E=0
+WEB_E2E_CHECK="Web E2E / Web E2E"
 required_checks() {
   local branch
   REQUIRED=""
@@ -169,30 +171,30 @@ required_checks() {
   REQUIRED=$(jq -c '.protection.required_status_checks.contexts // [] | select(length > 0)' <<<"$branch")
 }
 
-# How many checks still hold the verdict back. When the base branch names its
-# required checks, only those count, and one that has not appeared yet is still
-# to come: optional checks such as image validation or code scanning never make
-# an agent wait, though a failure in one is still reported. Otherwise every
-# check run, pending status and unfinished workflow counts.
+# A watched check that has not appeared yet is still pending. A check run or
+# status that has appeared counts once in the all-checks mode.
 pending_count() {
-  local required=0 all=0
-  if [ -n "$REQUIRED" ]; then
-    # With --all-checks the count below covers running checks, so only missing ones count here.
-    required=$(jq -n --argjson req "$REQUIRED" --argjson runs "$1" --argjson statuses "$2" \
-      --argjson missing_only "$ALL_CHECKS" '
-      [$req[] as $c
+  jq -n --argjson req "${REQUIRED:-[]}" --argjson runs "$1" --argjson statuses "$2" \
+    --argjson workflows "$3" --argjson all "$ALL_CHECKS" --argjson web "$WEB_E2E" \
+    --arg web_check "$WEB_E2E_CHECK" '
+    ($all == 1 or ($req | length == 0)) as $all_pending
+    | ($req + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
+    | ([$watched[] as $c
        | ([$runs[] | select(.name == $c)]) as $r
        | ([$statuses[] | select(.context == $c)]) as $s
        | select(($r | length) + ($s | length) == 0
-                or ($missing_only == 0 and (($r | any(.status != "completed"))
-                                            or ($s | any(.state == "pending")))))] | length')
-  fi
-  if [ -z "$REQUIRED" ] || [ "$ALL_CHECKS" = 1 ]; then
-    all=$(( $(jq '[.[] | select(.status != "completed")] | length' <<<"$1") +
-            $(jq '[.[] | select(.state == "pending")] | length' <<<"$2") +
-            $(jq '[.[] | select(.status != "completed")] | length' <<<"$3") ))
-  fi
-  echo $((required + all))
+                or (($all_pending | not) and (($r | any(.status != "completed"))
+                                              or ($s | any(.state == "pending")))))] | length)
+    + (if $all_pending then
+        ([$runs[], $workflows[] | select(.status != "completed")] | length)
+        + ([$statuses[] | select(.state == "pending")] | length)
+       else 0 end)'
+}
+
+qodo_pending() {
+  local head=$1 pull=$2
+  [ "$QODO_ACTIVE" = true ] && { [ -z "$QODO_SHA" ] || [[ $head != "$QODO_SHA"* && $QODO_SHA != "$head"* ]]; } \
+    && jq -e 'all(.labels[]?; .name != "review:cr" and .name != "review:greptile")' <<<"$pull" >/dev/null
 }
 
 # gh pr view, with gh's hint banner dropped from stderr but its errors kept.
@@ -268,7 +270,8 @@ findings() {
           startswith("<h3>Greptile Summary</h3>") or startswith("<!-- greptile_summary -->")))
         or ((.user.login | startswith("qodo-")) and (.body | ltrimstr("\n") |
           startswith("<h3>PR Summary by Qodo</h3>") or startswith("<h3>Code Review by Qodo</h3>")
-            or startswith("<h3>Qodo is busy working</h3>") or startswith("<!-- qodo:")
+            or startswith("No code issues found.") or startswith("<h3>Qodo is busy working</h3>")
+            or startswith("<!-- qodo:")
             or test("^\\[Code review\\]\\([^)]*\\) by qodo was updated up to the latest commit ")))
         or (.user.login == "github-actions[bot]" and (.body |
           startswith("<!-- rakazo-playwright-screenshots -->")
@@ -287,16 +290,21 @@ findings() {
   # title or a Resolved/Outdated tag closes a finding. The commit marker names
   # the head that review covered.
   local qodo_def='
+    def qodo_bot: .user.type == "Bot" and (.user.login | startswith("qodo-"));
     def qodo_review:
-      (.user.login | startswith("qodo-"))
-      and (.body | ltrimstr("\n") | startswith("<h3>Code Review"));
+      qodo_bot and (.body | ltrimstr("\n") |
+        startswith("<h3>Code Review by Qodo</h3>") or startswith("No code issues found."));
+    def qodo_active:
+      qodo_review or (qodo_bot and (.body | ltrimstr("\n") |
+        startswith("<h3>PR Summary by Qodo</h3>") or startswith("<h3>Qodo is busy working</h3>")));
     def decode:
       gsub("&#x27;|&#39;"; "'"'"'") | gsub("&quot;"; "\"") | gsub("&lt;"; "<")
       | gsub("&gt;"; ">") | gsub("&amp;"; "&");
     def printable: explode | map(select(. >= 32 and (. < 127 or . > 159))) | implode;
     def qodo_current: .body | split("<summary><strong>Previous reviews</strong>")[0];
     def qodo_sha:
-      [qodo_current | scan("<!-- https://github\\.com/[^ ]+/commit/([0-9a-f]{7,40}) -->") | .[0]] | first;
+      [qodo_current | select(contains("<h3>New Review Started</h3>") | not)
+       | scan("<!-- https://github\\.com/[^ ]+/commit/([0-9a-f]{7,40}) -->") | .[0]] | first;
     def qodo_findings:
       [qodo_current | split("<summary>\\s+(?=\\d+\\.\\s)"; null) | .[1:][]
        | capture("^(?<n>\\d+)\\.\\s+(?<head>[\\s\\S]*?)</summary>(?<rest>[\\s\\S]*)")
@@ -399,13 +407,15 @@ findings() {
          | {key: \"r\(.id):\(.submitted_at)\", id, author: .user.login,
             path: \"(review \(.state))\", line: 0, body: (.body | clean)}]" <<<"$reviews")
 
-  QODO_SHA=$(jq -r "$qodo_def [.[] | select(qodo_review) | qodo_sha | values] | last // \"\"" <<<"$convo")
+  read -r QODO_ACTIVE QODO_SHA < <(jq -r "$qodo_def
+    [any(.[]; qodo_active), ([.[] | select(qodo_review) | qodo_sha | values] | last // \"\")]
+    | @tsv" <<<"$convo") || die "could not read Qodo status"
   OPEN=$(jq -s 'add' <<<"$open$convo_open$qodo_open$review_open")
   INLINE=$inline CONVO=$convo REVIEWS=$reviews NOISE_N=$noise_n QODO=$qodo
 }
 
 digest() {
-  local pr=$1 repo=$2 viewer=$3
+  local pr=$1 repo=$2 viewer=$3 pull=$4
 
   local meta head state mergeable branch
   meta=$(pr_view "$pr" --repo "$repo" \
@@ -524,6 +534,7 @@ digest() {
     echo "VERDICT open-comments"; return 11
   fi
   if [ "$pending" -gt 0 ]; then echo "VERDICT pending ($pending)"; return 12; fi
+  if qodo_pending "$head" "$pull"; then echo "VERDICT pending (Qodo review)"; return 12; fi
   echo "VERDICT green"
   return 0
 }
@@ -534,6 +545,7 @@ main() {
     case $1 in
       --watch) watch=1 ;;
       --all) SHOW_ALL=1 ;;
+      --web-e2e) WEB_E2E=1 ;;
       --all-checks) ALL_CHECKS=1 ;;
       --logs)
         shift
@@ -573,6 +585,7 @@ main() {
     seen=$(seen_path "$repo" "$pr")
     while :; do
       pull=$(get "repos/$repo/pulls/$pr") || die "could not read PR $pr"
+      [ "$(jq -r '.state // "open"' <<<"$pull")" = open ] || break
       head=$(jq -r .head.sha <<<"$pull")
       # Re-read each poll (free while unchanged) in case the PR was retargeted.
       required_checks "$repo" "$(jq -r .base.ref <<<"$pull")"
@@ -591,7 +604,7 @@ main() {
       if [ -n "$(comm -13 <(sort -u "$seen" 2>/dev/null) <(jq -r '.[].key' <<<"$OPEN" | sort -u))" ]; then
         break
       fi
-      if [ "$(pending_count "$runs" "$statuses" "$workflows")" = "0" ]; then
+      if [ "$(pending_count "$runs" "$statuses" "$workflows")" = "0" ] && ! qodo_pending "$head" "$pull"; then
         # Nothing outstanding. Wait a few polls before believing a PR that has
         # reported nothing at all, in case checks are still registering.
         if [ -n "$REQUIRED" ] || [ "$(jq 'length' <<<"$runs")" != "0" ] ||
@@ -605,12 +618,12 @@ main() {
     done
     # The verdict line carries the result. A watch that ends on anything but an
     # error exits 0, so a background runner does not report it as failed.
-    digest "$pr" "$repo" "$viewer"
+    digest "$pr" "$repo" "$viewer" "$pull"
     [ $? -eq 1 ] && exit 1
     exit 0
   fi
 
-  digest "$pr" "$repo" "$viewer"
+  digest "$pr" "$repo" "$viewer" "$pull"
 }
 
 main "$@"
