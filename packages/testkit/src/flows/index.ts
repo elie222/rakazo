@@ -7,6 +7,7 @@ import { photoLibrary } from "./photo-library.js";
 import { priceWatch } from "./price-watch/price-watch.js";
 import { researchToPage } from "./research-to-page/research-to-page.js";
 import { spreadsheetAnalysis } from "./spreadsheet-analysis/spreadsheet-analysis.js";
+import { standingRules } from "./standing-rules/standing-rules.js";
 import { tableBooking } from "./table-booking/table-booking.js";
 import { tripPlan } from "./trip-plan/trip-plan.js";
 import { weeklyShopping } from "./weekly-shopping.js";
@@ -23,4 +24,5 @@ export const FLOWS: Flow[] = [
   inboxTriage,
   tripPlan,
   priceWatch,
+  standingRules,
 ];
