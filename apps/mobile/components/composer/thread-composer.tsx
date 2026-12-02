@@ -92,6 +92,7 @@ type ThreadComposerProps = {
   composerPrompt: string;
   replyTargetId?: string;
   replyQuote: string | null;
+  replyQuoteComment?: string | null;
   attachmentIds: string[];
   botId?: string;
   onCall: boolean;
@@ -117,6 +118,7 @@ export function ThreadComposer({
   composerPrompt,
   replyTargetId,
   replyQuote,
+  replyQuoteComment,
   attachmentIds,
   botId,
   onCall,
@@ -247,6 +249,7 @@ export function ThreadComposer({
       skill: selectedSkill,
       replyTargetId,
       replyQuote,
+      replyQuoteComment,
       attachmentIds,
     }),
     reset: () => {
@@ -465,7 +468,12 @@ export function ThreadComposer({
   // Lines the controls up with a single line of text; under the text they center on each other.
   const pillInset = stacked ? 0 : (lineHeight - composerPillStyle.height) / 2;
 
-  const canSend = Boolean(draft.trim()) || selectedSkill !== null || attachmentIds.length > 0;
+  // A quote is a message by itself, so it can be sent with nothing typed.
+  const canSend =
+    Boolean(draft.trim()) ||
+    selectedSkill !== null ||
+    attachmentIds.length > 0 ||
+    Boolean(replyTargetId && replyQuote);
   useEffect(() => {
     if (!sendAfterDictation || recording) return;
     setSendAfterDictation(false);

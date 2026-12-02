@@ -35,7 +35,7 @@ type GroupRecord = {
   thread: {
     id: string;
     reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
-    messages: Array<{ blocks: unknown }>;
+    messages: Array<{ blocks: unknown; replyQuote?: string | null }>;
   } | null;
   members: Array<{
     bot: {
@@ -54,7 +54,7 @@ type SpaceGroupRecord = Pick<
 > & {
   thread: {
     reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
-    messages: Array<{ blocks: unknown }>;
+    messages: Array<{ blocks: unknown; replyQuote?: string | null }>;
   } | null;
 };
 
@@ -75,7 +75,10 @@ function mapGroupMembers(members: GroupRecord["members"]): GroupMember[] {
 
 function mapGroup(group: GroupRecord): Group {
   if (!group.thread) throw new IsolationError("Group is missing its thread");
-  const preview = previewFromBlocks(group.thread.messages[0]?.blocks);
+  const preview = previewFromBlocks(
+    group.thread.messages[0]?.blocks,
+    group.thread.messages[0]?.replyQuote,
+  );
   return {
     id: group.id,
     spaceId: group.spaceId,
@@ -102,7 +105,10 @@ function mapSpaceGroup(group: SpaceGroupRecord): SpaceGroup {
     pinned: group.pinned,
     sectionId: group.sectionId,
     members: mapGroupMembers(group.members),
-    preview: previewFromBlocks(group.thread.messages[0]?.blocks),
+    preview: previewFromBlocks(
+      group.thread.messages[0]?.blocks,
+      group.thread.messages[0]?.replyQuote,
+    ),
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),

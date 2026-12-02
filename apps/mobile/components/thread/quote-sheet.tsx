@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { truncateReplyQuote } from "@rakazo/contracts";
+import { REPLY_QUOTE_COMMENT_MAX_LENGTH, truncateReplyQuote } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useMemo, useState } from "react";
 import { Modal, ScrollView, TextInput, View } from "react-native";
@@ -16,7 +16,7 @@ export function QuoteSheet({
 }: {
   message: MobileMessage;
   onCancel: () => void;
-  onQuote: (excerpt: string) => void;
+  onQuote: (excerpt: string, comment: string) => void;
 }) {
   const tokens = useMobileTokens();
   const sheetPadding = useSheetPadding();
@@ -27,6 +27,7 @@ export function QuoteSheet({
     end: number;
   } | null>(null);
   const [revision, setRevision] = useState(0);
+  const [comment, setComment] = useState("");
   const selectedText = selection === null ? undefined : segments[selection.segment];
   const start = selection ? Math.min(selection.start, selection.end) : 0;
   const end = selection ? Math.max(selection.start, selection.end) : 0;
@@ -49,9 +50,30 @@ export function QuoteSheet({
             <SheetBarConfirm
               disabled={!excerpt}
               label={t`Quote`}
-              onPress={() => onQuote(excerpt)}
+              onPress={() => onQuote(excerpt, comment)}
             />
           }
+        />
+        {/* Above the text, so the keyboard never covers it; skipping it is the same as leaving it empty. */}
+        <TextInput
+          value={comment}
+          onChangeText={setComment}
+          maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
+          placeholder={t`Add an optional comment…`}
+          placeholderTextColor={tokens.mutedForeground}
+          accessibilityLabel={t`Add an optional comment…`}
+          returnKeyType="done"
+          autoCorrect
+          style={{
+            color: tokens.foreground,
+            ...typeScale.body,
+            marginHorizontal: 20,
+            marginBottom: 12,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderRadius: 999,
+            backgroundColor: tokens.muted,
+          }}
         />
         <ScrollView style={{ flex: 1, paddingHorizontal: 20 }}>
           {segments.map((text, index) => (

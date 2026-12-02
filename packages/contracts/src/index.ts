@@ -100,4 +100,4 @@ export * from "./threads/reactions.js";
 export * from "./threads/search.js";
 export * from "./threads/thread.js";
 export * from "./threads/thread-message.js";
-export { threadSendInput } from "./threads/thread-send.js";
+export { sendHasContent, threadSendInput } from "./threads/thread-send.js";

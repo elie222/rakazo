@@ -92,6 +92,7 @@ export * from "./messages/message-replies.js";
 export * from "./messages/message-text.js";
 export * from "./messages/message-visibility.js";
 export * from "./messages/page-links.js";
+export * from "./messages/quotes-only.prompt.js";
 export * from "./messages/remote-images.js";
 export * from "./messages/text-safety.js";
 export * from "./messages/time-separators.js";

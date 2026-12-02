@@ -133,6 +133,14 @@ export function FailedSendBubble({
             {payload.replyPreview}
           </Text>
         ) : null}
+        {payload.replyPreview && payload.replyQuoteComment ? (
+          <Text
+            numberOfLines={3}
+            style={{ color: tokens.chatUserForeground, opacity: 0.8, fontSize: 13 }}
+          >
+            {payload.replyQuoteComment}
+          </Text>
+        ) : null}
         {payload.displayText ? (
           <Text style={{ color: tokens.chatUserForeground, ...typeScale.body }}>
             {payload.displayText}

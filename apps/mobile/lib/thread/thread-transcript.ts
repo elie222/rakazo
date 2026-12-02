@@ -1,6 +1,7 @@
 import {
   expandPeerReplies,
   foldPeerReplies,
+  isQuotesOnlyMessage,
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
@@ -48,7 +49,10 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
           const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
           return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
         })
-        .filter((message) => hasVisibleMessagePresentation(message.blocks)),
+        .filter(
+          (message) =>
+            hasVisibleMessagePresentation(message.blocks) || isQuotesOnlyMessage(message),
+        ),
     );
     return {
       ...projectMessageReactions(mentionView.visibleMessages),

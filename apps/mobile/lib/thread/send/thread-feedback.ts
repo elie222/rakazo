@@ -20,6 +20,7 @@ export type ComposerSnapshot = {
   skill: AgentSkillCatalogEntry | null;
   replyTargetId?: string;
   replyQuote: string | null;
+  replyQuoteComment?: string | null;
   attachmentIds: string[];
 };
 
@@ -41,6 +42,7 @@ export type SendPayload = {
   attachments: PickedAttachment[];
   replyTargetId?: string;
   replyQuote: string | null;
+  replyQuoteComment?: string;
   /** A reply to a page's card, sent from the page: it quotes nothing. */
   fromPage?: true;
 };
@@ -113,6 +115,7 @@ export async function deliverSend(
     artifactIds: artifactIds.length ? artifactIds : undefined,
     replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
     replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
+    replyQuoteComment: payload.replyQuoteComment,
     fromPage: reroutedToGroup ? undefined : payload.fromPage,
     ...(deviceKey && { nativeCalendarDeviceKey: deviceKey }),
   } as const;

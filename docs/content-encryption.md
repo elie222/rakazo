@@ -8,6 +8,7 @@ directory, so a copied database dump, backup or disk does not reveal it.
 | Data                                                                                                                                                                                                                         | Where                                                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Chat messages                                                                                                                                                                                                                | `messages.blocks`                                                             |
+| Comments on a reply's quotes, and the passages it quotes after its first                                                                                                                                                     | `messages.replyQuoteComment`, `messages.extraReplyQuotes`                     |
 | Thread events (they repeat message content)                                                                                                                                                                                  | `events.payload`                                                              |
 | Compacted history summaries                                                                                                                                                                                                  | `threads.historyCompactionSummary`                                            |
 | The text that starts each run, answers to a bot's questions included                                                                                                                                                         | `tasks.prompt`                                                                |
@@ -19,9 +20,10 @@ directory, so a copied database dump, backup or disk does not reveal it.
 | Vault items (logins, cards, contacts, API credentials and command variables) that `migrate` moved, and later saves to the same vault while encryption is on and `SECRET_STORE` is the default ([vault items](#how-it-works)) | `vault_credentials.ciphertext`                                                |
 | Other credentials, and vault items not yet moved (unchanged scheme)                                                                                                                                                          | `secrets`, `bot_secrets`, `integration_provider_configs`, `vault_credentials` |
 
-Not yet encrypted, planned next: external conversation messages, outbound
-messaging bodies, steering messages, ticket comments, agent skills, taught
-skill playbooks and recordings, and bot instruction history. Names and other
+Not yet encrypted, planned next: the first passage a reply quotes
+(`messages.replyQuote`), external conversation messages, outbound messaging
+bodies, steering messages, ticket comments, agent skills, taught skill
+playbooks and recordings, and bot instruction history. Names and other
 metadata stay plaintext: bot, group, file and thread names, routine prompts,
 memory paths, timestamps, ids, block kinds and statuses.
 

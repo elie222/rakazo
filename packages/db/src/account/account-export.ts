@@ -2,6 +2,7 @@ import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contrac
 import { PageIconColorSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsTenant } from "../database/row-security.js";
+import { storedExtraReplyQuotes } from "../threads/messages.js";
 
 const PAGE = 200;
 
@@ -112,6 +113,7 @@ type Written = { artifacts: Array<{ id: string; storageKey: string }>; botIds: s
 type Json = Extract<AccountExportRecord, { type: "message" }>["blocks"];
 // Prisma's and zod's JSON types describe the same values but don't line up in TypeScript.
 const json = (value: Prisma.JsonValue) => value as Json;
+
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
@@ -271,18 +273,27 @@ async function* spaceRecords(
             botId: true,
             replyToMessageId: true,
             replyQuote: true,
+            replyQuoteComment: true,
+            extraReplyQuotes: true,
             createdAt: true,
           },
         });
-        for (const message of messages)
+        for (const message of messages) {
+          // An unreadable value is left out rather than guessed.
+          const extraReplyQuotes = storedExtraReplyQuotes(message).map(({ botId, ...quote }) => {
+            const own = ownBot(botId ?? null);
+            return own ? { ...quote, botId: own } : quote;
+          });
           yield {
             type: "message",
             ...message,
             blocks: json(message.blocks),
             threadId: thread.id,
             botId: ownBot(message.botId),
+            extraReplyQuotes: extraReplyQuotes.length ? extraReplyQuotes : null,
             createdAt: iso(message.createdAt),
           };
+        }
         if (messages.length < PAGE) break;
         seq = messages.at(-1)!.seq;
       }

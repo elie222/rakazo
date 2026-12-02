@@ -35,6 +35,24 @@ export function messageTextFits(text: string): boolean {
   return text.length <= THREAD_MESSAGE_TEXT_MAX_LENGTH;
 }
 
+/**
+ * Whether a reply fits: its own text, every quoted excerpt and every comment on a quote count
+ * toward `THREAD_MESSAGE_TEXT_MAX_LENGTH` together.
+ */
+export function messageWithQuotesFits({
+  text = "",
+  quotes = [],
+  comments = [],
+}: {
+  text?: string;
+  quotes?: ReadonlyArray<string | null | undefined>;
+  comments?: ReadonlyArray<string | null | undefined>;
+}): boolean {
+  let total = text.length;
+  for (const part of [...quotes, ...comments]) total += part?.length ?? 0;
+  return total <= THREAD_MESSAGE_TEXT_MAX_LENGTH;
+}
+
 /** Cap an excerpt at the quote limit without splitting a surrogate pair. */
 export function truncateReplyQuote(value: string): string {
   const truncated = value.slice(0, REPLY_QUOTE_MAX_LENGTH);

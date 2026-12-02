@@ -9,6 +9,7 @@ import { isQuestionAskBlock } from "../asks/ask-kind.js";
 import { blocksToAgentHistoryText } from "./attachments.js";
 import {
   compactReplyExcerpt,
+  isQuotesOnlyMessage,
   MAX_QUOTABLE_SOURCE_LENGTH,
   replyAttachment,
 } from "./message-replies.js";
@@ -102,38 +103,40 @@ function cleanVisibleExcerpt(value: string): string {
 }
 
 /**
- * Resolve an untrusted selected-text hint to an authoritative parent excerpt.
- * Only persisted text blocks are quotable; the format must match their renderer.
- * Punctuation and case stay significant.
+ * Read a message's quotable text once and return a check that resolves an untrusted
+ * selected-text hint to an authoritative excerpt of it. Only persisted text blocks are quotable;
+ * the format must match their renderer. Punctuation and case stay significant.
  */
-export function deriveMessageQuote(
+export function messageQuoteMatcher(
   blocks: MessageBlock[],
-  quoteHint: string,
   format: "markdown" | "plain-text",
-): string | undefined {
+): (quoteHint: string) => string | undefined {
+  const none = () => undefined;
   // A delivery's text is the bot's hidden prompt, never quoted.
-  if (isDeliveryMessage(blocks)) return undefined;
-  const hint = normalizeWithOffsets(truncateReplyQuote(quoteHint.trim())).text;
-  if (!hint) return undefined;
-
+  if (isDeliveryMessage(blocks)) return none;
   const textBlocks = blocks.filter(
     (block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text",
   );
   let sourceLength = 0;
   for (const block of textBlocks) {
     sourceLength += block.text.length;
-    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) return undefined;
+    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) return none;
   }
-
-  for (const block of textBlocks) {
+  const forms = textBlocks.flatMap((block) => {
     // A selection holds the label the apps draw for a bare URL; the address itself still counts.
-    const forms =
+    const variants =
       format === "markdown"
         ? [visibleTextFromMarkdown(block.text, true), visibleTextFromMarkdown(block.text)]
         : [block.text];
-    for (const form of new Set(forms)) {
+    return [...new Set(variants)].map((form) => {
       const visible = form.normalize("NFC");
-      const canonical = normalizeWithOffsets(visible);
+      return { visible, canonical: normalizeWithOffsets(visible) };
+    });
+  });
+  return (quoteHint) => {
+    const hint = normalizeWithOffsets(truncateReplyQuote(quoteHint.trim())).text;
+    if (!hint) return undefined;
+    for (const { visible, canonical } of forms) {
       const match = canonical.text.indexOf(hint);
       if (match < 0) continue;
 
@@ -144,8 +147,8 @@ export function deriveMessageQuote(
       // runs; cap rather than drop, matching capture-time truncation.
       return truncateReplyQuote(cleanVisibleExcerpt(visible.slice(start, end)));
     }
-  }
-  return undefined;
+    return undefined;
+  };
 }
 
 /** A compact server-owned preview; text takes priority over cards and attachments. */
@@ -224,12 +227,16 @@ export function isPageCardMessage(blocks: readonly { kind: string }[]): boolean 
   return blocks.length > 0 && blocks.every((block) => block.kind === "page");
 }
 
-/** UI previews keep attachment labels separate from agent-history descriptions. */
+/**
+ * UI previews keep attachment labels separate from agent-history descriptions. A message made
+ * only of quotes has no text of its own, so its first quote stands in for it.
+ */
 export function messageReplyPreview(
   blocks: MessageBlock[],
   role: ReplyPreview["role"],
   botId?: string,
   author?: ReplyPreview["author"],
+  quoted?: string | null,
 ): ReplyPreview {
   // A delivery's prompt and files stay hidden, even from a reply to it.
   if (isDeliveryMessage(blocks)) return { role, botId, ...(author ? { author } : {}), text: "" };
@@ -238,7 +245,10 @@ export function messageReplyPreview(
     blocks.filter((block) => block.kind !== "image" && block.kind !== "file"),
     role,
   );
-  const text = caption || (attachment?.kind === "file" ? attachment.name : "");
+  const text =
+    caption ||
+    (attachment?.kind === "file" ? attachment.name : "") ||
+    (isQuotesOnlyMessage({ blocks, replyQuote: quoted }) ? compactReplyExcerpt(quoted ?? "") : "");
   const page = isPageCardMessage(blocks);
   return {
     role,

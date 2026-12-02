@@ -5340,6 +5340,70 @@ describe("claimSteering", () => {
     },
   );
 
+  it("hands a steered reply made only of quotes over as its comments, not a blank", async () => {
+    const claim = async (message: Record<string, unknown>) => {
+      const tx = {
+        $queryRaw: vi.fn(),
+        run: {
+          findFirst: vi
+            .fn()
+            .mockResolvedValue({ id: "run-1", spaceId: "space-1", userId: "user-1" }),
+          findUnique: vi.fn().mockResolvedValue({ status: "running", startedAt: null }),
+        },
+        thread: {
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ nextMessageSeq: 7 }),
+          update: vi.fn().mockResolvedValue({ nextEventSeq: 1 }),
+        },
+        event: { create: vi.fn() },
+        steeringMessage: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: "steer-1",
+              messageId: "message-1",
+              userId: "user-1",
+              originTrigger: null,
+              message: { seq: 5, ...message },
+            },
+          ]),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const prisma = {
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      } as unknown as PrismaClient;
+      const [claimed] = await claimSteering(prisma, {
+        threadId: "thread-1",
+        botId: "bot-1",
+        runId: "run-1",
+        leaseOwner: "worker-1",
+        leaseFence: 2,
+        seenIds: [],
+      });
+      return claimed;
+    };
+    // The person's comments are their words; the quotes reach the bot in the reply note.
+    const commented = await claim({
+      blocks: [],
+      replyQuote: "the quoted passage",
+      replyQuoteComment: "why this?",
+      extraReplyQuotes: [{ messageId: "m2", role: "bot", text: "more", comment: "and this" }],
+    });
+    expect(commented?.text).toBe("why this?\n\nand this");
+    const bare = await claim({ blocks: [], replyQuote: "the quoted passage" });
+    expect(bare?.text).toBe("See the quoted passages.");
+    // A photo sent as a whole-message reply is not one, whatever its reply stored.
+    const photo = await claim({
+      blocks: [{ kind: "image", artifactId: "image", mimeType: "image/png", name: "photo.png" }],
+      replyQuote: "the parent's words",
+    });
+    expect(photo?.text).not.toContain("parent");
+    const typed = await claim({
+      blocks: [{ kind: "text", text: "Hello" }],
+      replyQuote: "the quoted passage",
+    });
+    expect(typed?.text).toBe("Hello");
+  });
+
   it("claims pending messages for the fenced run in message order", async () => {
     const tx = {
       $queryRaw: vi.fn(),

@@ -1,6 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
-import { messageTextFits, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  cleanQuoteComment,
+  messageWithQuotesFits,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+} from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import {
   applyThreadSendReceipt,
@@ -85,6 +89,7 @@ export function useThreadSend({
   const composerRef = useRef<ThreadComposerHandle>(null);
   const [replyTarget, setReplyTarget] = useState<MobileMessage | null>(null);
   const [replyQuote, setReplyQuote] = useState<string | null>(null);
+  const [replyQuoteComment, setReplyQuoteComment] = useState<string | null>(null);
   const [quoteTarget, setQuoteTarget] = useState<MobileMessage | null>(null);
   const replyPage = useRef<{ id: string; title: string } | null>(null);
   const preparingSend = useRef(false);
@@ -93,6 +98,7 @@ export function useThreadSend({
     setPendingAttachments((current) => attachmentsForThread(current, threadKey));
     setReplyTarget(null);
     setReplyQuote(null);
+    setReplyQuoteComment(null);
     setQuoteTarget(null);
     replyPage.current = null;
     setAttachmentNotice(null);
@@ -108,6 +114,7 @@ export function useThreadSend({
     // The page is what it answers now, not a message picked before the page opened.
     setReplyTarget(null);
     setReplyQuote(null);
+    setReplyQuoteComment(null);
     replyPage.current = reply.page;
   }, [threadKey]);
   // An app card in this chat offers its text straight into the open composer.
@@ -150,11 +157,18 @@ export function useThreadSend({
     const submitted = composerRef.current?.snapshot();
     if (!submitted) return;
     const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
-    const plan = resolveComposerSendPlan({
+    const wordsPlan = resolveComposerSendPlan({
       text: submitted.promptText,
       mentions: submitted.mentions,
       hasAttachments: attachments.length > 0,
     });
+    // A quote with no words is a message of its own; routines and a group chip keep their paths.
+    const cardsOnly =
+      !wordsPlan.shouldSend &&
+      !wordsPlan.shouldOpenGroup &&
+      !wordsPlan.shouldRunRoutines &&
+      Boolean(replyTarget && replyQuote);
+    const plan = cardsOnly ? { ...wordsPlan, shouldSend: true, isNoOp: false } : wordsPlan;
     if (plan.isNoOp) return;
     const typedSwitch =
       initialBotTarget && attachments.length === 0
@@ -187,10 +201,16 @@ export function useThreadSend({
     // As on the web: a page's reply goes to its card here, or names the page when none is loaded.
     const messages = history.snapRef.current?.messages ?? [];
     const fromPage =
-      plan.shouldSend && !reroutedToGroup
+      plan.shouldSend && !reroutedToGroup && !cardsOnly
         ? pageReply(plan.trimmed, messages, replyPage.current, replyTarget?.id)
         : { text: plan.trimmed };
-    if (plan.shouldSend && !messageTextFits(fromPage.text)) {
+    // The quote and its comment use up the same room the text has, as the server counts them.
+    const quoted = !reroutedToGroup && !fromPage.replyToMessageId ? replyQuote : null;
+    const quoteComment = quoted ? cleanQuoteComment(replyQuoteComment) : undefined;
+    if (
+      plan.shouldSend &&
+      !messageWithQuotesFits({ text: fromPage.text, quotes: [quoted], comments: [quoteComment] })
+    ) {
       const limit = new Intl.NumberFormat(dateLocaleForUi()).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
       Alert.alert(t`Failed to send message`, t`Messages can be up to ${limit} characters.`);
       return;
@@ -212,6 +232,7 @@ export function useThreadSend({
         attachments,
         replyTargetId: pageCard?.id ?? replyTarget?.id,
         replyQuote: pageCard ? null : replyQuote,
+        replyQuoteComment: quoteComment,
         fromPage: pageCard ? true : undefined,
       });
     } catch (error) {
@@ -224,6 +245,7 @@ export function useThreadSend({
     );
     setReplyTarget(null);
     setReplyQuote(null);
+    setReplyQuoteComment(null);
     replyPage.current = null;
     setAttachmentNotice(null);
     followOwnSend();
@@ -352,6 +374,8 @@ export function useThreadSend({
     setReplyTarget,
     replyQuote,
     setReplyQuote,
+    replyQuoteComment,
+    setReplyQuoteComment,
     quoteTarget,
     setQuoteTarget,
     receivePageReply,

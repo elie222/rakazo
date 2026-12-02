@@ -9,7 +9,7 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, storedMessageBlocks } from "@rakazo/db";
+import { loadMessageAuthors, storedExtraReplyQuotes, storedMessageBlocks } from "@rakazo/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -19,6 +19,7 @@ const replySelection = {
   botId: true,
   authorUserId: true,
   blocks: true,
+  replyQuote: true,
 } as const;
 
 export async function loadMessagePage(
@@ -256,12 +257,15 @@ type MessageRow = {
   authorUserId?: string | null;
   replyToMessageId: string | null;
   replyQuote: string | null;
+  replyQuoteComment?: string | null;
+  extraReplyQuotes?: Prisma.JsonValue;
   replyTo?: {
     threadId: string;
     role: string;
     botId: string | null;
     authorUserId?: string | null;
     blocks: Prisma.JsonValue;
+    replyQuote?: string | null;
   } | null;
   runId: string | null;
   clientNonce?: string | null;
@@ -286,11 +290,13 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
           parent.role as ThreadMessage["role"],
           parent.botId ?? undefined,
           parent.authorUserId ? authors.get(parent.authorUserId) : undefined,
+          parent.replyQuote,
         )
       : row.replyToMessageId || row.replyQuote != null
         ? null
         : undefined;
   const author = row.authorUserId ? authors.get(row.authorUserId) : undefined;
+  const extraReplyQuotes = storedExtraReplyQuotes(row);
   return {
     id: row.id,
     threadId: row.threadId,
@@ -301,6 +307,8 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     ...(author ? { author } : {}),
     replyToMessageId: row.replyToMessageId ?? undefined,
     replyQuote: row.replyQuote ?? undefined,
+    ...(row.replyQuoteComment ? { replyQuoteComment: row.replyQuoteComment } : {}),
+    ...(extraReplyQuotes.length ? { extraReplyQuotes } : {}),
     replyPreview,
     runId: row.runId ?? undefined,
     callId: callIdFromClientNonce(row.clientNonce),

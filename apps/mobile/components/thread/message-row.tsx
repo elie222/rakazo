@@ -13,6 +13,7 @@ import {
   copyableMessageText,
   isFeedbackReceiptMessage,
   isPeerReceiptBlocks,
+  isQuotesOnlyMessage,
   liveMessageComposing,
   selectableMessageText,
   speechFromBlocks,
@@ -423,6 +424,21 @@ export const MessageRow = memo(function MessageRow({
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
   const selectionInset = choosable ? 30 : 0;
+  const quoteOnly = isQuotesOnlyMessage(message);
+  const replyLine = isPeerReceiptBlocks(message.blocks) ? null : (
+    <ReplyLine
+      threadTarget={artifactTarget}
+      targetId={message.replyToMessageId}
+      quote={message.replyQuote}
+      comment={message.replyQuoteComment}
+      extraQuotes={message.extraReplyQuotes}
+      preview={message.replyPreview}
+      author={replyAuthor}
+      fallbackText={replyFallbackText}
+      onJump={actions.jump}
+      onLongPress={quoteOnly ? actionProps.onLongPress : undefined}
+    />
+  );
   return (
     <View
       key={message.id}
@@ -472,17 +488,7 @@ export const MessageRow = memo(function MessageRow({
             flexShrink: 1,
           }}
         >
-          {isPeerReceiptBlocks(message.blocks) ? null : (
-            <ReplyLine
-              threadTarget={artifactTarget}
-              targetId={message.replyToMessageId}
-              quote={message.replyQuote}
-              preview={message.replyPreview}
-              author={replyAuthor}
-              fallbackText={replyFallbackText}
-              onJump={actions.jump}
-            />
-          )}
+          {quoteOnly ? null : replyLine}
           <MessageContextMenu
             actions={menu}
             fullWidth={layout.menuFullWidth}
@@ -492,36 +498,41 @@ export const MessageRow = memo(function MessageRow({
             onLongPress={actionProps.onLongPress}
             onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
           >
-            <ThreadReadOnlyContext.Provider value={readOnly}>
-              <MessageBubble
-                mentions={mentions}
-                botId={bubbleBotId}
-                groupId={groupId}
-                message={message}
-                authorName={authorName}
-                botName={botName}
-                hideSenderLabel={hideSenderLabel}
-                showBotSenderName={showBotSenderName}
-                bots={bots}
-                members={members}
-                canAnswer={canAnswer}
-                separateAnswers={separateAnswers}
-                canDismiss={canDismiss}
-                onAnswer={actions.answer}
-                onOpenBot={actions.openBot}
-                onOpenComputer={actions.openComputer}
-                onChoiceDismissed={onChoiceDismissed}
-                onPreviewFile={actions.previewFile}
-                onPreviewImage={actions.previewImage}
-                imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
-                peerExchange={peerExchange}
-                onOpenPeerChat={actions.openPeerChat}
-                actionProps={actionProps}
-                doubleTapSurface={Boolean(likeMessage)}
-                onHelperToggle={actions.helperToggle}
-                userBubble={userBubble}
-              />
-            </ThreadReadOnlyContext.Provider>
+            {/* A reply of only quotes has no bubble: its quote lines are the message. */}
+            {quoteOnly ? (
+              replyLine
+            ) : (
+              <ThreadReadOnlyContext.Provider value={readOnly}>
+                <MessageBubble
+                  mentions={mentions}
+                  botId={bubbleBotId}
+                  groupId={groupId}
+                  message={message}
+                  authorName={authorName}
+                  botName={botName}
+                  hideSenderLabel={hideSenderLabel}
+                  showBotSenderName={showBotSenderName}
+                  bots={bots}
+                  members={members}
+                  canAnswer={canAnswer}
+                  separateAnswers={separateAnswers}
+                  canDismiss={canDismiss}
+                  onAnswer={actions.answer}
+                  onOpenBot={actions.openBot}
+                  onOpenComputer={actions.openComputer}
+                  onChoiceDismissed={onChoiceDismissed}
+                  onPreviewFile={actions.previewFile}
+                  onPreviewImage={actions.previewImage}
+                  imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
+                  peerExchange={peerExchange}
+                  onOpenPeerChat={actions.openPeerChat}
+                  actionProps={actionProps}
+                  doubleTapSurface={Boolean(likeMessage)}
+                  onHelperToggle={actions.helperToggle}
+                  userBubble={userBubble}
+                />
+              </ThreadReadOnlyContext.Provider>
+            )}
           </MessageContextMenu>
           {displayedReactions.size > 0 ? (
             <View

@@ -232,3 +232,18 @@ it("reserves the hover actions' room beside a full-width question card", () => {
   expect(bubbleFrame?.className).toContain("calc(100%_-_8rem)");
   expect(cardFrame?.className).toContain("calc(100%_-_8rem)");
 });
+
+it("shows a reply made only of quotes, and still hides a message with neither", () => {
+  const reply: ThreadMessage = {
+    ...message("reply", ""),
+    role: "user",
+    seq: 2,
+    blocks: [],
+    replyToMessageId: "source",
+    replyQuote: "lorem",
+  };
+  const empty: ThreadMessage = { ...message("empty", ""), role: "user", seq: 3, blocks: [] };
+  act(() => root.render(<Host messages={[message("source", "lorem ipsum"), reply, empty]} />));
+  expect(container.querySelector('[data-testid="message-reply"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="message-empty"]')).toBeNull();
+});

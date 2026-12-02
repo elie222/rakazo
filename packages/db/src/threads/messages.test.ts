@@ -378,3 +378,42 @@ describe("loadRunHistoryMessages", () => {
     expect(loaded[0]?.toolHistory).toBeNull();
   });
 });
+
+it("reads no quotes or their comments into a routine run, which reads no reply targets", async () => {
+  const row = {
+    id: "m-1",
+    threadId: "t-1",
+    seq: 1,
+    role: "user",
+    botId: null,
+    runId: null,
+    blocks: [{ kind: "text", text: "Why?" }],
+    authorUserId: "user-1",
+    createdAt: new Date(0),
+    replyToMessageId: "parent",
+    replyQuote: "first passage",
+    replyQuoteComment: "Private",
+    extraReplyQuotes: [{ messageId: "o", role: "bot", text: "second", comment: "Also private" }],
+    replyTo: null,
+    clientNonce: null,
+    steeringMessages: [],
+    toolHistory: null,
+  };
+  const load = (routine?: { routineId: string; earlierResults: number }) =>
+    loadRunHistoryMessages(
+      {
+        $queryRaw: vi.fn().mockResolvedValue([{ id: "m-1" }]),
+        message: { findMany: vi.fn().mockResolvedValue([row]) },
+        run: { findMany: vi.fn() },
+      } as unknown as PrismaClient,
+      { id: "run-2", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      10,
+      undefined,
+      routine,
+      { includeToolHistory: false },
+    );
+  expect((await load())[0]).toMatchObject({ replyQuoteComment: "Private" });
+  expect(JSON.stringify(await load({ routineId: "routine-1", earlierResults: 0 }))).not.toMatch(
+    /private|passage|second/i,
+  );
+});

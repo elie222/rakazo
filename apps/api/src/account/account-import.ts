@@ -18,6 +18,7 @@ import type {
   AccountExportRecord,
   AccountImportResult,
   Actor,
+  ExtraReplyQuote,
 } from "@rakazo/contracts";
 import {
   ACCOUNT_EXPORT_FORMAT,
@@ -28,6 +29,7 @@ import {
   AccountExportManifestSchema,
   AccountExportRecordSchema,
   attachmentSizeLabel,
+  cleanQuoteComment,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
@@ -280,6 +282,26 @@ function remapPageLinks(value: unknown, ids: ReadonlyMap<string, string>): unkno
       Object.entries(value).map(([key, item]) => [key, remapPageLinks(item, ids)]),
     );
   return value;
+}
+
+/**
+ * A reply's further excerpts with the install's new ids. One whose message did not come across
+ * keeps its text and points at no message, as it would after that message was deleted.
+ */
+function remapExtraReplyQuotes(
+  quotes: NonNullable<RecordOf<"message">["extraReplyQuotes"]>,
+  space: SpaceImport,
+): ExtraReplyQuote[] {
+  return quotes.map(({ messageId, botId, comment, ...quote }) => {
+    const bot = space.optional(botId ?? null);
+    const clean = cleanQuoteComment(comment);
+    return {
+      ...quote,
+      messageId: space.optional(messageId) ?? randomUUID(),
+      ...(bot ? { botId: bot } : {}),
+      ...(clean ? { comment: clean } : {}),
+    };
+  });
 }
 
 /** No run comes across with an archive, so a helper card still working there shows as stopped. */
@@ -983,6 +1005,10 @@ class AccountImporter implements ArchiveSink {
         botId: space.optional(record.botId),
         replyToMessageId: space.optional(record.replyToMessageId),
         replyQuote: record.replyQuote,
+        replyQuoteComment: cleanQuoteComment(record.replyQuoteComment),
+        ...(record.extraReplyQuotes?.length
+          ? { extraReplyQuotes: remapExtraReplyQuotes(record.extraReplyQuotes, space) }
+          : {}),
         createdAt: new Date(record.createdAt),
       });
       if (batch.length >= MESSAGE_BATCH_SIZE) await flush();

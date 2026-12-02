@@ -33,6 +33,8 @@ export function ThreadComposerDock({
   replyTarget,
   replyAuthor,
   replyQuote,
+  replyQuoteComment,
+  onEditQuoteComment,
   threadTarget,
   onDismissReply,
   attachmentNotice,
@@ -52,6 +54,8 @@ export function ThreadComposerDock({
   replyTarget: MobileMessage | null;
   replyAuthor: string;
   replyQuote: string | null;
+  replyQuoteComment: string | null;
+  onEditQuoteComment: (comment: string) => void;
   threadTarget?: MobileArtifactTarget;
   onDismissReply: () => void;
   attachmentNotice: string | null;
@@ -161,6 +165,8 @@ export function ThreadComposerDock({
                 <ComposerReplyPreview
                   author={replyAuthor}
                   quote={replyQuote}
+                  comment={replyQuoteComment}
+                  onEditComment={onEditQuoteComment}
                   text={previewMessageText(replyTarget)}
                   attachment={replyAttachment(replyTarget.blocks)}
                   threadTarget={threadTarget}

@@ -111,6 +111,7 @@ async function chat(messages: object[]) {
       skill: null,
       replyTargetId: sender.replyTarget?.id,
       replyQuote: sender.replyQuote,
+      replyQuoteComment: sender.replyQuoteComment,
       attachmentIds: [],
     }),
     addReply: (text: string) => {
@@ -124,12 +125,11 @@ async function chat(messages: object[]) {
     payloads.length = 0;
     await act(async () => sender.send());
     const request = vi.fn(async () => ({ seq: 1 }));
-    const payload = payloads.at(-1) as Parameters<typeof deliverSend>[0];
+    const payload = payloads.at(-1) as Parameters<typeof deliverSend>[0] | undefined;
+    if (!payload) return undefined;
     const attempt = { clientNonce: "n1", artifactIds: new Map() };
     await deliverSend(payload, attempt as never, request as never);
-    return payload
-      ? ((request.mock.calls.at(-1) as unknown[] | undefined)?.[1] as never)
-      : undefined;
+    return (request.mock.calls.at(-1) as unknown[] | undefined)?.[1] as never;
   };
   return {
     sender: () => sender,
@@ -317,6 +317,60 @@ it("refuses text over the message limit with an alert and keeps the draft", asyn
     view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH));
     expect(await view.sent()).toMatchObject({ text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH) });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+/** Arms a quote of `said("m3", "hi")` with an optional comment, as the quote sheet does. */
+async function quote(view: Awaited<ReturnType<typeof chat>>, comment?: string) {
+  await act(async () => {
+    view.sender().setReplyTarget(said("m3", "hi") as never);
+    view.sender().setReplyQuote("hi");
+    view.sender().setReplyQuoteComment(comment ?? null);
+  });
+}
+
+it("sends the quote with its trimmed comment, even with no words of its own", async () => {
+  const view = await chat([said("m3", "hi")]);
+  try {
+    await quote(view, "  this one  ");
+    expect(await view.sent()).toMatchObject({
+      replyToMessageId: "m3",
+      replyQuote: "hi",
+      replyQuoteComment: "this one",
+      text: undefined,
+    });
+    // The quote and its comment are spent once sent; an empty composer then sends nothing.
+    expect(view.sender().replyQuoteComment).toBeNull();
+    expect(await view.sent()).toBeUndefined();
+
+    // A comment without its quote never goes out.
+    await act(async () => view.sender().setReplyQuoteComment("orphan"));
+    view.sender().composerRef.current?.addReply("plain");
+    expect((await view.sent())?.replyQuoteComment).toBeUndefined();
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("counts the quote and its comment toward the message limit", async () => {
+  const view = await chat([said("m3", "hi")]);
+  try {
+    // "hi" and a 3-character comment take 5 characters of the room the text has.
+    await quote(view, "abc");
+    view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 4));
+    await act(async () => view.sender().send());
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Failed to send message",
+      "Messages can be up to 100,000 characters.",
+    );
+    // Nothing was spent: the quote and the draft stay for the next try.
+    expect(view.sender().replyQuote).toBe("hi");
+
+    view.sender().composerRef.current?.reset();
+    view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 5));
+    expect(await view.sent()).toMatchObject({ replyQuote: "hi", replyQuoteComment: "abc" });
   } finally {
     await act(async () => view.root.unmount());
   }

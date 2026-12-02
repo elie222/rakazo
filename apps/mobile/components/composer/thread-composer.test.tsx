@@ -1504,6 +1504,22 @@ describe("thread composer isolation", () => {
     expect(props.send).toHaveBeenCalledTimes(1);
   });
 
+  it("lets a quote be sent with nothing typed, and snapshots its comment", () => {
+    // With nothing to send the bar offers Call instead.
+    expect(container.querySelector(labelled("Send"))).toBeNull();
+    render({ replyQuote: "Quote" });
+    // A quote needs the message it quotes.
+    expect(container.querySelector(labelled("Send"))).toBeNull();
+    render({ replyTargetId: "reply-1", replyQuote: "Quote", replyQuoteComment: "Yes" });
+    expect(sendButton().disabled).toBe(false);
+    expect(composer.current!.snapshot()).toMatchObject({
+      replyQuote: "Quote",
+      replyQuoteComment: "Yes",
+    });
+    act(() => sendButton().click());
+    expect(props.send).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps Send disabled while a dictation is being transcribed", () => {
     dictation.status = "transcribing";
     type("Please check");

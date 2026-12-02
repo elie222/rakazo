@@ -155,3 +155,26 @@ body,
   background-color: var(--primary);
   color: var(--primary-foreground);
 }
+
+/* The passage a clicked quote was taken from (lib/chat/quote-highlight.ts). A highlight cannot be
+   animated, so it follows --rk-quote-flash, which fades on the message body that holds it. */
+@property --rk-quote-flash {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+[data-quote-jump][data-quote-surface="accent"] {
+  --rk-quote-wash: var(--chat-user-foreground);
+}
+[data-quote-jump]::highlight(rk-quote-jump),
+[data-quote-jump] ::highlight(rk-quote-jump) {
+  background-color: color-mix(
+    in oklab,
+    var(--rk-quote-wash, var(--chat-user)) calc(var(--rk-quote-flash, 1) * 30%),
+    transparent
+  );
+  color: var(--rk-quote-text, currentColor);
+  text-decoration: underline 2px
+    color-mix(in oklab, currentColor calc(var(--rk-quote-flash, 1) * 100%), transparent);
+  text-underline-offset: 3px;
+}

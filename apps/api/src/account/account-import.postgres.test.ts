@@ -135,6 +135,13 @@ function sourceRecords(): AccountExportRecord[] {
       botId: "src-bot-child",
       replyToMessageId: "src-msg-1",
       replyQuote: "the secret plan",
+      // An archive's comments are trimmed and capped as a send would save them.
+      replyQuoteComment: `  Plan note ${"x".repeat(600)}`,
+      extraReplyQuotes: [
+        { messageId: "src-msg-1", role: "user", text: "secret", comment: " Side note CORNFLOWER " },
+        // Its message did not come across.
+        { messageId: "src-msg-gone", role: "bot", botId: "src-bot-gone", text: "gone" },
+      ],
       createdAt: at,
     },
     {
@@ -485,6 +492,27 @@ describePostgres("account import (PostgreSQL)", () => {
       ],
     ]);
     expect(messages[1]).toMatchObject({ botId: child.id, replyToMessageId: messages[0]!.id });
+    const [kept, dangling] = messages[1]!.extraReplyQuotes as Array<Record<string, unknown>>;
+    expect(kept).toEqual({
+      messageId: messages[0]!.id,
+      role: "user",
+      text: "secret",
+      comment: "Side note CORNFLOWER",
+    });
+    expect(messages[1]!.replyQuoteComment).toBe(`Plan note ${"x".repeat(490)}`);
+    expect(dangling).toMatchObject({ role: "bot", text: "gone" });
+    expect(dangling).not.toHaveProperty("botId");
+    expect(dangling!.messageId).not.toBe("src-msg-gone");
+
+    // In a space with content encryption the comment and the further quotes are stored sealed.
+    const [rawReply] = await system.$queryRaw<Array<{ comment: string; extra: string }>>`
+      SELECT "replyQuoteComment" AS comment, "extraReplyQuotes"::text AS extra
+      FROM messages WHERE id = ${messages[1]!.id}
+    `;
+    expect(rawReply!.comment).toMatch(/^rkz1:/);
+    expect(`${rawReply!.comment}${rawReply!.extra}`).not.toMatch(
+      /Plan note|CORNFLOWER|secret|gone/,
+    );
 
     const [rawMessage] = await system.$queryRaw<Array<{ blocks: string }>>`
       SELECT blocks::text AS blocks FROM messages WHERE id = ${messages[0]!.id}

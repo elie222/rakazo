@@ -227,6 +227,93 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
     }));
 
+  it("seals a reply's quote comment and further quotes, reads them opened and keeps them out of search", () =>
+    runAsSystem("test fixture", async () => {
+      const extra = {
+        messageId: `enc-q-${suffix}`,
+        role: "bot" as const,
+        botId,
+        text: "WISTERIA passage",
+        comment: "GENTIAN second",
+      };
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Compare these" }],
+        replyQuote: "first passage",
+        replyQuoteComment: "GENTIAN first",
+        extraReplyQuotes: [extra],
+      });
+      const {
+        rows: [stored],
+      } = await raw.query<{ comment: string; extra: string }>(
+        `SELECT "replyQuoteComment" AS comment, "extraReplyQuotes"::text AS extra FROM messages WHERE id = $1`,
+        [message.id],
+      );
+      expect(stored!.comment).toMatch(/^rkz1:/);
+      expect(`${stored!.comment}${stored!.extra}`).not.toMatch(/GENTIAN|WISTERIA/);
+      expect(stored!.extra).not.toContain(botId);
+      const read = await prisma.message.findUniqueOrThrow({
+        where: { id: message.id },
+        select: { replyQuoteComment: true, extraReplyQuotes: true },
+      });
+      expect(read).toEqual({ replyQuoteComment: "GENTIAN first", extraReplyQuotes: [extra] });
+      // Search reads a message's own words, as it does for a plaintext row.
+      for (const query of ["gentian", "wisteria"])
+        expect((await searchHistory(prisma, scope, { query })).messages).toEqual([]);
+      expect(
+        (await searchHistory(prisma, scope, { query: "compare these" })).messages.map(
+          (m) => m.messageId,
+        ),
+      ).toContain(message.id);
+      await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
+    }));
+
+  it("migrates a quote comment and further quotes written with encryption off, keeping the message's search", () =>
+    runAsSystem("test fixture", async () => {
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "About the cormorants" }],
+        replyQuote: "first passage",
+      });
+      // As a release that left the columns plaintext stored them.
+      const plaintext = [
+        { messageId: `enc-q-${suffix}`, role: "bot", text: "LARKSPUR passage", comment: "Why" },
+      ];
+      await raw.query(
+        `UPDATE messages SET "extraReplyQuotes" = $2::jsonb, "replyQuoteComment" = $3 WHERE id = $1`,
+        [message.id, JSON.stringify(plaintext), "LARKSPUR first"],
+      );
+      const stored = async () =>
+        (
+          await raw.query<{ row: string }>(
+            `SELECT concat("replyQuoteComment", "extraReplyQuotes"::text) AS row FROM messages WHERE id = $1`,
+            [message.id],
+          )
+        ).rows[0]!.row;
+      const waiting = (await contentEncryptionStatus(prisma)).tables;
+      for (const table of ["messages.replyQuoteComment", "messages.extraReplyQuotes"])
+        expect(waiting.find((t) => t.table === table)!.plaintext).toBeGreaterThan(0);
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored()).not.toContain("LARKSPUR");
+      const read = await prisma.message.findUniqueOrThrow({ where: { id: message.id } });
+      expect(read).toMatchObject({
+        replyQuoteComment: "LARKSPUR first",
+        extraReplyQuotes: plaintext,
+      });
+      const found = async () =>
+        (await searchHistory(prisma, scope, { query: "cormorants" })).messages.map(
+          (m) => m.messageId,
+        );
+      expect(await found()).toEqual([message.id]);
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(await stored()).toContain("LARKSPUR first");
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await found()).toEqual([message.id]);
+      await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
+    }));
+
   it("keeps a reply's tool history encrypted, out of ordinary reads and out of search", () =>
     runAsSystem("test fixture", async () => {
       const blocks = [

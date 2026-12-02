@@ -46,12 +46,12 @@ test("a short reply thread shows one time separator and navigates to its parent"
     .filter({ hasText: "OK" })
     .first();
   const quote = reply.getByTestId("reply-parent-preview");
-  await expect(quote).toHaveText("↩ You: Let's review the release notes.");
-  // A quote wider than its bubble must not pull the user bubble off the right edge.
+  await expect(quote).toContainText("You: Let's review the release notes.");
+  // The quote is a well inside the bubble: a long one is cut to the bubble, never wider than it.
   const quoteBox = (await quote.boundingBox())!;
   const bubbleBox = (await reply.getByTestId("message-user-bubble").boundingBox())!;
-  expect(quoteBox.width).toBeGreaterThan(bubbleBox.width);
-  expect(bubbleBox.x + bubbleBox.width).toBeCloseTo(quoteBox.x + quoteBox.width, 0);
+  expect(quoteBox.x).toBeGreaterThanOrEqual(bubbleBox.x);
+  expect(quoteBox.x + quoteBox.width).toBeLessThanOrEqual(bubbleBox.x + bubbleBox.width + 0.5);
   await expect(transcript.getByTestId("time-separator")).toHaveCount(1);
   await expect(transcript.getByTestId("time-separator")).toContainText("Today");
   await quote.click();

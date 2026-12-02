@@ -757,7 +757,14 @@ describe("thread message pages", () => {
     expect(findMany).toHaveBeenCalledWith({
       include: {
         replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
+          select: {
+            threadId: true,
+            role: true,
+            botId: true,
+            authorUserId: true,
+            blocks: true,
+            replyQuote: true,
+          },
         },
       },
       where: { threadId: "thread-1", seq: { lt: 6 } },
@@ -821,7 +828,14 @@ describe("thread message pages", () => {
     expect(findMany).toHaveBeenCalledWith({
       include: {
         replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
+          select: {
+            threadId: true,
+            role: true,
+            botId: true,
+            authorUserId: true,
+            blocks: true,
+            replyQuote: true,
+          },
         },
       },
       where: { threadId: "thread-1", seq: { gte: Math.max(0, target - 2), lte: target + 2 } },
@@ -941,7 +955,14 @@ describe("authoritative reply previews", () => {
         where: { threadId: "thread-1" },
         include: {
           replyTo: {
-            select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
+            select: {
+              threadId: true,
+              role: true,
+              botId: true,
+              authorUserId: true,
+              blocks: true,
+              replyQuote: true,
+            },
           },
         },
       }),
@@ -974,6 +995,50 @@ describe("authoritative reply previews", () => {
     );
     expect(page.messages[0]?.replyPreview).toBeNull();
     expect(JSON.stringify(page)).not.toContain("Private text");
+  });
+  it("returns a reply's quotes with their comments, and previews a parent made only of quotes", async () => {
+    const row = {
+      threadId: "thread-1",
+      seq: 1,
+      role: "user",
+      blocks: [],
+      botId: null,
+      runId: null,
+      createdAt: new Date(),
+      replyToMessageId: "parent",
+      replyQuote: "one",
+      replyQuoteComment: "why one",
+      replyTo: {
+        threadId: "thread-1",
+        role: "user",
+        botId: null,
+        blocks: [],
+        replyQuote: "the quoted passage",
+      },
+    };
+    const extra = [
+      { messageId: "other", role: "bot", botId: "bot-1", text: "two", comment: "and two" },
+    ];
+    const page = await loadMessagePage(
+      {
+        message: {
+          findMany: vi.fn().mockResolvedValue([
+            { ...row, id: "stacked", extraReplyQuotes: extra },
+            { ...row, id: "plain", replyQuoteComment: null, extraReplyQuotes: null },
+            { ...row, id: "broken", extraReplyQuotes: [{ text: 4 }] },
+          ]),
+        },
+      } as unknown as PrismaClient,
+      "thread-1",
+      undefined,
+      100,
+    );
+    const byId = Object.fromEntries(page.messages.map((message) => [message.id, message]));
+    expect(byId.stacked).toMatchObject({ replyQuoteComment: "why one", extraReplyQuotes: extra });
+    expect(byId.stacked?.replyPreview).toMatchObject({ text: "the quoted passage" });
+    expect(byId.plain).not.toHaveProperty("replyQuoteComment");
+    expect(byId.plain).not.toHaveProperty("extraReplyQuotes");
+    expect(byId.broken).not.toHaveProperty("extraReplyQuotes");
   });
 });
 

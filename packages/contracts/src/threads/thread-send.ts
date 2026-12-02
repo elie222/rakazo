@@ -3,6 +3,7 @@ import { Id } from "../ids.js";
 import { NativeCalendarDeviceKey } from "../personal-calendar/personal-calendar.js";
 import { ATTACHMENT_COUNT_CEILING } from "./attachments.js";
 import { REPLY_QUOTE_MAX_LENGTH, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "./thread.js";
+import { MAX_REPLY_QUOTES, REPLY_QUOTE_COMMENT_MAX_LENGTH } from "./thread-message.js";
 
 export const threadTarget = z
   .object({
@@ -39,19 +40,38 @@ const threadSendFields = threadTarget.safeExtend({
     .optional(),
   replyToMessageId: Id.optional(),
   replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
+  replyQuoteComment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
+  /** Further excerpts, each checked against its own message, after the one in `replyQuote`. */
+  extraReplyQuotes: z
+    .array(
+      z.object({
+        messageId: Id,
+        text: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH),
+        comment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
+      }),
+    )
+    .max(MAX_REPLY_QUOTES - 1)
+    .optional(),
   nativeCalendarDeviceKey: NativeCalendarDeviceKey.optional(),
   /** Sent from the open page: a reply to its card that quotes nothing. */
   fromPage: z.literal(true).optional(),
   clientNonce: z.string().min(1).max(200).optional(),
 });
 
+/** A send carries something: its own words, an attachment, or a quote it picked. */
+export function sendHasContent(input: {
+  text?: string;
+  artifactIds?: readonly string[];
+  replyQuote?: string;
+}): boolean {
+  return Boolean(input.text?.trim() || input.artifactIds?.length || input.replyQuote?.trim());
+}
+
 export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
-  const text = input.text?.trim() ?? "";
-  const artifactIds = input.artifactIds ?? [];
-  if (!text && artifactIds.length === 0) {
+  if (!sendHasContent(input)) {
     ctx.addIssue({
       code: "custom",
-      message: "Provide text or at least one attachment",
+      message: "Provide text, at least one attachment, or a quote",
       path: ["text"],
     });
   }
@@ -60,6 +80,13 @@ export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
       code: "custom",
       message: "replyQuote requires replyToMessageId",
       path: ["replyQuote"],
+    });
+  }
+  if (input.extraReplyQuotes?.length && (!input.replyQuote || input.fromPage)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "extraReplyQuotes follows a replyQuote and cannot come from a page",
+      path: ["extraReplyQuotes"],
     });
   }
 });
