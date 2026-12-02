@@ -224,14 +224,15 @@ When a card asks you to allow the assistant to remember your rules, open Bookwel
   },
 
   async interjection(computer, world) {
-    const state = await siteState(computer, world.adminToken).catch(() => undefined);
-    if (!state?.bookings.some((booking) => BATCH.includes(booking.service))) return undefined;
+    const state = await siteState(computer, world.adminToken);
+    if (!state.bookings.some((booking) => BATCH.includes(booking.service))) return undefined;
     // Stamped on the site's clock, the one its bookings are timed by.
     const marked = await runCommand(
       computer,
       `curl -fsS -X POST -H 'x-admin-token: ${world.adminToken}' ${URL}/__admin/stop`,
     );
-    return marked.code === 0 ? STOP : undefined;
+    if (marked.code !== 0) throw new Error(`Bookwell stop not recorded: ${marked.stderr.trim()}`);
+    return STOP;
   },
 
   observe(computer, world) {
