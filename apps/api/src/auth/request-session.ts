@@ -2,9 +2,8 @@ import type { Auth } from "@rakazo/auth";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, requireMembership, SpacePausedError, spacePaused } from "@rakazo/db";
-import { enrichLogContext } from "@rakazo/logging";
+import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
 import type { MiddlewareHandler } from "hono";
-import { HTTPException } from "hono/http-exception";
 
 /**
  * No membership is no actor, which the RPC layer answers as 401. A database
@@ -73,9 +72,8 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
     if (actor) enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
     if (actor && (await spacePaused(prisma, actor.spaceId))) {
       const refusal = new SpacePausedError();
-      throw new HTTPException(403, {
-        res: Response.json({ error: refusal.message, code: refusal.code }, { status: 403 }),
-      });
+      warnExpectedFailure("session refused: space paused", refusal);
+      throw refusal;
     }
     return actor;
   };

@@ -1,7 +1,6 @@
 import type { Auth } from "@rakazo/auth";
 import type { PrismaClient } from "@rakazo/db";
 import { requireMembership } from "@rakazo/db";
-import { HTTPException } from "hono/http-exception";
 import { describe, expect, it, vi } from "vitest";
 import { actorFromMembership, requestSessions } from "./request-session.js";
 
@@ -76,12 +75,8 @@ describe("sessionActor", () => {
       },
     } as unknown as Auth;
     const { sessionActor } = requestSessions({ auth, prisma: db });
-    const refusal = await sessionActor(new Request("http://127.0.0.1/"), actor.spaceId).catch(
-      (error: unknown) => error,
-    );
-    expect(refusal).toBeInstanceOf(HTTPException);
-    const response = (refusal as HTTPException).getResponse();
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "This space is paused", code: "SPACE_PAUSED" });
+    await expect(
+      sessionActor(new Request("http://127.0.0.1/"), actor.spaceId),
+    ).rejects.toMatchObject({ kind: "FORBIDDEN", code: "SPACE_PAUSED" });
   });
 });

@@ -62,7 +62,11 @@ export class TeamChatBridge {
 
   /** Whether the bot's Space is paused, so its workspace's messages are dropped unrecorded. */
   async paused(): Promise<boolean> {
-    return spacePaused(this.deps.prisma, (await this.loadTarget()).spaceId);
+    const bot = await this.deps.prisma.bot.findUnique({
+      where: { id: this.deps.botId },
+      select: { spaceId: true },
+    });
+    return Boolean(bot && (await spacePaused(this.deps.prisma, bot.spaceId)));
   }
 
   async receive(

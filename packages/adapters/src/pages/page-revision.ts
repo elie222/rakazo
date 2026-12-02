@@ -20,6 +20,7 @@ import {
   runAsSystem,
   runAsTenant,
   signalPage,
+  spacePaused,
   verifiedPageAccount,
   withLease,
 } from "@rakazo/db";
@@ -173,7 +174,10 @@ export function createPageRevisions(deps: Dependencies) {
                         if (
                           fresh?.status !== "pending" ||
                           fresh.createdAt < pageRevisionPendingCutoff() ||
-                          !(await pageRevisionAuthorized(prisma, fresh))
+                          !(await pageRevisionAuthorized(prisma, fresh)) ||
+                          (await spacePaused(prisma, page.spaceId)) ||
+                          (fresh.consentSpaceId &&
+                            (await spacePaused(prisma, fresh.consentSpaceId)))
                         )
                           return false;
                         const recipient = pageRevisionRecipient(page.id, model);

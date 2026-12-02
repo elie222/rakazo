@@ -197,12 +197,17 @@ export function createBackgroundJobHandlers(deps: {
 
   return {
     "page.revise": async ({ requestId }, _execution, attempt) => {
-      await holdForSpaceOf(async () => {
+      // The page's Space and the requester's both have to be running.
+      await runAsSystem("find the Spaces a page revision acts for", async () => {
         const request = await deps.prisma.pageRevisionRequest.findUnique({
           where: { id: requestId },
-          select: { consentSpaceId: true },
+          select: {
+            consentSpaceId: true,
+            comment: { select: { page: { select: { spaceId: true } } } },
+          },
         });
-        return request && { spaceId: request.consentSpaceId };
+        await holdWhilePaused(request?.consentSpaceId);
+        await holdWhilePaused(request?.comment.page.spaceId);
       });
       await deps.pageRevisionWork?.(requestId, attempt);
     },

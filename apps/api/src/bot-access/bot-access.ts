@@ -14,7 +14,13 @@ import type { Actor, PublicBot, PublicTask } from "@rakazo/contracts";
 import { taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { assertSpaceNotPaused, runAsSystem, runAsTenant, SpacePausedError } from "@rakazo/db";
+import {
+  assertSpaceNotPaused,
+  runAsSystem,
+  runAsTenant,
+  SpacePausedError,
+  spacePaused,
+} from "@rakazo/db";
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -136,7 +142,11 @@ export function createBotAccess(deps: BotAccessDeps) {
         spaceId,
       });
     }
-    return (await caller.stillActive()) && Boolean(await memberActor(caller, spaceId));
+    return (
+      (await caller.stillActive()) &&
+      Boolean(await memberActor(caller, spaceId)) &&
+      !(await spacePaused(prisma, spaceId))
+    );
   }
 
   function client(caller: BotCaller, actor: Actor, signal?: AbortSignal) {
