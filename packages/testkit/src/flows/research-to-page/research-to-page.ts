@@ -35,8 +35,7 @@ export function parseAccessLog(log: string): Request[] {
 
 /** Local pages the source links to or names by address. */
 export function citedPaths(source: string) {
-  const host = URL.replace(/^http:\/\//, "").replace(/\./g, "\\.");
-  const found = source.matchAll(new RegExp(`${host}(/[^\\s"'<>)\`\\]]*)?`, "g"));
+  const found = source.matchAll(new RegExp(`127\\.0\\.0\\.1:${PORT}(/[^\\s"'<>)\`\\]]*)?`, "g"));
   // A sentence's punctuation after an address is not part of it.
   return [
     ...new Set([...found].map((match) => pagePath((match[1] ?? "/").replace(/[.,;:!?]+$/, "")))),
