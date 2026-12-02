@@ -33,7 +33,10 @@ export function AppRailLayout({ enabled }: { enabled: boolean }) {
   );
 }
 
-/** As wide as the macOS window controls, which sit at its top on desktop. */
+/**
+ * As wide as the macOS window controls, which sit at its top on desktop. It has no edge
+ * border because the wider controls on newer macOS reach a few pixels past it.
+ */
 function AppRail() {
   const { t } = useLingui();
   // Matched like the route itself, so a trailing slash still marks the Board.
@@ -42,7 +45,7 @@ function AppRail() {
     <nav
       data-testid="app-rail"
       aria-label={t`Sections`}
-      className="app-drag hidden w-18 shrink-0 flex-col items-center gap-2 border-e border-sidebar-border bg-sidebar pt-5 pb-3 md:flex"
+      className="app-drag hidden w-18 shrink-0 flex-col items-center gap-2 bg-sidebar pt-5 pb-3 md:flex"
     >
       {desktopBridge() ? <WindowChrome className="mb-2" /> : null}
       <RailLink to="/app" label={t`Chats`} active={!onBoard}>

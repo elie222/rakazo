@@ -255,7 +255,7 @@ export const webLightOverrides = {
   border: "#1C1C1C1F",
   input: "#1C1C1C3D",
   ring: "#1E86FC",
-  sidebar: "#F5F5F5",
+  sidebar: "#FFFFFF",
   sidebarForeground: "#1C1C1C",
   sidebarBorder: "#1C1C1C1F",
   sidebarAccent: "#1C1C1C14",

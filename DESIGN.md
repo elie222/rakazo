@@ -10,7 +10,7 @@ sources:
 default-theme: dark
 surfaces: # bottom to top in dark mode; see "Surfaces" for light
   - background # page
-  - sidebar # app navigation (same fill as background in dark)
+  - sidebar # app navigation (same fill as background)
   - dialog # modal panels
   - card # raised blocks, also muted and popover
 fills:
@@ -88,7 +88,7 @@ the same on any surface.
 |       | Darkest → lightest                                                 |
 | ----- | ------------------------------------------------------------------ |
 | Dark  | `background` = `sidebar` → `dialog` → `card` = `muted` = `popover` |
-| Light | `card` = `muted` → `sidebar` → `background` = `dialog` = `popover` |
+| Light | `card` = `muted` → `background` = `sidebar` = `dialog` = `popover` |
 
 So `bg-background` on a `bg-muted` track looks raised in light mode and sunken in dark mode.
 A selected item inside a track needs a dark-mode override:
