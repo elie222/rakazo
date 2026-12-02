@@ -26,12 +26,16 @@ export const activeRunSelection = {
   select: { status: true, threadId: true },
 } as const;
 
-/** Waiting, running, then leased work wins over queued work, regardless of creation order. */
+/**
+ * A takeover, then live work, then an unanswered question wins over queued work, regardless of
+ * creation order. A question holds no compute, so the bot can be working while one stays open.
+ */
 export function primaryActiveRun<T extends { status: string }>(runs: readonly T[]): T | undefined {
   return (
-    runs.find((run) => run.status === "waiting_takeover" || run.status === "waiting_input") ??
+    runs.find((run) => run.status === "waiting_takeover") ??
     runs.find((run) => run.status === "running") ??
     runs.find((run) => run.status === "leased") ??
+    runs.find((run) => run.status === "waiting_input") ??
     runs[0]
   );
 }
