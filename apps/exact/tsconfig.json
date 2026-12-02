@@ -5,6 +5,7 @@
       "@rakazo/contracts/bot-email": ["./shared/bot-email"],
       "@rakazo/contracts/network-host": ["./shared/network-host"],
       "@rakazo/contracts/groups": ["./shared/groups"],
+      "@rakazo/core/action-approval": ["./shared/action-approval"],
       "@rakazo/core/app-catalog": ["./shared/app-catalog"],
       "@rakazo/core/avatar-art": ["./shared/avatar-art"],
       "@rakazo/core/bot-model": ["./shared/bot-model"],
@@ -14,6 +15,7 @@
       "@rakazo/core/model-providers": ["./shared/model-providers"],
       "@rakazo/core/routine-presets": ["./shared/routine-presets"],
       "@rakazo/core/signup-policy": ["./shared/signup-policy"],
+      "@rakazo/core/spending": ["./shared/spending"],
       "@rakazo/core/thread-cards": ["./shared/thread-cards"]
     }
   }

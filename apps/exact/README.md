@@ -17,8 +17,9 @@ an archived chat is restored or deleted from the list. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
-group, and Markdown tables. Settings (account, appearance, Space, server) open in the
-Mac's Settings window, a sheet on a phone and a dialog on the web, and a chat's title opens its bot's
+group, and Markdown tables. Settings (account, appearance, approvals, Space, server) open in the
+Mac's Settings window, a sheet on a phone and a dialog on the web. Approvals sets how much bots ask
+before acting, the rules that allow, ask about or block a tool, and the spending limit. A chat's title opens its bot's
 settings: name and email address, model and thinking, its switches (notifications, own computer,
 read aloud and its voice, check-ins, other bots), instructions and their history, how other bots
 see it, export, clear conversation, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, where
@@ -59,14 +60,15 @@ schedules and other triggers, model and thinking, Run now, Make a copy and its r
 
 ## Shared code
 
-The app shares server address validation, a bot's email address names, a group's member limits and default name, and types from `@rakazo/contracts` and ten entries of
+The app shares server address validation, a bot's email address names, a group's member limits and default name, and types from `@rakazo/contracts` and twelve entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
 routine schedule presets, drafts, copies and run history the web's editor uses, `bot-sections` groups the chat list into pinned
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
 `signup-policy` tells a sign-up that waits for its email to be confirmed, and `bot-model` with
-`model-providers` tells what models a bot can switch to and how a picker groups them.
+`model-providers` tells what models a bot can switch to and how a picker groups them, `action-approval`
+names approval rules and what each can switch to, and `spending` reads and shows a spending limit.
 
 Exact reads a package's types only from `.d.ts` files, and those packages export source.
 `bun run shared` compiles what the app uses into `shared/`. Run it after changing either package.
