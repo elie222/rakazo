@@ -23,6 +23,7 @@ describe("home save exclusions", () => {
     "__pycache__",
     ".next",
     ".turbo",
+    "go/pkg/mod",
   ])("prunes %s directories at any depth", (name) => {
     for (const prefix of ["", "project/nested/"]) {
       expect(shouldSkipPortableWorkspaceFile(`${prefix}${name}`, true)).toBe(true);
