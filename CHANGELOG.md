@@ -14,6 +14,7 @@ This desktop release also includes the [v0.17.0 changes](https://github.com/elie
 
 - Only organization owners and admins can run health checks on shared MCP servers. Members can still check their own servers.
 - The Antigravity CLI runs bot turns in a dedicated profile, separate from the operator's everyday settings and credentials.
+- Updated Vite to fix a vulnerability in its development server (CVE-2026-140097).
 
 ### Added
 
