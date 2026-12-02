@@ -127,9 +127,9 @@ export const areas = [
         name: "Search chats and messages",
         web: ["pages/shell/sidebar/use-sidebar-search.ts", "pages/shell/chat/chat-find-bar.tsx"],
         mobile: ["search"],
-        exact: ["route:inbox"],
+        exact: ["route:inbox", "src/inbox/chat-list.contract", "src/thread/thread.contract"],
         status: "partial",
-        gap: "Filters chats by name. No message search or find in chat.",
+        gap: "Searches the current Space only, without the phone's list of other Spaces' chats. Find in chat is on the window only and marks the whole message rather than the words. No Activity view of runs.",
       },
       {
         id: "command-menu",

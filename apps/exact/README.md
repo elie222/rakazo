@@ -60,11 +60,11 @@ schedules and other triggers, model and thinking, Run now, Make a copy and its r
 
 ## Shared code
 
-The app shares server address validation, a bot's email address names, a group's member limits and default name, and types from `@rakazo/contracts` and twelve entries of
+The app shares server address validation, a bot's email address names, a group's member limits and default name, and types from `@rakazo/contracts` and thirteen entries of
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
-routine schedule presets, drafts, copies and run history the web's editor uses, `bot-sections` groups the chat list into pinned
+routine schedule presets, drafts, copies and run history the web's editor uses, `search` keys, dedupes and previews the Space search's results, `bot-sections` groups the chat list into pinned
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
 `signup-policy` tells a sign-up that waits for its email to be confirmed, and `bot-model` with
 `model-providers` tells what models a bot can switch to and how a picker groups them, `action-approval`

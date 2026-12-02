@@ -49,3 +49,23 @@ shape ArchivedChats
 shape Removal
   ready: bool
   warning: string
+
+// One result of the Space's search. `kind` is the server's ("conversation", "message", "file",
+// "link" or "routine"), `label` names it. `chatKind` and `chatId` are the chat it opens, at
+// `messageId` when it names one, or the bot's routine `routineId`.
+shape SearchHit
+  key: string
+  kind: string
+  label: string
+  title: string
+  preview: string
+  chatKind: string
+  chatId: string
+  messageId: string
+  routineId: string
+
+// What the search for `query` found, or why it could not.
+shape SearchHits
+  query: string
+  hits: SearchHit[]
+  error: string

@@ -176,6 +176,7 @@ component App
     query = v
   action pick(id: string)
     picked = id
+    jumpMessage = ""
     heldUnread = ""
     routineBot = ""
     send kept = keepChat(inbox.spaceId, id)
@@ -187,6 +188,29 @@ component App
   action restoreKept
     if pickedChat.name == "" and inbox.lastChat != ""
       picked = inbox.lastChat
+  // A search result opens its chat at the message it found, or its routine, and puts the search away.
+  state jumpChat = ""
+  state jumpMessage = ""
+  state jumps = 0
+  action openHit(kind: string, id: string, messageId: string, routineId: string)
+    query = ""
+    searching = false
+    if routineId != "" and kind == "bot"
+      if nativeBar or not roomForPanel
+        nav = push(nav, path("routine", id, routineId))
+      else
+        pick(id)
+        openSavedRoutinePanel(id, routineId)
+    else
+      if not nativeBar
+        pick(id)
+      jumpChat = id
+      jumpMessage = messageId
+      jumps = jumps + 1
+      if nativeBar
+        nav = push(nav, path("chat", kind, id))
+  action jumpDone
+    jumpMessage = ""
   action toggleSearch
     searching = not searching
     query = ""
@@ -376,7 +400,7 @@ component App
                 archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                 toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                 deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
-                restore=restoreChosen)
+                restore=restoreChosen, openHit=openHit)
             else if not page.presented
               // The window's first picture is only its panes' ground, so a launch from kept answers
               // shows the window as soon as one without them, and draws the panes just after.
@@ -395,13 +419,14 @@ component App
                   markUnread=unreadChosen, snooze=snoozeChosen, move=moveChosen, archive=archiveChosen, archived=archivedList.chats, collapsed=collapsedSections,
                   toggleSection=toggleSection, createSection=sectionCreated, renameSection=sectionRenamed,
                   deleteSection=sectionDeleted, duplicate=duplicateChosen, clear=clearChosen, remove=deleteChosen,
-                  restore=restoreChosen)
+                  restore=restoreChosen, openHit=openHit)
                 if pickedChat.name == ""
                   column flex=1 min-width=0 align-items="center" justify-content="center"
                     text "Choose a chat" color="faint-foreground" testId="no-chat"
                 else
                   ThreadPane(kind=pickedChat.kind, id=pickedChat.id, chat=pickedChat, floatingTitle=true, time=time,
-                    modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id))
+                    modelPicker=session.modelPicker, revision=botsChanged, holdRead=(heldUnread == pickedChat.id),
+                    jump=(jumpChat == pickedChat.id ? jumpMessage : ""), jumpKey=jumps, jumped=jumpDone)
                   // A window too narrow for the routine panel hides it, keeping the routine being written.
                   if pickedChat.kind == "bot" and (roomForPanel or routineBot == pickedChat.id)
                     if routineBot == pickedChat.id
@@ -426,7 +451,8 @@ component App
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
-            openGroup=openGroupSettings(e.params.id))
+            openGroup=openGroupSettings(e.params.id), jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
+            jumped=jumpDone)
         if e.name == "newBot" and session.signedIn
           NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
             opening=newBotOpenings, create=create, back=goBack)
