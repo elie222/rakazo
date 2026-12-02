@@ -11,14 +11,18 @@ component SkillsPane
   // The skill open, and whether the editor shows: open "" with the editor is a new skill.
   state open = ""
   state editing = false
+  // The Space the editor was opened in: another Space closes it.
+  state openedIn = ""
   state revision = 0
-  resource skills = skills(true) with revision as shape SkillRow[] else empty()
+  resource skills = skills(spaceId) with revision as shape SkillRow[] else empty()
   action openSkill(id: string)
     open = id
     editing = true
+    openedIn = spaceId
   action openNew
     open = ""
     editing = true
+    openedIn = spaceId
   action closed
     open = ""
     editing = false
@@ -28,7 +32,7 @@ component SkillsPane
   action reload
     refresh skills
   view
-    if editing
+    if editing and openedIn == spaceId
       SkillEditor(inset=inset, skillId=open, spaceId=spaceId, back=closed, saved=changed)
     else
       SettingsPage(inset=inset, testId="skills-pane")
@@ -58,7 +62,7 @@ component SkillEditor
   state edited = false
   state shared = false
   resource page = exactPage() as shape Page
-  resource skill = skill(skillId) as shape Skill else empty()
+  resource skill = skill(spaceId, skillId) as shape Skill else empty()
   resource sharing = skillSharing(skillId == "" ? spaceId : "") as shape SkillSharing else empty()
   mutation wrote as shape Reply then afterSave
   mutation removed as shape Reply then afterRemove
@@ -76,12 +80,12 @@ component SkillEditor
     shared = on
   action save
     if canSave
-      send wrote = saveSkill(skillId, content, shared)
+      send wrote = saveSkill(spaceId, skillId, content, shared)
   action askDelete
     showModal("delete-skill")
   action remove
     if not busy
-      send removed = removeSkill(skillId)
+      send removed = removeSkill(spaceId, skillId)
   action afterSave
     if saveError == ""
       saved()

@@ -23,9 +23,9 @@ export const skillSources: Pick<
   "skills" | "skill" | "skillSharing" | "saveSkill" | "removeSkill"
 > = {
   // Your own skills and the built-in ones; plugin skills are listed by their plugin.
-  skills: async ([signedIn], store) => {
-    if (!signedIn) return [];
-    const skills = await rpc(store, "agentSkills/list", undefined);
+  skills: async ([spaceId], store) => {
+    if (!spaceId) return [];
+    const skills = await rpc(store, "agentSkills/list", undefined, { space: spaceId });
     return skills
       .filter((skill) => skill.source !== "plugin")
       .map((skill) => ({
@@ -36,9 +36,9 @@ export const skillSources: Pick<
   },
 
   // A new skill starts from the template the other clients offer.
-  skill: async ([skillId], store) => {
+  skill: async ([spaceId, skillId], store) => {
     if (skillId === "") return { ...NO_SKILL, content: NEW_SKILL };
-    const skill = await rpc(store, "agentSkills/get", { skillId });
+    const skill = await rpc(store, "agentSkills/get", { skillId }, { space: spaceId });
     return {
       id: skill.id,
       name: skill.name,
@@ -53,18 +53,21 @@ export const skillSources: Pick<
     return { canShare: canShareWithOrganization(activeOrganizationForSpace(list, spaceId)) };
   },
 
-  saveSkill: ([skillId, content, organization], store) =>
+  saveSkill: ([spaceId, skillId, content, organization], store) =>
     reply(async () => {
-      if (skillId) await rpc(store, "agentSkills/update", { skillId, content });
+      const scope = { space: spaceId };
+      if (skillId) await rpc(store, "agentSkills/update", { skillId, content }, scope);
       else
-        await rpc(store, "agentSkills/create", {
-          content,
-          ...(organization ? { organization } : {}),
-        });
+        await rpc(
+          store,
+          "agentSkills/create",
+          { content, ...(organization ? { organization } : {}) },
+          scope,
+        );
     }),
 
-  removeSkill: ([skillId], store) =>
+  removeSkill: ([spaceId, skillId], store) =>
     reply(async () => {
-      await rpc(store, "agentSkills/remove", { skillId });
+      await rpc(store, "agentSkills/remove", { skillId }, { space: spaceId });
     }),
 };

@@ -167,7 +167,7 @@ component PaneBody
     else if pane == "skills"
       SkillsPane(inset=inset, spaceId=spaceId)
     else if pane == "memory"
-      MemoryPane(inset=inset)
+      MemoryPane(inset=inset, spaceId=spaceId)
     else if pane == "spaces"
       SpacesPane(inset=inset, spaces=spaces)
     else if pane == "space"

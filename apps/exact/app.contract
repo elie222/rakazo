@@ -375,11 +375,15 @@ component App
   // A bot made from a template opens as a new bot does; one the template made before opens as it is.
   mutation templateCreated as shape TemplateCreated refreshes inbox then afterTemplate
   state templatesChanged = 0
+  // The template the last create was for, so its refusal shows only on it.
+  state templateTried = ""
   derive templateError = match templateCreated { case some(r) => r.error, case none => "" }
   action openTemplates
+    templateTried = ""
     nav = replace(nav, "/templates")
   action makeFromTemplate(id: string, version: number, name: string)
     if not pending(templateCreated)
+      templateTried = id
       send templateCreated = createFromTemplate(id, version, name)
   action afterTemplate
     let made = match templateCreated { case some(r) => r, case none => TemplateCreated(error="", id="", stale=false) }
@@ -508,7 +512,7 @@ component App
             opening=newBotOpenings, create=create, openTemplates=openTemplates, back=goBack)
         if e.name == "templates" and session.signedIn
           TemplatesScreen(entry=e, signedIn=session.signedIn, revision=templatesChanged, busy=pending(templateCreated),
-            error=templateError, create=makeFromTemplate, openBot=openTemplateBot, back=goBack)
+            error=templateError, errorFor=templateTried, create=makeFromTemplate, openBot=openTemplateBot, back=goBack)
         if e.name == "newGroup" and session.signedIn
           NewGroup(entry=e, busy=pending(groupCreated), error=groupCreateError, sized=(not nativeBar),
             opening=newGroupOpenings, create=createGroup, back=goBack)

@@ -17,6 +17,8 @@ component TemplatesScreen
     revision: number
     busy: bool
     error: string
+    // The template `error` is about.
+    errorFor: string
     // Makes a bot from the template: its id, version and name.
     create: action
     // Opens the bot an earlier create made.
@@ -71,7 +73,7 @@ component TemplatesScreen
             text shown.summary color="muted-foreground" testId="template-summary"
             PrimaryButton(label=(shown.botId != "" ? "Open" : busy ? "Creating…" : "Create bot"),
               enabled=(shown.botId != "" or not busy), press=go, testId="template-create")
-            if error != "" and not busy
+            if error != "" and errorFor == shown.id and not busy
               text error role="alert" color="destructive" font="-exact-subheadline" testId="template-error"
             text shown.sample markup="markdown" white-space="pre-wrap" overflow-wrap="break-word" padding="12px 16px"
               border="1px solid border" border-radius="radius.card" background-color="dialog" color="foreground"

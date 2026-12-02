@@ -9,11 +9,15 @@ use sheetSide from "../ui/sheet.contract"
 component MemoryPane
   props
     inset: number
+    spaceId: string
   state open = ""
+  // The Space the note was opened in: another Space closes it.
+  state openedIn = ""
   state revision = 0
-  resource notes = memoryNotes(true, "") with revision as shape NoteRow[] else empty()
+  resource notes = memoryNotes(spaceId != "", spaceId, "") with revision as shape NoteRow[] else empty()
   action openNote(id: string)
     open = id
+    openedIn = spaceId
   action closed
     open = ""
   action changed
@@ -22,9 +26,9 @@ component MemoryPane
   action reload
     refresh notes
   view
-    if open != ""
+    if open != "" and openedIn == spaceId
       SettingsPage(inset=inset, testId="memory-note")
-        NoteEditor(botId="", noteId=open, back=closed, done=changed)
+        NoteEditor(spaceId=spaceId, botId="", noteId=open, back=closed, done=changed)
     else
       SettingsPage(inset=inset, testId="memory-pane")
         if failed(notes)
@@ -49,7 +53,7 @@ component BotMemory
     // Moves when a note was saved or deleted here.
     revision: number
   state all = false
-  resource notes = memoryNotes(true, botId) with revision as shape NoteRow[] else empty()
+  resource notes = memoryNotes(true, "", botId) with revision as shape NoteRow[] else empty()
   derive shown = all ? notes : notes.slice(0, 5)
   action showAll
     all = true
@@ -84,11 +88,13 @@ component NoteScreen
       position="absolute" inset=0 width=sheetSide(page.platform, viewport.width, 560)
       height=sheetSide(page.platform, viewport.width, 640) background-color="background" testId="note-screen"
       SettingsPage(inset=20, testId="note-screen")
-        NoteEditor(botId=botId, noteId=noteId, back=back, done=done)
+        NoteEditor(spaceId="", botId=botId, noteId=noteId, back=back, done=done)
 
 // One note. A save that finds it changed since it was read asks whether to keep this edit or the latest.
 component NoteEditor
   props
+    // "" for the Space the app is in.
+    spaceId: string
     // "" for a note the Space's bots share.
     botId: string
     noteId: string
@@ -104,7 +110,7 @@ component NoteEditor
   state offered = ""
   state offeredRevision = 0
   state gone = false
-  resource note = memoryNote(botId, noteId) as shape Note else empty()
+  resource note = memoryNote(spaceId, botId, noteId) as shape Note else empty()
   mutation saved as shape NoteSaved then afterSave
   mutation removed as shape Reply then afterRemove
   derive known = taken ? latest : note.content
@@ -121,7 +127,7 @@ component NoteEditor
     edited = true
   action save
     if dirty and writable
-      send saved = saveNote(botId, noteId, draft, revision)
+      send saved = saveNote(spaceId, botId, noteId, draft, revision)
   action afterSave
     let r = match saved { case some(s) => s, case none => NoteSaved(error="x", outcome="", content="", revision=0) }
     if r.error == ""
@@ -142,7 +148,7 @@ component NoteEditor
     taken = true
     latest = offered
     latestRevision = offeredRevision
-    send saved = saveNote(botId, noteId, draft, offeredRevision)
+    send saved = saveNote(spaceId, botId, noteId, draft, offeredRevision)
   action leave
     if dirty and not missing
       showModal("discard-note")
@@ -152,7 +158,7 @@ component NoteEditor
     showModal("delete-note")
   action remove
     if not busy
-      send removed = removeNote(noteId)
+      send removed = removeNote(spaceId, noteId)
   action afterRemove
     if removeError == ""
       done()
