@@ -195,6 +195,13 @@ takes control through the product's takeover path, sees screenshots and clicks
 and types until it hands the screen back. `--sandbox docker` runs the same flow
 on a local computer image for debugging the harness.
 
+Each run starts its own computer and destroys it at the end. To run several
+flows, or the same flow again after a change, on one computer, give every run
+the same `--session <folder>` and a database that outlives the run in
+`CI_POSTGRES_URL`. The runs then share one account, so each new bot uses that
+account's Team Computer, and each flow restarts its own site. Finish with
+`pnpm test:flows --session <folder> --end-session`, which destroys the computer.
+
 Grading reads the website's own records (orders, logins) and Rakazo state
 (routines, transcript); the bot's claims are not evidence. A versioned judge
 rubric checks that what the bot told the person matches those records. Each run
@@ -210,6 +217,15 @@ then forces the weekly routine to fire. The bot's clock does not move, so the
 wake lands in the same week and must not order twice. The site lives in
 `packages/testkit/src/flows/sites/freshcart`; its Python server runs inside
 the computer because the computer image has no Node.
+
+`photo-library` asks for a picture of the person's two black cats from Shoebox,
+a photo library that shows nothing until the person signs in with a password and
+a texted code. One cat's face is labeled; the library also holds single cats,
+other cats and a dog. It is graded on the library's records and the chat: the
+person was offered a way to sign in after their first message, a matching photo
+was opened, and a picture arrived in the chat. The site is one file,
+`packages/testkit/src/flows/sites/shoebox/server.py`, which draws its own
+pictures.
 
 `connect-mcp` asks the bot to connect the person's task tracker from an MCP
 URL and a bearer token, then add a task and say what else is open. The tracker
