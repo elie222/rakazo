@@ -206,6 +206,7 @@ export const fleetTools: ToolHandlers = {
     // The same checks as a person picking the model in the bot's settings. A retry whose bot
     // already exists gets that bot back, even if the model has since been disconnected.
     let model: { provider: string; id: string } | undefined;
+    if (args.provider && !args.model) return call.finish({ error: "Pass model with provider." });
     const created = args.model
       ? await deps.prisma.bot.findUnique({
           where: { spaceId_spawnKey: { spaceId: bot.spaceId, spawnKey: effectKey } },
@@ -219,6 +220,9 @@ export const fleetTools: ToolHandlers = {
       const chosen = await resolveModelChoice(modelDeps, scope, {
         model: String(args.model),
         provider: args.provider ? String(args.provider) : undefined,
+        // Ties go the way the creator's own settings would settle them.
+        preferredProvider:
+          bot.modelProvider ?? (await prepared.modelChange.defaultModel()).provider,
       });
       if (!chosen.ok) return call.finish({ error: chosen.error });
       const validated = await validateBotModelChange(modelDeps, {

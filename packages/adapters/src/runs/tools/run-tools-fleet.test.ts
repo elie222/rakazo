@@ -143,6 +143,7 @@ describe("spawn_bot", () => {
     args: Record<string, unknown>,
     providers: string[] = [],
     existing: { id: string } | null = null,
+    creatorProvider = "opencode-go",
   ) {
     vi.mocked(spawnBot).mockReset();
     vi.mocked(spawnBot).mockResolvedValue({
@@ -188,7 +189,7 @@ describe("spawn_bot", () => {
       },
       run: { id: "run-1", userId: "user-1", spaceId: "space-1" },
       runId: "run-1",
-      bot: { id: "bot-1", name: "Helper", spaceId: "space-1" },
+      bot: { id: "bot-1", name: "Helper", spaceId: "space-1", modelProvider: creatorProvider },
       thread: { id: "thread-1" },
     };
     return fleetTools.spawn_bot!(
@@ -222,6 +223,23 @@ describe("spawn_bot", () => {
     await expect(spawn({ model: "claude-haiku-5-5", provider: "opencode-go" })).resolves.toEqual({
       error: PINNED_PROVIDER_NOT_CONNECTED,
     });
+    expect(spawnBot).not.toHaveBeenCalled();
+  });
+
+  it("settles a name two connected providers offer on the creator's provider", async () => {
+    await expect(
+      spawn({ model: "claude-haiku-5-5" }, ["opencode-go", "anthropic"], null, "anthropic"),
+    ).resolves.toMatchObject({ ok: true, botId: "bot-2" });
+    expect(vi.mocked(spawnBot).mock.lastCall?.[1].model).toEqual({
+      provider: "anthropic",
+      id: "claude-haiku-5-5",
+    });
+  });
+
+  it("refuses a provider without a model instead of ignoring it", async () => {
+    await expect(spawn({ provider: "opencode-go" }, ["opencode-go"])).resolves.toHaveProperty(
+      "error",
+    );
     expect(spawnBot).not.toHaveBeenCalled();
   });
 
