@@ -226,9 +226,9 @@ component PaneBody
       SpacesPane(inset=inset, spaces=spaces)
     else if pane == "space"
       SpacePane(inset=inset, spaceId=(subject == "" ? spaceId : subject), shownSpaceId=spaceId, lone=(spaces.length == 1), nameChanged=renamed,
-        moved=moved, revision=revision, profileChanged=profileChanged, deleted=deleted)
+        moved=moved, revision=revision)
     else if pane == "organization"
-      OrganizationPane(inset=inset, spaceId=spaceId, moved=moved, revision=revision, profileChanged=profileChanged, deleted=deleted)
+      OrganizationPane(inset=inset, spaceId=spaceId, moved=moved, revision=revision)
     else if pane == "ai-data-sharing"
       AiSharingPane(inset=inset)
     else if pane == "labs"
