@@ -167,6 +167,19 @@ export function calendarOperationSource(operation: CalendarOperation) {
   return "calendar" in operation.input ? operation.input.calendar.source : "device";
 }
 
+/** Reminders live in their own app on Apple devices, apart from event calendars. */
+export function isReminderOperation(
+  operation: CalendarOperation,
+): operation is Extract<
+  CalendarOperation,
+  { action: "list_reminders" | "create_reminder" | "complete_reminder" }
+> {
+  const { action } = operation;
+  return (
+    action === "list_reminders" || action === "create_reminder" || action === "complete_reminder"
+  );
+}
+
 export const NativeCalendarDeviceKey = z.uuidv4();
 
 export const NATIVE_CALENDAR_WINDOW_MS = 90_000;

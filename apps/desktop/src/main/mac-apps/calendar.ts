@@ -1,20 +1,10 @@
 import type { CalendarRef } from "@rakazo/contracts";
-import { CalendarInfo, CalendarOperation } from "@rakazo/contracts";
+import { CalendarInfo, CalendarOperation, isReminderOperation } from "@rakazo/contracts";
 import { desktopLocale, t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure } from "./mac-apps.js";
+import { accountLabel, cut, helperFailure, ok, UNAVAILABLE } from "./mac-apps.js";
 
 type Draft = Extract<CalendarOperation, { action: "create_calendar_event" }>["input"]["event"];
-
-const ok = (data: unknown) => ({ status: "ok", data }) as const;
-const UNAVAILABLE = { status: "unavailable" } as const;
-
-/** The result contract's limit for names and titles; the Mac's own can run longer. */
-const LABEL_MAX = 512;
-const cut = (value: unknown) => (typeof value === "string" ? value.slice(0, LABEL_MAX) : value);
-
-const label = (info: CalendarInfo) =>
-  info.accountName ? `${info.name}\n${info.accountName}` : info.name;
 
 const sameCalendar = (info: CalendarInfo, ref: CalendarRef) =>
   info.source === ref.source &&
@@ -54,7 +44,7 @@ function eventPreview(event: Draft, calendar: CalendarInfo) {
       : t("Repeats every {interval} week(s)", { interval: recurrence.interval }));
   return [
     event.title,
-    label(calendar),
+    accountLabel(calendar),
     range,
     timing.allDay ? t("All day") : timing.timeZone,
     repeat,
@@ -70,12 +60,7 @@ export const calendarHandler: MacAppHandler = {
     const parsed = CalendarOperation.safeParse(input);
     if (!parsed.success) return UNAVAILABLE;
     const operation = parsed.data;
-    if (
-      operation.action === "list_reminders" ||
-      operation.action === "create_reminder" ||
-      operation.action === "complete_reminder"
-    )
-      return { status: "unsupported" };
+    if (isReminderOperation(operation)) return { status: "unsupported" };
 
     const access = await helper("access");
     if (!access.ok) return helperFailure(access);
@@ -110,7 +95,7 @@ export const calendarHandler: MacAppHandler = {
       if (
         !(await confirm({
           title: t("Read calendar events?"),
-          detail: label(info),
+          detail: accountLabel(info),
           action: t("Allow"),
         }))
       )

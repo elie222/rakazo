@@ -270,4 +270,8 @@ export const PL_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "Powtarza się co {interval} dn.",
   "Repeats every {interval} week(s)": "Powtarza się co {interval} tydz.",
   "{count} occurrences": "Liczba wystąpień: {count}",
+  "Read reminders?": "Odczytać przypomnienia?",
+  "Add reminder?": "Dodać przypomnienie?",
+  "Complete reminder?": "Oznaczyć przypomnienie jako ukończone?",
+  Complete: "Ukończ",
 };

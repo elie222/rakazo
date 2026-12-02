@@ -240,4 +240,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "每 {interval} 天重複",
   "Repeats every {interval} week(s)": "每 {interval} 週重複",
   "{count} occurrences": "{count} 次",
+  "Read reminders?": "讀取提醒事項？",
+  "Add reminder?": "加入提醒事項？",
+  "Complete reminder?": "完成提醒事項？",
+  Complete: "完成",
 };

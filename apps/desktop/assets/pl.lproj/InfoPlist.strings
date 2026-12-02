@@ -2,3 +2,5 @@
 "NSSpeechRecognitionUsageDescription" = "Rakazo zamienia mowę na tekst podczas dyktowania i rozmów głosowych z Twoimi botami.";
 "NSCalendarsFullAccessUsageDescription" = "Pozwól Rakazo odczytywać i dodawać wydarzenia w wybranych przez Ciebie kalendarzach dla Twoich botów.";
 "NSCalendarsUsageDescription" = "Pozwól Rakazo odczytywać i dodawać wydarzenia w wybranych przez Ciebie kalendarzach dla Twoich botów.";
+"NSRemindersFullAccessUsageDescription" = "Pozwól Rakazo odczytywać, dodawać i oznaczać jako ukończone przypomnienia na wybranych przez Ciebie listach dla Twoich botów.";
+"NSRemindersUsageDescription" = "Pozwól Rakazo odczytywać, dodawać i oznaczać jako ukończone przypomnienia na wybranych przez Ciebie listach dla Twoich botów.";

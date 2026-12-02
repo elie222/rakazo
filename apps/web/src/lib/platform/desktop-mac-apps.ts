@@ -3,6 +3,7 @@ import type {
   NativeCalendarRequest,
   RakazoDesktopMacAppRequest,
 } from "@rakazo/contracts";
+import { isReminderOperation } from "@rakazo/contracts";
 import { useEffect, useRef } from "react";
 import type { RpcClient } from "../query/rpc";
 import { useEventListener } from "../use-event-listener";
@@ -37,8 +38,10 @@ export function macAppsSignalled() {
  * Which handler in the desktop app answers a server request. Every Mac app shares the one device
  * request, whose operation is keyed by `action`; an app picks its kind here by its actions.
  */
-function macAppRequest(request: NativeCalendarRequest): RakazoDesktopMacAppRequest {
-  return { kind: "calendar", operation: request.operation };
+function macAppRequest({ operation }: NativeCalendarRequest): RakazoDesktopMacAppRequest {
+  return isReminderOperation(operation)
+    ? { kind: "reminders", operation }
+    : { kind: "calendar", operation };
 }
 
 /**

@@ -250,4 +250,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "Lặp lại mỗi {interval} ngày",
   "Repeats every {interval} week(s)": "Lặp lại mỗi {interval} tuần",
   "{count} occurrences": "{count} lần xuất hiện",
+  "Read reminders?": "Đọc lời nhắc?",
+  "Add reminder?": "Thêm lời nhắc?",
+  "Complete reminder?": "Hoàn tất lời nhắc?",
+  Complete: "Hoàn tất",
 };

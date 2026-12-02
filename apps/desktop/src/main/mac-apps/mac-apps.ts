@@ -34,7 +34,17 @@ export interface MacAppHandler {
 
 export type MacAppHandlers = Record<RakazoDesktopMacAppRequest["kind"], MacAppHandler>;
 
-const UNAVAILABLE = { status: "unavailable" } as const;
+export const ok = (data: unknown) => ({ status: "ok", data }) as const;
+export const UNAVAILABLE = { status: "unavailable" } as const;
+
+/** The result contract's limit for names and titles; the Mac's own can run longer. */
+const LABEL_MAX = 512;
+export const cut = (value: unknown) =>
+  typeof value === "string" ? value.slice(0, LABEL_MAX) : value;
+
+/** How a confirmation names a calendar or list: its name, then its account on the next line. */
+export const accountLabel = ({ name, accountName }: { name: string; accountName: string }) =>
+  accountName ? `${name}\n${accountName}` : name;
 
 /**
  * What a handler answers for a helper failure. A write the helper may have saved before it

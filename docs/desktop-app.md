@@ -65,7 +65,8 @@ On a Mac, dictation uses the Mac's own speech recognition, so it works without a
 
 ## Your Mac's calendar
 
-On a Mac, bots in a private chat can read and add events in the Mac's Calendar app. See
+On a Mac, bots in a private chat can read and add events in the Mac's Calendar app, and read, add
+and complete reminders in its Reminders app. See
 [Use your Mac's calendar](./integrations.md#use-your-macs-calendar).
 
 ## Shortcuts

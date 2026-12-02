@@ -260,4 +260,8 @@ export const NL_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "Herhaalt elke {interval} dag(en)",
   "Repeats every {interval} week(s)": "Herhaalt elke {interval} week/weken",
   "{count} occurrences": "{count} keer",
+  "Read reminders?": "Herinneringen lezen?",
+  "Add reminder?": "Herinnering toevoegen?",
+  "Complete reminder?": "Herinnering voltooien?",
+  Complete: "Voltooien",
 };

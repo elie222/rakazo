@@ -259,4 +259,8 @@ export const JA_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "{interval}日ごとに繰り返し",
   "Repeats every {interval} week(s)": "{interval}週間ごとに繰り返し",
   "{count} occurrences": "{count}回",
+  "Read reminders?": "リマインダーを読み取りますか？",
+  "Add reminder?": "リマインダーを追加しますか？",
+  "Complete reminder?": "リマインダーを完了しますか？",
+  Complete: "完了",
 };

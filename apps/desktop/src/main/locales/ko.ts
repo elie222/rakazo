@@ -253,4 +253,8 @@ export const KO_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "{interval}일마다 반복",
   "Repeats every {interval} week(s)": "{interval}주마다 반복",
   "{count} occurrences": "{count}회",
+  "Read reminders?": "미리 알림을 읽을까요?",
+  "Add reminder?": "미리 알림을 추가할까요?",
+  "Complete reminder?": "미리 알림을 완료할까요?",
+  Complete: "완료",
 };

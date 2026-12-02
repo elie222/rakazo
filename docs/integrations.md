@@ -44,6 +44,10 @@ adds an event, and shows which calendar it will use.
 If you declined Calendar access, allow Rakazo under **Calendars** in System Settings → Privacy &
 Security.
 
+Reminders work the same way with the Mac's Reminders app: ask the bot to list, add or complete
+reminders. The Mac asks before the bot reads a list, adds a reminder or completes one. If you
+declined Reminders access, allow Rakazo under **Reminders** in the same settings.
+
 ## Add your own tools
 
 GitHub, Linear and Notion can connect directly from Integrations without a managed app catalog.

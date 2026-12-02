@@ -242,4 +242,8 @@ export const TH_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "ทำซ้ำทุก {interval} วัน",
   "Repeats every {interval} week(s)": "ทำซ้ำทุก {interval} สัปดาห์",
   "{count} occurrences": "{count} ครั้ง",
+  "Read reminders?": "อ่านเตือนความจำไหม",
+  "Add reminder?": "เพิ่มเตือนความจำไหม",
+  "Complete reminder?": "ทำเครื่องหมายเตือนความจำว่าเสร็จแล้วไหม",
+  Complete: "เสร็จสิ้น",
 };

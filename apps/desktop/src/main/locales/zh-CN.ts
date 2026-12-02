@@ -237,4 +237,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "每 {interval} 天重复",
   "Repeats every {interval} week(s)": "每 {interval} 周重复",
   "{count} occurrences": "{count} 次",
+  "Read reminders?": "读取提醒事项？",
+  "Add reminder?": "添加提醒事项？",
+  "Complete reminder?": "完成提醒事项？",
+  Complete: "完成",
 };

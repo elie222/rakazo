@@ -10,11 +10,11 @@ const descriptions: Record<keyof typeof CalendarActions, string> = {
   create_calendar_event:
     "Create an event in one explicitly chosen writable calendar. Use list_calendars for its exact reference. Timed events use offset ISO timestamps and an IANA time zone. All-day events use dates with an exclusive end. Supports daily or weekly recurrence. If the selected calendar is unavailable, ask before choosing another. If the result is uncertain, check before trying again.",
   list_reminders:
-    "List reminder lists on the owner's phone, or list incomplete reminders inside one exact list. Use this to resolve the list and reminder before changing one.",
+    "List reminder lists on the owner's device, or list incomplete reminders inside one exact list. Use this to resolve the list and reminder before changing one.",
   create_reminder:
-    "Create a reminder in exactly one writable list on the owner's phone. Use list_reminders to resolve the list.",
+    "Create a reminder in exactly one writable list on the owner's device. Use list_reminders to resolve the list.",
   complete_reminder:
-    "Complete one reminder in exactly one list on the owner's phone. Use list_reminders to resolve both ids.",
+    "Complete one reminder in exactly one list on the owner's device. Use list_reminders to resolve both ids.",
 };
 
 export const personalCalendarTools: ConnectorTool[] = Object.entries(CalendarActions).map(

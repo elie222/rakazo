@@ -11,5 +11,9 @@
     <string>Allow Rakazo to read and add events in calendars you choose for your bots.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Allow Rakazo to read and add events in calendars you choose for your bots.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Allow Rakazo to read, add and complete reminders in lists you choose for your bots.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Allow Rakazo to read, add and complete reminders in lists you choose for your bots.</string>
   </dict>
 </plist>

@@ -13,11 +13,11 @@ enum CalendarApp {
 
   static let commands: [String: Command] = [
     "access": { _ in
-      try requestAccess()
+      try EventKitAccess.request(.event, store: store)
       return true
     },
     "calendars": { _ in
-      try requireAccess()
+      try EventKitAccess.require(.event)
       return store.calendars(for: .event).map(calendarInfo)
     },
     "events": { input in
@@ -66,44 +66,9 @@ enum CalendarApp {
     },
   ]
 
-  static func authorized() -> Bool {
-    let status = EKEventStore.authorizationStatus(for: .event)
-    if #available(macOS 14.0, *) { return status == .fullAccess }
-    return status == .authorized
-  }
-
-  static func requireAccess() throws {
-    guard authorized() else { throw HelperError.denied }
-  }
-
-  static func requestAccess() throws {
-    if authorized() { return }
-    guard EKEventStore.authorizationStatus(for: .event) == .notDetermined else {
-      throw HelperError.denied
-    }
-    let answered = DispatchSemaphore(value: 0)
-    var granted = false
-    let done: (Bool, Error?) -> Void = { allowed, _ in
-      granted = allowed
-      answered.signal()
-    }
-    if #available(macOS 14.0, *) {
-      store.requestFullAccessToEvents(completion: done)
-    } else {
-      store.requestAccess(to: .event, completion: done)
-    }
-    answered.wait()
-    guard granted else { throw HelperError.denied }
-  }
-
   static func target(_ target: Input, writable: Bool = false) throws -> EKCalendar {
-    try requireAccess()
-    guard let calendar = store.calendar(withIdentifier: try field(target, "calendarId")),
-      calendar.source.sourceIdentifier == (try field(target, "accountId", as: String.self)),
-      calendar.allowedEntityTypes.contains(.event),
-      !writable || calendar.allowsContentModifications
-    else { throw HelperError.target }
-    return calendar
+    try EventKitAccess.container(
+      target, idKey: "calendarId", type: .event, store: store, writable: writable)
   }
 
   static func calendarInfo(_ calendar: EKCalendar) -> [String: Any] {

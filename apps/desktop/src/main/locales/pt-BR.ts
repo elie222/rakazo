@@ -257,4 +257,8 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "Repete a cada {interval} dia(s)",
   "Repeats every {interval} week(s)": "Repete a cada {interval} semana(s)",
   "{count} occurrences": "{count} ocorrências",
+  "Read reminders?": "Ler lembretes?",
+  "Add reminder?": "Adicionar lembrete?",
+  "Complete reminder?": "Concluir lembrete?",
+  Complete: "Concluir",
 };

@@ -84,7 +84,9 @@ export const NATIVE_DEVICE_HEADER = "x-rakazo-native-device";
  * One server request for an app on this Mac. `kind` picks the handler in the desktop main
  * process; `operation` is that kind's own server contract, which the handler validates again.
  */
-export type RakazoDesktopMacAppRequest = { kind: "calendar"; operation: CalendarOperation };
+export type RakazoDesktopMacAppRequest =
+  | { kind: "calendar"; operation: CalendarOperation }
+  | { kind: "reminders"; operation: CalendarOperation };
 
 /** Every kind answers in the device request shape the server already checks. */
 export type RakazoDesktopMacAppResponse = CalendarResponse;
@@ -186,7 +188,7 @@ export interface RakazoDesktop {
     uninstall: (appId: string) => Promise<boolean>;
   };
   /**
-   * The Mac's own apps (Calendar), for bots in a private chat sent from this app. Absent on
+   * The Mac's own apps (Calendar, Reminders), for bots in a private chat sent from this app. Absent on
    * other platforms and older releases.
    */
   macApps?: {

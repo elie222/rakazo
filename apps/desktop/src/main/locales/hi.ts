@@ -249,4 +249,8 @@ export const HI_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "हर {interval} दिन में दोहराता है",
   "Repeats every {interval} week(s)": "हर {interval} सप्ताह में दोहराता है",
   "{count} occurrences": "{count} बार",
+  "Read reminders?": "रिमाइंडर पढ़ें?",
+  "Add reminder?": "रिमाइंडर जोड़ें?",
+  "Complete reminder?": "रिमाइंडर पूरा करें?",
+  Complete: "पूरा करें",
 };
