@@ -265,9 +265,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/book":
                 date, slot = body.get("date", ""), body.get("slot", "")
                 try:
+                    datetime.date.fromisoformat(date)
                     party = int(body.get("party", "0"))
                 except ValueError:
-                    party = 0
+                    return self.send(400, page("Error", "<p>Pick a valid date and party size.</p>", True))
                 open_slots = {sid: (t, s) for sid, t, s in site.slots(date, party)}
                 attempt = {"date": date, "slot": slot, "party": party, "at": now()}
                 if date == d["target"] and slot == SNATCHED and slot in open_slots and not d["snatched"]:
