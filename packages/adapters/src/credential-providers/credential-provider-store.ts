@@ -3,7 +3,8 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ProviderCatalogItem } from "@rakazo/contracts";
 import { ProviderCatalogItem as CatalogItemSchema, ProviderConnectionId } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { HeldLease, PrismaClient } from "@rakazo/db";
+import { assertLeaseHeld } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { decodeBase64Url } from "./external-credentials.js";
@@ -13,6 +14,9 @@ import { decodeBase64Url } from "./external-credentials.js";
  * its own: each person's connections, the items each provider offers, the bots attested as strict
  * login bots, and what each of the person's vaults was last mirrored from. Every row is encrypted.
  */
+
+/** The lease a read or mirror holds: what it saves lands only while it still holds it. */
+export type ProviderLease = Pick<HeldLease, "key" | "fence">;
 
 export type ProviderStoreDeps = {
   prisma: Pick<PrismaClient, "secret" | "$transaction">;
@@ -91,13 +95,18 @@ async function readParsed<T>(
 /**
  * Replaces the row of this kind, so there is one at most. `limit` makes it a create that fails
  * once the person has that many rows of the kind's prefix, counted under a per-person lock.
+ * `lease` makes it write only while that lease is still held.
  */
 async function writeRow(
   deps: ProviderStoreDeps,
   scope: { userId: string; spaceId: string },
   kind: string,
   value: unknown,
-  { limit, existing }: { limit?: { prefix: string; max: number }; existing?: true } = {},
+  {
+    limit,
+    existing,
+    lease,
+  }: { limit?: { prefix: string; max: number }; existing?: true; lease?: ProviderLease } = {},
 ): Promise<void> {
   const id = randomBytes(12).toString("hex");
   const stored = await deps.secretStore.put(
@@ -112,6 +121,7 @@ async function writeRow(
     { recordId: id },
   );
   const replaced = await deps.prisma.$transaction(async (tx) => {
+    if (lease) await assertLeaseHeld(tx, lease);
     const lock = (key: string) =>
       tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${key}${scope.userId}`}))::text AS "lock"`;
     if (limit) {
@@ -256,10 +266,11 @@ export async function saveCatalog(
   scope: { userId: string; spaceId: string },
   connection: StoredConnection,
   items: ProviderCatalogItem[],
+  lease: ProviderLease,
 ): Promise<StoredCatalog> {
   const now = new Date().toISOString();
   const catalog = { keyId: catalogKeyId(connection), syncedAt: now, triedAt: now, items };
-  await writeRow(deps, scope, catalogKind(connection.id), catalog);
+  await writeRow(deps, scope, catalogKind(connection.id), catalog, { lease });
   return catalog;
 }
 
@@ -268,14 +279,21 @@ export async function saveCatalogFailure(
   deps: ProviderStoreDeps,
   scope: { userId: string; spaceId: string },
   connection: StoredConnection,
+  lease: ProviderLease,
 ): Promise<void> {
   const saved = await loadCatalog(deps, scope.userId, connection);
-  await writeRow(deps, scope, catalogKind(connection.id), {
-    keyId: catalogKeyId(connection),
-    syncedAt: saved?.syncedAt ?? null,
-    triedAt: new Date().toISOString(),
-    items: saved?.items ?? [],
-  });
+  await writeRow(
+    deps,
+    scope,
+    catalogKind(connection.id),
+    {
+      keyId: catalogKeyId(connection),
+      syncedAt: saved?.syncedAt ?? null,
+      triedAt: new Date().toISOString(),
+      items: saved?.items ?? [],
+    },
+    { lease },
+  );
 }
 
 export function loadAttestation(
@@ -310,6 +328,7 @@ export async function saveMirrorMark(
   scope: { userId: string; spaceId: string },
   vaultSpaceId: string | null,
   mark: string,
+  lease: ProviderLease,
 ): Promise<void> {
-  await writeRow(deps, scope, mirrorKind(vaultSpaceId), { mark });
+  await writeRow(deps, scope, mirrorKind(vaultSpaceId), { mark }, { lease });
 }

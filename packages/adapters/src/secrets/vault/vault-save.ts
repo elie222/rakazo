@@ -13,8 +13,9 @@ import {
   VAULT_ITEM_LIMIT,
   vaultLoginKey,
 } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   ciphertextKeyId,
   settingsTarget,
   TransactionConflictError,
@@ -331,11 +332,15 @@ async function loginSaved(
   return false;
 }
 
-export async function storeBotSecret(input: Parameters<typeof prepareBotSecret>[0]) {
+/** `lease` saves only while that lease is still held. */
+export async function storeBotSecret(
+  input: Parameters<typeof prepareBotSecret>[0] & { lease?: Pick<HeldLease, "key" | "fence"> },
+) {
   return withTransactionRetry(async () => {
     const prepared = await prepareBotSecret(input);
     return persistPreparedSecret(input.prisma, input.secretStore, prepared, () =>
       input.prisma.$transaction(async (tx) => {
+        if (input.lease) await assertLeaseHeld(tx, input.lease);
         await prepared.store(tx);
         return getBotSecretMetadata(tx, input.scope, input.destination.name);
       }),

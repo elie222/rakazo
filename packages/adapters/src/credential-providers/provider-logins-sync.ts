@@ -8,8 +8,9 @@ import {
   parseExternalLoginReference,
 } from "@rakazo/contracts";
 import { deadlineSignal, mapConcurrent, retry, withAbort } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   LeaseHeldError,
   recordSecurityEvent,
   settingsTarget,
@@ -29,7 +30,11 @@ import {
 import { newVaultItemName } from "../secrets/vault/vault-items.js";
 import { storeBotSecret } from "../secrets/vault/vault-save.js";
 import { openVaultValue } from "../secrets/vault/vault-values.js";
-import type { StoredCatalog, StoredConnection } from "./credential-provider-store.js";
+import type {
+  ProviderLease,
+  StoredCatalog,
+  StoredConnection,
+} from "./credential-provider-store.js";
 import {
   connectionKey,
   listConnections,
@@ -93,8 +98,11 @@ export function fetchProviderCatalog(
   const started = Date.now();
   const read = retry(
     () =>
-      withLease(deps.prisma, `credential-provider-catalog:${id}`, { ttlMs: LEASE_TTL_MS }, () =>
-        readCatalog(deps, scope, connection, started),
+      withLease(
+        deps.prisma,
+        `credential-provider-catalog:${id}`,
+        { ttlMs: LEASE_TTL_MS },
+        (lease) => readCatalog(deps, scope, connection, started, lease),
       ),
     { ...LEASE_TRIES, retryable: isLeaseHeld },
   )
@@ -120,6 +128,7 @@ async function readCatalog(
   scope: { userId: string; spaceId: string },
   connection: StoredConnection,
   started: number,
+  lease: HeldLease,
 ): Promise<StoredCatalog> {
   // Another process read it while this one waited for the lease.
   const saved = await loadCatalog(deps, scope.userId, connection);
@@ -131,16 +140,20 @@ async function readCatalog(
     const opened = await callCredentialProvider(
       { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
       { method: "GET", path: "/v1/catalog", payload: { kind: "catalog", itemId: "", origin: "" } },
+      { signal: lease.signal },
     );
     items = parseProviderCatalog(opened);
   } catch (error) {
     // Saved for every process, so a provider that is down is not asked again on each read.
-    await bestEffort("save failed provider read", saveCatalogFailure(deps, scope, connection));
+    await bestEffort(
+      "save failed provider read",
+      saveCatalogFailure(deps, scope, connection, lease),
+    );
     throw new ProviderUnreachableError(
       error instanceof CredentialProviderError ? error.reason : "invalid",
     );
   }
-  const catalog = await saveCatalog(deps, scope, connection, items);
+  const catalog = await saveCatalog(deps, scope, connection, items, lease);
   await vaultChanged(deps, scope.userId);
   return catalog;
 }
@@ -251,6 +264,7 @@ function mirrorPlan(
  * provider state (see loadMirrorMark), so a vault read in step decrypts none of its logins. One
  * mirror per vault at a time, so two never add the same item twice, and each reads the lists again
  * once it has the vault, so one that waited never applies lists older than those applied before it.
+ * Each write lands only while the mirror still holds its lease, so one that lost it writes no more.
  * A mirror that read a connection just before it was disconnected may add its logins back; its
  * mark still names that connection, so the vault's next read removes them.
  */
@@ -281,13 +295,13 @@ async function mirrorVault(
         deps.prisma,
         `credential-provider-mirror:${vault.userId}:${vault.spaceId ?? "account"}`,
         { ttlMs: LEASE_TTL_MS },
-        async () => {
+        async (lease) => {
           const current = await loadMirrored(deps, scope.userId, origins);
           const { known, lists, mark } = mirrorPlan(origins, current.connections, current.catalogs);
           // Another mirror may have brought it up to date while this one waited.
           if ((await loadMirrorMark(deps, vault.userId, vault.spaceId)) === mark) return false;
-          const result = await mirror(deps, owner, known, lists);
-          await saveMirrorMark(deps, owner, vault.spaceId, mark);
+          const result = await mirror(deps, owner, known, lists, lease);
+          await saveMirrorMark(deps, owner, vault.spaceId, mark, lease);
           return result;
         },
       ),
@@ -318,6 +332,7 @@ async function mirror(
   scope: BotSecretScope,
   known: ReadonlySet<string>,
   lists: ReadonlyMap<string, readonly ProviderCatalogItem[]>,
+  lease: ProviderLease,
 ): Promise<boolean> {
   const covered = new Set<string>();
   const itemKey = (connection: string, item: string) => `${connection}\n${item}`;
@@ -349,7 +364,7 @@ async function mirror(
     // A login the app made goes with its item or connection, or when the item no longer lists
     // its site.
     if (auto && (!item || !itemHttpsSites(item.urls).includes(login.origin))) {
-      if (await forgetMirroredLogin(deps.prisma, scope, login))
+      if (await forgetMirroredLogin(deps.prisma, scope, login, lease))
         await event("credential.deleted", connection, login.name);
       continue;
     }
@@ -363,7 +378,7 @@ async function mirror(
     };
     if (isDeepStrictEqual(wanted, login.reference)) continue;
     // Only over the login read: one the person saved meanwhile waits for the next mirror.
-    if (await save(deps, scope, login.name, login.origin, wanted, { unchanged: login }))
+    if (await save(deps, scope, login.name, login.origin, wanted, { unchanged: login, lease }))
       await event("credential.changed", connection, login.name);
   }
   for (const [connectionId, items] of lists)
@@ -380,7 +395,7 @@ async function mirror(
         ...(item.code && { code: true }),
         auto: true,
       };
-      if (await save(deps, scope, name, site, reference, { createOnly: true, title }))
+      if (await save(deps, scope, name, site, reference, { createOnly: true, title, lease }))
         await event("credential.created", connectionId, name);
     }
   return changed;
@@ -394,8 +409,10 @@ async function forgetMirroredLogin(
   prisma: PrismaClient,
   scope: BotSecretScope,
   login: { id: string; ciphertext: string },
+  lease?: ProviderLease,
 ): Promise<boolean> {
   const { count } = await prisma.$transaction(async (tx) => {
+    if (lease) await assertLeaseHeld(tx, lease);
     await lockVault(tx, scope);
     return tx.vaultCredential.deleteMany({
       where: { id: login.id, ciphertext: login.ciphertext, userId: scope.userId },
@@ -434,7 +451,10 @@ async function save(
   name: string,
   origin: string,
   reference: ExternalLoginReference,
-  options: Pick<Parameters<typeof storeBotSecret>[0], "createOnly" | "unchanged" | "title">,
+  options: Pick<
+    Parameters<typeof storeBotSecret>[0],
+    "createOnly" | "unchanged" | "title" | "lease"
+  >,
 ): Promise<boolean> {
   try {
     await storeBotSecret({

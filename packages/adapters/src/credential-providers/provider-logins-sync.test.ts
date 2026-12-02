@@ -28,6 +28,8 @@ const SITE = "https://bank.example.test";
 const ITEM = "item0000000000000000000001";
 const OTHER = "c".repeat(26);
 const scope = { userId: "user_a", spaceId: "space-1" };
+/** The lease a provider read holds while it saves the list. */
+const lease = { key: "credential-provider-catalog:test", fence: 1 };
 const fields = [
   { label: "username", hidden: false },
   { label: "password", hidden: true },
@@ -136,7 +138,7 @@ async function relist(
 ) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.now() + 1000);
-  await saveCatalog(deps, scope, (await loadConnection(deps, scope.userId, id))!, items);
+  await saveCatalog(deps, scope, (await loadConnection(deps, scope.userId, id))!, items, lease);
 }
 
 describe("provider logins mirrored from the provider's items", () => {
@@ -316,6 +318,20 @@ describe("provider logins mirrored from the provider's items", () => {
     expect(db.vaultRows().map((row) => row.ciphertext)).toEqual(["saved-meanwhile"]);
   });
 
+  it("save nothing once the mirror has lost its lease", async () => {
+    const { db, deps } = setup();
+    await listed(deps, [item(ITEM, "Bank", [SITE])]);
+    const raw = (deps.prisma as unknown as { $queryRaw: Mock }).$queryRaw;
+    const answer = raw.getMockImplementation()!;
+    // Another process holds the lease by the time the mirror writes.
+    raw.mockImplementation(async (sql: TemplateStringsArray, ...values: unknown[]) =>
+      sql.join("").includes("FOR SHARE") ? [] : answer(sql, ...values),
+    );
+    await expect(mirrorProviderLogins(deps, scope)).rejects.toThrow("Lost the lease");
+    expect(db.vaultRows()).toEqual([]);
+    expect(db.secretRows().filter((row) => row.kind.startsWith(mirrorKind(null)))).toEqual([]);
+  });
+
   it("apply the newest lists after waiting for another mirror of the vault", async () => {
     const { deps, logins } = setup();
     const id = await listed(deps, [item(ITEM, "Bank", [SITE])]);
@@ -381,9 +397,13 @@ describe("refreshing provider logins before a list", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { deps, logins } = setup();
     const { id, provider } = await connected(deps, []);
-    await saveCatalog(deps, scope, (await loadConnection(deps, scope.userId, id))!, [
-      item(ITEM, "Bank", [SITE]),
-    ]);
+    await saveCatalog(
+      deps,
+      scope,
+      (await loadConnection(deps, scope.userId, id))!,
+      [item(ITEM, "Bank", [SITE])],
+      lease,
+    );
     await mirrorProviderLogins(deps, scope);
     // Paired again: what it listed under the old key is gone until it answers.
     const before = (await loadConnection(deps, scope.userId, id))!;
@@ -400,7 +420,7 @@ describe("refreshing provider logins before a list", () => {
     const before = (await loadConnection(deps, scope.userId, id))!;
     await saveConnection(deps, scope, { ...before, key: randomBytes(32).toString("base64url") });
     // A read started before the pairing finishes after it.
-    await saveCatalog(deps, scope, before, [item(ITEM, "Bank", [SITE])]);
+    await saveCatalog(deps, scope, before, [item(ITEM, "Bank", [SITE])], lease);
     await refreshProviderLogins(deps, scope);
     expect(provider.control.requests).toBe(1);
     expect(await logins()).toEqual([]);
@@ -425,9 +445,13 @@ describe("refreshing provider logins before a list", () => {
   it("doesn't ask a provider for a bot that is not a login bot, but mirrors its saved list", async () => {
     const { deps, logins } = setup();
     const { id, provider } = await connected(deps, []);
-    await saveCatalog(deps, scope, (await loadConnection(deps, scope.userId, id))!, [
-      item(ITEM, "Bank", [SITE]),
-    ]);
+    await saveCatalog(
+      deps,
+      scope,
+      (await loadConnection(deps, scope.userId, id))!,
+      [item(ITEM, "Bank", [SITE])],
+      lease,
+    );
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + PROVIDER_CATALOG_FRESH_MS);
     await refreshProviderLogins(deps, scope, { botId: "bot-1" });
