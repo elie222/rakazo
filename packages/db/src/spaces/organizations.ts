@@ -9,6 +9,7 @@ import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { organizationsWithUnread } from "../threads/unread-inbox-chats.js";
 import { organizationRole } from "./organization-members.js";
+import { hiddenPersonalOrganizationId } from "./personal-organization.js";
 import {
   claimSpaceForDeletion,
   homeOrganizationId,
@@ -76,14 +77,16 @@ export async function createOrganizationForUser(
 
 /**
  * Every organization the user is a member of; only those they own can be managed. One they are
- * only a guest in stays out: its Spaces shared with them show with their own.
+ * only a guest in stays out: its Spaces shared with them show with their own, and so does their
+ * untouched sign-up organization once they belong to another, unless they are in it now.
  */
 export async function listMemberOrganizations(
   prisma: PrismaClient,
   actor: Pick<Actor, "userId" | "spaceId">,
 ): Promise<OrganizationList> {
-  const [activeOrganizationId, organizations, memberships, unread] = await Promise.all([
+  const [activeOrganizationId, hidden, listed, memberships, unread] = await Promise.all([
     homeOrganizationId(prisma, actor),
+    hiddenPersonalOrganizationId(prisma, actor.userId),
     prisma.organization.findMany({
       where: { members: { some: { userId: actor.userId, role: { not: GUEST_ROLE } } }, ...LIVE },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -106,6 +109,9 @@ export async function listMemberOrganizations(
     }),
     organizationsWithUnread(prisma, actor.userId),
   ]);
+  const organizations = listed.filter(
+    (organization) => organization.id !== hidden || organization.id === activeOrganizationId,
+  );
   const memberCounts = await prisma.member.groupBy({
     by: ["organizationId"],
     where: {

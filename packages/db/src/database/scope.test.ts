@@ -13,6 +13,7 @@ function prismaForMembership(
 ) {
   return {
     $queryRaw: vi.fn(async () => lastActive.map((spaceId) => ({ spaceId }))),
+    organization: { findFirst: vi.fn(async () => null) },
     session: {
       findUnique: vi.fn(async () => ({ activeOrganizationId: session.winner ?? null })),
       updateMany: vi.fn(async () => ({ count: session.winner ? 0 : 1 })),
