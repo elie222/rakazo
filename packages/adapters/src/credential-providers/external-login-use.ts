@@ -61,7 +61,8 @@ import { isExternalLoginValueText } from "./external-login-value.js";
  */
 
 /**
- * Tools that run code, write files or show the screen on the bot's computer (or the person's).
+ * Tools that run code, write files where they choose or show the screen on the bot's computer (or
+ * the person's).
  * A strict login bot has every one of them turned off in its settings. Every built-in tool is in
  * this list or in NOT_CODE_CAPABLE_TOOLS; a test fails on any new tool that is in neither.
  */
@@ -85,7 +86,10 @@ export const CODE_CAPABLE_TOOLS = [
 ] as const;
 const CODE_CAPABLE = new Set<string>(CODE_CAPABLE_TOOLS);
 
-/** Built-in tools that neither run code nor write files on a computer, nor show a screen. */
+/**
+ * Built-in tools that neither run code nor show a screen. The only file they write is a page's
+ * download, into the Downloads folder, which nothing left to a strict login bot runs or opens.
+ */
 export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "browser_navigate",
   "browser_snapshot",
