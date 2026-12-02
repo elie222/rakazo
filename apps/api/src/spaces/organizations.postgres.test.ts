@@ -349,6 +349,35 @@ describePostgres("organizations (PostgreSQL)", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  it("hides an untouched sign-up organization from someone who joined a team, until they use it", async () => {
+    const ada = await signup();
+    const grace = await signup();
+    const team = await client(grace).organizations.create({ name: "Team" });
+    await system.member.create({
+      data: {
+        id: `member-${ada.userId}-team`,
+        organizationId: team.id,
+        userId: ada.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    const listed = async () =>
+      (await client(asUser(ada, team.id)).organizations.list()).organizations.map(
+        (organization) => organization.name,
+      );
+
+    expect(await listed()).toEqual(["Team"]);
+    await expect(
+      requireMembership(system, { id: ada.userId, email: ada.email }),
+    ).resolves.toMatchObject({ spaceId: team.id });
+
+    await system.bot.create({
+      data: { spaceId: ada.spaceId, userId: ada.userId, name: "Helper", color: "blue" },
+    });
+    expect(await listed()).toEqual(["Personal", "Team"]);
+  });
+
   it("lets only the owner rename or delete an organization, and never their last one", async () => {
     const ada = await signup();
     const grace = await signup();

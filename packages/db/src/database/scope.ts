@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { hiddenPersonalOrganizationId } from "../spaces/personal-organization.js";
 import type { PrismaClient } from "./client.js";
 import { runAsSystem } from "./row-security.js";
 
@@ -123,7 +124,10 @@ async function opensInOrganization(
   return membership !== null;
 }
 
-/** The organization of the user's latest finished run, else of the Space they would open first. */
+/**
+ * The organization of the user's latest finished run, else of the Space they would open first,
+ * which is never their untouched sign-up organization while they belong to another.
+ */
 async function recentOrganizationId(prisma: PrismaClient, userId: string): Promise<string | null> {
   const spaceId = await lastActiveSpaceId(prisma, userId);
   if (spaceId) {
@@ -133,8 +137,13 @@ async function recentOrganizationId(prisma: PrismaClient, userId: string): Promi
     });
     if (space) return space.organizationId;
   }
+  const hidden = await hiddenPersonalOrganizationId(prisma, userId);
   const first = await prisma.spaceMember.findFirst({
-    where: { userId, space: { deletingAt: null } },
+    where: {
+      userId,
+      space: { deletingAt: null },
+      ...(hidden ? { organizationId: { not: hidden } } : {}),
+    },
     orderBy: [{ space: { isDefault: "desc" } }, { createdAt: "asc" }, { id: "asc" }],
     select: { organizationId: true },
   });
