@@ -179,7 +179,8 @@ function fallbackUsage(
   };
 }
 
-const AUDIT_CHECKPOINT = Prisma.sql`LOCALTIMESTAMP - interval '1 hour'`;
+// At the journal's millisecond precision, so the stored checkpoint is the one summed to.
+const AUDIT_CHECKPOINT = Prisma.sql`(LOCALTIMESTAMP - interval '1 hour')::timestamp(3)`;
 
 /** Bounded, leased recovery: provider cost first, then counted tokens, never more than held. */
 export function createModelCreditReconciler(deps: {
