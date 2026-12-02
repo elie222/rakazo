@@ -46,6 +46,10 @@ import {
 import { canPrepareImage, prepareImage } from "../../../lib/composer/prepare-image";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
+import {
+  foregroundMacApps,
+  foregroundMacAppsDeviceKey,
+} from "../../../lib/platform/desktop-mac-apps";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
@@ -573,6 +577,8 @@ export function useComposerActions({
           replyQuote:
             reroutedToGroup || replyToMessageId ? undefined : (replyQuoteAtSend ?? undefined),
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
+          nativeCalendarDeviceKey: groupTarget ? undefined : foregroundMacAppsDeviceKey(),
+          nativeDeviceApps: groupTarget ? undefined : foregroundMacApps(),
         } as const;
         // The routines run in the same server operation as the message: both or neither.
         const sent = plan.shouldRunRoutines

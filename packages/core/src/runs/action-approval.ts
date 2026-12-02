@@ -4,7 +4,7 @@ import type {
   RpcOutput,
   ActionApprovalRule as StoredActionApprovalRule,
 } from "@rakazo/contracts";
-import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
+import { BUILTIN_TOOL_NAMES, NATIVE_DEVICE_WRITES } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
@@ -73,10 +73,8 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "web_search",
 ]);
 
-const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
-  "create_calendar_event",
-  "create_reminder",
-  "complete_reminder",
+const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
+  ...NATIVE_DEVICE_WRITES,
   "generate_image",
   "generate_video",
   "service_call",

@@ -94,7 +94,7 @@ function outcome(result: CalendarResponse) {
     unavailable: "That calendar or reminder list is unavailable in this run.",
     unsupported: "The selected calendar cannot preserve the requested operation.",
     expired:
-      "The phone did not respond before the calendar request expired. Ask the owner to open this chat on their phone and send a new message to try again.",
+      "The owner's device did not respond before the calendar request expired. Ask the owner to open this chat in the app they sent it from and send a new message to try again.",
     uncertain:
       "The write may have been saved. Check the same calendar or list before requesting another write.",
   };
