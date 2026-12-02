@@ -139,7 +139,11 @@ describe("archive_bot", () => {
 
 describe("spawn_bot", () => {
   // The member's connected model keys; the model checks read only these rows.
-  function spawn(args: Record<string, unknown>, providers: string[] = []) {
+  function spawn(
+    args: Record<string, unknown>,
+    providers: string[] = [],
+    existing: { id: string } | null = null,
+  ) {
     vi.mocked(spawnBot).mockReset();
     vi.mocked(spawnBot).mockResolvedValue({
       ok: true,
@@ -161,6 +165,7 @@ describe("spawn_bot", () => {
     }));
     const secrets = credentials.map((row) => ({ id: row.secretId, ciphertext: row.secretId }));
     const prisma = {
+      bot: { findUnique: vi.fn(async () => existing) },
       userModelCredential: {
         findMany: vi.fn(async () => credentials),
         findFirst: vi.fn(async () => credentials[0] ?? null),
@@ -218,5 +223,12 @@ describe("spawn_bot", () => {
       error: PINNED_PROVIDER_NOT_CONNECTED,
     });
     expect(spawnBot).not.toHaveBeenCalled();
+  });
+
+  it("returns a retried spawn's bot even after its model was disconnected", async () => {
+    await expect(
+      spawn({ model: "claude-haiku-5-5", provider: "opencode-go" }, [], { id: "bot-2" }),
+    ).resolves.toMatchObject({ ok: true, botId: "bot-2" });
+    expect(spawnBot).toHaveBeenCalledOnce();
   });
 });

@@ -203,9 +203,16 @@ export const fleetTools: ToolHandlers = {
       }
       computerMode = value;
     }
-    // The same checks as a person picking the model in the bot's settings.
+    // The same checks as a person picking the model in the bot's settings. A retry whose bot
+    // already exists gets that bot back, even if the model has since been disconnected.
     let model: { provider: string; id: string } | undefined;
-    if (args.model) {
+    const created = args.model
+      ? await deps.prisma.bot.findUnique({
+          where: { spaceId_spawnKey: { spaceId: bot.spaceId, spawnKey: effectKey } },
+          select: { id: true },
+        })
+      : null;
+    if (args.model && !created) {
       const prepared = await fleetPrepareDeps(deps, run);
       const modelDeps = { prisma: prepared.prisma, ...prepared.modelChange };
       const scope = { userId: run.userId, spaceId: run.spaceId };
