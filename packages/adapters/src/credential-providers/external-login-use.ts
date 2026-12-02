@@ -8,7 +8,7 @@ import {
 } from "@rakazo/contracts";
 import { toolResultTaintsRun } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { recordSecurityEvent, spaceIsShared } from "@rakazo/db";
+import { readJsonColumn, recordSecurityEvent, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
@@ -40,6 +40,7 @@ import {
   OUTSIDE_CONTENT,
   OWNER_STARTED_ONLY,
   PROVIDER_FILL_FAILED,
+  SAVED_CONTEXT,
   SIGN_IN_AND_BUY,
   SIGN_IN_AND_PAY_APART,
   STRICT_REQUIRED,
@@ -325,6 +326,30 @@ const SITE_CHECKED_TOOLS = new Set([
  * count as outside content though `toolResultTaintsRun` counts them as the bot's own state.
  */
 const HISTORY_TOOLS = new Set(["read_history", "search_history"]);
+/** The bot's own saved state, which earlier runs may have written from outside content. */
+const SAVED_STATE_TOOLS = new Set(["scratchpad_list", "skill_read", "task_catalog"]);
+
+const ToolCallPayload = z.object({
+  name: z.string().optional(),
+  executionId: z.string().optional(),
+});
+type RecordedToolCall = z.infer<typeof ToolCallPayload>;
+
+/** This run's recorded tool calls. A payload of another shape stops the fill rather than guess. */
+async function recordedToolCalls(ctx: RunContext): Promise<RecordedToolCall[]> {
+  const events = await ctx.deps.prisma.event.findMany({
+    where: { runId: ctx.runId, type: "agent.tool.called" },
+    select: { id: true, payload: true },
+  });
+  return events.map(({ id, payload }) =>
+    readJsonColumn(
+      ToolCallPayload,
+      payload ?? {},
+      { table: "events", column: "payload", id },
+      "reject",
+    ),
+  );
+}
 
 const FoundTools = z.object({ details: z.object({ tools: z.array(z.unknown()) }) });
 
@@ -369,26 +394,28 @@ export async function outsideContentEnteredRun(
   const { prompt } = ctx.task;
   if (ctx.run.trigger === "routine" && routineTaskInstructions(prompt) !== prompt) return true;
   if (ctx.source.replaysOutsideContent) return true;
-  const calls = (
-    await ctx.deps.prisma.event.findMany({
-      where: { runId: ctx.runId, type: "agent.tool.called" },
-      select: { payload: true },
-    })
-  ).map(({ payload }) => (payload ?? {}) as { name?: unknown; executionId?: unknown });
-  if (calls.some((call) => HISTORY_TOOLS.has(String(call.name)))) return true;
+  const calls = await recordedToolCalls(ctx);
+  if (calls.some((call) => call.name && HISTORY_TOOLS.has(call.name))) return true;
   if (ctx.state.markedOutsideContent) return true;
   if (!(await isRunTainted(ctx))) return false;
   if (await ctx.trust.receivedOutsideMessage()) return true;
   if (calls.length === 0) return true;
   return calls.some((call) => {
-    if (typeof call.name !== "string") return true;
+    if (call.name === undefined) return true;
     if (!toolResultTaintsRun(call.name)) return false;
     if (!SITE_CHECKED_TOOLS.has(call.name)) return true;
     if (call.executionId === executionId) return false;
     const origins =
-      typeof call.executionId === "string" ? ctx.state.resultOrigins?.get(call.executionId) : null;
+      call.executionId === undefined ? null : ctx.state.resultOrigins?.get(call.executionId);
     return !origins || [...origins].some((origin) => !sites.includes(origin));
   });
+}
+
+/** Whether the bot's saved memory, scratchpad, tasks, skills or a history summary reached the model. */
+export async function savedContextEnteredRun(ctx: RunContext): Promise<boolean> {
+  if (ctx.source.loadsSavedContext) return true;
+  const calls = await recordedToolCalls(ctx);
+  return calls.some((call) => call.name && SAVED_STATE_TOOLS.has(call.name));
 }
 
 function storeDeps(ctx: RunContext): ProviderStoreDeps {
@@ -425,6 +452,7 @@ async function providerFillRefusal(
   );
   if (!strict) return refuse("not_strict", STRICT_REQUIRED);
   // After the bot's own checks, whose fix is in its settings rather than a cleared conversation.
+  if (await savedContextEnteredRun(ctx)) return refuse("saved_context", SAVED_CONTEXT);
   if (await outsideContentEnteredRun(ctx, at.sites, at.executionId))
     return refuse("outside_content", OUTSIDE_CONTENT);
   return undefined;

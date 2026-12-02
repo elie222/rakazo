@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import {
   changeUserTimezone,
+  credentialProviderOriginsFor,
   effectiveModelRole,
   hasHostedModelCredits,
   isAutoReviewCheckerConfigured,
@@ -544,7 +545,8 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal, "pages"),
             spaceChanges(signal, "deploymentModel"),
             spaceChanges(signal, "preferences"),
-            spaceChanges(signal, "vault"),
+            // Only provider logins change the vault behind the person's back.
+            ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
             organizationChanges(signal),
           ),
         );

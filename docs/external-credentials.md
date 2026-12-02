@@ -105,6 +105,11 @@ Before the call is gated and again at the fill, all of these must hold:
    the conversation and send the request again: a new run in the same thread would replay what
    was read. A bot that is not a strict login bot is told that instead, since clearing would not
    help it.
+6. The bot's saved state has not reached the model in this run: its durable memory, scratchpad,
+   recalled memories, task board, saved skills or a compacted summary of earlier history, whether
+   loaded with the run or read with `scratchpad_list`, `skill_read` or `task_catalog`. Earlier runs
+   may have written them from outside content, and they no longer say so. A login bot that fills
+   provider logins keeps none of these.
 
 A provider login asks for no approval of its own: the call is gated like any other `browser_act`
 call. A call fills one provider login, and a call that signs in and also completes a purchase or
@@ -113,6 +118,10 @@ types a saved card is refused.
 `fill_code` with a provider login asks the provider for the current code under the same checks. A
 login whose provider makes no codes is refused before the gate, a code past its `validUntil` is
 not typed, and codes stop after a site keeps asking for them, as with a saved key.
+
+A provider login's values are hidden from the model's view of the run that filled them only:
+Rakazo keeps no copy, so a later run cannot recognize them. Fill only fields a site does not
+show back after sign-in.
 
 Any failure types nothing: the call reports "This login could not be loaded from its provider" and
 the bot is told to ask the user to sign in themselves with `request_takeover`. The provider's

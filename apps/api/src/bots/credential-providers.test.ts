@@ -41,6 +41,10 @@ function setup(options: { confirmed?: boolean; origins?: string } = {}) {
   prisma.user = {
     findUniqueOrThrow: vi.fn(async () => ({ email: "user@example.test" })),
   };
+  prisma.space = {
+    ...(prisma.space as object),
+    findUnique: vi.fn(async () => ({ pausedAt: null })),
+  };
   prisma.spaceMember = {
     ...(prisma.spaceMember as object),
     findMany: vi.fn(async () => [

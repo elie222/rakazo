@@ -132,6 +132,7 @@ type WorldOptions = {
   outsideMessage?: boolean;
   /** The replayed thread history carries kept tool results (upstream's history rule). */
   replaysOutsideContent?: boolean;
+  loadsSavedContext?: boolean;
   trigger?: string;
   taskPrompt?: string;
   ownerStartedRun?: boolean;
@@ -263,6 +264,7 @@ async function world(options: WorldOptions = {}) {
         options.ownerStartedRun ?? isOwnerStartedRun(options.trigger ?? "user", false),
       messagingChannelRun: false,
       replaysOutsideContent: options.replaysOutsideContent ?? false,
+      loadsSavedContext: options.loadsSavedContext ?? false,
     },
     context,
     computer: {
@@ -642,6 +644,12 @@ describe("a browser_act call that fills a provider login", () => {
         calledTools: ["browser_navigate"],
       });
       await refused(w, /clear this conversation/);
+    });
+
+    it("refuses a run that loaded the bot's saved memory, scratchpad, tasks or skills", async () => {
+      await refused(await world({ loadsSavedContext: true }), /saved memory/);
+      for (const name of ["scratchpad_list", "skill_read", "task_catalog"])
+        await refused(await world({ calledTools: ["browser_navigate", name] }), /saved memory/);
     });
 
     it("counts reading earlier messages as outside content, as replaying them would", async () => {
