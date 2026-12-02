@@ -70,6 +70,17 @@ const OPTIONAL_SUMMARY =
 
 const RAKAZO_PRIVACY = "https://rakazo.com/privacy/";
 
+/** A web address to open, or null: a link opens only an http or https page. */
+function webAddress(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "https:" || protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Every zone the runtime knows, with the saved and the device's always among them. */
 function zoneChoices(saved: string, device: string): Result<"preferences">["zones"] {
   const zones = new Set<string>(
@@ -176,13 +187,11 @@ export const generalSources: Pick<
     try {
       const status = await rpc(store, "aiConsent/status", {});
       const links = new Map<string, { name: string; url: string }>();
-      for (const recipient of status.recipients)
-        if (recipient.privacyUrl)
-          links.set(`${recipient.name}\n${recipient.privacyUrl}`, {
-            name: recipient.name,
-            url: recipient.privacyUrl,
-          });
-      links.set("Rakazo", { name: "Rakazo", url: status.privacyUrl ?? RAKAZO_PRIVACY });
+      for (const recipient of status.recipients) {
+        const url = webAddress(recipient.privacyUrl);
+        if (url) links.set(`${recipient.name}\n${url}`, { name: recipient.name, url });
+      }
+      links.set("Rakazo", { name: "Rakazo", url: webAddress(status.privacyUrl) ?? RAKAZO_PRIVACY });
       return {
         loaded: true,
         groups: AI_USES.map(({ use, title, footer }) => ({

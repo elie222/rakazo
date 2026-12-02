@@ -1153,7 +1153,7 @@ test "Labs is listed when the server offers a feature, and switches it" on web, 
   expect tree missing "labs-error"
 
 test "AI data sharing allows a service after asking, and withdraws them all" on web, macos
-  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json": {"scope": "sc1", "version": "v1", "recipients": [{"key": "model:acme", "name": "Acme AI", "use": "model", "detail": "Runs your bots", "privacyUrl": "https://acme.example/privacy", "allowed": false}, {"key": "memory:recall", "name": "Recall", "use": "memory", "detail": "", "allowed": true}]}}
+  answer fetch "https://rakazo.test/rpc/aiConsent/status" with 200 {"json": {"scope": "sc1", "version": "v1", "recipients": [{"key": "model:acme", "name": "Acme AI", "use": "model", "detail": "Runs your bots", "privacyUrl": "https://acme.example/privacy", "allowed": false}, {"key": "memory:recall", "name": "Recall", "use": "memory", "detail": "", "privacyUrl": "javascript:alert(1)", "allowed": true}]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -1165,6 +1165,9 @@ test "AI data sharing allows a service after asking, and withdraws them all" on 
   expect tree has "ai-group-model"
   expect tree has "ai-group-memory"
   expect tree missing "ai-group-voice"
+  // Only web addresses become links: Acme's policy and Rakazo's.
+  expect tree has "ai-privacy-1"
+  expect tree missing "ai-privacy-2"
   tap "ai-model:acme"
   clock settle
   answer fetch "https://rakazo.test/rpc/aiConsent/allow" with 200 {"json": {"scope": "sc1", "version": "v1", "recipients": []}}
