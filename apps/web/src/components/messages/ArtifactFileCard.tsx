@@ -6,6 +6,7 @@ import type { ArtifactPreviewKind } from "@rakazo/contracts";
 import {
   artifactPreviewKind,
   isAttachmentAudioMimeType,
+  isCsvMimeType,
   isOfficePreviewKind,
 } from "@rakazo/contracts";
 import { fileSizeParts } from "@rakazo/core";
@@ -61,7 +62,7 @@ type ArtifactFileCardProps = {
 
 /** How the web previews a file. A CSV reads best as a table, so it opens as a sheet here. */
 export function webPreviewKind(mimeType: string): ArtifactPreviewKind {
-  if (mimeType.split(";")[0]?.trim().toLowerCase() === "text/csv") return "spreadsheet";
+  if (isCsvMimeType(mimeType)) return "spreadsheet";
   return artifactPreviewKind(mimeType);
 }
 

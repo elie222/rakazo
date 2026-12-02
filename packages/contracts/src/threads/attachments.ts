@@ -123,9 +123,17 @@ const TEXT_APPLICATION_MIME_TYPES = new Set([
   "application/sql",
 ]);
 
+function baseMimeType(mimeType: string): string {
+  return mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+export function isCsvMimeType(mimeType: string): boolean {
+  return baseMimeType(mimeType) === "text/csv";
+}
+
 /** How every client previews a saved file, so web and mobile show the same types. */
 export function artifactPreviewKind(mimeType: string): ArtifactPreviewKind {
-  const type = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const type = baseMimeType(mimeType);
   if (type === "text/html") return "html";
   if (type === "text/markdown") return "markdown";
   if (type === "application/pdf") return "pdf";

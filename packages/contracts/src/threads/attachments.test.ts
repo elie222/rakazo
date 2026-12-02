@@ -10,6 +10,7 @@ import {
   isAllowedAttachmentMimeType,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
+  isCsvMimeType,
   isOfficePreviewKind,
   MessageBlock,
 } from "../index.js";
@@ -91,6 +92,10 @@ describe("attachment contracts", () => {
   ] as const)("previews %s as an office %s", (mimeType, kind) => {
     expect(artifactPreviewKind(mimeType)).toBe(kind);
     expect(isOfficePreviewKind(artifactPreviewKind(mimeType))).toBe(true);
+  });
+  it("recognizes a CSV whatever its case or parameters", () => {
+    expect(isCsvMimeType(" Text/CSV ; charset=utf-8")).toBe(true);
+    expect(isCsvMimeType("text/plain")).toBe(false);
   });
   it("previews text files as text on every client", () => {
     expect(artifactPreviewKind("text/plain")).toBe("text");

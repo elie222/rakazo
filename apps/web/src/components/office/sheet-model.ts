@@ -1,3 +1,4 @@
+import { isCsvMimeType } from "@rakazo/contracts";
 import type { CellValue, Worksheet } from "exceljs";
 
 /** Past this a sheet is refused rather than laid out; it still downloads. */
@@ -21,7 +22,7 @@ export type SheetModel =
 
 /** Every sheet in a workbook, as text the grid can lay out. */
 export async function readWorkbook(bytes: Uint8Array, mimeType: string): Promise<SheetModel[]> {
-  if (isCsv(mimeType)) {
+  if (isCsvMimeType(mimeType)) {
     // A CSV is text: decoding it here keeps Vietnamese and other UTF-8 text intact.
     return [rowsModel("Sheet1", parseCsv(new TextDecoder("utf-8").decode(bytes)))];
   }
@@ -181,8 +182,4 @@ export function sheetCsv(rows: readonly (readonly string[])[]): string {
         .join(","),
     )
     .join("\n");
-}
-
-function isCsv(mimeType: string) {
-  return mimeType.split(";")[0]?.trim().toLowerCase() === "text/csv";
 }
