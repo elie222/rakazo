@@ -31,8 +31,8 @@ import { useRef, useState } from "react";
 
 /**
  * The shape grid and color row for a bot's look. With `organicIdentities`, the grid also offers
- * the organic body each identity draws (for a bot that has no id yet); without them, "Default"
- * restores the bot's own organic body.
+ * the organic body each identity draws (for a bot that has no id yet); without them, the first
+ * cell restores the bot's own organic body.
  */
 export function BotLookPicker({
   value,
@@ -79,43 +79,36 @@ export function BotLookPicker({
       {avatarSet === "organic" ? (
         <div>
           {organicIdentities ? null : (
-            <div className="mb-2 flex items-center justify-between">
-              <div className="text-caption font-medium tracking-wider text-muted-foreground uppercase">
-                <Trans>Shape</Trans>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                data-testid="avatar-studio-default"
-                aria-pressed={isDefaultLook}
+            <div className="mb-2 text-caption font-medium tracking-wider text-muted-foreground uppercase">
+              <Trans>Shape</Trans>
+            </div>
+          )}
+          <div
+            className={`grid place-items-center gap-2 ${organicIdentities ? "grid-cols-4 sm:grid-cols-8 sm:gap-1" : "grid-cols-3"}`}
+          >
+            {organicIdentities ? (
+              organicIdentities.map((organicIdentity, index) => (
+                <BotShapePreview
+                  key={organicIdentity}
+                  identity={organicIdentity}
+                  label={t`Shape ${index + 1}`}
+                  color={currentColor}
+                  selected={isDefaultLook && identity === organicIdentity}
+                  onClick={() => onChange(currentColor, organicIdentity)}
+                />
+              ))
+            ) : (
+              <BotShapePreview
+                identity={identity}
+                label={t`Own shape`}
+                color={currentColor}
+                selected={isDefaultLook}
                 onClick={() => {
                   const next = defaultBotAvatarValue(value);
                   if (next !== value) onChange(next);
                 }}
-                className={`px-3 py-1 text-label font-medium transition-colors ${
-                  isDefaultLook
-                    ? "bg-secondary text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Trans>Default</Trans>
-              </Button>
-            </div>
-          )}
-          <div
-            className={`grid place-items-center gap-2 ${organicIdentities ? "grid-cols-4 sm:grid-cols-8 sm:gap-1" : "grid-cols-4"}`}
-          >
-            {organicIdentities?.map((organicIdentity, index) => (
-              <BotShapePreview
-                key={organicIdentity}
-                identity={organicIdentity}
-                label={t`Shape ${index + 1}`}
-                color={currentColor}
-                selected={isDefaultLook && identity === organicIdentity}
-                onClick={() => onChange(currentColor, organicIdentity)}
               />
-            ))}
+            )}
             {SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => (
               <BotShapePreview
                 key={key}
