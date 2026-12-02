@@ -117,6 +117,7 @@ export function providerDatabase(options: { members?: number } = {}) {
   return {
     prisma: client as unknown as PrismaClient,
     vaultRows: vault.rows,
+    useOwnVault: vault.useOwnVault,
     secretRows: secrets.rows,
     state,
   };

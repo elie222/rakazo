@@ -8,7 +8,13 @@ import {
 } from "@rakazo/contracts";
 import { deadlineSignal, mapConcurrent, retry, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { LeaseHeldError, recordSecurityEvent, vaultChangesScope, withLease } from "@rakazo/db";
+import {
+  LeaseHeldError,
+  recordSecurityEvent,
+  settingsTarget,
+  vaultChangesScope,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort, getLogger, warnExpectedFailure } from "@rakazo/logging";
 import type { BotSecretScope } from "../secrets/vault/vault-access.js";
 import {
@@ -254,10 +260,12 @@ async function mirrorVault(
   connections: StoredConnection[],
   catalogs: Map<string, StoredCatalog>,
 ): Promise<void> {
+  // Resolved once, so the lease, the mark and every login it reads and writes are of one vault even
+  // when the Space switches vaults meanwhile.
   const owner: BotSecretScope = {
     userId: scope.userId,
     spaceId: scope.spaceId,
-    vault: scope.vault,
+    vault: await settingsTarget(deps.prisma, scope, "credentials", scope.vault),
   };
   const vault = await vaultFields(deps.prisma, owner);
   const marked = await loadMirrorMark(deps, vault.userId, vault.spaceId);

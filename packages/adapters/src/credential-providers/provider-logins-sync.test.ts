@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
 import { encodeExternalLoginReference, encodeLoginSecret } from "@rakazo/contracts";
+import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listVaultItems, storeBotSecret } from "../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
@@ -195,6 +196,21 @@ describe("provider logins mirrored from the provider's items", () => {
     unreadable.mockRestore();
     await mirrorProviderLogins(deps, scope);
     expect(db.vaultRows().map((row) => row.name)).toEqual(["bank", "shop"]);
+  });
+
+  it("write to the vault they started with when the Space switches vaults meanwhile", async () => {
+    const { db, deps } = setup();
+    await listed(deps, [item(ITEM, "Bank", [SITE])]);
+    const overrides = (deps.prisma as unknown as { spaceSettingOverride: { findUnique: Mock } })
+      .spaceSettingOverride;
+    const read = overrides.findUnique.getMockImplementation()!;
+    overrides.findUnique.mockImplementationOnce(async (...args: unknown[]) => {
+      const answer = await read(...args);
+      db.useOwnVault(scope.spaceId);
+      return answer;
+    });
+    await mirrorProviderLogins(deps, scope);
+    expect(db.vaultRows().map((row) => [row.name, row.spaceId])).toEqual([["bank", null]]);
   });
 
   it("read no login of a vault already in step with every list", async () => {
