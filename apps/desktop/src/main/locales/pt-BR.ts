@@ -260,4 +260,8 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Search notes?": "Pesquisar nas notas?",
   "Read note?": "Ler nota?",
   "Add note?": "Adicionar nota?",
+  "Read your messages?": "Ler suas mensagens?",
+  "All conversations": "Todas as conversas",
+  "Send this message?": "Enviar esta mensagem?",
+  Send: "Enviar",
 };

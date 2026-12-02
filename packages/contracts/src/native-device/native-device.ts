@@ -1,5 +1,10 @@
 import * as z from "zod";
 import {
+  MacMessagesActions,
+  MacMessagesOperation,
+  MacMessagesResults,
+} from "../mac-messages/mac-messages.js";
+import {
   CalendarActions,
   CalendarOperation,
   CalendarResults,
@@ -11,17 +16,18 @@ import { NotesActions, NotesOperation, NotesResults } from "../personal-notes/pe
  * Apps a device answers beyond its calendar, which every device that answers requests has. A
  * send lists the ones its device can open, and the server asks that device for no others.
  */
-export const NativeDeviceApp = z.enum(["notes"]);
+export const NativeDeviceApp = z.enum(["notes", "messages"]);
 export type NativeDeviceApp = z.infer<typeof NativeDeviceApp>;
 
 /** One request a bot sends to the owner's own device, whichever app answers it. */
 export const NativeDeviceOperation = z.discriminatedUnion("action", [
   ...CalendarOperation.options,
   ...NotesOperation.options,
+  ...MacMessagesOperation.options,
 ]);
 export type NativeDeviceOperation = z.infer<typeof NativeDeviceOperation>;
 
-export const NativeDeviceResults = { ...CalendarResults, ...NotesResults };
+export const NativeDeviceResults = { ...CalendarResults, ...NotesResults, ...MacMessagesResults };
 
 export function isCalendarOperation(
   operation: NativeDeviceOperation,
@@ -32,6 +38,7 @@ export function isCalendarOperation(
 /** The app beyond the calendar that must answer this operation, if any. */
 export function nativeDeviceApp(operation: NativeDeviceOperation): NativeDeviceApp | undefined {
   if (Object.hasOwn(NotesActions, operation.action)) return "notes";
+  if (Object.hasOwn(MacMessagesActions, operation.action)) return "messages";
   return undefined;
 }
 

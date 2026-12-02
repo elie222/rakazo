@@ -253,4 +253,8 @@ export const HE_MESSAGES: Record<string, string> = {
   "Search notes?": "לחפש בפתקים?",
   "Read note?": "לקרוא את הפתק?",
   "Add note?": "להוסיף פתק?",
+  "Read your messages?": "לקרוא את ההודעות שלך?",
+  "All conversations": "כל השיחות",
+  "Send this message?": "לשלוח את ההודעה הזו?",
+  Send: "שליחה",
 };

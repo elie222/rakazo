@@ -18,6 +18,7 @@ import {
   resolveActionApprovalForTools,
   SITE_SENDING_TOOLS,
   savedContextWriteNeedsReview,
+  toolAsksInEveryMode,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
 } from "@rakazo/core";
@@ -394,6 +395,7 @@ export async function gateToolCall(
         resolved: approvalResolved,
         mode,
         mandatory: mandatoryInAnyRun,
+        everyMode: toolAsksInEveryMode(name),
         steerable:
           guardedInNeverAsk && mode === "never"
             ? !ctx.source.ownerStartedRun || (await isRunTainted(ctx))

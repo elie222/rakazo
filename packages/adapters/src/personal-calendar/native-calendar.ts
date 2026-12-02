@@ -10,6 +10,7 @@ import {
   CalendarResults,
   calendarOperationSource,
   isCalendarOperation,
+  MacMessagesResults,
   NATIVE_CALENDAR_WINDOW_MS,
   NativeDeviceOperation,
   NativeDeviceResults,
@@ -249,6 +250,13 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
     case "search_notes":
     case "create_note":
       return true;
+    case "read_mac_messages": {
+      const { chat } = operation.input;
+      const { messages } = MacMessagesResults.read_mac_messages.parse(data);
+      return !chat || messages.every((message) => message.chat.id === chat);
+    }
+    case "send_mac_message":
+      return MacMessagesResults.send_mac_message.parse(data).chat === operation.input.chat;
     case "list_reminders": {
       const { list } = operation.input;
       const { lists, reminders } = CalendarResults.list_reminders.parse(data);
@@ -266,7 +274,8 @@ export function isNativeWrite(action: Operation["action"]) {
     action === "create_calendar_event" ||
     action === "create_reminder" ||
     action === "complete_reminder" ||
-    action === "create_note"
+    action === "create_note" ||
+    action === "send_mac_message"
   );
 }
 
@@ -276,6 +285,8 @@ export async function requestNativeCalendar(
   lease: RunLease,
   operation: Operation,
   parent: AbortSignal,
+  /** The call's own effect key, for a write that may rightly repeat within a run. */
+  writeKey?: string,
 ): Promise<Response> {
   if (isCalendarOperation(operation) && calendarOperationSource(operation) !== "device")
     return { status: "unavailable" };
@@ -319,7 +330,7 @@ export async function requestNativeCalendar(
   if (!live) return { status: "unavailable" };
   const session = { spaceId, userId, sessionId, deviceDigest };
   const write = isNativeWrite(operation.action);
-  const id = write ? calendarWriteKey(runId, operation) : randomUUID();
+  const id = write ? (writeKey ?? calendarWriteKey(runId, operation)) : randomUUID();
   const row = await prisma.$transaction(async (tx) => {
     await assertRunCanWriteHistory(tx, runId, { lease });
     if (

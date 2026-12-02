@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
+import { macMessagesTools } from "../mac-messages/mac-messages.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
 import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
 import { personalNotesTools } from "../personal-notes/personal-notes.tool-definition.js";
@@ -28,6 +29,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...workTools,
   ...personalCalendarTools,
   ...personalNotesTools,
+  ...macMessagesTools,
   ...fleetTools,
 ];
 

@@ -273,4 +273,8 @@ export const PL_MESSAGES: Record<string, string> = {
   "Search notes?": "Przeszukać notatki?",
   "Read note?": "Odczytać notatkę?",
   "Add note?": "Dodać notatkę?",
+  "Read your messages?": "Odczytać Twoje wiadomości?",
+  "All conversations": "Wszystkie rozmowy",
+  "Send this message?": "Wysłać tę wiadomość?",
+  Send: "Wyślij",
 };

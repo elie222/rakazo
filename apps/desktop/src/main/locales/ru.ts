@@ -261,4 +261,8 @@ export const RU_MESSAGES: Record<string, string> = {
   "Search notes?": "Искать в заметках?",
   "Read note?": "Прочитать заметку?",
   "Add note?": "Добавить заметку?",
+  "Read your messages?": "Прочитать ваши сообщения?",
+  "All conversations": "Все разговоры",
+  "Send this message?": "Отправить это сообщение?",
+  Send: "Отправить",
 };

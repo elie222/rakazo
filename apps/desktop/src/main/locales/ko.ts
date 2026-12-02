@@ -256,4 +256,8 @@ export const KO_MESSAGES: Record<string, string> = {
   "Search notes?": "메모를 검색할까요?",
   "Read note?": "메모를 읽을까요?",
   "Add note?": "메모를 추가할까요?",
+  "Read your messages?": "메시지를 읽을까요?",
+  "All conversations": "모든 대화",
+  "Send this message?": "이 메시지를 보낼까요?",
+  Send: "보내기",
 };

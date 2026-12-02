@@ -240,4 +240,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Search notes?": "搜索备忘录？",
   "Read note?": "读取备忘录？",
   "Add note?": "添加备忘录？",
+  "Read your messages?": "读取你的信息？",
+  "All conversations": "所有对话",
+  "Send this message?": "发送这条信息？",
+  Send: "发送",
 };

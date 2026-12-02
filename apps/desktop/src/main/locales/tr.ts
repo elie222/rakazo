@@ -255,4 +255,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "Search notes?": "Notlarda aransın mı?",
   "Read note?": "Not okunsun mu?",
   "Add note?": "Not eklensin mi?",
+  "Read your messages?": "Mesajların okunsun mu?",
+  "All conversations": "Tüm sohbetler",
+  "Send this message?": "Bu mesaj gönderilsin mi?",
+  Send: "Gönder",
 };

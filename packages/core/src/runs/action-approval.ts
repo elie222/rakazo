@@ -7,6 +7,7 @@ import type {
 import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
+export * from "./unattended-approval.js";
 
 import { humanizeToolName } from "../messages/events.js";
 
@@ -101,11 +102,14 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "create_space",
   "set_child_bot_model",
 ]);
+// Speaks as the owner to someone else, so no mode or rule sends it without them.
+const ASKS_IN_EVERY_MODE_BUILTIN_TOOLS = new Set(["send_mac_message"]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
   "respond_agent_connection",
   "set_child_instructions",
+  ...ASKS_IN_EVERY_MODE_BUILTIN_TOOLS,
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -234,6 +238,11 @@ export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
 }
 
+/** Asks even in Never ask: the call speaks as the owner (see toolRequiresExplicitApproval). */
+export function toolAsksInEveryMode(toolName: string): boolean {
+  return ASKS_IN_EVERY_MODE_BUILTIN_TOOLS.has(toolName);
+}
+
 const MCP_CONTINUATION_RULE_NAME =
   /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
 
@@ -257,40 +266,6 @@ export function isOwnerStartedRun(
   if (trigger === "follow_up") return followUpFromUser;
   if (trigger === "messaging") return !otherPersonChat;
   return trigger === "user" || trigger === "call_end" || trigger === "routine";
-}
-
-/**
- * Runs nobody is watching when they ask: a schedule, a webhook, another bot (a message or a new
- * bot's first task) or a ticket started them. An approval card one of them posts expires unanswered after this long, and the action does
- * not run; a card from a chat someone is in stays open until answered.
- */
-export const UNATTENDED_APPROVAL_EXPIRE_AFTER_MS = 30 * 60 * 1000;
-
-/** One minute to thirty days, the same span the stuck-work settings accept. */
-const UNATTENDED_APPROVAL_MIN_MS = 60 * 1000;
-const UNATTENDED_APPROVAL_MAX_MS = 30 * 24 * 60 * 60 * 1000;
-
-/**
- * How long an unattended approval card stays open, in ms: the deployment's
- * `UNATTENDED_APPROVAL_EXPIRE_AFTER_MS` when it names a span from one minute to thirty days,
- * else the 30-minute default. A routine that should wait for an evening approval and one that
- * should give up before the next tick cannot both use one constant.
- */
-export function unattendedApprovalExpireAfterMs(
-  raw: string | undefined = process.env.UNATTENDED_APPROVAL_EXPIRE_AFTER_MS,
-): number {
-  const value = raw?.trim() ? Number(raw) : Number.NaN;
-  return Number.isFinite(value) &&
-    value >= UNATTENDED_APPROVAL_MIN_MS &&
-    value <= UNATTENDED_APPROVAL_MAX_MS
-    ? value
-    : UNATTENDED_APPROVAL_EXPIRE_AFTER_MS;
-}
-
-const UNATTENDED_TRIGGERS = new Set(["routine", "webhook", "bot_message", "spawn", "tickets"]);
-
-export function approvalCardExpires(trigger: string): boolean {
-  return UNATTENDED_TRIGGERS.has(trigger);
 }
 
 /**
@@ -782,6 +757,8 @@ export function planActionGate(input: {
   mandatory?: boolean;
   /** Never ask refuses it: the owner did not start this run, or outside content entered it. */
   steerable?: boolean;
+  /** Asks in Never ask too (see toolAsksInEveryMode). */
+  everyMode?: boolean;
   consequential: boolean;
   /**
    * A call outside content may have steered (a connector read, a memory or skill save, a routine
@@ -796,7 +773,7 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
-  if (input.mode === "never") return input.steerable ? "deny" : "allow";
+  if (input.mode === "never") return input.everyMode ? "ask" : input.steerable ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
   if (input.resolved.decision === "ask") return "ask";
   const review = input.mode === "auto" && input.checkerConfigured ? "judge" : "ask";

@@ -16,8 +16,8 @@ Open **Settings → Approvals** and pick a **Mode**:
   data out: commands, typing into a page or app, and opening a site you didn't name. It never
   treats that text as your request, and asks when an action would send your data somewhere you
   didn't point to.
-- **Never ask**: every action runs without waiting. Only Block rules and your spending limit stop
-  one.
+- **Never ask**: every action runs without waiting, except sending a text as you (see
+  [What always asks](#what-always-asks)). Only Block rules and your spending limit stop one.
 
 The mode works the same in a routine and in a chat app you linked as in the app itself.
 
@@ -60,9 +60,11 @@ In **Auto** and **Ask**, these always show a card, and **Always allow** doesn't 
 - A routine that watches a command or a site.
 - A payment, and a saved login or card the bot fills in.
 - The first use of your own computer in a space, and of each app on it.
+- Sending a text as you from Messages on your Mac.
 
-**Never ask** runs all of them. The one exception is accepting another owner's bot connection, which
-it refuses when someone else started the run or outside content entered it.
+**Never ask** runs all of them except two. It still asks before sending a text as you. It refuses
+accepting another owner's bot connection when someone else started the run or outside content
+entered it.
 
 ## Spending limit
 
