@@ -40,6 +40,16 @@ export type DiagnosticsRun = {
   createdAt: Date;
 };
 
+export type DiagnosticsJobQueue = {
+  dueUnclaimed: number;
+  oldestDueSeconds: number | null;
+  lockedOverAnHour: number;
+  failedPermanentlyLastDay: number;
+};
+
+/** A failed run's error, reduced to the fixed kind and provider status it was classified as. */
+export type DiagnosticsRunFailure = { kind?: string; status?: number };
+
 export type DiagnosticsInput = {
   env: Pick<
     AppEnv,
@@ -72,6 +82,10 @@ export type DiagnosticsInput = {
   assignments: DiagnosticsAssignment[];
   unassignedServers: DiagnosticsServer[];
   runs: DiagnosticsRun[];
+  /** Undefined when the app's database login may not read the job queue. */
+  jobQueue?: DiagnosticsJobQueue;
+  failedRunsLastDay: number;
+  runFailures: DiagnosticsRunFailure[];
 };
 
 export function renderDiagnostics(input: DiagnosticsInput): string {
@@ -102,6 +116,8 @@ export function renderDiagnostics(input: DiagnosticsInput): string {
   ];
   if (!input.database.reachable) return `${lines.join("\n")}\n`;
 
+  lines.push("", "### Job queue", "", ...jobQueueLines(input.jobQueue));
+
   const archived = input.bots.filter((bot) => bot.archived).length;
   lines.push("", `### Bots`, "", `- Bots: ${input.bots.length} (${archived} archived)`);
   const bots = new Map(input.bots.map((bot) => [bot.id, bot]));
@@ -131,6 +147,8 @@ export function renderDiagnostics(input: DiagnosticsInput): string {
       ...input.unassignedServers.map((server) => serverRow(server, [])),
     );
   }
+
+  lines.push("", "### Failed runs in the last 24 hours", "", ...runFailureLines(input));
 
   lines.push("", "### Latest runs", "");
   if (!input.runs.length) lines.push("- None");
@@ -165,6 +183,42 @@ function databaseLines(database: DiagnosticsInput["database"]): string[] {
     `- Pending: ${pending.length ? pending.slice(0, 5).map(migrationName).join(", ") : "none"}`,
   );
   return lines;
+}
+
+function jobQueueLines(queue: DiagnosticsJobQueue | undefined): string[] {
+  if (!queue) return ["- Not readable"];
+  return [
+    `- Due and unclaimed: ${queue.dueUnclaimed}`,
+    `- Oldest due job waiting: ${queue.oldestDueSeconds === null ? "-" : duration(queue.oldestDueSeconds)}`,
+    `- Locked over an hour: ${queue.lockedOverAnHour}`,
+    `- Failed permanently in the last 24 hours: ${queue.failedPermanentlyLastDay}`,
+  ];
+}
+
+function runFailureLines(input: DiagnosticsInput): string[] {
+  if (!input.failedRunsLastDay) return ["- None"];
+  const counts = new Map<string, number>();
+  for (const failure of input.runFailures) {
+    const key = `| ${failure.kind ? word(failure.kind) : "unclassified"} | ${failure.status ?? "-"} |`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const lines = [`- Failed runs: ${input.failedRunsLastDay}`];
+  if (input.runFailures.length < input.failedRunsLastDay)
+    lines.push(`- Grouped: latest ${input.runFailures.length}`);
+  lines.push(
+    "",
+    "| Kind | Provider status | Runs |",
+    "| --- | --- | --- |",
+    ...[...counts].sort((a, b) => b[1] - a[1]).map(([row, count]) => `${row} ${count} |`),
+  );
+  return lines;
+}
+
+function duration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
 /** Why `McpConnector.authorizedTools` would drop this assignment for the bot's runs. */
