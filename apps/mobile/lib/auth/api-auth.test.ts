@@ -10,6 +10,7 @@ import {
   flushPendingSignOut,
   MAX_MOBILE_AUTH_RESPONSE_BYTES,
   rpc,
+  savePendingSignOut,
   selectedSpaceId,
 } from "../api/api.js";
 import {
@@ -1002,7 +1003,13 @@ describe("mobile API sign-in and account", () => {
     mockSecureStore(store);
     await selectSpace("space-default");
     vi.mocked(resumeLiveNotifications).mockClear();
-    const { fetchMock, resolveFetch, fetchStarted } = deferredFetch();
+    const { fetchMock: passwordFetch, resolveFetch, fetchStarted } = deferredFetch();
+    // The switch also ends push on the server it leaves; only the password change is held.
+    const fetchMock = vi.fn((url: string) =>
+      url.endsWith("/api/auth/change-password")
+        ? passwordFetch()
+        : Promise.resolve(jsonResponse({})),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const pending = changePassword("old-password", "new-password");
@@ -1577,8 +1584,8 @@ describe("mobile API sign-in and account", () => {
     await signOut();
     await flushPendingSignOut(true);
 
-    // The retry of the first record is waiting on the network when a server switch
-    // records a second one on the same server; finishing the first must leave it alone.
+    // The retry of the first record is waiting on the network when a second one is
+    // recorded on the same server; finishing the first must leave it alone.
     const deferred: ((response: Response) => void)[] = [];
     const fetchStarted = new Promise<void>((resolveStarted) => {
       vi.stubGlobal(
@@ -1594,15 +1601,18 @@ describe("mobile API sign-in and account", () => {
     });
     const delivering = flushPendingSignOut(true);
     await fetchStarted;
-    store.set("rakazo.session_token", "token-b");
-    await saveApiBase("https://second-server.example");
+    await savePendingSignOut({
+      apiBase: "http://127.0.0.1:3100",
+      token: "token-b",
+      headers: {},
+      recordedAt: Date.now(),
+    });
     deferred[0]?.(jsonResponse({}));
     await delivering;
 
     expect(pendingSignOutRecords(store)).toEqual([
       { apiBase: "http://127.0.0.1:3100", token: "token-b" },
     ]);
-    await resetApiBase();
   });
 
   it("replaces a stored record list this app cannot read", async () => {
