@@ -476,9 +476,7 @@ component ChatMenu
         testId="organize-pin"
         text (chat.pinned ? "Unpin" : "Pin")
       button popovertarget="move-menu" testId="organize-move"
-        row justify-content="space-between" gap=16 padding="0 10px"
-          text "Move to"
-          text "›" aria-hidden=true
+        text "Move to"
       button press=markUnread(chat.kind, chat.id, not chat.unread) popovertarget="chat-menu"
         popovertargetaction="hide" testId="organize-read"
         text (chat.unread ? "Mark as Read" : "Mark as Unread")
@@ -488,9 +486,7 @@ component ChatMenu
           text "Unsnooze"
       else
         button popovertarget="snooze-menu" testId="organize-snooze"
-          row justify-content="space-between" gap=16 padding="0 10px"
-            text "Snooze"
-            text "›" aria-hidden=true
+          text "Snooze"
       hr
       button press=duplicate(chat.kind, chat.id) popovertarget="chat-menu" popovertargetaction="hide"
         testId="organize-duplicate"
