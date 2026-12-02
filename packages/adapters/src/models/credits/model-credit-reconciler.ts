@@ -395,8 +395,10 @@ export function createModelCreditReconciler(deps: {
       const ids = Prisma.join(accounts.map((account) => account.organizationId));
       // The journal is append-only, so each account keeps the sum of its events before a
       // checkpoint and a check reads only the events since. The checkpoint trails the clock so
-      // a transaction still open when it moves cannot commit an event behind it.
-      await prisma.$executeRaw`
+      // a transaction still open when it moves cannot commit an event behind it. One account per
+      // statement: the row is locked only once its sum is known, never while others are summed.
+      for (const { organizationId } of accounts)
+        await prisma.$executeRaw`
           UPDATE model_credit_accounts a SET
             "auditedMicros" = a."auditedMicros" + COALESCE((
               SELECT SUM(e."amountMicros") FROM billing_audit_events e
@@ -406,7 +408,7 @@ export function createModelCreditReconciler(deps: {
             ), 0),
             "auditedBefore" = c.cut
           FROM (SELECT ${AUDIT_CHECKPOINT} AS cut) c
-          WHERE a."organizationId" IN (${ids})
+          WHERE a."organizationId" = ${organizationId}
             AND (a."auditedBefore" IS NULL OR a."auditedBefore" < c.cut)`;
       // One read checks the page; only accounts that disagree are locked and rebuilt.
       const drifted = await prisma.$queryRaw<Array<{ organizationId: string }>>`
