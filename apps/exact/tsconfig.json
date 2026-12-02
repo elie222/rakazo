@@ -2,6 +2,7 @@
   "compilerOptions": {
     "paths": {
       "@rakazo/contracts": ["./shared/contracts"],
+      "@rakazo/contracts/bot-email": ["./shared/bot-email"],
       "@rakazo/contracts/network-host": ["./shared/network-host"],
       "@rakazo/contracts/groups": ["./shared/groups"],
       "@rakazo/core/app-catalog": ["./shared/app-catalog"],

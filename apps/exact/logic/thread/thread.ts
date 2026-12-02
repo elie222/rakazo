@@ -50,27 +50,38 @@ async function readSnapshot(
   id: string,
   thread: OpenThread,
 ): Promise<void> {
+  const cleared = thread.cleared;
   const [next] = await Promise.all([
     rpc(store, "threads/get", threadTarget(kind, id)),
     readViewer(store),
   ]);
+  if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
   thread.snapshot = mergeThreadSnapshot(thread.snapshot, next, true);
   thread.stale = false;
   thread.seq += 1;
 }
 
-const snapshotReads = new Map<OpenThread, Promise<void>>();
+const snapshotReads = new Map<OpenThread, { cleared: number; read: Promise<void> }>();
 
-/** Share the snapshot read between the transcript, stream, and picture loader. */
+/**
+ * Share the snapshot read between the transcript, stream, and picture loader. A read that started
+ * before the chat was cleared is not shared: a new one asks for what the chat holds now.
+ */
 async function fresh(store: Store, kind: string, id: string, thread: OpenThread): Promise<void> {
   if (thread.snapshot && !thread.stale) return;
   let pending = snapshotReads.get(thread);
-  if (!pending) {
-    pending = readSnapshot(store, kind, id, thread).finally(() => snapshotReads.delete(thread));
-    snapshotReads.set(thread, pending);
+  if (!pending || pending.cleared !== thread.cleared) {
+    const started = {
+      cleared: thread.cleared,
+      read: readSnapshot(store, kind, id, thread).finally(() => {
+        if (snapshotReads.get(thread) === started) snapshotReads.delete(thread);
+      }),
+    };
+    pending = started;
+    snapshotReads.set(thread, started);
   }
-  await pending;
+  await pending.read;
 }
 
 const live = (thread: OpenThread) => ({
