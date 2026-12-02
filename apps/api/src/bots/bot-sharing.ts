@@ -212,10 +212,6 @@ async function loadBotContent(
     ? Prisma.sql`AND a."createdAt" >= ${range.since}`
     : Prisma.empty;
   const artifactUntil = range.until ? Prisma.sql`AND a."createdAt" < ${range.until}` : Prisma.empty;
-  const commentSince = range.since ? Prisma.sql`AND c."createdAt" >= ${range.since}` : Prisma.empty;
-  const commentUntil = range.until ? Prisma.sql`AND c."createdAt" < ${range.until}` : Prisma.empty;
-  const ticketSince = range.since ? Prisma.sql`AND t."createdAt" >= ${range.since}` : Prisma.empty;
-  const ticketUntil = range.until ? Prisma.sql`AND t."createdAt" < ${range.until}` : Prisma.empty;
   const routineSince = range.since ? Prisma.sql`AND r."createdAt" >= ${range.since}` : Prisma.empty;
   const routineUntil = range.until ? Prisma.sql`AND r."createdAt" < ${range.until}` : Prisma.empty;
   const [rows, messages, instructions] = await Promise.all([
@@ -232,19 +228,19 @@ async function loadBotContent(
       JOIN runs r ON r.id = m."runId"
       WHERE t."botId" = ${botId} AND r."botId" <> ${botId}
       ${messageSince} ${messageUntil}
+      -- A handover changes updatedAt, not createdAt, so tickets and their comments are not
+      -- time-scoped: the locked recheck must see an older ticket handed over mid-change.
       UNION
       SELECT DISTINCT COALESCE(c."authorBotId", c."authorBotIdSnapshot") AS "botId"
       FROM ticket_comments c
       JOIN tickets t ON t.id = c."ticketId"
       WHERE t."assigneeBotId" = ${botId}
         AND COALESCE(c."authorBotId", c."authorBotIdSnapshot") IS NOT NULL
-      ${commentSince} ${commentUntil}
       UNION
       SELECT DISTINCT COALESCE(t."createdByBotId", t."createdByBotIdSnapshot") AS "botId"
       FROM tickets t
       WHERE t."assigneeBotId" = ${botId}
         AND COALESCE(t."createdByBotId", t."createdByBotIdSnapshot") IS NOT NULL
-      ${ticketSince} ${ticketUntil}
       UNION
       SELECT DISTINCT r."createdByBotId" AS "botId"
       FROM routines r
@@ -286,11 +282,12 @@ async function loadBotContent(
     sourceIds.add(instructions.instructionsAuthorBotId);
   }
   if (instructions?.instructionHistory) {
+    const row = { table: "bots", column: "instructionHistory", id: botId };
     try {
       const versions = readJsonColumn(
         InstructionVersionSchema.array(),
         instructions.instructionHistory,
-        { table: "bots", column: "instructionHistory", id: botId },
+        row,
         "reject",
       );
       for (const version of versions) {
@@ -301,7 +298,7 @@ async function loadBotContent(
       if (!(error instanceof JsonColumnMismatchError)) throw error;
       reportJsonColumnOnce(
         "Bot instruction history cannot be read; sharing cannot widen this bot",
-        error.row,
+        row,
       );
       unreadable = true;
     }
@@ -327,23 +324,16 @@ async function loadBotContent(
       continue;
     }
     if (!message.toolHistory) continue;
+    const row = { table: "messages", column: "toolHistory", id: message.id };
     try {
-      const history = readJsonColumn(
-        ToolHistorySchema,
-        message.toolHistory,
-        { table: "messages", column: "toolHistory", id: message.id },
-        "reject",
-      );
+      const history = readJsonColumn(ToolHistorySchema, message.toolHistory, row, "reject");
       if (history.steps.length !== stepCount) unreadable = true;
       if (history.steps.some((step) => stepReadsOtherChat(step, botId, message.threadId)))
         readOtherChats = true;
     } catch (error) {
       if (!(error instanceof JsonColumnMismatchError)) throw error;
       // An unreadable kept history cannot prove the bot stayed in its own chat.
-      reportJsonColumnOnce(
-        "Kept tool history cannot be read; sharing cannot widen this bot",
-        error.row,
-      );
+      reportJsonColumnOnce("Kept tool history cannot be read; sharing cannot widen this bot", row);
       unreadable = true;
     }
   }
