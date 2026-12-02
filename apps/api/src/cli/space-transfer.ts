@@ -128,10 +128,24 @@ async function main() {
   });
   const storage = createObjectStorage(process.env);
   try {
+    await assertOwnerLogin(pool);
     await runAsSystem("move Spaces between installs", () => run(pool, urls.url, storage));
   } finally {
     await bestEffort("close the transfer database pool", pool.end());
   }
+}
+
+/** The app's own login sees only what row-level security lets it, which would move too little. */
+async function assertOwnerLogin(pool: ReturnType<typeof createPool>) {
+  const { rows } = await pool.query<{ owner: boolean }>(
+    `SELECT r.rolsuper OR r.rolbypassrls OR c.relowner = r.oid AS owner
+       FROM pg_class c JOIN pg_roles r ON r.rolname = current_user
+      WHERE c.oid = 'public.spaces'::regclass`,
+  );
+  if (!rows[0]?.owner)
+    throw new TransferError(
+      "space-transfer needs the database owner's login: set DATABASE_MIGRATION_URL to it",
+    );
 }
 
 async function run(

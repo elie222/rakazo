@@ -84,6 +84,8 @@ export async function exportSpaces(input: {
     });
     const followUps = new FollowUpCollector(scope);
     for await (const { table, plan, texts, rows } of selectRows(client, catalog, scope)) {
+      // A table's last batch is written before the next table's clock starts.
+      if (clock.table !== table.name) await writer.flush();
       clock.rows(table.name, rows.length);
       const changes = Boolean(plan.secrets || plan.cleared || plan.rewrap);
       for (const [index, row] of rows.entries()) {
@@ -93,6 +95,7 @@ export async function exportSpaces(input: {
         await writer.row(table.name, changes ? JSON.stringify(row) : texts[index]!);
       }
     }
+    await writer.flush();
     clock.endRows();
     followUps.missingFiles(scanned.missing);
     followUps.keptOrganizations(kept);
@@ -144,7 +147,11 @@ async function assertSeparateStorage(storage: ObjectStorage | undefined, marker?
 export class TransferClock {
   private readonly started = performance.now();
   private mark = this.started;
-  private table: { name: string; rows: number } | null = null;
+  private current: { name: string; rows: number } | null = null;
+
+  get table() {
+    return this.current?.name;
+  }
 
   constructor(private readonly log?: (line: string) => void) {}
 
@@ -155,16 +162,16 @@ export class TransferClock {
   }
 
   rows(table: string, count: number) {
-    if (this.table?.name !== table) {
+    if (this.current?.name !== table) {
       this.endRows();
-      this.table = { name: table, rows: 0 };
+      this.current = { name: table, rows: 0 };
     }
-    this.table.rows += count;
+    this.current.rows += count;
   }
 
   endRows() {
-    if (this.table) this.lap(`${this.table.name}: ${this.table.rows} rows`);
-    this.table = null;
+    if (this.current) this.lap(`${this.current.name}: ${this.current.rows} rows`);
+    this.current = null;
   }
 
   step(label: string) {

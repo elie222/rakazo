@@ -43,6 +43,7 @@ gets the owner login and exits when the command ends:
 COMPOSE="${DOCKER:-docker} compose --env-file .env -f ${COMPOSE_FILE:-docker-compose.images.yml}"
 DATABASE_MIGRATION_URL="$($COMPOSE config --format json migrate | python3 -c \
   'import json, sys; print(json.load(sys.stdin)["services"]["migrate"]["environment"]["DATABASE_MIGRATION_URL"])')"
+[ -n "$DATABASE_MIGRATION_URL" ] || { echo "No owner login in the Compose file" >&2; exit 1; }
 export DATABASE_MIGRATION_URL
 exec $COMPOSE run --rm -T --no-deps -w /app/apps/api -e DATABASE_MIGRATION_URL \
   api node dist/cli/space-transfer.js "$@"

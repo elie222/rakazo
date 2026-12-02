@@ -87,6 +87,7 @@ export async function importBundle(input: {
     await client.query("SET LOCAL session_replication_role = replica");
     await holdOpen(client);
     const received: Record<string, number> = {};
+    const landed: string[] = [];
     let objects = 0;
     let end: BundleEnd | undefined;
     for await (const record of records) {
@@ -105,6 +106,8 @@ export async function importBundle(input: {
           throw insertError(record.table, error);
         }
         received[record.table] = (received[record.table] ?? 0) + record.rows.length;
+        if (record.table === "spaces")
+          for (const row of record.rows as Row[]) landed.push(String(row.id));
         clock.rows(record.table, record.rows.length);
       } else if (record.kind === "object") {
         clock.endRows();
@@ -133,15 +136,13 @@ export async function importBundle(input: {
       );
     // A practice copy holds real connections and computers: it must never act on them.
     if (header.rehearsal) {
-      await client.query(`UPDATE spaces SET "pausedAt" = now() WHERE id = ANY($1)`, [
-        header.spaceIds,
-      ]);
+      await client.query(`UPDATE spaces SET "pausedAt" = now() WHERE id = ANY($1)`, [landed]);
       await client.query(
         `UPDATE computers SET "providerRef" = NULL, state = 'stopped', "controlHolder" = 'none',
            "controlLeaseId" = NULL, "controlLeaseExpiresAt" = NULL, "controlBotId" = NULL,
            "controlUserId" = NULL
          WHERE "spaceId" = ANY($1)`,
-        [header.spaceIds],
+        [landed],
       );
     }
     const dangling = await danglingReferences(client, catalog);
