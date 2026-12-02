@@ -188,3 +188,18 @@ component TableCard
                 td padding="8px 14px" border-top=(i > 1 ? "1px solid border" : "none")
                   text c markup="markdown" font="-exact-subheadline" color="card-foreground" user-select="text"
                     testId=`td-${row.id}-${i}-${j}`
+
+// A page the bot made: its title, and whether a later card shows it. It opens the newest version.
+component PageCard
+  props
+    row: Row
+    openPage: action
+  view
+    button press=openPage(row.artifactId) appearance="none" display="flex" align-items="center" gap=12
+      width="20rem" max-width="100%" margin="3px 0" padding="12px 16px" box-sizing="border-box"
+      border="1px solid border" border-radius="radius.card" background-color="card" color="foreground"
+      text-align="start" aria-label=`Open ${row.text}` testId=`page-card-${row.id}`
+      image "symbol:document" color="muted-foreground" aria-hidden="true"
+      column flex=1 min-width=0 gap=2
+        text row.text line-clamp=1 font-weight=500
+        text row.note font="-exact-footnote" color="muted-foreground" line-clamp=1 testId=`page-card-note-${row.id}`

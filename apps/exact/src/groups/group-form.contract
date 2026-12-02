@@ -195,6 +195,11 @@ component GroupSettings
                 native=(page.platform == "ios"), toggle=toggle)
           if saveError != "" and not pending(saved)
             SettingsError(message=saveError, testId="group-error")
+          SettingsSection(title="")
+            link href=path("pages", "group", groupId) display="flex" align-items="center" gap=12 min-height="row.default"
+              padding="8px 16px" color="foreground" text-decoration="none" testId="group-pages"
+              text "Pages" flex=1
+              image "symbol:forward-chevron" color="muted-foreground" aria-hidden="true"
           row gap=8 align-items="center"
             SettingsButton(label=(pending(deleted) ? "Deleting…" : "Delete"), kind="destructive", enabled=(not busy),
               press=askDelete, testId="group-delete")

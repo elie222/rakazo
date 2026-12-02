@@ -41,6 +41,7 @@ shape Signals
   integrations: number
   routines: number
   organizations: number
+  pages: number
 
 // The Space's archived bots, then its archived groups.
 shape ArchivedChats

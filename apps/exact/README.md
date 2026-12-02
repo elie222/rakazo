@@ -30,14 +30,19 @@ settings: name and email address, model and thinking, its switches (notification
 read aloud and its voice, check-ins, other bots), instructions and their history, how other bots
 see it, its open work (added, completed, reopened) and its memory notes, export, clear conversation, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, where
 each pauses, resumes or is deleted, and opens in the same editor as the web's: its name, instruction,
-schedules and other triggers, model and thinking, Run now, Make a copy and its run history.
+schedules and other triggers, model and thinking, Run now, Make a copy and its run history. A bot's or group's pages are listed in its settings (and beside a bot's chat on a window),
+where each opens, is renamed, pinned, shared or deleted; a page card in a chat opens it too. A page
+shows in a sandboxed frame that keeps what its reader typed. Its sharing is only you, people added
+by email, or anyone with the link; its review takes comments on its sections, which are resolved,
+turned into a revision the bot drafts, previewed and published. Account settings list the pages
+shared with you.
 
 ## Layout
 
 | Path                | What lives there                                                                                                                                                                                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `app.contract`      | The navigation shell: the routes, who is signed in, the chat list's data and the chat a window shows. Exact requires the routes, and everything that navigates, in this file.                                                                                                                                                        |
-| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `templates`, `models`, `settings`.                                                                                               |
+| `src/<feature>/`    | Screens, written in Contract, one folder per feature: `auth`, `inbox`, `thread`, `panel`, `routines`, `apps`, `bots`, `groups`, `spaces`, `organizations`, `knowledge` (skills, memory, open work), `pages`, `templates`, `models`, `settings`.                                                                                      |
 | `src/ui/`           | The component library, one component per job: `avatar` (the drawn bot face), `buttons`, `fields`, `settings` (the cards settings are built from), `sheet` (a sheet's size) and `icons` (generated: the icons Exact's symbols lack, drawn from Lucide). Screens compose these with the platform's own bars, sheets, lists and alerts. |
 | `app.ts`            | The data module's entry. It only re-exports from `logic/`.                                                                                                                                                                                                                                                                           |
 | `logic/<feature>/`  | The data module, in TypeScript, with the same feature folders as `src/`. `api/` is the transport (RPC calls, auth routes, live streams) and `common/` holds what more than one feature uses.                                                                                                                                         |
@@ -77,7 +82,9 @@ chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the 
 names approval rules and what each can switch to, `spending` reads and shows a spending limit, and
 `organizations` says who may manage, delete or share with an organization and who an address typed into a
 Space's invite belongs to, `bot-templates` names the apps a template works with, and
-`open-work-list` says which of a bot's open work its settings show. The `model-*` entries of both
+`open-work-list` says which of a bot's open work its settings show, and `page-viewer`,
+`page-review` and `page-links` build a page's sandboxed document, read what it posts, say what
+each review comment allows and which page card is a page's newest. The `model-*` entries of both
 packages build the Models settings: connection forms, model settings, role lists, compatible-server
 discovery, subscription sign-in and how connections are named.
 
@@ -162,6 +169,6 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
 
 ## Not here yet
 
-Voice and calls, meetings, pages, push notifications, passkeys and single sign-on, billing,
-translations, Android and Windows. In a transcript: the richer cards (charts, apps, helpers) are not drawn. A file to send is at most
+Voice and calls, meetings, push notifications, passkeys and single sign-on, billing,
+translations, Android and Windows. In a transcript: the richer cards (charts, apps, helpers) are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. A file to send is at most
 2.9 MB, since it travels inside one request and a native request holds 4 MiB.

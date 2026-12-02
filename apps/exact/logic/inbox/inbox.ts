@@ -17,7 +17,14 @@ type Space = SpaceNavigation["spaces"][number];
  * roster signals; every other field counts the signals of that name, so a screen
  * re-reads on the one it cares about without opening a stream of its own.
  */
-const QUIET = { seq: 0, computerUpdates: 0, integrations: 0, routines: 0, organizations: 0 };
+const QUIET = {
+  seq: 0,
+  computerUpdates: 0,
+  integrations: 0,
+  routines: 0,
+  organizations: 0,
+  pages: 0,
+};
 let signals = QUIET;
 
 type SpaceChange = Exclude<keyof typeof QUIET, "seq">;
@@ -27,7 +34,8 @@ function isSpaceChange(kind: unknown): kind is SpaceChange {
     kind === "computerUpdates" ||
     kind === "integrations" ||
     kind === "routines" ||
-    kind === "organizations"
+    kind === "organizations" ||
+    kind === "pages"
   );
 }
 

@@ -23,6 +23,8 @@
 //   search.js        how `@rakazo/core` keys, dedupes and previews Space search results, with search.d.ts
 //   bot-templates.js the apps a bot template works with, from `@rakazo/core`, with bot-templates.d.ts
 //   open-work-list.js which of a bot's open work its settings show, from `@rakazo/core`, with open-work-list.d.ts
+//   artifact-sandbox.js, review.js, page-links.js  how `@rakazo/core` builds a page's sandboxed document and
+//                    reads what it posts, a page review's comments, and which page card is the newest
 //   network-host.js  the server address validation from `@rakazo/contracts`
 //   groups.js        a group's member limits and default name from `@rakazo/contracts`
 //   bot-email.js     how `@rakazo/contracts` suggests and checks a bot's email address name
@@ -72,6 +74,9 @@ const CODE = {
   search: "core/src/primitives/search",
   "bot-templates": "core/src/bots/bot-templates",
   "open-work-list": "core/src/bots/open-work-list",
+  "artifact-sandbox": "core/src/computers/artifact-sandbox",
+  review: "core/src/pages/review",
+  "page-links": "core/src/messages/page-links",
 };
 const ENTRIES = { ...TYPES_ONLY, ...CODE };
 
