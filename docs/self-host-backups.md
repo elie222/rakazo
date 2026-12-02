@@ -381,3 +381,6 @@ spaces you own. Routines arrive switched off. Credentials and connections (model
 MCP servers, messaging) stay behind, so connect them again on the new install. Workspace files
 over 8 MiB are left out, the export must stay under 4 GiB, and the upload must finish within
 the server's request timeout (5 minutes by default in Node).
+
+To move whole Spaces with their members, ids and credentials between two installs you operate,
+see [Moving Spaces between installs](self-host-space-transfer.md).

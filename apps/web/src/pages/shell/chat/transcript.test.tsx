@@ -202,6 +202,21 @@ it("shares the armed quote action with the pill and replaces quotes on new selec
   expect(props.onQuote).toHaveBeenCalledTimes(3);
 });
 
+it("clears the selection before quoting so the composer keeps its caret", () => {
+  Range.prototype.getBoundingClientRect = () =>
+    ({ top: 100, bottom: 120, left: 100, width: 40 }) as DOMRect;
+  const rangeCounts: number[] = [];
+  const props = baseProps(history());
+  props.onQuote = vi.fn(() => {
+    rangeCounts.push(window.getSelection()?.rangeCount ?? -1);
+  });
+  act(() => root.render(<Transcript {...props} />));
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  act(() => document.querySelector<HTMLButtonElement>('[data-testid="quote-selection"]')!.click());
+  expect(props.onQuote).toHaveBeenCalledTimes(1);
+  expect(rangeCounts).toEqual([0]);
+});
+
 it("keeps the quote draft for an Escape another handler consumed", () => {
   Range.prototype.getBoundingClientRect = () =>
     ({ top: 100, bottom: 120, left: 100, width: 40 }) as DOMRect;

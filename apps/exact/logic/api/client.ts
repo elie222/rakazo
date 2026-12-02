@@ -8,6 +8,7 @@ export const KEPT = {
   server: "session.server",
   profile: "session.profile",
   space: "session.space",
+  chats: "session.chats",
 } as const;
 
 const DEFAULT_SERVER: string = import.meta.env.RAKAZO_API_URL ?? "http://127.0.0.1:3100";
@@ -76,6 +77,7 @@ type RequestOptions = {
   space?: string | null;
   /** For a call that carries a file, which takes longer than the rest. */
   timeout?: number;
+  headers?: Record<string, string>;
 };
 
 function requestHeaders(store: Store, options: RequestOptions): Record<string, string> {
@@ -85,7 +87,7 @@ function requestHeaders(store: Store, options: RequestOptions): Record<string, s
   if (token) headers.authorization = `Bearer ${token}`;
   const space = options.space === undefined ? store.get(KEPT.space) : options.space;
   if (space) headers["x-rakazo-space-id"] = space;
-  return headers;
+  return { ...headers, ...options.headers };
 }
 
 type ErrorBody = {

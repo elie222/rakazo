@@ -183,6 +183,11 @@ export interface TerminalRequest {
 export interface ScreenSession {
   /** Provider credentials for the server proxy only; never return these to clients. */
   headers?: Record<string, string>;
+  /**
+   * A `wss:` URL carrying one raw TCP connection to the screen's port, for a provider that
+   * publishes no address for it. The proxy speaks to `url` through it; `headers` authenticate it.
+   */
+  tunnel?: string;
   url: string | null;
   /**
    * Set when the URL signs in with a code that works once and ends the session an earlier code

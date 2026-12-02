@@ -1,6 +1,6 @@
 import type { DesktopSetup } from "@rakazo/contracts";
 import type { BrowserWindow } from "electron";
-import type { UserDeviceAccess } from "./auth/user-device.js";
+import type { UserDeviceAccess } from "./devices/user-device.js";
 import type { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { StackController } from "./this-computer/local-stack.js";
 import type { DesktopUpdateController } from "./updates/auto-update.js";

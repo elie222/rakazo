@@ -89,6 +89,9 @@ const ArtifactsPage = lazyComponent(() =>
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
 );
+const AdminDefaultsPage = lazyComponent(() =>
+  import("./pages/auth/AdminDefaultsPage").then((module) => module.AdminDefaultsPage),
+);
 const AdminPage = lazyComponent(() =>
   import("./pages/auth/AdminPage").then((module) => module.AdminPage),
 );
@@ -420,6 +423,16 @@ function SessionApp() {
                       to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
                       replace
                     />
+                  )
+                }
+              />
+              <Route
+                path="/admin/defaults"
+                element={
+                  user ? (
+                    <AdminDefaultsPage />
+                  ) : (
+                    <Navigate to="/sign-in?next=/admin/defaults" replace />
                   )
                 }
               />

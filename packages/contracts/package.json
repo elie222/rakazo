@@ -21,10 +21,20 @@
       "development": "./src/clients/client-build.ts",
       "default": "./src/clients/client-build.ts"
     },
+    "./bot-email": {
+      "types": "./src/bots/bot-email.ts",
+      "development": "./src/bots/bot-email.ts",
+      "default": "./src/bots/bot-email.ts"
+    },
     "./network-host": {
       "types": "./src/clients/network-host.ts",
       "development": "./src/clients/network-host.ts",
       "default": "./src/clients/network-host.ts"
+    },
+    "./groups": {
+      "types": "./src/spaces/groups.ts",
+      "development": "./src/spaces/groups.ts",
+      "default": "./src/spaces/groups.ts"
     },
     "./user-devices": {
       "types": "./src/devices/user-devices.ts",

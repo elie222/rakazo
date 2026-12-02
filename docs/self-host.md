@@ -41,7 +41,7 @@ from that release instead of `main`.
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
 Signup and local Docker computers work without an E2B account. Optional remote providers: set
-`SANDBOX_PROVIDER` to `e2b`, `novita`, `daytona`, `createos`, or `boat` and add the matching API key. The published-images
+`SANDBOX_PROVIDER` to `e2b`, `novita`, `daytona`, `createos`, `boat`, or `digitalocean` and add the matching API key. The published-images
 Compose stack requires `SANDBOX_SUPERVISOR_TOKEN` for every provider; leave it empty and `compose up` fails closed.
 
 Optional: set `OPENROUTER_API_KEY` or connect a model in the UI after signup. Claude Pro or Max
@@ -242,6 +242,24 @@ prints only the URL; `--rotate` replaces the key, and the old one stops working.
 one line, `{"botId","url","key","created"}`, for piping into another program so the key stays
 out of chat and logs. Each new key is recorded as a `credential.changed`
 [security event](./self-host-observability.md#security-events) with `by: operator`.
+
+### Pausing a Space
+
+```sh
+node dist/cli/admin.js space pause <space-id>
+node dist/cli/admin.js space status <space-id>
+node dist/cli/admin.js space resume <space-id>
+```
+
+`space pause` freezes a Space, for example while its database is copied elsewhere. Its runs in
+progress are cancelled. No new run starts from any trigger, its routines and queued jobs wait,
+and its members and API keys get a "This space is paused" error. Chat messages, emails and
+webhooks sent to it are accepted and dropped, so nothing replays when it resumes. Its computers
+are left as they are. `space status` reports whether runs are still active; run `space pause`
+again if any are. A stopped run's worker can finish its current step for a few minutes, so when
+`status` names a time, wait until then before copying. `space resume` restores it as it was:
+waiting jobs run, and routines that came due while it was paused run once. Both are recorded in
+the audit log.
 
 ### Account deletion and billing
 

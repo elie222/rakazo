@@ -10,15 +10,17 @@ shape ChatSection
   name: string
 
 // A run of the list under one heading ("" for none). Pinned chats are `tiles`; the snoozed ones
-// are the last group, keyed "snoozed".
+// are the last group, keyed "snoozed". `sectionId` is the section the heading names, "" for none.
 shape ChatGroup
   key: string
   title: string
+  sectionId: string
   tiles: bool
   chats: Chat[]
 
 // `chats` is every chat, snoozed ones too, for search and the chat a window shows. `nextWake` is
-// when the next snoozed chat returns, 0 when none is snoozed.
+// when the next snoozed chat returns, 0 when none is snoozed. `lastChat` is the chat last open in
+// this Space, "" when none is kept or it is gone.
 shape Inbox
   spaceId: string
   spaceName: string
@@ -27,6 +29,7 @@ shape Inbox
   sections: ChatSection[]
   groups: ChatGroup[]
   nextWake: number
+  lastChat: string
 
 // The app's one signal stream. `seq` moves when the chat list may have changed; each other count
 // moves when the server says that part of the Space changed.
@@ -37,3 +40,12 @@ shape Signals
   computerUpdates: number
   integrations: number
   routines: number
+
+// The Space's archived bots, then its archived groups.
+shape ArchivedChats
+  chats: Chat[]
+
+// What else deleting a bot takes with it, "" for nothing. `ready` once the server has said.
+shape Removal
+  ready: bool
+  warning: string

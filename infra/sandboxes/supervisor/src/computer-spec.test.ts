@@ -647,6 +647,17 @@ describe("graphical computer spec", () => {
     expect(isRegistryQualifiedImage("computer:local")).toBe(false);
   });
 
+  it("drops root privileges before the desktop reads user files", () => {
+    const start = readFileSync(
+      path.resolve(import.meta.dirname, "../../computer/start.sh"),
+      "utf8",
+    );
+    const beforeUserEnvironment = start.split("source /usr/local/lib/rakazo-user-env.sh")[0];
+    expect(beforeUserEnvironment).toMatch(
+      /if \(\( EUID == 0 \)\); then\n {2}exec \/usr\/bin\/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs/,
+    );
+  });
+
   it("ships a browser desktop, not a fullscreen terminal", () => {
     const root = path.resolve(import.meta.dirname, "../../computer");
     const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");

@@ -30,8 +30,8 @@ import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
-import { createUserDeviceAccess, deviceName } from "./auth/user-device.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
+import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
@@ -46,6 +46,7 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
+  serverHeadersFor,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
@@ -62,7 +63,6 @@ import {
   registerSetupIpc,
   showSetupWindow,
 } from "./setup/setup-window.js";
-import { createBadgeHandler } from "./system/badge.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import {
   configureDesktopMonitoring,
@@ -73,6 +73,7 @@ import {
   reportDesktopError,
 } from "./system/monitoring.js";
 import { createSystemSpeech } from "./system/system-speech.js";
+import { focusDesktopComposer, registerDesktopTrayQuickAsk } from "./system/tray-quick-ask.js";
 import {
   confirmRemoteComputerAccess,
   createComputerAccessHandler,
@@ -546,15 +547,18 @@ async function recoverFromCrashedSave(
   showSetupWindow(message);
   return message;
 }
-function reopenAppWindow() {
+function reopenAppWindow(focusComposer = false) {
+  if (isSetupSaveInProgress()) return;
   if (desktop.currentTargetUrl === null) {
     showSetupWindow(desktop.setupError);
     return;
   }
+  const joining = appOpener.busy();
   void appOpener.open(desktop.currentTargetUrl).then((opened) => {
-    if (!opened) return;
-    commitPendingAppSwitch();
+    if (!opened || desktop.quitting) return;
+    if (!joining) commitPendingAppSwitch();
     deepLinks?.applyPending();
+    if (focusComposer) focusDesktopComposer(desktop.mainWindow);
   });
 }
 // A second launch on Linux/Windows would rerun host-computer setup, overwrite
@@ -666,6 +670,7 @@ app.whenReady().then(async () => {
   desktop.userDevices = createUserDeviceAccess({
     userDataDir,
     cipher: deviceTokenCipher(),
+    serverHeaders: (url) => serverHeadersFor(url, desktop.currentSetup),
     device: async () => ({
       name: await deviceName(),
       platform:
@@ -678,10 +683,7 @@ app.whenReady().then(async () => {
       (desktop.mainWindow && !desktop.mainWindow.isDestroyed()
         ? desktop.mainWindow.webContents.session
         : net
-      ).fetch(url, {
-        ...init,
-        bypassCustomProtocolHandlers: true,
-      }),
+      ).fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
     connect: (origin, token, events) =>
       startUserDeviceClient({
         serverUrl: origin,
@@ -869,10 +871,7 @@ app.whenReady().then(async () => {
     "desktop.locale.set",
     createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
   );
-  handleIpc(
-    "desktop.badge.set",
-    createBadgeHandler((count) => app.setBadgeCount(count)),
-  );
+  const startTray = registerDesktopTrayQuickAsk(reopenAppWindow);
   if (process.platform === "darwin") {
     // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
     const helper = app.isPackaged
@@ -964,6 +963,7 @@ app.whenReady().then(async () => {
     await openInitialServer(target.url);
   }
   deepLinks?.finishStartup();
+  startTray();
 });
 app.on("window-all-closed", () => {
   // A hidden session probe (defaultSessionHasOriginData) can be the only window

@@ -25,6 +25,26 @@
       "development": "./src/avatars/avatar-art.ts",
       "default": "./src/avatars/avatar-art.ts"
     },
+    "./action-approval": {
+      "types": "./src/runs/action-approval.ts",
+      "development": "./src/runs/action-approval.ts",
+      "default": "./src/runs/action-approval.ts"
+    },
+    "./spending": {
+      "types": "./src/billing/spending.ts",
+      "development": "./src/billing/spending.ts",
+      "default": "./src/billing/spending.ts"
+    },
+    "./bot-model": {
+      "types": "./src/bots/bot-model.ts",
+      "development": "./src/bots/bot-model.ts",
+      "default": "./src/bots/bot-model.ts"
+    },
+    "./model-providers": {
+      "types": "./src/models/model-providers.ts",
+      "development": "./src/models/model-providers.ts",
+      "default": "./src/models/model-providers.ts"
+    },
     "./bot-sections": {
       "types": "./src/bots/bot-sections.ts",
       "development": "./src/bots/bot-sections.ts",
@@ -39,6 +59,11 @@
       "types": "./src/routines/routine-presets.ts",
       "development": "./src/routines/routine-presets.ts",
       "default": "./src/routines/routine-presets.ts"
+    },
+    "./signup-policy": {
+      "types": "./src/account/signup-policy.ts",
+      "development": "./src/account/signup-policy.ts",
+      "default": "./src/account/signup-policy.ts"
     },
     "./thread-cards": {
       "types": "./src/threads/thread-cards.ts",

@@ -14,7 +14,13 @@ import type { Actor, PublicBot, PublicTask } from "@rakazo/contracts";
 import { taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  assertSpaceNotPaused,
+  runAsSystem,
+  runAsTenant,
+  SpacePausedError,
+  spacePaused,
+} from "@rakazo/db";
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -136,7 +142,11 @@ export function createBotAccess(deps: BotAccessDeps) {
         spaceId,
       });
     }
-    return (await caller.stillActive()) && Boolean(await memberActor(caller, spaceId));
+    return (
+      (await caller.stillActive()) &&
+      Boolean(await memberActor(caller, spaceId)) &&
+      !(await spacePaused(prisma, spaceId))
+    );
   }
 
   function client(caller: BotCaller, actor: Actor, signal?: AbortSignal) {
@@ -157,16 +167,18 @@ export function createBotAccess(deps: BotAccessDeps) {
     const memberships = await prisma.spaceMember.findMany({
       where: { userId: caller.userId, space: { deletingAt: null } },
       orderBy: [{ space: { isDefault: "desc" } }, { createdAt: "asc" }],
-      select: { spaceId: true, space: { select: { name: true } } },
+      select: { spaceId: true, space: { select: { name: true, pausedAt: true } } },
     });
     return memberships.map(({ spaceId, space }) => ({
       actor: { userId: caller.userId, spaceId, email: caller.email, isDeploymentOwner: false },
       spaceName: space.name,
+      paused: Boolean(space.pausedAt),
     }));
   }
 
+  /** The bots of the caller's Spaces that are not paused. */
   async function listBots(caller: BotCaller): Promise<Array<PublicBot & { actor: Actor }>> {
-    const spaces = await spaceActors(caller);
+    const spaces = (await spaceActors(caller)).filter((space) => !space.paused);
     const listed = await Promise.all(
       spaces.map(async ({ actor, spaceName }) =>
         (await client(caller, actor).bots.list()).map((bot) => ({
@@ -189,6 +201,19 @@ export function createBotAccess(deps: BotAccessDeps) {
     if (named.length === 1) return named[0]!;
     if (named.length > 1)
       throw new ClientError("BAD_REQUEST", "More than one bot has that name; use its id");
+    const paused = (await spaceActors(caller)).filter((space) => space.paused);
+    if (
+      paused.length &&
+      (await runAsSystem("find a bot in a paused Space", () =>
+        prisma.bot.count({
+          where: {
+            OR: [{ id: ref }, { name: { equals: ref, mode: "insensitive" } }],
+            spaceId: { in: paused.map((space) => space.actor.spaceId) },
+          },
+        }),
+      ))
+    )
+      throw new SpacePausedError();
     throw new ClientError("NOT_FOUND", "No bot with that id or name");
   }
 
@@ -202,6 +227,7 @@ export function createBotAccess(deps: BotAccessDeps) {
     );
     const actor = task && (await memberActor(caller, task.spaceId));
     if (!task || !actor) throw new ClientError("NOT_FOUND", "No task with that id");
+    await assertSpaceNotPaused(prisma, actor.spaceId);
     return { actor, botId: task.botId };
   }
 

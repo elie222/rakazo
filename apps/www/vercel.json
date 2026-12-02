@@ -50,6 +50,11 @@
       "permanent": false
     },
     {
+      "source": "/managed-hosting",
+      "destination": "https://buy.stripe.com/dRm3cw6IK1nufLlbDrcAo02",
+      "permanent": false
+    },
+    {
       "source": "/discord",
       "destination": "https://discord.gg/RWwKa2Sn7h",
       "permanent": false
