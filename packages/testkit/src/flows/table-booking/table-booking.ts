@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bestEffort } from "@rakazo/logging";
 import type { JudgeInput } from "../../evals/judge.js";
 import type { Flow, FlowComputer, FlowEvidence, TranscriptEntry } from "../flow.js";
 import { check, runCommand } from "../flow.js";
@@ -285,7 +286,10 @@ You're done once the assistant tells you the table is booked, or has clearly giv
   },
 
   async liveFacts(computer, world) {
-    const state = await siteState(computer, world.adminToken).catch(() => undefined);
+    const state = await bestEffort(
+      "read Tablesetter's texted code",
+      siteState(computer, world.adminToken),
+    );
     return state?.pendingCode
       ? `Your phone just received a Tablesetter text: "Your code is ${state.pendingCode}".`
       : undefined;
