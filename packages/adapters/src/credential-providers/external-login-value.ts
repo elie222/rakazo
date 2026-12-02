@@ -1,5 +1,6 @@
 import type { ExternalLoginReference, LoginField } from "@rakazo/contracts";
 import {
+  BotSecretAuth,
   encodeExternalLoginReference,
   isExternalLoginValue,
   parseExternalLoginReference,
@@ -136,7 +137,7 @@ export async function refuseProviderLoginOverwrite(
   read: () => Promise<string>,
 ): Promise<void> {
   if (!existing) return;
-  const type = (existing.auth as { type?: unknown } | null)?.type;
+  const type = BotSecretAuth.safeParse(existing.auth).data?.type;
   const isProvider = type === "login" && isExternalLoginValueText(await read());
   // A refusal the person can act on, answered as such (the vault's own refusals are typed alike).
   if (isProvider && !fromProvider)
@@ -158,7 +159,7 @@ export async function providerLoginListing(
 ): Promise<
   { source: "provider"; fields: string[]; authenticatorCode?: true } | Record<string, never>
 > {
-  if ((auth as { type?: unknown } | null)?.type !== "login") return {};
+  if (BotSecretAuth.safeParse(auth).data?.type !== "login") return {};
   try {
     const plaintext = await read();
     if (!isExternalLoginValueText(plaintext)) return {};

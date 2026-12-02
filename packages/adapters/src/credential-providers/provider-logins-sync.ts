@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ExternalLoginReference, ProviderCatalogItem } from "@rakazo/contracts";
 import {
+  BotSecretAuth,
   encodeExternalLoginReference,
   itemHttpsSites,
   parseExternalLoginReference,
@@ -479,7 +480,7 @@ async function providerLogins(
   }>,
   { skipUnreadable = false } = {},
 ): Promise<ProviderLoginRow[]> {
-  const logins = rows.filter((row) => (row.auth as { type?: unknown } | null)?.type === "login");
+  const logins = rows.filter((row) => BotSecretAuth.safeParse(row.auth).data?.type === "login");
   const read = await mapConcurrent(logins, VAULT_UNLOCK_CONCURRENCY, async (row) => {
     let plaintext: string;
     try {

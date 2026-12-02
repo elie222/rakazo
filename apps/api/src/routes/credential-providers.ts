@@ -36,7 +36,11 @@ import type {
   ProviderLogin,
   SettingsScope,
 } from "@rakazo/contracts";
-import { CREDENTIAL_PROVIDER_LIMIT, encodeExternalLoginReference } from "@rakazo/contracts";
+import {
+  BotSecretAuth,
+  CREDENTIAL_PROVIDER_LIMIT,
+  encodeExternalLoginReference,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { recordSecurityEvent } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -237,7 +241,7 @@ export function credentialProviderRoutes(ctx: RouterContext) {
         await refreshed(scope);
         const logins: ProviderLogin[] = [];
         for (const item of await listVaultItems(deps.prisma, deps.secrets, scope)) {
-          if ((item.auth as { type?: unknown } | null)?.type !== "login") continue;
+          if (BotSecretAuth.safeParse(item.auth).data?.type !== "login") continue;
           // A value no one can open is not a provider login, as the vault's own save reads it.
           const login = await providerLogin(scope, item.name).catch((error: unknown) => {
             if (isUnreadableVaultValue(error)) return undefined;
