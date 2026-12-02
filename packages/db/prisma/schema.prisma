@@ -1305,6 +1305,8 @@ model Bot {
   avatarSet         String            @default("organic")
   avatarSetPinned   Boolean           @default(false)
   notifyOnFinish    Boolean           @default(true)
+  /// Left out of the chat list and silent: no alerts, no unread count. Opening the chat still works.
+  hidden            Boolean           @default(false)
   pinned            Boolean           @default(false)
   position          Int               @default(0)
   sectionId         String?

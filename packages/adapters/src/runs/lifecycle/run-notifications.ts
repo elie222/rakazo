@@ -47,15 +47,33 @@ async function runNotice(
       userId: run.userId,
     },
     select: {
-      bot: { select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true } },
+      bot: {
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          avatarSet: true,
+          notifyOnFinish: true,
+          hidden: true,
+        },
+      },
       thread: { select: { groupId: true } },
     },
   });
   if (!source) return { enabled: false, groupId: null };
+  // A hidden bot's own chat is silent, whatever its routines say. A group chat is not that bot's.
+  const silent = source.bot.hidden && !source.thread.groupId;
   return {
-    enabled: routine ? routine.notify : Boolean(source.thread.groupId || source.bot.notifyOnFinish),
+    enabled:
+      !silent &&
+      (routine ? routine.notify : Boolean(source.thread.groupId || source.bot.notifyOnFinish)),
     groupId: source.thread.groupId,
-    bot: source.bot,
+    bot: {
+      id: source.bot.id,
+      name: source.bot.name,
+      color: source.bot.color,
+      avatarSet: source.bot.avatarSet,
+    },
   };
 }
 
@@ -132,7 +150,14 @@ export async function notifyMemberMessage(
       where: { id: input.threadId, spaceId: input.spaceId, externalConversationId: null },
       select: {
         bot: {
-          select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            avatarSet: true,
+            notifyOnFinish: true,
+            hidden: true,
+          },
         },
         group: {
           select: {
@@ -150,7 +175,8 @@ export async function notifyMemberMessage(
     deps.prisma.user.findUnique({ where: { id: input.authorUserId }, select: { name: true } }),
   ]);
   const botId = thread?.bot?.id ?? thread?.group?.members[0]?.botId;
-  if (!thread || !botId || (!thread.groupId && !thread.bot?.notifyOnFinish)) return;
+  if (!thread || !botId) return;
+  if (!thread.groupId && (!thread.bot?.notifyOnFinish || thread.bot.hidden)) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";
   const authorName = displayName(author?.name ?? "", "Someone");
   await deliverChatNotice(deps, {

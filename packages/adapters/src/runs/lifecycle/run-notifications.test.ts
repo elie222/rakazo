@@ -34,6 +34,7 @@ const message: NotificationMessage = {
 
 function deps({
   notifyOnFinish = true,
+  hidden = false,
   groupId = null as string | null,
   publish = vi.fn(async () => undefined),
   members = ["user-1"],
@@ -47,7 +48,14 @@ function deps({
       },
       thread: {
         findFirst: async () => ({
-          bot: { id: "bot-1", name: "Scout", color: "#000000", avatarSet: "", notifyOnFinish },
+          bot: {
+            id: "bot-1",
+            name: "Scout",
+            color: "#000000",
+            avatarSet: "",
+            notifyOnFinish,
+            hidden,
+          },
           group: null,
           groupId,
         }),
@@ -56,7 +64,14 @@ function deps({
       routine: { findUnique: async () => null },
       run: {
         findFirst: async () => ({
-          bot: { id: "bot-1", name: "Scout", color: "#000000", avatarSet: "", notifyOnFinish },
+          bot: {
+            id: "bot-1",
+            name: "Scout",
+            color: "#000000",
+            avatarSet: "",
+            notifyOnFinish,
+            hidden,
+          },
           thread: { groupId },
         }),
       },
@@ -91,6 +106,50 @@ describe("notifyRun chat alerts", () => {
   it("publishes nothing for a muted chat", async () => {
     const { value, publish, send } = deps({ notifyOnFinish: false });
     await notifyRun(value, run, message);
+    expect(publish).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("keeps a hidden bot silent: replies, questions, takeovers and failures", async () => {
+    for (const kind of ["completion", "help", "takeover", "failure"] as const) {
+      const { value, publish, send } = deps({ hidden: true });
+      await notifyRun(value, run, { ...message, kind });
+      expect(publish).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps a hidden bot silent even when its routine asks to notify", async () => {
+    const { value, publish, send } = deps({ hidden: true });
+    (value.prisma as unknown as { routine: unknown }).routine = {
+      findUnique: async () => ({ notify: true }),
+    };
+    await notifyRun(
+      { ...value, prisma: value.prisma },
+      { ...run, routineId: "routine-1" },
+      {
+        ...message,
+        kind: "failure",
+      },
+    );
+    expect(publish).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("still tells people about a group chat a hidden bot is in", async () => {
+    const { value, send } = deps({ hidden: true, groupId: "group-1" });
+    await notifyRun(value, run, message);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("stays silent about another member's message in a hidden bot's chat", async () => {
+    const { value, publish, send } = deps({ hidden: true, members: ["user-1", "user-2"] });
+    await notifyMemberMessage(value, {
+      spaceId: "space-1",
+      threadId: "thread-1",
+      authorUserId: "user-2",
+      text: "Hello",
+    });
     expect(publish).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });

@@ -481,6 +481,7 @@ export function botsRoutes(ctx: RouterContext) {
             description: input.description,
             instructions: input.instructions,
             notifyOnFinish: input.notifyOnFinish,
+            hidden: input.hidden,
             color: input.color,
             avatarSet: input.avatarSet,
             avatarSetPinned,
