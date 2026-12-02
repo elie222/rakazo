@@ -66,7 +66,7 @@ test("shows zero- and three-decimal currencies in payment history", async ({ pag
   await signup(page, `spending-currencies-${Date.now()}@rakazo.test`, "password12", "Spender");
   await completeOnboarding(page);
   await page.route("**/rpc/spendingLimit/get", (route) =>
-    route.fulfill({ json: { json: { shown: true, limit: null, spent: 0 } } }),
+    route.fulfill({ json: { json: { shown: true, limit: null, spent: 0, passkey: false } } }),
   );
   await page.route("**/rpc/spendingLimit/payments", (route) =>
     route.fulfill({

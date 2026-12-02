@@ -32,6 +32,7 @@ import {
   touchGroupUpdatedAt,
   withTransactionRetry,
 } from "@rakazo/db";
+import { requirePaymentPasskey } from "../auth/payment-passkey.js";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import {
@@ -571,6 +572,15 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        const passkey = input.passkey && {
+          approvalId: input.passkey.approvalId,
+          trustedSince: await requirePaymentPasskey(
+            deps,
+            context.actor.userId,
+            { approvalId: input.passkey.approvalId },
+            input.passkey.assertion,
+          ),
+        };
         const answered = await deps.events
           .answerRunInput({
             spaceId: context.actor.spaceId,
@@ -584,6 +594,7 @@ export function threadsRoutes(ctx: RouterContext) {
             username: input.username,
             remember: input.remember,
             dismiss: input.dismiss,
+            passkey,
           })
           .catch((error: unknown) => {
             if (error instanceof AnswerTooLongError)

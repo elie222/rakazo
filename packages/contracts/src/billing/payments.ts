@@ -147,6 +147,8 @@ export const SpendingStatusSchema = z.object({
   spent: z.number().int().nonnegative(),
   /** Whether the setting is relevant yet: the user can pay, or already set a limit. */
   shown: z.boolean(),
+  /** Allowing a payment card needs one of the user's passkeys. */
+  passkey: z.boolean(),
 });
 export type SpendingStatus = z.infer<typeof SpendingStatusSchema>;
 
@@ -162,3 +164,76 @@ export const SpendingPaymentSchema = z.object({
   createdAt: IsoDate,
 });
 export type SpendingPayment = z.infer<typeof SpendingPaymentSchema>;
+
+/** The page tools a click that pays can go through. */
+export const PURCHASE_CHECKED_TOOLS: ReadonlySet<string> = new Set(["browser_act", "computer_act"]);
+
+/** What `threads.answer` refuses allowing a payment card with, until a passkey confirms it. */
+export const PAYMENT_PASSKEY_REQUIRED = "PAYMENT_PASSKEY_REQUIRED";
+/** What a passkey request is refused with while the account has no passkey. */
+export const NO_PASSKEY = "NO_PASSKEY";
+/** What it is refused with when every passkey the account has was added after turning it on. */
+export const NO_TRUSTED_PASSKEY = "NO_TRUSTED_PASSKEY";
+
+/** A request for one of the user's passkeys, as WebAuthn and the native passkey APIs take it. */
+export const PasskeyRequestOptionsSchema = z.object({
+  challenge: z.string(),
+  timeout: z.number().optional(),
+  rpId: z.string().optional(),
+  allowCredentials: z
+    .array(
+      z.object({
+        id: z.string(),
+        type: z.literal("public-key"),
+        transports: z.array(z.string()).optional(),
+      }),
+    )
+    .optional(),
+  userVerification: z.enum(["required", "preferred", "discouraged"]).optional(),
+});
+export type PasskeyRequestOptions = z.infer<typeof PasskeyRequestOptionsSchema>;
+
+/** A passkey's signed answer to one such request. */
+export const PasskeyAssertionSchema = z.object({
+  id: z.string().min(1).max(1024),
+  rawId: z.string().min(1).max(1024),
+  type: z.literal("public-key"),
+  response: z.object({
+    clientDataJSON: z.string().max(8192),
+    authenticatorData: z.string().max(8192),
+    signature: z.string().max(1024),
+    userHandle: z.string().max(1024).optional(),
+  }),
+  clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
+  authenticatorAttachment: z.enum(["platform", "cross-platform"]).optional(),
+});
+export type PasskeyAssertion = z.infer<typeof PasskeyAssertionSchema>;
+
+/** The approval card still waiting among a message's blocks. */
+export function pendingApprovalId(
+  blocks: readonly { kind: string; status?: string; approvalEffectId?: string }[],
+): string | undefined {
+  return blocks.find(
+    (block) => block.kind === "ask" && block.status !== "answered" && block.approvalEffectId,
+  )?.approvalEffectId;
+}
+
+/**
+ * Answers an approval card. When the server says allowing it pays and needs a passkey, asks
+ * `assert` for one and answers again with it; a dismissed passkey prompt rethrows the refusal.
+ */
+export async function answerWithPaymentPasskey(
+  answer: (passkey?: { approvalId: string; assertion: PasskeyAssertion }) => Promise<unknown>,
+  approvalId: string | undefined,
+  assert: (approvalId: string) => Promise<PasskeyAssertion | null>,
+): Promise<void> {
+  try {
+    await answer();
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    if (!approvalId || code !== PAYMENT_PASSKEY_REQUIRED) throw error;
+    const assertion = await assert(approvalId);
+    if (!assertion) throw error;
+    await answer({ approvalId, assertion });
+  }
+}

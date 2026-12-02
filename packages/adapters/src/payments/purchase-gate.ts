@@ -4,9 +4,6 @@ import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { cardName } from "../tools/fleet-tools.js";
 
-/** The page tools a click that pays can go through. */
-export const PURCHASE_CHECKED_TOOLS: ReadonlySet<string> = new Set(["browser_act", "computer_act"]);
-
 /**
  * The purchase a person approves: carried in the persisted request, so a replay presses exactly
  * the clicks approved, on the site approved. `steps` are indexes into the call's actions, none

@@ -8,6 +8,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const rpcMock = vi.hoisted(() => ({
   spendingLimit: { get: vi.fn(), set: vi.fn(), payments: vi.fn() },
+  paymentPasskey: { options: vi.fn(), set: vi.fn() },
+}));
+const passkeys = vi.hoisted(() => ({ supported: false, assertion: vi.fn() }));
+vi.mock("../../lib/auth/passkeys", () => ({
+  usePasskeysSupported: () => passkeys.supported,
+  paymentPasskeyAssertion: passkeys.assertion,
 }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: rpcMock,
@@ -66,6 +72,25 @@ vi.mock("@rakazo/ui-web", async () => {
     SelectContent: () => null,
     SelectGroup: () => null,
     SelectItem: () => null,
+    Switch: ({
+      checked,
+      onCheckedChange,
+      "aria-label": label,
+      disabled,
+    }: {
+      checked: boolean;
+      onCheckedChange: (checked: boolean) => void;
+      "aria-label": string;
+      disabled?: boolean;
+    }) => (
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onCheckedChange(event.target.checked)}
+      />
+    ),
   };
 });
 
@@ -75,6 +100,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.spendingLimit.payments.mockResolvedValue([]);
+  passkeys.supported = false;
 });
 
 async function render() {
@@ -172,4 +198,30 @@ it("lists the latest payments, and the rest on request", async () => {
   await act(async () => button(container, "Show all").click());
   expect(rows()).toHaveLength(7);
   expect(button(container, "Show all")).toBeUndefined();
+});
+
+it("turns passkey confirmation on only with a passkey, and leaves it off when the prompt closes", async () => {
+  passkeys.supported = true;
+  const off = { limit: null, spent: 0, shown: true, passkey: false };
+  rpcMock.spendingLimit.get.mockResolvedValue(off);
+  const assertion = { id: "cred-1" };
+  passkeys.assertion.mockResolvedValueOnce(null).mockResolvedValueOnce(assertion);
+  rpcMock.paymentPasskey.set.mockResolvedValue({ ...off, passkey: true });
+  const container = await render();
+  const toggle = () =>
+    container.querySelector<HTMLInputElement>(
+      'input[aria-label="Confirm payments with a passkey"]',
+    )!;
+  await vi.waitFor(() => expect(toggle()).not.toBeNull());
+
+  await act(async () => toggle().click());
+  expect(passkeys.assertion).toHaveBeenLastCalledWith(rpcMock.paymentPasskey.options, {
+    on: true,
+  });
+  expect(rpcMock.paymentPasskey.set).not.toHaveBeenCalled();
+  expect(toggle().checked).toBe(false);
+
+  await act(async () => toggle().click());
+  expect(rpcMock.paymentPasskey.set).toHaveBeenCalledWith({ on: true, passkey: assertion });
+  await vi.waitFor(() => expect(toggle().checked).toBe(true));
 });

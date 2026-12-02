@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   set: vi.fn(),
   payments: vi.fn(),
+  passkeyOptions: vi.fn(),
+  passkeySet: vi.fn(),
+  passkeysAvailable: false,
+  assertion: vi.fn(),
   alert: vi.fn(),
   prompt: vi.fn(),
   platform: { OS: "ios" },
@@ -43,10 +47,17 @@ vi.mock("../api/api", () => ({
     if (method === "spendingLimit/get") return mocks.get();
     if (method === "spendingLimit/set") return mocks.set(body);
     if (method === "spendingLimit/payments") return mocks.payments();
+    if (method === "paymentPasskey/options") return mocks.passkeyOptions(body);
+    if (method === "paymentPasskey/set") return mocks.passkeySet(body);
     throw new Error(`Unexpected ${method}`);
   },
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../auth/api-auth", () => ({ passwordResetCapabilities: async () => ({}) }));
+vi.mock("../auth/passkey", () => ({
+  passkeysAvailable: async () => mocks.passkeysAvailable,
+  paymentPasskeyAssertion: mocks.assertion,
+}));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => mocks.foreground }));
 vi.mock("../../components/ui/load-failure", () => ({
   LoadFailure: ({ message, onRetry }: { message: string; onRetry: () => void }) => (
@@ -83,6 +94,19 @@ vi.mock("../../components/ui/menu-picker", () => ({
 vi.mock("../../components/settings/settings-group", () => ({
   useStackedSettings: () => false,
   SettingsGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SettingsSwitch: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: boolean;
+    onChange: (value: boolean) => void;
+  }) => (
+    <button type="button" onClick={() => onChange(!value)}>
+      {`${label} | ${value ? "on" : "off"}`}
+    </button>
+  ),
   SettingsRow: ({
     title,
     value,
@@ -125,6 +149,7 @@ beforeEach(() => {
   mocks.set.mockReset();
   mocks.payments.mockReset();
   mocks.payments.mockResolvedValue([]);
+  mocks.passkeysAvailable = false;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -371,4 +396,30 @@ it("reads the limit again when the app comes back to the foreground", async () =
   mocks.foreground = true;
   await render();
   expect(button("Amount").textContent).toBe("Amount | $200.00 | $23.40 spent this month");
+});
+
+it("turns passkey confirmation on only with a passkey the server checks", async () => {
+  mocks.passkeysAvailable = true;
+  const off = { limit: null, spent: 0, shown: true, passkey: false };
+  mocks.get.mockResolvedValue(off);
+  const options = { challenge: "challenge-1" };
+  mocks.passkeyOptions.mockResolvedValue(options);
+  // The prompt asks the server for its request first, as the native sheet does.
+  mocks.assertion.mockImplementation(async (request: () => Promise<unknown>) => {
+    expect(await request()).toBe(options);
+    return mocks.assertion.mock.calls.length > 1 ? { id: "cred-1" } : null;
+  });
+  mocks.passkeySet.mockResolvedValue({ ...off, passkey: true });
+  await render();
+  const toggle = () => button("Confirm payments with a passkey");
+  await vi.waitFor(() => expect(toggle().textContent).toContain("off"));
+
+  // Closing the passkey sheet changes nothing.
+  await act(async () => toggle().click());
+  expect(mocks.passkeyOptions).toHaveBeenLastCalledWith({ on: true });
+  expect(mocks.passkeySet).not.toHaveBeenCalled();
+
+  await act(async () => toggle().click());
+  expect(mocks.passkeySet).toHaveBeenCalledWith({ on: true, passkey: { id: "cred-1" } });
+  expect(toggle().textContent).toContain("on");
 });

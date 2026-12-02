@@ -732,6 +732,20 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spendingLimit/get"],
       ["spendingLimit/set", { limit: null }],
       ["spendingLimit/payments"],
+      ["paymentPasskey/options", { on: true }],
+      [
+        "paymentPasskey/set",
+        {
+          on: false,
+          passkey: {
+            id: "cred",
+            rawId: "cred",
+            type: "public-key",
+            response: { clientDataJSON: "e30", authenticatorData: "", signature: "" },
+            clientExtensionResults: {},
+          },
+        },
+      ],
       ["externalConversations/updatePolicy"],
       ["agentSecrets/list"],
       ["agentSecrets/put"],

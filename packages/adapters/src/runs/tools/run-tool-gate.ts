@@ -1,4 +1,5 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
+import { PURCHASE_CHECKED_TOOLS } from "@rakazo/contracts";
 import {
   approvalModeFromPreference,
   approvalRuleLabel,
@@ -47,7 +48,7 @@ import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
-import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
+import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
 import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
@@ -388,11 +389,21 @@ export async function gateToolCall(
             ),
           )
         : false));
+  // A user who confirms payments with a passkey is asked for every payment, even in Never ask.
+  const passkeyPayment =
+    mode === "never" &&
+    Boolean(purchase || cardUse) &&
+    (
+      await deps.prisma.user.findUnique({
+        where: { id: run.userId },
+        select: { paymentPasskeySince: true },
+      })
+    )?.paymentPasskeySince != null;
   const plan = USER_COMPUTER_TOOLS.has(name)
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
-        mode,
+        mode: passkeyPayment ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
         steerable:
           guardedInNeverAsk && mode === "never"

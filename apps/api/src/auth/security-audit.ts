@@ -127,6 +127,11 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
     kind: "spending_limit",
     fields: ["limit.currency", "limit.period"],
   },
+  "paymentPasskey.set": {
+    type: "approval.policy.changed",
+    kind: "payment_passkey",
+    fields: ["on"],
+  },
   "spaceSettings.setOverride": {
     type: "approval.policy.changed",
     fields: ["setting", "enabled"],

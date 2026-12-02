@@ -18,10 +18,12 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Switch,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
+import { paymentPasskeyAssertion, usePasskeysSupported } from "../../lib/auth/passkeys";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -48,6 +50,7 @@ export function SpendingLimitSettings() {
     ...queries.spendingLimit.payments.queryOptions(),
     enabled: Boolean(status?.shown),
   }).data;
+  const passkeysSupported = usePasskeysSupported();
   if (!status?.shown) return null;
   const { limit, spent } = status;
   const money = (amount: number, currency: string) =>
@@ -193,8 +196,44 @@ export function SpendingLimitSettings() {
           </p>
         ) : null}
       </SettingsRow>
+      {status.passkey || passkeysSupported ? <PaymentPasskeyRow on={status.passkey} /> : null}
       {payments?.length ? <RecentPayments payments={payments} money={money} /> : null}
     </SettingsGroup>
+  );
+}
+
+/** Turning it either way asks for a passkey, so only the person holding one can. */
+function PaymentPasskeyRow({ on }: { on: boolean }) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const save = useSave({
+    save: async (next: boolean, rpc) => {
+      const passkey = await paymentPasskeyAssertion(rpc.paymentPasskey.options, { on: next });
+      if (!passkey) return;
+      const saved: SpendingStatus = await rpc.paymentPasskey.set({ on: next, passkey });
+      await writeSaved(queryClient, queries.spendingLimit.get.queryKey(), () => saved);
+    },
+  });
+  const label = t`Confirm payments with a passkey`;
+  return (
+    <SettingsRow
+      label={label}
+      control={
+        <Switch
+          checked={on}
+          disabled={save.pending}
+          aria-label={label}
+          onCheckedChange={(next) => save.run(next)}
+        />
+      }
+    >
+      {save.error ? (
+        <p role="alert" className="mt-1 text-body-sm text-destructive">
+          {errorText(save.error, t`Could not save this setting`)}
+        </p>
+      ) : null}
+    </SettingsRow>
   );
 }
 

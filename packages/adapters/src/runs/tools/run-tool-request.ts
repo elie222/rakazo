@@ -1,5 +1,10 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
+import {
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  BotSecretAuth,
+  OneTimeCodeTarget,
+  PURCHASE_CHECKED_TOOLS,
+} from "@rakazo/contracts";
 import { approvalCardExpires, redactSecrets } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
@@ -31,7 +36,6 @@ import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-reque
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
 import {
   detectPurchase,
-  PURCHASE_CHECKED_TOOLS,
   purchaseApprovalOf,
   purchaseCardSummary,
 } from "../../payments/purchase-gate.js";

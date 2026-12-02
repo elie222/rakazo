@@ -376,6 +376,7 @@ it("closes the current sheet and keeps the card saved when refresh fails", async
         groupId: undefined,
         readOnly: false,
         rpc,
+        paymentPasskey: vi.fn(),
         isCurrentTarget: () => true,
         isFocused: () => true,
         refresh,

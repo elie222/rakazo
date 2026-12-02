@@ -3,6 +3,7 @@ import type { SpendingCurrency, SpendingLimit, SpendingPeriod } from "@rakazo/co
 import { SPENDING_CURRENCIES } from "@rakazo/contracts";
 import { formatMinorAmount, parseLimitInput } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, View } from "react-native";
@@ -10,6 +11,7 @@ import { NativeSymbol } from "../../components/native/native-symbol";
 import {
   SettingsGroup,
   SettingsRow,
+  SettingsSwitch,
   useStackedSettings,
 } from "../../components/settings/settings-group";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -17,6 +19,8 @@ import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { TextFieldDialog } from "../../components/ui/name-dialog";
 import { spendingSpentSummary } from "../../lib/account/spending-limit";
 import { errorText } from "../../lib/api/user-error";
+import { passwordResetCapabilities } from "../../lib/auth/api-auth";
+import { passkeysAvailable, paymentPasskeyAssertion } from "../../lib/auth/passkey";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { formatActivityRelativeTime } from "../../lib/inbox/activity";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -80,6 +84,33 @@ export default function SpendingLimitSettings() {
   });
   const pending = change.pending;
   const save = change.run;
+
+  // Turning it either way asks for a passkey, so only the person holding one can.
+  const passkeyChange = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: async (on: boolean, send) => {
+      const passkey = await paymentPasskeyAssertion(() => send("paymentPasskey/options", { on }));
+      if (!passkey) return;
+      const saved = await send("paymentPasskey/set", { on, passkey });
+      await writeSaved(queryClient, statusRead.queryKey, () => saved);
+    },
+    onFailed: (err) => Alert.alert(errorText(err, t`Could not save that preference`)),
+  });
+  const [passkeysReady, setPasskeysReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void bestEffort(
+      "check passkeys for payment confirmation",
+      passwordResetCapabilities()
+        .then(passkeysAvailable)
+        .then((available) => {
+          if (active) setPasskeysReady(available);
+        }),
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function saveAmount(text: string) {
     const amount = parseLimitInput(text);
@@ -187,6 +218,16 @@ export default function SpendingLimitSettings() {
                   save({ ...limit, period: key as SpendingPeriod }),
                 )
               : null}
+          </SettingsGroup>
+        ) : null}
+        {status && (status.passkey || passkeysReady) ? (
+          <SettingsGroup>
+            <SettingsSwitch
+              label={t`Confirm payments with a passkey`}
+              value={status.passkey}
+              disabled={passkeyChange.pending}
+              onChange={(on) => passkeyChange.run(on)}
+            />
           </SettingsGroup>
         ) : null}
         {limit ? (

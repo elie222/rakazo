@@ -39,11 +39,20 @@ const loginUse = {
   savedAt: "2026-09-01T00:00:01.000Z",
 };
 
+const cardUse = {
+  card: "visa",
+  site: "https://shop.example.test",
+  title: "Visa",
+  savedAt: "2026-09-01T00:00:01.000Z",
+};
+
 function gate(options: {
   trigger?: string;
   neverAsk?: boolean;
   rule?: "always_allow" | "deny";
   asks?: boolean;
+  /** Types a saved card instead of using a saved login, for a user with this passkey setting. */
+  card?: { passkey: boolean };
 }) {
   const args = { actions: [{ kind: "fill_secret", ref: "e1", secret: "work", field: "Password" }] };
   const executionId = JSON.stringify(["pi-tool", "main", "call-1"]);
@@ -63,11 +72,19 @@ function gate(options: {
     settingsChange: false,
     ignoresAllowRules: false,
     purchase: undefined,
-    cardUse: undefined,
-    loginUse: options.asks === false ? undefined : loginUse,
+    cardUse: options.card ? cardUse : undefined,
+    loginUse: options.asks === false || options.card ? undefined : loginUse,
   };
   const ctx = {
-    deps: { prisma: {} },
+    deps: {
+      prisma: {
+        user: {
+          findUnique: async () => ({
+            paymentPasskeySince: options.card?.passkey ? new Date() : null,
+          }),
+        },
+      },
+    },
     run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: options.trigger ?? "user" },
     runId: "run-1",
     bot: { id: "bot-1", name: "Helper" },
@@ -113,6 +130,14 @@ describe("gateToolCall: a login that asks first", () => {
     plans.length = 0;
     await gate({ neverAsk: true });
     expect(plans).toEqual(["allow"]);
+  });
+
+  it("asks for a payment in Never ask once the user confirms payments with a passkey", async () => {
+    for (const passkey of [false, true]) {
+      plans.length = 0;
+      await gate({ neverAsk: true, card: { passkey } });
+      expect(plans).toEqual([passkey ? "ask" : "allow"]);
+    }
   });
 
   it("asks in a webhook run too, where the card expires if nobody answers", async () => {

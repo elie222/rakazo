@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { AuthCapabilities } from "@rakazo/contracts";
+import type { AuthCapabilities, PasskeyAssertion, PasskeyRequestOptions } from "@rakazo/contracts";
 import { hostMatchesPasskeyRpId, passkeyOfferDismissedKey, shouldOfferPasskey } from "@rakazo/core";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
@@ -161,6 +161,32 @@ export function signInWithPasskey(): Promise<boolean> {
       throw new Error(sessionSaveErrorText(error));
     }
   }, false);
+}
+
+/**
+ * One of the account's passkeys answering the server's request: allowing one payment card, or
+ * turning confirmation on or off. Null when the person dismisses the system sheet.
+ */
+export function paymentPasskeyAssertion(
+  options: () => Promise<PasskeyRequestOptions>,
+): Promise<PasskeyAssertion | null> {
+  return exclusive(async () => {
+    const flow = captureFlow();
+    const passkeys = await loadNative();
+    if (!passkeys) throw new Error(t`Could not use your passkey`);
+    const request = await options();
+    if (!serverMatchesRp(flow.apiBase, request.rpId))
+      throw new Error(t`Could not use your passkey`);
+    let credential: Awaited<ReturnType<typeof passkeys.get>>;
+    try {
+      credential = await passkeys.get(request as RequestOptions);
+    } catch (error) {
+      if (cancelled(error)) return null;
+      throw new Error(t`Could not use your passkey`);
+    }
+    flow.requireCurrent();
+    return (credential as PasskeyAssertion | null) ?? null;
+  }, null);
 }
 
 /** Registers a passkey for the signed-in account. Resolves false when the sheet is dismissed. */

@@ -1,5 +1,6 @@
 import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
+import { PasskeyAssertionSchema } from "../billing/payments.js";
 import { IncomingBotCallSchema } from "../bots/bot.js";
 import { LOGIN_FIELD_LIMIT, LoginFieldInput } from "../bots/bot-secrets.js";
 import { Id } from "../ids.js";
@@ -171,6 +172,8 @@ export const threadsRpc = {
             remember: z.literal(false).optional(),
             /** Turns down a pending secret request; `answer` is then empty. */
             dismiss: z.literal(true).optional(),
+            /** Allows a payment card the user confirms with a passkey (PAYMENT_PASSKEY_REQUIRED). */
+            passkey: z.object({ approvalId: Id, assertion: PasskeyAssertionSchema }).optional(),
           })
           .refine(
             (input) => input.remember === undefined || Boolean(input.fields ?? input.username),

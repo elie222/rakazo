@@ -11,6 +11,8 @@ import {
   ModelCreditAmountSchema,
 } from "./billing.js";
 import {
+  PasskeyAssertionSchema,
+  PasskeyRequestOptionsSchema,
   PaymentWalletStatusSchema,
   SpendingLimitSchema,
   SpendingPaymentSchema,
@@ -128,6 +130,19 @@ export const billingRpc = {
       .output(SpendingStatusSchema),
     /** The latest payments that count, newest first. */
     payments: oc.output(z.array(SpendingPaymentSchema)),
+  },
+  /** Confirming payments with one of the user's passkeys. */
+  paymentPasskey: {
+    /** A passkey request for allowing one payment card, or for turning the setting on or off. */
+    options: oc
+      .input(
+        z.union([z.object({ approvalId: Id }).strict(), z.object({ on: z.boolean() }).strict()]),
+      )
+      .output(PasskeyRequestOptionsSchema),
+    /** Turning it either way needs a passkey, so a stolen session cannot turn it off. */
+    set: oc
+      .input(z.object({ on: z.boolean(), passkey: PasskeyAssertionSchema }).strict())
+      .output(SpendingStatusSchema),
   },
   /** The signed-in user's wallet; absent when the deployment offers none. */
   paymentWallet: {
