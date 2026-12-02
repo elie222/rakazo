@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { BotAvatarSet, LabFeature } from "@rakazo/contracts";
+import type { BotAvatarSet, LabFeature, SettingsControl } from "@rakazo/contracts";
 import {
   Button,
   Dialog,
@@ -52,6 +52,7 @@ import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import { SpacesSettingsPanel } from "./SpacesSettingsPanel";
 import { useSettingsNavItems } from "./settings-nav";
 import { UsageSettingsPanel } from "./UsageSettingsPanel";
+import { useSettingTarget } from "./use-setting-target";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
 export function SettingsOverlay({
@@ -64,6 +65,7 @@ export function SettingsOverlay({
   email,
   name,
   section: requestedSection,
+  control,
   onSectionChange,
   onNameSaved,
   timezone,
@@ -96,6 +98,8 @@ export function SettingsOverlay({
   email?: string | null;
   name: string;
   section: SettingsSection;
+  /** The control a settings link points at, scrolled to and highlighted. */
+  control?: SettingsControl;
   onSectionChange: (section: SettingsSection) => void;
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
@@ -125,6 +129,9 @@ export function SettingsOverlay({
 }) {
   const { t, i18n } = useLingui();
   const panelRef = useRef<HTMLDivElement>(null);
+  // State too: the dialog portals its panel in a commit after this one, and the setting target
+  // must run again once it exists.
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   // State, not a ref: the overflow watcher must follow the nav when it remounts.
   const [nav, setNav] = useState<HTMLElement | null>(null);
   const [navOverflow, setNavOverflow] = useState({ previous: false, next: false });
@@ -188,6 +195,8 @@ export function SettingsOverlay({
   useEffect(() => {
     if (section === "usage") usageRef.current?.focus();
   }, [section]);
+
+  useSettingTarget(panel, section, control);
 
   const navItems = useSettingsNavItems({
     messaging: messagingEnabled,
@@ -286,7 +295,10 @@ export function SettingsOverlay({
       }}
     >
       <DialogContent
-        ref={panelRef}
+        ref={(node) => {
+          panelRef.current = node;
+          setPanel(node);
+        }}
         data-testid="user-settings"
         data-settings-section={section}
         showCloseButton={false}

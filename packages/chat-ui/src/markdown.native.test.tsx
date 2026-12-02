@@ -1298,3 +1298,16 @@ describe("user message direction", () => {
     }
   });
 });
+
+describe("native markdown settings links", () => {
+  it("underlines only a settings link the app can open", async () => {
+    const openSettings = vi.fn();
+    const markdown = "Turn on [images](settings:general/load-web-images) or [x](settings:general/)";
+    const view = await mount(<ChatMarkdown onOpenSettings={openSettings}>{markdown}</ChatMarkdown>);
+    expect(variantFor("settings:general/load-web-images")).toMatchObject({ underline: true });
+    expect(variantFor("settings:general/")).toMatchObject({ underline: false });
+    await pressLink("settings:general/load-web-images");
+    expect(openSettings).toHaveBeenCalledWith({ page: "general", control: "load-web-images" });
+    await view.cleanup();
+  });
+});

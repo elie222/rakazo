@@ -6,6 +6,7 @@ import type { MobileMessage } from "../../lib/api/mobile-types";
 import {
   MessageMentionsContext,
   OpenPageContext,
+  OpenSettingsContext,
   UserMentionsContext,
 } from "../../lib/messages/message-mentions";
 import { UserMention } from "./user-mention";
@@ -29,6 +30,7 @@ export function MessageCaption({
   const mentionLink = useContext(MessageMentionsContext);
   const userMentions = useContext(UserMentionsContext);
   const openPage = useContext(OpenPageContext);
+  const openSettings = useContext(OpenSettingsContext);
   const textColor = received ? tokens.foreground : tokens.chatUserForeground;
   // User messages keep literal Markdown; only explicit URLs, email addresses and page links link.
   // Links stay the bubble's text colour (underlined): link blue is too faint on chatUser.
@@ -66,6 +68,7 @@ export function MessageCaption({
       streaming={streaming}
       mentionLink={mentionLink}
       onOpenPage={openPage}
+      onOpenSettings={openSettings}
     >
       {text}
     </ChatMarkdown>

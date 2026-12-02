@@ -3,8 +3,9 @@ import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
 import * as Notifications from "expo-notifications";
-import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { ScrollViewInstance } from "react-native";
 import { Alert, AppState, Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { supportsComposerHardwareEnter } from "../../components/composer/composer-keyboard";
@@ -69,6 +70,7 @@ import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
 import { createQueuedSave } from "../../lib/query/queued-save";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
+import { useSettingTargets } from "../../lib/settings/setting-link";
 import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
 
 let hapticsSaveVersion = 0;
@@ -104,7 +106,7 @@ export default function General() {
     stale: [meRead.queryKey],
     onFailed: () => Alert.alert(t`Could not save`),
   });
-  const { data: appIcon } = useScreenQuery(appIconRead);
+  const { data: appIcon, isLoading: loadingAppIcon } = useScreenQuery(appIconRead);
   const appearance = getCachedAppearancePreference();
   const enterToSend = useComposerHardwareEnterPreference();
   const chatSaveDisabled = loadingAccount || chatSave.pending;
@@ -132,6 +134,12 @@ export default function General() {
     DEFAULT_LIVE_NOTIFICATION_SETTINGS,
   );
   const [notificationsReady, setNotificationsReady] = useState(Platform.OS !== "android");
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const settingTarget = useSettingTargets(
+    useLocalSearchParams<{ setting?: string }>().setting,
+    scrollRef,
+    !loadingAccount && !loadingAppIcon,
+  );
   const notificationQueue = useRef<ReturnType<
     typeof createQueuedSave<LiveNotificationSettings>
   > | null>(null);
@@ -225,6 +233,7 @@ export default function General() {
   const soundSwitch =
     me?.chatPreferences?.notificationSounds === undefined ? null : (
       <SettingsSwitch
+        target={settingTarget("notification-sounds")}
         label={t`Sound for alerts that need attention`}
         value={me.chatPreferences.notificationSounds}
         disabled={chatSaveDisabled}
@@ -239,6 +248,7 @@ export default function General() {
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
+        ref={scrollRef}
         style={sideInsets}
         contentContainerStyle={[styles.content, stacked && styles.compactContent]}
         contentInsetAdjustmentBehavior="automatic"
@@ -381,6 +391,7 @@ export default function General() {
           />
           {supportsComposerHardwareEnter ? (
             <SettingsSwitch
+              target={settingTarget("send-with-enter")}
               label={t`Send with Enter`}
               detail={t`Hardware keyboard`}
               value={enterToSend}
@@ -388,6 +399,7 @@ export default function General() {
             />
           ) : null}
           <SettingsSwitch
+            target={settingTarget("load-web-images")}
             label={t`Load web images automatically`}
             value={loadRemoteImages}
             onChange={(checked) => void setRemoteImagesPreference(checked ? "on" : "off")}

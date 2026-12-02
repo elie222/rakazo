@@ -448,6 +448,7 @@ export function GeneralSettingsPanels({
 
       <SettingsGroup title={<Trans>Chat</Trans>}>
         <SettingsRow
+          setting="send-with-enter"
           label={
             <Label htmlFor={enterToSendId} className="text-body font-normal text-foreground">
               <Trans>Send with Enter</Trans>
@@ -510,6 +511,7 @@ export function GeneralSettingsPanels({
           }
         />
         <SettingsRow
+          setting="load-web-images"
           label={
             <Label htmlFor={loadRemoteImagesId} className="text-body font-normal text-foreground">
               <Trans>Load web images automatically</Trans>
@@ -529,6 +531,7 @@ export function GeneralSettingsPanels({
       {desktopBridge() && me?.chatPreferences?.notificationSounds !== undefined ? (
         <SettingsGroup title={<Trans>Notifications</Trans>}>
           <SettingsRow
+            setting="notification-sounds"
             label={
               <Label
                 htmlFor={notificationSoundsId}

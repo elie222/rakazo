@@ -1,6 +1,8 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { SETTINGS_LINK_HREF } from "@rakazo/contracts";
 
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
+const SETTINGS_HREF = new RegExp(`^\\(${SETTINGS_LINK_HREF}\\)`);
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 
@@ -92,8 +94,8 @@ function codeSkips(text: string): Int32Array {
 
 /**
  * `[title](page:<id>)` links as their titles, in one linear pass so no input can make it slow.
- * With `link`, each is written as it returns instead. Code spans and fenced blocks are left as
- * written.
+ * With `link`, each is written as it returns instead. A `settings:` link, which opens only inside
+ * the app, always reads as its title. Code spans and fenced blocks are left as written.
  */
 export function pageLinksAsTitles(
   text: string,
@@ -136,10 +138,16 @@ export function pageLinksAsTitles(
         end += 1;
       }
     }
-    const page = closed ? PAGE_ID.exec(text.slice(end + 1, end + 2 + 6 + 64 + 1)) : null;
+    const href = closed ? text.slice(end + 1, end + 2 + 9 + 65 + 1) : "";
+    const page = closed ? PAGE_ID.exec(href) : null;
+    const settings = closed && !page ? SETTINGS_HREF.exec(href) : null;
     if (page) {
       out += text.slice(copied, at) + (link ? link({ id: page[1]!, title }) : title);
       at = end + 1 + page[0].length;
+      copied = at;
+    } else if (settings) {
+      out += text.slice(copied, at) + title;
+      at = end + 1 + settings[0].length;
       copied = at;
     } else {
       at = closed ? end + 1 : end;

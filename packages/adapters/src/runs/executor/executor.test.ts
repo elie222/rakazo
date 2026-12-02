@@ -37,6 +37,7 @@ import {
   dockerComputerToolInstruction,
   persistentComputerInstruction,
   RAKAZO_PLATFORM_INSTRUCTION,
+  SETTINGS_LINK_INSTRUCTION,
   threadContextForRun,
   userTurnInstructions,
   VOICE_CALL_INSTRUCTION,
@@ -1555,6 +1556,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       RAKAZO_PLATFORM_INSTRUCTION,
+      SETTINGS_LINK_INSTRUCTION,
       "Bot instructions",
       computerLine,
       "This entire computer workspace is your private home.",
@@ -1593,6 +1595,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       RAKAZO_PLATFORM_INSTRUCTION,
+      SETTINGS_LINK_INSTRUCTION,
       "Bot instructions",
       computerLine,
       "This entire computer workspace is your private home.",
@@ -1643,6 +1646,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       RAKAZO_PLATFORM_INSTRUCTION,
+      SETTINGS_LINK_INSTRUCTION,
       "Bot instructions",
       computerLine,
       "Catalog guidance",
@@ -1690,7 +1694,7 @@ describe("userTurnInstructions", () => {
         agentSkillsLine: undefined,
         taughtSkillsLine: undefined,
         followUpsOffered,
-      }).filter(Boolean)[2];
+      }).filter(Boolean)[3];
     const offered = toolLine(true);
     expect(offered).toContain(
       "(not reminders — those are schedule_*). Do not wait to be asked about open loops.",

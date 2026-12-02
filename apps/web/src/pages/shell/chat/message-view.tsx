@@ -52,6 +52,7 @@ import { useOpenPage } from "../../../lib/pages/pages";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
+import { useOpenSettingsLink } from "../settings-link";
 import { ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { GalleryImage } from "./image-gallery";
@@ -183,6 +184,7 @@ export const MessageView = memo(function MessageView({
     [message.blocks, mentions],
   );
   const openPage = useOpenPage();
+  const openSettings = useOpenSettingsLink();
   const pageCards = pages?.length ? (
     <div className="mt-3 flex flex-col gap-3">
       {pages.map((page) => (
@@ -333,6 +335,7 @@ export const MessageView = memo(function MessageView({
                         streaming={block.kind === "progress"}
                         renderMention={renderMention}
                         onOpenPage={openPage}
+                        onOpenSettings={openSettings}
                       >
                         {block.text}
                       </ChatMarkdown>
@@ -456,7 +459,12 @@ export const MessageView = memo(function MessageView({
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
-                  <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
+                  <ChatMarkdown
+                    streaming
+                    renderMention={renderMention}
+                    onOpenPage={openPage}
+                    onOpenSettings={openSettings}
+                  >
                     {block.text}
                   </ChatMarkdown>
                 </div>
@@ -671,7 +679,11 @@ export const MessageView = memo(function MessageView({
                   dir="auto"
                 >
                   <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
+                    <ChatMarkdown
+                      renderMention={renderMention}
+                      onOpenPage={openPage}
+                      onOpenSettings={openSettings}
+                    >
                       {block.text}
                     </ChatMarkdown>
                   </div>

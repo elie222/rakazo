@@ -1,4 +1,4 @@
-import { FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
+import { FLEET_WRITE_TOOL_NAMES, SETTINGS_LINKS } from "@rakazo/contracts";
 import { runReadsThreadHistory, toolRequiresExplicitApproval } from "@rakazo/core";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
@@ -401,6 +401,13 @@ export function formatSharedSpaceNote(memberNames: string[], requesterName?: str
 export const RAKAZO_PLATFORM_INSTRUCTION =
   "You run on Rakazo, the open-source platform where the user creates and chats with bots like you. You know Rakazo, so never ask the user to explain it; read the Rakazo skill when you need details.";
 
+/** Lets a bot send the user straight to a setting it can't change itself. */
+export const SETTINGS_LINK_INSTRUCTION = `To point the user to a setting, link it as [its name](settings:<page>), or [its name](settings:<page>/<control>) for one control. Pages: ${Object.keys(SETTINGS_LINKS).join(", ")}. Controls: ${Object.entries(
+  SETTINGS_LINKS,
+)
+  .flatMap(([page, controls]) => controls.map((control) => `${page}/${control}`))
+  .join(", ")}.`;
+
 const CURRENT_TURN_DATA_LABEL = "Current turn data from Rakazo";
 
 export function currentTurnDataPrompt(durableMemory?: string, openScratchpad?: string) {
@@ -445,6 +452,7 @@ export function userTurnInstructions(parts: {
 }): (string | undefined)[] {
   return [
     RAKAZO_PLATFORM_INSTRUCTION,
+    SETTINGS_LINK_INSTRUCTION,
     parts.botInstructions,
     parts.historyRetrievalEnabled &&
     builtinOffered(parts.disabledBuiltinTools, "search_history") &&

@@ -111,6 +111,7 @@ export function ComputerDeviceSettings() {
         </p>
       ) : thisComputer ? (
         <SettingsRow
+          setting="this-computer"
           label={
             <Label htmlFor={switchId} className="text-body font-normal text-foreground">
               <Trans>Let bots use this computer</Trans>

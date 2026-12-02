@@ -1,6 +1,6 @@
 /// <reference path="./linkify-it.d.ts" />
 
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, SettingsLinkTarget } from "@rakazo/contracts";
 import { httpUrl } from "@rakazo/contracts";
 import { urlSite } from "@rakazo/core/egress";
 import LinkifyIt from "linkify-it";
@@ -18,6 +18,8 @@ export type ChatMarkdownProps = {
   renderMention?: (id: string, name: string) => ReactNode;
   /** Opens a page linked as `[title](page:<pageId>)`; without it the title stays plain text. */
   onOpenPage?: (pageId: string) => void;
+  /** Opens Settings at a `[name](settings:<page>/<control>)` link; without it the name stays plain text. */
+  onOpenSettings?: (target: SettingsLinkTarget) => void;
 };
 
 const PAGE_URL_PATTERN = /^page:([A-Za-z0-9_-]{1,64})$/;

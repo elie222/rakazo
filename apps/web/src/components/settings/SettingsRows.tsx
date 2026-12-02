@@ -1,3 +1,4 @@
+import type { SettingsControl } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 
 export const SETTINGS_CONTENT_WIDTH = "max-w-2xl";
@@ -38,15 +39,18 @@ export function SettingsRow({
   label,
   description,
   control,
+  setting,
   children,
 }: {
   label: ReactNode;
   description?: ReactNode;
   control?: ReactNode;
+  /** The id a settings link uses to point at this row. */
+  setting?: SettingsControl;
   children?: ReactNode;
 }) {
   return (
-    <div data-slot="settings-row" className="px-4 py-3">
+    <div data-slot="settings-row" data-setting={setting} className="px-4 py-3">
       <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-32">
           <div className="text-body text-foreground">{label}</div>

@@ -21,7 +21,7 @@ import { unified } from "unified";
 import type { HastNode } from "./table-utils";
 import "./markdown.web.css";
 import "./markdown-table.css";
-import { droppedTableHtmlText, linkLabel } from "@rakazo/contracts";
+import { droppedTableHtmlText, linkLabel, settingsLinkTarget } from "@rakazo/contracts";
 import { cssVariableName, pageIconBars } from "@rakazo/ui-tokens";
 import {
   AlertDialog,
@@ -568,7 +568,11 @@ function MarkdownAnchor({
   ...props
 }: React.ComponentPropsWithoutRef<"a"> & { node?: MarkdownHast }) {
   const loadRemote = useContext(RemoteImagesContext);
-  const { renderMention, onOpenPage: openPage } = useContext(InlineChipsContext);
+  const {
+    renderMention,
+    onOpenPage: openPage,
+    onOpenSettings: openSettings,
+  } = useContext(InlineChipsContext);
   const href = typeof props.href === "string" ? props.href : "";
   const pageId = markdownPageId(href);
   if (pageId) {
@@ -576,6 +580,20 @@ function MarkdownAnchor({
       <PageChip pageId={pageId} openPage={openPage}>
         {props.children}
       </PageChip>
+    );
+  }
+  const settings = settingsLinkTarget(href);
+  if (settings) {
+    return openSettings ? (
+      <button
+        type="button"
+        className="rk-chat-settings-link"
+        onClick={() => openSettings(settings)}
+      >
+        {props.children}
+      </button>
+    ) : (
+      <span>{props.children}</span>
     );
   }
   const mentionId = markdownMentionId(href);
@@ -629,10 +647,10 @@ function PageChip({
   );
 }
 
-/** What a chip in the text does: a mention's rendering, and opening a linked page. */
-const InlineChipsContext = createContext<Pick<ChatMarkdownProps, "renderMention" | "onOpenPage">>(
-  {},
-);
+/** What a chip in the text does: a mention's rendering, and opening a linked page or setting. */
+const InlineChipsContext = createContext<
+  Pick<ChatMarkdownProps, "renderMention" | "onOpenPage" | "onOpenSettings">
+>({});
 
 /** The page icon (see `PAGE_ICON`), sized by its container. */
 export function PageIcon({ className }: { className?: string }) {
@@ -769,7 +787,7 @@ const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath];
 
 // MarkdownImage decides what an image source may do, so it receives the source as written.
 function urlTransform(url: string, key: string) {
-  return key === "src" || markdownMentionId(url) || markdownPageId(url)
+  return key === "src" || markdownMentionId(url) || markdownPageId(url) || settingsLinkTarget(url)
     ? url
     : (sanitizeMarkdownUrl(url, true) ?? "");
 }
@@ -881,6 +899,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   streaming = false,
   renderMention,
   onOpenPage,
+  onOpenSettings,
 }: ChatMarkdownProps) {
   const { request, dialog } = useExternalLinkConfirm();
   // A streamed reply stays split once it finishes, so its blocks are not drawn again.
@@ -893,7 +912,10 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     return previousSplit.current.blocks;
   }, [children, split]);
 
-  const inlineChips = useMemo(() => ({ renderMention, onOpenPage }), [renderMention, onOpenPage]);
+  const inlineChips = useMemo(
+    () => ({ renderMention, onOpenPage, onOpenSettings }),
+    [renderMention, onOpenPage, onOpenSettings],
+  );
   return (
     <ConfirmLinkContext.Provider value={request}>
       <InlineChipsContext.Provider value={inlineChips}>
