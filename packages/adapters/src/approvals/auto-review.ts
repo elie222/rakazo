@@ -19,6 +19,7 @@ import { parseModelJson } from "../models/model-json.js";
 import { secretValuesToRedact } from "../models/model-secret.js";
 import { LOCAL_PROVIDER_ID } from "../runtime/pi/models/pi-local-provider.js";
 import { localModelIds } from "../runtime/pi/models/pi-local-provider-id.js";
+import { redactNumber } from "./approval-ask.js";
 import {
   autoReviewInstructions,
   buildAutoReviewPrompt,
@@ -215,7 +216,11 @@ export function redactToolArgsForReview(
       redacted[redactedKey] = redactSecrets(value, secrets);
       continue;
     }
-    if (value == null || typeof value === "number" || typeof value === "boolean") {
+    if (typeof value === "number") {
+      redacted[redactedKey] = redactNumber(value, secrets);
+      continue;
+    }
+    if (value == null || typeof value === "boolean") {
       redacted[redactedKey] = value;
       continue;
     }
@@ -237,6 +242,7 @@ function redactNestedReviewValue(value: unknown, secrets: string[]): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => redactNestedReviewValue(item, secrets));
   }
+  if (typeof value === "number") return redactNumber(value, secrets);
   if (value == null || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, nestedValue]) => [

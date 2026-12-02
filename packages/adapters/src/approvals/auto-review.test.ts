@@ -267,6 +267,15 @@ describe("redactToolArgsForReview", () => {
     });
   });
 
+  it("redacts a hidden value sent as a number", () => {
+    expect(
+      redactToolArgsForReview({ latitude: 45.502, near: { longitude: -73.567 }, radius: 500 }, [
+        "45.502",
+        "73.567",
+      ]),
+    ).toEqual({ latitude: "[redacted]", near: { longitude: "-[redacted]" }, radius: 500 });
+  });
+
   it("redacts sensitive keys recursively before sending args to the checker", () => {
     expect(
       redactToolArgsForReview(

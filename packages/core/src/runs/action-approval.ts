@@ -77,6 +77,7 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "create_calendar_event",
   "create_reminder",
   "complete_reminder",
+  "create_note",
   "generate_image",
   "generate_video",
   "service_call",
@@ -293,15 +294,15 @@ export function approvalCardExpires(trigger: string): boolean {
 }
 
 /**
- * Tools whose results bring in nothing from outside during the run: confirmations of the bot's own
- * writes, the owner's answers, and the product's own saved state (memory, skills, history), which
- * is treated like the conversation already in context. save_page confirms the bot's own write; its
- * read mode returns a page's stored source and taints the run in its handler. Every other result
- * (pages, search hits, files, connector data, the screen, shell output, other bots) can carry text
- * an attacker wrote, and taints the run. New tools taint by default.
+ * Tools whose results bring in nothing from outside: confirmations of the bot's own writes, the
+ * owner's answers and device location, and the product's own saved state (memory, skills, history),
+ * treated like the conversation itself. save_page's read mode returns a page's stored source and
+ * taints the run in its handler. Every other result (pages, search hits, files, connector data,
+ * shell output, other bots) can carry text an attacker wrote and taints the run, as new tools do.
  */
 const OWN_STATE_RESULT_TOOLS = new Set([
   "ask_user",
+  "get_current_location",
   // Only confirms what the bot itself sent.
   "send_email",
   "connect_app",

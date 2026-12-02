@@ -170,12 +170,3 @@ export function calendarOperationSource(operation: CalendarOperation) {
 export const NativeCalendarDeviceKey = z.uuidv4();
 
 export const NATIVE_CALENDAR_WINDOW_MS = 90_000;
-
-export const NativeCalendarRequest = z.object({
-  id: key,
-  runId: key,
-  threadId: key,
-  remainingMs: z.number().int().min(0).max(NATIVE_CALENDAR_WINDOW_MS),
-  operation: CalendarOperation,
-});
-export type NativeCalendarRequest = z.infer<typeof NativeCalendarRequest>;

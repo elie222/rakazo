@@ -5,6 +5,7 @@ import {
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
+import { redactSecrets } from "@rakazo/core";
 import { readHistory, searchHistory } from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
@@ -99,6 +100,13 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
+const HIDDEN_VALUE_ERROR = "Memory can't hold a value this run keeps hidden. Nothing was saved.";
+
+/** Memory outlives the run: a value it hides, such as the owner's location, never goes in. */
+function holdsHidden(ctx: RunContext, ...texts: Array<string | undefined>) {
+  return texts.some((text) => text && redactSecrets(text, ctx.secrets) !== text);
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
@@ -106,6 +114,8 @@ export const memoryTools: ToolHandlers = {
     const { args } = call;
     const parsed = RememberInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    if (parsed.data.operations.some(({ content, until }) => holdsHidden(ctx, content, until)))
+      return call.finish({ error: HIDDEN_VALUE_ERROR });
     const today = await userMemoryDate(deps.prisma, run.userId, deps.now?.() ?? new Date());
     const operations = parsed.data.operations.map((operation) =>
       operation.action !== "remove" && operation.content?.trim()
@@ -209,6 +219,8 @@ export const memoryTools: ToolHandlers = {
   async save_memory(ctx, call) {
     const { bot, context } = ctx;
     const { args } = call;
+    if (holdsHidden(ctx, String(args.content ?? "")))
+      return call.finish({ error: HIDDEN_VALUE_ERROR });
     return call.finish(
       await ctx.memory.semantic!.save(
         {
