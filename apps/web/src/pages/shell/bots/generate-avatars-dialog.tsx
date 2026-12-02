@@ -56,7 +56,7 @@ function GenerateAvatarsEntry() {
 function GenerateAvatarsDialog({ onClose }: { onClose: () => void }) {
   const queries = useSpaceQueries();
   const listOptions = queries.bots.list.queryOptions();
-  const bots = (useQuery(listOptions).data ?? []).filter((bot) => !bot.parentBotId);
+  const bots = useQuery(listOptions).data ?? [];
   const [look, setLook] = useState("");
   const [request, setRequest] = useState<{ look: string; round: number } | null>(null);
   const [pictures, setPictures] = useState<Record<string, string>>({});

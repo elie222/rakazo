@@ -385,7 +385,7 @@ export function AvatarStudioPopover({
               </button>
             </TabsContent>
             {generateFor ? (
-              <TabsContent value="generate">
+              <TabsContent value="generate" keepMounted>
                 <AvatarGenerateTab
                   botId={generateFor}
                   value={value}

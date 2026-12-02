@@ -45,7 +45,7 @@ const unavailable = () =>
 const failed = () =>
   new BotAvatarGenerationError(
     "SERVICE_UNAVAILABLE",
-    "The image model couldn't make that picture. Try a different description.",
+    "The image model couldn't make that picture. Try again soon.",
   );
 
 const PROVIDER_REFUSALS: Record<MediaGenerationError["code"], () => ClientError> = {
