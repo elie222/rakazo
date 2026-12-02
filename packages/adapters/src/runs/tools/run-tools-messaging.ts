@@ -7,7 +7,7 @@ import {
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
-import { botVisibleWhere, sameAudience } from "@rakazo/db";
+import { sameAudience } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
   connectAgent,
@@ -21,7 +21,7 @@ import {
   normalizeWorkspacePath,
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
-import { AUDIENCE_REFUSAL, messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { AUDIENCE_REFUSAL, messageBot } from "../../messaging/bot-messages.js";
 import { chatSpeakers } from "../../messaging/chat-speakers.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -67,16 +67,9 @@ async function prepareSentFiles(
   }
   const target = await findRecipient(ctx, recipient);
   if (!target) {
-    if (recipient.groupId) return { error: "no bot found with that id or name. Nothing was sent." };
-    const candidates = await ctx.deps.prisma.bot.findMany({
-      where: {
-        spaceId: ctx.run.spaceId,
-        archivedAt: null,
-        ...botVisibleWhere(ctx.run.userId),
-      },
-      select: { id: true, name: true, thread: { select: { id: true } } },
-    });
-    return { error: `${unresolvedBotError(candidates, ctx.bot.id)}. Nothing was sent.` };
+    // A candidate list must show only bots this chat's readers can see. The run's user may see
+    // private bots that its Space-wide chat's readers do not, so do not name any of them.
+    return { error: "no bot found with that id or name. Nothing was sent." };
   }
   const { bot } = ctx;
   // A handoff's group was checked above; anything else must not copy files to a bot other people see.

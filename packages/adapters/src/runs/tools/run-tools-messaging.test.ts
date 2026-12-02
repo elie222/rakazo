@@ -1,4 +1,3 @@
-import { botVisibleWhere } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
@@ -270,7 +269,7 @@ describe("sending files to another bot", () => {
     expect(mocks.messageBot).not.toHaveBeenCalled();
   });
 
-  it("lists reachable bots without reading files when it cannot find the recipient", async () => {
+  it("does not list bots the chat's readers cannot see when it cannot find the recipient", async () => {
     const { ctx, findMany } = context("computer-servo");
     await expect(
       messagingTools.message_bot!(
@@ -278,14 +277,9 @@ describe("sending files to another bot", () => {
         callWith("message_bot", { bot_id: "bot-gone", files: ["site.zip"] }),
       ),
     ).resolves.toEqual({
-      error:
-        "no bot found with that id or name. Bots reachable from this space (use bot_id): Servo (bot-servo). Nothing was sent.",
+      error: "no bot found with that id or name. Nothing was sent.",
     });
-    expect(findMany).toHaveBeenCalledTimes(2);
-    expect(findMany).toHaveBeenNthCalledWith(2, {
-      where: { spaceId: "space-1", archivedAt: null, ...botVisibleWhere("user-1") },
-      select: { id: true, name: true, thread: { select: { id: true } } },
-    });
+    expect(findMany).toHaveBeenCalledTimes(1);
     expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.messageBot).not.toHaveBeenCalled();
   });
