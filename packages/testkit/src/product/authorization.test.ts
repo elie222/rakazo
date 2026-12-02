@@ -2747,7 +2747,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       db.auditEvent.count({ where: { organizationId, action: "audit_log.exported" } });
 
     const refused = await app.request("/api/audit-events/export?action=a%00b", {
-      headers: { cookie: owner },
+      headers: { cookie: owner, "x-rakazo-space-id": account.spaceId },
     });
     expect(refused.status).toBe(400);
     expect(await refused.text()).toBe("Invalid filter");
