@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/adapters";
 import {
   absoluteHttpOrigin,
+  apnsDesktopConfig,
   apnsVoipConfig,
   autoReviewMinConfidence,
   deploymentLabsFromEnv,
@@ -144,6 +145,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   digitaloceanActionGatewayToken: string | undefined;
   expoAccessToken: string | undefined;
   apnsVoip?: ApnsVoipConfig;
+  /** Signing key for desktop app notifications while the app is closed. */
+  apnsDesktop?: ApnsVoipConfig;
   smtpUrl: string | undefined;
   botEmailSmtpUrl?: string;
   emailProvider?: string;
@@ -377,6 +380,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     digitaloceanActionGatewayToken: optional(source.DIGITALOCEAN_ACTION_GATEWAY_TOKEN),
     expoAccessToken: optional(source.EXPO_ACCESS_TOKEN),
     apnsVoip: apnsVoipConfig(source),
+    apnsDesktop: apnsDesktopConfig(source),
     smtpUrl: optional(source.SMTP_URL),
     botEmailSmtpUrl: optional(source.BOT_EMAIL_SMTP_URL),
     emailProvider: optional(source.EMAIL_PROVIDER),

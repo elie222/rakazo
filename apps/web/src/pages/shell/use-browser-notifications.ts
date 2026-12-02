@@ -1,6 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed } from "@rakazo/core";
+import { abortableDelay, chatSnoozed, isRetryableError, retryDelayMs } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
@@ -29,7 +30,8 @@ type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
-  openChat: (chat: Pick<ChatAlert, "botId" | "groupId">) => void;
+  /** `spaceId` is set when the chat may belong to another Space than the shell's. */
+  openChat: (chat: Pick<ChatAlert, "botId" | "groupId"> & { spaceId?: string }) => void;
   /** The signed-in person, whose own messages never notify them. */
   meId: string | undefined;
   notificationSounds?: boolean;
@@ -159,6 +161,35 @@ export function useBrowserNotifications(
     return () => {
       stop();
       for (const notification of shown.current) notification.close();
+    };
+  }, [rpc]);
+  // Notifications while the desktop app is closed: open the chat a click launched the app for,
+  // then register its token. A server that cannot send them answers NOT_FOUND.
+  useEffect(() => {
+    const push = desktopBridge()?.push;
+    if (!push) return;
+    const stopped = new AbortController();
+    // First and on its own: a slow token or server must not hold up the clicked chat.
+    void bestEffort(
+      "open the chat a desktop notification launched",
+      push.takeOpened().then((opened) => {
+        if (opened && !stopped.signal.aborted) openChatRef.current(opened);
+      }),
+    );
+    void (async () => {
+      const token = await bestEffort("read the desktop push token", push.token());
+      for (let attempt = 0; token && !stopped.signal.aborted && attempt < 5; attempt++) {
+        try {
+          await rpc.notifications.registerDesktopPush({ token });
+          return;
+        } catch (error) {
+          if (!isRetryableError(error)) return;
+          await abortableDelay(retryDelayMs(error, 2_000 * 2 ** attempt), stopped.signal);
+        }
+      }
+    })();
+    return () => {
+      stopped.abort();
     };
   }, [rpc]);
   const notifiedBrowserEvents = useRef(new Set<string>());
