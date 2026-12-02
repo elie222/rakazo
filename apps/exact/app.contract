@@ -8,7 +8,7 @@ use ChatList, Sidebar from "./src/inbox/chat-list.contract"
 use ThreadScreen, ThreadPane from "./src/thread/thread.contract"
 use RightPanel from "./src/panel/right-panel.contract"
 use RoutinesScreen from "./src/routines/routine-list.contract"
-use NewRoutine, RoutineForm from "./src/routines/new-routine.contract"
+use RoutineScreen, RoutineForm from "./src/routines/routine.contract"
 use SettingsScreen from "./src/settings/settings.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
 use NewBot from "./src/bots/new-bot.contract"
@@ -27,6 +27,7 @@ routes nav
     groupSettings "/group/:id"
     botRoutines "/bot/:id/routines"
     newRoutine "/bot/:id/routines/new"
+    routine "/bot/:id/routine/:routine"
 
 fn chatOf(chats: Chat[], id: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name="", preview="", unread=false, working=false, avatar=BotAvatar(path="", color="", eye="page", tilt=0), bubble="", initial="", at=0, faces=[], more="", pinned=false, sectionId="", wake=0, woke=false) }
 
@@ -306,12 +307,21 @@ component App
   state routineBot = ""
   state routinesChanged = 0
   derive routineRevision = signals.seq + signals.routines + routinesChanged
+  // The routine the panel shows, "" for a new one.
+  state routinePicked = ""
   action openRoutine(id: string)
     nav = push(nav, path("newRoutine", id))
+  action openSavedRoutine(id: string, routineId: string)
+    nav = push(nav, path("routine", id, routineId))
   action openRoutinePanel(id: string)
     routineBot = id
+    routinePicked = ""
+  action openSavedRoutinePanel(id: string, routineId: string)
+    routineBot = id
+    routinePicked = routineId
   action backFromRoutinePanel
     routineBot = ""
+    routinePicked = ""
   action routineDidChange
     routinesChanged = routinesChanged + 1
   // Moves when this device changes what is connected, for the chat list's stack of apps.
@@ -402,10 +412,17 @@ component App
                           button press=backFromRoutinePanel aria-label="Back" testId="routine-cancel"
                             image "symbol:back"
                           text "Routine" role="heading" aria-level=2 testId="routine-title"
-                        RoutineForm(place="panel", botId=pickedChat.id, deviceZone=time.timeZone, changed=routineDidChange, back=backFromRoutinePanel)
+                        // A new routine and a saved one are separate forms, so neither keeps the other's draft.
+                        if routinePicked == ""
+                          RoutineForm(place="panel", botId=pickedChat.id, routineId="", deviceZone=time.timeZone,
+                            revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
+                        else
+                          RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, deviceZone=time.timeZone,
+                            revision=routineRevision, changed=routineDidChange, back=backFromRoutinePanel)
                     else
                       RightPanel(botId=pickedChat.id, chat=pickedChat, revision=signals.seq + signals.computerUpdates, time=time,
-                        routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id))
+                        routineRevision=routineRevision, openRoutine=openRoutinePanel(pickedChat.id),
+                        openSaved=openSavedRoutinePanel(pickedChat.id))
         if e.name == "chat" and session.signedIn
           ThreadScreen(entry=e, kind=e.params.kind, id=e.params.id, chat=chatOf(inbox.chats, e.params.id), time=time,
             modelPicker=session.modelPicker, revision=botsChanged, openBot=openBotSettings(e.params.id),
@@ -428,10 +445,14 @@ component App
         if e.name == "groupSettings" and session.signedIn
           GroupSettings(entry=e, groupId=e.params.id, done=goBack, changed=groupDidChange, removed=chatRemoved)
         if e.name == "botRoutines" and session.signedIn
-          RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, time=time,
-            openNew=openRoutine(e.params.id), back=goBack)
+          RoutinesScreen(entry=e, botId=e.params.id, revision=routineRevision, openNew=openRoutine(e.params.id),
+            open=openSavedRoutine(e.params.id), back=goBack)
         if e.name == "newRoutine" and session.signedIn
-          NewRoutine(entry=e, botId=e.params.id, deviceZone=time.timeZone, changed=routineDidChange, back=goBack)
+          RoutineScreen(entry=e, botId=e.params.id, routineId="", deviceZone=time.timeZone, revision=routineRevision,
+            changed=routineDidChange, back=goBack)
+        if e.name == "routine" and session.signedIn
+          RoutineScreen(entry=e, botId=e.params.id, routineId=e.params.routine, deviceZone=time.timeZone,
+            revision=routineRevision, changed=routineDidChange, back=goBack)
         if e.name == "apps" and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, spaceId=inbox.spaceId, revision=signals.integrations,
             sized=(not nativeBar), changed=appsDidChange, back=goBack)

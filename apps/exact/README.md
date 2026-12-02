@@ -19,8 +19,9 @@ a login, a card or an address typed into the card, a tool's questions, the tools
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
 group, and Markdown tables. Settings (account, appearance, Space, server) open in the
 Mac's Settings window, a sheet on a phone and a dialog on the web, and a chat's title opens its bot's
-settings: name, instructions, model and thinking, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, and a
-new one is written in the same editor as the web's: its name, instruction and schedules.
+settings: name, instructions, model and thinking, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, where
+each pauses, resumes or is deleted, and opens in the same editor as the web's: its name, instruction,
+schedules and other triggers, model and thinking, Run now, Make a copy and its run history.
 
 ## Layout
 
@@ -60,7 +61,7 @@ The app shares server address validation, a group's member limits and default na
 `@rakazo/core`, so it behaves as the other clients do: `live-thread` folds thread events, `thread-cards` reads questions (and what answers them), tool work,
 files and failed runs, what a message offers (copy, reply, reactions), who a reply names, a chat's preview line and the bots a message names, `avatar-art` draws bot avatars, group avatars and chat colours,
 `app-catalog` orders the app catalog and tells what is connected, `routine-presets` holds the
-routine schedule presets the web's editor offers, `bot-sections` groups the chat list into pinned
+routine schedule presets, drafts, copies and run history the web's editor uses, `bot-sections` groups the chat list into pinned
 chats and sections, `chat-snooze` says when a snoozed chat wakes and offers the snooze presets,
 `signup-policy` tells a sign-up that waits for its email to be confirmed, and `bot-model` with
 `model-providers` tells what models a bot can switch to and how a picker groups them.
