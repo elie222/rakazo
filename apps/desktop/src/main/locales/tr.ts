@@ -252,4 +252,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "Her {interval} günde bir tekrarlanır",
   "Repeats every {interval} week(s)": "Her {interval} haftada bir tekrarlanır",
   "{count} occurrences": "{count} tekrar",
+  "Search notes?": "Notlarda aransın mı?",
+  "Read note?": "Not okunsun mu?",
+  "Add note?": "Not eklensin mi?",
 };

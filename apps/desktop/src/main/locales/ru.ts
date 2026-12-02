@@ -258,4 +258,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "Повторяется каждые {interval} дн.",
   "Repeats every {interval} week(s)": "Повторяется каждые {interval} нед.",
   "{count} occurrences": "Повторений: {count}",
+  "Search notes?": "Искать в заметках?",
+  "Read note?": "Прочитать заметку?",
+  "Add note?": "Добавить заметку?",
 };

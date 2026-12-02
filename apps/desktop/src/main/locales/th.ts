@@ -242,4 +242,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "ทำซ้ำทุก {interval} วัน",
   "Repeats every {interval} week(s)": "ทำซ้ำทุก {interval} สัปดาห์",
   "{count} occurrences": "{count} ครั้ง",
+  "Search notes?": "ค้นหาโน้ตไหม",
+  "Read note?": "อ่านโน้ตไหม",
+  "Add note?": "เพิ่มโน้ตไหม",
 };

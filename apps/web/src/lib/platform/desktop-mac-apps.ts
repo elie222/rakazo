@@ -3,6 +3,7 @@ import type {
   NativeCalendarRequest,
   RakazoDesktopMacAppRequest,
 } from "@rakazo/contracts";
+import { isCalendarOperation, NativeDeviceApp, nativeDeviceApp } from "@rakazo/contracts";
 import { useEffect, useRef } from "react";
 import type { RpcClient } from "../query/rpc";
 import { useEventListener } from "../use-event-listener";
@@ -26,6 +27,16 @@ export function foregroundMacAppsDeviceKey(): string | undefined {
   return document.visibilityState === "visible" ? macAppsDeviceKey() : undefined;
 }
 
+/** The Mac apps beyond Calendar that a send from the open app lets bots ask for. */
+export function foregroundMacApps(): NativeDeviceApp[] | undefined {
+  if (!foregroundMacAppsDeviceKey()) return undefined;
+  // A newer desktop build can list apps this server doesn't know, which its send would refuse.
+  return desktopBridge()?.macApps?.apps?.flatMap((app) => {
+    const known = NativeDeviceApp.safeParse(app);
+    return known.success ? [known.data] : [];
+  });
+}
+
 const signals = new EventTarget();
 
 /** The server's signal that a bot asked this app for something. */
@@ -37,8 +48,9 @@ export function macAppsSignalled() {
  * Which handler in the desktop app answers a server request. Every Mac app shares the one device
  * request, whose operation is keyed by `action`; an app picks its kind here by its actions.
  */
-function macAppRequest(request: NativeCalendarRequest): RakazoDesktopMacAppRequest {
-  return { kind: "calendar", operation: request.operation };
+export function macAppRequest({ operation }: NativeCalendarRequest): RakazoDesktopMacAppRequest {
+  if (isCalendarOperation(operation)) return { kind: "calendar", operation };
+  return { kind: nativeDeviceApp(operation), operation } as RakazoDesktopMacAppRequest;
 }
 
 /**

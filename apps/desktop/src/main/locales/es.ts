@@ -272,4 +272,7 @@ export const ES_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "Se repite cada {interval} día(s)",
   "Repeats every {interval} week(s)": "Se repite cada {interval} semana(s)",
   "{count} occurrences": "{count} repeticiones",
+  "Search notes?": "¿Buscar en notas?",
+  "Read note?": "¿Leer nota?",
+  "Add note?": "¿Agregar nota?",
 };

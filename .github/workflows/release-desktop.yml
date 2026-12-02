@@ -291,6 +291,12 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.calendars" "$entitlements")" = true
           rm -f "$entitlements"
           "$mac_apps" calendar unknown < /dev/null | grep -Fq '"unsupported"'
+          # Notes is scripted through Apple events, which the hardened runtime refuses without this.
+          entitlements="$(mktemp)"
+          codesign -d --entitlements :- "$app" > "$entitlements" 2>/dev/null
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.automation.apple-events" "$entitlements")" = true
+          rm -f "$entitlements"
+          /usr/libexec/PlistBuddy -c "Print :NSAppleEventsUsageDescription" "$app/Contents/Info.plist" > /dev/null
           ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Rakazo" -e '
             const { createRequire } = require("node:module");
             const appRequire = createRequire(`${process.argv[1]}/Contents/Resources/app.asar/package.json`);

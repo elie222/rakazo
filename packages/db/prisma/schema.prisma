@@ -1509,6 +1509,8 @@ model Message {
   clientNonce      String?
   nativeCalendarSessionId String?
   nativeCalendarDeviceDigest String?
+  /// Apps beyond the calendar that the device sending this message can answer (NativeDeviceApp).
+  nativeDeviceApps String[] @default([])
   searchTokens     Int[]
   /// A bot reply's tool calls as sent and returned (JSON, see ToolHistorySchema), encrypted like
   /// the blocks. Only the bot's runs read it: message reads leave it out unless they select it.

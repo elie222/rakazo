@@ -250,4 +250,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "חוזר כל {interval} ימים",
   "Repeats every {interval} week(s)": "חוזר כל {interval} שבועות",
   "{count} occurrences": "{count} מופעים",
+  "Search notes?": "לחפש בפתקים?",
+  "Read note?": "לקרוא את הפתק?",
+  "Add note?": "להוסיף פתק?",
 };

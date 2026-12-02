@@ -2,3 +2,4 @@
 "NSSpeechRecognitionUsageDescription" = "Rakazo convierte lo que dices en texto para el dictado y las llamadas de voz con tus bots.";
 "NSCalendarsFullAccessUsageDescription" = "Permite que Rakazo lea y añada eventos en los calendarios que elijas para tus bots.";
 "NSCalendarsUsageDescription" = "Permite que Rakazo lea y añada eventos en los calendarios que elijas para tus bots.";
+"NSAppleEventsUsageDescription" = "Permite que Rakazo busque, lea y añada notas en Notas para tus bots.";

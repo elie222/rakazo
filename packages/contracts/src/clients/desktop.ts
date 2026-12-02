@@ -3,6 +3,7 @@ import type {
   CalendarOperation,
   CalendarResponse,
 } from "../personal-calendar/personal-calendar.js";
+import type { NotesOperation } from "../personal-notes/personal-notes.js";
 import type { AppIcon } from "./app-icons.js";
 
 /**
@@ -84,7 +85,9 @@ export const NATIVE_DEVICE_HEADER = "x-rakazo-native-device";
  * One server request for an app on this Mac. `kind` picks the handler in the desktop main
  * process; `operation` is that kind's own server contract, which the handler validates again.
  */
-export type RakazoDesktopMacAppRequest = { kind: "calendar"; operation: CalendarOperation };
+export type RakazoDesktopMacAppRequest =
+  | { kind: "calendar"; operation: CalendarOperation }
+  | { kind: "notes"; operation: NotesOperation };
 
 /** Every kind answers in the device request shape the server already checks. */
 export type RakazoDesktopMacAppResponse = CalendarResponse;
@@ -186,10 +189,15 @@ export interface RakazoDesktop {
     uninstall: (appId: string) => Promise<boolean>;
   };
   /**
-   * The Mac's own apps (Calendar), for bots in a private chat sent from this app. Absent on
+   * The Mac's own apps (Calendar, Notes), for bots in a private chat sent from this app. Absent on
    * other platforms and older releases.
    */
   macApps?: {
+    /**
+     * Apps beyond Calendar this build answers, possibly including ones the server doesn't know yet.
+     * Absent on builds that answer only Calendar.
+     */
+    apps?: readonly string[];
     /**
      * Asks macOS for access and the person for confirmation. A ticket lets `perform` run the
      * request once, from this page only; anything else is the answer to report.

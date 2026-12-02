@@ -6,7 +6,13 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { notifyMemberMessage, wakeRun } from "@rakazo/adapters";
-import type { Actor, GroupMember, MessageBlock, ReplyPreview } from "@rakazo/contracts";
+import type {
+  Actor,
+  GroupMember,
+  MessageBlock,
+  NativeDeviceApp,
+  ReplyPreview,
+} from "@rakazo/contracts";
 import {
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
@@ -530,6 +536,7 @@ export async function sendThreadMessage(
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
+    nativeDeviceApps?: NativeDeviceApp[];
     /** No model to start a turn: the send may only stop active work. */
     noModel?: boolean;
   },
@@ -704,6 +711,7 @@ export async function sendThreadMessage(
           clientNonce: input.clientNonce,
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
+          nativeDeviceApps: input.nativeDeviceApps,
         });
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
         const stopping = activeRuns.length > 0 && !routineRuns.length && isStopMessage(input);

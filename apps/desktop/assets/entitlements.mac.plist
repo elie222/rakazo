@@ -15,5 +15,8 @@
     <!-- Bots' Calendar requests. The hardened runtime refuses EventKit without it. -->
     <key>com.apple.security.personal-information.calendars</key>
     <true/>
+    <!-- Bots' Notes requests script Notes. The hardened runtime refuses Apple events without it. -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
   </dict>
 </plist>

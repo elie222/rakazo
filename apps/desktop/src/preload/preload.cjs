@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   ...(process.platform === "darwin"
     ? {
         macApps: {
+          apps: ["notes"],
           prepare: (request) => ipcRenderer.invoke("desktop.macApps.prepare", request),
           perform: (ticket) => ipcRenderer.invoke("desktop.macApps.perform", ticket),
         },

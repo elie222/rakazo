@@ -259,4 +259,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Repeats every {interval} day(s)": "{interval}日ごとに繰り返し",
   "Repeats every {interval} week(s)": "{interval}週間ごとに繰り返し",
   "{count} occurrences": "{count}回",
+  "Search notes?": "メモを検索しますか？",
+  "Read note?": "メモを読み取りますか？",
+  "Add note?": "メモを追加しますか？",
 };

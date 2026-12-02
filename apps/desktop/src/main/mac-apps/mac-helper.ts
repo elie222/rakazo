@@ -1,4 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
 
 /** The helper's codes: `native/mac-apps/main.swift` lists them. */
 export type MacHelperAnswer = { ok: true; data: unknown } | { ok: false; error: string };
@@ -7,6 +8,16 @@ const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 /** Long enough for the macOS permission prompt, which waits on the person. */
 export const MAC_HELPER_TIMEOUT_MS = 90_000;
 const FAILED: MacHelperAnswer = { ok: false, error: "failed" };
+
+/**
+ * Spawns a fixed JavaScript for Automation script in place of the helper, for an app with no
+ * framework API. The script answers as the helper does, so `runMacHelper` runs it too.
+ */
+export const macScript = (script: string) => (args: string[]) =>
+  spawn("/usr/bin/osascript", ["-l", "JavaScript", "-e", script, ...args], {
+    stdio: "pipe",
+    timeout: MAC_HELPER_TIMEOUT_MS,
+  });
 
 /** Runs `rakazo-mac-apps <app> <command>` with `input` on stdin and reads its one JSON line. */
 export function runMacHelper(
