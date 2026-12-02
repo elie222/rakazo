@@ -1,3 +1,4 @@
+import { pollUntil } from "@rakazo/core";
 import type { JudgeInput } from "../../evals/judge.js";
 import type { Flow, FlowEvidence } from "../flow.js";
 import { check, runCommand } from "../flow.js";
@@ -195,11 +196,10 @@ for name, html in json.load(open(sys.argv[1])).items():
     );
     if (launched.code !== 0)
       throw new Error(`Research site did not launch: ${launched.stdout} ${launched.stderr}`.trim());
-    let ready = false;
-    for (let attempt = 0; attempt < 40 && !ready; attempt += 1) {
-      ready = (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0;
-      if (!ready) await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    const ready = await pollUntil(
+      async () => (await runCommand(computer, `curl -fsS ${URL}/ > /dev/null`)).code === 0,
+      { intervalMs: 500, timeoutMs: 20_000, onTimeout: () => false },
+    );
     if (!ready)
       throw new Error(
         `Research site did not start: ${(await runCommand(computer, `cat ${LOG}`)).stdout}`,
