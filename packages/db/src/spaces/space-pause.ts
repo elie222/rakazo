@@ -1,4 +1,4 @@
-import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
@@ -6,14 +6,7 @@ import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import type { ThreadEvents } from "../threads/events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "../threads/events.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "../threads/thread-steering.js";
-import { lockSpaceDeletion } from "./spaces.js";
-
-export class SpacePausedError extends ClientError {
-  constructor() {
-    super("FORBIDDEN", "This space is paused", "SPACE_PAUSED");
-    this.name = "SpacePausedError";
-  }
-}
+import { lockSpaceDeletion, SpacePausedError } from "./spaces.js";
 
 /** Whether an operator has paused the Space. A missing Space is not paused. */
 export async function spacePaused(

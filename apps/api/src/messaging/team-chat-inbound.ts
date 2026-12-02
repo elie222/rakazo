@@ -20,13 +20,13 @@ export function createTeamChatInboundHandler(
   teamChat: Pick<TeamChat, "routeToAgent" | "drop">,
 ) {
   return async (bridge: TeamChatBridge, event: Parameters<typeof wakeMessageRoutines>[2]) => {
+    if (await bridge.paused()) {
+      getLogger().info("messaging inbound dropped", { reason: "space paused" });
+      return;
+    }
     const mapped = toTeamChatInbound(event);
     if (!mapped) {
       await inbound(event);
-      return;
-    }
-    if (await bridge.paused()) {
-      getLogger().info("messaging inbound dropped", { reason: "space paused" });
       return;
     }
     if (!(await teamChatSenderCanWakeMessageRoutines(inboundDeps, event))) {

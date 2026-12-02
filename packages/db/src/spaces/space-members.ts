@@ -19,7 +19,6 @@ import {
   organizationRole,
   recordInvitationEmail,
 } from "./organization-members.js";
-import { SpacePausedError } from "./space-pause.js";
 import {
   lockSpaceDeletion,
   MAX_SPACES_PER_MEMBER,
@@ -27,6 +26,7 @@ import {
   rehomeSharedItems,
   SpaceLimitError,
   SpaceNotFoundError,
+  SpacePausedError,
 } from "./spaces.js";
 
 export const SPACE_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
